@@ -215,7 +215,13 @@ impl Interpreter {
         macro_rules! enter_frame {
             ($callee:expr, $packages:expr, $atom:expr, $entry:expr, $ret_pc:expr,
              $commit:expr, $stack_base:expr, $proto:expr, $window:expr, $interp:expr,
-             $called:expr) => {{
+             $called:expr) => {
+                enter_frame!($callee, $packages, $atom, $entry, $ret_pc, $commit,
+                    $stack_base, $proto, $window, None, $interp, $called)
+            };
+            ($callee:expr, $packages:expr, $atom:expr, $entry:expr, $ret_pc:expr,
+             $commit:expr, $stack_base:expr, $proto:expr, $window:expr, $cand_window:expr,
+             $interp:expr, $called:expr) => {{
                 let callee: Arc<RxProgram> = $callee;
                 let (callee_pkg, owner_pkg): (Symbol, Option<Symbol>) = $packages;
                 let entry: usize = $entry;
@@ -249,6 +255,7 @@ impl Interpreter {
                     depth,
                     cursor: RefCell::new(None),
                     window: $window,
+                    cand_window: $cand_window,
                     interp: $interp,
                 });
                 frame = Some((frames.len() - 1) as FrameId);
@@ -257,6 +264,22 @@ impl Interpreter {
                 pkg = callee_pkg;
                 pc = 0;
                 pos = entry;
+            }};
+        }
+        // A proto candidate's own `:my $*x` window (#20742), installed once the
+        // call's ranking choice point is pushed, so rewinding to that choice
+        // point uninstalls it before the next candidate installs its own.
+        macro_rules! cand_window {
+            ($site:expr, $cands:expr, $idx:expr) => {{
+                let sym = $cands[$idx].3.as_deref();
+                match self.rx_candidate_window($site, sym) {
+                    Some(w) => {
+                        let k = self.rx_window_adopt(&mut scopes, w);
+                        reg_trail.push((UNDO_ENTER, k));
+                        Some(k)
+                    }
+                    None => None,
+                }
             }};
         }
         let result = 'run: loop {
@@ -715,6 +738,7 @@ impl Interpreter {
                                                     )));
                                                 }
                                                 let (parsed, sub_pkg, owner_pkg, _) = &cands[first];
+                                                let cand_window = cand_window!(name, cands, first);
                                                 let Some(callee) = program_for(parsed) else {
                                                     debug_assert!(
                                                         false,
@@ -732,6 +756,7 @@ impl Interpreter {
                                                     stack_base,
                                                     Some((Arc::clone(&cands), first)),
                                                     window,
+                                                    cand_window,
                                                     false,
                                                     called.clone()
                                                 );
@@ -1149,8 +1174,9 @@ impl Interpreter {
                                 if let Some((cands, idx)) = &f.proto {
                                     inner.set_sym(cands[*idx].3.as_deref().map(Symbol::intern));
                                 }
-                                // The callee's binding window, for its action.
-                                if let Some(k) = f.window {
+                                // The callee's binding windows, for its action:
+                                // a candidate's own declarations shadow the call's.
+                                for k in f.cand_window.into_iter().chain(f.window) {
                                     let vars = inner.regex_vars_mut();
                                     for (key, value) in self.rx_window_values(&scopes, k) {
                                         vars.entry(key).or_insert(value);
@@ -1198,8 +1224,14 @@ impl Interpreter {
                                         )
                                     });
                                 }
-                                let (ret_pc, trail_base, window, ends_base, binding) =
-                                    (f.ret_pc, f.trail_base, f.base, f.ends_base, f.window);
+                                let (ret_pc, trail_base, window, ends_base, binding, cand_binding) = (
+                                    f.ret_pc,
+                                    f.trail_base,
+                                    f.base,
+                                    f.ends_base,
+                                    f.window,
+                                    f.cand_window,
+                                );
                                 frame = f.parent;
                                 match frame {
                                     Some(p) => {
@@ -1226,7 +1258,7 @@ impl Interpreter {
                                 }
                                 // The callee's binding window ends with it;
                                 // backtracking into the callee installs it again.
-                                if let Some(k) = binding {
+                                for k in cand_binding.into_iter().chain(binding) {
                                     self.rx_scope_exit(&mut scopes, k);
                                     reg_trail.push((UNDO_EXIT, k));
                                 }
@@ -1394,6 +1426,13 @@ impl Interpreter {
                         match enter_proto {
                             Some((atom, entry, ret_pc, cands, idx, stack_base, window, commit, called)) => {
                                 let (parsed, sub_pkg, owner_pkg, _) = &cands[idx];
+                                let site_atom = &cur.get().atoms[atom as usize];
+                                let cand_window = match (called.as_deref(), site_atom) {
+                                    (Some(called), _) | (None, RegexAtom::Named(called)) => {
+                                        cand_window!(called, cands, idx)
+                                    }
+                                    _ => None,
+                                };
                                 let Some(callee) = program_for(parsed) else {
                                     debug_assert!(false, "a proto's candidates compile");
                                     break 'run None;
@@ -1408,6 +1447,7 @@ impl Interpreter {
                                     stack_base,
                                     Some((Arc::clone(&cands), idx)),
                                     window,
+                                    cand_window,
                                     false,
                                     called
                                 );
@@ -1422,6 +1462,13 @@ impl Interpreter {
                     match enter_proto {
                         Some((atom, entry, ret_pc, cands, idx, stack_base, window, commit, called)) => {
                             let (parsed, sub_pkg, owner_pkg, _) = &cands[idx];
+                            let site_atom = &cur.get().atoms[atom as usize];
+                            let cand_window = match (called.as_deref(), site_atom) {
+                                (Some(called), _) | (None, RegexAtom::Named(called)) => {
+                                    cand_window!(called, cands, idx)
+                                }
+                                _ => None,
+                            };
                             let Some(callee) = program_for(parsed) else {
                                 debug_assert!(false, "a proto's candidates compile");
                                 break 'run None;
@@ -1436,6 +1483,7 @@ impl Interpreter {
                                 stack_base,
                                 Some((Arc::clone(&cands), idx)),
                                 window,
+                                cand_window,
                                 false,
                                 called
                             );

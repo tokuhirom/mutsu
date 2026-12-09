@@ -67,12 +67,9 @@ impl Interpreter {
         let grammar_frame = match atom {
             RegexAtom::Named(name)
                 if !LTM_DECLARATIVE_MODE.with(std::cell::Cell::get)
-                    && self
-                        .regex_state
-                        .grammar_rule_dynvar_decls
-                        .contains_key(&name.spec().lookup_name) =>
+                    && self.grammar_rule_declares_dynvars(&name.spec().lookup_name) =>
             {
-                self.enter_grammar_rule_dynvars(&name.spec().lookup_name)
+                self.enter_grammar_rule_dynvars(&name.spec().lookup_name, None)
             }
             _ => None,
         };
@@ -434,10 +431,20 @@ impl Interpreter {
                 // The candidates run on `remaining`, so their fates are
                 // relative to `pos` (`regex_ltm_fate`).
                 let enclosing_fate = ltm_fate_frame_open();
-                for (sub_pat, sub_pkg, owner_pkg, _sym_key) in candidates {
-                    if let Some(len) =
-                        self.regex_match_len_at_start_in_pkg(&sub_pat, &remaining, sub_pkg, owner_pkg)
-                    {
+                for (sub_pat, sub_pkg, owner_pkg, sym_key) in candidates {
+                    // A proto candidate's own `:my $*x` run only while it does
+                    // (#20742); the call above entered the proto body's.
+                    let candidate_frame = if LTM_DECLARATIVE_MODE.with(std::cell::Cell::get) {
+                        None
+                    } else {
+                        self.enter_grammar_candidate_dynvars(&spec.lookup_name, sym_key.as_deref())
+                    };
+                    let matched =
+                        self.regex_match_len_at_start_in_pkg(&sub_pat, &remaining, sub_pkg, owner_pkg);
+                    if let Some(frame) = candidate_frame {
+                        let _ = self.exit_grammar_rule_dynvars(frame);
+                    }
+                    if let Some(len) = matched {
                         let better = best_len.map(|current| len > current).unwrap_or(true);
                         if better {
                             best_len = Some(len);

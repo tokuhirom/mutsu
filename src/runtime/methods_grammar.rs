@@ -86,58 +86,6 @@ impl Interpreter {
         std::mem::replace(&mut self.regex_state.grammar_rule_dynvar_decls, per_rule)
     }
 
-    /// The actual per-package MRO+registry scan `establish_grammar_dynamic_vars`
-    /// memoizes. Pulled out so the cache-hit path above never touches it.
-    fn compute_grammar_rule_dynvar_decls(&self, package: &str) -> HashMap<String, Vec<String>> {
-        // Collect the grammar's rule patterns (this package + ancestors).
-        let mut patterns: Vec<(String, String)> = Vec::new();
-        {
-            let mut packages = vec![package.to_string()];
-            packages.extend(
-                self.mro_readonly(package)
-                    .into_iter()
-                    .filter(|p| p != package),
-            );
-            let prefixes: Vec<String> = packages.iter().map(|p| format!("{p}::")).collect();
-            // Filter on the interned `&'static str`: `Symbol::resolve` is
-            // `as_str().to_owned()`, so spelling this with `resolve()` would
-            // build (and drop) an owned `String` for every key in the registry
-            // on every `.parse` call.
-            let defs: Vec<(String, std::sync::Arc<FunctionDef>)> = self
-                .routines()
-                .token_defs
-                .iter()
-                .filter(|(k, _)| {
-                    let ks = k.as_str();
-                    prefixes.iter().any(|pre| ks.starts_with(pre.as_str()))
-                })
-                .flat_map(|(k, v)| {
-                    // `Pkg::rule` / `Pkg::rule:sym<x>` -> the bare rule name a
-                    // capture is stored under (`rule`).
-                    let ks = k.as_str();
-                    let bare =
-                        crate::qualified::last_segment(crate::qualified::known_symbol(ks)).as_str();
-                    let bare = bare.split(':').next().unwrap_or(bare).to_string();
-                    v.iter().map(move |d| (bare.clone(), d.clone()))
-                })
-                .collect();
-            for (rule, def) in &defs {
-                if let Some(pat) = Self::token_pattern_from_def(def) {
-                    patterns.push((rule.clone(), pat));
-                }
-            }
-        }
-        let mut per_rule: HashMap<String, Vec<String>> = HashMap::new();
-        for (rule, pat) in &patterns {
-            let mut rule_decls: Vec<String> = Vec::new();
-            Self::collect_dynamic_var_decls(pat, &mut rule_decls);
-            if !rule_decls.is_empty() {
-                per_rule.entry(rule.clone()).or_default().extend(rule_decls);
-            }
-        }
-        per_rule
-    }
-
     /// The environment keys occupied by one grammar dynamic variable. Scalar
     /// dynamics have both the sigil-less matcher key (`*x`) and the sigiled
     /// compatibility alias (`$*x`); array/hash dynamics have only their full
@@ -176,27 +124,46 @@ impl Interpreter {
     /// failure probe. The frame marker makes the corresponding `VarDecl` atom
     /// record the installed value without evaluating its initializer a second
     /// time.
+    // Cost: O(d), d = the declarations entered, plus their initializers.
     pub(crate) fn enter_grammar_rule_dynvars(
         &mut self,
         rule_name: &str,
+        sym: Option<&str>,
     ) -> Option<GrammarDynvarFrame> {
         if super::regex::regex_helpers::LTM_DECLARATIVE_MODE.with(std::cell::Cell::get)
             || super::regex::regex_helpers::CODE_ATOMS_INERT.with(std::cell::Cell::get)
         {
             return None;
         }
-        // The table is keyed by the bare rule name a capture is stored under:
-        // a start rule named with its candidate (`routine-declarator:sym<pattern>`,
-        // the slang host's subparse, #16888) declares under `routine-declarator`.
-        let bare = rule_name.split(':').next().unwrap_or(rule_name);
-        let decls = self
-            .regex_state
-            .grammar_rule_dynvar_decls
-            .get(bare)?
-            .clone();
+        // A start rule named with its candidate (`routine-declarator:sym<pattern>`,
+        // the slang host's subparse, #16888) enters that candidate's own.
+        let decls = self.grammar_rule_dynvar_decls_for(rule_name, sym)?;
+        self.enter_grammar_dynvar_decls(&decls)
+    }
+
+    /// Enter the proto candidate `name:sym<sym>`'s own declarations; the
+    /// proto call entered the proto body's (#20742).
+    // Cost: O(d), d = the declarations entered, plus their initializers.
+    pub(crate) fn enter_grammar_candidate_dynvars(
+        &mut self,
+        name: &str,
+        sym: Option<&str>,
+    ) -> Option<GrammarDynvarFrame> {
+        if super::regex::regex_helpers::LTM_DECLARATIVE_MODE.with(std::cell::Cell::get)
+            || super::regex::regex_helpers::CODE_ATOMS_INERT.with(std::cell::Cell::get)
+        {
+            return None;
+        }
+        let decls = self.grammar_candidate_dynvar_decls(name, sym)?;
+        self.enter_grammar_dynvar_decls(&decls)
+    }
+
+    /// Install one frame of declarations (see [`Self::enter_grammar_rule_dynvars`]).
+    // Cost: O(d), d = the declarations, plus their initializers.
+    fn enter_grammar_dynvar_decls(&mut self, decls: &[String]) -> Option<GrammarDynvarFrame> {
         let mut keys = Vec::new();
         let mut saved = Vec::new();
-        for decl in &decls {
+        for decl in decls {
             let Some(raw_key) = Self::dynamic_decl_var_key(decl) else {
                 continue;
             };
@@ -414,7 +381,7 @@ impl Interpreter {
     /// whole remaining pattern as an owned `String`, which made the scan
     /// quadratic in the pattern length (1.3% of a YAMLish parse, and 2.6% of the
     /// allocations in it, for an answer that is almost always "no declarations").
-    fn collect_dynamic_var_decls(pattern: &str, out: &mut Vec<String>) {
+    pub(super) fn collect_dynamic_var_decls(pattern: &str, out: &mut Vec<String>) {
         let mut rest = pattern;
         while let Some(colon) = rest.find(':') {
             let at = &rest[colon..];
@@ -1180,7 +1147,7 @@ impl Interpreter {
             let mut partial_match: Option<RegexCaptures> = None;
             let mut matched: Option<(RegexCaptures, Option<String>)> = None;
             for (pattern, sym) in candidates {
-                let candidate_dynvars = self.enter_grammar_rule_dynvars(&start_rule);
+                let candidate_dynvars = self.enter_grammar_rule_dynvars(&start_rule, sym.as_deref());
                 let mut candidate_partial = None;
                 let captures = if method.is_full()
                     && start_pos.is_none()
