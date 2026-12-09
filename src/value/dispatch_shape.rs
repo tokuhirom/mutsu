@@ -123,6 +123,9 @@ pub(crate) enum DispatchShape {
     /// Closed to `Any` and `Mu`; it reaches the rows of `IO::Spec::Unix` and
     /// nothing else.
     IoSpecUnix,
+    /// The type object `IO::Spec`, the family's base class: it declares
+    /// `select` and nothing else.
+    IoSpec,
     /// `IO::Spec::Win32`: its own rows and those of `IO::Spec::Unix`, which it
     /// is.
     IoSpecWin32,
@@ -333,7 +336,7 @@ impl DispatchShape {
     /// Every shape, in declaration order. The call-site memo packs a shape
     /// into seven bits of a byte (the eighth marks a type object) and the
     /// table keeps a bit of a `u128` per shape, so this stays under 128.
-    pub(crate) const ALL: [DispatchShape; 108] = [
+    pub(crate) const ALL: [DispatchShape; 109] = [
         DispatchShape::List,
         DispatchShape::Array,
         DispatchShape::Hash,
@@ -361,6 +364,7 @@ impl DispatchShape {
         DispatchShape::Duration,
         DispatchShape::Match,
         DispatchShape::IoPath,
+        DispatchShape::IoSpec,
         DispatchShape::IoSpecUnix,
         DispatchShape::IoSpecWin32,
         DispatchShape::IoSpecCygwin,
@@ -476,6 +480,7 @@ impl DispatchShape {
             DispatchShape::Duration => "Duration",
             DispatchShape::Match => "Match",
             DispatchShape::IoPath => "IO::Path",
+            DispatchShape::IoSpec => "IO::Spec",
             DispatchShape::IoSpecUnix => "IO::Spec::Unix",
             DispatchShape::IoSpecWin32 => "IO::Spec::Win32",
             DispatchShape::IoSpecCygwin => "IO::Spec::Cygwin",
@@ -527,7 +532,8 @@ impl DispatchShape {
     pub(crate) const fn has_instances(self) -> bool {
         !matches!(
             self,
-            DispatchShape::IoSpecUnix
+            DispatchShape::IoSpec
+                | DispatchShape::IoSpecUnix
                 | DispatchShape::IoSpecWin32
                 | DispatchShape::IoSpecCygwin
                 | DispatchShape::IoSpecQnx
@@ -572,6 +578,13 @@ impl DispatchShape {
                 self,
                 DispatchShape::IoSpecWin32 | DispatchShape::IoSpecCygwin | DispatchShape::IoSpecQnx
             ) && const_str_eq(owner, "IO::Spec::Unix"))
+            || (matches!(
+                self,
+                DispatchShape::IoSpecUnix
+                    | DispatchShape::IoSpecWin32
+                    | DispatchShape::IoSpecCygwin
+                    | DispatchShape::IoSpecQnx
+            ) && const_str_eq(owner, "IO::Spec"))
     }
 
     /// Whether some row of `owner` may reach this shape through the per-method
