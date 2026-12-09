@@ -6687,7 +6687,6 @@ container, a `ReceiverPlace` question), `AT-POS`/`AT-KEY` (the subscript
 protocol, 3G remainder), `next-repo`/`get_value`/`var` (they sit before the
 raw-invocant and CStruct gates and would move past them), `value`, `first`,
 `head`/`tail` (their stores write through the receiver's elements).
-
 ### 9.240 Slice 6: lvalue rows for value receivers (2026-12-09)
 
 `refactor/11276-lvalue-rows-values` extends §9.239's lvalue rows from
