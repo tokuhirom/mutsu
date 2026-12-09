@@ -29,6 +29,26 @@ impl Interpreter {
         }
     }
 
+    /// Bind the packages whose bodies are being parsed, by each name they go
+    /// by there, to their stub type objects for the run of a parse-time
+    /// `BEGIN` or constant in such a body, as rakudo's `$*PACKAGE` exists
+    /// while its body is parsed (#20595). A name already bound is left alone;
+    /// `restore` takes each previous binding.
+    // Cost: O(d), d = enclosing package depth.
+    pub(super) fn bind_parsing_packages(
+        &mut self,
+        packages: &[(String, String)],
+        restore: &mut Vec<(String, Option<Value>)>,
+    ) {
+        for (name, full) in packages {
+            if self.env.get(name.as_str()).is_none() {
+                let package = Value::package(crate::symbol::Symbol::intern(full));
+                let previous = self.env.insert(name.clone(), package);
+                restore.push((name.clone(), previous));
+            }
+        }
+    }
+
     /// The registry entries (routines and protos) whose base name is one of
     /// `names`, to put back with [`Self::restore_routine_names`].
     // Cost: O(r + p), r = registered routines, p = registered protos.

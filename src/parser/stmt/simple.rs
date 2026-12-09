@@ -487,6 +487,26 @@ pub(in crate::parser) fn snapshot_package_path() -> Vec<String> {
     PACKAGE_PATH.with(|path| path.borrow().clone())
 }
 
+/// The names the packages whose bodies are being parsed go by there, innermost
+/// first, each with its full name: its own short name and its full name. Its
+/// stub type object exists while its body is parsed, as rakudo's `$*PACKAGE`
+/// does, so a parse-time `BEGIN` or constant in the body can name it (#20595).
+// Cost: O(d²), d = enclosing package depth.
+pub(in crate::parser) fn parsing_packages() -> Vec<(String, String)> {
+    PACKAGE_PATH.with(|path| {
+        let path = path.borrow();
+        let mut names = Vec::with_capacity(path.len() * 2);
+        for depth in (0..path.len()).rev() {
+            let full = path[..=depth].join("::");
+            if path[depth] != full {
+                names.push((path[depth].clone(), full.clone()));
+            }
+            names.push((full.clone(), full));
+        }
+        names
+    })
+}
+
 pub(in crate::parser) fn restore_package_path(path: Vec<String>) {
     PACKAGE_PATH.with(|current| *current.borrow_mut() = path);
 }
