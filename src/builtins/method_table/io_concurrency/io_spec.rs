@@ -68,6 +68,7 @@ spec_rows! {
         ["IO::Spec::Unix", "IO::Spec::Win32"]),
     ("rel2abs", 1, Handler::Narrow(rel2abs_row), LENIENT, &[],
         ["IO::Spec::Unix", "IO::Spec::Win32", "IO::Spec::Cygwin"]),
+    ("select", 0, Handler::Narrow(select_row), LENIENT, &[], ["IO::Spec"]),
     ("rootdir", 0, Handler::Narrow(rootdir_row), TYPE_OBJECT, &[],
         ["IO::Spec::Unix", "IO::Spec::Win32"]),
     ("split", 1, Handler::Narrow(split_row), LENIENT, &[],
@@ -275,4 +276,29 @@ fn tmpdir_row(
 ) -> Option<Result<Value, RuntimeError>> {
     SpecKind::of(target)?;
     Some(Ok(interp.io_spec_tmpdir()))
+}
+
+/// `select($token?)`: the `IO::Spec` class for an OS name (`$*SPEC`'s class
+/// without one). A type object token stringifies empty, as Rakudo's `.lc` of
+/// it does (with a warning there), and selects `Unix`.
+// Cost: O(n), n = chars of the token.
+fn select_row(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if !is_spec_class(target) {
+        return None;
+    }
+    let kind = match args.first() {
+        None => SpecKind::platform(),
+        Some(token) if matches!(token.view(), ValueView::Package(_)) => SpecKind::Unix,
+        Some(token) => SpecKind::select(&token.to_string_value()),
+    };
+    Some(Ok(Value::package(crate::symbol::Symbol::intern(
+        kind.class_name(),
+    ))))
+}
+
+/// Whether `target` is the `IO::Spec` type object or one of its classes.
+// Cost: O(1).
+fn is_spec_class(target: &Value) -> bool {
+    SpecKind::of(target).is_some()
+        || matches!(target.view(), ValueView::Package(name) if name == crate::sym!("IO::Spec"))
 }
