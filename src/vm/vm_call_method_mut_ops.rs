@@ -1277,30 +1277,6 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
-        // `.so` / `.not` on a value whose type defines a user `Bool` method must
-        // dispatch through that method (Mu.so / Mu.not are defined in terms of
-        // .Bool) rather than the native truthiness fast path. A type that defines
-        // `.so` / `.not` itself is left to full dispatch.
-        if matches!(method, "so" | "not") && args.is_empty() {
-            let user_bool_owner = match target.view() {
-                ValueView::Instance { class_name, .. } => Some(class_name.resolve()),
-                ValueView::Package(name) => Some(name.resolve()),
-                _ => None,
-            };
-            if let Some(cn) = user_bool_owner
-                && loan_env!(self, resolve_method_with_owner(&cn, "Bool", &[]))?.is_some()
-                && loan_env!(self, resolve_method_with_owner(&cn, method, &[]))?.is_none()
-            {
-                crate::vm::vm_stats::record_dispatch_entry_intercept(
-                    "callmethodmut",
-                    "so-not-user-bool",
-                );
-                let t = self.eval_truthy(&target);
-                self.stack
-                    .push(Value::truth(if method == "not" { !t } else { t }));
-                return Ok(());
-            }
-        }
         // Two more dispatch shapes that touch no env -- a pure native method on
         // an immutable scalar receiver, and text output to a native
         // `IO::Handle` -- are answered here, before the flatten below, for the
