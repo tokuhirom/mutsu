@@ -6269,3 +6269,22 @@ otherwise read the raw attribute. Asking every row first was tried and
 changes `package` and `of`, whose method-object answers today come from
 attributes. Moving the attribute under a `MetaNs` key would remove the gate.
 `t/oo/method/method-object-code-rows.t` pins the answers.
+
+### 9.222 Slice 6: the table names `Grammar`'s parse methods; `Mu.Stringy` is a row (2026-12-09)
+
+`refactor/11276-grammar-parse-gate` deletes the last quoted-name arm for
+`parse`/`subparse`/`parsefile` in `dispatch_method_by_name_1`. The three were
+already `Grammar`'s `OWNER_ONLY` rows (§9.46), but the dispatcher matched the
+names itself before asking the owner. It now asks the table whether `Grammar`
+declares the method (`owner_declares_sym`), then checks the receiver is a
+grammar that does not declare its own; the row's handler reads a `Proxy`
+argument (an `is mooish` attribute) through its `FETCH`, which the arm used to
+do, so a deferral that reaches the row gets the same reading.
+
+The qualified-call path (`$o.Mu::perl`, `$o.Mu::Stringy`) renamed `perl` to
+`raku` and `Stringy` to `Str` before asking `Mu`'s base rows. `Mu.perl` has
+been a row since §9.152, and `Mu.Stringy` becomes one here: Rakudo declares it
+as `self.Str`, so it asks the receiver's own `Str`. The rename answered `Mu`'s
+`Str` instead, so `$o.Mu::Stringy` of a class with a `Str` method rendered
+`A<id>` where Rakudo answers that method's string; that is fixed. Tests:
+`t/grammar/grammar-parse-method-rows.t`, `t/types/mu-stringy-base-row.t`.
