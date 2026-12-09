@@ -6448,6 +6448,21 @@ binding.
 
 Test: `t/oo/mop/metamodel-archetypes-method-rows.t`.
 
+### 9.229 Slice 6: `Mu.BUILDALL(@autovivs, %attrinit)` is a late row (2026-12-09)
+
+`refactor/11276-buildall-late-row` retires the `method == "BUILDALL"` gate of
+`call_method_with_values_inner`, which initialised a `.CREATE`d instance's
+attributes from `%attrinit` (the step of a hand-written `bless`). It is now
+`Mu.BUILDALL`'s late row (`ctor_late.rs`, arity 2), reached by the late
+constructor walk of the receiver's MRO like `Mu.CREATE` (§9.223); a type
+object or a second argument that is no hash declines, as the gate did.
+`Mu.BUILDALL`'s deferral base row (§9.47) is unchanged.
+
+No behaviour change. A user `BUILDALL` that defers with `callsame` on a bare
+`.CREATE`d instance still leaves its attributes unset, because the base row
+answers the receiver as built: #20621.
+Test: `t/oo/method/mu-buildall-method-rows.t`.
+
 ### 9.230 Slice 6: `.can` of a `Sub` or a `Routine` is `Mu.can`'s row (2026-12-09)
 
 `refactor/11276-code-can-gates` deletes the two `method == "can"` arms of
