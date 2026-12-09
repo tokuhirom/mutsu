@@ -638,7 +638,7 @@ fn stmt_list_inner(
                         || name.resolve().to_string(),
                         |package| format!("{package}::{}", name.resolve()),
                     );
-                    let first = lexical || super::simple::first_package_declaration(decl, &full);
+                    let first = lexical || action || super::simple::first_package_declaration(decl, &full);
                     let declarative = !action
                         && first
                         && !super::simple::nested_parent_rebound(decl)
@@ -683,7 +683,7 @@ fn stmt_list_inner(
                             &name.resolve(),
                             lexical_site.filter(|_| composed).unwrap_or_default(),
                         );
-                    } else if composed && super::simple::in_nested_scope() {
+                    } else if composed && declarative && super::simple::in_nested_scope() {
                         // An `our` package of a block or a routine binds its
                         // name there to the package it composed, which a
                         // parse-time `BEGIN` of the scope reaches by that name.

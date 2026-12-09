@@ -444,6 +444,20 @@ thread_local! {
     static UNIT_BEGIN_SEEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Whether a scope inside the unit's top level, open at the parse position,
+/// binds a constant or a sigilless term: a method of a package the parse
+/// composes there would not see it (#20166).
+// Cost: O(s), s = open scopes.
+pub(in crate::parser) fn nested_scope_binds_terms() -> bool {
+    SCOPES.with(|scopes| {
+        scopes
+            .borrow()
+            .iter()
+            .skip(1)
+            .any(|scope| !scope.compile_time_constants.is_empty() || !scope.term_symbols.is_empty())
+    })
+}
+
 /// Whether the parse position is inside a block of the unit rather than at
 /// its top level.
 // Cost: O(1).
