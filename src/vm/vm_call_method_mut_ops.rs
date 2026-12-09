@@ -1594,12 +1594,6 @@ impl Interpreter {
             skip_native = true;
         }
         if !skip_native
-            && matches!(method, "AT-KEY" | "keys" | "values")
-            && matches!(target.view(), ValueView::Instance { class_name, .. } if is_stash_class_name(class_name.as_str()))
-        {
-            skip_native = true;
-        }
-        if !skip_native
             && method == "keys"
             && target_name.starts_with('%')
             && loan_env!(self, var_hash_key_constraint(target_name)).is_some()

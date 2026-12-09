@@ -953,6 +953,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
             } else {
                 Vec::new()
             };
+            let mut unit_reached = Vec::new();
             if nested {
                 let (inner, unit_left): (Vec<_>, Vec<_>) = left
                     .iter()
@@ -961,6 +962,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
                     .partition(|(name, _)| inner_names.iter().any(|inner| inner == name));
                 super::begin_scope_vars::note_scope_left_values(&inner);
                 note_left_values(&unit_left);
+                unit_reached = unit_left;
             } else {
                 note_left_values(&left);
             }
@@ -994,11 +996,23 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
                 && super::begin_declares::note_scope_declared_var(body, &left)
             {
                 NESTED_REPLAY_RETURNED.with(|flag| flag.set(true));
-                return UnitBegin::Declared(Box::new(Stmt::ran_begin_replay(&begin, &left, None)));
+                return UnitBegin::Declared(Box::new(super::begin_declares::declared_replay(
+                    &begin,
+                    &left,
+                    &unit_reached,
+                )));
             }
             if !as_value && !nested && super::begin_declares::note_declared_var(body, bare, &left) {
                 REPLAY_RETURNED.with(|flag| flag.set(true));
-                return UnitBegin::Declared(Box::new(Stmt::ran_begin_replay(&begin, &left, None)));
+                let declared = super::begin_declares::declared_var_names(body);
+                let reached: Vec<_> = left
+                    .iter()
+                    .filter(|(name, _)| !declared.contains(name))
+                    .cloned()
+                    .collect();
+                return UnitBegin::Declared(Box::new(super::begin_declares::declared_replay(
+                    &begin, &left, &reached,
+                )));
             }
             // The unit adopts its pad (ADR-20166 §2.2): each variable the
             // `BEGIN` reached is bound to the container it ran against, so
@@ -1026,7 +1040,8 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
             if !replay.is_empty() && !as_value {
                 if nested {
                     NESTED_REPLAY_RETURNED.with(|flag| flag.set(true));
-                } else {
+                } else if !Stmt::is_begin_bind_replay(&replay) {
+                    // (One of bindings alone says it is a replay itself.)
                     REPLAY_RETURNED.with(|flag| flag.set(true));
                 }
             }
@@ -1183,8 +1198,15 @@ pub(in crate::parser) fn note_unit_prologue_effects_of(stmt: &Stmt) {
         UNIT_DECLARED_SYMBOLS.with(|declared| declared.set(true));
     }
     // The replay of a parse-time `BEGIN` (a `BEGIN` of plain assignments)
-    // is not one.
-    if REPLAY_RETURNED.with(|flag| flag.replace(false))
+    // is not one. A `BEGIN` of bindings alone says so itself (see
+    // `prologue_effects`), and leaves the flag to the declaration a declaring
+    // one's replay holds after it (`begin_declares::declared_replay`).
+    let bind_replay = matches!(
+        stmt,
+        Stmt::Phaser { kind: PhaserKind::Begin, body, .. } if Stmt::is_begin_bind_replay(body)
+    );
+    if !bind_replay
+        && REPLAY_RETURNED.with(|flag| flag.replace(false))
         && matches!(
             stmt,
             Stmt::Phaser {

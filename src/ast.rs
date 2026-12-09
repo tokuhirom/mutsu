@@ -3685,6 +3685,45 @@ impl Stmt {
             })
     }
 
+    /// The statements of `self` as the statement list it stands in holds
+    /// them. A parse-time `BEGIN my ...`'s replay that starts with the
+    /// bindings of the unit variables it reached
+    /// (`begin_declares::declared_replay`) is two: a `BEGIN` of those
+    /// bindings, then the blockless declaration. No source spells a literal
+    /// container, so no `BEGIN` the program wrote has that shape. Any other
+    /// statement is itself alone.
+    // Cost: O(s), s = statements of a `BEGIN`'s body.
+    pub(crate) fn into_list_members(self) -> Vec<Stmt> {
+        let split = match &self {
+            Stmt::Phaser {
+                kind: PhaserKind::Begin,
+                bare: true,
+                body,
+                ..
+            } if body.len() > 1 => Stmt::is_begin_bind_replay(&body[..body.len() - 1]),
+            _ => false,
+        };
+        if !split {
+            return vec![self];
+        }
+        let mut decl_phaser = self;
+        let Stmt::Phaser { body: own, .. } = &mut decl_phaser else {
+            unreachable!("checked above")
+        };
+        let declaration = own.split_off(own.len() - 1);
+        let body = std::mem::replace(own, declaration);
+        let binds = Stmt::Phaser {
+            spans: None,
+            kind: PhaserKind::Begin,
+            body,
+            condition: None,
+            end_index: None,
+            bare: false,
+            scope: 0,
+        };
+        vec![binds, decl_phaser]
+    }
+
     pub(crate) fn ran_begin_replay(
         begin: &Stmt,
         left: &[(String, crate::value::Value)],
