@@ -74,7 +74,7 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
             args,
             ..
         } => {
-            let mut name_node = name_from_identifier(name);
+            let mut name_node = subrule_name_node(name);
             // `<value:sym<number>>`: the adverb belongs to the name.
             let sym = args.as_deref().and_then(super::regex_sym::name_colonpairs);
             if let Some(colonpairs) = sym.clone() {
@@ -105,7 +105,7 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
             capturing,
             args,
         } => {
-            let mut name_node = name_from_identifier(name);
+            let mut name_node = subrule_name_node(name);
             let sym = args.as_deref().and_then(super::regex_sym::name_colonpairs);
             if let Some(colonpairs) = sym.clone() {
                 name_node.fields.push(colonpairs);
@@ -357,4 +357,19 @@ pub(super) fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstN
         class,
         fields,
     })
+}
+
+/// The `Name` of a named assertion: `<statement:if>` keeps its bare
+/// colonpairs on the name, as Raku's `deflongname` does.
+// Cost: O(n), n = length of the name.
+fn subrule_name_node(name: &str) -> RakuAstNode {
+    let Some((base, keys)) = super::regex_sym::split_true_colonpairs(name) else {
+        return name_from_identifier(name);
+    };
+    let mut node = name_from_identifier(base);
+    node.fields.push(RakuAstField {
+        name: Some("colonpairs"),
+        value: RakuAstFieldValue::List(super::regex_sym::true_colonpairs(&keys)),
+    });
+    node
 }

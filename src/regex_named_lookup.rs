@@ -166,6 +166,38 @@ pub(super) fn split_regex_arg_list(args: &str) -> Vec<String> {
     parts
 }
 
+/// Whether the `:` at byte `i` of a subrule target begins a colonpair of the
+/// rule's own name rather than an argument list. Raku's `deflongname` takes
+/// `name:ident` (no space either side, as in `<statement:if>` naming a proto
+/// candidate) as one name; only `<name: args>` with the colon set off from
+/// what follows passes arguments.
+// Cost: O(1).
+pub(crate) fn colon_extends_name(text: &str, i: usize) -> bool {
+    let prev_is_name_char = text[..i]
+        .chars()
+        .next_back()
+        .is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let next_starts_ident = text[i + 1..]
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_alphabetic() || c == '_');
+    prev_is_name_char && next_starts_ident
+}
+
+/// The byte offset of the first `:` that extends a plain subrule name with a
+/// bare colonpair (`statement:if`, `s:a:b`), or `None` when `name` is not
+/// such a name: an identifier followed by one or more `:ident` parts.
+// Cost: O(n), n = length of the name.
+pub(crate) fn name_colonpair_start(name: &str) -> Option<usize> {
+    let ident = |part: &str| {
+        let mut chars = part.chars();
+        chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            && chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+    };
+    let colon = name.find(':')?;
+    (ident(&name[..colon]) && name[colon + 1..].split(':').all(ident)).then_some(colon)
+}
+
 pub(super) fn find_top_level_call_colon(text: &str) -> Option<usize> {
     let mut paren_depth = 0usize;
     let mut bracket_depth = 0usize;
@@ -194,7 +226,7 @@ pub(super) fn find_top_level_call_colon(text: &str) -> Option<usize> {
             ':' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => {
                 let prev_is_colon = i > 0 && text[..i].ends_with(':');
                 let next_is_colon = text[i + 1..].starts_with(':');
-                if !prev_is_colon && !next_is_colon {
+                if !prev_is_colon && !next_is_colon && !colon_extends_name(text, i) {
                     return Some(i);
                 }
             }
