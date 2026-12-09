@@ -13,7 +13,7 @@
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
 use crate::runtime::Interpreter;
-use crate::value::{RuntimeError, Value};
+use crate::value::{RuntimeError, Value, ValueView};
 
 type Answer = Option<Result<Value, RuntimeError>>;
 
@@ -67,7 +67,14 @@ fn dump(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 }
 
 // Cost: O(n), n = chars of the rendered string.
-fn gist(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+fn gist(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    // Rakudo's `Mu:D` gist is its `raku`: a code object Rakudo declares no
+    // `gist` for (a `Block`) renders through its own `raku` row (§9.234).
+    if !matches!(t.view(), ValueView::Package(_))
+        && let Some(raku) = crate::builtins::method_table::code::answer(i, t, "raku", &[])
+    {
+        return Some(raku);
+    }
     Some(Ok(Interpreter::mu_gist_late(t)))
 }
 

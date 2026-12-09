@@ -6498,3 +6498,25 @@ lookup (`exception::answer`) never sees such a class, because its name is not
 No behaviour change. Test: `t/exceptions/exception-subclass-method-rows.t`.
 Finding filed: #20627 (`Exception.backtrace` on a type object answers
 `X::Method::NotFound`, not rakudo's `:D` invocant refusal).
+
+### 9.234 Slice 6: a code object's `gist`/`raku`/`callwith`/`nextwith` are rows (2026-12-09)
+
+`refactor/11276-code-render-call-rows` retires the name arms of
+`dispatch_routine_method` and `dispatch_sub_method` (`methods_sub.rs`) for
+`gist`, `raku`, `callwith` and `nextwith`. Only the non-rakudo `readonly`
+stays there.
+
+- `instances/code_render_rows.rs` declares `Routine.gist`, `Routine.raku` and
+  `Block.raku`, where Rakudo declares them. Each handler calls the renderer for
+  the receiver's kind: `routine_handle_render` for a `&name` handle,
+  `sub_render` for a `Sub`. Any other receiver declines.
+- A `Block` has no `gist` of its own in Rakudo: `Mu:D`'s `gist` is its `raku`.
+  `Mu.gist`'s late row now renders a code object through its `raku` row, which
+  answers the block's `-> $x { ... }` form as the deleted arm did.
+- `Code.callwith` and `Code.nextwith` are rows. Rakudo declares neither as a
+  method, but roast calls both on a code object (`S06-advanced/wrap.t`,
+  `S04-statements/goto.t`), so `rows_are_declared_by_rakudo` exempts them.
+  `nextwith`'s frame switch is `Interpreter::sub_nextwith`.
+- `.can('gist')`/`.can('raku')` of a sub now find the rows.
+
+No behaviour change. Test: `t/oo/method/code-render-call-method-rows.t`.

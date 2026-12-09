@@ -1,9 +1,8 @@
 //! The rendering of a code object, `gist` and `raku` (ADR-12523 slice 7).
 //!
 //! Rakudo declares `gist` and `raku` on `Routine` (and `raku` on `Block`), not
-//! on `Code`; the recognition table folds those owners into `Code`, so they
-//! are no `Code` rows. The by-name arms of `dispatch_routine_method` and
-//! `dispatch_sub_method` call these routines.
+//! on `Code`. Those owners' rows (`method_table::code_render_rows`, ADR-11276
+//! §9.234) call these routines.
 
 use super::*;
 use crate::value::signature::{make_signature_value, param_defs_to_sig_info};
@@ -13,7 +12,7 @@ impl Interpreter {
     /// registry (`ValueView::Routine`).
     // Cost: O(p) to render a signature of p parameters; a multi dispatcher's
     // proto form is O(c * p) over its c candidates.
-    pub(super) fn routine_handle_render(
+    pub(crate) fn routine_handle_render(
         &mut self,
         target: &Value,
         name: &str,
@@ -116,7 +115,7 @@ impl Interpreter {
     /// `gist` / `raku` of a `Sub` value (a routine, closure or block).
     // Cost: O(p) to render a signature of p parameters; a multi dispatcher's
     // proto form is O(c * p) over its c candidates.
-    pub(super) fn sub_render(
+    pub(crate) fn sub_render(
         &mut self,
         target: &Value,
         data: &crate::value::SubData,
