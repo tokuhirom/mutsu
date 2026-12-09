@@ -3603,6 +3603,7 @@ t/modules/batteries/text-csv-battery.t
 t/modules/batteries/uuid-battery.t
 t/modules/batteries/xml-battery.t
 t/modules/batteries/yaml-battery.t
+t/modules/begin-calls-package-our-sub.t
 t/modules/begin-in-package-body.t
 t/modules/begin-once-in-module-routine.t
 t/modules/begin-package-dynvar.t
