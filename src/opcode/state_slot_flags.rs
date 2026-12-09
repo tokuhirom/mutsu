@@ -149,4 +149,21 @@ impl CompiledCode {
         }
         names.into_boxed_slice()
     }
+
+    /// Whether some local of this chunk can reach the env by name: any slot
+    /// but a lean anonymous `state` scalar's (env-free, its metadata entry
+    /// unread), which neither mirrors into the env nor publishes a key there.
+    /// A routine body whose locals are all such slots writes nothing a caller
+    /// could see through its env, so it needs no env boundary of its own for
+    /// them (`call_compiled_function_fast`).
+    // Cost: O(1) for a chunk without `state`; else O(L), L = locals.
+    pub(crate) fn has_env_reaching_locals(&self) -> bool {
+        if self.state_locals.is_empty() {
+            return !self.locals.is_empty();
+        }
+        (0..self.locals.len()).any(|i| {
+            !(self.state_env_free.get(i).copied().unwrap_or(false)
+                && self.state_meta_unread.get(i).copied().unwrap_or(false))
+        })
+    }
 }

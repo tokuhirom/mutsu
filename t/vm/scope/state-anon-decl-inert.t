@@ -5,7 +5,7 @@ use Test;
 # variable still persists, still re-initializes per block clone, and still
 # accepts writes under a readonly topic.
 
-plan 9;
+plan 12;
 
 # In a loop body: one variable for every iteration.
 {
@@ -55,4 +55,18 @@ plan 9;
     for ^3 { @c.push: { $++ } }
     @c[0]() for ^2;
     is @c[0](), 2, 'anonymous state inside a closure created in a loop';
+}
+
+# A routine whose only local is such a variable runs in its caller's env:
+# the caller's lexicals and match state stay as they were.
+{
+    my $x = 5;
+    'abc' ~~ /b/;
+    sub only-anon() { $ = 99 }
+    only-anon() for ^3;
+    is $x, 5, 'a caller lexical is untouched';
+    is ~$/, 'b', "the caller's match state is untouched";
+    sub only-anon-dies() { $ = 1; die 'boom' if $++ > 0 }
+    try only-anon-dies() for ^3;
+    is $x, 5, 'a dying call leaves the caller lexical alone';
 }
