@@ -42,6 +42,9 @@ fn colonpair_value_text(expr: Expr) -> Option<String> {
             if let Some(value) = crate::parser::stmt::simple::lookup_compile_time_constant(name) {
                 return Some(value);
             }
+            if let Some(text) = crate::parser::stmt::simple::lookup_enum_value_text(name) {
+                return Some(text);
+            }
             if name == "True" || name == "False" {
                 return Some(name.clone());
             }
