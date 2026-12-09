@@ -829,6 +829,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
     } else {
         (Vec::new(), Vec::new())
     };
+    let lexical_types = super::begin_scope_vars::scope_lexical_types();
     let unit = crate::compile_time_loader::UnitAtParse {
         uses: &uses,
         vars: &vars,
@@ -838,6 +839,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         subs: &subs,
         inner_names: &inner_names,
         inner_symbols: &inner_symbols,
+        lexical_types: &lexical_types,
     };
     match crate::compile_time_loader::run_begin(&begin, &unit) {
         crate::compile_time_loader::BeginOutcome::Ran(left, value) => {

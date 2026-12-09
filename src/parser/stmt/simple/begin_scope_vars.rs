@@ -40,6 +40,10 @@ pub(in crate::parser) struct BeginScopeVars {
     /// The `sub`s the scope's finished statements declare (not `multi`), by
     /// name, for a `use M &name` that hands one to the module (#20289).
     subs: Vec<(String, Stmt)>,
+    /// The lexical classes (`my class K`) the scope's finished statements
+    /// declare and the parse composed, by name, with the declaration-site
+    /// key each registered under (ADR-0047 D1).
+    types: Vec<(String, String)>,
 }
 
 /// How a parse-time `BEGIN` reaches a variable a scope declares.
@@ -303,4 +307,42 @@ pub(in crate::parser) fn code_arg_value(name: &str) -> Option<Value> {
             crate::compile_time_loader::parse_time_routine(name)
         }
     }
+}
+
+/// Note `name`, a lexical class the current scope's statement just declared,
+/// which the parse composed under the declaration-site key `site_key`
+/// (ADR-0047 D1): a parse-time `BEGIN` of this scope reaches it.
+// Cost: O(1) amortized.
+pub(in crate::parser) fn note_composed_lexical_type(name: &str, site_key: String) {
+    SCOPES.with(|scopes| {
+        if let Some(scope) = scopes.borrow_mut().last_mut() {
+            let types = &mut scope.begin_scope_vars.types;
+            types.retain(|(known, _)| known != name);
+            types.push((name.to_string(), site_key));
+        }
+    });
+}
+
+/// The parse-composed lexical classes the open scopes make visible at the
+/// parse position, by name, with their declaration-site keys. The innermost
+/// scope that binds a name decides: a nearer type of that name the parse
+/// did not compose hides an outer composed one.
+// Cost: O(n), n = names the open scopes bind.
+pub(in crate::parser) fn scope_lexical_types() -> Vec<(String, String)> {
+    SCOPES.with(|scopes| {
+        let scopes = scopes.borrow();
+        let mut seen = rustc_hash::FxHashSet::default();
+        let mut out = Vec::new();
+        for scope in scopes.iter().rev() {
+            for (name, key) in scope.begin_scope_vars.types.iter().rev() {
+                if seen.insert(name.clone()) {
+                    out.push((name.clone(), key.clone()));
+                }
+            }
+            for name in scope.bound_names() {
+                seen.insert(name.clone());
+            }
+        }
+        out
+    })
 }

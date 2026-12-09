@@ -248,8 +248,17 @@ impl Interpreter {
         } else {
             Vec::new()
         };
-        let unit_type = |name: &str| {
+        // A lexical class of a scope around it (or of the unit's top level)
+        // the parse composed under its declaration-site key, which the run
+        // binds the name to (ADR-20414; ADR-0047 D1).
+        let lexical_type = |name: &str| {
             (!nested || program_nested)
+                && is_program_parse()
+                && unit.lexical_types.iter().any(|(known, _)| known == name)
+        };
+        let unit_type = |name: &str| {
+            lexical_type(name)
+                || (!nested || program_nested)
                 && is_program_parse()
                 && !inner_symbol(name)
                 && (self
@@ -529,6 +538,15 @@ impl Interpreter {
                 let package = Value::package(crate::symbol::Symbol::intern(stub));
                 let previous = self.env.insert(stub.clone(), package);
                 stub_bindings.push((stub.clone(), previous));
+            }
+        }
+        // So are the parse-composed lexical classes it names, each bound to
+        // its declaration-site key.
+        if (!nested || program_nested) && is_program_parse() {
+            for (name, key) in unit.lexical_types {
+                let package = Value::package(crate::symbol::Symbol::intern(key));
+                let previous = self.env.insert(name.clone(), package);
+                stub_bindings.push((name.clone(), previous));
             }
         }
         let result = crate::runtime::begin_fragment_imports::with_begin_fragment_run(|| {
