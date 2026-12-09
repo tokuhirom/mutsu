@@ -249,7 +249,19 @@ impl Interpreter {
             // given a container-less value holds exactly that value, so a later
             // `$!a = ...` dies "Cannot assign to an immutable value" (as after
             // `$!a := 5`); ValueClass's TWEAK freezes attributes this way.
-            let bound = if meta_str_of(&meta_value(meta, "sigil")) == "$" {
+            // A native integer attribute holds the bare value, wrapped to its
+            // width (Binary::Structured binds a `uint8` 255 into an `int8`
+            // attribute and reads -1); a native slot has no container, so it
+            // stays assignable.
+            let native_int = match meta.as_map().get("type").map(Value::view) {
+                Some(ValueView::Package(ty)) => self
+                    .native_int_binding_type(&ty.resolve())
+                    .map(str::to_string),
+                _ => None,
+            };
+            let bound = if let Some(native) = native_int {
+                crate::runtime::types::wrap_native_int_for_binding(self, &native, new_val.clone())?
+            } else if meta_str_of(&meta_value(meta, "sigil")) == "$" {
                 Self::readonly_value_binding(new_val.clone(), crate::ast::ReadonlyKind::Immutable)
             } else {
                 new_val.clone()
