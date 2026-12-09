@@ -1,6 +1,7 @@
 //! The sigilless names a `BEGIN` body (or a routine it calls) binds itself:
-//! a `\a` parameter of a block or routine in it, and a `my \x` declaration.
-//! A term the body names that is one of them is the body's own, not a term of
+//! a `\a` parameter of a block or routine in it, a `my \x` declaration, and
+//! the routine name of a `my &f` declaration (which `f(...)` calls). A term or
+//! callee the body names that is one of them is the body's own, not one of
 //! its unit.
 
 use crate::ast::{ParamDef, Stmt};
@@ -29,10 +30,12 @@ impl OwnTerms {
 
 impl<'ast> Visit<'ast> for OwnTerms {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if let Stmt::VarDecl { name, marks, .. } = stmt
-            && marks.sigilless_decl
-        {
-            self.note(name);
+        if let Stmt::VarDecl { name, marks, .. } = stmt {
+            if marks.sigilless_decl {
+                self.note(name);
+            } else if let Some(routine) = name.strip_prefix('&') {
+                self.note(routine);
+            }
         }
         walk_stmt(self, stmt);
     }
