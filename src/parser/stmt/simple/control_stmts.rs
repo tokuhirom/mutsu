@@ -975,16 +975,16 @@ pub(crate) fn known_call_stmt(input: &str) -> PResult<'_, Stmt> {
         let stmt = crate::parser::primary::ident::slipped_control_stmt(&name, slip, flow);
         return parse_statement_modifier(after, stmt);
     }
+    // A bare `proceed` / `succeed` takes a statement modifier like any other
+    // statement (`proceed unless .done;`, Spit's `Spit::Repo`).
     if name == "proceed" && !is_user_declared_sub("proceed") {
-        let (rest, _) = opt_char(rest, ';');
-        return Ok((rest, Stmt::Proceed));
+        return parse_statement_modifier(rest, Stmt::Proceed);
     }
     if name == "succeed" {
         // `succeed EXPR` should call the builtin function with payload;
         // only bare `succeed` maps to the control-flow statement form.
         if rest.is_empty() || rest.starts_with(';') || is_stmt_modifier_keyword(rest) {
-            let (rest, _) = opt_char(rest, ';');
-            return Ok((rest, Stmt::Succeed));
+            return parse_statement_modifier(rest, Stmt::Succeed);
         }
     }
     // A lexical `&done` (a `my &done`, or a `&done`/`:&done` Callable param —
