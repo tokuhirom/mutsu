@@ -13,7 +13,10 @@
 //! - `ACCEPTS` collapses: `(1|2).ACCEPTS(2)` is `True`, each value's
 //!   `ACCEPTS` of the topic combined by the junction's kind, and a junction
 //!   topic is matched as a whole (Rakudo's `BOOLIFY-ACCEPTS`). It is the
-//!   smartmatch `topic ~~ junction`, so the two cannot disagree.
+//!   smartmatch `topic ~~ junction`, so the two cannot disagree;
+//! - `map` takes the junction as one item instead of threading over its
+//!   values (Rakudo's `map(Junction $:: |c)` is `(self,).map(|c)`), so
+//!   `(1|2).map(*+1)` is a one-element `Seq` holding `any(2, 3)`.
 
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
@@ -49,6 +52,16 @@ pub(super) static ROWS: &[MethodRow] = &[
             .or(RowFlags::ANY_ARGS)
             .or(RowFlags::OBJECT_ARGS)
             .or(RowFlags::JUNCTION_ARGS),
+        named: &[],
+    },
+    MethodRow {
+        owner: "Junction",
+        name: "map",
+        arity: 1,
+        handler: Handler::Interp(map),
+        flags: RowFlags::OWNER_ONLY
+            .or(RowFlags::ANY_ARGS)
+            .or(RowFlags::OBJECT_ARGS),
         named: &[],
     },
 ];
@@ -126,4 +139,13 @@ fn accepts(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answ
     }
     let topic = args.first()?;
     Some(i.try_smart_match(topic, t).map(Value::truth))
+}
+
+/// `Junction.map(&code)`: the junction mapped as one item.
+// Cost: O(1) to build the `Seq`, plus one call of the code when it is pulled.
+fn map(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    if !matches!(t.view(), ValueView::Junction { .. }) {
+        return None;
+    }
+    Some(i.dispatch_map_method(t.clone(), args.to_vec()))
 }
