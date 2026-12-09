@@ -3351,6 +3351,11 @@ impl Interpreter {
                     // A slot-closed topic can already be the source element's
                     // cell while env `_` still names an older iteration.
                     let mut caller_topic_cell: Option<Value> = None;
+                    // An rw/raw/sigilless parameter whose writeback root is an
+                    // `@`/`%` variable: dropped after the bind when the
+                    // parameter holds that variable's own node (ADR-19693
+                    // stage 4).
+                    let mut raw_aggregate_root = false;
                     // The dynamic variable (`*OUT`) a scalar `is rw`/`is raw`
                     // param aliases, which takes no shared cell here.
                     let mut dynamic_source: Option<String> = None;
@@ -3492,6 +3497,7 @@ impl Interpreter {
                             // `inner(\container)` calling `Replace.replace(container)`).
                             let writeback_source =
                                 self.resolve_sigilless_alias_source_name(&source_name);
+                            raw_aggregate_root = writeback_source.starts_with(['@', '%']);
                             // Preserve the caller slot even when the compiler did not attach
                             // an arg-source descriptor (for example a raw parameter reached
                             // through a multi candidate). Nested calls can report the same
@@ -4536,6 +4542,21 @@ impl Interpreter {
                     }
                     if let Some(source_name) = alias_writeback_source {
                         rw_bindings.push((storage_name.to_string(), source_name));
+                    }
+                    // The rw/raw/sigilless twin: a parameter holding its root
+                    // `@`/`%` variable's own node shares every store, `v = LIST`
+                    // included (`@a.STORE(LIST)` in place), so its writeback
+                    // entries are dropped.
+                    if raw_aggregate_root
+                        && !pd.is_does_target()
+                        && self.env.get(storage_name.as_ref()).is_some_and(|bound| {
+                            crate::value::identity::same_aggregate_node(
+                                bound,
+                                &unwrap_varref_value(raw_arg.clone()).deref_container(),
+                            )
+                        })
+                    {
+                        rw_bindings.retain(|(param, _)| param != storage_name.as_ref());
                     }
                     if let Some(sub_params) = &pd.sub_signature {
                         let target = self
