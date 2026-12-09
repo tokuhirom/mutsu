@@ -19,4 +19,4 @@ A typed parameter read in the prologue gave `Any` instead of its type object. Th
 applies only when an earlier `BEGIN` is kept there. A typed `&` parameter (`Int &cb`) still keeps
 its `BEGIN` in the prologue, since its BEGIN-time value is a parameterized `Callable`.
 
-In `t/control/begin-prologue-inner-calls.t`, 25 nested BEGINs are now kept, down from 26.
+In `t/control/begin-prologue-inner-calls.t`, 24 nested BEGINs are now kept, down from 26 together with #20806 (the `.EVAL` method form).
