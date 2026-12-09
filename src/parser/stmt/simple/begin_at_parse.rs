@@ -848,6 +848,12 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
     if DOC_PHASER_PARSE.with(std::cell::Cell::get) {
         return UnitBegin::Kept;
     }
+    // The parse that rebuilds the unit's tree for `$*CU` from its source
+    // (`slang_replay::replayed_compunit`) runs nothing: the unit's own parse
+    // already ran or kept each `BEGIN`, and the tree holds it as written.
+    if crate::slang_replay::replaying() {
+        return UnitBegin::Kept;
+    }
     // A `BEGIN` in a block, a routine or a package body is a candidate too:
     // the loader runs one only in a `Str.AST` unit (ADR-18342 slice 4).
     let nested = super::in_nested_scope() || super::statement_package().is_some();

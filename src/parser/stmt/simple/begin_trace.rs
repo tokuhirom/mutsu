@@ -1,6 +1,7 @@
 //! `MUTSU_TRACE=begin` reports of the unit-level `BEGIN`s the parse leaves in
 //! the BEGIN-time prologue, and why: the measurement ADR-20166 §2.4's close
-//! condition reads.
+//! condition reads. The parse that only rebuilds a unit's tree for `$*CU`
+//! (`slang_replay::replaying`) reports nothing: the unit's own parse did.
 
 use crate::ast::Stmt;
 
@@ -9,7 +10,7 @@ use crate::ast::Stmt;
 /// condition reads.
 // Cost: O(1) unless tracing; O(n) then, n = size of `body`.
 pub(super) fn trace_kept(body: &[Stmt], nested: bool, why: &str) {
-    if !crate::trace::is_enabled("begin") {
+    if !crate::trace::is_enabled("begin") || crate::slang_replay::replaying() {
         return;
     }
     let mut shown = format!("{body:?}");
@@ -27,7 +28,7 @@ pub(super) fn trace_kept(body: &[Stmt], nested: bool, why: &str) {
 /// it"): what ADR-20166 §2.4's measurement attributes those BEGINs to.
 // Cost: O(1) unless tracing; O(n) then, n = size of `stmt`.
 pub(super) fn trace_prologue_effect(stmt: &Stmt) {
-    if !crate::trace::is_enabled("begin") {
+    if !crate::trace::is_enabled("begin") || crate::slang_replay::replaying() {
         return;
     }
     let mut shown = format!("{stmt:?}");
@@ -44,7 +45,7 @@ pub(super) fn trace_prologue_effect(stmt: &Stmt) {
 /// which holds every later `BEGIN` of the unit in the prologue.
 // Cost: O(1) unless tracing.
 pub(in crate::parser) fn trace_effect_reason(why: &str) {
-    if !crate::trace::is_enabled("begin") {
+    if !crate::trace::is_enabled("begin") || crate::slang_replay::replaying() {
         return;
     }
     crate::trace::trace_log!(
@@ -59,7 +60,7 @@ pub(in crate::parser) fn trace_effect_reason(why: &str) {
 /// unit in the prologue.
 // Cost: O(1) unless tracing; O(n) then, n = size of `stmt`.
 pub(super) fn trace_nested_effect(stmt: &Stmt) {
-    if !crate::trace::is_enabled("begin") {
+    if !crate::trace::is_enabled("begin") || crate::slang_replay::replaying() {
         return;
     }
     let mut shown = format!("{stmt:?}");
