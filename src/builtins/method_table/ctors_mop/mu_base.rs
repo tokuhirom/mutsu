@@ -137,6 +137,12 @@ pub(super) static ROWS: &[MethodRow] = &[
     base_row!("perl", |interp, target, _args, _named| {
         Some(interp.call_method_with_values(target.clone(), "raku", Vec::new()))
     }),
+    // `Mu.Stringy` is `self.Str` (§9.222): the receiver's own `Str`, a user
+    // one included, so `$o.Mu::Stringy` of a class with a `Str` answers it.
+    // Cost: one method call, the receiver's `Str`.
+    base_row!("Stringy", |interp, target, _args, _named| {
+        Some(interp.call_method_with_values(target.clone(), "Str", Vec::new()))
+    }),
     // `Mu.say`, `Mu.print`, `Mu.put` and `Mu.note`: write the receiver's `gist` or
     // `Str` to `$*OUT` (`$*ERR` for `note`) -- what a user `method say { ...
     // callsame }` reaches. An `IO::CatHandle` has write methods of its own and

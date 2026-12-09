@@ -6287,6 +6287,34 @@ joins the list, so the junction is returned whole on every path, as in
 Rakudo. `t/oo/method/vm-entry-duplicate-method-rows.t` pins the four answers
 through literal and dynamic names.
 
+### 9.222 Slice 6: the table names `Grammar`'s parse methods; `Mu.Stringy` is a row (2026-12-09)
+
+`refactor/11276-grammar-parse-gate` deletes the last quoted-name arm for
+`parse`/`subparse`/`parsefile` in `dispatch_method_by_name_1`. The three were
+already `Grammar`'s `OWNER_ONLY` rows (§9.46), but the dispatcher matched the
+names itself before asking the owner. It now asks the table whether `Grammar`
+declares the method (`owner_declares_sym`), then checks the receiver is a
+grammar that does not declare its own; the row's handler reads a `Proxy`
+argument (an `is mooish` attribute) through its `FETCH`, which the arm used to
+do, so a deferral that reaches the row gets the same reading.
+
+The rows also pass their selected operation (§9.218): a `GrammarParse`
+(`Parse`, `Subparse`, `Parsefile`) reaches `dispatch_package_parse` and the
+wrapped-start-rule terminal, which used to compare the method name to decide
+whether the match must cover the whole text or read a file. The five places
+that asked "is this one of `Grammar`'s parse methods?" by spelling the three
+names (the deferral frame in `class_dispatch` and `method_dispatch_frame`,
+WALK's built-in candidates, `.^find_method`'s grammar fallback and the VM's
+call-site route) ask `GrammarParse::of` instead.
+
+The qualified-call path (`$o.Mu::perl`, `$o.Mu::Stringy`) renamed `perl` to
+`raku` and `Stringy` to `Str` before asking `Mu`'s base rows. `Mu.perl` has
+been a row since §9.152, and `Mu.Stringy` becomes one here: Rakudo declares it
+as `self.Str`, so it asks the receiver's own `Str`. The rename answered `Mu`'s
+`Str` instead, so `$o.Mu::Stringy` of a class with a `Str` method rendered
+`A<id>` where Rakudo answers that method's string; that is fixed. Tests:
+`t/grammar/grammar-parse-method-rows.t`, `t/types/mu-stringy-base-row.t`.
+
 ### 9.223 Slice 6: `Mu.CREATE` is a row (2026-12-09)
 
 `refactor/11276-mu-create-row` deletes the two `method == "CREATE"` gates of

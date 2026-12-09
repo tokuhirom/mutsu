@@ -435,10 +435,10 @@ impl Interpreter {
         // fallback no write reaches, so walking those too would only compare
         // every unchanged system name in scope on every force (#9170).
         for (k, v) in gather_result_env.overlay_iter() {
-            if !saved_env.contains_key_sym(*k) {
-                continue;
-            }
-            if body_declared.contains(k) {
+            // The set probe first: it is O(1), while the consumer probe walks
+            // the consumer's chain and, inside a module's closure, every
+            // capture fallback on it (#19680).
+            if body_declared.contains(k) || !saved_env.contains_key_sym(*k) {
                 continue;
             }
             if let Some(initial) = initial_env.get_sym(*k) {

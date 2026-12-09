@@ -119,6 +119,15 @@ fn role_body_declares(stmt: &Stmt) -> bool {
         Stmt::DoesDecl { args, .. } => args
             .as_deref()
             .is_none_or(|args| args.iter().all(is_closed)),
+        // A term constant whose value the parse computed (ADR-20414):
+        // binding the value again at a specialization is unobserved.
+        Stmt::VarDecl {
+            constant: Some(crate::ast::ConstantSigil::Term),
+            expr: Expr::Literal(_),
+            is_export: false,
+            custom_traits,
+            ..
+        } => custom_traits.is_empty(),
         _ => false,
     }
 }

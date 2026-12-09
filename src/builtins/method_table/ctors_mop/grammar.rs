@@ -10,17 +10,17 @@
 //! so a grammar's own `new` runs once per parse (#13731).
 
 use crate::builtins::method_table::{Handler, MethodRow, RowFlags};
-use crate::runtime::Interpreter;
+use crate::runtime::{GrammarParse, Interpreter};
 use crate::value::{RuntimeError, Value};
 
 macro_rules! row {
-    ($name:literal) => {
+    ($op:ident) => {
         MethodRow {
             owner: "Grammar",
-            name: $name,
+            name: GrammarParse::$op.name(),
             arity: 2,
             handler: Handler::Interp(|interp, target, args, _named| {
-                grammar_parse(interp, target, $name, args)
+                grammar_parse(interp, target, GrammarParse::$op, args)
             }),
             // Besides `:rule`, `:args` and `:actions` (`:enc` of `parsefile`),
             // the methods hand `%_` to the cursor they start (`:pos`), so
@@ -33,7 +33,7 @@ macro_rules! row {
     };
 }
 
-pub(super) static ROWS: &[MethodRow] = &[row!("parse"), row!("parsefile"), row!("subparse")];
+pub(super) static ROWS: &[MethodRow] = &[row!(Parse), row!(Parsefile), row!(Subparse)];
 
 /// Run `method` on the grammar `target` (a type object or an instance). `args`
 /// is the receiver followed by the call's own arguments, named ones included
@@ -43,7 +43,7 @@ pub(super) static ROWS: &[MethodRow] = &[row!("parse"), row!("parsefile"), row!(
 fn grammar_parse(
     interp: &mut Interpreter,
     target: &Value,
-    method: &str,
+    method: GrammarParse,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
     let class_name = match interp.grammar_receiver_class(target) {
@@ -51,5 +51,19 @@ fn grammar_parse(
         Ok(None) => return None,
         Err(error) => return Some(Err(error)),
     };
-    Some(interp.dispatch_package_parse_on(Some(target), &class_name, method, &args[1..]))
+    // The text to parse is read through a Proxy argument (an `is mooish`
+    // attribute: `Recipe.subparse($!recipe)`), not parsed as the Proxy's own
+    // name.
+    let mut call_args = Vec::with_capacity(args.len().saturating_sub(1));
+    for arg in &args[1..] {
+        if arg.is_proxy_value() {
+            match interp.auto_fetch_proxy(arg) {
+                Ok(value) => call_args.push(value),
+                Err(error) => return Some(Err(error)),
+            }
+        } else {
+            call_args.push(arg.clone());
+        }
+    }
+    Some(interp.dispatch_package_parse_on(Some(target), &class_name, method, &call_args))
 }

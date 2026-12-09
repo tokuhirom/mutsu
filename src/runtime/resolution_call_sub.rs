@@ -931,7 +931,7 @@ impl Interpreter {
                     .env
                     .get("__mutsu_token_method_wrapper_parse_method")
                     .and_then(|m| m.as_str())
-                    .map(str::to_string)
+                    .and_then(super::GrammarParse::of)
                 {
                     let (parse_args, cp_position): (Vec<Value>, Option<(usize, bool)>) = match data
                         .env
@@ -955,7 +955,7 @@ impl Interpreter {
                     };
                     let parsed = self.run_wrapped_start_rule_terminal(
                         &pkg,
-                        &method,
+                        method,
                         &parse_args,
                         cp_position,
                     )?;

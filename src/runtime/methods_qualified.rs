@@ -318,13 +318,8 @@ impl Interpreter {
         // `$o.Mu::gist` is `Mu`'s own method, whatever the receiver's class
         // overrides: the base candidate a deferral chain ends at (ADR-11276
         // §9.56, §9.150). `Any` and `Cool` declare none of these, so their
-        // qualified call reaches `Mu`'s. `perl` is `raku`, and `Stringy` of a
-        // `Mu` is its `Str`.
-        let actual_method = match actual_method {
-            "perl" => "raku",
-            "Stringy" => "Str",
-            other => other,
-        };
+        // qualified call reaches `Mu`'s. `Mu.perl` and `Mu.Stringy` are rows
+        // that ask the receiver's own `raku`/`Str` (§9.152, §9.222).
         crate::builtins::method_table::invoke_base(
             self,
             "Mu",

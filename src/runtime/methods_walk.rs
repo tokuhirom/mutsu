@@ -715,10 +715,7 @@ impl Interpreter {
 /// so there is no `ClassDef.methods` table to consult; this records the
 /// well-known WALKable methods per built-in type.
 fn builtin_type_has_method(type_name: &str, method: &str) -> bool {
-    matches!(
-        (type_name, method),
-        ("Grammar", "parse" | "subparse" | "parsefile")
-    )
+    type_name == "Grammar" && super::GrammarParse::of(method).is_some()
 }
 
 /// Build a minimal `ParamDef` for a WALK candidate closure: a single positional
