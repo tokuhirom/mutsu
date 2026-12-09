@@ -206,6 +206,15 @@ impl Interpreter {
         } else {
             target
         };
+        // A method call decontainerizes its invocant: a Proxy answered by an
+        // `is rw` method (`$headers.Content-Type.charset = 'x'`, where
+        // `Content-Type` hands back `return-rw Proxy.new(...)`) is FETCHed, and
+        // the assignment goes through the method of the value it yields.
+        let target = if target.is_proxy_value() {
+            self.auto_fetch_proxy(&target)?
+        } else {
+            target
+        };
         // An `is repr('CStruct')` handle keeps no Raku attributes: its fields
         // live in the C struct its `address` points at, so an assignment has to
         // write native memory (`$bind.buffer = $addr`). Without this the write
