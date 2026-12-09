@@ -8679,6 +8679,10 @@ pub(crate) struct CompiledCode {
     /// Lazily-built static half of the env-free declaration predicate per
     /// local slot (see [`CompiledCode::env_free_decl_static`]).
     pub(crate) env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
+    /// Lazily-built: the name constants of the `SetVarDynamic` ops that
+    /// declare a lean anonymous `state` scalar (see
+    /// [`CompiledCode::lean_anon_state_decl`]).
+    pub(crate) lean_anon_state_decl_names: std::sync::OnceLock<Box<[u32]>>,
     /// Lazily-built: the `stmt_pool` length when every pool body was a
     /// compiled closure literal, else `usize::MAX` (see
     /// [`CompiledCode::stmt_pool_runs_by_name`]).
@@ -9504,6 +9508,7 @@ impl CompiledCode {
             local_read_plain: std::sync::OnceLock::new(),
             native_int_step_slots: std::sync::OnceLock::new(),
             env_free_decl_slots: std::sync::OnceLock::new(),
+            lean_anon_state_decl_names: std::sync::OnceLock::new(),
             stmt_pool_closure_len: std::sync::OnceLock::new(),
             self_declared_names_memo: std::sync::OnceLock::new(),
             borrow_call_sites: std::sync::OnceLock::new(),

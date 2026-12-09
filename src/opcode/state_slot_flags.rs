@@ -78,4 +78,95 @@ impl CompiledCode {
             .and_then(|rest| rest.strip_suffix("__"))
             .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
     }
+
+    /// Whether a `SetVarDynamic` op naming constant `name_idx` declares a
+    /// lean anonymous `state` scalar, whose declaration step needs nothing:
+    /// a minted anonymous name whose slot is env-free and whose metadata
+    /// entry has no reader (both flags above). Every effect of that op is
+    /// keyed by the variable's name -- the dynamic flag, the type constraint,
+    /// the atomic key, the readonly mark, and the block/loop declaration sets
+    /// that a by-name restore or a closure's per-iteration capture consult --
+    /// and nothing can reach this name: no source text spells it, no closure
+    /// has it free, and the env never holds it. `StateVarInit` unmarks the
+    /// slot itself on every execution. The op's own flags (`Keep`, not
+    /// dynamic, untyped, not a bind) are the caller's to check.
+    // Cost: O(k) after the first call per chunk, k = lean anonymous `state`
+    // declarations of the chunk (almost always 0 or 1); O(o + L) once, o =
+    // ops, L = locals.
+    pub(crate) fn lean_anon_state_decl(&self, name_idx: u32) -> bool {
+        if self.state_locals.is_empty() {
+            return false;
+        }
+        self.lean_anon_state_decl_names
+            .get_or_init(|| self.lean_anon_state_decl_compute())
+            .contains(&name_idx)
+    }
+
+    /// Whether `op` is a `SetVarDynamic` with nothing to do: the declaration
+    /// of a lean anonymous `state` scalar ([`Self::lean_anon_state_decl`]),
+    /// which keeps its binding (`DeclReset::Keep`), is not dynamic, has no
+    /// type to seed and is no `:=` bind.
+    // Cost: as `lean_anon_state_decl`.
+    #[inline]
+    pub(crate) fn set_var_dynamic_is_inert(&self, op: &crate::opcode::OpCode) -> bool {
+        matches!(
+            op,
+            crate::opcode::OpCode::SetVarDynamic {
+                name_idx,
+                dynamic: false,
+                reset: crate::opcode::DeclReset::Keep,
+                type_follows: false,
+                bind_declaration: false,
+                ..
+            } if self.lean_anon_state_decl(*name_idx)
+        )
+    }
+
+    // Cost: O(o + L), o = ops, L = locals.
+    fn lean_anon_state_decl_compute(&self) -> Box<[u32]> {
+        let mut names = Vec::new();
+        for op in &self.ops {
+            let crate::opcode::OpCode::SetVarDynamic { name_idx, .. } = op else {
+                continue;
+            };
+            let Some(name) = self
+                .constants
+                .get(*name_idx as usize)
+                .and_then(|c| c.as_str())
+            else {
+                continue;
+            };
+            if !Self::is_minted_anon_state_name(name) {
+                continue;
+            }
+            let slots: Vec<usize> = (0..self.locals.len())
+                .filter(|&i| self.locals[i] == name)
+                .collect();
+            if let [slot] = slots[..]
+                && self.state_env_free.get(slot).copied().unwrap_or(false)
+                && self.state_meta_unread.get(slot).copied().unwrap_or(false)
+                && !names.contains(name_idx)
+            {
+                names.push(*name_idx);
+            }
+        }
+        names.into_boxed_slice()
+    }
+
+    /// Whether some local of this chunk can reach the env by name: any slot
+    /// but a lean anonymous `state` scalar's (env-free, its metadata entry
+    /// unread), which neither mirrors into the env nor publishes a key there.
+    /// A routine body whose locals are all such slots writes nothing a caller
+    /// could see through its env, so it needs no env boundary of its own for
+    /// them (`call_compiled_function_fast`).
+    // Cost: O(1) for a chunk without `state`; else O(L), L = locals.
+    pub(crate) fn has_env_reaching_locals(&self) -> bool {
+        if self.state_locals.is_empty() {
+            return !self.locals.is_empty();
+        }
+        (0..self.locals.len()).any(|i| {
+            !(self.state_env_free.get(i).copied().unwrap_or(false)
+                && self.state_meta_unread.get(i).copied().unwrap_or(false))
+        })
+    }
 }

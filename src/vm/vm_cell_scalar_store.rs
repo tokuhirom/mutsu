@@ -67,10 +67,7 @@ impl Interpreter {
         let Some(desc) = Self::cell_scalar_store_desc(code, idx) else {
             return Ok(false);
         };
-        if !self.mark_ctx.store_flags_clear()
-            || !self.set_local_scalar_metadata_lanes_clear(code, idx, desc)
-            || Self::slot_type_constraint_possible(code, idx)
-        {
+        if !self.mark_ctx.store_flags_clear() || Self::slot_type_constraint_possible(code, idx) {
             return Ok(false);
         }
         if !self
@@ -101,7 +98,9 @@ impl Interpreter {
                     .is_plain_scalar_store_slot()
             }
         };
-        if !plain_content {
+        // The metadata lanes, asked once the cell is known to hold a plain
+        // scalar, which settles their bound-slice lane without a second deref.
+        if !plain_content || !self.set_local_plain_cell_metadata_lanes_clear(code, idx, desc) {
             return Ok(false);
         }
         // The overlay probe of the plain fast path, for the same reason -- with

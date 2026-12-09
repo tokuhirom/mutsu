@@ -992,6 +992,9 @@ fn build_in(
                         &[interp, codep, opidx, fnsp],
                     )?;
                     check_status(&mut b, status);
+                } else if code.set_var_dynamic_is_inert(op) {
+                    // A lean anonymous `state $`'s declaration: nothing to
+                    // emit (`CompiledCode::set_var_dynamic_is_inert`).
                 } else if matches!(op, OpCode::SetVarDynamic { .. }) {
                     // A `my` declaration's binding step: its body without the
                     // interpreter dispatch.

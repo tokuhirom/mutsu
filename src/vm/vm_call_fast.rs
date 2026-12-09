@@ -65,7 +65,10 @@ impl Interpreter {
         // no-op (nothing to remove), but still causes an Arc clone that
         // raises the refcount and triggers O(env_size) deep clones on
         // any env write inside the function body (e.g. `$ = expr`).
-        let has_locals = !cf.code.locals.is_empty();
+        // A lean anonymous `state $` slot never reaches the env (see
+        // `CompiledCode::has_env_reaching_locals`), so a body whose only
+        // locals are such slots counts as local-free here (#7573).
+        let has_locals = cf.code.has_env_reaching_locals();
         // Scoped-overlay pilot (docs/vm-dual-store.md Slice 6): instead of cloning
         // the whole caller env and merging non-local writes back with an
         // O(full-env) scan, install an empty scoped overlay over the caller. The
