@@ -6422,3 +6422,17 @@ in the row). Test: `t/oo/method/str-coerce-method-rows.t`.
 not a method (rakudo's `Regex.^lookup("CALL-ME")` finds none).
 
 Test: `t/regex/match/match-late-method-rows.t`.
+
+### 9.230 Slice 6: `.can` of a `Sub` or a `Routine` is `Mu.can`'s row (2026-12-09)
+
+`refactor/11276-code-can-gates` deletes the two `method == "can"` arms of
+`dispatch_routine_method` and `dispatch_sub_method` (`methods_sub.rs`). Each
+answered `.can` from a hard-coded list of twenty-odd method names, with a
+`Code` method object for a hit. `Mu.can`'s late row (§9.225) answers every
+callable receiver before the callable dispatch is reached, so the arms were
+unreachable; their list had drifted too (it named `callwith`, which rakudo's
+`Code` does not declare and `&f.can("callwith")` already denied).
+
+No behaviour change. `.can` still lists fewer candidates than rakudo for a few
+names (`cando`, `raku`, `gist`, `WHY`): #20624.
+Test: `t/oo/method/code-can-method-rows.t`.
