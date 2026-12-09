@@ -194,11 +194,18 @@ pub(super) unsafe extern "C" fn kernel_hash_read_num(
 // Cost: O(1) expected, plus O(d) to copy a new key, d <= 20 digits.
 #[inline(always)]
 fn store_value(interp: &Interpreter, slot: u32, key: i64, value: Value) -> u32 {
+    store_value_keyed(interp, slot, DecimalKey::of(key).as_str(), value)
+}
+
+/// [`store_value`] under the key text `key` (a `Str` list item's, for
+/// `vm_kernel_hash_item`).
+// Cost: O(1) expected, plus O(k) to copy a new key, k = key bytes.
+#[inline(always)]
+pub(super) fn store_value_keyed(interp: &Interpreter, slot: u32, key: &str, value: Value) -> u32 {
     let Some(hash) = plain_hash_node(interp, slot, true) else {
         return KERNEL_ELEM_DECLINE;
     };
-    let key = DecimalKey::of(key);
-    if let Some(entry) = hash.map.get(key.as_str())
+    if let Some(entry) = hash.map.get(key)
         && (entry.is_container_ref() || entry.is_hash_entry_ref_value() || entry.is_proxy_value())
     {
         return KERNEL_ELEM_DECLINE;
@@ -211,7 +218,7 @@ fn store_value(interp: &Interpreter, slot: u32, key: i64, value: Value) -> u32 {
     // `multi_mutator_threads_live`, and only code the kernel does not run
     // could start one), so this thread is the only writer of the node.
     let data: &mut HashData = unsafe { crate::value::gc_contents_mut(&hash) };
-    Value::hash_insert_through_str(&mut data.map, key.as_str(), value);
+    Value::hash_insert_through_str(&mut data.map, key, value);
     KERNEL_ELEM_OK
 }
 
@@ -315,7 +322,7 @@ pub(super) unsafe extern "C" fn kernel_hash_store_prefixed_num(
 /// returned: the region only sinks them.
 // Cost: O(1) expected, plus O(k) to copy a new key, k = key bytes.
 #[inline(always)]
-fn incdec_value(interp: &Interpreter, slot: u32, key: &str, increment: bool) -> u32 {
+pub(super) fn incdec_value(interp: &Interpreter, slot: u32, key: &str, increment: bool) -> u32 {
     let Some(hash) = plain_hash_node(interp, slot, true) else {
         return KERNEL_ELEM_DECLINE;
     };
@@ -347,31 +354,6 @@ fn incdec_value(interp: &Interpreter, slot: u32, key: &str, increment: bool) -> 
         }
     }
     KERNEL_ELEM_OK
-}
-
-/// `%h{$w}++` / `--` (pre or post, sunk) keyed by item `index` of a `Str`
-/// list loop's items (`flags` bit 0: increment). An item that is not a plain
-/// `Str` declines.
-///
-/// # Safety
-/// As [`kernel_hash_store_int`]; `items` points to the list loop's items,
-/// which the driver holds alive for the run, and `index` is in range (the
-/// loop test bounds the counter by the list's length).
-// Cost: O(1) expected, plus a new key's copy.
-pub(super) unsafe extern "C" fn kernel_hash_incdec_item(
-    interp: *mut Interpreter,
-    _code: *const CompiledCode,
-    slot: u32,
-    items: *const Value,
-    index: i64,
-    flags: u32,
-) -> u32 {
-    // SAFETY: see the function's safety contract.
-    let (vm, item) = unsafe { (&*interp, &*items.add(index as usize)) };
-    match item.view() {
-        ValueView::Str(key) => incdec_value(vm, slot, key.as_str(), flags & 1 != 0),
-        _ => KERNEL_ELEM_DECLINE,
-    }
 }
 
 /// `%h{$int}++` / `--` (pre or post, sunk), the key filed under its decimal
