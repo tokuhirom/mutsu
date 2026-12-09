@@ -41,7 +41,7 @@ impl Interpreter {
             return true;
         }
         let no_reach = |_: &str| false;
-        let Some((lowered, closed)) = Self::analyze_parse_time_sub(decl, &no_reach, &no_reach)
+        let Some((lowered, closed)) = Self::analyze_parse_time_sub(decl, &no_reach, &no_reach, &no_reach)
         else {
             return false;
         };
@@ -69,7 +69,7 @@ impl Interpreter {
             return None;
         };
         let no_reach = |_: &str| false;
-        let (mut lowered, closed) = Self::analyze_parse_time_sub(decl, &no_reach, &no_reach)?;
+        let (mut lowered, closed) = Self::analyze_parse_time_sub(decl, &no_reach, &no_reach, &no_reach)?;
         if !closed.unit_vars.is_empty() || !closed.unit_subs.is_empty() {
             return None;
         }
@@ -95,20 +95,23 @@ impl Interpreter {
     /// Lower `decl`, a `sub` declaration of the unit's top level, and analyse
     /// what its body reaches (`closed_routine_names`): the unit variables
     /// `unit_var` and the unit routines `unit_sub` answer for are allowed
-    /// (ADR-20166 slice 4). `None` for a routine a parse-time install does not
+    /// (ADR-20166 slice 4), and so are the types and enum values `unit_type`
+    /// answers for, which the parse made (ADR-20414). `None` for a routine a
+    /// parse-time install does not
     /// take, or one naming a core name the unit itself provides.
     // Cost: O(n), n = size of the declaration.
     pub(crate) fn analyze_parse_time_sub(
         decl: &Stmt,
         unit_var: &dyn Fn(&str) -> bool,
         unit_sub: &dyn Fn(&str) -> bool,
+        unit_type: &dyn Fn(&str) -> bool,
     ) -> Option<(Vec<Stmt>, crate::runtime::begin_prologue::ClosedBegin)> {
         // The lowering and the install are not part of the unit's parse: a
         // parse they trigger must not see or disturb the unit's parser state.
         let suspended = crate::parser::unit_state::suspend();
         let lowered = crate::rakuast::frontend::finish_unit(vec![decl.clone()]);
         let closed = match lowered.as_deref() {
-            Ok([sub @ Stmt::SubDecl { .. }]) => closed_routine_names(sub, unit_var, unit_sub),
+            Ok([sub @ Stmt::SubDecl { .. }]) => closed_routine_names(sub, unit_var, unit_sub, unit_type),
             _ => None,
         };
         drop(suspended);
@@ -516,6 +519,7 @@ fn closed_routine_names(
     sub: &Stmt,
     unit_var: &dyn Fn(&str) -> bool,
     unit_sub: &dyn Fn(&str) -> bool,
+    unit_type: &dyn Fn(&str) -> bool,
 ) -> Option<crate::runtime::begin_prologue::ClosedBegin> {
     let Stmt::SubDecl {
         name_expr: None,
@@ -567,7 +571,7 @@ fn closed_routine_names(
         unit_sub,
         dynamic_reach_ok: false,
         literal_eval_ok: false,
-        unit_type: &no_import,
+        unit_type,
         package_var: &no_import,
         package_our: &no_import,
         scope_our: &|_: &str| None,
