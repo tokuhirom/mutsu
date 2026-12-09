@@ -1525,20 +1525,6 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
-        // `Pair.freeze` on a non-variable receiver (e.g. `Pair.new(...).freeze`,
-        // or a `.freeze.foo` chain): decontainerize the value, mark it read-only,
-        // and return it (`Value::freeze_pair`, which works on the Pair object).
-        if method == "freeze"
-            && args.is_empty()
-            && matches!(
-                target.view(),
-                ValueView::Pair(..) | ValueView::ValuePair(..)
-            )
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "pair-freeze");
-            self.stack.push(target.freeze_pair());
-            return Ok(());
-        }
         // `proto method` body dispatch (see try_proto_method_body).
         if let Some(result) = self.try_proto_method_body(&target, method, &args) {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "proto");
@@ -1564,15 +1550,6 @@ impl Interpreter {
             );
             self.stack.push(out);
             return Ok(());
-        }
-        // .return method: triggers a return from the enclosing sub with the invocant
-        // as the return value. Does NOT auto-thread over junctions.
-        if method == "return" && args.is_empty() {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "return");
-            let mut err = RuntimeError::new("return");
-            err.return_value = Some(target);
-            err.set_from_method_return();
-            return Err(err);
         }
         // A `:D:`-invocant built-in method on a type object (`X::NYI.throw`,
         // `IO::Path.e`) is X::Parameter::InvalidConcreteness, not "no such method".
@@ -1757,23 +1734,6 @@ impl Interpreter {
         if let Some(result) = self.maybe_autothread_method_args(&target, method, &args)? {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "junction-args");
             self.stack.push(result);
-            return Ok(());
-        }
-
-        // Deprecation.report — return the accumulated deprecation report
-        if method == "report"
-            && matches!(target.view(), ValueView::Package(name) if name == crate::sym!("Deprecation"))
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethod",
-                "deprecation-report",
-            );
-            let result = match crate::runtime::deprecation::take_report() {
-                Some(report) => Value::str(report),
-                None => Value::NIL,
-            };
-            self.stack.push(result);
-            // Reads/clears global deprecation state, not env: no mark.
             return Ok(());
         }
 
