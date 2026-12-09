@@ -6,6 +6,7 @@ mod methods_list_view_default;
 mod match_nth_callable;
 mod methods_match_dispatch;
 mod methods_mixin_dispatch;
+mod methods_mixin_introspect;
 mod methods_mixin_clone;
 pub(crate) use methods_mixin_dispatch::{MixinFrontEntry, MixinFrontKey, MixinWinnerKey};
 mod methods_mixin_role_deferral;

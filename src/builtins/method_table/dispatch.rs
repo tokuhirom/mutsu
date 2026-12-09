@@ -692,6 +692,36 @@ pub(crate) fn invoke_mro_syms(
     walk_mro(interp, owners, method, args, target, false)
 }
 
+/// The `Mu` row that answers the `Mixin` `target` as itself
+/// (`RowFlags::MIXIN_SELF`, ADR-11276 §9.233): what the mixin dispatch asks
+/// before it delegates a call to the value the roles are mixed into. `None`
+/// when no such row of the name takes the call's arity, or the call carries a
+/// named argument.
+// Cost: O(|method|) for the name lookup, O(k) over `Mu`'s rows of the name at
+// the arity, plus the handler's own cost.
+pub(crate) fn invoke_mixin_self(
+    interp: &mut Interpreter,
+    target: &Value,
+    method: &str,
+    args: &[Value],
+) -> Option<Result<Value, RuntimeError>> {
+    if args.iter().any(Value::is_string_pair_value) {
+        return None;
+    }
+    let method = Symbol::lookup(method)?;
+    let mu = crate::sym!("Mu");
+    if !super::owner_declares_sym(mu, method) {
+        return None;
+    }
+    super::owner_rows_at(mu, method, args.len()).find_map(|id| {
+        let row = row(id);
+        if !row.flags.contains(RowFlags::MIXIN_SELF) {
+            return None;
+        }
+        call(row, Some(&mut *interp), target, args, Named::NONE).map(|(result, _)| result)
+    })
+}
+
 /// [`invoke_mro`] over the late rows only (ADR-11276 §9.138): the
 /// `OWNER_ONLY` interpreter rows a cascade's last resort reaches, after every
 /// other answer, including the owners' own pure rows, declined. A call no late
