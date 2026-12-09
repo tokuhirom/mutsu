@@ -308,10 +308,10 @@ pub(crate) fn parsing_packages() -> Vec<(String, String)> {
 }
 
 /// Whether a package the unit being parsed finished at its top level declares
-/// `name` (the compiler's qualified name) as an `our` variable, and whether
-/// its static state is modelled (ADR-20414 B1).
+/// `name` (the compiler's qualified name) as an `our` variable whose static
+/// state is modelled: the first segment of the package's name (ADR-20414 B1).
 // Cost: O(1) expected.
-pub(crate) fn unit_package_our_var(name: &str) -> Option<bool> {
+pub(crate) fn unit_package_our_var(name: &str) -> Option<String> {
     stmt::simple::unit_package_our_var(name)
 }
 

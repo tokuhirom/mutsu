@@ -16,13 +16,14 @@ thread_local! {
     /// package declarations declare, by the compiler's qualified name
     /// (`Pkg::x`, `@Pkg::a`), each with whether the unit pad models its
     /// static state: plain, with no type, trait, shape or binding
-    /// ([`super::begin_at_parse::plain_var_decl_name`]).
+    /// ([`super::begin_at_parse::plain_var_decl_name`]), and the first
+    /// segment of its package's name.
     static UNIT_PACKAGE_OURS: std::cell::RefCell<UnitPackageOurs> =
         std::cell::RefCell::new(UnitPackageOurs::default());
 }
 
 /// See [`UNIT_PACKAGE_OURS`].
-pub(super) type UnitPackageOurs = rustc_hash::FxHashMap<String, bool>;
+pub(super) type UnitPackageOurs = rustc_hash::FxHashMap<String, (bool, String)>;
 
 /// Note the `our` variables of `stmt`, a finished statement of the unit's top
 /// level, when it declares a package by a static name: a `class` or a
@@ -73,18 +74,20 @@ pub(super) fn note_unit_package_ours(stmt: &Stmt) {
                 *is_our = false;
             }
             let plain = super::begin_at_parse::plain_var_decl_name(&mine).is_some();
-            ours.insert(format!("{sigil}{package}::{bare}"), plain);
+            ours.insert(format!("{sigil}{package}::{bare}"), (plain, first.to_string()));
         }
     });
 }
 
 /// Whether the compiler's qualified variable `name` is an `our` variable of
-/// a package the unit finished at its top level: `Some(true)` when its static
-/// state is modelled, `Some(false)` when it is not, `None` when no such
-/// package declares it.
-// Cost: O(1) expected.
-pub(in crate::parser) fn unit_package_our_var(name: &str) -> Option<bool> {
-    UNIT_PACKAGE_OURS.with(|ours| ours.borrow().get(name).copied())
+/// a package the unit finished at its top level whose static state is
+/// modelled: the first segment of the package's name, or `None`.
+// Cost: O(1) expected, besides the copy of the segment.
+pub(in crate::parser) fn unit_package_our_var(name: &str) -> Option<String> {
+    UNIT_PACKAGE_OURS.with(|ours| match ours.borrow().get(name) {
+        Some((true, first)) => Some(first.clone()),
+        _ => None,
+    })
 }
 
 /// The noted variables, cleared, to save around a nested parse.

@@ -324,12 +324,8 @@ impl Interpreter {
         // it declares lexically.
         let package_our = |name: &str| {
             parsing_packages.is_empty()
-                && crate::parser::unit_package_our_var(name) == Some(true)
-                && name
-                    .trim_start_matches(['@', '%'])
-                    .split("::")
-                    .next()
-                    .is_some_and(|package| !inner_symbol(package))
+                && crate::parser::unit_package_our_var(name)
+                    .is_some_and(|package| !inner_symbol(&package))
         };
         let reach = crate::runtime::begin_prologue::UnitReach {
             imported: &imported,
