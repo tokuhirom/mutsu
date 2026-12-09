@@ -227,8 +227,9 @@ impl Walk<'_> {
                 } if self.elem_stores.contains(&(*slot, !*is_positional)) => {
                     let v = stack.pop()?;
                     let key = stack.pop()?;
-                    // A hash takes a `"prefix$i"` key too; an array only an Int.
-                    let key_ok = key == K::Int || (!*is_positional && matches!(key, K::IntKey(_)));
+                    // A hash takes a `"prefix$i"` key or a `Str` list item too.
+                    let hash_key = !*is_positional && matches!(key, K::IntKey(_) | K::StrItem);
+                    let key_ok = key == K::Int || hash_key;
                     if !v.numeric() || !key_ok {
                         return None;
                     }

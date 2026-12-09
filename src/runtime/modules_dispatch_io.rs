@@ -95,6 +95,7 @@ mod main_args;
 mod main_usage;
 mod main_usage_program;
 pub(crate) mod mark_context;
+mod class_type_check;
 mod metamodel;
 mod metamodel_new_type;
 mod metamodel_role_how;

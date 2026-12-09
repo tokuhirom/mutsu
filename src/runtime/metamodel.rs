@@ -63,15 +63,6 @@ impl Interpreter {
             .cloned()
             .ok_or_else(|| RuntimeError::new("configure_type_checking requires a type argument"))?;
 
-        let id = match type_val.view() {
-            ValueView::CustomType(c) => c.id,
-            _ => {
-                return Err(RuntimeError::new(
-                    "configure_type_checking: first argument must be a custom type",
-                ));
-            }
-        };
-
         // Second arg is the type check cache (array of types)
         let cache = if let Some(cache_val) = args.get(1) {
             match cache_val.view() {
@@ -95,6 +86,26 @@ impl Interpreter {
             }
         }
 
+        let id = match type_val.view() {
+            ValueView::CustomType(c) => c.id,
+            // A class declared with `class` (JSONHound's `Either`).
+            ValueView::Package(name) if self.registry().classes.contains_key(name.as_str()) => {
+                self.configure_class_type_checking(
+                    name.resolve(),
+                    super::class_type_check::ClassTypeCheck {
+                        cache,
+                        authoritative,
+                        call_accepts,
+                    },
+                );
+                return Ok(type_val);
+            }
+            _ => {
+                return Err(RuntimeError::new(
+                    "configure_type_checking: first argument must be a custom type or a class",
+                ));
+            }
+        };
         if let Some(data) = self.types.custom_type_data.get_mut(&id) {
             data.type_check_cache = cache;
             data.authoritative = authoritative;

@@ -717,6 +717,11 @@ impl Interpreter {
         if constraint == "Mu" && !self.types.user_declared_classes.contains("Mu") {
             return true;
         }
+        // A class configured by `Metamodel::Primitives.configure_type_checking`
+        // answers for itself (its cache, or its HOW's `accepts_type`).
+        if let Some(answer) = self.configured_class_type_check(constraint, value) {
+            return answer;
+        }
         // An instance of a user class against `Any` -- the implicit type of
         // every untyped routine parameter, so checked on every such call: a
         // class whose MRO reaches the core `Any` matches it whatever else the
