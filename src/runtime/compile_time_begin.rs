@@ -636,7 +636,14 @@ impl Interpreter {
                 // `BEGIN`'s own code reads.
                 let start = if name.starts_with(['@', '%']) && !start.is_container_ref() {
                     Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(start)))
-                } else if routine_copies.contains(name) && !start.is_container_ref() {
+                } else if !start.is_container_ref()
+                    && (routine_copies.contains(name)
+                        || (((nested && !program_nested) || scope_copy(name))
+                            && !declares_run.contains(name)))
+                {
+                    // A scope's scalar copy is a Scalar cell too, as the
+                    // variable is: a by-name store into a bare `Any` under a
+                    // type's name (`$Int`) would read it as a type slot (#20731).
                     wrapped.push(name.clone());
                     Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(start)))
                 } else {
