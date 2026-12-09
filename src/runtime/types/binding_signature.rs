@@ -2903,6 +2903,13 @@ impl Interpreter {
                                 bound_value.view(),
                                 ValueView::Array(..) | ValueView::Hash(..)
                             )
+                            // ADR-19693 stage 4: the caller's own node needs
+                            // neither a cell nor a writeback (see the
+                            // positional arm).
+                            && !crate::value::identity::same_aggregate_node(
+                                &bound_value,
+                                &unwrap_varref_value(val.clone()).deref_container(),
+                            )
                             && let Some(source_name) = arg_sources
                                 .as_ref()
                                 .and_then(|names| names.get(arg_idx))
@@ -4311,6 +4318,13 @@ impl Interpreter {
                             && matches!(value.view(), ValueView::Array(..) | ValueView::Hash(..))
                             && let Some(source_name) = &source_name
                             && (source_name.starts_with('@') || source_name.starts_with('%'))
+                            // ADR-19693 stage 4: a parameter that already holds
+                            // the caller's own node shares every mutation, and
+                            // a `$` parameter cannot replace it.
+                            && !crate::value::identity::same_aggregate_node(
+                                &value,
+                                &unwrap_varref_value(raw_arg.clone()).deref_container(),
+                            )
                         {
                             value = Value::container_ref_itemized(crate::gc::Gc::new(
                                 crate::value::ContainerCell::new(value),
@@ -4497,15 +4511,19 @@ impl Interpreter {
                             }
                             _ => value,
                         };
+                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value);
+                        // Judged on what the bind actually stored: it may still
+                        // re-home the value (an object hash's key type).
                         if alias_writeback_source.is_some()
-                            && crate::value::identity::same_aggregate_node(
-                                &value,
-                                &unwrap_varref_value(raw_arg.clone()).deref_container(),
-                            )
+                            && self.env.get(binding_name).is_some_and(|bound| {
+                                crate::value::identity::same_aggregate_node(
+                                    bound,
+                                    &unwrap_varref_value(raw_arg.clone()).deref_container(),
+                                )
+                            })
                         {
                             alias_writeback_source = None;
                         }
-                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value);
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
