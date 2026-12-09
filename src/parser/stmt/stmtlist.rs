@@ -779,13 +779,18 @@ fn stmt_list_inner(
                     super::simple::note_scope_var_decl(&stmt, span.from);
                     stmts.push(Stmt::SetLine(line, span));
                 }
-                super::simple::begin_scope_vars::note_scope_statement(&stmt);
-                if !super::simple::in_nested_scope() {
-                    super::simple::note_unit_prologue_effects_of(&stmt);
-                    super::simple::note_unit_sub(&stmt);
+                // A parse-time `BEGIN my ...`'s replay may be a group of
+                // `BEGIN`s, which the list holds one by one.
+                let members = stmt.into_list_members();
+                for stmt in &members {
+                    super::simple::begin_scope_vars::note_scope_statement(stmt);
+                    if !super::simple::in_nested_scope() {
+                        super::simple::note_unit_prologue_effects_of(stmt);
+                        super::simple::note_unit_sub(stmt);
+                    }
                 }
                 stmts.extend(hook);
-                stmts.push(stmt);
+                stmts.extend(members);
                 rest = consume_trailing_comma(r);
                 // In Raku, a stray `)` before `;` at statement level is allowed
                 // (e.g. `throws-like 'code', Exception, 'msg');`).
