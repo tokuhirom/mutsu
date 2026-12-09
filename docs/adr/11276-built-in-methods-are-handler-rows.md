@@ -6801,3 +6801,28 @@ type object, a CArray, a native array, an ordinary value; direct and
 dynamic-name calls). A role mixed into a CStruct handle reports `P6opaque`
 before and after this change; Rakudo refuses to make one ("cloning a CStruct
 is NYI"), so it is left alone.
+
+### 9.247 Slice 6: `IO::Path`'s segment rows join an object by its `Str` (2026-12-09)
+
+`refactor/11276-io-path-object-segments`. `IO::Path.add`, `child` and
+`sibling` take an object segment through its own `Str` in Rakudo
+(`$path.add($obj)` is `$path.add($obj.Str)`). mutsu did that in a by-name arm
+of `call_method_with_values_inner` (`add | child | sibling` on an `IO::Path`
+with an instance argument), which resolved the strings and re-entered the
+dispatcher. The arm covered only the routes that reach that function: a call
+on a named receiver (`my $p = '/tmp'.IO; $p.add($obj)`) takes the VM's
+`CallMethodMut` path, found the pure `add` row by owner, and joined the
+object's default `Str`, `Seg<20>`, into the path.
+
+The three methods are interpreter rows now (`io_path_misc.rs`), with
+`ANY_ARGS | OBJECT_ARGS`, and `io_path_ctx::str_segments` resolves an object
+segment (an instance or a mixin that is not an `IO::Path`) through its `Str`
+before the lexical join, which stays the one implementation
+(`io_path_lexical::add_row`/`sibling_row`, `Interpreter::io_path_child`). The
+arm and its `io_path_segment_needs_str` probe are deleted, and the row file
+`io_path_lexical.rs` drops to the pure rows it was named for.
+
+**Behaviour change** toward Rakudo: an object segment on a named receiver is
+joined by its `Str` (`/tmp/seg`, was `/tmp/Seg<20>`). Pinned, with the other
+routes and a `Str` that answers an object (dies), in
+`t/io/io-path-object-segment-rows.t`, which passes under Rakudo too.
