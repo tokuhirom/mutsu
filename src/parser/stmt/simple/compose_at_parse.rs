@@ -110,9 +110,7 @@ fn does_composed_role(name: &str) -> bool {
 fn does_composed_role_with(name: &str, args: Option<&[Expr]>) -> bool {
     match args {
         None => does_composed_role(name),
-        Some(args) => {
-            args.iter().all(is_closed) && does_composed_role(role_base_name(name))
-        }
+        Some(args) => args.iter().all(is_closed) && does_composed_role(role_base_name(name)),
     }
 }
 
@@ -241,11 +239,8 @@ pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> b
     if let Stmt::RoleDecl { body, .. } = decl
         && !is_stub_body(body)
     {
-        let first = UNIT_PACKAGE_DECLS.with(|decls| {
-            decls
-                .borrow_mut()
-                .insert(format!("{full}{ROLE_CANDIDATE}"))
-        });
+        let first = UNIT_PACKAGE_DECLS
+            .with(|decls| decls.borrow_mut().insert(format!("{full}{ROLE_CANDIDATE}")));
         if !first {
             UNIT_PACKAGE_DECLS.with(|decls| {
                 decls
