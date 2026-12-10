@@ -153,6 +153,10 @@ pub(crate) struct UnitAtParse<'a> {
     /// only the unit's top-level routines and packages none of them shadows
     /// (ADR-20414).
     pub(crate) inner_symbols: &'a [String],
+    /// For a nested `BEGIN`: the `token`s, `rule`s and `regex`es the scopes
+    /// inside the unit's top level declared, which a regex in its body may
+    /// call as a subrule.
+    pub(crate) scope_tokens: &'a [String],
     /// The `sub`s the scopes around a program's nested `BEGIN` declared,
     /// each the innermost binding of its name: one the `BEGIN` calls is
     /// installed for its run only (#20166). Each comes with the variables

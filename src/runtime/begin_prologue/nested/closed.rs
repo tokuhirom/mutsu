@@ -141,6 +141,10 @@ pub(crate) struct UnitReach<'a> {
     /// variable (by the compiler's name), which the text of a literal `EVAL`
     /// may not name yet.
     pub(crate) scope_declares_var: &'a dyn Fn(&str) -> bool,
+    /// Whether a scope around a nested `BEGIN` declares a `token`, `rule` or
+    /// `regex` of this name, which a regex in the body may call as a subrule
+    /// and the run does not install.
+    pub(crate) scope_token: &'a dyn Fn(&str) -> bool,
     /// Whether this qualified routine name (`Q::x`) is an `our sub` a
     /// parse-time compose of its package installed ahead of the `BEGIN`,
     /// which the unit adopts (ADR-20414 B1).
@@ -245,6 +249,11 @@ pub(crate) fn begin_body_core_names(
         .collect();
     let own_terms = super::own_terms::sigilless_bindings(body);
     for (name, kind) in &mentions.names {
+        // TODO: install the scope's `token`/`rule`/`regex` for the run, as
+        // its `sub`s are (#20166); until then such a `BEGIN` keeps its place.
+        if matches!(kind, NameKind::Regex) && (reach.scope_token)(name) {
+            return refused(format!("a regex calls {name}, a token of a scope around it"));
+        }
         if own_subs.contains(name)
             || body_imports.names.contains(name)
             || body_imports.required.contains(name)
@@ -384,6 +393,10 @@ pub(crate) fn begin_body_core_names(
         }
         names.push(name.clone());
     }
+    // What the body's code reaches, with each call through a literal symbolic
+    // lookup (`&::('helper').()`) read as the call `helper()` it makes.
+    let static_body = static_symbolic_calls(body);
+    let body = static_body.as_slice();
     let scan = Scan::of(body);
     // A literal `EVAL` makes the body reflective; what its text reaches is
     // checked by name above, so only the rest of the body must not be.
@@ -699,6 +712,34 @@ pub(crate) fn closure_captures_any(body: &[Stmt], unit_vars: &[String]) -> bool 
             .iter()
             .any(|free| unit_vars.iter().any(|var| free.as_str() == var))
     })
+}
+
+/// `body` with each call through a symbolic lookup of a literal routine name
+/// (`&::('helper').(1)`) replaced by the call `helper(1)`: the lookup finds
+/// at run time the routine the plain call names, as no declaration can come
+/// between. The run itself keeps the lookup.
+// Cost: O(n), n = size of `body`.
+fn static_symbolic_calls(body: &[Stmt]) -> Vec<Stmt> {
+    struct Rewrite;
+    impl VisitMut for Rewrite {
+        fn visit_expr_mut(&mut self, expr: &mut Expr) {
+            if let Expr::CallOn { target, args } = expr
+                && let Some(name) = super::mentions::literal_code_lookup(target)
+            {
+                *expr = Expr::Call {
+                    name: crate::symbol::Symbol::intern(&name),
+                    args: std::mem::take(args),
+                    listop: false,
+                };
+            }
+            walk_expr_mut(self, expr);
+        }
+    }
+    let mut rewritten = body.to_vec();
+    for stmt in &mut rewritten {
+        Rewrite.visit_stmt_mut(stmt);
+    }
+    rewritten
 }
 
 /// `body` with each `EVAL` call replaced by `Nil`: what the body reaches
