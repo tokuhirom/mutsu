@@ -25,6 +25,7 @@ impl Interpreter {
             legacy_body: body,
             compiled_routine_key,
             trait_args,
+            site,
         } = &code.proto_decl_plans[idx as usize];
         let name_str = name.resolve();
         // The plan-compiled bytecode for the `{*}`-rewritten body (ADR-0019
@@ -56,6 +57,9 @@ impl Interpreter {
                 compiled,
                 is_lexical_hoist,
             )?;
+            // The dispatchees a parse-time `BEGIN` added to this declaration
+            // (ADR-20879 R1) are candidates of every registration of it.
+            self.adopt_scope_proto_prototype(site.0, &name_str)?;
         }
         if *is_export {
             // The GLOBAL alias stands in for the default import; a proto

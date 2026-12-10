@@ -123,6 +123,26 @@ pub(in crate::parser) fn scope_operator_names() -> Vec<String> {
     })
 }
 
+/// The `proto`s the open scopes declare, the unit's top level left out, each
+/// name with its declaration's site (ADR-20879 R1); innermost last.
+// Cost: O(s * m), s = open scopes, m = family members they declare.
+pub(in crate::parser) fn scope_proto_sites() -> Vec<(String, u64)> {
+    SCOPES.with(|scopes| {
+        scopes
+            .borrow()
+            .iter()
+            .skip(1)
+            .flat_map(|scope| &scope.begin_scope_vars.multis)
+            .filter_map(|(name, decl)| match decl {
+                Stmt::ProtoDecl {
+                    spans: Some(spans), ..
+                } if spans.site.0 != 0 => Some((name.clone(), spans.site.0)),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
 /// The family of `name` a call from the innermost open scope reaches (see
 /// [`scope_multis_snapshot`]).
 // Cost: O(s * m + v^2), as [`scope_multis_snapshot`].

@@ -864,10 +864,35 @@ impl Interpreter {
                 (spans.site.0 != 0).then(|| (name.clone(), spans.site.0))
             })
             .collect();
-        let wrappable: Vec<String> = prototyped.iter().map(|(name, _)| name.clone()).collect();
+        // So does a `proto` of a scope around a nested `BEGIN`: a dispatchee
+        // the run adds to it is taken into the prototype after the run. The
+        // unit's own families are not lexical to a scope: the unit adopts
+        // what the run installs.
+        let proto_prototyped: Vec<(String, u64)> = scope_routines
+            .iter()
+            .filter(|_| program_nested)
+            .filter_map(|name| {
+                // The family's `proto`: the one its outermost scope declares.
+                let site = scope_family(name)?.iter().find_map(|(decl, _)| match decl {
+                    Stmt::ProtoDecl { is_method: false, spans: Some(spans), .. } => {
+                        Some(spans.site.0)
+                    }
+                    _ => None,
+                })?;
+                unit.scope_protos
+                    .iter()
+                    .any(|(known, at)| known == name && *at == site)
+                    .then(|| (name.clone(), site))
+            })
+            .collect();
+        let changeable: Vec<(String, &str)> = prototyped
+            .iter()
+            .map(|(name, _)| (name.clone(), "wrap"))
+            .chain(proto_prototyped.iter().map(|(name, _)| (name.clone(), "add_dispatchee")))
+            .collect();
         if !scope_routines.is_empty()
             && let Stmt::Phaser { body, .. } = begin
-            && Self::keeps_scope_routine(body, &scope_routines, &wrappable)
+            && Self::keeps_scope_routine(body, &scope_routines, &changeable)
         {
             drop(suspended);
             return not_taken("it keeps a routine of its scope past its run");
@@ -881,7 +906,17 @@ impl Interpreter {
         let scope_routine_snapshot = (!scope_routines.is_empty())
             .then(|| self.snapshot_routine_names(&scope_routines));
         for (decl, lowered) in &routines {
-            if !self.install_lowered_parse_time_sub(ParseKind::Program, decl, lowered) {
+            let installed = self.install_lowered_parse_time_sub(ParseKind::Program, decl, lowered)
+                // A scope's `proto` the install registered starts from the
+                // dispatchees an earlier `BEGIN` left on its prototype, as
+                // the run's will.
+                && match decl {
+                    Stmt::ProtoDecl { name, spans: Some(spans), is_method: false, .. } => self
+                        .adopt_scope_proto_prototype(spans.site.0, &name.resolve())
+                        .is_ok(),
+                    _ => true,
+                };
+            if !installed {
                 if let Some(snapshot) = scope_routine_snapshot {
                     self.restore_scope_routines(&scope_routines, snapshot);
                 }
@@ -1051,6 +1086,9 @@ impl Interpreter {
             self.take_scope_routine_prototype(*site, name, package);
         }
         if let Some(snapshot) = scope_routine_snapshot {
+            for (name, site) in &proto_prototyped {
+                self.take_scope_proto_prototype(*site, name, package, &snapshot);
+            }
             self.restore_scope_routines(&scope_routines, snapshot);
         }
         for (name, previous) in saved_specials {

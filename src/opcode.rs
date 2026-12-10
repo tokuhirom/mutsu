@@ -7229,6 +7229,10 @@ pub(crate) struct CompiledProtoDeclPlan {
     /// bare `{*}`), which dispatches implicitly and has no candidate body of
     /// its own to compile, and for a method proto (`is_method`).
     pub(crate) compiled_routine_key: Option<Symbol>,
+    /// The declaration's site (ADR-20879 R1): the run's registration adds
+    /// the dispatchees a parse-time `BEGIN` left on its static prototype.
+    #[bincode(with_serde)]
+    pub(crate) site: crate::ast::parsed::RoutineSite,
 }
 
 /// A `token`/`rule` declaration plan (ADR-0019 F7). Unlike `CompiledSubDeclPlan`, a

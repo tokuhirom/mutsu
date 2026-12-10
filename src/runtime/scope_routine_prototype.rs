@@ -23,6 +23,9 @@ use super::*;
 pub(crate) struct ScopeRoutinePrototype {
     /// The wrap chain: (handle id, wrapper), outermost last.
     pub(crate) wrappers: Vec<(u64, Value)>,
+    /// The dispatchees `add_dispatchee` added to a `proto`, in the order
+    /// they were added.
+    pub(crate) dispatchees: Vec<Value>,
 }
 
 impl Interpreter {
@@ -98,12 +101,84 @@ impl Interpreter {
                 wraps.drop_name_entries(id, name);
             }
             wraps.callable_ids.remove(&ledger_name);
-            if wrappers.is_empty() {
+            let prototype = wraps.site_prototypes.entry(site).or_default();
+            prototype.wrappers = wrappers;
+            if prototype.wrappers.is_empty() && prototype.dispatchees.is_empty() {
                 wraps.site_prototypes.remove(&site);
-            } else {
-                wraps.site_prototypes.entry(site).or_default().wrappers = wrappers;
             }
         });
         self.invalidate_fn_resolution();
+    }
+
+    /// Make the dispatchees a parse-time `BEGIN` added to the `proto`
+    /// declared at `site` candidates of the proto `name` the run (or the
+    /// loader, for a later `BEGIN`) has just registered. A site without a
+    /// prototype changes nothing.
+    // Cost: O(1) when no prototype exists; otherwise O(d * (a + b)),
+    // d = dispatchees, a = parameters, b = body (one fingerprint hash each).
+    pub(crate) fn adopt_scope_proto_prototype(
+        &mut self,
+        site: u64,
+        name: &str,
+    ) -> Result<(), RuntimeError> {
+        if site == 0 {
+            return Ok(());
+        }
+        let dispatchees = {
+            let wraps = self.dispatch.wraps.read();
+            if wraps.site_prototypes.is_empty() {
+                return Ok(());
+            }
+            match wraps.site_prototypes.get(&site) {
+                Some(prototype) if !prototype.dispatchees.is_empty() => {
+                    prototype.dispatchees.clone()
+                }
+                _ => return Ok(()),
+            }
+        };
+        let package = self.current_package();
+        for dispatchee in &dispatchees {
+            self.add_routine_dispatchee(&package, name, dispatchee)?;
+        }
+        Ok(())
+    }
+
+    /// Take the dispatchees a parse-time `BEGIN` added to the run's copy of
+    /// the `proto` `name` of `package`, declared at `site`, into the site's
+    /// prototype: the registry rows of the family that hold a code value and
+    /// that `kept` (the rows before the run) does not hold. The loader drops
+    /// the rows with the rest of the copy afterwards.
+    // Cost: O(r), r = registered routines.
+    pub(super) fn take_scope_proto_prototype(
+        &mut self,
+        site: u64,
+        name: &str,
+        package: Symbol,
+        kept: &super::compile_time_begin_pad::RoutineNamesSnapshot,
+    ) {
+        let family = crate::qualified::qualified(package, Symbol::intern(name));
+        let family = family.as_str();
+        let mut added: Vec<(u64, Value)> = self
+            .routines()
+            .functions
+            .iter()
+            .filter(|(key, def)| {
+                key.with_str(|key| {
+                    key.strip_prefix(family)
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                }) && def.dispatchee.is_some()
+                    && !kept.holds_function_row(**key, def)
+            })
+            .filter_map(|(_, def)| Some((def.decl_order, def.dispatchee.clone()?)))
+            .collect();
+        added.sort_by_key(|(order, _)| *order);
+        let dispatchees: Vec<Value> = added.into_iter().map(|(_, value)| value).collect();
+        self.dispatch.write_wraps(|wraps| {
+            let prototype = wraps.site_prototypes.entry(site).or_default();
+            prototype.dispatchees = dispatchees;
+            if prototype.wrappers.is_empty() && prototype.dispatchees.is_empty() {
+                wraps.site_prototypes.remove(&site);
+            }
+        });
     }
 }
