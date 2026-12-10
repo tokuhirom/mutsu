@@ -137,11 +137,11 @@ mod pod_delimited;
 mod primary;
 mod quote_shadow;
 mod quoted_char;
+pub(crate) mod scope_pragma;
 mod sink_describe;
 pub(crate) mod sink_warn;
 pub(crate) mod soft_sorry;
 mod stmt;
-pub(crate) mod scope_pragma;
 
 /// Validate one complete identifier using the parser's lexical grammar.
 /// This does not parse expressions or execute code.
