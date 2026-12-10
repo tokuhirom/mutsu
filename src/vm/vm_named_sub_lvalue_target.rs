@@ -70,6 +70,9 @@ impl Interpreter {
         }
         let mut items = items.to_vec();
         items[0] = cell;
-        args[1] = Value::array_with_kind(crate::gc::Gc::new(crate::value::ArrayData::new(items)), kind);
+        args[1] = Value::array_with_kind(
+            crate::gc::Gc::new(crate::value::ArrayData::new(items)),
+            kind,
+        );
     }
 }

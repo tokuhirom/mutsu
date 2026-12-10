@@ -422,7 +422,10 @@ impl Compiler {
         let Expr::Literal(callee) = call.routine else {
             return None;
         };
-        if !matches!(callee.as_str(), Some("substr-rw" | "subbuf-rw" | "undefine")) {
+        if !matches!(
+            callee.as_str(),
+            Some("substr-rw" | "subbuf-rw" | "undefine")
+        ) {
             return None;
         }
         let Expr::ArrayLiteral(call_args) = call.call_args else {
@@ -431,7 +434,11 @@ impl Compiler {
         let Some(Expr::Var(var)) = call_args.first() else {
             return None;
         };
-        let slot = self.local_map.get(var.as_str()).copied().unwrap_or(u32::MAX);
+        let slot = self
+            .local_map
+            .get(var.as_str())
+            .copied()
+            .unwrap_or(u32::MAX);
         let mut named = args.to_vec();
         named.push(Expr::Literal(Value::str(var.to_string())));
         named.push(Expr::Literal(Value::int(i64::from(slot))));
