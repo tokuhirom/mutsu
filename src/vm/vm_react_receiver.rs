@@ -175,10 +175,35 @@ impl Interpreter {
                             }
                         }
                     }
-                    for callback in &sub.last_callbacks {
-                        self.call_react_callback(&callback.clone(), Vec::new())?;
+                    for callback in sub.last_callbacks.clone() {
+                        if let Err(err) = self.call_react_callback(&callback, Vec::new()) {
+                            // A LAST-phaser die on a subscription flattened out
+                            // of an on-demand `supply { ... }` body quits that
+                            // supply, as on the supplier path
+                            // (`vm_react_subscriptions.rs`, `SinkEvent::Done`).
+                            let Some(sid) = sub.emitter_supplier_id else {
+                                return Err(err);
+                            };
+                            let cause = err
+                                .exception
+                                .as_deref()
+                                .cloned()
+                                .unwrap_or_else(|| Value::str(err.message.to_string()));
+                            crate::runtime::native_methods::supplier_quit(sid, cause);
+                            sub.done = true;
+                            return Ok(ReceiverFlow::Continue);
+                        }
                     }
                     sub.done = true;
+                    // This source finishing is the owning on-demand supply's
+                    // own completion: a socket's or a channel's `done` ends
+                    // `supply { whenever $conn { ... } }` as a `Supplier`'s
+                    // does, so the subscriber's `LAST` runs and its `react`
+                    // can end. `supplier_done` is a no-op on an emitter that
+                    // is already done or quit.
+                    if let Some(sid) = sub.emitter_supplier_id {
+                        crate::runtime::native_methods::supplier_done(sid);
+                    }
                 }
             }
             Ok(SupplyEvent::Quit(error)) => {
