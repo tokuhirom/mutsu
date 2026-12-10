@@ -1310,6 +1310,9 @@ impl Interpreter {
             plan.multi,
             plan.source_line,
         )?;
+        if plan.is_our {
+            self.note_our_token(&name);
+        }
         // `token foo is export` installs a Regex under `&foo`, exactly like a
         // `sub foo is export` installs a Sub, so it is recorded in the same
         // export table and `use`-ing the module imports it by name.

@@ -336,6 +336,9 @@ impl Interpreter {
                             plan.multi,
                             plan.source_line,
                         )?;
+                        if plan.is_our {
+                            self.note_our_token(&plan.name.resolve());
+                        }
                     }
                     crate::opcode::ClassBodyOp::ClassSub {
                         chunk,

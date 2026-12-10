@@ -2467,6 +2467,14 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Record `our token name` of the current package as a member `&name` of
+    /// the package's stash.
+    // Cost: O(1) expected.
+    pub(crate) fn note_our_token(&mut self, name: &str) {
+        let key = crate::qualified::qualified(self.current_package_sym(), Symbol::intern(name));
+        std::sync::Arc::make_mut(&mut self.routines_mut().our_tokens).insert(key);
+    }
+
     /// [`Self::register_token_decl`], extracting its arguments from a raw
     /// `Stmt::TokenDecl`/`RuleDecl` directly instead of an already-compiled
     /// plan. Used by `run_composed_role_deferred_body`/
