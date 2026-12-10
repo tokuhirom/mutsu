@@ -1,0 +1,133 @@
+//! A scope's `proto` declarations: their registration, and its hoisting to
+//! the scope's entry (#20907).
+//!
+//! A `proto` is a compile-time declaration in rakudo: its family, with every
+//! `multi` candidate of the scope, exists from the scope's entry. The
+//! scope's `multi`s are hoisted there (`hoist_sub_decls`); its `proto` is
+//! hoisted ahead of them, since registering a `proto` clears the family's
+//! stale candidates (`register_proto_decl`). Its in-sequence compile then
+//! emits nothing.
+
+use super::*;
+
+impl Compiler {
+    /// Compile `stmt`, a `Stmt::ProtoDecl`: its plan, its body when it has
+    /// one of its own, and the `RegisterDecl` that registers it.
+    // Cost: O(s), s = the size of the declaration.
+    pub(super) fn compile_proto_decl(&mut self, stmt: &Stmt) {
+        let Stmt::ProtoDecl {
+            name,
+            params,
+            param_defs,
+            return_type,
+            body,
+            is_method,
+            custom_traits,
+            trait_args,
+            ..
+        } = stmt
+        else {
+            return;
+        };
+        self.note_operator_decl(&name.resolve());
+        // ADR-19656: a `proto` makes the name a dispatcher, not one
+        // body a forward call could link to.
+        self.trir_forward_declare(*name, None);
+        // A `proto` declared inside a routine/closure BODY is lexical to
+        // that body and shadows an outer routine of the same name rather
+        // than redeclaring it. The registry is keyed by `Package::name`,
+        // so registration cannot tell the two apart on its own — mark the
+        // plan the same way `hoist_sub_decls` marks a body-local
+        // `SubDecl`. (A bare block needs no marker: `block_scope_depth`
+        // is already non-zero while its body runs.) The marker is
+        // internal, so the `trait_mod:<is>` loop in
+        // `exec_register_proto_sub_op` skips it like every other `__`
+        // trait.
+        let body_local =
+            self.in_lexical_scope && !self.lexical_dup_routines.contains(&name.resolve());
+        let arguments = self.compile_proto_trait_args(custom_traits, trait_args);
+        let pass = crate::ast::DeclPass {
+            lexical_hoist: body_local,
+            ..Default::default()
+        };
+        let idx = self.code.add_proto_decl_plan(stmt, arguments, pass);
+        // A trivial proto body (empty, or a bare `{*}`) dispatches
+        // implicitly and has no candidate body of its own to compile
+        // (mirrors `vm_resolve_trivial_proto_candidate`'s gate). A
+        // `proto method`/`proto submethod` never installs at the
+        // package level (Phase D territory) and compiles no body here
+        // either — see `CompiledProtoDeclPlan::is_method`.
+        let significant: Vec<&Stmt> = body.iter().filter(|s| !s.is_marker()).collect();
+        let trivial = significant.is_empty()
+            || (significant.len() == 1
+                && matches!(significant[0], Stmt::Expr(Expr::Whatever)));
+        if !*is_method && !trivial {
+            let compiled_routine_key = self.compile_sub_body(
+                &name.resolve(),
+                params,
+                param_defs,
+                return_type.as_ref(),
+                body,
+                false,
+                None,
+                false,
+                false,
+                false,
+                false,
+            );
+            self.code
+                .set_proto_decl_compiled_routine_key(idx, compiled_routine_key);
+        }
+        self.code.emit(OpCode::RegisterDecl(idx));
+        }
+
+    /// Register, at the entry of the scope whose statements are `stmts`,
+    /// each plain `proto` sub it declares, ahead of the `multi`s
+    /// `hoist_sub_decls` registers there. A `proto method` (the method
+    /// table's), an `our proto` (the package's, whose `our multi`s are
+    /// checked against it in sequence) and one with traits (a user trait may
+    /// need a type the scope declares later) keep their in-sequence
+    /// registration.
+    // Cost: O(n + p), n = `stmts`, p = the size of the protos hoisted.
+    pub(super) fn hoist_protos(&mut self, stmts: &[Stmt]) {
+        for stmt in stmts {
+            if let Some(key) = Self::hoistable_proto_key(stmt) {
+                self.compile_proto_decl(stmt);
+                self.hoisted_protos.push(key);
+            }
+        }
+    }
+
+    /// Whether `stmt`, a `proto` reached in sequence, was registered at its
+    /// scope's entry (`hoist_protos`); takes it off the list.
+    // Cost: O(h), h = the protos hoisted and not yet reached.
+    pub(super) fn take_hoisted_proto(&mut self, stmt: &Stmt) -> bool {
+        let Some(key) = Self::hoistable_proto_key(stmt) else {
+            return false;
+        };
+        match self.hoisted_protos.iter().rposition(|hoisted| *hoisted == key) {
+            Some(at) => {
+                self.hoisted_protos.remove(at);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The key of `stmt` when it is a `proto` `hoist_protos` hoists: its
+    /// name and where its name was written.
+    // Cost: O(1).
+    fn hoistable_proto_key(stmt: &Stmt) -> Option<(crate::symbol::Symbol, u32, u32)> {
+        match stmt {
+            Stmt::ProtoDecl {
+                name,
+                spans: Some(spans),
+                is_method: false,
+                is_our: false,
+                custom_traits,
+                ..
+            } if custom_traits.is_empty() => Some((*name, spans.name.from, spans.name.to)),
+            _ => None,
+        }
+    }
+}

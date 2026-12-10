@@ -5004,67 +5004,13 @@ impl Compiler {
                     .add_token_decl_plan(stmt, self.last_source_line, captures);
                 self.code.emit(OpCode::RegisterDecl(idx));
             }
-            Stmt::ProtoDecl {
-                name,
-                params,
-                param_defs,
-                return_type,
-                body,
-                is_method,
-                custom_traits,
-                trait_args,
-                ..
-            } => {
-                self.note_operator_decl(&name.resolve());
-                // ADR-19656: a `proto` makes the name a dispatcher, not one
-                // body a forward call could link to.
-                self.trir_forward_declare(*name, None);
-                // A `proto` declared inside a routine/closure BODY is lexical to
-                // that body and shadows an outer routine of the same name rather
-                // than redeclaring it. The registry is keyed by `Package::name`,
-                // so registration cannot tell the two apart on its own — mark the
-                // plan the same way `hoist_sub_decls` marks a body-local
-                // `SubDecl`. (A bare block needs no marker: `block_scope_depth`
-                // is already non-zero while its body runs.) The marker is
-                // internal, so the `trait_mod:<is>` loop in
-                // `exec_register_proto_sub_op` skips it like every other `__`
-                // trait.
-                let body_local =
-                    self.in_lexical_scope && !self.lexical_dup_routines.contains(&name.resolve());
-                let arguments = self.compile_proto_trait_args(custom_traits, trait_args);
-                let pass = crate::ast::DeclPass {
-                    lexical_hoist: body_local,
-                    ..Default::default()
-                };
-                let idx = self.code.add_proto_decl_plan(stmt, arguments, pass);
-                // A trivial proto body (empty, or a bare `{*}`) dispatches
-                // implicitly and has no candidate body of its own to compile
-                // (mirrors `vm_resolve_trivial_proto_candidate`'s gate). A
-                // `proto method`/`proto submethod` never installs at the
-                // package level (Phase D territory) and compiles no body here
-                // either — see `CompiledProtoDeclPlan::is_method`.
-                let significant: Vec<&Stmt> = body.iter().filter(|s| !s.is_marker()).collect();
-                let trivial = significant.is_empty()
-                    || (significant.len() == 1
-                        && matches!(significant[0], Stmt::Expr(Expr::Whatever)));
-                if !*is_method && !trivial {
-                    let compiled_routine_key = self.compile_sub_body(
-                        &name.resolve(),
-                        params,
-                        param_defs,
-                        return_type.as_ref(),
-                        body,
-                        false,
-                        None,
-                        false,
-                        false,
-                        false,
-                        false,
-                    );
-                    self.code
-                        .set_proto_decl_compiled_routine_key(idx, compiled_routine_key);
+            Stmt::ProtoDecl { .. } => {
+                // A `proto` its scope's entry registered (`hoist_protos`) is
+                // not registered again here: that would clear the candidates
+                // registered since.
+                if !self.take_hoisted_proto(stmt) {
+                    self.compile_proto_decl(stmt);
                 }
-                self.code.emit(OpCode::RegisterDecl(idx));
             }
             Stmt::ProtoToken {
                 name, param_defs, ..

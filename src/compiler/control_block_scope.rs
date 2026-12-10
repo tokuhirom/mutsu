@@ -104,6 +104,8 @@ impl Compiler {
         // Plan-only, like every other hoist site: the source-order compile
         // hands the plan its bodies and the free-variable slot bakes, which
         // only that textual position can resolve (#9911).
+        // A `proto` first: registering it clears its family (#20907).
+        self.hoist_protos(stmts);
         for s in stmts.iter() {
             if let Stmt::SubDecl { .. } = s {
                 self.hoist_one_sub_decl(s, true);

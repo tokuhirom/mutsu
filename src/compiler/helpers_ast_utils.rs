@@ -640,6 +640,8 @@ impl Compiler {
         // `require_stubs`): both are compile-time declarations of the scope.
         self.hoist_require_stubs(stmts);
         self.note_predeclared_vars(stmts);
+        // A `proto` first: registering it clears its family (#20907).
+        self.hoist_protos(stmts);
         for stmt in stmts {
             if let Stmt::SubDecl { .. } = stmt {
                 self.hoist_one_sub_decl(stmt, lexical_hoist);
