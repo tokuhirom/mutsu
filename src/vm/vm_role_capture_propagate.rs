@@ -31,18 +31,24 @@ impl Interpreter {
             };
             // Per method name, the role's own candidates' captures in
             // declaration order (`None` for a candidate with no capture).
-            let method_envs: Vec<(Symbol, Vec<Option<crate::env::Env>>)> = role_def
+            // With each, the body the unit compiled, which a class the parse
+            // composed took from the parse's compile (#20911).
+            let method_envs: Vec<(Symbol, Vec<RoleMethodRow>)> = role_def
                 .methods
                 .iter()
                 .map(|(name, defs)| {
                     let envs = defs
                         .iter()
                         .filter(|def| def.role_origin.is_none())
-                        .map(|def| def.captured_env.clone())
+                        .map(|def| RoleMethodRow {
+                            env: def.captured_env.clone(),
+                            code: def.compiled_code.clone(),
+                            fns: def.compiled_fns.clone(),
+                        })
                         .collect::<Vec<_>>();
                     (Symbol::intern(name), envs)
                 })
-                .filter(|(_, envs)| envs.iter().any(Option::is_some))
+                .filter(|(_, envs)| envs.iter().any(|row| row.env.is_some() || row.code.is_some()))
                 .collect();
             let attr_envs: Vec<(String, char, crate::env_capture_view::CapturedScope)> = role_def
                 .attributes
@@ -92,9 +98,13 @@ impl Interpreter {
                     def.role_origin.as_deref() == Some(role)
                         && def.original_role.as_deref().is_none_or(|r| r == role)
                 });
-                for (def, env) in composed.zip(envs) {
-                    if let Some(env) = env {
+                for (def, row) in composed.zip(envs) {
+                    if let Some(env) = &row.env {
                         def.captured_env = Some(env.clone());
+                    }
+                    if let Some(code) = &row.code {
+                        def.compiled_code = Some(code.clone());
+                        def.compiled_fns = row.fns.clone();
                     }
                 }
             }
@@ -121,4 +131,11 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// One of a role's own method candidates, as its composed copies receive it.
+struct RoleMethodRow {
+    env: Option<crate::env::Env>,
+    code: Option<std::sync::Arc<crate::opcode::CompiledCode>>,
+    fns: Option<std::sync::Arc<crate::opcode::CompiledFns>>,
 }
