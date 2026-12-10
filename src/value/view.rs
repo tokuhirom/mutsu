@@ -313,10 +313,12 @@ impl Value {
         Value::ValuePair(key, val)
     }
 
-    /// Construct a Pair yielded by a mutable QuantHash's `.pairs`. Its source
-    /// binding is private lvalue metadata: reads remain an ordinary Pair value,
-    /// while `.value =` can update the weight (including zero-removal).
-    pub(crate) fn quanthash_weight_pair(key: Value, val: Value, source: String) -> Self {
+    /// Construct a Pair yielded by a mutable QuantHash's `.pairs`. `source` is
+    /// the QuantHash's container (a `ContainerRef`), private lvalue metadata:
+    /// reads remain an ordinary Pair value, while `.value =` stores the
+    /// updated QuantHash into that container (including zero-removal).
+    // Cost: O(1).
+    pub(crate) fn quanthash_weight_pair(key: Value, val: Value, source: Value) -> Self {
         Value::from_repr(ValueRepr::ValuePair(crate::gc::Gc::new(PairData {
             key: PairKey::Value(key),
             value: val,
@@ -337,8 +339,10 @@ impl Value {
         }
     }
 
-    /// Return the mutable QuantHash binding a `.pairs` result writes through.
-    pub(crate) fn quanthash_weight_source(&self) -> Option<String> {
+    /// Return the container of the mutable QuantHash a `.pairs` result writes
+    /// through.
+    // Cost: O(1).
+    pub(crate) fn quanthash_weight_source(&self) -> Option<Value> {
         match self.clone().into_repr() {
             ValueRepr::Pair(data) | ValueRepr::ValuePair(data) => data.source.clone(),
             _ => None,

@@ -832,8 +832,7 @@ impl Interpreter {
                     // `.values.map({ $_ = ... })`) on the normal cell path,
                     // but route their store through the QuantHash operation.
                     if let Some(weight) = crate::value::quanthash_weight_ref(&arc) {
-                        self.quanthash_set_weight_elem(code, &weight.source, &weight.key, &val)?;
-                        self.pending_rw_writeback_sources.push(weight.source);
+                        Self::quanthash_set_weight_in_cell(&weight.source, &weight.key, &val)?;
                     }
                     let val = self.coerce_container_cell_store(&arc, val)?;
                     Value::store_through_cell(&arc, &val);

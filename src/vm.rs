@@ -600,6 +600,7 @@ mod vm_object_hash_keys;
 pub(crate) mod vm_op_diag;
 mod vm_proto_winner_light;
 mod vm_proxy_subclass_method;
+mod vm_quanthash_weight_source;
 mod vm_range_int_bounds;
 pub(crate) mod vm_raw_invocant_arrival;
 mod vm_raw_invocant_lvalue;

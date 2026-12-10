@@ -40,19 +40,15 @@ impl Interpreter {
         };
         if let Some((_key, key_elem, current_value)) = pair_data {
             // A Pair emitted by a mutable QuantHash's `.pairs` carries the
-            // binding that owns its weight. Unlike an Array/Hash element,
-            // the weight cannot be a ContainerRef: assigning zero removes
-            // the key. This is intentionally attached to the Pair rather
-            // than `topic_source_var`, so storing the Pair or using an
-            // explicit loop parameter keeps the writeback alive.
+            // container that holds the QuantHash. Unlike an Array/Hash
+            // element, the weight cannot be a ContainerRef: assigning zero
+            // removes the key. This is intentionally attached to the Pair
+            // rather than `topic_source_var`, so storing the Pair or using an
+            // explicit loop parameter keeps the write alive. The updated
+            // QuantHash is stored into that container, which the variable
+            // itself holds, so nothing is written back by name (ADR-19693).
             if let Some(source) = pair_target.quanthash_weight_source() {
-                let code = crate::opcode::CompiledCode::new();
-                self.quanthash_set_weight_elem(&code, &source, &key_elem, &value)?;
-                // The lvalue helper has no caller bytecode, so it cannot
-                // refresh a lexical source slot itself. Let the surrounding
-                // call boundary pull this explicit producer source just as
-                // it already does for ordinary method-lvalue writeback.
-                self.pending_rw_writeback_sources.push(source);
+                Self::quanthash_set_weight_in_cell(&source, &key_elem, &value)?;
                 return Ok(Some(value));
             }
             // A Pair whose value is a live `HashEntryRef` (a `for %h -> $p`
@@ -116,7 +112,11 @@ impl Interpreter {
             // falls through to the read-only guard below.
             if let Some(source) = self.topic_state.topic_source_var.clone()
                 && matches!(
-                    self.env.get(&source).map(Value::view),
+                    self.env
+                        .get(&source)
+                        .map(Value::deref_container)
+                        .as_ref()
+                        .map(Value::view),
                     Some(
                         ValueView::Bag(_, true)
                             | ValueView::Mix(_, true)
