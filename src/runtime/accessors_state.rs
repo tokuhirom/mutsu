@@ -73,7 +73,9 @@ impl Interpreter {
             return self.call_routine_def(&def, args);
         }
         let env_name = format!("&{}", full_name);
-        if let Some(callable) = self.env.get(&env_name).cloned() {
+        // (Read through the Scalar cell of a parse-time `BEGIN`'s copy of a
+        // scope's `my &infix:<op>`, #20166.)
+        if let Some(callable) = self.env.get(&env_name).map(Value::deref_container) {
             return self.eval_call_on_value(callable, args);
         }
         // Try stripping package prefix (e.g., "Main::foo" -> "foo")

@@ -313,7 +313,9 @@ pub(super) fn plain_var_decl_name(stmt: &Stmt) -> Option<&String> {
 }
 
 /// The name of the plain code variable `stmt` declares (`my &g`), if it is
-/// one: plain but for its `&` sigil ([`plain_var_decl_name`]).
+/// one: plain but for its `&` sigil ([`plain_var_decl_name`]). An operator's
+/// (`my &infix:<op>`) is one too: the colonpairs are part of its canonical
+/// name, which the run binds and resolves like any other `&name`.
 // Cost: O(1) besides the copy of the declaration.
 fn plain_code_var_decl_name(stmt: &Stmt) -> Option<String> {
     let Stmt::VarDecl { name, .. } = stmt else {
@@ -321,8 +323,9 @@ fn plain_code_var_decl_name(stmt: &Stmt) -> Option<String> {
     };
     let bare = name.strip_prefix('&')?;
     let mut unsigiled = stmt.clone();
-    if let Stmt::VarDecl { name, .. } = &mut unsigiled {
+    if let Stmt::VarDecl { name, marks, .. } = &mut unsigiled {
         *name = bare.to_string();
+        marks.name_colonpairs = None;
     }
     plain_var_decl_name(&unsigiled)
         .is_some()

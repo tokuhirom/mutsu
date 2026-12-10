@@ -119,6 +119,28 @@ impl Scan {
                 self.callees.insert(routine);
                 self.operator_callees.insert(routine);
             }
+            // So does a reduction or a meta-operator over one (`[ee] @a`,
+            // `@a Zee @b`, `1 Ree 2`), and over a core one, whose routine the
+            // unit may extend.
+            let meta_base = match op {
+                crate::opcode::OpCode::Reduction(idx) => {
+                    code.reduction_specs.get(*idx as usize).map(|spec| spec.base)
+                }
+                crate::opcode::OpCode::MetaOp { op, .. }
+                | crate::opcode::OpCode::MetaOpAssign { op, .. }
+                | crate::opcode::OpCode::MetaOpNary { op, .. } => Some(*op),
+                _ => None,
+            };
+            if let Some(base) = meta_base
+                && !matches!(base.as_str(), "" | ",")
+                && !base.as_str().starts_with('&')
+            {
+                let routine = crate::symbol::Symbol::intern(&format!("infix:<{}>", base.as_str()));
+                self.callees.insert(routine);
+                if !crate::compiled_operator::is_builtin_infix(base.as_str()) {
+                    self.operator_callees.insert(routine);
+                }
+            }
             // `::($name)` finds a routine as readily as a type, which no scan
             // of the names in the code can list.
             self.reflective |= matches!(
