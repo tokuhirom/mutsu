@@ -128,7 +128,8 @@ pub(crate) fn expand(stmt: &Stmt) -> Option<[Stmt; 2]> {
 
 /// The inverse of [`expand`] over one statement list: each expanded lexical
 /// becomes the `my $.x` declaration it came from again, and the accessor
-/// declaration (or its nested-method marker) after it is dropped.
+/// declaration (or its nested-method marker) and any synthesized tail read
+/// after it are dropped.
 // Cost: O(n), n = statements of `body`.
 pub(crate) fn collapse(body: &mut Vec<Stmt>) {
     let expanded =
@@ -137,14 +138,20 @@ pub(crate) fn collapse(body: &mut Vec<Stmt>) {
         return;
     }
     let mut out = Vec::with_capacity(body.len());
-    let mut stmts = std::mem::take(body).into_iter();
+    let mut stmts = std::mem::take(body).into_iter().peekable();
     while let Some(stmt) = stmts.next() {
-        if let Stmt::VarDecl { marks, .. } = &stmt
+        if let Stmt::VarDecl { marks, name, .. } = &stmt
             && let Some(original) = &marks.accessor_of
         {
             out.push(original.as_ref().clone());
             // The accessor `expand` put right after it.
             stmts.next();
+            if matches!(stmts.peek(), Some(Stmt::Expr(Expr::Var(read))) if read == name)
+                || matches!(stmts.peek(), Some(Stmt::Expr(Expr::ArrayVar(read))) if name.strip_prefix('@') == Some(read))
+                || matches!(stmts.peek(), Some(Stmt::Expr(Expr::HashVar(read))) if name.strip_prefix('%') == Some(read))
+            {
+                stmts.next();
+            }
             continue;
         }
         out.push(stmt);

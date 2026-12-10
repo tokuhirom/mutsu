@@ -10,3 +10,6 @@ lexical (and is `rw`). The accessor wins over the attribute's own accessor,
 run of the method. The RakuAST view renders the declaration as written.
 
 This unblocks loading Parser::FreeXL::Native (#20845).
+
+When the declaration is the last statement of a method, the method returns
+the initialized lexical's value (#20790).

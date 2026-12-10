@@ -159,9 +159,23 @@ fn expand_lexical_accessors(body: &mut Vec<Stmt>) {
         return;
     }
     let mut out = Vec::with_capacity(body.len() + 1);
-    for stmt in body.drain(..) {
+    let last = body.len() - 1;
+    for (index, stmt) in body.drain(..).enumerate() {
         match super::lexical_accessor::expand(&stmt) {
-            Some(pair) => out.extend(pair),
+            Some([lexical, accessor]) => {
+                let result = if index == last
+                    && let Stmt::MethodDecl { body, .. } = &accessor
+                {
+                    body.first().cloned()
+                } else {
+                    None
+                };
+                out.push(lexical);
+                out.push(accessor);
+                // Installing the accessor has no value of its own. The
+                // source declaration yields the lexical after initialization.
+                out.extend(result);
+            }
             None => out.push(stmt),
         }
     }
