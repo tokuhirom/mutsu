@@ -301,7 +301,9 @@ pub(in crate::parser) fn routine_site(name: crate::ast::SrcSpan) -> u64 {
 pub(super) fn set_original_source(source: &str) {
     let newlines = newline_index(source);
     ORIGINAL_SOURCE.with(|s| {
-        let span_base = PENDING_SPAN_BASE.with(|p| p.take()).unwrap_or(SpanBase::Unit);
+        let span_base = PENDING_SPAN_BASE
+            .with(|p| p.take())
+            .unwrap_or(SpanBase::Unit);
         let unit_site = match span_base {
             SpanBase::Unit => unit_site_of(source),
             SpanBase::Copy(_) => s.borrow().unit_site,
