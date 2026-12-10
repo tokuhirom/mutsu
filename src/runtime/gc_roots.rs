@@ -222,6 +222,11 @@ impl Interpreter {
                 }
             }
             visit_map_values(visitor, &wraps.name_to_sub);
+            for prototype in wraps.site_prototypes.values() {
+                for (_, v) in &prototype.wrappers {
+                    visitor.visit_value(v);
+                }
+            }
         }
         for frame in &self.dispatch.wrap_dispatch_stack {
             visit_slice(visitor, &frame.remaining);

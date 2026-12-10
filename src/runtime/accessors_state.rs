@@ -459,7 +459,12 @@ impl Interpreter {
     /// question.
     #[inline]
     pub(crate) fn any_routine_wrapped(&self) -> bool {
-        !self.dispatch.wraps.read().name_to_sub.is_empty()
+        // A scope routine's static prototype carries a wrap its declaration
+        // puts on the routine when it registers (ADR-20879 R1): a body that
+        // would skip the registration (a TRIR chunk inlining the routine)
+        // steps aside too.
+        let wraps = self.dispatch.wraps.read();
+        !wraps.name_to_sub.is_empty() || !wraps.site_prototypes.is_empty()
     }
 
     /// The wrapper chain of `value`, a routine a lexical import bound as a

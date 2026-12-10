@@ -848,12 +848,35 @@ impl Interpreter {
         // The scopes' routines are lexical to their scopes: what their
         // install registers is taken out again after the run, and the unit
         // does not adopt it.
+        // A plain routine of a scope with a declaration site has a static
+        // prototype (ADR-20879 R1): a wrap the run makes on it is taken into
+        // the prototype after the run, and the declaration's registration
+        // starts from it.
+        let package = crate::symbol::Symbol::intern(&self.current_package());
+        let prototyped: Vec<(String, u64)> = scope_routines
+            .iter()
+            .filter_map(|name| {
+                let Stmt::SubDecl { multi: false, name_expr: None, spans: Some(spans), .. } =
+                    scope_sub_decl(name)?
+                else {
+                    return None;
+                };
+                (spans.site.0 != 0).then(|| (name.clone(), spans.site.0))
+            })
+            .collect();
+        let wrappable: Vec<String> = prototyped.iter().map(|(name, _)| name.clone()).collect();
         if !scope_routines.is_empty()
             && let Stmt::Phaser { body, .. } = begin
-            && Self::keeps_scope_routine(body, &scope_routines)
+            && Self::keeps_scope_routine(body, &scope_routines, &wrappable)
         {
             drop(suspended);
             return not_taken("it keeps a routine of its scope past its run");
+        }
+        // A wrap chain kept under the name already could not be told from
+        // the one the run makes on the scope's routine.
+        if prototyped.iter().any(|(name, _)| self.routine_name_has_wrap_chain(name, package)) {
+            drop(suspended);
+            return not_taken("a routine of its scope shares its name with a wrapped one");
         }
         let scope_routine_snapshot = (!scope_routines.is_empty())
             .then(|| self.snapshot_routine_names(&scope_routines));
@@ -876,6 +899,19 @@ impl Interpreter {
                 return not_taken("a unit routine it calls does not install");
             }
         }
+        // The installed copy starts from the prototype an earlier `BEGIN`
+        // left, as the run's routine will.
+        let prototyped: Vec<(String, u64)> = prototyped
+            .into_iter()
+            .filter(|(name, site)| {
+                let routine = self.resolve_code_var(name);
+                let installed = !routine.is_nil();
+                if installed {
+                    self.adopt_scope_routine_prototype(*site, &routine);
+                }
+                installed
+            })
+            .collect();
         // A `Str.AST` unit's parse runs inside the caller's frame, which this
         // run must leave as it was: a nested run (ADR-18342 D1). The program's
         // parse has no frame yet.
@@ -1010,6 +1046,9 @@ impl Interpreter {
         }
         if let Some(snapshot) = own_tokens {
             self.restore_begin_tokens(snapshot);
+        }
+        for (name, site) in &prototyped {
+            self.take_scope_routine_prototype(*site, name, package);
         }
         if let Some(snapshot) = scope_routine_snapshot {
             self.restore_scope_routines(&scope_routines, snapshot);

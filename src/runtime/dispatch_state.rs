@@ -40,6 +40,10 @@ pub(crate) struct WrapTables {
     /// Maps function name to the callable_id at the time wrap was first called.
     /// Used to detect sub redefinition (e.g. `sub foo` in a new block).
     pub(crate) callable_ids: HashMap<String, Option<i64>>,
+    /// The static prototypes of scope routine declarations a parse-time
+    /// `BEGIN` changed, by declaration site (ADR-20879 R1).
+    pub(crate) site_prototypes:
+        HashMap<u64, super::scope_routine_prototype::ScopeRoutinePrototype>,
 }
 
 impl WrapTables {
