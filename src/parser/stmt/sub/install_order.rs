@@ -51,16 +51,15 @@ pub(super) fn note_multi_installed(parsed: PResult<'_, Stmt>) -> PResult<'_, Stm
     // keeps that `BEGIN` in the prologue anyway (the unit provides the name).
     // An operator candidate is reached by the operator, which names nothing.
     // The loader installs the family of a plain one of the program's top
-    // level for every `BEGIN`'s run (`scope_operator_names`); any other one
-    // makes the `BEGIN` wait for the prologue, which registers it (ADR-17558
-    // §7.12, ADR-20414). A nested scope's one also changes what the methods
-    // of a class the scope declares later mean, which a parse-time compose
-    // would miss (`t/oo/method/method-kernel-arithmetic.t`).
-    // TODO: let a parse-time compose see a nested scope's operators, then
-    // free a nested candidate too (#20885).
+    // level, or of a scope around a nested `BEGIN`, for every `BEGIN`'s run
+    // (`scope_operator_names`); any other one makes the `BEGIN` wait for the
+    // prologue, which registers it (ADR-17558 §7.12, ADR-20414). A nested
+    // scope's one also changes what the methods of a class the scope
+    // declares later mean: such a class is not composed at parse time
+    // (`nested_parent_rebound`, #20885).
     if let Stmt::SubDecl { name, .. } = &stmt
         && is_operator_routine_name(name.resolve().as_str())
-        && !(stamp.is_some()
+        && !((stamp.is_some() || nested_candidate)
             && crate::parser::stmt::simple::begin_scope_multis::is_modelled_member(&stmt))
     {
         crate::parser::stmt::simple::trace_effect_reason("an operator multi declaration");
