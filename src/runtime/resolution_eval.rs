@@ -1335,6 +1335,10 @@ impl Interpreter {
                             value,
                         ))),
                     );
+                    // The `EVAL` carrier's call site moves the cell into the
+                    // caller's slot (`writeback_carrier_writes`), keeping the
+                    // ADR-0097 §15 env/slot invariant (#20858).
+                    sym.with_str(|name| self.note_caller_env_write(name));
                 }
             }
         }
