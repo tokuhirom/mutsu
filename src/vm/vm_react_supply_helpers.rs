@@ -147,7 +147,9 @@ impl Interpreter {
             if self.deliver_supply_body_quit(&quit_cbs, &e)? {
                 return Ok(Some(true));
             }
-            return Err(self.wrap_react_died(e));
+            // Unhandled, it quits the stage that subscribed to this one; the
+            // top-level caller dies the react with it.
+            return Err(e);
         }
         if streamed_done {
             self.async_state
@@ -175,14 +177,35 @@ impl Interpreter {
                     // todo/deep/last-phaser-loses-outer-var-mutations-when-whenever-source-is-a-nested-supply.md).
                     rsub.emitter_supplier_id = Some(emitter_supplier_id);
                     react_subs.push(rsub);
-                } else if let Some(early) =
-                    self.register_nested_on_demand_source(&v, react_subs, depth + 1)?
-                {
-                    if early {
-                        return Ok(Some(true));
+                } else {
+                    // An inner stage's or a static inner `whenever`'s die that
+                    // nothing there handled is this stage's quit, as its
+                    // body's own die above is.
+                    let outcome =
+                        match self.register_nested_on_demand_source(&v, react_subs, depth + 1) {
+                            Ok(Some(early)) => Ok(early),
+                            Ok(None) => self.replay_static_whenever_of_body(&v)?,
+                            Err(e) if e.is_react_done() || e.is_return() => return Err(e),
+                            Err(e) => Err(e),
+                        };
+                    match outcome {
+                        Ok(true) => return Ok(Some(true)),
+                        Ok(false) => {}
+                        Err(quit) => {
+                            react_subs.truncate(react_subs_before);
+                            self.async_state
+                                .supply_stream_consumers
+                                .truncate(stream_idx);
+                            let quit_cbs = items
+                                .get(3)
+                                .and_then(crate::runtime::Interpreter::value_array_items)
+                                .unwrap_or_default();
+                            if self.deliver_supply_body_quit(&quit_cbs, &quit)? {
+                                return Ok(Some(true));
+                            }
+                            return Err(quit);
+                        }
                     }
-                } else if self.replay_inner_static_subscription(&v)? == Some(true) {
-                    return Ok(Some(true));
                 }
             } else {
                 match self.call_react_callback(&callback.clone(), vec![v]) {
@@ -230,6 +253,25 @@ impl Interpreter {
     /// `Supply.from-list` source, or a chained `supply { ... }` transform.
     /// Returns `Some(true)` if a body signalled react `done`, `Some(false)` after
     /// a normal replay, or `None` if `v` is not such a Supply registration.
+    /// [`Self::replay_inner_static_subscription`] for a registration a
+    /// `supply { ... }` body made: a die in the replayed `whenever` body (or
+    /// its source) is that supply's quit, so it comes back as the inner
+    /// `Err` for the caller to hand to the subscribing `whenever`'s `QUIT`
+    /// phasers, as the body's own die is. `Ok(true)` when a body signalled
+    /// react `done`. A `done` or `return` signal still unwinds as the outer
+    /// `Err`.
+    // Cost: as `replay_inner_static_subscription`.
+    pub(super) fn replay_static_whenever_of_body(
+        &mut self,
+        v: &Value,
+    ) -> Result<Result<bool, RuntimeError>, RuntimeError> {
+        match self.replay_inner_static_subscription(v) {
+            Ok(done) => Ok(Ok(done == Some(true))),
+            Err(e) if e.is_react_done() || e.is_return() => Err(e),
+            Err(e) => Ok(Err(e)),
+        }
+    }
+
     pub(super) fn replay_inner_static_subscription(
         &mut self,
         v: &Value,

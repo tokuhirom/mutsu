@@ -537,6 +537,7 @@ impl Interpreter {
                             // transform actually pass values downstream (e.g. Cro
                             // pipelines).
                             let mut early_done = false;
+                            let mut body_quit = None;
                             let outer_last_cbs = items
                                 .get(2)
                                 .and_then(crate::runtime::Interpreter::value_array_items)
@@ -566,25 +567,58 @@ impl Interpreter {
                                             tagged_live = true;
                                         }
                                         react_subs.push(rsub);
-                                    } else if let Some(early) =
-                                        self.register_nested_on_demand_source(&v, react_subs, 0)?
-                                    {
-                                        // A chained `supply { }` stage: wired up
-                                        // with its own emitter so the pipeline
-                                        // streams rather than being replayed once.
-                                        if early {
-                                            early_done = true;
-                                            break;
+                                    } else {
+                                        // A chained `supply { }` stage is wired
+                                        // up with its own emitter so the
+                                        // pipeline streams rather than being
+                                        // replayed once; a finite source is
+                                        // replayed inline. A die either one
+                                        // leaves unhandled is this supply's quit.
+                                        let outcome = match self
+                                            .register_nested_on_demand_source(&v, react_subs, 0)
+                                        {
+                                            Ok(Some(early)) => Ok(early),
+                                            Ok(None) => self.replay_static_whenever_of_body(&v)?,
+                                            Err(e) if e.is_react_done() || e.is_return() => {
+                                                return Err(e);
+                                            }
+                                            Err(e) => Err(e),
+                                        };
+                                        match outcome {
+                                            Ok(true) => {
+                                                early_done = true;
+                                                break;
+                                            }
+                                            Ok(false) => {}
+                                            Err(quit) => {
+                                                body_quit = Some(quit);
+                                                break;
+                                            }
                                         }
-                                    } else if self.replay_inner_static_subscription(&v)?
-                                        == Some(true)
-                                    {
-                                        early_done = true;
-                                        break;
                                     }
                                 } else {
                                     let _ = self.call_react_callback(&callback.clone(), vec![v]);
                                 }
+                            }
+                            // A static inner `whenever` of the body died: that is
+                            // this supply's quit, handled as the body's own die
+                            // above is. The body's live subscriptions go with it.
+                            if let Some(quit) = body_quit {
+                                react_subs.truncate(subs_before);
+                                self.async_state
+                                    .supply_stream_consumers
+                                    .truncate(stream_idx);
+                                let quit_cbs = items
+                                    .get(3)
+                                    .and_then(crate::runtime::Interpreter::value_array_items)
+                                    .unwrap_or_default();
+                                if self.deliver_supply_body_quit(&quit_cbs, &quit)? {
+                                    continue;
+                                }
+                                self.async_state
+                                    .supply_stream_consumers
+                                    .truncate(stream_base.unwrap_or(stream_idx));
+                                return Err(self.wrap_react_died(quit));
                             }
                             // NOTE: the StreamConsumer registered above is left in
                             // place — it is truncated after the event loop (see
