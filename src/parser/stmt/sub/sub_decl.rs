@@ -49,6 +49,13 @@ pub(crate) fn top_level_main_semicolon_decl(input: &str) -> PResult<'_, Stmt> {
     } else {
         (input, false)
     };
+    // Only a `MAIN` can be one: any other routine is parsed once, by the
+    // statement parser, not here first. A parse attempt this function backs
+    // out of would have run the parse-time effects of the routine's body (a
+    // class compose, #20911) a second time.
+    if !names_main(rest_after_prefix) {
+        return Err(PError::expected("unit-scoped MAIN sub declaration"));
+    }
     let input_len = rest_after_prefix.len();
     let (rest, stmt) = sub_decl_with_semicolon_mode(rest_after_prefix, true)?;
     let consumed_len = input_len.saturating_sub(rest.len());
@@ -68,6 +75,23 @@ pub(crate) fn top_level_main_semicolon_decl(input: &str) -> PResult<'_, Stmt> {
     } else {
         Err(PError::expected("unit-scoped MAIN sub declaration"))
     }
+}
+
+/// Whether `input`, a routine declaration after any `unit`, declares a routine
+/// named `MAIN`: its declarators (`supersede`, `multi`, `only`, `sub`) and then
+/// the name.
+// Cost: O(k), k = the length of the declarators and the name.
+fn names_main(input: &str) -> bool {
+    let mut rest = input;
+    while let Some(after) = ["supersede", "multi", "only", "sub"]
+        .iter()
+        .find_map(|declarator| keyword(declarator, rest))
+    {
+        rest = ws(after).map_or(after, |(r, _)| r);
+    }
+    rest.strip_prefix("MAIN").is_some_and(|after| {
+        !after.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-' || c == '\'')
+    })
 }
 
 /// Detect anonymous routines declared with `only`, `multi`, or `proto` and

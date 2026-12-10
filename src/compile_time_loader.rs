@@ -195,6 +195,12 @@ pub(crate) struct UnitAtParse<'a> {
     /// Whether `no strict` is in effect at the `BEGIN`: an undeclared
     /// variable it reaches is then a package variable (ADR-20414 B1).
     pub(crate) no_strict: bool,
+    /// A class declaration the parser just closed that composes roles whose
+    /// bodies run with its compose (#20911): the `BEGIN`'s body is those
+    /// role bodies, which the loader analyzes as it analyzes a `BEGIN`'s,
+    /// and what it runs is the class's compose, which runs them over the
+    /// unit's pad. The unit adopts the composed class.
+    pub(crate) compose: Option<&'a crate::ast::Stmt>,
 }
 
 /// One routine a loaded module exports to a `use`: its name (sigil-less,

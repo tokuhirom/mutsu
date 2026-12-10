@@ -611,6 +611,9 @@ fn stmt_list_inner(
                 // unit.
                 // So does a purely declarative package of the program's top
                 // level (ADR-19959 §2.1, #20243).
+                // The replay of a class compose that ran the bodies of the
+                // roles it does (#20911), which follows the declaration.
+                let mut compose_replay: Vec<Stmt> = Vec::new();
                 if let Some(decl) = crate::ast::package_header::declaration(&stmt)
                     && !super::simple::in_package_body()
                     && let Stmt::ClassDecl { name, .. }
@@ -672,6 +675,14 @@ fn stmt_list_inner(
                             declarative,
                             role_index,
                         )
+                    } else if !action
+                        && first
+                        && !super::simple::nested_parent_rebound(decl)
+                        && let Some(runs) = super::simple::role_bodies_at_parse(decl)
+                        && let Some(replay) = super::simple::compose_with_role_bodies(decl, &runs)
+                    {
+                        compose_replay = replay;
+                        true
                     } else {
                         false
                     };
@@ -711,8 +722,11 @@ fn stmt_list_inner(
                     // HOW's compose, a trait, a role body or a role argument
                     // when the unit runs. Do not let a later package or BEGIN
                     // overtake that observable effect.
+                    // So does a class of a nested scope whose compose runs
+                    // the body of a role it does (#20911).
                     if !composed
-                        && !super::simple::in_nested_scope()
+                        && (!super::simple::in_nested_scope()
+                            || super::simple::does_running_role(decl))
                         && super::simple::compose_observable(decl)
                     {
                         super::simple::trace_effect_reason("a package not composed at parse time");
@@ -828,6 +842,7 @@ fn stmt_list_inner(
                 }
                 stmts.extend(hook);
                 stmts.extend(members);
+                stmts.extend(compose_replay);
                 rest = consume_trailing_comma(r);
                 // In Raku, a stray `)` before `;` at statement level is allowed
                 // (e.g. `throws-like 'code', Exception, 'msg');`).

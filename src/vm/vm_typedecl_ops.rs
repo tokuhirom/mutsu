@@ -1661,6 +1661,16 @@ impl Interpreter {
                     method_decls,
                     compiled_fns,
                 );
+                // Its body runs where a class composes it at run time (a
+                // mixin, a pun, a class the parse did not compose) as the
+                // unit compiled it, over this frame's variables (#20911).
+                if !deferred_body_ops.is_empty() {
+                    for slot in body_bind_source_slots {
+                        self.box_decl_local_cell(code, *slot as usize);
+                    }
+                    self.adopt_unit_compiled_role_body(&qualified_name, role_id, deferred_body_ops);
+                    self.record_role_body_bind_cells(code, &qualified_name, body_bind_source_slots);
+                }
                 self.capture_declared_role_method_envs(
                     code,
                     &qualified_name,

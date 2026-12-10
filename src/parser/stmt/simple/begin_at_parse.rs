@@ -735,6 +735,62 @@ pub(in crate::parser) enum UnitBegin {
     Kept,
 }
 
+thread_local! {
+    /// The class [`compose_with_role_bodies`] asks the loader to compose.
+    static COMPOSE_WITH_ROLE_BODIES: std::cell::RefCell<Option<Stmt>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Compose `decl`, a class declaration the parser just closed, now, with the
+/// bodies of the roles it does (`runs`), which its compose runs (#20911):
+/// rakudo runs a role's body when the class composes it, at the class's
+/// closing `}`, over the unit's lexicals in their static state. The loader
+/// takes it as it takes a `BEGIN` whose body is `runs`: what the bodies
+/// reach must be the unit's pad. `Some` with the replay that binds the
+/// unit's variables to the containers the compose ran against (none when
+/// it reached none), which goes after the declaration; `None` when the loader did not take it, which
+/// leaves the compose (and a compile-time effect) to the unit's run.
+// Cost: O(n) besides the loader's run, n = size of `runs`.
+pub(in crate::parser) fn compose_with_role_bodies(decl: &Stmt, runs: &[Stmt]) -> Option<Vec<Stmt>> {
+    // A block parsed apart from the unit may be parsed again (see
+    // [`run_unit_begin_at`]): its class composes with the unit's run.
+    if crate::parser::in_block_fragment_parse() {
+        return None;
+    }
+    COMPOSE_WITH_ROLE_BODIES.with(|compose| *compose.borrow_mut() = Some(decl.clone()));
+    let outcome = run_unit_begin(runs, false);
+    COMPOSE_WITH_ROLE_BODIES.with(|compose| compose.borrow_mut().take());
+    let replay = match outcome {
+        UnitBegin::Ran(replay) => replay,
+        UnitBegin::Failed(message) => {
+            crate::trace::trace_log!(
+                "begin",
+                "a class compose with role bodies failed: {message}"
+            );
+            return None;
+        }
+        _ => return None,
+    };
+    // Only the bindings: a value the bodies end with is not the block's.
+    let replay: Vec<Stmt> = replay
+        .into_iter()
+        .filter(|stmt| matches!(stmt, Stmt::Assign { .. }))
+        .collect();
+    Some(if replay.is_empty() {
+        Vec::new()
+    } else {
+        vec![Stmt::Phaser {
+            spans: None,
+            kind: PhaserKind::Begin,
+            body: replay,
+            condition: None,
+            end_index: None,
+            bare: false,
+            scope: 0,
+        }]
+    })
+}
+
 /// Run the `BEGIN` phaser with `body` (`bare`: written without braces) now,
 /// if the loader takes it: one at the unit's top level, or (in a `Str.AST`
 /// unit) one nested in a block, a routine or a package body.
@@ -1072,6 +1128,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
     };
     let lexical_types = super::begin_scope_vars::scope_lexical_types();
     let lexical_enum_values = super::begin_scope_enums::scope_lexical_enum_values();
+    let compose = COMPOSE_WITH_ROLE_BODIES.with(|compose| compose.borrow_mut().take());
     let unit = crate::compile_time_loader::UnitAtParse {
         uses: &uses,
         vars: &vars,
@@ -1090,6 +1147,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         lexical_types: &lexical_types,
         lexical_enum_values: &lexical_enum_values,
         no_strict: super::begin_strict::no_strict_in_effect(),
+        compose: compose.as_ref(),
     };
     match crate::compile_time_loader::run_begin(&begin, &unit) {
         crate::compile_time_loader::BeginOutcome::Ran(left, value) => {
