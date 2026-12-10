@@ -61,4 +61,27 @@ impl Interpreter {
         }
         self.finalize_method_result(cc, outcome, return_type)
     }
+
+    /// The return type `spec` of a routine declared in `def_package`, as its
+    /// return check must read it once the caller's package and env are back:
+    /// a type the routine's package declares (`my class D` in a `unit
+    /// package`, `--> D`) by its qualified name, and a type capture bound in
+    /// the routine's frame by the type it captured. A definite return value
+    /// and a core type name themselves. Shared by the named call and a call
+    /// through the routine's code object (an imported `multi`).
+    // Cost: O(1) for a core type; else one owner walk of `def_package`.
+    pub(crate) fn resolve_return_spec_in(&mut self, def_package: &str, spec: &str) -> String {
+        // A definite return names a value, never a type (#9530).
+        if self.is_definite_return_spec(spec) {
+            return spec.to_string();
+        }
+        // A core type (`--> Bool:D`, `--> Int`) names itself: skip the owner
+        // walk and capture lookup (~7k instructions per call).
+        let base = crate::type_smiley::strip_type_smiley(spec);
+        if crate::runtime::utils::is_known_type_constraint(base) {
+            return spec.to_string();
+        }
+        let resolved = self.resolve_method_type_name(def_package, spec);
+        loan_env!(self, resolved_type_capture_name(&resolved))
+    }
 }

@@ -1863,7 +1863,7 @@ impl Interpreter {
                 ValueView::Str(s) => Some(s.to_string()),
                 _ => None,
             })
-            .map(|spec| loan_env!(self, resolved_type_capture_name(&spec)));
+            .map(|spec| self.resolve_return_spec_in(&data.package.resolve(), &spec));
 
         // Environment writeback: merge changes back to caller
         let frame = self.pop_call_frame();
