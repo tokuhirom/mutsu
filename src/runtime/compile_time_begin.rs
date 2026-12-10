@@ -864,19 +864,25 @@ impl Interpreter {
                 (spans.site.0 != 0).then(|| (name.clone(), spans.site.0))
             })
             .collect();
-        // So does a `proto` of a scope: a dispatchee the run adds to it is
-        // taken into the prototype after the run.
+        // So does a `proto` of a scope around a nested `BEGIN`: a dispatchee
+        // the run adds to it is taken into the prototype after the run. The
+        // unit's own families are not lexical to a scope: the unit adopts
+        // what the run installs.
         let proto_prototyped: Vec<(String, u64)> = scope_routines
             .iter()
+            .filter(|_| program_nested)
             .filter_map(|name| {
-                scope_family(name)?.iter().find_map(|(decl, _)| match decl {
-                    Stmt::ProtoDecl { is_method: false, spans: Some(spans), .. }
-                        if spans.site.0 != 0 =>
-                    {
-                        Some((name.clone(), spans.site.0))
+                // The family's `proto`: the one its outermost scope declares.
+                let site = scope_family(name)?.iter().find_map(|(decl, _)| match decl {
+                    Stmt::ProtoDecl { is_method: false, spans: Some(spans), .. } => {
+                        Some(spans.site.0)
                     }
                     _ => None,
-                })
+                })?;
+                unit.scope_protos
+                    .iter()
+                    .any(|(known, at)| known == name && *at == site)
+                    .then(|| (name.clone(), site))
             })
             .collect();
         let changeable: Vec<(String, &str)> = prototyped
