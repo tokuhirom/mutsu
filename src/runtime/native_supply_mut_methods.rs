@@ -1164,16 +1164,17 @@ impl Interpreter {
                                     plain_values.append(&mut captured);
                                 }
                                 supply_completed |= completed;
+                                // The body died (or its source quit) with no
+                                // QUIT phaser handling it: the block quits.
+                                // What it emitted before is delivered first,
+                                // as in rakudo, so the quit is reported by the
+                                // common end-of-tap path below, after the
+                                // plain values (#20888). The block ends here:
+                                // none of its later sources is subscribed.
                                 if let Some(reason) = unhandled_quit {
-                                    if let Some(ref qf) = quit_cb {
-                                        self.call_block_quit_handler(close_supplier_id, qf.clone(), reason)?;
-                                    } else {
-                                        return Err(Self::runtime_error_from_supply_reason(reason));
-                                    }
-                                    return Ok((
-                                        Value::make_instance(Symbol::intern("Tap"), HashMap::new()),
-                                        attrs,
-                                    ));
+                                    on_demand_quit = Some(reason);
+                                    on_demand_quit_err = None;
+                                    supply_completed = true;
                                 }
                             }
                         } else if !prewired && !(shared_on_demand && outer_tap_registered) {
