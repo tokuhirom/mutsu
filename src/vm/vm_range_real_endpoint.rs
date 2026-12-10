@@ -59,7 +59,11 @@ impl Interpreter {
         }
         let low = self.range_endpoint_bridge(start, start_obj)?;
         let high = self.range_endpoint_bridge(end, end_obj)?;
-        if !low.is_numeric() || !high.is_numeric() || !low.to_f64().is_finite() || !high.to_f64().is_finite() {
+        if !low.is_numeric()
+            || !high.is_numeric()
+            || !low.to_f64().is_finite()
+            || !high.to_f64().is_finite()
+        {
             return Ok(None);
         }
         let numeric = Value::generic_range(low, high, excl_start, excl_end);
@@ -130,7 +134,11 @@ impl Interpreter {
     }
 
     // Cost: O(1) plus the object's `Bridge`.
-    fn range_endpoint_bridge(&mut self, endpoint: &Value, is_object: bool) -> Result<Value, RuntimeError> {
+    fn range_endpoint_bridge(
+        &mut self,
+        endpoint: &Value,
+        is_object: bool,
+    ) -> Result<Value, RuntimeError> {
         if is_object {
             self.vm_call_method_with_values(endpoint.clone(), "Bridge", vec![])
         } else {
