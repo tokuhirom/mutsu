@@ -930,17 +930,21 @@ impl Interpreter {
             .iter()
             .filter(|_| program_nested || (!nested && is_program_parse()))
             .filter_map(|name| {
-                // The family's `proto`: the one its outermost scope declares.
-                let site = scope_family(name)?.iter().find_map(|(decl, _)| match decl {
-                    Stmt::ProtoDecl { is_method: false, spans: Some(spans), .. } => {
-                        Some(spans.site.0)
-                    }
-                    _ => None,
-                })?;
-                unit.scope_protos
+                // The family's `proto` (the one its outermost scope
+                // declares), or the derived dispatcher of the deepest scope
+                // that adds candidates under it, keyed by that scope's first
+                // candidate (#20908): a member of the family the run installs.
+                let (_, site) = unit.scope_protos.iter().rev().find(|(known, _)| known == name)?;
+                scope_family(name)?
                     .iter()
-                    .any(|(known, at)| known == name && *at == site)
-                    .then(|| (name.clone(), site))
+                    .any(|(decl, _)| match decl {
+                        Stmt::ProtoDecl { is_method: false, spans: Some(spans), .. }
+                        | Stmt::SubDecl { multi: true, spans: Some(spans), .. } => {
+                            spans.site.0 == *site
+                        }
+                        _ => false,
+                    })
+                    .then(|| (name.clone(), *site))
             })
             .collect();
         let changeable: Vec<(String, &str)> = prototyped
@@ -972,6 +976,13 @@ impl Interpreter {
                     Stmt::ProtoDecl { name, spans: Some(spans), is_method: false, .. } => self
                         .adopt_scope_proto_prototype(spans.site.0, &name.resolve())
                         .is_ok(),
+                    // So does a scope's derived dispatcher, with its first
+                    // candidate (#20908).
+                    Stmt::SubDecl { name, spans: Some(spans), multi: true, .. }
+                        if proto_prototyped.iter().any(|(_, site)| *site == spans.site.0) =>
+                    {
+                        self.adopt_scope_proto_prototype(spans.site.0, &name.resolve()).is_ok()
+                    }
                     _ => true,
                 };
             if !installed {
