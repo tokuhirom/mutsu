@@ -44,6 +44,11 @@ pub(crate) struct VarMarks {
     pub(crate) pointy_native_param: bool,
     /// A control block's parameter declaration checks its value as a binding.
     pub(crate) pointy_param: bool,
+    /// The declaration of a readonly `if`/`with`/`orwith`/`else` pointy
+    /// parameter: a plain `$` with no `is rw`, `is raw` or `is copy`
+    /// (`if EXPR -> $t { ... }`). It binds no container, so a call argument
+    /// naming it is a value that an `is rw` parameter refuses (ADR-19693 D2, #20922).
+    pub(crate) pointy_readonly: bool,
     /// One element of a destructured declaration (`my int ($p, $q) = ...`). Rakudo reads
     /// such a native element as the native type, unlike a single `my int $x`. Not part of
     /// [`VarMarks::is_plain`].
@@ -137,6 +142,7 @@ impl VarMarks {
             && !self.pointy_copy
             && !self.pointy_native_param
             && !self.pointy_param
+            && !self.pointy_readonly
             && !self.restore_pointy_given_topic
             && !self.sigilless_decl
             && !self.method_assign_decl

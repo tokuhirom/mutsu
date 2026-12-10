@@ -250,6 +250,7 @@ pub(crate) fn simple_pointy_bind(name: &str, source: &Expr, sigilless: bool) -> 
         marks: crate::ast::var_marks::VarMarks {
             term: sigilless_term(sigilless),
             pointy_param: true,
+            pointy_readonly: !sigilless,
             ..Default::default()
         },
         anonymous: false,
@@ -306,6 +307,11 @@ pub(crate) fn pointy_param_bind_decl(pd: &ParamDef, source: &Expr) -> Stmt {
         marks: crate::ast::var_marks::VarMarks {
             term: sigilless_term(pd.sigilless),
             pointy_param: true,
+            pointy_readonly: !pd.sigilless
+                && !pd
+                    .traits
+                    .iter()
+                    .any(|t| matches!(t.as_str(), "rw" | "raw" | "copy")),
             ..Default::default()
         },
         anonymous: false,

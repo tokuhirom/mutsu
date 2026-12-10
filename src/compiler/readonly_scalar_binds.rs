@@ -57,6 +57,16 @@ impl Compiler {
             && (Self::expr_yields_container_less_value(rhs) || self.readonly_bind_source(rhs))
     }
 
+    /// Whether the readonly pointy parameter `name` of an `if`/`with`/`orwith`
+    /// block ([`crate::ast::var_marks::VarMarks::pointy_readonly`]) binds no
+    /// container for the whole block: a plain scalar that nothing in the unit
+    /// rebinds. rakudo binds such a parameter readonly, so `r($t)` with an
+    /// `is rw` `r` dies with `X::Parameter::RW` (#20922).
+    // Cost: O(|name|).
+    pub(super) fn pointy_param_is_readonly(&self, name: &str) -> bool {
+        Self::is_plain_scalar_name(name) && self.rebound_scalars.keeps_binding(name)
+    }
+
     /// Record the verdict of the plain scalar `name`'s declaration in the
     /// innermost scope frame. A declaration that is not readonly clears the
     /// verdict of an earlier same-scope declaration of the name.
