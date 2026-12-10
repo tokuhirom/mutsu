@@ -6,13 +6,13 @@ use Test;
 # dependency.
 plan 18;
 
-is nqp::stat('src/main.rs', nqp::const::STAT_EXISTS), 1,
+is nqp::stat('src/lib.rs', nqp::const::STAT_EXISTS), 1,
     'stat reports an existing path';
-is nqp::stat('src/main.rs', nqp::const::STAT_FILESIZE) > 0, True,
+is nqp::stat('src/lib.rs', nqp::const::STAT_FILESIZE) > 0, True,
     'stat reports a regular file size';
-is nqp::stat('src/main.rs', nqp::const::STAT_ISREG), 1,
+is nqp::stat('src/lib.rs', nqp::const::STAT_ISREG), 1,
     'stat recognizes a regular file';
-is nqp::stat('src/main.rs', nqp::const::STAT_ISDIR), 0,
+is nqp::stat('src/lib.rs', nqp::const::STAT_ISDIR), 0,
     'stat does not classify a regular file as a directory';
 is nqp::stat('tmp', nqp::const::STAT_EXISTS), 1,
     'stat reports an existing directory';
@@ -25,9 +25,9 @@ is nqp::stat('tmp/mutsu-stat-does-not-exist', nqp::const::STAT_EXISTS), 0,
 dies-ok { nqp::stat('tmp/mutsu-stat-does-not-exist', nqp::const::STAT_ISREG) },
     'stat dies when inspecting a missing path';
 
-ok nqp::filereadable('src/main.rs'),
+ok nqp::filereadable('src/lib.rs'),
     'filereadable recognizes a readable file';
-is nqp::fileislink('src/main.rs'), 0,
+is nqp::fileislink('src/lib.rs'), 0,
     'fileislink rejects a regular file';
 
 my $dir := nqp::opendir('src');

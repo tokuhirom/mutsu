@@ -1,5 +1,5 @@
 //! Integration coverage for the `mzef` package-manager shim
-//! (`src/bin/mzef.rs`, PLAN.md §1 B2).
+//! (`crates/mutsu-cli/src/bin/mzef.rs`, PLAN.md §1 B2).
 //!
 //! `mzef` locates the vendored zef tree (`vendor/zef/`) and the sibling
 //! `mutsu` interpreter, then runs `mutsu -I <zef>/lib <zef>/bin/zef <args>`.

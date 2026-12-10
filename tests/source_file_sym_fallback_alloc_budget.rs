@@ -1,5 +1,5 @@
 //! #9684: `unit_of_source_sym` allocates a fresh `String` per call once
-//! `program_path` is set (as `src/main.rs` always sets it before `run`).
+//! `program_path` is set (as `crates/mutsu-cli/src/main.rs` always sets it before `run`).
 //!
 //! `Symbol::resolve()` is documented as "prefer `as_str()` on hot paths -- this
 //! allocates a fresh `String`", but `unit_of_source_sym`

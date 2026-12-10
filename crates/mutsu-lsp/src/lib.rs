@@ -21,7 +21,7 @@ pub mod workspace;
 ///
 /// mutsu's parser is deeply recursive — grammar matching and nested expression
 /// parsing each consume a sizeable native frame — which is why the interpreter's
-/// own CLI (`src/main.rs`) does not run on the OS main thread either: it spawns
+/// own CLI (`crates/mutsu-cli/src/main.rs`) does not run on the OS main thread either: it spawns
 /// a 256 MB-stack thread and runs everything there.
 ///
 /// The server must do the same, and this is not a nicety. A stack overflow

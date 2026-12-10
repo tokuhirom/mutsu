@@ -81,7 +81,7 @@ fn host_glibc_has_dt_relr() -> bool {
 fn startup_layout() {
     println!("cargo:rerun-if-env-changed=MUTSU_STARTUP_LAYOUT");
     println!("cargo:rerun-if-env-changed=CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER");
-    // The layout file itself is tracked by `src/main.rs` (`include_bytes!`),
+    // The layout file itself is tracked by `crates/mutsu-cli/src/main.rs` (`include_bytes!`),
     // so editing it relinks the binary without rebuilding the library.
 
     if env::var("MUTSU_STARTUP_LAYOUT").as_deref() == Ok("0") {
@@ -102,6 +102,8 @@ fn startup_layout() {
     if rustflags.contains("fuse-ld") || rustflags.contains("linker") {
         return;
     }
+    // `crates/mutsu-cli`: the layout file sits at the repository root, beside
+    // `scripts/gen-startup-layout.py`, which regenerates it.
     let manifest_dir = env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
     // `-Xlinker` rather than `-Wl,` so a comma in the checkout path is not
     // split into separate linker arguments.
@@ -109,7 +111,7 @@ fn startup_layout() {
         "-Xlinker".to_string(),
         "-T".to_string(),
         "-Xlinker".to_string(),
-        format!("{manifest_dir}/linker/startup-text.ld"),
+        format!("{manifest_dir}/../../linker/startup-text.ld"),
     ] {
         println!("cargo:rustc-link-arg-bin=mutsu={arg}");
     }

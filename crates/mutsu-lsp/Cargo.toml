@@ -26,10 +26,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 # The interpreter is a dependency purely for its parser, so linking the JIT and
-# the native FFI stack is pure weight — but it is deliberately taken with
-# mutsu's DEFAULT features anyway. A different feature set is a different build
-# of the whole interpreter, which would make CI compile mutsu a third time
-# (it already builds debug and release) for a binary that is merely smaller.
-# Sharing the artifact is worth more than dropping a code generator the server
-# never reaches.
-mutsu = { path = "../.." }
+# the native FFI stack is pure weight — but it is deliberately taken with the
+# features the `mutsu` binary builds it with (`crates/mutsu-cli`, minus the
+# binary-only `jemalloc`; the library's own defaults are empty, ADR-20842). A
+# different feature set is a different build of the whole interpreter, which
+# would make CI compile mutsu a third time (it already builds debug and
+# release) for a binary that is merely smaller. Sharing the artifact is worth
+# more than dropping a code generator the server never reaches.
+mutsu = { path = "../..", features = ["native", "jit"] }

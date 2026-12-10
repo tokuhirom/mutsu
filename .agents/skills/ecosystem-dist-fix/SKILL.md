@@ -278,11 +278,11 @@ the small fixes too — one method, one operator, one parse gap — and to a run
 rather than a fix, where the re-measure is what proves the residue is what you say it is.
 
 ```sh
-touch src/main.rs && cargo build --release        # a stale binary is measured silently
+touch crates/mutsu-cli/src/main.rs && cargo build --release        # a stale binary is measured silently
 MUTSU_BIN=target/release/mutsu scripts/ecosystem-sweep.py --only String::Utils
 ```
 
-- **Re-measure with the release binary you actually built.** `touch src/main.rs` is not
+- **Re-measure with the release binary you actually built.** `touch crates/mutsu-cli/src/main.rs` is not
   superstition: the sweep reads `MUTSU_BIN` and will happily measure yesterday's binary, producing
   a record that says your fix did nothing.
 - **The record you just wrote is scratch.** It lands in your gitignored copy of the ledger and

@@ -65,9 +65,9 @@ git log --oneline "$(git describe --tags --abbrev=0 origin/main)"..origin/main
 ```bash
 V=0.25.0                                   # no `v` prefix
 git checkout -b "release/v$V" origin/main
-sed -i -E "0,/^version = \".*\"$/ s//version = \"$V\"/" Cargo.toml
-cargo update -p mutsu --offline            # syncs only the root `mutsu` entry of Cargo.lock
-git diff --stat                            # exactly Cargo.toml and Cargo.lock, one line each
+sed -i -E "0,/^version = \".*\"$/ s//version = \"$V\"/" Cargo.toml   # [workspace.package]
+cargo update -p mutsu -p mutsu-cli --offline   # syncs the library's and the binaries' Cargo.lock entries
+git diff --stat                            # exactly Cargo.toml (one line) and Cargo.lock (two)
 git commit -am "Release v$V"
 git push -u origin "release/v$V"
 gh pr create --title "chore(release): v$V" --body "Bump the version to $V for the v$V release."
@@ -109,8 +109,9 @@ tag ruleset lets only the maintainer create these tags.
 
 `docker.yml` also fires on the tag and pushes `ghcr.io/tokuhirom/mutsu:X.Y.Z` and `:latest`.
 
-`mutsu --version` reports `env!("CARGO_PKG_VERSION")`, so the version written in step 2 is the
-version that ships.
+`mutsu --version` reports `env!("CARGO_PKG_VERSION")` of `crates/mutsu-cli`, which inherits the
+root `[workspace.package]` version (ADR-20842), so the version written in step 2 is the version
+that ships.
 
 ## 5. Hand the npm approval to the maintainer
 

@@ -3,7 +3,7 @@
 //!
 //! Two ways in, deliberately:
 //!
-//! - `--profile[=FILE]` and friends, parsed by `src/main.rs` and handed here
+//! - `--profile[=FILE]` and friends, parsed by `crates/mutsu-cli/src/main.rs` and handed here
 //!   before the program runs. This is the rakudo-compatible spelling, and the
 //!   one that produces an artifact on disk.
 //! - `MUTSU_PROFILE=1` (plus `MUTSU_PROFILE_RATE`, `MUTSU_PROFILE_OUT`,
@@ -120,7 +120,7 @@ impl CliOptions {
     /// which rakudo reports on stderr with exit 1 — a different thing from an
     /// unparsable option list, so a different outcome.
     ///
-    /// Living here rather than in `src/main.rs` keeps every spelling of the
+    /// Living here rather than in `crates/mutsu-cli/src/main.rs` keeps every spelling of the
     /// surface in the module that defines what the spellings mean.
     pub fn take_arg(&mut self, arg: &str) -> Option<Result<(), String>> {
         if arg == "--profile" {

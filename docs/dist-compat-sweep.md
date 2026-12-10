@@ -58,7 +58,7 @@ MUTSU_BIN=target/release/mutsu scripts/dist-compat-sweep.py --n 150 --seed 7 --t
 
 The script prints, after the bucket summary, the full `load_ok` dist list so the
 passing-dist report below can be refreshed in one command. **Rebuild the release
-binary first** (`touch src/main.rs && cargo build --release`) — the sweep silently
+binary first** (`touch crates/mutsu-cli/src/main.rs && cargo build --release`) — the sweep silently
 grabs a stale binary otherwise.
 
 - `--only Dist::Name` sweeps specific dists (repeatable); use it to re-check one

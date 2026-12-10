@@ -31,7 +31,7 @@ PROVE_JOBS ?= 4
 #
 # `cargo test -p mutsu-lsp`: the language server is a separate workspace member
 # (ADR-0065 D7), so the root `cargo test` -- which builds `default-members`, the
-# `mutsu` package alone -- does not reach it. CI runs it as its own step; run it
+# `mutsu` library and the `mutsu-cli` binaries -- does not reach it. CI runs it as its own step; run it
 # here too so `make test` still means the same thing locally.
 #
 # `prove -r -e scripts/run-t-test.sh`: routes t/ through the same per-file
@@ -76,8 +76,8 @@ lint:
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo clippy --no-default-features --features native --all-targets -- -D warnings
 	@if rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then \
-	  echo "cargo clippy --target wasm32-unknown-unknown --no-default-features --features wasm --lib -- -D warnings"; \
-	  cargo clippy --target wasm32-unknown-unknown --no-default-features --features wasm --lib -- -D warnings; \
+	  echo "cargo clippy -p mutsu --target wasm32-unknown-unknown --no-default-features --features wasm --lib -- -D warnings"; \
+	  cargo clippy -p mutsu --target wasm32-unknown-unknown --no-default-features --features wasm --lib -- -D warnings; \
 	else \
 	  echo "lint: wasm32-unknown-unknown target not installed; skipping the wasm32 clippy pass (CI lint-configs runs it)"; \
 	fi
