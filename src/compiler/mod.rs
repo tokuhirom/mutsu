@@ -1089,6 +1089,7 @@ mod mop_macro_call;
 mod mu_bind_decl;
 mod outer_frame_vars;
 mod parse_time_begin_value;
+mod proto_hoist;
 mod topic_choice;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
@@ -1460,6 +1461,10 @@ pub(crate) struct Compiler {
     /// therefore back-fills its keys into the matching hoisted plan (same name
     /// and same `sub_registration_fingerprint`, i.e. the same declaration).
     hoisted_sub_plans: Vec<(crate::symbol::Symbol, u64, u32)>,
+    /// The `proto`s a scope's entry registered ahead of its `multi`s
+    /// (`hoist_protos`, #20907), by name and name position: their
+    /// in-sequence compile registers nothing.
+    hoisted_protos: Vec<(crate::symbol::Symbol, u32, u32)>,
     /// hoisted class/role shell registrations emitted by
     /// `hoist_type_decl_shells`, as `(decl_id, decl plan index)`. The shell
     /// carries a subset of the source-order declaration's body, so when that
@@ -2411,6 +2416,7 @@ impl Compiler {
             in_lexical_scope: false,
             lexical_dup_routines: HashSet::new(),
             hoisted_sub_plans: Vec::new(),
+            hoisted_protos: Vec::new(),
             hoisted_type_shells: Vec::new(),
             deferred_type_shells: None,
             pending_type_shells: Vec::new(),
