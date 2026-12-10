@@ -59,8 +59,7 @@ impl Compiler {
         // either — see `CompiledProtoDeclPlan::is_method`.
         let significant: Vec<&Stmt> = body.iter().filter(|s| !s.is_marker()).collect();
         let trivial = significant.is_empty()
-            || (significant.len() == 1
-                && matches!(significant[0], Stmt::Expr(Expr::Whatever)));
+            || (significant.len() == 1 && matches!(significant[0], Stmt::Expr(Expr::Whatever)));
         if !*is_method && !trivial {
             let compiled_routine_key = self.compile_sub_body(
                 &name.resolve(),
@@ -79,7 +78,7 @@ impl Compiler {
                 .set_proto_decl_compiled_routine_key(idx, compiled_routine_key);
         }
         self.code.emit(OpCode::RegisterDecl(idx));
-        }
+    }
 
     /// Register, at the entry of the scope whose statements are `stmts`,
     /// each plain `proto` sub it declares, ahead of the `multi`s
@@ -105,7 +104,11 @@ impl Compiler {
         let Some(key) = Self::hoistable_proto_key(stmt) else {
             return false;
         };
-        match self.hoisted_protos.iter().rposition(|hoisted| *hoisted == key) {
+        match self
+            .hoisted_protos
+            .iter()
+            .rposition(|hoisted| *hoisted == key)
+        {
             Some(at) => {
                 self.hoisted_protos.remove(at);
                 true

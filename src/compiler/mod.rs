@@ -1078,7 +1078,6 @@ mod declaration_plan_tests {
 }
 mod adverb_interp;
 mod amp_scope;
-mod proto_hoist;
 mod attr_aggregate_slot;
 mod deferred_slip;
 mod expr_incdec_method;
@@ -1090,6 +1089,7 @@ mod mop_macro_call;
 mod mu_bind_decl;
 mod outer_frame_vars;
 mod parse_time_begin_value;
+mod proto_hoist;
 mod topic_choice;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
