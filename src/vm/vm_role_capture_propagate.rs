@@ -48,7 +48,10 @@ impl Interpreter {
                         .collect::<Vec<_>>();
                     (Symbol::intern(name), envs)
                 })
-                .filter(|(_, envs)| envs.iter().any(|row| row.env.is_some() || row.code.is_some()))
+                .filter(|(_, envs)| {
+                    envs.iter()
+                        .any(|row| row.env.is_some() || row.code.is_some())
+                })
                 .collect();
             let attr_envs: Vec<(String, char, crate::env_capture_view::CapturedScope)> = role_def
                 .attributes
