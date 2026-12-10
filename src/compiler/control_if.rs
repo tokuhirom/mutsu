@@ -295,13 +295,18 @@ impl Compiler {
     ) {
         match position {
             // The branch must leave exactly one value. `do_if_branch_supported`
-            // (checked by every value-position caller) has already rejected the
-            // phaser shapes the statement emitters below exist for, so
-            // `compile_block_inline` covers everything that reaches here.
+            // (checked by every value-position caller) has already rejected a
+            // phaser branch that also holds a CATCH/CONTROL; one with only
+            // ENTER/LEAVE/... runs as a value-pushing phaser block scope.
             IfPosition::Value => {
                 self.compile_if_value_branch_scoped(branch, is_statement_modifier, |c| {
                     if is_statement_modifier {
                         c.compile_modifier_body_value(branch)
+                    } else if Self::has_inline_scope_phasers(branch) {
+                        // A branch with ENTER/LEAVE/... phasers is a real block
+                        // scope, as in statement position, and pushes its
+                        // value (#20847).
+                        c.compile_phaser_block_scope(branch, PhaserBlockResult::Push)
                     } else {
                         c.compile_block_inline(branch)
                     }
