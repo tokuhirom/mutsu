@@ -58,12 +58,25 @@ pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String>
             if matches!(replay.last(), Some(Stmt::Expr(crate::ast::Expr::Literal(_)))) {
                 replay.pop();
             }
+            // A handler that assigned through `.var` left a plain value in
+            // the scalar's copy: the variable keeps a container of its own,
+            // holding that value, rather than being bound to the value.
+            for stmt in &mut replay {
+                if let Stmt::Assign {
+                    name: var,
+                    expr: crate::ast::Expr::Literal(value),
+                    ..
+                } = stmt
+                    && *var == name
+                    && !name.starts_with(['@', '%', '&'])
+                    && !matches!(value.view(), crate::value::ValueView::ContainerRef(_))
+                {
+                    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(value.clone()));
+                    *value = crate::value::Value::container_ref(cell);
+                }
+            }
             let mut out = crate::var_trait_lift::entry_phasers(&name, &site);
-            out.push(if nested {
-                crate::var_trait_lift::seeded_decl(&name, decl)
-            } else {
-                decl
-            });
+            out.push(decl);
             if !replay.is_empty() {
                 out.push(Stmt::Phaser {
                     spans: None,

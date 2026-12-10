@@ -834,7 +834,7 @@ fn stmt_list_inner(
                 // `BEGIN`s, which the list holds one by one.
                 // A declaration's user variable traits run now, when the
                 // loader takes them (#20166).
-                let members = super::simple::run_var_traits(stmt)
+                let members = super::var_traits_of(input_before_stmt, stmt)
                     .map_err(|message| PError::fatal_at(message, input_before_stmt))?;
                 let members: Vec<Stmt> =
                     members.into_iter().flat_map(Stmt::into_list_members).collect();

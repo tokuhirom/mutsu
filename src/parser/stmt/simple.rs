@@ -251,6 +251,10 @@ pub(in crate::parser) struct LexicalScope {
     infix_assoc: HashMap<String, String>,
     test_assertion_subs: HashSet<String>,
     imported_functions: HashSet<String>,
+    /// An import into this scope provides `trait_mod` candidates the program
+    /// runs (Test's `trait_mod:<is>` is native: `is test-assertion` is no
+    /// candidate a variable trait's family joins).
+    foreign_trait_mods: bool,
     term_symbols: HashMap<String, TermBinding>,
     /// Compile-time constants (name → string value) for resolving `<<$x>>` in operator names.
     compile_time_constants: HashMap<String, String>,
