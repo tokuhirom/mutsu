@@ -1897,6 +1897,7 @@ t/control/begin-nested-block.t
 t/control/begin-nested-container-shared-static.t
 t/control/begin-nested-dot-eval.t
 t/control/begin-nested-literal-eval.t
+t/control/begin-nested-symbolic-call.t
 t/control/begin-phaser-begintime.t
 t/control/begin-prologue-binding-declaration.t
 t/control/begin-prologue-computed-sub-name.t

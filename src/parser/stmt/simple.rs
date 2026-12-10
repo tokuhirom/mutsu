@@ -28,6 +28,7 @@ mod begin_declares;
 mod begin_package_ours;
 pub(in crate::parser) mod begin_scope_enums;
 pub(in crate::parser) mod begin_scope_multis;
+pub(in crate::parser) mod begin_scope_subs;
 pub(in crate::parser) mod begin_scope_vars;
 mod begin_strict;
 mod begin_trace;

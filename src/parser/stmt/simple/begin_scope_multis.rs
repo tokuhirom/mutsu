@@ -60,7 +60,7 @@ fn is_modelled_member(decl: &Stmt) -> bool {
 
 /// One member of a routine family: its declaration, and the variables of the
 /// scopes around the `BEGIN` it sees as the `BEGIN` does
-/// ([`super::begin_scope_vars::visible_at`]).
+/// ([`super::begin_scope_subs::visible_at`]).
 pub(crate) type FamilyMember = (Stmt, Vec<String>);
 
 /// A routine family by name, with whether it is open (see
@@ -123,7 +123,7 @@ fn family(
             .map(|(_, decl)| {
                 (
                     decl.clone(),
-                    super::begin_scope_vars::visible_at(bound, depth),
+                    super::begin_scope_subs::visible_at(bound, depth),
                 )
             })
             .collect();

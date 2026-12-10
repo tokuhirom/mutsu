@@ -40,6 +40,9 @@ pub(in crate::parser) struct BeginScopeVars {
     /// The `sub`s the scope's finished statements declare (not `multi`), by
     /// name, for a `use M &name` that hands one to the module (#20289).
     pub(super) subs: Vec<(String, Stmt)>,
+    /// The `token`s, `rule`s and `regex`es the scope's finished statements
+    /// declare, by name (`begin_scope_subs`).
+    pub(super) tokens: Vec<String>,
     /// The `multi` candidates and `proto`s of routines the scope's finished
     /// statements declare, by name in source order: the
     /// family a nested `BEGIN` that calls the name installs for its run
@@ -48,7 +51,7 @@ pub(in crate::parser) struct BeginScopeVars {
     /// The lexical classes (`my class K`) the scope's finished statements
     /// declare and the parse composed, by name, with the declaration-site
     /// key each registered under (ADR-0047 D1).
-    types: Vec<(String, String)>,
+    pub(super) types: Vec<(String, String)>,
     /// The values of the `my enum`s the scope's finished statements declare
     /// and the parse made, by name, with their enum's registry key
     /// (`begin_scope_enums`).
@@ -265,6 +268,9 @@ pub(in crate::parser) fn note_scope_statement(stmt: &Stmt) {
                     .subs
                     .push((name.resolve().to_string(), stmt.clone()));
             }
+            if inner {
+                super::begin_scope_subs::note_scope_token(&mut scope.begin_scope_vars, stmt);
+            }
             if let Some(name) = super::begin_scope_multis::family_member_name(stmt) {
                 scope.begin_scope_vars.multis.push((name, stmt.clone()));
             }
@@ -456,69 +462,6 @@ fn scope_sub_decl(name: &str) -> Option<Stmt> {
     })
 }
 
-/// The `sub`s the scopes inside the unit's top level declared before the
-/// parse position, each the innermost binding of its name: a name a nearer
-/// scope binds otherwise (a `multi`, a type, a term) is left out. A nested
-/// parse-time `BEGIN` that calls one installs it for its run (#20166).
-// Cost: O(n), n = names the open nested scopes bind.
-pub(in crate::parser) fn scope_subs_snapshot() -> Vec<(String, Stmt, Vec<String>)> {
-    SCOPES.with(|scopes| {
-        let scopes = scopes.borrow();
-        let mut seen = rustc_hash::FxHashSet::default();
-        let mut out = Vec::new();
-        let bound = bound_vars(&scopes);
-        for (depth, scope) in scopes.iter().enumerate().skip(1).rev() {
-            for (name, decl) in scope.begin_scope_vars.subs.iter().rev() {
-                if seen.insert(name.clone()) {
-                    out.push((name.clone(), decl.clone(), visible_at(&bound, depth)));
-                }
-            }
-            for name in scope.bound_names() {
-                seen.insert(name.clone());
-            }
-            for (name, _) in &scope.begin_scope_vars.types {
-                seen.insert(name.clone());
-            }
-        }
-        out
-    })
-}
-
-/// The variables and parameters each open scope binds, by the compiler's
-/// name, outermost first.
-// Cost: O(v), v = variables and parameters of the open scopes.
-pub(super) fn bound_vars(scopes: &[LexicalScope]) -> Vec<Vec<&String>> {
-    scopes
-        .iter()
-        .map(|scope| {
-            let vars = &scope.begin_scope_vars;
-            vars.params
-                .iter()
-                .map(|(name, _)| name)
-                .chain(vars.declared.iter().map(|(name, _)| name))
-                .collect()
-        })
-        .collect()
-}
-
-/// The variables of the scopes inside the unit's top level a routine of the
-/// scope at `depth` sees as the innermost open scope (the `BEGIN`'s) does:
-/// bound at or outside its scope, and by no scope between it and the `BEGIN`.
-// Cost: O(v^2), v = variables and parameters of the open scopes.
-pub(super) fn visible_at(bound: &[Vec<&String>], depth: usize) -> Vec<String> {
-    bound[1..=depth]
-        .iter()
-        .flatten()
-        .filter(|var| {
-            !bound[depth + 1..]
-                .iter()
-                .flatten()
-                .any(|inner| inner == *var)
-        })
-        .map(|var| (*var).clone())
-        .collect()
-}
-
 /// The value of `&name` handed to a parse-time `use`: a `sub` a block
 /// declares, made on its own (#20289), or the unit's own, installed now
 /// (ADR-19959 slice 1).
@@ -589,4 +532,21 @@ pub(in crate::parser) fn scope_lexical_types() -> Vec<(String, String)> {
         }
         out
     })
+}
+
+/// The variables and parameters each open scope binds, by the compiler's
+/// name, outermost first.
+// Cost: O(v), v = variables and parameters of the open scopes.
+pub(super) fn bound_vars(scopes: &[LexicalScope]) -> Vec<Vec<&String>> {
+    scopes
+        .iter()
+        .map(|scope| {
+            let vars = &scope.begin_scope_vars;
+            vars.params
+                .iter()
+                .map(|(name, _)| name)
+                .chain(vars.declared.iter().map(|(name, _)| name))
+                .collect()
+        })
+        .collect()
 }

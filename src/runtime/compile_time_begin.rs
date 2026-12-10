@@ -411,6 +411,7 @@ impl Interpreter {
             package_our: &package_our,
             scope_our: &scope_our,
             scope_declares_var: &scope_declares_var,
+            scope_token: &|name: &str| program_nested && unit.scope_tokens.iter().any(|token| token == name),
             unit_type: &unit_type,
             compile_dynamics: is_program_parse() && !nested,
             unit_var: &unit_var,

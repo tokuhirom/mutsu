@@ -136,6 +136,12 @@ impl<'ast> Visit<'ast> for Mentions {
             };
             self.note_call(name.resolve().as_str(), source);
         }
+        // `&::('helper')` of a literal plain name is `&helper` found at run
+        // time: the same routine, as no declaration can come between.
+        if let Some(name) = literal_code_lookup(expr) {
+            self.visit_name(&name, NameKind::CodeVar);
+            return;
+        }
         walk_expr(self, expr);
     }
 
@@ -219,6 +225,26 @@ impl Mentions {
                 .iter()
                 .any(|(name, _)| contains_word(name, declared))
     }
+}
+
+/// The routine name a symbolic code lookup of a literal plain identifier
+/// names (`&::('helper')`): not a qualified name, which may name a package
+/// member or a pseudo-package's entry.
+// Cost: O(len(name)).
+pub(super) fn literal_code_lookup(expr: &Expr) -> Option<String> {
+    let Expr::SymbolicDeref { sigil, expr } = expr else {
+        return None;
+    };
+    if sigil != "&" {
+        return None;
+    }
+    let name = literal_str(expr)?;
+    let mut chars = name.chars();
+    let plain = chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && name
+            .split(['-', '\''])
+            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '_'));
+    plain.then_some(name)
 }
 
 /// The text of a string literal (`'...'`, `q[...]`, a `"..."` that
