@@ -55,14 +55,16 @@ pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> b
 /// Whether `decl`, a package of a block or a routine, may reach a name of a
 /// scope around it that the parse does not resolve as the unit will: a
 /// parent a block's `use` imports when the block runs (ADR-8751), or a
-/// constant or sigilless term of the scope, which a method the parse
-/// compiled would not see.
+/// constant, sigilless term or operator routine of the scope, which a
+/// method the parse compiled would not see.
 // TODO: compose these too once a parse-time compose sees the scope's
-// constants and terms.
+// constants, terms and operators.
 // Cost: O(p * n), p = the declaration's parents, n = names the open nested
 // scopes bind.
 pub(in crate::parser) fn nested_parent_rebound(decl: &Stmt) -> bool {
-    if super::in_nested_scope() && super::nested_scope_binds_terms() {
+    if super::in_nested_scope()
+        && (super::nested_scope_binds_terms() || super::nested_scope_declares_operator())
+    {
         return true;
     }
     let Stmt::ClassDecl { parents, .. } = decl else {

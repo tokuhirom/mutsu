@@ -474,6 +474,24 @@ pub(in crate::parser) fn nested_scope_binds_terms() -> bool {
     })
 }
 
+/// Whether a scope inside the unit's top level, open at the parse position,
+/// declares an operator routine (`multi sub infix:<->(...)`): a method of a
+/// package the parse composes there would use the core operator (#20885).
+// Cost: O(s * r), s = open scopes, r = routines they declare.
+pub(in crate::parser) fn nested_scope_declares_operator() -> bool {
+    SCOPES.with(|scopes| {
+        scopes.borrow().iter().skip(1).any(|scope| {
+            scope
+                .begin_scope_vars
+                .multis
+                .iter()
+                .map(|(name, _)| name)
+                .chain(scope.begin_scope_vars.subs.iter().map(|(name, _)| name))
+                .any(|name| crate::parser::stmt::sub::is_operator_routine_name(name))
+        })
+    })
+}
+
 /// Whether the parse position is inside a block of the unit rather than at
 /// its top level.
 // Cost: O(1).
