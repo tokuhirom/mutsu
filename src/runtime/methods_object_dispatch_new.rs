@@ -423,6 +423,24 @@ impl Interpreter {
         {
             return self.dispatch_new(punned, args);
         }
+        // A positional base supplies the constructor and the backing store.
+        // Keep the composed pun class as the instance's class so subsequent
+        // positional operations can reach that store via ordinary dispatch.
+        if let ValueView::Package(name) = target.view()
+            && self
+                .registry()
+                .role_pun_mro(name.as_str())
+                .is_some_and(|mro| {
+                    mro.iter().any(|&parent| parent == crate::sym!("Array") || parent == crate::sym!("List"))
+                })
+            && let Some(pun) = self.ensure_plain_role_pun_class(name.as_str())?
+        {
+            return self.dispatch_new_unallocated(
+                Value::package(Symbol::intern(&pun)),
+                args,
+                skip_user_new,
+            );
+        }
         // `Foo[T].new(...)` on a user subclass of Array (`class Foo is Array`).
         if let ValueView::Package(name) = target.view()
             && let Some(result) = self.construct_parameterized_array_subclass(name, &args, skip_user_new)
