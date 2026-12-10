@@ -774,6 +774,23 @@ impl Interpreter {
         )
     }
 
+    /// A method sees an object, never the `$` container it came in: the
+    /// receiver of `$(Buf.new(1)).raku` / `F.new.item.raku` is the instance
+    /// itself, so its own `raku`/`gist` answers (#20924). `.VAR` is the one
+    /// method that asks for the container.
+    // Cost: O(1).
+    pub(super) fn decont_itemized_instance_receiver(&mut self, receiver_idx: usize, method: Symbol) {
+        let inner = match self.stack[receiver_idx].view() {
+            ValueView::Scalar(inner) if matches!(inner.view(), ValueView::Instance { .. }) => {
+                inner.clone()
+            }
+            _ => return,
+        };
+        if method.as_str() != "VAR" {
+            self.stack[receiver_idx] = inner;
+        }
+    }
+
     /// A routine receiver some other reference composed a role into (`&code
     /// does R` in a callee, ADR-11827) is called as its current composition,
     /// so the role's methods and accessors win over the built-in ones
@@ -808,6 +825,7 @@ impl Interpreter {
         {
             self.pun_memoized_parametric_receiver(receiver_idx, name.sym);
             self.current_routine_receiver(receiver_idx);
+            self.decont_itemized_instance_receiver(receiver_idx, name.sym);
         }
         // ADR-0067's subscript-receiver producer: when the receiver on the stack
         // is already a container (`IndexInvocantRef` put it there), arm slice
