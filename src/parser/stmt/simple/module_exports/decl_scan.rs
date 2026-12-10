@@ -491,8 +491,14 @@ impl<'ast> Visit<'ast> for DeclScan {
                             hook: false,
                         });
                 }
-                // Sigiled constants (`constant $x = 1`) are not barewords.
-                if constant.is_some() && !name.is_empty() && !name.starts_with(['$', '@', '%', '&'])
+                // Sigiled constants (`constant $x = 1`) are not barewords. A
+                // `$` one is named without its sigil, so the declaration's
+                // sigil decides (Time::Repeat's `constant $hhmm is export`
+                // must not make its importer's `hhmm(...)` a term call).
+                if constant.is_some()
+                    && !name.is_empty()
+                    && *constant != Some(crate::ast::ConstantSigil::Scalar)
+                    && !name.starts_with(['$', '@', '%', '&'])
                 {
                     if self.spine || *is_export {
                         self.out.constant_names.push(name.clone());

@@ -38,7 +38,13 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         };
         let (r, n) = crate::parser::stmt::lexical_var_name(rest)?;
         let name = format!("{prefix}{n}");
-        register_term_symbol_from_decl_name(&name);
+        // A `$` constant's compiler name is its bare name (a scalar's env key
+        // carries no sigil), but it declares the variable `$x`, never a term
+        // `x`: a later `x(...)` still calls the routine `x` (Time::Repeat's
+        // exported `constant $hhmm` and its own `my sub hhmm`).
+        if sigil != b'$' {
+            register_term_symbol_from_decl_name(&name);
+        }
         (r, name)
     } else if rest.starts_with('=') && !rest.starts_with("==") {
         // Anonymous `constant = EXPR`: evaluated for its side effects, but
