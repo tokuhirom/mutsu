@@ -119,7 +119,8 @@ impl Interpreter {
     /// (`Seq.new($iterator)`) and every non-`Seq` value are returned
     /// unchanged, for the lazy paths below. A `$`-itemized Seq is iterated
     /// only when `item` is set; otherwise it is one element, left alone.
-    // Cost: O(1) for a non-Seq, a lazy Seq or a streamed gather; pulling the
+    // Cost: O(1) for a non-Seq, a lazy Seq or a streamed gather; O(n) for a
+    // Range with an object endpoint, n = its elements; pulling the
     // whole Seq otherwise.
     pub(crate) fn iterated_operand(
         &mut self,
@@ -128,6 +129,13 @@ impl Interpreter {
         item: bool,
     ) -> Result<Value, RuntimeError> {
         use crate::value::SeqTaken;
+        // A Range with an endpoint object doing `Real` iterates through the
+        // object's `.Bridge` (`[+] ^$obj`, #20925).
+        if Self::is_object_endpoint_range(&value)
+            && let Some(items) = self.object_endpoint_range_list(&value)?
+        {
+            return Ok(items);
+        }
         let Some(body) = Self::plain_seq_body(&value, item) else {
             return Ok(value);
         };

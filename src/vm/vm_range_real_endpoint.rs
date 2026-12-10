@@ -44,6 +44,49 @@ impl Interpreter {
         value: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
         let ValueView::GenericRange {
+            start, excl_start, ..
+        } = value.view()
+        else {
+            return Ok(None);
+        };
+        let Some(numeric) = self.object_endpoint_range_bridged(value)? else {
+            return Ok(None);
+        };
+        let finite = match numeric.view() {
+            ValueView::GenericRange {
+                start: low,
+                end: high,
+                ..
+            } => low.to_f64().is_finite() && high.to_f64().is_finite(),
+            _ => false,
+        };
+        if !finite {
+            return Ok(None);
+        }
+        let start_obj = self.is_real_object(start);
+        let mut items = crate::value::to_list::value_to_list(&numeric);
+        // The start object itself is the first element; its successors are
+        // numeric (`Real.succ` is `.Bridge + 1`).
+        if start_obj
+            && !excl_start
+            && let Some(first) = items.first_mut()
+        {
+            *first = start.as_ref().clone();
+        }
+        Ok(Some(Value::array(items)))
+    }
+
+    /// The numeric Range that a Range with an endpoint object doing `Real`
+    /// spans: each object endpoint replaced by its `.Bridge`, the
+    /// exclusivity kept. `None` for any other value, or when a bridged bound
+    /// is not numeric.
+    // Cost: O(r) plus one `.Bridge` call per object endpoint, r = roles of
+    // the endpoint classes.
+    pub(super) fn object_endpoint_range_bridged(
+        &mut self,
+        value: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let ValueView::GenericRange {
             start,
             end,
             excl_start,
@@ -59,24 +102,10 @@ impl Interpreter {
         }
         let low = self.range_endpoint_bridge(start, start_obj)?;
         let high = self.range_endpoint_bridge(end, end_obj)?;
-        if !low.is_numeric()
-            || !high.is_numeric()
-            || !low.to_f64().is_finite()
-            || !high.to_f64().is_finite()
-        {
+        if !low.is_numeric() || !high.is_numeric() {
             return Ok(None);
         }
-        let numeric = Value::generic_range(low, high, excl_start, excl_end);
-        let mut items = crate::value::to_list::value_to_list(&numeric);
-        // The start object itself is the first element; its successors are
-        // numeric (`Real.succ` is `.Bridge + 1`).
-        if start_obj
-            && !excl_start
-            && let Some(first) = items.first_mut()
-        {
-            *first = start.as_ref().clone();
-        }
-        Ok(Some(Value::array(items)))
+        Ok(Some(Value::generic_range(low, high, excl_start, excl_end)))
     }
 
     /// A method called on a Range with an endpoint object doing `Real` sees
@@ -90,6 +119,14 @@ impl Interpreter {
         method: Symbol,
     ) -> Result<(), RuntimeError> {
         if !Self::is_object_endpoint_range(&self.stack[receiver_idx]) {
+            return Ok(());
+        }
+        // `Range.ACCEPTS` compares against the endpoints' numeric values.
+        if method.as_str() == "ACCEPTS" {
+            let range = self.stack[receiver_idx].clone();
+            if let Some(bridged) = self.object_endpoint_range_bridged(&range)? {
+                self.stack[receiver_idx] = bridged;
+            }
             return Ok(());
         }
         if matches!(

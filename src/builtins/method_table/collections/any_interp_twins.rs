@@ -325,6 +325,9 @@ pub(super) static ROWS: &[MethodRow] = &[
     raku_twin!("BagHash"),
     raku_twin!("Mix"),
     raku_twin!("MixHash"),
+    // A Range with an object endpoint renders it through the endpoint's own
+    // `.raku`; `Range.gist` is the same text (#20925).
+    raku_twin!("Range"),
 ];
 
 // These checks precede the ordinary `Any` rows. Several names already have

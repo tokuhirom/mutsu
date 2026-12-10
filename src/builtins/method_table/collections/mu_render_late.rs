@@ -70,6 +70,14 @@ fn dump(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 
 // Cost: O(n), n = chars of the rendered string.
 fn gist(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    // `Range.gist` is this, the `.raku` text: a Range with an object
+    // endpoint, which the pure row declines, renders it through its own
+    // `.raku` (#20925).
+    if t.is_range() && crate::runtime::container_needs_raku_dispatch(t) {
+        return i
+            .raku_repr_with_dispatch(t)
+            .map(|text| Ok(Value::str(text)));
+    }
     // Rakudo's `Mu:D` gist is its `raku`: a code object Rakudo declares no
     // `gist` for (a `Block`) renders through its own `raku` row (§9.234).
     if !matches!(t.view(), ValueView::Package(_))

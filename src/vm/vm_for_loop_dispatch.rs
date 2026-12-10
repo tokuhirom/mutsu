@@ -705,6 +705,13 @@ impl Interpreter {
         &mut self,
         raw: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
+        // A Range with an endpoint object doing `Real` lists through the
+        // object's `.Bridge` (`my @a = ^$obj`, #20925).
+        if Self::is_object_endpoint_range(raw)
+            && let Some(items) = self.object_endpoint_range_list(raw)?
+        {
+            return Ok(Some(crate::runtime::coerce_to_array(items)));
+        }
         if let ValueView::Instance {
             class_name,
             attributes,

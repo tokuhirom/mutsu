@@ -37,6 +37,9 @@ fn needs_method_dispatch(v: &Value) -> bool {
         // `gist_value`/`to_str_context` fast paths would print the bare type
         // name "LazyList" instead.
         ValueView::LazyList(..) => true,
+        // A Range with an object endpoint gists it through its `.raku`
+        // (#20925).
+        ValueView::GenericRange { .. } => crate::runtime::container_needs_raku_dispatch(v),
         // Sub/Routine gist is not the same as their stringification: a named
         // routine gists as `&name` while `.Str` remains the bare name. Route
         // these through the native `.gist` dispatch instead of the fast
