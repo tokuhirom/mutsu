@@ -249,8 +249,20 @@ impl Interpreter {
                 // Publish the cell, so a write through the stash entry
                 // (`for OUR::.kv -> \k, \v { v = Nil }`, P5reset) lands in
                 // the variable.
+                // An unsigiled stash entry (`GLOBAL::{"a"} = 1`) is marked a
+                // term: its stash key is the bare name, not the `$` scalar
+                // its store key also spells (#20913).
+                let is_term = !effective_key.starts_with(['$', '@', '%', '&', '*', '\\'])
+                    && [key.as_str(), effective_key].iter().any(|k| {
+                        Symbol::lookup(k).is_some_and(|sym| self.our_table().is_term_key(sym))
+                    });
+                let stash_key = if is_term {
+                    effective_key.to_string()
+                } else {
+                    Self::add_sigil_prefix(effective_key)
+                };
                 symbols
-                    .entry(Self::add_sigil_prefix(effective_key))
+                    .entry(stash_key)
                     .or_insert_with(|| {
                         let global = crate::qualified::qualified(
                             Symbol::intern("GLOBAL"),
