@@ -83,18 +83,35 @@ impl Compiler {
     /// Register, at the entry of the scope whose statements are `stmts`,
     /// each plain `proto` sub it declares, ahead of the `multi`s
     /// `hoist_sub_decls` registers there. A `proto method` (the method
-    /// table's), an `our proto` (the package's, whose `our multi`s are
-    /// checked against it in sequence) and one with traits (a user trait may
+    /// table's), an `our proto` or one with an `our multi` (the package's
+    /// candidates are checked against it in sequence) and one with traits (a user trait may
     /// need a type the scope declares later) keep their in-sequence
     /// registration.
-    // Cost: O(n + p), n = `stmts`, p = the size of the protos hoisted.
+    // Cost: O(n * q + p), n = `stmts`, q = their `proto`s, p = the size of
+    // the protos hoisted.
     pub(super) fn hoist_protos(&mut self, stmts: &[Stmt]) {
         for stmt in stmts {
-            if let Some(key) = Self::hoistable_proto_key(stmt) {
+            if let Some(key) = Self::hoistable_proto_key(stmt)
+                && !Self::scope_has_our_candidate(stmts, key.0)
+            {
                 self.compile_proto_decl(stmt);
                 self.hoisted_protos.push(key);
             }
         }
+    }
+
+    /// Whether `stmts` declare an `our multi` candidate of `name`: it
+    /// installs in the package, which the `proto` it is checked against
+    /// must reach in sequence, so that `proto` is not hoisted.
+    // Cost: O(n), n = `stmts`.
+    fn scope_has_our_candidate(stmts: &[Stmt], name: crate::symbol::Symbol) -> bool {
+        stmts.iter().any(|stmt| {
+            matches!(stmt, Stmt::SubDecl {
+                name: candidate,
+                scope: crate::ast::SubScope::Our,
+                ..
+            } if *candidate == name)
+        })
     }
 
     /// Whether `stmt`, a `proto` reached in sequence, was registered at its
