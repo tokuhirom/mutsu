@@ -844,6 +844,10 @@ impl Interpreter {
                     // check code or `$*CU.add-sorry` all the same: the unit's
                     // compile phase ends after the last one.
                     body_main.insert(last + 1, Stmt::RunCheckCode);
+                } else if crate::unit_source_text::has_queued_check_code() {
+                    // Neither, but a `BEGIN` the parse ran queued check code:
+                    // it runs before the mainline.
+                    body_main.insert(0, Stmt::RunCheckCode);
                 }
                 (end > 0, if end > 0 { end + 1 } else { 0 })
             }

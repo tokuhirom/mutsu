@@ -87,7 +87,7 @@ pub(crate) fn is_program_parse() -> bool {
 }
 
 // Cost: O(1).
-fn is_eval_parse() -> bool {
+pub(crate) fn is_eval_parse() -> bool {
     parse_kind() == Some(ParseKind::Eval)
 }
 
@@ -446,7 +446,7 @@ impl Interpreter {
                     && unit.scope_tokens.iter().any(|(token, _)| token == name)
             },
             unit_type: &unit_type,
-            compile_dynamics: is_program_parse() && !nested,
+            compile_dynamics: (is_program_parse() || is_eval_parse()) && !nested,
             unit_var: &unit_var,
             caller: &caller,
             caller_var: &caller_var,

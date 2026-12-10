@@ -369,6 +369,9 @@ impl Interpreter {
         crate::parser::set_parser_lib_paths_with_bundle(self.parser_runtime_lib_paths());
         crate::parser::set_parser_program_path(self.io.program_path.clone());
         // An EVAL'd `use` loads as the EVAL's parse reaches it (ADR-17558).
+        // While the parse runs, a `BEGIN` it runs reads the EVAL unit's
+        // pending `$*CU` (#20242); no source syntax is captured for it.
+        let unit_parse = crate::unit_source_text::UnitParseGuard::enter(false);
         let (parse_result, already_run_begins) = self.parse_with_loader(|| {
             crate::parser::parse_program_with_operators_and_user_subs(
                 src,
@@ -379,6 +382,7 @@ impl Interpreter {
                 &user_value_term_names,
             )
         });
+        drop(unit_parse);
         crate::parser::clear_parser_lib_paths();
         match parse_result {
             Ok((mut stmts, finish)) => {
@@ -519,8 +523,9 @@ impl Interpreter {
 
     /// Marks where the closures `$*CU.add-check-code` queued run: after the
     /// unit's last CHECK phaser, or at the end of its BEGIN prologue when it
-    /// has none (as the main unit does, `run.rs`). A unit with neither queued
-    /// nothing.
+    /// has none (as the main unit does, `run.rs`), or before the mainline
+    /// when only a `BEGIN` its parse ran queued some. A unit with none of
+    /// these queued nothing.
     // Cost: O(s), s = statements of the unit.
     fn insert_run_check_code(stmts: &mut Vec<Stmt>, prologue_len: usize) {
         let is_check = |stmt: &Stmt| {
@@ -561,6 +566,10 @@ impl Interpreter {
             // place (it is not lifted into the prologue) and runs with the
             // body; what it queued runs right after it.
             stmts.insert(last + 1, Stmt::RunCheckCode);
+        } else if crate::unit_source_text::has_queued_check_code() {
+            // A `BEGIN` the parse ran queued check code: it runs before the
+            // mainline.
+            stmts.insert(0, Stmt::RunCheckCode);
         }
     }
 

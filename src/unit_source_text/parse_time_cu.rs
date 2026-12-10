@@ -69,6 +69,26 @@ pub(super) fn fill(pending: Option<Value>, full: Value) -> Value {
     }
 }
 
+/// Before the unit's check code runs: fill the pending `$*CU` a parse-time
+/// `BEGIN` kept, when nothing has read `$*CU` since the parse (a unit with no
+/// BEGIN prologue, whose end refreshes it, and no CHECK phaser). A `$*CU`
+/// already built is left as it is: a CHECK phaser may have rewritten it.
+// Cost: O(1) unless pending; then as `refresh_cu_resolution`.
+pub(crate) fn fill_pending_cu(
+    imported: &dyn Fn(&str) -> bool,
+    imported_type: &dyn Fn(&str) -> bool,
+) {
+    let pending = UNITS.with(|units| {
+        let units = units.borrow();
+        active_index(&units)
+            .and_then(|i| units.get(i))
+            .is_some_and(|unit| unit.cu_pending)
+    });
+    if pending {
+        refresh_cu_resolution(imported, imported_type);
+    }
+}
+
 /// Before the unit's check code runs: build `$*CU` again when a module read it
 /// before the unit's own `use` lines and slang productions had run, so the
 /// types they brought (a class Qwiratry's `aggsub` minted) resolve in the tree
