@@ -1048,6 +1048,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         (Vec::new(), Vec::new(), Vec::new(), Vec::new())
     };
     let scope_multis = super::begin_scope_multis::scope_multis_snapshot();
+    let scope_operators = super::begin_scope_multis::scope_operator_names();
     let scope_pragmas = if nested {
         super::begin_scope_vars::inner_scope_pragmas()
     } else {
@@ -1068,6 +1069,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         scope_pragmas: &scope_pragmas,
         scope_subs: &scope_subs,
         scope_multis: &scope_multis,
+        scope_operators: &scope_operators,
         lexical_types: &lexical_types,
         lexical_enum_values: &lexical_enum_values,
         no_strict: super::begin_strict::no_strict_in_effect(),

@@ -49,11 +49,15 @@ pub(super) fn note_multi_installed(parsed: PResult<'_, Stmt>) -> PResult<'_, Stm
     }
     // A closed `BEGIN` after a candidate reaches it only by its name, which
     // keeps that `BEGIN` in the prologue anyway (the unit provides the name).
-    // An operator candidate is reached by the operator, which names nothing,
-    // so the `BEGIN` waits for the prologue, which registers it (ADR-17558
+    // An operator candidate is reached by the operator, which names nothing.
+    // The loader installs the family of a plain lexical one of the program
+    // for every `BEGIN`'s run (`scope_operator_names`); any other one makes
+    // the `BEGIN` wait for the prologue, which registers it (ADR-17558
     // §7.12, ADR-20414).
     if let Stmt::SubDecl { name, .. } = &stmt
         && is_operator_routine_name(name.resolve().as_str())
+        && !((stamp.is_some() || nested_candidate)
+            && crate::parser::stmt::simple::begin_scope_multis::is_modelled_member(&stmt))
     {
         crate::parser::stmt::simple::trace_effect_reason("an operator multi declaration");
         crate::parser::stmt::simple::note_unit_prologue_effect();
@@ -63,7 +67,7 @@ pub(super) fn note_multi_installed(parsed: PResult<'_, Stmt>) -> PResult<'_, Stm
 
 /// Whether `name` is an operator's categorical routine name (`infix:<+>`).
 // Cost: O(1).
-fn is_operator_routine_name(name: &str) -> bool {
+pub(crate) fn is_operator_routine_name(name: &str) -> bool {
     [
         "infix:",
         "prefix:",

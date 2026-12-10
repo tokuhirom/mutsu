@@ -359,6 +359,8 @@ pub(crate) fn begin_body_core_names(
                     || crate::known_compound_types::is_known_compound_type(name)
                     || crate::rakuast::is_model_class(name)
                     || crate::runtime::Interpreter::is_builtin_function(name)
+                    // A re-dispatcher named as a bare term (`callsame`).
+                    || is_core_routine(crate::symbol::Symbol::intern(name))
                     || matches!(name.as_str(), "True" | "False" | "Nil" | "Empty" | "Inf" | "NaN")
                     // `EVAL` is compiled specially, not a builtin routine.
                     || (name == "EVAL" && eval_reach)
