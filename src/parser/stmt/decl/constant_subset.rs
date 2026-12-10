@@ -460,6 +460,19 @@ pub(crate) fn mint_anon_subset_name() -> String {
 /// unique synthesized name. Requires a following `of`/`where` (a bare `subset`
 /// term is meaningless) so a stray `subset` bareword still falls through.
 pub(in crate::parser) fn inline_subset_term(input: &str) -> PResult<'_, Expr> {
+    inline_subset_term_scoped(input, false)
+}
+
+/// `anon subset NAME ...` (`input` right after `subset`): the inline subset
+/// term, whose type keeps `NAME` (`.^name`) but installs no symbol. As for an
+/// `anon class NAME`, the declaration's name carries a unique `\0<id>`
+/// suffix, which no source spelling reaches and display drops.
+// Cost: O(n), n = length of the declaration.
+pub(in crate::parser) fn anon_subset_term(input: &str) -> PResult<'_, Expr> {
+    inline_subset_term_scoped(input, true)
+}
+
+fn inline_subset_term_scoped(input: &str, anon: bool) -> PResult<'_, Expr> {
     let (rest, _) = ws1(input)?;
     let name_start = rest;
     // Anonymous `::` name (standalone, followed by whitespace), or an explicit
@@ -480,7 +493,16 @@ pub(in crate::parser) fn inline_subset_term(input: &str) -> PResult<'_, Expr> {
     if keyword("of", rest).is_none() && keyword("where", rest).is_none() {
         return Err(PError::expected("inline subset term"));
     }
-    super::super::simple::register_user_type(&name);
+    let name = if anon {
+        if !name.starts_with(ANON_SUBSET_PREFIX) {
+            format!("{name}\u{0}{}", crate::ast::next_class_decl_id())
+        } else {
+            name
+        }
+    } else {
+        super::super::simple::register_user_type(&name);
+        name
+    };
     let mut rest = rest;
     let mut base: Option<String> = None;
     if let Some(r) = keyword("of", rest) {
