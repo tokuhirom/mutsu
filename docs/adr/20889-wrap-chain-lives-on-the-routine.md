@@ -1,6 +1,6 @@
 # ADR-20889: A routine's wrap chain lives on the routine
 
-- **Status**: Proposed
+- **Status**: Accepted (W1) (maintainer decision, 2026-12-10, [comment on #20905](https://github.com/tokuhirom/mutsu/pull/20905#issuecomment-7602802935))
 - **Issue**: [#20889](https://github.com/tokuhirom/mutsu/issues/20889); carrier
   [#20166](https://github.com/tokuhirom/mutsu/issues/20166)
 - **Relates to**: ADR-20879 (R1, the site-keyed static prototype), ADR-11827 (a routine has
