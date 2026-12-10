@@ -134,9 +134,9 @@ pub(in crate::parser) fn scope_proto_sites() -> Vec<(String, u64)> {
             .skip(1)
             .flat_map(|scope| &scope.begin_scope_vars.multis)
             .filter_map(|(name, decl)| match decl {
-                Stmt::ProtoDecl { spans: Some(spans), .. } if spans.site.0 != 0 => {
-                    Some((name.clone(), spans.site.0))
-                }
+                Stmt::ProtoDecl {
+                    spans: Some(spans), ..
+                } if spans.site.0 != 0 => Some((name.clone(), spans.site.0)),
                 _ => None,
             })
             .collect()
