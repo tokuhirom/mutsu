@@ -1472,7 +1472,7 @@ impl Interpreter {
                     && !self.is_unit_lexical_of(cf.package_sym(), fname)
                     && !self.is_mainline_lexical_write(func_name, cf, fname)
                 {
-                    self.pending_rw_writeback_sources.push(fname.to_string());
+                    if std::env::var_os("MUTSU_NO_FVW").is_none() { self.pending_rw_writeback_sources.push(fname.to_string()); } else if std::env::var_os("MUTSU_FVW_LOG").is_some() { eprintln!("FVW-REPLAY {}", fname); }
                 }
             });
         }
