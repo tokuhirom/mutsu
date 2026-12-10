@@ -37,13 +37,9 @@ const TWIN_NULLARY: RowFlags = RowFlags::OWNER_ONLY.or(RowFlags::TYPE_OBJECT_OK)
 /// itemization is part of the text), rendered with each leaf's own `raku`.
 macro_rules! raku_twin {
     ($owner:literal) => {
-        raku_twin!($owner, "raku")
-    };
-    // `name` answered by the same text as `raku` (`Range.gist`).
-    ($owner:literal, $name:literal) => {
         MethodRow {
             owner: $owner,
-            name: $name,
+            name: "raku",
             arity: 0,
             handler: Handler::Interp({
                 fn handler(
@@ -332,7 +328,16 @@ pub(super) static ROWS: &[MethodRow] = &[
     // A Range with an object endpoint renders it through the endpoint's own
     // `.raku`; `Range.gist` is the same text (#20925).
     raku_twin!("Range"),
-    raku_twin!("Range", "gist"),
+    // `Range.gist` is `Mu.gist`, the `.raku` text; the pure row declines it
+    // for a Range with an object endpoint.
+    twin!("Mu", "gist", TWIN_NULLARY, |interp, target, _args| {
+        if !target.is_range() || !crate::runtime::container_needs_raku_dispatch(&target) {
+            return None;
+        }
+        interp
+            .raku_repr_with_dispatch(&target)
+            .map(|text| Ok(Value::str(text)))
+    }),
 ];
 
 // These checks precede the ordinary `Any` rows. Several names already have
