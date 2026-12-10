@@ -83,6 +83,10 @@ thread_local! {
     /// A `DOC BEGIN` is parsed as a phaser before its `DOC` wrapper is built;
     /// it must not run through the ordinary parse-time loader.
     static DOC_PHASER_PARSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The unit's variables a parse-time `BEGIN` reached, whose pad
+    /// containers the unit adopts ([`bind_reached_pad_containers`]).
+    pub(super) static UNIT_PAD_REACHED: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 // Cost: O(1) besides `parse`.
@@ -736,6 +740,60 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
     run_unit_begin_as(body, bare, false)
 }
 
+/// Bind each variable of the unit's top level that a parse-time `BEGIN`
+/// reached to its pad container right after its declaration in `stmts`, the
+/// unit's finished top level: a `BEGIN` of bindings, as a `BEGIN`'s own replay
+/// is, which the prologue runs where the declaration's static half stands.
+/// The pad container is the variable's static container from its declaration
+/// on, as rakudo's static lexpad entry is. The replay where the `BEGIN` stood
+/// binds the same container again, but whatever the prologue runs in between
+/// (a grammar body's `INIT`, #20166) must reach it too, not the frame's own.
+// Cost: O(s * r), s = top-level statements, r = the variables reached.
+pub(in crate::parser) fn bind_reached_pad_containers(stmts: &mut Vec<Stmt>) {
+    let reached = UNIT_PAD_REACHED.with(|reached| std::mem::take(&mut *reached.borrow_mut()));
+    if reached.is_empty() {
+        return;
+    }
+    let containers: Vec<(String, crate::value::Value)> = UNIT_VARS.with(|vars| {
+        vars.borrow()
+            .iter()
+            .filter(|(name, _)| reached.contains(name))
+            .filter_map(|(name, value)| value.clone().map(|value| (name.clone(), value)))
+            .collect()
+    });
+    let mut out = Vec::with_capacity(stmts.len() + containers.len());
+    for stmt in std::mem::take(stmts) {
+        let bound = match &stmt {
+            Stmt::VarDecl {
+                name,
+                is_our: false,
+                is_state: false,
+                ..
+            } => containers
+                .iter()
+                .find(|(var, _)| var == name)
+                .map(|(var, container)| Stmt::Phaser {
+                    spans: None,
+                    kind: PhaserKind::Begin,
+                    body: vec![Stmt::Assign {
+                        name: var.clone(),
+                        expr: crate::ast::Expr::Literal(container.clone()),
+                        op: crate::ast::AssignOp::Bind,
+                        target_is_sigilless: false,
+                    }],
+                    condition: None,
+                    end_index: None,
+                    bare: false,
+                    scope: 0,
+                }),
+            _ => None,
+        };
+        out.push(stmt);
+        out.extend(bound);
+    }
+    *stmts = out;
+}
+
 /// Run the `will begin` phasers of `decl`, a declaration of the variable
 /// `var_name` (the compiler's name) at the program's top level, now, in
 /// order, when the loader takes each: its body with `$_` bound to the
@@ -1036,9 +1094,11 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
                     .partition(|(name, _)| inner_names.iter().any(|inner| inner == name));
                 super::begin_scope_vars::note_scope_left_values(&inner);
                 note_left_values(&unit_left);
+                note_pad_reached(&unit_left);
                 unit_reached = unit_left;
             } else {
                 note_left_values(&left);
+                note_pad_reached(&left);
             }
             // `BEGIN my $x = EXPR` declares `$x` in the unit: the prologue
             // declares it with the value `EXPR` gave (ADR-18342 D5).
@@ -1234,6 +1294,21 @@ pub(crate) fn begin_time_value(name: &str) -> Option<crate::value::Value> {
     })
 }
 
+/// Note the unit's variables in `left`, what a parse-time `BEGIN` that ran
+/// left (not one a `Str.AST` unit keeps marked, ADR-18342 D3), for
+/// [`bind_reached_pad_containers`].
+// Cost: O(l * r), l = values left, r = the variables reached so far.
+fn note_pad_reached(left: &[(String, crate::value::Value)]) {
+    UNIT_PAD_REACHED.with(|reached| {
+        let mut reached = reached.borrow_mut();
+        for (name, _) in left {
+            if !reached.contains(name) {
+                reached.push(name.clone());
+            }
+        }
+    });
+}
+
 /// Record what a parse-time `BEGIN` left in the unit's variables, so a later
 /// one starts from it (§7.17).
 // Cost: O(v * l), v = the unit's variables, l = the values left.
@@ -1241,6 +1316,7 @@ fn note_left_values(left: &[(String, crate::value::Value)]) {
     for (_, value) in left {
         crate::rakuast::begin_left::record(value);
     }
+
     UNIT_VARS.with(|vars| {
         for (var, value) in vars.borrow_mut().iter_mut() {
             if let Some((_, left)) = left.iter().find(|(name, _)| name == var) {
