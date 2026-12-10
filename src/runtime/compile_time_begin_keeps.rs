@@ -44,26 +44,28 @@ const ROUTINE_READS: &[&str] = &["candidates", "dispatchees", "signature"];
 /// `&f.name`), with no arguments anywhere in the chain.
 // Cost: O(d), d = length of the method chain.
 fn plain_value_read(expr: &Expr) -> bool {
-    fn reads_routine(expr: &Expr) -> bool {
-        match expr {
-            Expr::CodeVar(_) => true,
-            Expr::MethodCall {
-                target,
-                name,
-                args,
-                modifier: None,
-                ..
-            } => args.is_empty() && ROUTINE_READS.contains(&name.resolve().as_str()) && reads_routine(target),
-            _ => false,
+    // The chain from its outermost method in, each with its method's name.
+    let mut link = expr;
+    let mut outermost = true;
+    loop {
+        let Expr::MethodCall {
+            target,
+            name,
+            args,
+            modifier: None,
+            ..
+        } = link
+        else {
+            return !outermost && matches!(link, Expr::CodeVar(_));
+        };
+        let name = name.resolve();
+        let allowed = if outermost { VALUE_METHODS } else { ROUTINE_READS };
+        if !args.is_empty() || !allowed.contains(&name.as_str()) {
+            return false;
         }
+        outermost = false;
+        link = target;
     }
-    matches!(
-        expr,
-        Expr::MethodCall { target, name, args, modifier: None, .. }
-            if args.is_empty()
-                && VALUE_METHODS.contains(&name.resolve().as_str())
-                && reads_routine(target)
-    )
 }
 
 impl Interpreter {
@@ -79,6 +81,9 @@ impl Interpreter {
             subs: &'a [String],
             closures: usize,
             found: bool,
+            /// The next expression visited is the callee of `&name(...)`,
+            /// which the walk visits first.
+            callee: bool,
         }
         impl Keeps<'_> {
             fn named(&self, name: &str) -> bool {
@@ -95,18 +100,19 @@ impl Interpreter {
                 self.closures -= usize::from(closure);
             }
             fn visit_expr(&mut self, expr: &'ast Expr) {
+                let callee = std::mem::take(&mut self.callee);
                 match expr {
+                    Expr::CodeVar(_) if callee => {}
                     Expr::CodeVar(name) if self.named(name) => self.found = true,
                     Expr::Call { name, .. } if self.closures > 0 && self.named(&name.resolve()) => {
                         self.found = true;
                     }
                     // `&name(...)` outside a closure: the call's result, as
                     // `name(...)`.
-                    Expr::CallOn { target, args } if self.closures == 0 && matches!(target.as_ref(), Expr::CodeVar(_)) => {
-                        for arg in args {
-                            self.visit_expr(arg);
-                        }
-                        return;
+                    Expr::CallOn { target, .. }
+                        if self.closures == 0 && matches!(target.as_ref(), Expr::CodeVar(_)) =>
+                    {
+                        self.callee = true;
                     }
                     // A plain value read off `&name`: the chain has no
                     // arguments, so nothing else is in it.
@@ -132,6 +138,7 @@ impl Interpreter {
             subs,
             closures: 0,
             found: false,
+            callee: false,
         };
         for stmt in body {
             crate::ast_visit::Visit::visit_stmt(&mut keeps, stmt);
