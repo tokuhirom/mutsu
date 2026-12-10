@@ -266,7 +266,9 @@ pub(crate) fn begin_body_core_names(
             _ => None,
         })
         .collect();
-    for (name, kind) in &mentions.names {
+    // A written type (`Str:D`, `Int(Cool)`) reaches the types it names.
+    let mentioned = super::type_names::split_type_names(&mentions.names);
+    for (name, kind) in &mentioned {
         if matches!(kind, NameKind::Decl | NameKind::Regex) && own_tokens.contains(name) {
             continue;
         }
