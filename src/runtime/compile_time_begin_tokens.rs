@@ -12,8 +12,9 @@ use crate::ast::Stmt;
 pub(super) struct BeginTokensSnapshot(Vec<(Symbol, Option<Vec<std::sync::Arc<FunctionDef>>>)>);
 
 impl Interpreter {
-    /// `begin` with the scope tokens the loader can declare again (one whose
-    /// pattern reads nothing of the scope) at the head of its body, outermost
+    /// `begin` with the scope tokens the loader can declare again at the head
+    /// of its body (what their patterns read of the scope, the closed
+    /// analysis binds as the body's own reads), outermost
     /// scope first, so the innermost declaration of a name is the one the run
     /// sees. `None` when there is none to declare, or `begin` is not a
     /// statement-form phaser.

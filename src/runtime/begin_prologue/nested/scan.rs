@@ -56,6 +56,22 @@ impl Scan {
         &self.free
     }
 
+    /// Fold in what `other`, code the scanned code runs, reads and calls: the
+    /// code blocks and interpolations of a pattern it declares.
+    // Cost: O(f * g + c), f, g = the free variables of each, c = `other`'s
+    // callees.
+    pub(super) fn merge(&mut self, other: Scan) {
+        for sym in other.free {
+            if !self.free.contains(&sym) {
+                self.free.push(sym);
+            }
+        }
+        self.callees.extend(other.callees);
+        self.code_reads.extend(other.code_reads);
+        self.operator_callees.extend(other.operator_callees);
+        self.reflective |= other.reflective;
+    }
+
     /// Fold in the routines declared inside the scanned code. Their bodies are
     /// compiled on their own, so the code's own ops do not hold their calls.
     fn absorb(&mut self, fns: &crate::opcode::CompiledFns) {

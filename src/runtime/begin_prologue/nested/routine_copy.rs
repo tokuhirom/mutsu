@@ -179,16 +179,28 @@ pub(super) fn copyable_token(decl: &Stmt) -> Option<(String, Stmt, TokenReads)> 
 }
 
 /// The lexical copy of the `token`, `rule` or `regex` `decl` that a nested
-/// parse-time `BEGIN` declares again for its run (#20166), when its pattern
-/// reads nothing of the scope around it ([`copyable_token`]).
-// TODO: bind what a token's code blocks and interpolations read through the
-// scope copies, as a scope `sub`'s free variables are (#20166), so a token
-// that closes over the scope is installed too.
+/// parse-time `BEGIN` declares again for its run (#20166): one
+/// [`copyable_token`] takes. What its pattern reads of the scope is bound as
+/// the `BEGIN`'s own reads are ([`token_decl_reads`]).
 // Cost: O(p), p = the length of the pattern.
 pub(crate) fn closed_scope_token(decl: &Stmt) -> Option<Stmt> {
-    copyable_token(decl)
-        .filter(|(_, _, reads)| reads.is_empty())
-        .map(|(_, copy, _)| copy)
+    copyable_token(decl).map(|(_, copy, _)| copy)
+}
+
+/// What the code blocks and interpolations of the pattern of `decl`, a
+/// `token`, `rule` or `regex` a lifted body declares, read and call; `None`
+/// when [`copyable_token`] does not take it, as its reads are then unknown.
+// Cost: O(p) plus the compile of the pattern's code, p = the length of the
+// pattern.
+pub(super) fn token_decl_reads(decl: &Stmt) -> Option<super::scan::Scan> {
+    let mut scan = copyable_token(decl)?.2.scan();
+    // `$/` and its captures (`$0`, `$<name>`) in a code block are the match
+    // in progress, which the regex binds, not a variable of the scope.
+    scan.free.retain(|free| {
+        let name = free.as_str();
+        name != "/" && !name.bytes().all(|b| b.is_ascii_digit())
+    });
+    Some(scan)
 }
 
 /// Whether a computed routine name (`sub ::(...)`) is a string literal, which
