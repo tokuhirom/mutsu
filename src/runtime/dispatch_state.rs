@@ -166,6 +166,12 @@ pub(crate) struct DispatchState {
     /// enclosing proto body: `ProtoDispatchFrame::method_depth` records the
     /// depth a proto body runs at.
     pub(crate) method_call_depth: u32,
+    /// The dispatch token of the redispatch frame (a proto body's, a method
+    /// wrapper chain's) whose own signature bind comes next. That bind takes
+    /// it, and the containers its `|c` capture binds become the frame's
+    /// arguments, so `{*}` / `callsame` redispatch with them (ADR-19693 D1;
+    /// [`crate::runtime::Interpreter::hand_capture_containers`]).
+    pub(crate) capture_handoff: Option<u64>,
     /// One-shot suppression of the user `postcircumfix:<[ ]>`/`<{ }>`
     /// multi-candidate probe in `exec_index_op_with_positional`. Set only
     /// while the *core* subscript routine (`builtin_postcircumfix_subscript`,

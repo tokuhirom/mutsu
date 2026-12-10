@@ -340,6 +340,9 @@ pub(crate) struct ProtoDispatchFrame {
     /// (`wk::multi_dispatch_proto`): `{*}` redispatches to that value's
     /// candidates, not to the family its name finds in the registry.
     pub(crate) dispatcher: Option<Value>,
+    /// A `{*}`-only proto run with no body of its own: `current_code` at the
+    /// dispatch is the caller's code, not a proto body's.
+    pub(crate) bodyless: bool,
 }
 
 /// The deferral chain of a `multi_dispatch_stack` frame: the candidates

@@ -1145,6 +1145,11 @@ impl Interpreter {
         // The call's own arguments, before hllizing and the single-argument
         // rule reshape them: what a requested call capture records.
         let call_args = args;
+        // A redispatch frame pushed for this very bind (a proto body's, a
+        // method wrapper chain's): its `|` capture's containers become what
+        // `{*}` / `callsame` redispatch with. One-shot, so a nested call's
+        // bind never sees it.
+        let capture_handoff = self.dispatch.capture_handoff.take();
         // Binding a Raku parameter hllizes a raw `VMArray`/`VMHash` argument
         // into the `List`/`Hash` over the same storage (ADR-12666).
         let hllized: Vec<Value>;
@@ -1326,7 +1331,12 @@ impl Interpreter {
         // by an unrelated later writeback of the same name in this frame.
         let arg_source_slots = std::mem::take(&mut self.pending_call_arg_source_slots);
         let mut rw_bindings = Vec::new();
-        self.fill_call_capture(call_args, arg_sources.as_deref().map(Vec::as_slice), &mut rw_bindings);
+        self.fill_call_capture(
+            call_args,
+            arg_sources.as_deref().map(Vec::as_slice),
+            &arg_source_slots,
+            &mut rw_bindings,
+        );
         // `@`/`%` params whose argument came from a named caller container but
         // which take no `rw_bindings` entry (supplied *named* container params
         // don't register an exit writeback) — recorded solely so the
@@ -1910,9 +1920,17 @@ impl Interpreter {
                                     .as_ref()
                                     .and_then(|names| names.get(remaining_idx[0]))
                                     .and_then(|n| n.as_ref());
+                                let source_slot = Self::arg_source_slot(
+                                    &remaining_positional[0],
+                                    arg_source.map(String::as_str),
+                                    &arg_source_slots,
+                                );
                                 vec![self.capture_positional_container(
                                     &remaining_positional[0],
-                                    arg_source,
+                                    crate::runtime::types::CaptureSource {
+                                        name: arg_source,
+                                        slot: source_slot,
+                                    },
                                     Some(&raw_alias_key),
                                     0,
                                     &mut rw_bindings,
@@ -1941,9 +1959,17 @@ impl Interpreter {
                                     .and_then(|names| names.get(remaining_idx[k]))
                                     .and_then(|n| n.as_ref());
                                 let elem_idx = items.len();
+                                let source_slot = Self::arg_source_slot(
+                                    &raw_val,
+                                    arg_source.map(String::as_str),
+                                    &arg_source_slots,
+                                );
                                 items.push(self.capture_positional_container(
                                     &raw_val,
-                                    arg_source,
+                                    crate::runtime::types::CaptureSource {
+                                        name: arg_source,
+                                        slot: source_slot,
+                                    },
                                     Some(&raw_alias_key),
                                     elem_idx,
                                     &mut rw_bindings,
@@ -2030,6 +2056,7 @@ impl Interpreter {
                     // positional read from a caller variable keeps that
                     // variable's container (#11295, `capture_param_containers`).
                     let capture_key = (!pd.name.is_empty()).then_some(binding_name);
+                    let mut handoff_cells: Vec<(usize, Value)> = Vec::new();
                     for (arg_idx, raw_arg) in args.iter().enumerate().skip(positional_idx) {
                         let arg = unwrap_varref_value(raw_arg.clone());
                         if let ValueView::Pair(key, val) = arg.view() {
@@ -2054,15 +2081,36 @@ impl Interpreter {
                                 .and_then(|names| names.get(arg_idx))
                                 .and_then(|n| n.as_ref());
                             let elem_idx = positional.len();
-                            positional.push(self.capture_positional_container(
+                            let source_slot = Self::arg_source_slot(
                                 raw_arg,
-                                arg_source,
+                                arg_source.map(String::as_str),
+                                &arg_source_slots,
+                            );
+                            let kept = self.capture_positional_container(
+                                raw_arg,
+                                crate::runtime::types::CaptureSource {
+                                    name: arg_source,
+                                    slot: source_slot,
+                                },
                                 capture_key,
                                 elem_idx,
                                 &mut rw_bindings,
                                 param_defs,
-                            ));
+                            );
+                            if capture_handoff.is_some()
+                                && kept.is_container_ref()
+                                && !arg.is_container_ref()
+                            {
+                                handoff_cells.push((arg_idx, kept.clone()));
+                            }
+                            positional.push(kept);
                         }
+                    }
+                    if let Some(token) = capture_handoff
+                        && !handoff_cells.is_empty()
+                        && args.len() == call_args.len()
+                    {
+                        self.hand_capture_containers(token, call_args, handoff_cells);
                     }
                     // Also collect Pair args that were skipped before positional_idx
                     // (e.g., named args that appeared between positional args)
@@ -2414,7 +2462,15 @@ impl Interpreter {
                                 && !source_value.is_container_ref()
                                 && !matches!(source_value.view(), ValueView::Proxy { .. })
                                 && let Some(cell) =
-                                    self.caller_slot_rw_cell(&source_name, &raw_arg)
+                                    self.caller_slot_rw_cell(
+                                        &source_name,
+                                        &raw_arg,
+                                        Self::arg_source_slot(
+                                            &raw_arg,
+                                            Some(&source_name),
+                                            &arg_source_slots,
+                                        ),
+                                    )
                             {
                                 // A caller local the call-frame record names:
                                 // the element is the caller's own slot, promoted

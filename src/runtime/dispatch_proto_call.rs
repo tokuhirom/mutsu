@@ -25,6 +25,7 @@ impl Interpreter {
             name: proto_name,
             args,
             method_ctx,
+            bodyless,
             ..
         } = frame;
         // `proto method` body: `{*}` redispatches to the matching multi *method*
@@ -139,7 +140,7 @@ impl Interpreter {
                 },
                 _ => None,
             };
-            let proto_body_code: Option<&CompiledCode> = if self.current_code != 0 {
+            let proto_body_code: Option<&CompiledCode> = if self.current_code != 0 && !bodyless {
                 // SAFETY: `self.current_code` is the CompiledCode of the compiled
                 // proto-method body synchronously executing this `{*}` dispatch.
                 Some(unsafe { &*(self.current_code as *const CompiledCode) })
@@ -253,7 +254,7 @@ impl Interpreter {
         // rw parameter (the caller's container, ADR-19693 D1), named by the
         // proto parameter, not the entry-time argument re-resolved by the
         // caller variable's name.
-        let proto_body_code: Option<&CompiledCode> = (self.current_code != 0).then(|| {
+        let proto_body_code: Option<&CompiledCode> = (self.current_code != 0 && !bodyless).then(|| {
             // SAFETY: `self.current_code` is the CompiledCode of the proto body
             // synchronously executing this `{*}` dispatch.
             unsafe { &*(self.current_code as *const CompiledCode) }

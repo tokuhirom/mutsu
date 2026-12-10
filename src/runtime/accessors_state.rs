@@ -1885,6 +1885,7 @@ impl Interpreter {
                 lazy_tail,
                 exhausted_falls_through: false,
             });
+        self.dispatch.capture_handoff = Some(dispatch_token);
         Ok(())
     }
 
@@ -1924,6 +1925,7 @@ impl Interpreter {
                 lazy_tail: None,
                 exhausted_falls_through: false,
             });
+        self.dispatch.capture_handoff = Some(dispatch_token);
     }
 
     pub(crate) fn has_any_wrap_chains(&self) -> bool {

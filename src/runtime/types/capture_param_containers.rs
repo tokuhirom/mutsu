@@ -24,6 +24,16 @@ use crate::runtime::types::signature::{
     encode_capture_named_rw_param, encode_slurpy_rw_param, indexed_varref_from_value,
 };
 
+/// Where a capture argument was read from: the caller's variable name (the
+/// `WrapVarRef` tag's, else the call's `arg_sources` entry) and that
+/// variable's slot in the caller, when known
+/// ([`Interpreter::arg_source_slot`]).
+#[derive(Clone, Copy)]
+pub(in crate::runtime) struct CaptureSource<'a> {
+    pub(in crate::runtime) name: Option<&'a String>,
+    pub(in crate::runtime) slot: Option<u32>,
+}
+
 /// Which lane of a `|c` capture an argument lands in.
 enum CapturePosition {
     /// The `n`th positional element.
@@ -47,7 +57,7 @@ impl Interpreter {
     pub(in crate::runtime) fn capture_positional_container(
         &mut self,
         raw_arg: &Value,
-        arg_source: Option<&String>,
+        source: CaptureSource<'_>,
         capture_key: Option<&str>,
         elem_idx: usize,
         rw_bindings: &mut Vec<(String, String)>,
@@ -55,7 +65,7 @@ impl Interpreter {
     ) -> Value {
         self.capture_container_impl(
             raw_arg,
-            arg_source,
+            source,
             capture_key,
             CapturePosition::Positional(elem_idx),
             rw_bindings,
@@ -70,7 +80,7 @@ impl Interpreter {
     fn capture_container_impl(
         &mut self,
         raw_arg: &Value,
-        arg_source: Option<&String>,
+        origin: CaptureSource<'_>,
         capture_key: Option<&str>,
         position: CapturePosition,
         rw_bindings: &mut Vec<(String, String)>,
@@ -97,7 +107,7 @@ impl Interpreter {
         }
         let Some(source) = varref
             .map(|(name, _, _)| name)
-            .or_else(|| arg_source.cloned())
+            .or_else(|| origin.name.cloned())
         else {
             return value;
         };
@@ -124,7 +134,7 @@ impl Interpreter {
         let source_is_variable = source_is_variable || self.caller_declares_local(&source);
         if !source_is_variable
             && matches!(value.view(), ValueView::Package(_))
-            && raw_arg.varref_slot().is_none_or(|slot| slot == u32::MAX)
+            && origin.slot.is_none()
         {
             return value;
         }
@@ -135,14 +145,14 @@ impl Interpreter {
         // (a light-path frame keeps an `is rw` parameter's shared cell in
         // its slot only, and the callee's env no longer sees the caller's
         // names): that cell is the caller's container (#13921).
-        if let Some(cell) = self.caller_slot_cell(&source, raw_arg.varref_slot()) {
+        if let Some(cell) = self.caller_slot_cell(&source, origin.slot) {
             return cell;
         }
         // A caller local the call-frame record names is promoted to a cell in
         // place, and the capture element is that cell: nothing is installed
         // under the caller's name or written back at exit (ADR-19693 D1,
         // stage 4). A sigilless term owns no Scalar, so it is never promoted.
-        if let Some(cell) = self.caller_slot_rw_cell(&source, raw_arg) {
+        if let Some(cell) = self.caller_slot_rw_cell(&source, raw_arg, origin.slot) {
             return cell;
         }
         // A by-name caller lexical (`wrap :deps(my $d), { ... $d ... }`, a
@@ -214,7 +224,10 @@ impl Interpreter {
         let mut recorded = Vec::new();
         let cell = self.capture_container_impl(
             val,
-            Some(&var),
+            CaptureSource {
+                name: Some(&var),
+                slot: val.varref_slot().filter(|slot| *slot != u32::MAX),
+            },
             Some(capture_key),
             CapturePosition::Named,
             &mut recorded,
@@ -291,5 +304,60 @@ impl Interpreter {
         let base = frame.saved_locals_base.as_ref()?.base();
         let region = self.locals.all_slots().get(base..self.locals.base())?;
         region.get(slot).filter(|v| v.is_container_ref()).cloned()
+    }
+    /// `{*}` and `callsame` redispatch with the containers the call bound
+    /// (ADR-19693 D1, "a redispatch keeps the containers"). The redispatch
+    /// frame whose dispatch token is `token` (a proto body's, a method
+    /// wrapper chain's) recorded the call's arguments before its routine
+    /// bound them; `cells` are the caller containers that routine's `|`
+    /// capture took for argument `i` of `call_args`, the bind's own
+    /// arguments. Each becomes the frame's argument, so the candidate binds
+    /// the container rather than resolving the caller's variable by name. A
+    /// wrapper is called with the invocant first, so its arguments are the
+    /// frame's shifted by one; any other shape, or an argument that is not
+    /// the frame's, is left alone.
+    // Cost: O(s + c), s = the proto and method dispatch stacks' depth, c = `cells`.
+    pub(in crate::runtime) fn hand_capture_containers(
+        &mut self,
+        token: u64,
+        call_args: &[Value],
+        cells: Vec<(usize, Value)>,
+    ) {
+        let frame_args = if let Some(frame) = self
+            .dispatch
+            .proto_dispatch_stack
+            .iter_mut()
+            .rev()
+            .find(|frame| frame.dispatch_token == token)
+        {
+            &mut frame.args
+        } else if let Some(frame) = self
+            .dispatch
+            .method_dispatch_stack
+            .iter_mut()
+            .rev()
+            .find(|frame| frame.dispatch_token == token)
+        {
+            &mut frame.args
+        } else {
+            return;
+        };
+        let offset = if frame_args.len() == call_args.len() {
+            0
+        } else if frame_args.len() + 1 == call_args.len() {
+            1
+        } else {
+            return;
+        };
+        for (i, cell) in cells {
+            let Some(j) = i.checked_sub(offset) else {
+                continue;
+            };
+            if let Some(arg) = frame_args.get_mut(j)
+                && call_args.get(i).is_some_and(|raw| raw.same_binding(arg))
+            {
+                *arg = cell;
+            }
+        }
     }
 }
