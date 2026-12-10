@@ -432,9 +432,17 @@ impl Interpreter {
     // Cost: O(c·p) amortized, c = candidates (memoized per registry
     // generation), p = their positional parameters.
     fn trir_callee_rw_mask(&mut self, name: &str) -> u64 {
-        let mut mask = self
-            .resolve_function(name)
-            .map_or(0, |def| Self::rw_positional_mask(&def));
+        // `++`/`--` reach a call only through a user `multi` of the operator;
+        // its core candidates (`Mu:D $a is rw`, ...) bind the operand's
+        // container, so the variable is handed over as one (#20869).
+        let core_rw = u64::from(
+            crate::runtime::native_increment_dispatch::IncrementOp::from_routine_name(name)
+                .is_some(),
+        );
+        let mut mask = core_rw
+            | self
+                .resolve_function(name)
+                .map_or(0, |def| Self::rw_positional_mask(&def));
         let sym = crate::symbol::Symbol::intern(name);
         for cand in self
             .resolve_all_multi_candidates_cached_sym(name, sym)
