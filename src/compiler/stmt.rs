@@ -5373,7 +5373,7 @@ impl Compiler {
                 // but the short `v` only in the declaring block, so they get the
                 // same treatment. The type name of such an enum is a package
                 // symbol and is left alone.
-                if *is_my {
+                if *is_my && !name.as_str().is_empty() {
                     self.code.my_declared_sym.insert(*name);
                     self.code.my_declared_enum_sym.insert(*name);
                 }

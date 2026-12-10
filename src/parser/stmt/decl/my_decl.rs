@@ -116,10 +116,15 @@ fn my_decl_unnoted(input: &str, apply_modifier: bool) -> PResult<'_, Stmt> {
     // my Array enum Foo <...>  (typed enum — base type is accepted but currently ignored)
     if let Some(r) = keyword("enum", rest) {
         let (r, _) = ws1(r)?;
-        // `my enum <lx ly ux uy>` is an anonymous enum: no name to scope,
-        // so it is the plain anonymous declaration (PDF::Content, LibXML).
+        // `my enum <lx ly ux uy>` is an anonymous enum (PDF::Content,
+        // LibXML). It has no name to scope, but its keys are lexical: a `my`
+        // one installs nothing in the enclosing package.
         if r.starts_with(['<', '(', '\u{ab}']) || r.starts_with("::") {
-            return super::enum_decl::enum_decl(rest);
+            let (r, mut stmt) = super::enum_decl::enum_decl(rest)?;
+            if let Stmt::EnumDecl { is_my, .. } = &mut stmt {
+                *is_my = !is_our;
+            }
+            return Ok((r, stmt));
         }
         return super::enum_decl::parse_enum_decl_body(r, !is_our);
     }

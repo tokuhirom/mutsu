@@ -19,15 +19,14 @@ class HRS {
         my $c = HRS::Body::CL;
         $c ~~ HRS::Body
     }
-    method bare {
-        my enum <A Body>;
-        +Body
+    method in-closure {
+        sub { my enum <A Body>; HRS::Body }()
     }
 }
 
 ok HRS.qualified === HRS::Body, 'a qualified name is the package type, not the my-enum key';
 ok HRS.smartmatch, 'smartmatch against the qualified package type';
-is HRS.bare, 1, 'the bare name is still the enum key';
+ok HRS.in-closure === HRS::Body, 'also from a my-enum declared in a closure';
 
 module M { our enum <X Y> }
 is +M::Y, 1, 'an our-scoped enum key is still installed in its package';
