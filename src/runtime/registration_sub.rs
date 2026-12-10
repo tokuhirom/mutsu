@@ -3013,8 +3013,12 @@ impl Interpreter {
                     );
                 }
             }
-            // Also register bare variant with package prefix for import lookup
-            if !self.current_package_is_global_name() {
+            // Also register bare variant with package prefix for import lookup.
+            // A `my enum` installs nothing in the package: its keys are
+            // lexical, and a package-qualified spelling (`Pkg::Body`) still
+            // names the package's own symbol (HTTP::Request::Supply's
+            // `my enum <… Body …>` beside its `class Body`).
+            if !is_my && !self.current_package_is_global_name() {
                 self.bind_package_symbol(
                     self.current_package_qualified(key).to_string(),
                     enum_val.clone(),
