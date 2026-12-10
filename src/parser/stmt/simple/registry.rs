@@ -346,7 +346,6 @@ pub(crate) fn reset_user_subs() {
         begin_at_parse::UNIT_DECLARED_VARS.with(|vars| vars.borrow_mut().clear());
         begin_at_parse::UNIT_DECLARED_SYMBOLS.with(|declared| declared.set(false));
         begin_at_parse::BLOCK_FRAGMENT_BEGINS.with(|ran| ran.borrow_mut().clear());
-        begin_at_parse::UNIT_PAD_REACHED.with(|reached| reached.borrow_mut().clear());
     }
     compose_at_parse::UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().clear());
     EXPORTHOW_ERRORS.with(|e| e.borrow_mut().clear());

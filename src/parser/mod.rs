@@ -1625,10 +1625,6 @@ pub(crate) fn parse_program_unfinalized(
                 err.set_parse_pos(source[..near_offset].chars().count());
                 Err(err)
             } else {
-                // A block nested in the unit leaves this to the unit's parse.
-                if !in_fragment_parse() {
-                    stmt::simple::bind_reached_pad_containers(&mut stmts);
-                }
                 settle_unit(source, passes, &mut stmts).map(|()| (stmts, finish_content))
             }
         }
