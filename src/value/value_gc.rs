@@ -716,11 +716,13 @@ impl Trace for MixinOverrides {
         for v in self.overrides().values() {
             v.gc_trace(visit);
         }
+        self.for_each_added_method(|v| v.gc_trace(visit));
         visit(&self.attributes().erased());
     }
 
     fn drop_gc_edges(&mut self) {
         self.overrides_mut().clear();
+        self.clear_added_methods();
         // Swap the role cell for a fresh empty one instead of clearing it in
         // place. A `DESTROY` snapshot (`finalize_white`) can keep this node
         // alive past the reclaim, and its `attributes` handle is then dropped

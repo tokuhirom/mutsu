@@ -294,6 +294,16 @@ impl Interpreter {
             return None;
         };
 
+        // A method `.^add_method` installed on this composition (#20956),
+        // ahead of the roles' and the value's own, as a method of the mixin's
+        // own class would be.
+        if let Some(added) = mixins.added_method(method) {
+            let mut call_args = Vec::with_capacity(args.len() + 1);
+            call_args.push(target.clone());
+            call_args.extend(args);
+            return Some(self.call_sub_value(added, call_args));
+        }
+
         // An allomorph's row that binds its own arguments, given one the guard
         // step declined (`<1e0>.words(<1>)`): the row, on the part it reads
         // (ADR-11276 §9.101), before the delegation to the number below.
