@@ -246,6 +246,7 @@ pub(crate) fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Optio
         dynamic_declared_sym,
         dynamic_toplevel_declared_sym,
         my_declared_enum_sym,
+        enclosing_enum_key_syms,
         for_loop_param_syms,
         expr_declared_syms,
         outer_code_var_names,

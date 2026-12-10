@@ -163,6 +163,28 @@ impl Interpreter {
         });
     }
 
+    /// The value of the enum key `name` when `code` lexically sees a `my enum`
+    /// (or an enum's bare variant) of that spelling: declared in `code` itself
+    /// or in a scope `code` was written in. `None` when it sees none, or no
+    /// binding of the key is live.
+    // Cost: O(1) when `code` sees no enum name; else as `enum_bare_value`.
+    pub(crate) fn lexical_enum_key_value(
+        &self,
+        code: &crate::opcode::CompiledCode,
+        sym: crate::symbol::Symbol,
+        name: &str,
+    ) -> Result<Option<Value>, crate::value::RuntimeError> {
+        if !code.my_declared_enum_sym.contains(&sym) && !code.enclosing_enum_key_syms.contains(&sym)
+        {
+            return Ok(None);
+        }
+        let Some(value) = self.enum_bare_value(name) else {
+            return Ok(None);
+        };
+        self.poisoned_enum_alias_check(name)?;
+        Ok(Some(value))
+    }
+
     /// Look an enum key up in the bare-name namespace.
     ///
     /// This is the ONLY way the value is reachable by its bare spelling — a plain

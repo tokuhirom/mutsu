@@ -7951,6 +7951,13 @@ pub(crate) struct CompiledCode {
     /// from `free_var_syms` instead, which is also what keeps them resolving to
     /// the block's own binding inside a `whenever` callback.
     pub(crate) my_declared_enum_sym: rustc_hash::FxHashSet<Symbol>,
+    /// The `my enum` type and variant names an ENCLOSING compilation declared
+    /// before this closure, method or sub was written (the enclosing code's
+    /// `my_declared_enum_sym` plus what it inherited). With
+    /// `my_declared_enum_sym` it says which bare names this code lexically
+    /// sees as enum keys, so such a name answers the enum value ahead of a
+    /// same-spelled nested package type (`exec_get_bare_word_op`).
+    pub(crate) enclosing_enum_key_syms: rustc_hash::FxHashSet<Symbol>,
     /// Names bound by a single, plain-scalar `for`-loop parameter (`for @a ->
     /// $i {...}`) declared anywhere in this compiled code. Like
     /// `my_declared_enum_sym`, these get no local slot when the name has none
@@ -9442,6 +9449,7 @@ impl CompiledCode {
             dynamic_declared_sym: rustc_hash::FxHashSet::default(),
             dynamic_toplevel_declared_sym: rustc_hash::FxHashSet::default(),
             my_declared_enum_sym: rustc_hash::FxHashSet::default(),
+            enclosing_enum_key_syms: rustc_hash::FxHashSet::default(),
             for_loop_param_syms: rustc_hash::FxHashSet::default(),
             expr_declared_syms: rustc_hash::FxHashSet::default(),
             free_var_syms: Vec::new(),
