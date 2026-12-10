@@ -764,7 +764,9 @@ dependencies = [
 name = "mutsu-cli"
 version = "1.0.0"
 dependencies = [
+ "libc",
  "mutsu",
+ "serde_json",
  "tikv-jemallocator",
 ]
 

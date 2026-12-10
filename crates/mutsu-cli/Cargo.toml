@@ -57,6 +57,13 @@ jemalloc = ["dep:tikv-jemallocator"]
 [dependencies]
 mutsu = { path = "../..", default-features = false }
 
+[dev-dependencies]
+# The integration tests read the profiler's JSON output and name crash
+# signals. Both crates are already the library's own dependencies, so these
+# add nothing to the graph.
+serde_json = "1"
+libc = "0.2"
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # KEEP (c), ADR-19198: jemalloc as the global allocator. glibc malloc/free
 # were 10-20% of instructions on the allocation-heavy rows; this measured
