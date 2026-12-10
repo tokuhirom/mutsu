@@ -30,6 +30,7 @@ impl Interpreter {
         // own while `.AST` compiles it: such a `BEGIN` reads its pending
         // `$*CU` and queues check code on it (#20953).
         let _unit = crate::unit_source_text::UnitSourceTextGuard::enter(source);
+        crate::unit_source_text::mark_ast_source_unit();
         let parsing = crate::unit_source_text::UnitParseGuard::enter(false);
         let result = self.parse_ast_unit_with_loader(|| {
             crate::runtime::compile_time_use::parsing_for_ast(|| {
@@ -107,6 +108,7 @@ impl Interpreter {
         );
         // A unit of its own, as for a plain `.AST`.
         let _unit = crate::unit_source_text::UnitSourceTextGuard::enter(source);
+        crate::unit_source_text::mark_ast_source_unit();
         let parsing = crate::unit_source_text::UnitParseGuard::enter(false);
         let result = self.parse_ast_unit_with_loader(|| {
             crate::runtime::compile_time_use::parsing_for_ast(|| {

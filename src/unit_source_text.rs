@@ -72,6 +72,10 @@ pub(crate) struct Unit {
     restart_tree: Option<Value>,
     /// Slang answers for a source conversion when no original parse is held.
     slang_records: Rc<crate::slang_replay::Records>,
+    /// The unit is a `Str.AST` source: a `use` hook its parse runs keeps
+    /// nothing, as `EVAL` of the tree runs it again (`parse_is_for_ast`), so
+    /// check code a module's `sub EXPORT` queues on it is dropped (#20953).
+    hooks_keep_nothing: bool,
 }
 
 thread_local! {
@@ -108,6 +112,7 @@ impl UnitSourceTextGuard {
                 module_file: false,
                 restart_tree: None,
                 slang_records: Rc::default(),
+                hooks_keep_nothing: false,
             });
         });
         Self
@@ -236,13 +241,31 @@ impl Drop for ReopenCompilePhaseGuard {
     }
 }
 
+/// Whether code queued now on the unit at `index` comes from a module's
+/// `sub EXPORT` (a unit above it runs one) whose run that unit keeps nothing
+/// of (`Unit::hooks_keep_nothing`).
+// Cost: O(1).
+fn queued_by_kept_nothing_hook(units: &[Unit], index: usize) -> bool {
+    index + 1 < units.len() && units[index].hooks_keep_nothing
+}
+
+/// Marks the innermost unit as a `Str.AST` source (`Unit::hooks_keep_nothing`).
+// Cost: O(1).
+pub(crate) fn mark_ast_source_unit() {
+    UNITS.with(|units| {
+        if let Some(unit) = units.borrow_mut().last_mut() {
+            unit.hooks_keep_nothing = true;
+        }
+    });
+}
+
 /// `$cu.add-check-code($code)`: queue `code` on the innermost unit still in
 /// its compile phase, to run (with no arguments) at its CHECK phase.
 // Cost: O(1) amortized.
 pub(crate) fn add_check_code(cu: Value, code: Value) {
     UNITS.with(|units| {
         let mut units = units.borrow_mut();
-        let index = active_index(&units);
+        let index = active_index(&units).filter(|&i| !queued_by_kept_nothing_hook(&units, i));
         // A unit that finished compiling never runs it, and rakudo does not
         // refuse the call either.
         if let Some(unit) = index
@@ -262,6 +285,10 @@ pub(crate) fn check_phasers_list() -> Option<Value> {
     UNITS.with(|units| {
         let mut units = units.borrow_mut();
         let index = active_index(&units);
+        if index.is_some_and(|i| queued_by_kept_nothing_hook(&units, i)) {
+            // A list nothing runs: what is pushed onto it is dropped.
+            return Some(Value::vm_array(Vec::new()));
+        }
         let unit = index
             .and_then(|i| units.get_mut(i))
             .filter(|unit| !unit.compiled)?;
