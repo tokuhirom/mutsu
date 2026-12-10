@@ -204,6 +204,16 @@ pub(super) fn parse_pure_concat_op(r: &str) -> Option<(ConcatOp, usize)> {
     }
 }
 
+/// Whether a word operator's spelling ends where `rest` starts: no
+/// identifier character (Unicode letters included) or `-` continues it.
+// Cost: O(1).
+fn word_infix_ends(rest: &str) -> bool {
+    !rest
+        .chars()
+        .next()
+        .is_some_and(|c| c == '-' || crate::parser::helpers::is_raku_identifier_continue(c))
+}
+
 /// Parse replication operators (x, xx, o) — higher precedence than ~.
 pub(super) fn parse_replication_op(r: &str) -> Option<(ConcatOp, usize)> {
     // A block's `}` ending the previous line ended the statement: an
@@ -219,17 +229,17 @@ pub(super) fn parse_replication_op(r: &str) -> Option<(ConcatOp, usize)> {
             _ => None,
         };
     }
-    if r.starts_with("xx")
-        && !is_ident_char(r.as_bytes().get(2).copied())
-        && r.as_bytes().get(2).copied() != Some(b'=')
+    // A word operator ends at a word boundary: `0xΓαfe` is `0` followed by
+    // the identifier `xΓαfe` (rakudo: Confused), not `0 x Γαfe`.
+    if r.starts_with("xx") && word_infix_ends(&r[2..]) && r.as_bytes().get(2).copied() != Some(b'=')
     {
         Some((ConcatOp::ListRepeat, 2))
     } else if r.starts_with('x')
-        && !is_ident_char(r.as_bytes().get(1).copied())
+        && word_infix_ends(&r[1..])
         && r.as_bytes().get(1).copied() != Some(b'=')
     {
         Some((ConcatOp::Repeat, 1))
-    } else if r.starts_with('o') && !is_ident_char(r.as_bytes().get(1).copied()) {
+    } else if r.starts_with('o') && word_infix_ends(&r[1..]) {
         Some((ConcatOp::Compose, 1))
     } else if r.starts_with('\u{2218}') {
         Some((ConcatOp::Compose, '\u{2218}'.len_utf8()))

@@ -224,8 +224,11 @@ fn parse_prefixed_radix<'a>(
         }
         break;
     }
+    // No digit after the prefix: it was not a radix literal at all, but the
+    // integer `0` with what follows it (`0dB` is `0` and a user
+    // `postfix:<dB>`), as rakudo's grammar backtracks to a plain integer.
     if clean.is_empty() {
-        return Some(Err(PError::expected("radix digits")));
+        return None;
     }
     // Reject if the next character is a Unicode numeric that wasn't a valid digit for this radix
     let remaining = &rest[end..];
