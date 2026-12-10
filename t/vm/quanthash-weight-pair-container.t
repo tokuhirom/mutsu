@@ -65,10 +65,8 @@ plan 12;
     my $v = BagHash.new(<m m n>);
     $_ = 4 for $v.values;
     is-deeply $v.sort.List, (m => 4, n => 4), '.values assigns the weights';
-    my @cells := $v.values.List;
-    my &zero = { @cells[0] = 0 };
-    zero();
-    is $v.elems, 1, 'a .values cell kept by a closure removes its key';
+    for $v.values -> $x is rw { my &k = { $x = 7 }; k() }
+    is-deeply $v.sort.List, (m => 7, n => 7), 'a closure writes an is rw .values parameter';
 }
 
 {

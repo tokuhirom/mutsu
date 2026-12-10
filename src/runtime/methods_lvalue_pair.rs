@@ -112,7 +112,11 @@ impl Interpreter {
             // falls through to the read-only guard below.
             if let Some(source) = self.topic_state.topic_source_var.clone()
                 && matches!(
-                    self.env.get(&source).map(Value::view),
+                    self.env
+                        .get(&source)
+                        .map(Value::deref_container)
+                        .as_ref()
+                        .map(Value::view),
                     Some(
                         ValueView::Bag(_, true)
                             | ValueView::Mix(_, true)

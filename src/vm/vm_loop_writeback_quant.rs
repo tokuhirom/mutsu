@@ -566,8 +566,11 @@ impl Interpreter {
             // `write_back_quanthash_rw` *before* the body-result match (its
             // coercion can throw). Skip the generic scalar writeback here, which
             // would otherwise clobber `$b` with the bare weight value.
+            // `$b` may hold its QuantHash in a container cell (a `.values` /
+            // `.pairs` producer boxes it, ADR-19693): look inside it.
             if matches!(
                 self.get_env_with_main_alias(source)
+                    .map(|v| v.deref_container())
                     .as_ref()
                     .map(Value::view),
                 Some(ValueView::Bag(_, true) | ValueView::Mix(_, true) | ValueView::Set(_, true))
