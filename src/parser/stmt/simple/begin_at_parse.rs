@@ -835,11 +835,19 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
         _ => None,
     };
     let nested = super::in_nested_scope() || super::statement_package().is_some();
-    // A nested one hands out a variable of its own scope, which the pad does
-    // not hold.
-    let hands_out_var = tail_var.as_ref().is_some_and(|name| {
-        nested || !UNIT_VARS.with(|vars| vars.borrow().iter().any(|(var, _)| var == name))
-    });
+    // A nested one that ends with a variable of a scope around it hands out
+    // that variable's parse-time copy, its static container, as rakudo hands
+    // out the static lexpad entry (`sub f { my $x; BEGIN { $x } }` gives a
+    // `Scalar` that every call of `f` shares). Any other variable a nested
+    // one ends with is not modelled.
+    let scope_container = nested
+        && tail_var
+            .as_ref()
+            .is_some_and(|name| super::begin_scope_vars::scope_static_container_var(name));
+    let hands_out_var = !scope_container
+        && tail_var.as_ref().is_some_and(|name| {
+            nested || !UNIT_VARS.with(|vars| vars.borrow().iter().any(|(var, _)| var == name))
+        });
     let declares = bare && body.iter().any(|stmt| matches!(stmt, Stmt::VarDecl { .. }));
     if !crate::compile_time_loader::installs_at_parse() || hands_out_var || declares {
         trace_kept(body, nested, "a BEGIN value the loader does not run");
@@ -864,10 +872,19 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
                 if matches!(replay.last(), Some(Stmt::Expr(Expr::Literal(_)))) {
                     replay.pop();
                 }
+                // A scope variable's copy is the value itself: the site is
+                // where the scope runs, whose own variable is a fresh clone
+                // of that static container, not the container.
+                if scope_container {
+                    replay.push(Stmt::Expr(Expr::Literal(container)));
+                    return UnitBeginValue::Ran(Expr::PhaserExpr {
+                        kind: PhaserKind::Begin,
+                        body: replay,
+                    });
+                }
                 // After the bindings the variable is that container, which
                 // the replay hands out as a BEGIN ending with it does
                 // (ADR-19885).
-                let _ = container;
                 let tail = match name.as_bytes().first() {
                     Some(b'@') => Expr::ArrayVar(name[1..].to_string()),
                     Some(b'%') => Expr::HashVar(name[1..].to_string()),

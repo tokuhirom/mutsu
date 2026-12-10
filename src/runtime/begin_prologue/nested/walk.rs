@@ -416,6 +416,32 @@ impl Walker<'_> {
                 // itself; the lifted body still runs for its effects
                 // (ADR-19885).
                 let container = self.begin_container_tail(body);
+                // The replay of one that ran at parse time and ended with a
+                // scope variable is that variable's bindings, then its static
+                // container as a literal (`run_unit_begin_value`): the
+                // bindings lift as a statement-form `BEGIN`, and the site
+                // keeps the container itself, which a value slot would
+                // decontainerize.
+                if let Some((Stmt::Expr(tail @ Expr::Literal(_)), binds)) = body.split_last()
+                    && !binds.is_empty()
+                    && binds.iter().all(|stmt| {
+                        matches!(
+                            stmt,
+                            Stmt::Assign {
+                                expr: Expr::Literal(_),
+                                op: crate::ast::AssignOp::Bind,
+                                ..
+                            }
+                        )
+                    })
+                {
+                    let tail = tail.clone();
+                    let binds = binds.to_vec();
+                    if self.lift(&binds, None, &PhaserKind::Begin) {
+                        *expr = tail;
+                    }
+                    return;
+                }
                 if self.lift(body, Some(&slot), &PhaserKind::Begin) {
                     *expr = match container {
                         Some(var) => Expr::Var(var),
