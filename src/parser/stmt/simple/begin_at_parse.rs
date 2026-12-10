@@ -957,6 +957,11 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         (Vec::new(), Vec::new(), Vec::new(), Vec::new())
     };
     let scope_multis = super::begin_scope_multis::scope_multis_snapshot();
+    let scope_pragmas = if nested {
+        super::begin_scope_vars::inner_scope_pragmas()
+    } else {
+        Vec::new()
+    };
     let lexical_types = super::begin_scope_vars::scope_lexical_types();
     let lexical_enum_values = super::begin_scope_enums::scope_lexical_enum_values();
     let unit = crate::compile_time_loader::UnitAtParse {
@@ -969,6 +974,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         inner_names: &inner_names,
         inner_symbols: &inner_symbols,
         scope_tokens: &scope_tokens,
+        scope_pragmas: &scope_pragmas,
         scope_subs: &scope_subs,
         scope_multis: &scope_multis,
         lexical_types: &lexical_types,

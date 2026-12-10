@@ -27,20 +27,8 @@
 //!   pragma mutsu does not implement fails at run time, which repeating it
 //!   would move to startup.
 
-use crate::ast::{Expr, Stmt};
-use crate::ast_visit::{Visit, walk_expr};
-
-/// Where a lifted body's block may repeat a pragma.
-pub(super) enum Repeat {
-    /// It only affects the code that runs inside the block.
-    Anywhere,
-    /// It affects the routines and types compiled after it, so no copied one
-    /// may precede it in its scope.
-    BeforeRoutines,
-    /// It affects every declaration compiled after it, so no copied variable,
-    /// routine or type may precede it in its scope.
-    BeforeDeclarations,
-}
+use crate::ast::Stmt;
+pub(super) use crate::parser::scope_pragma::{Repeat, repeat_of};
 
 /// The declarations of a scope that precede a repeated [`Repeat::BeforeRoutines`]
 /// or [`Repeat::BeforeDeclarations`] pragma: the first `bindings`, `routines`
@@ -50,36 +38,6 @@ pub(super) struct Guard {
     pub(super) bindings: Option<usize>,
     pub(super) routines: usize,
     pub(super) types: usize,
-}
-
-/// How a lifted body's block may repeat `stmt`, if it is a pragma that can be
-/// repeated at all. `None` for any other statement.
-pub(super) fn repeat_of(stmt: &Stmt) -> Option<Repeat> {
-    match stmt {
-        Stmt::Use {
-            module,
-            arg,
-            condition: None,
-            ..
-        } if arg.as_ref().is_none_or(is_literal_arg) => match module.as_str() {
-            "strict" | "newline" | "soft" | "nqp" | "isms" | "v6" | "oo" | "class"
-            | "experimental" | "customtrait" | "warnings" => Some(Repeat::Anywhere),
-            // The parser has already put its `Stmt::Trace` hooks into the lifted
-            // body; the pragma statement itself does nothing at run time.
-            "trace" => Some(Repeat::Anywhere),
-            "fatal" => Some(Repeat::BeforeRoutines),
-            "variables" | "dynamic-scope" => Some(Repeat::BeforeDeclarations),
-            _ => None,
-        },
-        // `no` only switches off a mode `use` switched on (`strict`, `fatal`),
-        // which the block restores, or is a no-op.
-        Stmt::No { module, arg: None } => matches!(
-            module.as_str(),
-            "strict" | "fatal" | "isms" | "worries" | "precompilation" | "soft" | "trace"
-        )
-        .then_some(Repeat::Anywhere),
-        _ => None,
-    }
 }
 
 impl super::Walker<'_> {
@@ -107,24 +65,4 @@ pub(super) fn is_pragma(stmt: &Stmt) -> bool {
         return false;
     };
     module.starts_with(|c: char| c.is_ascii_lowercase())
-}
-
-/// A pragma argument the repeat can compile anywhere: it reads no variable
-/// (`:crlf`, `:D`, `<$x>`, `6.d`). It is built from literals, pairs and lists.
-fn is_literal_arg(arg: &Expr) -> bool {
-    let mut check = LiteralArg(true);
-    check.visit_expr(arg);
-    check.0
-}
-
-/// Whether every expression it visits is a literal, a pair or a list of them.
-struct LiteralArg(bool);
-
-impl<'ast> Visit<'ast> for LiteralArg {
-    fn visit_expr(&mut self, expr: &'ast Expr) {
-        match expr {
-            Expr::Literal(_) | Expr::Binary { .. } | Expr::ArrayLiteral(_) => walk_expr(self, expr),
-            _ => self.0 = false,
-        }
-    }
 }

@@ -158,6 +158,10 @@ pub(crate) struct UnitAtParse<'a> {
     /// its declaration: a regex in its body may call one as a subrule, which
     /// the loader installs for its run only (#20166).
     pub(crate) scope_tokens: &'a [(String, crate::ast::Stmt)],
+    /// For a nested `BEGIN`: the lexical pragmas of the scopes inside the
+    /// unit's top level ahead of it, outermost scope first, that the loader
+    /// repeats ahead of its body (`parser::scope_pragma::repeat_of`, #20166).
+    pub(crate) scope_pragmas: &'a [crate::ast::Stmt],
     /// The `sub`s the scopes around a program's nested `BEGIN` declared,
     /// each the innermost binding of its name: one the `BEGIN` calls is
     /// installed for its run only (#20166). Each comes with the variables

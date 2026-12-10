@@ -697,8 +697,11 @@ impl<'ast> Visit<'ast> for Escapes {
         // `BEGIN` loads on demand, ADR-17558 §7.16) only imports, into the
         // block it stands in, which is the `BEGIN`'s own (ADR-20166); `use
         // lib` extends the process's search path.
+        // So does a lexical pragma the block restores on exit (the loader
+        // repeats its scopes' ones there, #20166).
         let block_import = matches!(stmt, Stmt::Use { module, site, .. }
-            if (*site != 0 && module != "lib") || module == "Test");
+            if (*site != 0 && module != "lib") || module == "Test")
+            || (!self.bare && crate::parser::scope_pragma::repeat_of(stmt).is_some());
         self.found |= !block_import
             && matches!(
                 stmt,

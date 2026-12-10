@@ -141,6 +141,7 @@ mod sink_describe;
 pub(crate) mod sink_warn;
 pub(crate) mod soft_sorry;
 mod stmt;
+pub(crate) mod scope_pragma;
 
 /// Validate one complete identifier using the parser's lexical grammar.
 /// This does not parse expressions or execute code.
