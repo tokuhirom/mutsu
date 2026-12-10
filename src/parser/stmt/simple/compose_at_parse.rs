@@ -168,6 +168,51 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
         _ => return false,
     };
     body.iter().all(is_declarative)
+        && !(body.iter().any(|stmt| matches!(stmt, Stmt::VarDecl { .. }))
+            && holds_init_or_check(body))
+}
+
+/// Whether a phaser that runs at init or check time is written anywhere in
+/// `body`. Run-time registration runs a method's `INIT` ahead of the body's
+/// variable initializers, so it sees their static values; the parse-time
+/// compose would run those initializers first.
+// TODO: order a parse-composed class's INITs ahead of its body's re-entry,
+// then let such a body compose at parse time too.
+// Cost: O(n), n = size of `body`.
+fn holds_init_or_check(body: &[Stmt]) -> bool {
+    use crate::ast::PhaserKind;
+    use crate::ast_visit::{Visit, walk_expr, walk_stmt};
+    #[derive(Default)]
+    struct Finder(bool);
+    impl<'ast> Visit<'ast> for Finder {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            if let Stmt::Phaser {
+                kind: PhaserKind::Init | PhaserKind::Check,
+                ..
+            } = stmt
+            {
+                self.0 = true;
+            } else if !self.0 {
+                walk_stmt(self, stmt);
+            }
+        }
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            if let Expr::PhaserExpr {
+                kind: PhaserKind::Init | PhaserKind::Check,
+                ..
+            } = expr
+            {
+                self.0 = true;
+            } else if !self.0 {
+                walk_expr(self, expr);
+            }
+        }
+    }
+    let mut finder = Finder::default();
+    for stmt in body {
+        finder.visit_stmt(stmt);
+    }
+    finder.0
 }
 
 /// Whether `decl`, a statement of the program's top level the parser just
