@@ -113,7 +113,8 @@ pub(in crate::parser) fn scope_operator_names() -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
         for scope in scopes.borrow().iter() {
             for (name, _) in &scope.begin_scope_vars.multis {
-                if crate::parser::stmt::sub::is_operator_routine_name(name) && !names.contains(name) {
+                if crate::parser::stmt::sub::is_operator_routine_name(name) && !names.contains(name)
+                {
                     names.push(name.clone());
                 }
             }
