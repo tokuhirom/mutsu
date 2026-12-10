@@ -82,6 +82,13 @@ impl Interpreter {
             if head.is_empty() || Self::env_tail_has_sigil(head) || head.starts_with("__mutsu_") {
                 return None;
             }
+            // A pseudo-package spelling kept in the env (`OUR::a`, the literal
+            // key an `OUR::{"a"} = 1` store also keeps) names a symbol of the
+            // current package, not a sub-package of GLOBAL called `OUR`
+            // (#20913).
+            if is_global && Self::is_pseudo_package_name(head) {
+                return None;
+            }
             // `class M::c2` inside `module M`: a name qualified with the
             // enclosing package's own name declares a plain member of it.
             if let Some(member) = Self::self_qualified_member(rest, package_name) {
