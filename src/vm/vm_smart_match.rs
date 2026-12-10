@@ -764,6 +764,14 @@ impl Interpreter {
         if let ValueView::Bool(b) = right.view() {
             return b;
         }
+        // A native type object (`int`, `uint8`, `num64`, `str`) accepts only
+        // itself: a value reaching here has no native container, so `when
+        // uint8`, `uint8.ACCEPTS(5)` and `.grep(int)` answer False for it as
+        // rakudo does (#20929). The `~~` op resolves its declared-native left
+        // side before it gets here.
+        if let Some(matched) = self.direct_native_lhs_match(None, false, None, left, right) {
+            return matched;
+        }
         // ADR-0058: list matching reads a Seq's elements through pure code, so
         // a still-deferred `.map`/`.grep` operand has to run its callback
         // first. Smartmatch answers a Bool, so a callback that throws here is
