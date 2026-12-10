@@ -96,3 +96,54 @@ impl Interpreter {
         }
     }
 }
+
+impl Interpreter {
+    /// Whether a sigilless parameter's final value is the very `Array` /
+    /// `Hash` node every hop of its `__mutsu_sigilless_alias::` chain holds.
+    ///
+    /// Such a parameter was bound to its caller's aggregate (ADR-19693 D1):
+    /// an element store, a `push` and an assignment (`STORE`, above) all
+    /// write into that node in place, so the frame-exit flush of its value by
+    /// name back into each hop is a no-op write, and queueing it for the
+    /// caller's slot drain only re-stores the same node.
+    // Cost: O(h^2), h = alias-chain hops (one or two in practice).
+    pub(super) fn sigilless_param_shares_callers_aggregate(
+        &self,
+        storage: &str,
+        final_val: &Value,
+    ) -> bool {
+        if !Self::is_sigilless_assignable_aggregate(final_val) {
+            return false;
+        }
+        let hop_of = |interp: &Self, name: &str| {
+            interp
+                .env()
+                .get_sym(crate::runtime::sigilless_alias_key(name))
+                .and_then(|v| match v.view() {
+                    ValueView::Str(s) => Some(s.to_string()),
+                    _ => None,
+                })
+        };
+        // The chain can loop: a relay's parameter has the name of the
+        // caller's own sigilless parameter (`\h` to `\h`), and both alias
+        // keys are visible from here. A repeated hop ends the walk, as in
+        // `propagate_sigilless_alias_chain`.
+        let mut seen: Vec<String> = Vec::new();
+        let mut hop = hop_of(self, storage);
+        while let Some(target) = hop {
+            if seen.contains(&target) {
+                break;
+            }
+            let holds_same = self
+                .env()
+                .get(&target)
+                .is_some_and(|v| v.deref_container().same_binding(final_val));
+            if !holds_same {
+                return false;
+            }
+            hop = hop_of(self, &target);
+            seen.push(target);
+        }
+        !seen.is_empty()
+    }
+}

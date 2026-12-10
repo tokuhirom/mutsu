@@ -602,6 +602,13 @@ impl Interpreter {
                 let storage = pd.storage_name();
                 if let Some(slot) = cf.code.locals.iter().position(|n| *n == storage) {
                     let final_val = self.locals[slot].clone();
+                    // A parameter that still holds the very aggregate its
+                    // caller's variable holds was bound to that variable's node
+                    // (ADR-19693 D1): every write through it already landed
+                    // there, so there is nothing to carry back by name.
+                    if self.sigilless_param_shares_callers_aggregate(&storage, &final_val) {
+                        continue;
+                    }
                     // Collect every alias-chain hop before propagating, so the
                     // post-merge re-apply sees the same targets.
                     let mut seen = std::collections::HashSet::new();
