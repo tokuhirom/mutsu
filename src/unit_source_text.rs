@@ -130,6 +130,18 @@ impl UnitSourceTextGuard {
     }
 }
 
+/// The innermost unit, compiled from source text, now has the tree its parse
+/// produced: `$*CU` is built from (or a pending one filled with) `tree`. A
+/// `Str.AST` unit's CHECK phase reads it so (ADR-18342 D6, #20953).
+// Cost: O(1).
+pub(crate) fn set_unit_tree(tree: Value) {
+    UNITS.with(|units| {
+        if let Some(unit) = units.borrow_mut().last_mut() {
+            unit.tree = Some(tree);
+        }
+    });
+}
+
 impl Drop for UnitSourceTextGuard {
     fn drop(&mut self) {
         UNITS.with(|units| {

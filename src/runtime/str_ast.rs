@@ -26,16 +26,17 @@ impl Interpreter {
         // as the parser reaches them, and the parse reads what they provide
         // (ADR-17558), exactly as for a program this interpreter runs. Its
         // unit-level `BEGIN`s run there too, on this interpreter, and stay in
-        // the tree marked as run (ADR-18342).
+        // the tree marked as run (ADR-18342). The source is a unit of its
+        // own while `.AST` compiles it: such a `BEGIN` reads its pending
+        // `$*CU` and queues check code on it (#20953).
+        let _unit = crate::unit_source_text::UnitSourceTextGuard::enter(source);
+        let parsing = crate::unit_source_text::UnitParseGuard::enter(false);
         let result = self.parse_ast_unit_with_loader(|| {
             crate::runtime::compile_time_use::parsing_for_ast(|| {
-                if compunit {
-                crate::rakuast::str_dot_ast_compunit(&scope, source, &Self::str_ast_unit_check)
-                } else {
-                    crate::rakuast::str_dot_ast_checked(&scope, source, &Self::str_ast_unit_check)
-                }
+                crate::rakuast::str_dot_ast_checked(&scope, source, &Self::str_ast_unit_check)
             })
         });
+        drop(parsing);
         crate::parser::clear_parser_lib_paths();
         // rakudo compiles the string's unit under its name joined onto
         // `$*CWD`, as an `EVAL`'s: a parse failure reports that file.
@@ -60,9 +61,15 @@ impl Interpreter {
             }
             e
         });
-        // The end of the compile runs the unit's CHECK phasers, which may
-        // rewrite the tree `.AST` returns (ADR-18342 D6).
+        // The end of the compile runs the unit's CHECK phasers and queued
+        // check code, which may rewrite the tree `.AST` returns (ADR-18342
+        // D6).
         let result = result.and_then(|tree| self.run_str_ast_check_phase(tree));
+        let result = if compunit {
+            result.map(|tree| crate::rakuast::str_dot_ast_compunit(tree, source))
+        } else {
+            result
+        };
         // Rakudo's `.AST` resolves the tree's lookups before handing it out:
         // a `<name>` assertion's `my regex` among them.
         let result = result.map(crate::rakuast::annotate_str_ast);
@@ -98,6 +105,9 @@ impl Interpreter {
             self.str_ast_caller_terms(),
             self.str_ast_caller_trait_types(),
         );
+        // A unit of its own, as for a plain `.AST`.
+        let _unit = crate::unit_source_text::UnitSourceTextGuard::enter(source);
+        let parsing = crate::unit_source_text::UnitParseGuard::enter(false);
         let result = self.parse_ast_unit_with_loader(|| {
             crate::runtime::compile_time_use::parsing_for_ast(|| {
                 crate::rakuast::str_dot_ast_with_slang(
@@ -108,7 +118,9 @@ impl Interpreter {
                 )
             })
         });
+        drop(parsing);
         crate::parser::clear_parser_lib_paths();
+        let result = result.and_then(|tree| self.run_str_ast_check_phase(tree));
         if let Ok(tree) = &result {
             crate::rakuast::declared_ahead::record_unit_layout(tree);
         }
