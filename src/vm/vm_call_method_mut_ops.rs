@@ -2041,15 +2041,14 @@ impl Interpreter {
                 self.dispatch.method_dispatch_pure = false;
                 if !skip_native
                     && !self.native_lever_a_user_override_sym(&target, method_sym)
-                    && let Some(produced) =
-                        self.try_quanthash_weight_pair_producer(
-                            code,
-                            &target,
-                            target_name,
-                            target_slot,
-                            method,
-                            &args,
-                        )
+                    && let Some(produced) = self.try_quanthash_weight_pair_producer(
+                        code,
+                        &target,
+                        target_name,
+                        target_slot,
+                        method,
+                        &args,
+                    )
                 {
                     crate::vm::vm_stats::record_dispatch_entry_outcome(
                         "callmethodmut",
