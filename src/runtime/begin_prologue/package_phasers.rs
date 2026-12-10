@@ -178,11 +178,58 @@ impl Mover<'_> {
                     locals.extend(unshared.iter().cloned());
                     self.routine_body(body, &locals);
                 }
+                Stmt::TokenDecl {
+                    params,
+                    body,
+                    source_regex,
+                    ..
+                }
+                | Stmt::RuleDecl {
+                    params,
+                    body,
+                    source_regex,
+                    ..
+                } => {
+                    let mut locals = unshared.clone();
+                    locals.extend(params.iter().map(|p| bare(p).to_string()));
+                    self.regex_decl(body, source_regex, locals);
+                }
                 other => self.take_from_decl(other),
             }
             i += 1;
         }
         self.enclosing.pop();
+    }
+
+    /// The phasers in the code blocks of a `token`/`rule`/`regex` declared in
+    /// a package body (#20864). They are taken out of the declaration's tree
+    /// and pattern text together, as the per-level lift does
+    /// (`phasers::decl_regex`), but all the way to the unit's top level: run
+    /// with the package body, they would run in the prologue, ahead of the
+    /// unit's own INITs and before its variables hold their pad containers.
+    /// Each one's value goes to a unit-level slot the code block reads. A
+    /// declaration whose phasers read anything of the match (`$/`, `$¢`,
+    /// `self`), a parameter or a name the pattern declares keeps them.
+    fn regex_decl(
+        &mut self,
+        body: &mut Vec<Stmt>,
+        source_regex: &mut Option<crate::regex_tree::RegexTree>,
+        mut locals: HashSet<String>,
+    ) {
+        if let Some(tree) = source_regex.as_ref() {
+            let mut declared = Locals::default();
+            crate::ast_visit::walk_regex_tree(&mut declared, tree);
+            locals.extend(declared.0);
+        }
+        locals.extend(["/", "¢", "self"].map(String::from));
+        let lifted =
+            crate::runtime::phasers::decl_regex::lift_declaration_phasers_if(body, source_regex, |b| {
+                movable(b, &locals, false)
+            });
+        for phaser in lifted {
+            self.moved.slots.push(phaser.slot_decl);
+            self.push_phaser(phaser.kind, vec![phaser.assign], None);
+        }
     }
 
     /// The phasers written directly in a routine's body, statement form or
