@@ -10,7 +10,7 @@ impl CompiledCode {
         pass: crate::ast::DeclPass,
     ) -> u32 {
         let Stmt::ProtoDecl {
-            spans: _,
+            spans,
             is_hidden_from_backtrace: _,
             is_hoisted_copy: _,
             name,
@@ -43,6 +43,7 @@ impl CompiledCode {
             is_our: *is_our,
             legacy_body: body.clone(),
             compiled_routine_key: None,
+            site: spans.as_ref().map(|spans| spans.site).unwrap_or_default(),
         });
         let idx = self.decl_plans.len() as u32;
         self.decl_plans.push(CompiledDeclPlanRef::Proto(plan_idx));

@@ -226,6 +226,9 @@ impl Interpreter {
                 for (_, v) in &prototype.wrappers {
                     visitor.visit_value(v);
                 }
+                for v in &prototype.dispatchees {
+                    visitor.visit_value(v);
+                }
             }
         }
         for frame in &self.dispatch.wrap_dispatch_stack {

@@ -76,15 +76,21 @@ impl Interpreter {
     /// that ends in a plain value (`&name.candidates.elems`) outside a
     /// closure keep nothing, as a plain call does not.
     ///
-    /// A statement `&name.wrap(...)` of a routine of `wrappable` keeps
-    /// nothing either: the routine has a static prototype, which takes the
-    /// wrap after the run (ADR-20879 R1). Its handle names the chain by the
-    /// routine's name and the handle's id, which the run's routine carries.
+    /// A statement `&name.method(...)` for a `(name, method)` of
+    /// `changeable` keeps nothing either: the routine has a static
+    /// prototype, which takes the change after the run (ADR-20879 R1). A
+    /// `wrap` handle names the chain by the routine's name and the handle's
+    /// id, which the run's routine carries; `add_dispatchee` returns the
+    /// routine, which the statement drops.
     // Cost: O(n), n = size of `body`.
-    pub(super) fn keeps_scope_routine(body: &[Stmt], subs: &[String], wrappable: &[String]) -> bool {
+    pub(super) fn keeps_scope_routine(
+        body: &[Stmt],
+        subs: &[String],
+        changeable: &[(String, &str)],
+    ) -> bool {
         struct Keeps<'a> {
             subs: &'a [String],
-            wrappable: &'a [String],
+            changeable: &'a [(String, &'a str)],
             closures: usize,
             found: bool,
             /// The next expression visited is the callee of `&name(...)`,
@@ -98,13 +104,15 @@ impl Interpreter {
         }
         impl<'ast> crate::ast_visit::Visit<'ast> for Keeps<'_> {
             fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-                // `&name.wrap(...)` as a statement: only its arguments can
-                // keep anything.
+                // `&name.wrap(...)` / `&name.add_dispatchee(...)` as a
+                // statement: only its arguments can keep anything.
                 if self.closures == 0
                     && let Stmt::Expr(Expr::MethodCall { target, name, args, modifier: None, .. }) = stmt
                     && let Expr::CodeVar(routine) = target.as_ref()
-                    && name.resolve() == "wrap"
-                    && self.wrappable.iter().any(|known| known == routine)
+                    && self
+                        .changeable
+                        .iter()
+                        .any(|(known, method)| known == routine && name.with_str(|n| n == *method))
                 {
                     for arg in args {
                         self.visit_expr(arg);
@@ -155,7 +163,7 @@ impl Interpreter {
         }
         let mut keeps = Keeps {
             subs,
-            wrappable,
+            changeable,
             closures: 0,
             found: false,
             callee: false,

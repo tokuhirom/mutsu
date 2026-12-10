@@ -19,6 +19,21 @@ pub(super) struct RoutineNamesSnapshot {
     proto_markers: std::sync::Arc<rustc_hash::FxHashSet<String>>,
 }
 
+impl RoutineNamesSnapshot {
+    /// Whether the registry row `key` was `def` itself when the snapshot was
+    /// taken.
+    // Cost: O(f), f = rows in the snapshot.
+    pub(super) fn holds_function_row(
+        &self,
+        key: Symbol,
+        def: &std::sync::Arc<crate::ast::FunctionDef>,
+    ) -> bool {
+        self.functions
+            .iter()
+            .any(|(known, row)| *known == key && std::sync::Arc::ptr_eq(row, def))
+    }
+}
+
 impl Interpreter {
     /// Bind the parse-composed lexical classes of the scopes around a
     /// parse-time `BEGIN`, each to its declaration-site key (ADR-20414;
