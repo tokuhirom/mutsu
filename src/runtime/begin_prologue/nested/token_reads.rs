@@ -7,7 +7,9 @@
 //! does: each code block, predicate and interpolated block is a list of
 //! statements, and each interpolation names its variable. Those are scanned
 //! like a routine body, so a lifted BEGIN gets the cells of the variables the
-//! token closes over.
+//! token closes over. A parse-time `BEGIN` that declares a token (its own, or
+//! a scope's the loader declares again) counts them as the body's own reads
+//! ([`super::routine_copy::token_decl_reads`], #20166).
 
 use super::scan::Scan;
 use crate::ast::{Expr, Stmt};
