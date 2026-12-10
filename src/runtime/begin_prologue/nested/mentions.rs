@@ -261,7 +261,7 @@ pub(super) fn literal_code_lookup(expr: &Expr) -> Option<String> {
 /// The sigilless name a `MY::name` lookup (`MY::{'name'}`) of a literal
 /// plain identifier reads.
 // Cost: O(len(name)).
-fn my_term_lookup(expr: &Expr) -> Option<String> {
+pub(super) fn my_term_lookup(expr: &Expr) -> Option<String> {
     let Expr::Index { target, index, .. } = expr else {
         return None;
     };
