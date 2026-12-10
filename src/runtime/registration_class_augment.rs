@@ -1199,9 +1199,7 @@ impl Interpreter {
         if let Some(parent_names) = self.registry().role_parents.get(role_name).cloned() {
             let mut role_stack: Vec<String> = parent_names;
             while let Some(parent_role_name) = role_stack.pop() {
-                if self.registry().classes.contains_key(&parent_role_name)
-                    && !self.registry().roles.contains_key(&parent_role_name)
-                {
+                if self.registry().is_role_class_parent(&parent_role_name) {
                     if !class_parents.contains(&parent_role_name) {
                         class_parents.push(parent_role_name);
                     }

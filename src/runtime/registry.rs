@@ -2005,7 +2005,7 @@ impl Registry {
             .role_parents
             .get(role_name)?
             .iter()
-            .filter(|p| self.classes.contains_key(p.as_str()) && !self.roles.contains_key(p.as_str()))
+            .filter(|p| self.is_role_class_parent(p))
             .collect();
         if parents.is_empty() {
             return None;
@@ -2019,6 +2019,16 @@ impl Registry {
             }
         }
         Some(mro.into())
+    }
+
+    /// A role's class parent may come from the builtin catalog without a
+    /// registry ClassDef. Treat the base of an applied parent the same way.
+    pub(crate) fn is_role_class_parent(&self, name: &str) -> bool {
+        let base = name.split_once('[').map_or(name, |(base, _)| base);
+        !self.roles.contains_key(base)
+            && (self.classes.contains_key(name)
+                || self.classes.contains_key(base)
+                || crate::builtin_types::catalog::builtin_type_info(base).is_some())
     }
 
     /// Read-only MRO lookup: the cached `ClassDef::mro` when present, otherwise a
