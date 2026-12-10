@@ -1583,9 +1583,7 @@ impl Interpreter {
                 .cloned();
             if let Some(val) = exported_value {
                 let bare_key = format!("&{name}");
-                let qualified_key = format!("&{current_pkg}::{name}");
-                self.import_env_insert(&bare_key, val.clone());
-                self.import_env_insert(&qualified_key, val);
+                self.import_env_insert(&bare_key, val);
             }
         }
         if let Some(def) = monkey_see_no_eval_def {
