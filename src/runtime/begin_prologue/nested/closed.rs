@@ -765,7 +765,7 @@ fn static_symbolic_calls(body: &[Stmt], global_scope_sub: &dyn Fn(&str) -> bool)
             }
             if let Expr::Call { name, .. } = expr
                 && let Some((package, bare)) = crate::qualified::split_qualified(*name)
-                && package.as_str() == "GLOBAL"
+                && crate::qualified::is_global_package(package)
                 && (self.0)(bare.as_str())
             {
                 *name = bare;
