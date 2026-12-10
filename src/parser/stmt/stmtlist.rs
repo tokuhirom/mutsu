@@ -675,6 +675,9 @@ fn stmt_list_inner(
                     } else {
                         false
                     };
+                    if composed && declarative {
+                        super::simple::note_composed_role(decl, &full);
+                    }
                     // A parse-time `BEGIN` of this scope reaches a composed
                     // lexical class; one the parse did not compose hides an
                     // outer one of its name.

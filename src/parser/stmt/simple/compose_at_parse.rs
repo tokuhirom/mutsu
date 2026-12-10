@@ -22,6 +22,36 @@ thread_local! {
     /// [`first_package_declaration`]).
     pub(super) static UNIT_PACKAGE_DECLS: std::cell::RefCell<rustc_hash::FxHashSet<String>> =
         std::cell::RefCell::new(rustc_hash::FxHashSet::default());
+    /// The roles the unit's parse composed, by full name: a class that
+    /// `does` one composes at parse time too (#20911).
+    pub(super) static UNIT_COMPOSED_ROLES: std::cell::RefCell<rustc_hash::FxHashSet<String>> =
+        std::cell::RefCell::new(rustc_hash::FxHashSet::default());
+}
+
+/// Note that the parse composed `decl`, a declaration named `full`, when it
+/// is a role (see [`UNIT_COMPOSED_ROLES`]).
+// Cost: O(|full|).
+pub(in crate::parser) fn note_composed_role(decl: &Stmt, full: &str) {
+    if matches!(decl, Stmt::RoleDecl { .. }) {
+        UNIT_COMPOSED_ROLES.with(|roles| roles.borrow_mut().insert(full.to_string()));
+    }
+}
+
+/// Whether `name`, a role a class header `does`, is a role the parse
+/// composed, by the name the class's scope resolves it to. A name a scope
+/// around the class binds (a `my role R`) is that scope's, not the unit's.
+// Cost: O(|name| + n), n = names the open nested scopes bind.
+fn does_composed_role(name: &str) -> bool {
+    if super::begin_scope_vars::scope_binds_name(name) {
+        return false;
+    }
+    let composed = |full: &str| {
+        UNIT_COMPOSED_ROLES.with(|roles| roles.borrow().contains(full))
+            && crate::compile_time_loader::composed_package(full)
+    };
+    composed(name)
+        || crate::parser::statement_package_name()
+            .is_some_and(|package| composed(&format!("{package}::{name}")))
 }
 
 /// Note the unit's declaration of `decl`, an `our` package named `full`, and
@@ -47,6 +77,7 @@ pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> b
     }
     let first = UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().insert(full.to_string()));
     if !first {
+        UNIT_COMPOSED_ROLES.with(|roles| roles.borrow_mut().remove(full));
         crate::compile_time_loader::forget_composed_package(full);
     }
     first
@@ -395,19 +426,25 @@ fn is_declarative(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::SetLine(..) => true,
         // The header's `is Parent` as written, which the lowering folds into
-        // the declaration. A `does` keeps the run-time registration: a core
-        // role's default methods (`Iterator`'s) come from a prelude the unit
+        // the declaration, and a `does` of a user role the parse composed
+        // whose body runs nothing (#20911): composing it into the class at
+        // parse time is unobserved, as the unit's adoption of the role is.
+        // Any other `does` keeps the run-time registration: a core role's
+        // default methods (`Iterator`'s) come from a prelude the unit
         // declares after the parse (`inject_iterator_role_prelude`).
         Stmt::Ast(node) => match node.as_ref() {
-            ParsedStmt::RoutineTraits(traits) => traits.iter().all(|t| {
-                matches!(
-                    t,
-                    RoutineTrait::Parent {
-                        kind: ParentKind::Is,
-                        args: None,
-                        ..
-                    }
-                )
+            ParsedStmt::RoutineTraits(traits) => traits.iter().all(|t| match t {
+                RoutineTrait::Parent {
+                    kind: ParentKind::Is,
+                    args: None,
+                    ..
+                } => true,
+                RoutineTrait::Parent {
+                    kind: ParentKind::Does,
+                    name,
+                    args: None,
+                } => does_composed_role(name),
+                _ => false,
             }),
             _ => false,
         },
