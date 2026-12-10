@@ -116,6 +116,20 @@ pub(crate) fn push_scope() {
     });
 }
 
+/// Push a new lexical scope that binds no signature: a block parsed apart
+/// from the unit it is nested in (`parse_nested_block_fragment`).
+// Cost: O(1) besides cloning the enclosing scope's inherited state.
+pub(crate) fn push_scope_without_params() {
+    SCOPES.with(|s| {
+        let nested = s
+            .borrow()
+            .last()
+            .map(LexicalScope::nested)
+            .unwrap_or_default();
+        s.borrow_mut().push(nested);
+    });
+}
+
 /// Record an anonymous state variable (`$`) as minted directly in the current
 /// scope, so `take_anon_state_decls` can turn it into an implicit `state`
 /// declaration when the enclosing block's statement list is complete.

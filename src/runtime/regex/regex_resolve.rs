@@ -196,43 +196,79 @@ impl Interpreter {
         Self::replace_sym_assertions(pattern, &escaped)
     }
 
-    /// Replace the `<sym>` / `<.sym>` assertions in `pattern`, skipping an
-    /// occurrence that is preceded by `$` — that is the *name* half of a
-    /// `$<sym>=[...]` named capture, not an assertion. Skipping it keeps this
-    /// substitution idempotent (its own `<sym>` capture output survives a second
-    /// pass unharmed) and lets a hand-written `$<sym>=[...]` through, as Rakudo
-    /// does.
+    /// Replace the `<sym>` / `<.sym>` / `<alias=.sym>` assertions in
+    /// `pattern`, skipping an occurrence that is preceded by `$` — that is the
+    /// *name* half of a `$<sym>=[...]` named capture, not an assertion.
+    /// Skipping it keeps this substitution idempotent (its own `<sym>` capture
+    /// output survives a second pass unharmed) and lets a hand-written
+    /// `$<sym>=[...]` through, as Rakudo does.
+    ///
+    /// `<alias=.sym>` calls the candidate's `sym` under another name
+    /// (`<option=.sym>`, #20763): it captures the literal as `$<alias>`.
+    // Cost: O(p * a), p = pattern bytes, a = assertions replaced.
     fn replace_sym_assertions(pattern: &str, escaped: &str) -> String {
         let mut out = String::with_capacity(pattern.len());
         let mut rest = pattern;
-        while let Some(idx) = rest
-            .find("<sym>")
-            .into_iter()
-            .chain(rest.find("<.sym>"))
-            .min()
-        {
-            let dotted = rest[idx..].starts_with("<.sym>");
-            let tag_len = if dotted {
-                "<.sym>".len()
-            } else {
-                "<sym>".len()
-            };
+        while let Some((idx, tag_len, form)) = Self::next_sym_assertion(rest) {
             out.push_str(&rest[..idx]);
-            if rest[..idx].ends_with('$') {
-                out.push_str(&rest[idx..idx + tag_len]);
-            } else if dotted {
-                out.push('[');
-                out.push_str(escaped);
-                out.push(']');
-            } else {
-                out.push_str("$<sym>=[");
-                out.push_str(escaped);
-                out.push(']');
+            match form {
+                _ if rest[..idx].ends_with('$') => out.push_str(&rest[idx..idx + tag_len]),
+                SymAssertion::Dotted => {
+                    out.push('[');
+                    out.push_str(escaped);
+                    out.push(']');
+                }
+                SymAssertion::Capture => {
+                    out.push_str("$<sym>=[");
+                    out.push_str(escaped);
+                    out.push(']');
+                }
+                SymAssertion::Aliased(alias) => {
+                    out.push_str("$<");
+                    out.push_str(alias);
+                    out.push_str(">=[");
+                    out.push_str(escaped);
+                    out.push(']');
+                }
             }
             rest = &rest[idx + tag_len..];
         }
         out.push_str(rest);
         out
+    }
+
+    /// The first `<sym>`, `<.sym>` or `<alias=.sym>` in `text`: its byte
+    /// offset, its length and which form it is.
+    // Cost: O(t), t = bytes of `text`.
+    fn next_sym_assertion(text: &str) -> Option<(usize, usize, SymAssertion<'_>)> {
+        let plain = text.find("<sym>").map(|i| (i, "<sym>".len(), SymAssertion::Capture));
+        let dotted = text
+            .find("<.sym>")
+            .map(|i| (i, "<.sym>".len(), SymAssertion::Dotted));
+        let mut aliased = None;
+        let mut from = 0;
+        while let Some(rel) = text[from..].find("=.sym>") {
+            let eq = from + rel;
+            let head = &text[..eq];
+            let alias_start = head
+                .rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
+                .map_or(0, |i| i + 1);
+            let alias = &head[alias_start..];
+            if alias_start > 0
+                && head[..alias_start].ends_with('<')
+                && alias.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            {
+                let start = alias_start - 1;
+                aliased = Some((
+                    start,
+                    eq + "=.sym>".len() - start,
+                    SymAssertion::Aliased(alias),
+                ));
+                break;
+            }
+            from = eq + 1;
+        }
+        [plain, dotted, aliased].into_iter().flatten().min_by_key(|(i, _, _)| *i)
     }
 
     pub(crate) fn token_pattern_from_def(def: &FunctionDef) -> Option<String> {
@@ -678,4 +714,14 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// The spelling of a `sym` assertion in a proto candidate's body.
+enum SymAssertion<'a> {
+    /// `<sym>`: captures the literal as `$<sym>`.
+    Capture,
+    /// `<.sym>`: matches the literal without capturing it.
+    Dotted,
+    /// `<alias=.sym>`: captures the literal as `$<alias>`.
+    Aliased(&'a str),
 }

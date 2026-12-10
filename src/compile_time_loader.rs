@@ -175,6 +175,10 @@ pub(crate) struct UnitAtParse<'a> {
     /// `proto` closes it: one the `BEGIN` calls is installed for its run only
     /// (ADR-20414).
     pub(crate) scope_multis: &'a [crate::parser::ScopeFamily],
+    /// The operator routines (`infix:<+>`) the open scopes (the unit's top
+    /// level included) declare `multi` candidates or a `proto` of: the
+    /// body's operators reach them without naming them (ADR-20414).
+    pub(crate) scope_operators: &'a [String],
     /// The lexical classes (`my class K`) the scopes around the `BEGIN`
     /// declared and the parse composed, the innermost declaration of a name
     /// first, each with the declaration-site key it registered under

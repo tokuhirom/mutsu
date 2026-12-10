@@ -1770,20 +1770,30 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 return Err(crate::parser::stmt::name_null_error_pub());
             }
             if let Some(after_brace) = after.strip_prefix('{') {
+                // The subscript holds a semilist, as an ordinary hash
+                // subscript's does: a statement modifier is part of it
+                // (Termbox's `OUR::{ S/.../.../ given $k } = ...`, #20846).
                 let (r2, _) = ws(after_brace)?;
-                let (r2, key_expr) = expression(r2)?;
+                let (r2, parsed) = crate::parser::expr::parse_bracket_indices_inner(r2)?;
                 let (r2, _) = ws(r2)?;
                 let (r2, _) = parse_char(r2, '}')?;
-                let stash_name = format!("{full_name}::");
-                return Ok((
-                    r2,
-                    Expr::Index {
-                        target: Box::new(Expr::PseudoStash(stash_name)),
-                        index: Box::new(key_expr),
+                let target = Box::new(Expr::PseudoStash(format!("{full_name}::")));
+                let expr = match parsed {
+                    crate::parser::expr::ParsedBracketIndex::Single(index) => Expr::Index {
+                        target,
+                        index: Box::new(index),
                         is_positional: false,
                         spelling: Default::default(),
                     },
-                ));
+                    crate::parser::expr::ParsedBracketIndex::MultiDim(dimensions) => {
+                        Expr::MultiDimIndex {
+                            target,
+                            is_positional: false,
+                            dimensions,
+                        }
+                    }
+                };
+                return Ok((r2, expr));
             }
             // Handle ::<SYMBOL> subscript syntax (e.g., CORE::<&run>)
             if let Some(after_bracket) = after.strip_prefix('<')

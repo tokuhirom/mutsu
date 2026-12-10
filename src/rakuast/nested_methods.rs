@@ -81,6 +81,7 @@ struct Hoister {
 
 impl crate::ast_visit::VisitMut for Hoister {
     fn visit_stmts_mut(&mut self, body: &mut Vec<Stmt>) {
+        expand_lexical_accessors(body);
         let depth = self.routines.len();
         collect_block_routines(body, &mut self.routines);
         self.groups.push(None);
@@ -144,6 +145,27 @@ impl crate::ast_visit::VisitMut for Hoister {
         }
         self.hoisted.push(decl);
     }
+}
+
+/// Rewrite each `my $.x` of the nested statement list `body` into its
+/// lexical and generated accessor method ([`super::lexical_accessor`]), so
+/// the walk hoists the accessor like any other nested method.
+// Cost: O(n), n = statements of `body`.
+fn expand_lexical_accessors(body: &mut Vec<Stmt>) {
+    if !body
+        .iter()
+        .any(|stmt| super::lexical_accessor::expand(stmt).is_some())
+    {
+        return;
+    }
+    let mut out = Vec::with_capacity(body.len() + 1);
+    for stmt in body.drain(..) {
+        match super::lexical_accessor::expand(&stmt) {
+            Some(pair) => out.extend(pair),
+            None => out.push(stmt),
+        }
+    }
+    *body = out;
 }
 
 /// A nested package declaration hoists its own body.
@@ -327,6 +349,11 @@ pub(crate) fn unhoist(body: &[Stmt]) -> std::borrow::Cow<'_, [Stmt]> {
     }
     struct Restore(Vec<Option<Stmt>>);
     impl crate::ast_visit::VisitMut for Restore {
+        fn visit_stmts_mut(&mut self, body: &mut Vec<Stmt>) {
+            crate::ast_visit::walk_stmts_mut(self, body);
+            super::lexical_accessor::collapse(body);
+        }
+
         fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
             if let Stmt::NestedMethodCapture { index, .. } = stmt
                 && let Some(decl) = self.0.get_mut(*index as usize).and_then(Option::take)

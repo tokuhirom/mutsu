@@ -284,13 +284,14 @@ impl Interpreter {
         let scope_sub_decl = |name: &str| scope_sub(name).map(|(decl, _)| decl);
         // A `multi` family of the scopes around a program's nested one, or of
         // the program's top level, installed for the run only too
-        // (ADR-20414). An open one that a core routine of the name would join
-        // is not modelled.
+        // (ADR-20414). One no `proto` closes is open to the core routine of
+        // its name the same way at parse time as in the unit's run: a call
+        // (or the VM's operator) dispatches over the installed candidates
+        // before the core routine.
         let scope_family = |name: &str| {
             (program_nested || (!nested && is_program_parse()))
                 .then(|| unit.scope_multis.iter().find(|(known, _, _)| known == name))
                 .flatten()
-                .filter(|(_, _, open)| !*open || !Self::is_builtin_function(name))
                 .map(|(_, members, _)| members)
         };
         let body_sub =
@@ -556,6 +557,23 @@ impl Interpreter {
         let mut pending: Vec<(String, bool)> =
             closed.unit_subs.iter().map(|name| (name.clone(), true)).collect();
         let mut scope_routines: Vec<String> = Vec::new();
+        // The body's operators (`'a' + 'b'`) reach the operator families the
+        // unit and the scopes around it declare without naming them: each is
+        // installed for the run, as the unit's run has registered it by
+        // then. One the parse does not model keeps it in the prologue.
+        if !unit.scope_operators.is_empty() {
+            if !(program_nested || (!nested && is_program_parse())) {
+                return not_taken("the unit extends an operator it may use");
+            }
+            for name in unit.scope_operators {
+                if scope_family(name).is_none() {
+                    return not_taken(format!(
+                        "it may use the operator {name}, whose family the parse does not model"
+                    ));
+                }
+                pending.push((name.clone(), true));
+            }
+        }
         // One that reaches names only at run time (an `EVAL`, a `require`)
         // sees the whole unit pad so far: every variable and routine the
         // unit declared ahead of it (ADR-20414 A2).
@@ -817,6 +835,9 @@ impl Interpreter {
                     let alias = format!("{}GLOBAL::{}", &name[..1], &name[1..]);
                     stash_aliases.push((alias.clone(), self.env.insert(alias, start.clone())));
                 }
+                // The container is the variable's, so it carries its name
+                // (`$_.VAR.name` in a `will begin`), as the run's does.
+                crate::value::name_container_cell(&start, name);
                 (name.clone(), self.env.insert(name.clone(), start))
             })
             .collect();

@@ -83,6 +83,12 @@ thread_local! {
     /// A `DOC BEGIN` is parsed as a phaser before its `DOC` wrapper is built;
     /// it must not run through the ordinary parse-time loader.
     static DOC_PHASER_PARSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The statement-form `BEGIN`s of blocks nested in the unit and parsed
+    /// apart from it (regex code blocks) that the unit's parse reached, by
+    /// the unit offset of the body, with what became of each and whether it
+    /// returned a nested replay ([`run_unit_begin_at`]).
+    pub(super) static BLOCK_FRAGMENT_BEGINS: std::cell::RefCell<Vec<(usize, UnitBegin, bool)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 // Cost: O(1) besides `parse`.
@@ -706,6 +712,7 @@ pub(in crate::parser) fn import_unit_use(
 }
 
 /// What became of a unit-level `BEGIN` the parser finished.
+#[derive(Clone)]
 pub(in crate::parser) enum UnitBegin {
     /// It ran now; the parse keeps in its place only these statements, which
     /// the prologue runs at its position: they write the values it left into
@@ -736,6 +743,53 @@ pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin 
     run_unit_begin_as(body, bare, false)
 }
 
+/// [`run_unit_begin`] for a statement-form `BEGIN` whose body starts at unit
+/// offset `at`. In a block nested in the unit and parsed apart from it (a
+/// regex code block's body), the parser may parse the block again when it
+/// backtracks over the expression around it: the `BEGIN` there runs once,
+/// and a later parse of it at the same offset takes what the first one gave
+/// (#20166). One at an unknown place stays in the prologue.
+// Cost: O(b) besides [`run_unit_begin`], b = such BEGINs the unit ran so far.
+pub(in crate::parser) fn run_unit_begin_at(
+    body: &[Stmt],
+    bare: bool,
+    at: Option<usize>,
+) -> UnitBegin {
+    if !crate::parser::in_block_fragment_parse() {
+        return run_unit_begin(body, bare);
+    }
+    let Some(at) = at else {
+        trace_kept(body, true, "a nested block at an unknown place");
+        super::note_unit_compile_time_effect();
+        return UnitBegin::Kept;
+    };
+    let ran = BLOCK_FRAGMENT_BEGINS.with(|ran| {
+        ran.borrow()
+            .iter()
+            .find(|(offset, ..)| *offset == at)
+            .map(|(_, outcome, replay_returned)| (outcome.clone(), *replay_returned))
+    });
+    if let Some((outcome, replay_returned)) = ran {
+        if matches!(outcome, UnitBegin::Kept) {
+            super::note_unit_compile_time_effect();
+        }
+        NESTED_REPLAY_RETURNED.with(|flag| flag.set(flag.get() || replay_returned));
+        return outcome;
+    }
+    let before = NESTED_REPLAY_RETURNED.with(|flag| flag.replace(false));
+    let outcome = run_unit_begin(body, bare);
+    let replay_returned = NESTED_REPLAY_RETURNED.with(|flag| {
+        let set = flag.get();
+        flag.set(before || set);
+        set
+    });
+    BLOCK_FRAGMENT_BEGINS.with(|ran| {
+        ran.borrow_mut()
+            .push((at, outcome.clone(), replay_returned));
+    });
+    outcome
+}
+
 /// Run the `will begin` phasers of `decl`, a declaration of the variable
 /// `var_name` (the compiler's name) at the program's top level, now, in
 /// order, when the loader takes each: its body with `$_` bound to the
@@ -753,7 +807,6 @@ pub(in crate::parser) fn run_unit_will_begins(
     use crate::ast::Expr;
     let plain = plain_var_decl_name(decl).is_some_and(|name| name == var_name);
     if !plain
-        || super::in_nested_scope()
         || super::statement_package().is_some()
         || crate::parser::in_fragment_parse()
         || !crate::compile_time_loader::installs_at_parse()
@@ -761,8 +814,14 @@ pub(in crate::parser) fn run_unit_will_begins(
     {
         return Ok(phasers);
     }
-    // The variable is in the unit pad from here on.
-    note_unit_var(decl);
+    // The variable is in the unit pad from here on, or, in a block or a
+    // routine of the program, one of its scope's variables, which the
+    // phaser reaches through its parse-time copy as a nested `BEGIN` does.
+    if super::in_nested_scope() {
+        super::begin_scope_vars::note_scope_statement(decl);
+    } else {
+        note_unit_var(decl);
+    }
     let topic = match var_name.as_bytes().first() {
         Some(b'@') => Expr::ArrayVar(var_name[1..].to_string()),
         Some(b'%') => Expr::HashVar(var_name[1..].to_string()),
@@ -781,9 +840,19 @@ pub(in crate::parser) fn run_unit_will_begins(
             is_statement_modifier: false,
             with_kind: None,
         }];
-        match run_unit_begin(&given, false) {
-            UnitBegin::Ran(replay) => {
+        // A nested one's run notes a replay for its block's statement, which
+        // a phaser of the declaration does not return.
+        let nested_returned = NESTED_REPLAY_RETURNED.with(std::cell::Cell::get);
+        let outcome = run_unit_begin(&given, false);
+        NESTED_REPLAY_RETURNED.with(|flag| flag.set(nested_returned));
+        match outcome {
+            UnitBegin::Ran(mut replay) => {
                 REPLAY_RETURNED.with(|flag| flag.set(false));
+                // A nested one's replay ends with the value its block gave,
+                // which the phaser's caller does not use.
+                if matches!(replay.last(), Some(Stmt::Expr(Expr::Literal(_)))) {
+                    replay.pop();
+                }
                 if !replay.is_empty() {
                     out.push((kind, replay));
                 }
@@ -944,8 +1013,11 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
     // A `BEGIN` in a block, a routine or a package body is a candidate too:
     // the loader runs one only in a `Str.AST` unit (ADR-18342 slice 4).
     let nested = super::in_nested_scope() || super::statement_package().is_some();
+    // A fragment is the unit's only when it is a block nested in it, whose
+    // statement-form `BEGIN`s run once ([`run_unit_begin_at`]).
     let candidate = !UNIT_PROLOGUE_EFFECT_SEEN.with(std::cell::Cell::get)
-        && !crate::parser::in_fragment_parse();
+        && (!crate::parser::in_fragment_parse()
+            || (crate::parser::in_block_fragment_parse() && !as_value));
     if !candidate {
         trace_kept(body, nested, "a prologue effect precedes it");
         super::note_unit_compile_time_effect();
@@ -991,6 +1063,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         (Vec::new(), Vec::new(), Vec::new(), Vec::new())
     };
     let scope_multis = super::begin_scope_multis::scope_multis_snapshot();
+    let scope_operators = super::begin_scope_multis::scope_operator_names();
     let scope_pragmas = if nested {
         super::begin_scope_vars::inner_scope_pragmas()
     } else {
@@ -1011,6 +1084,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         scope_pragmas: &scope_pragmas,
         scope_subs: &scope_subs,
         scope_multis: &scope_multis,
+        scope_operators: &scope_operators,
         lexical_types: &lexical_types,
         lexical_enum_values: &lexical_enum_values,
         no_strict: super::begin_strict::no_strict_in_effect(),
@@ -1382,6 +1456,20 @@ pub(in crate::parser) fn restore_parse_time_uses(
     UNIT_VARS.with(|saved| *saved.borrow_mut() = vars);
     UNIT_SUB_NAMES.with(|saved| *saved.borrow_mut() = sub_names);
     UNIT_DECLARED_VARS.with(|saved| *saved.borrow_mut() = declared);
+}
+
+/// Put back `saved`, the unit's parse-time state before a block nested in it
+/// was parsed apart from it, keeping what the block's `BEGIN`s left in the
+/// unit's variables it already had (#20166).
+// Cost: O(v^2), v = the unit's variables.
+pub(in crate::parser) fn restore_unit_state_keeping_begin_values(mut saved: ParseTimeUnitState) {
+    let now = UNIT_VARS.with(|vars| vars.borrow().clone());
+    for (name, value) in saved.1.iter_mut() {
+        if let Some((_, left)) = now.iter().find(|(var, _)| var == name) {
+            *value = left.clone();
+        }
+    }
+    restore_parse_time_uses(saved);
 }
 
 /// The unit's parse-time `use` statements so far ([`UNIT_PARSE_TIME_USES`]).

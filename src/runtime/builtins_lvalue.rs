@@ -34,6 +34,25 @@ impl Interpreter {
         }
     }
 
+    /// The value a routine that returns no container hands back when its body
+    /// ends in a `Proxy` and its return type is to be checked: the Proxy's
+    /// FETCH, once. The check and the caller both read that value, as on
+    /// rakudo, where the routine decontainerizes its result before the
+    /// return-type check. Left as it is, the check FETCHed to look at the
+    /// value and the call site FETCHed the Proxy again (#20782). An `is rw` /
+    /// `is raw` routine keeps the Proxy, so a write still reaches its STORE.
+    // Cost: O(1) + the FETCH body's own work.
+    pub(crate) fn fetch_checked_proxy_return(
+        &mut self,
+        value: Value,
+        returns_container: bool,
+    ) -> Result<Value, RuntimeError> {
+        if returns_container || !value.is_proxy_value() {
+            return Ok(value);
+        }
+        self.auto_fetch_proxy(&value)
+    }
+
     pub(crate) fn maybe_fetch_rw_proxy(
         &mut self,
         result: Value,

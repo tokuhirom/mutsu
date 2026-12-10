@@ -13,9 +13,11 @@
 //!
 //! A family is not modelled, and a `BEGIN` calling it keeps its prologue
 //! position, when one of its members is not a plain lexical candidate or
-//! routine `proto` (an `our` one, an operator, a computed name), or when
-//! candidates an import provides would join it. One a core routine of the
-//! name would join is left to the loader to refuse.
+//! routine `proto` (an `our` one, a computed name), or when candidates an
+//! import provides would join it. An operator's family (`infix:<+>`) is
+//! modelled: the loader installs it for every `BEGIN`'s run, since the
+//! body's operators reach it without naming it. One no `proto` closes is
+//! open to the core routine of its name, at parse time as in the run.
 
 use super::*;
 
@@ -39,9 +41,9 @@ pub(super) fn family_member_name(stmt: &Stmt) -> Option<String> {
 
 /// Whether `decl`, a member [`family_member_name`] names, is one the loader
 /// installs for a run: a plain `my` candidate or a routine `proto` that is
-/// not `our`, under an ordinary name.
+/// not `our`, under an ordinary name or an operator's (`infix:<+>`).
 // Cost: O(1).
-fn is_modelled_member(decl: &Stmt) -> bool {
+pub(in crate::parser) fn is_modelled_member(decl: &Stmt) -> bool {
     match decl {
         Stmt::SubDecl {
             name,
@@ -53,7 +55,10 @@ fn is_modelled_member(decl: &Stmt) -> bool {
             name,
             is_our: false,
             ..
-        } => !name.resolve().contains(':'),
+        } => {
+            let name = name.resolve();
+            !name.contains(':') || crate::parser::stmt::sub::is_operator_routine_name(&name)
+        }
         _ => false,
     }
 }
@@ -94,6 +99,27 @@ pub(in crate::parser) fn scope_multis_snapshot() -> Vec<ScopeFamily> {
                 family(&scopes, &bound, name).map(|(members, open)| (name.clone(), members, open))
             })
             .collect()
+    })
+}
+
+/// The operator routines (`infix:<+>`) the open scopes declare a family
+/// member of, the unit's top level included: a `BEGIN`'s operators reach
+/// their families without naming them, so the loader installs each one
+/// [`scope_multis_snapshot`] models, and declines the `BEGIN` when one is
+/// not modelled.
+// Cost: O(s * m), s = open scopes, m = family members they declare.
+pub(in crate::parser) fn scope_operator_names() -> Vec<String> {
+    SCOPES.with(|scopes| {
+        let mut names: Vec<String> = Vec::new();
+        for scope in scopes.borrow().iter() {
+            for (name, _) in &scope.begin_scope_vars.multis {
+                if crate::parser::stmt::sub::is_operator_routine_name(name) && !names.contains(name)
+                {
+                    names.push(name.clone());
+                }
+            }
+        }
+        names
     })
 }
 

@@ -65,10 +65,19 @@ impl CompiledClassDeclPlan {
     /// reused.
     // Cost: O(a + m + o), a = attributes, m = methods, o = body statements.
     pub(crate) fn reentry_is_static(&self) -> bool {
-        self.reentry_header_is_static()
-            && self.body_bind_source_slots.is_empty()
-            && self.declared_static_names.is_empty()
-            && self.body_plan.iter().all(|op| {
+        self.reentry_header_is_static() && !self.body_runs_per_entry()
+    }
+
+    /// Whether the body has a part that runs per entry: a statement other
+    /// than `has`, `method`, an argument-less `does` and a line marker, or a
+    /// lexical it declares (`my $count = 10`). A package the parse composed
+    /// runs that part where the unit reaches its declaration (ADR-19959
+    /// §2.2); its header was composed at parse time.
+    // Cost: O(o), o = body statements.
+    pub(crate) fn body_runs_per_entry(&self) -> bool {
+        !self.body_bind_source_slots.is_empty()
+            || !self.declared_static_names.is_empty()
+            || !self.body_plan.iter().all(|op| {
                 matches!(
                     op,
                     ClassBodyOp::Attr { .. }

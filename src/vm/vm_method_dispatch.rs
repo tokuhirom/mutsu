@@ -1234,10 +1234,13 @@ impl Interpreter {
             *self.env_mut() = frame.saved_env;
         }
 
-        let final_result = match result {
-            Ok(()) => Ok(explicit_return.unwrap_or(ret_val)),
-            Err(e) => Err(e),
-        };
+        let final_result = self.method_body_result(
+            result,
+            explicit_return,
+            ret_val,
+            method_def,
+            effective_return_spec.is_some(),
+        );
 
         // Apply return type spec (e.g. `--> 5` returns literal 5 from empty body)
         // A `fail` hands its Failure back as is: a definite `--> True` /
@@ -2712,10 +2715,13 @@ impl Interpreter {
             self.update_end_phaser_envs(end_phaser_mark_before, &current, &dying);
         }
 
-        let final_result = match result {
-            Ok(()) => Ok(explicit_return.unwrap_or(ret_val)),
-            Err(e) => Err(e),
-        };
+        let final_result = self.method_body_result(
+            result,
+            explicit_return,
+            ret_val,
+            method_def,
+            method_def.return_type.is_some(),
+        );
 
         let final_result = if fail_bypass {
             final_result

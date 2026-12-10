@@ -834,6 +834,13 @@ impl Interpreter {
                         e.set_from_method_return();
                     }
                     Err(e)
+                } else if effective_return_spec.is_some() {
+                    // An explicit `return` hands its Proxy on unfetched (rakudo
+                    // FETCHes that one in the check and again at the caller).
+                    loan_env!(
+                        self,
+                        fetch_checked_proxy_return(ret_val, cf.returns_container())
+                    )
                 } else {
                     Ok(ret_val)
                 };

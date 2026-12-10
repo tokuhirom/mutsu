@@ -284,6 +284,27 @@ impl Interpreter {
     /// (#20243), which only the program's own parse composes. Whether it was
     /// composed.
     // Cost: the compilation and registration of the declaration.
+    /// `decl`, a declarative class the parse composes, with each `my`
+    /// variable of its body reduced to its static half: the compose declares
+    /// the variable in the package's static store, and its initializer runs
+    /// when the unit reaches the declaration, which re-enters the body
+    /// (ADR-19959 §2.2). A parse-time `BEGIN` sees the static value, as on
+    /// rakudo (`class C { my $c = 10 }` holds `Any` at `BEGIN` time).
+    // Cost: O(b), b = the body's top-level statements.
+    fn static_body_decl(decl: &Stmt) -> Stmt {
+        let mut decl = decl.clone();
+        if let Stmt::ClassDecl { body, .. } = &mut decl {
+            for stmt in body.iter_mut() {
+                if matches!(stmt, Stmt::VarDecl { .. })
+                    && let Some((static_half, _)) = crate::runtime::phasers::split_var_decl(stmt)
+                {
+                    *stmt = static_half;
+                }
+            }
+        }
+        decl
+    }
+
     pub(crate) fn compose_parse_time_package(
         &mut self,
         decl: &Stmt,
@@ -410,7 +431,11 @@ impl Interpreter {
         // only imports (an `EXPORTHOW` declarator's HOW, the routines the
         // body calls).
         let mut program: Vec<Stmt> = uses.to_vec();
-        program.push(decl.clone());
+        program.push(if declarative {
+            Self::static_body_decl(decl)
+        } else {
+            decl.clone()
+        });
         // The name and its type-only key (`bind_lexical_type_keys`).
         let lexical_binding: Vec<(String, Option<Value>)> = if lexical_site.is_some() {
             let short = name.resolve();
