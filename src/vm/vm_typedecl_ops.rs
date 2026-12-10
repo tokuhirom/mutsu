@@ -289,11 +289,14 @@ impl Interpreter {
                 && self.has_class(&qualified_name);
             // A body with a run-time part (`my $count = 10`, whose static half
             // the compose declared) keeps the type and runs that part where
-            // the declaration stands, as a re-entered site does (#18070).
+            // the declaration stands, as a re-entered site does (#18070). A
+            // stub (`class C { ... }`) runs nothing: the completion is the
+            // package the parse composed.
             let body_runs = global_parse_composed
+                && !*is_stub
                 && !pass.hoisted
                 && !pass.hoisted_nested
-                && !code.class_decl_plans[idx as usize].reentry_is_static();
+                && code.class_decl_plans[idx as usize].body_runs_per_entry();
             if global_parse_composed && !body_runs {
                 // Its body's run-time part still runs (ADR-19959 §2.2): its
                 // methods take the bodies the unit compiled in this scope,
@@ -781,7 +784,7 @@ impl Interpreter {
             let deferred_traits = if reuse_site {
                 // A kept type whose body has per-entry statements runs them
                 // (#18070); a purely declarative body has nothing to run.
-                if !code.class_decl_plans[idx as usize].reentry_is_static() {
+                if body_runs || !code.class_decl_plans[idx as usize].reentry_is_static() {
                     self.reenter_class_decl(&storage_name, modifiers)?;
                 }
                 Vec::new()
