@@ -11,6 +11,11 @@ pub(super) struct Mentions {
     pub(super) names: Vec<(String, NameKind)>,
     /// A symbolic lookup or a pseudo-package (`::($name)`, `MY::{...}`).
     pub(super) symbolic: bool,
+    /// The terms a `MY::name` lookup of a literal sigilless name reads
+    /// (`MY::helper()`): the entry `name` of the lexical scopes, never the
+    /// routine `&name` (#20166). Not a symbolic lookup: what it finds is the
+    /// term the scopes bind, if any.
+    pub(super) my_terms: Vec<String>,
     /// A `BEGIN` of its own.
     pub(super) has_begin: bool,
     /// It may change a type through its metaobject (`K.^add_method(...)`,
@@ -142,6 +147,12 @@ impl<'ast> Visit<'ast> for Mentions {
             self.visit_name(&name, NameKind::CodeVar);
             return;
         }
+        if let Some(name) = my_term_lookup(expr) {
+            if !self.my_terms.contains(&name) {
+                self.my_terms.push(name);
+            }
+            return;
+        }
         walk_expr(self, expr);
     }
 
@@ -170,6 +181,11 @@ impl Mentions {
                 let inner = Mentions::of(&stmts);
                 self.names.extend(inner.names);
                 self.symbolic |= inner.symbolic;
+                for term in inner.my_terms {
+                    if !self.my_terms.contains(&term) {
+                        self.my_terms.push(term);
+                    }
+                }
                 self.unreadable_eval |= inner.unreadable_eval;
                 self.has_begin |= inner.has_begin;
                 self.changes_type |= inner.changes_type;
@@ -239,12 +255,49 @@ pub(super) fn literal_code_lookup(expr: &Expr) -> Option<String> {
         return None;
     }
     let name = literal_str(expr)?;
-    let mut chars = name.chars();
-    let plain = chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+    plain_identifier(&name).then_some(name)
+}
+
+/// The sigilless name a `MY::name` lookup (`MY::{'name'}`) of a literal
+/// plain identifier reads.
+// Cost: O(len(name)).
+pub(super) fn my_term_lookup(expr: &Expr) -> Option<String> {
+    let Expr::Index { target, index, .. } = expr else {
+        return None;
+    };
+    if !matches!(target.as_ref(), Expr::PseudoStash(pkg) if pkg == "MY::") {
+        return None;
+    }
+    let name = literal_str(index)?;
+    plain_identifier(&name).then_some(name)
+}
+
+/// Whether `MY::term` finds nothing at the `BEGIN`, in its run at parse time
+/// as in the prologue: no scope open at the program's parse position binds
+/// the term (a sigilless variable, constant, type or enum value), no
+/// variable of the scopes or the unit has its name, and it names no core
+/// type or term. A routine `&term` of a scope is not the entry `MY::term`
+/// looks up, so the lookup fails as on rakudo (#20166). Only the program's
+/// parse, whose open scopes are the `BEGIN`'s lexical scopes, can tell.
+// Cost: O(s + v), s = open scopes, v = variables the scopes declare.
+pub(super) fn my_term_unbound(term: &str, reach: &super::closed::UnitReach<'_>) -> bool {
+    reach.literal_eval_ok
+        && !crate::parser::binds_term_name(term)
+        && !(reach.scope_declares_var)(term)
+        && !(reach.unit_var)(term)
+        && !crate::parser::unit_declares_var(term)
+        && !crate::known_types::is_known_type_constraint(term)
+        && !crate::known_compound_types::is_known_compound_type(term)
+        && !crate::runtime::Interpreter::is_builtin_function(term)
+}
+
+/// Whether `name` is a plain identifier: no sigil, twigil or qualifier.
+// Cost: O(len(name)).
+fn plain_identifier(name: &str) -> bool {
+    name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
         && name
             .split(['-', '\''])
-            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '_'));
-    plain.then_some(name)
+            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '_'))
 }
 
 /// The text of a string literal (`'...'`, `q[...]`, a `"..."` that

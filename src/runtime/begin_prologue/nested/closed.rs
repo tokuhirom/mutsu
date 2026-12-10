@@ -214,6 +214,9 @@ pub(crate) fn begin_body_core_names(
     if mentions.symbolic && !reach.dynamic_reach_ok {
         return refused("a symbolic lookup");
     }
+    if let Some(term) = mentions.my_terms.iter().find(|term| !super::mentions::my_term_unbound(term, reach)) {
+        return refused(format!("MY::{term} may find a term the run does not model"));
+    }
     if mentions.has_begin {
         return refused("a BEGIN of its own");
     }
@@ -748,7 +751,8 @@ pub(crate) fn closure_captures_any(body: &[Stmt], unit_vars: &[String]) -> bool 
 /// (`&::('helper').(1)`) replaced by the call `helper(1)`: the lookup finds
 /// at run time the routine the plain call names, as no declaration can come
 /// between. So is a `GLOBAL::helper(1)` call of a scope's `our sub` the run
-/// installs (`global_scope_sub`). The run itself keeps the lookup.
+/// installs (`global_scope_sub`), and a `MY::name` lookup of a term nothing
+/// binds is `Nil`. The run itself keeps the lookup.
 // Cost: O(n), n = size of `body`.
 fn static_symbolic_calls(body: &[Stmt], global_scope_sub: &dyn Fn(&str) -> bool) -> Vec<Stmt> {
     struct Rewrite<'a>(&'a dyn Fn(&str) -> bool);
@@ -769,6 +773,12 @@ fn static_symbolic_calls(body: &[Stmt], global_scope_sub: &dyn Fn(&str) -> bool)
                 && (self.0)(bare.as_str())
             {
                 *name = bare;
+            }
+            // `MY::name` of a term nothing binds (checked by the caller)
+            // reads nothing.
+            if super::mentions::my_term_lookup(expr).is_some() {
+                *expr = Expr::Literal(crate::value::Value::NIL);
+                return;
             }
             walk_expr_mut(self, expr);
         }

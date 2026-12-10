@@ -204,9 +204,9 @@ pub(in crate::parser) use slang_use::maybe_activate_slang_use;
 pub(in crate::parser) use slang_wrapper_block::announce_routine_body;
 pub(crate) use user_ops::{DeclaredNameKind, declared_name_kind};
 pub(in crate::parser) use user_ops::{
-    is_circumfix_close_delimiter, is_circumfix_close_delimiter_word, is_declared_symbol_name,
-    is_user_declared_postfix_sub, is_user_declared_prefix_sub, is_user_defined_infix,
-    match_user_declared_circumfix_op, match_user_declared_infix_symbol_op,
+    binds_term_name, is_circumfix_close_delimiter, is_circumfix_close_delimiter_word,
+    is_declared_symbol_name, is_user_declared_postfix_sub, is_user_declared_prefix_sub,
+    is_user_defined_infix, match_user_declared_circumfix_op, match_user_declared_infix_symbol_op,
     match_user_declared_postcircumfix_op, match_user_declared_postfix_op,
     match_user_declared_prefix_op, match_user_declared_term_symbol,
     register_user_callable_term_symbol, register_user_sigiled_value_term,
