@@ -356,7 +356,10 @@ impl Compiler {
     }
 
     pub(super) fn do_if_branch_supported(stmts: &[Stmt]) -> bool {
-        if Self::has_phasers(stmts) {
+        // A phaser branch compiles as a value-pushing phaser block scope
+        // (`compile_if_branch`), unless a CATCH/CONTROL makes it a statement
+        // shape (#20847).
+        if Self::has_phasers(stmts) && !Self::needs_phaser_block_scope(stmts) {
             return false;
         }
         // A `given` anywhere in the branch is compiled as a statement by
