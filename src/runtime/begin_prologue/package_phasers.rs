@@ -174,7 +174,7 @@ impl Mover<'_> {
                 Stmt::MethodDecl { params, body, .. } | Stmt::SubDecl { params, body, .. } => {
                     let mut locals = locals_of(body);
                     locals.extend(params.iter().map(|p| bare(p).to_string()));
-                    locals.insert("self".to_string());
+                    insert_invocant(&mut locals);
                     locals.extend(unshared.iter().cloned());
                     self.routine_body(body, &locals);
                 }
@@ -223,7 +223,7 @@ impl Mover<'_> {
             crate::ast_visit::walk_regex_tree(&mut declared, tree);
             locals.extend(declared.0);
         }
-        locals.insert("self".to_string());
+        insert_invocant(&mut locals);
         let lifted =
             crate::runtime::phasers::decl_regex::lift_declaration_phasers_if(body, source_regex, |b| {
                 movable(b, &locals, false)
@@ -298,7 +298,7 @@ impl Mover<'_> {
                 Stmt::MethodDecl { params, body, .. } | Stmt::SubDecl { params, body, .. } => {
                     let mut routine_locals = locals_of(body);
                     routine_locals.extend(params.iter().map(|p| bare(p).to_string()));
-                    routine_locals.insert("self".to_string());
+                    insert_invocant(&mut routine_locals);
                     routine_locals.extend(locals.iter().cloned());
                     self.role_routine_body(body, &routine_locals);
                 }
@@ -398,6 +398,12 @@ fn slot_decl(slot: &str) -> Stmt {
         bind: None,
         where_constraint: None,
     }
+}
+
+/// Add the invocant to the names local to a routine: a phaser reading it
+/// stays in the routine.
+fn insert_invocant(locals: &mut HashSet<String>) {
+    locals.insert("self".to_string());
 }
 
 /// A name without its sigil (`$x`, `@a`, `&f` all name `x`, `a`, `f`).
