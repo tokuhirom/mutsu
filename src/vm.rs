@@ -509,6 +509,7 @@ pub(crate) mod vm_misc_assign;
 pub(crate) mod vm_misc_block;
 pub(crate) mod vm_misc_codevar;
 pub(crate) mod vm_misc_coerce;
+mod vm_range_real_endpoint;
 pub(crate) mod vm_misc_ops;
 pub(crate) mod vm_misc_reduction_exec;
 pub(crate) mod vm_misc_reduction_scan;

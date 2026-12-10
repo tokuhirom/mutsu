@@ -808,6 +808,7 @@ impl Interpreter {
         {
             self.pun_memoized_parametric_receiver(receiver_idx, name.sym);
             self.current_routine_receiver(receiver_idx);
+            self.object_endpoint_range_receiver(receiver_idx, name.sym)?;
         }
         // ADR-0067's subscript-receiver producer: when the receiver on the stack
         // is already a container (`IndexInvocantRef` put it there), arm slice
