@@ -2178,7 +2178,8 @@ pub(crate) fn compile_time_compunit_of_stmts(
 }
 
 /// The `RakuAST::CompUnit` of the unit being compiled, as `$*CU` answers it:
-/// [`str_dot_ast_compunit`] whose lookups carry their resolution (#15610).
+/// [`str_dot_ast_compunit`] of its parse, whose lookups carry their
+/// resolution (#15610).
 // Cost: O(n * d), n = nodes of the tree, d = scope depth.
 pub fn compile_time_compunit(
     names: &NameScope,
@@ -2235,19 +2236,14 @@ pub(crate) fn unresolved_call_names(cu: &Value) -> Vec<String> {
     names
 }
 
-/// Entry point for `Str.AST(:compunit)`: the parsed `StatementList` wrapped in
-/// a `RakuAST::CompUnit`, as rakudo returns it. Rakudo names each compunit
-/// with a fresh 40-hex-digit identifier (two parses of the same source get
-/// different names); mutsu derives one from the source and a process-wide
-/// counter, which keeps that distinctness.
-// Cost: O(n), n = source length (the parse dominates).
-pub fn str_dot_ast_compunit(
-    names: &NameScope,
-    source: &str,
-    unit_check: UnitCheck<'_>,
-) -> Result<Value, RuntimeError> {
-    let statement_list = str_dot_ast_checked(names, source, unit_check)?;
-    Ok(wrap_compunit(statement_list, source))
+/// `Str.AST(:compunit)`: the unit's `StatementList`, as its compile left it,
+/// wrapped in a `RakuAST::CompUnit`, as rakudo returns it. Rakudo names each
+/// compunit with a fresh 40-hex-digit identifier (two parses of the same
+/// source get different names); mutsu derives one from the source and a
+/// process-wide counter, which keeps that distinctness.
+// Cost: O(1).
+pub fn str_dot_ast_compunit(statement_list: Value, source: &str) -> Value {
+    wrap_compunit(statement_list, source)
 }
 
 /// The `RakuAST::CompUnit` of an EVAL'd tree, as `$*CU` answers it while the

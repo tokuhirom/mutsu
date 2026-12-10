@@ -155,8 +155,8 @@ pub(crate) struct UnitReach<'a> {
     /// which the unit adopts (ADR-20414 B1).
     pub(crate) package_sub: &'a dyn Fn(&str) -> bool,
     /// Whether `$*CU` and `$*R` read the same at this `BEGIN` as in the
-    /// prologue: the parse of the program or of an `EVAL`, which keeps a
-    /// pending compunit as the unit's `$*CU` (#20242).
+    /// prologue: the parse of the program, of an `EVAL` or of a `Str.AST`
+    /// unit, which keeps a pending compunit as the unit's `$*CU` (#20242).
     pub(crate) compile_dynamics: bool,
 }
 
