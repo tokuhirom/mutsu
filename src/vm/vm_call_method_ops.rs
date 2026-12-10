@@ -779,7 +779,11 @@ impl Interpreter {
     /// itself, so its own `raku`/`gist` answers (#20924). `.VAR` is the one
     /// method that asks for the container.
     // Cost: O(1).
-    pub(super) fn decont_itemized_instance_receiver(&mut self, receiver_idx: usize, method: Symbol) {
+    pub(super) fn decont_itemized_instance_receiver(
+        &mut self,
+        receiver_idx: usize,
+        method: Symbol,
+    ) {
         let inner = match self.stack[receiver_idx].view() {
             ValueView::Scalar(inner) if matches!(inner.view(), ValueView::Instance { .. }) => {
                 inner.clone()
