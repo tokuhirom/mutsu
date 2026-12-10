@@ -38,20 +38,6 @@ impl MixinOverrides {
             .cloned()
     }
 
-    /// The names of the methods installed on this composition.
-    // Cost: O(k), k = the added methods.
-    pub(crate) fn added_method_names(&self) -> Vec<String> {
-        if !ANY_ADDED.load(Ordering::Acquire) {
-            return Vec::new();
-        }
-        self.added_methods
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .keys()
-            .cloned()
-            .collect()
-    }
-
     /// Install `method` under `name`, visibly through every alias of the node.
     // Cost: O(1) amortized.
     pub(crate) fn add_method(&self, name: &str, method: Value) {
