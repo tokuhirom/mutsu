@@ -291,7 +291,7 @@ impl Interpreter {
     /// (ADR-19959 §2.2). A parse-time `BEGIN` sees the static value, as on
     /// rakudo (`class C { my $c = 10 }` holds `Any` at `BEGIN` time).
     // Cost: O(b), b = the body's top-level statements.
-    fn static_body_decl(decl: &Stmt) -> Stmt {
+    pub(super) fn static_body_decl(decl: &Stmt) -> Stmt {
         let mut decl = decl.clone();
         if let Stmt::ClassDecl { body, .. } = &mut decl {
             for stmt in body.iter_mut() {
