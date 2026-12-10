@@ -187,13 +187,17 @@ fn derived_dispatcher_site(scopes: &[LexicalScope], name: &str) -> Option<(Strin
         (!members.is_empty()).then_some(members)
     })?;
     match members.as_slice() {
-        [Stmt::SubDecl {
-            multi: true,
-            spans: Some(spans),
-            ..
-        }, rest @ ..]
-            if spans.site.0 != 0
-                && !rest.iter().any(|decl| matches!(decl, Stmt::ProtoDecl { .. })) =>
+        [
+            Stmt::SubDecl {
+                multi: true,
+                spans: Some(spans),
+                ..
+            },
+            rest @ ..,
+        ] if spans.site.0 != 0
+            && !rest
+                .iter()
+                .any(|decl| matches!(decl, Stmt::ProtoDecl { .. })) =>
         {
             Some((name.to_string(), spans.site.0))
         }
