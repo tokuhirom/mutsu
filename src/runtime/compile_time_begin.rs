@@ -836,8 +836,10 @@ impl Interpreter {
                     stash_aliases.push((alias.clone(), self.env.insert(alias, start.clone())));
                 }
                 // The container is the variable's, so it carries its name
-                // (`$_.VAR.name` in a `will begin`), as the run's does.
+                // (`$_.VAR.name` in a `will begin`), as the run's does. An
+                // array's or a hash's is the aggregate's descriptor (#20883).
                 crate::value::name_container_cell(&start, name);
+                Self::name_pad_aggregate(&start, name);
                 (name.clone(), self.env.insert(name.clone(), start))
             })
             .collect();

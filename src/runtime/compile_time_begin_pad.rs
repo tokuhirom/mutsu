@@ -206,6 +206,30 @@ impl Interpreter {
     }
 
 
+    /// Name the `@`/`%` variable `name`'s parse-time container `start` after
+    /// it, as the run's `my @x` names its fresh container: `.VAR.name` reads
+    /// the aggregate's descriptor name (#20883). One a declaration already
+    /// named keeps its name; an anonymous one ("element") takes the
+    /// variable's.
+    // Cost: O(1).
+    pub(super) fn name_pad_aggregate(start: &Value, name: &str) {
+        if !name.starts_with(['@', '%']) {
+            return;
+        }
+        let mut aggregate = match start.view() {
+            ValueView::ContainerRef(cell) => cell.load(),
+            _ => start.clone(),
+        };
+        let anonymous = match aggregate.view() {
+            ValueView::Array(data, _) => data.descriptor_name.as_deref().is_none_or(|n| n == "element"),
+            ValueView::Hash(data) => data.descriptor_name.as_deref().is_none_or(|n| n == "element"),
+            _ => false,
+        };
+        if anonymous {
+            aggregate.stamp_descriptor_name(name);
+        }
+    }
+
     /// A new unit-pad container for the unit variable `name` (ADR-20166 §2.1),
     /// in its static state: a Scalar cell holding `Any`, an empty `Array` or
     /// `Hash`. An array's or a hash's node is its container: every copy of
