@@ -359,18 +359,11 @@ impl Compiler {
         if Self::has_phasers(stmts) {
             return false;
         }
-        let last = stmts.len().saturating_sub(1);
-        for (i, stmt) in stmts.iter().enumerate() {
+        // A `given` anywhere in the branch is compiled as a statement by
+        // `compile_block_inline` (sunk unless final, where it leaves the
+        // block value), so it needs no exclusion here (DSL::Shared, #20754).
+        for stmt in stmts {
             match stmt {
-                // A `given` in final position is handled by compile_block_inline
-                // (it leaves the block value on the stack); only a non-final
-                // `given` is unsupported here. A statement-modifier `given`
-                // (`with`/`without` desugar to one) opens no block and sinks
-                // its value like any other statement, so it stays supported.
-                Stmt::Given {
-                    is_statement_modifier: false,
-                    ..
-                } if i != last => return false,
                 Stmt::If {
                     then_branch,
                     else_branch,
