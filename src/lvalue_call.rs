@@ -11,7 +11,7 @@
 //! | callee | arguments |
 //! | --- | --- |
 //! | [`ASSIGN_METHOD`] | invocant, method name, method arguments, value, target variable or Nil, preserve-hash-entries flag, dot-twigil flag (the last three optional) |
-//! | [`ASSIGN_NAMED_SUB`] | routine name, call arguments, value |
+//! | [`ASSIGN_NAMED_SUB`] | routine name, call arguments, value, first argument's variable name, its slot in the calling frame (the last two optional) |
 //! | [`ASSIGN_CALLABLE`] | callable, call arguments, value |
 //! | [`INCDEC_NAMED_SUB`] | routine name, call arguments, increment kind |
 //! | [`INDEX_ASSIGN_METHOD`] | invocant, method name, method arguments, index, value |
@@ -278,6 +278,9 @@ pub(crate) struct ValueNamedSubArgs<'a> {
     pub(crate) call_args: &'a Value,
     pub(crate) last: &'a Value,
     pub(crate) target_var: Option<&'a Value>,
+    /// The calling frame's slot of `target_var` (`u32::MAX` when it is no
+    /// local there), which the compiler appends with the name.
+    pub(crate) target_slot: Option<&'a Value>,
 }
 
 /// The run-time arguments of an [`ASSIGN_CALLABLE`] call.
@@ -343,6 +346,7 @@ pub(crate) fn classify_values<'a>(callee: &str, args: &'a [Value]) -> Option<Val
                 call_args: &args[1],
                 last: &args[2],
                 target_var: args.get(3),
+                target_slot: args.get(4),
             };
             Some(if callee == ASSIGN_NAMED_SUB {
                 ValueLvalueCall::AssignNamedSub(named)

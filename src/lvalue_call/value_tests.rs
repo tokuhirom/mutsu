@@ -71,6 +71,15 @@ fn runtime_reader_names_routine_and_callable_arguments() {
     assert_eq!(named.call_args.as_str(), Some("args"));
     assert_eq!(named.last.as_str(), Some("value"));
     assert_eq!(named.target_var.and_then(Value::as_str), Some("target"));
+    assert!(named.target_slot.is_none());
+    let mut with_slot = args.clone();
+    with_slot.push(Value::int(3));
+    let Some(ValueLvalueCall::AssignNamedSub(named)) =
+        classify_values(ASSIGN_NAMED_SUB, &with_slot)
+    else {
+        panic!("named sub assignment with a slot");
+    };
+    assert_eq!(named.target_slot.and_then(Value::as_int), Some(3));
     let Some(ValueLvalueCall::IncDecNamedSub(incdec)) =
         classify_values(INCDEC_NAMED_SUB, &args[..3])
     else {
