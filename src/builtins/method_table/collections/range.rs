@@ -184,12 +184,12 @@ pub(crate) fn int_bounds(target: &Value, _args: &[Value]) -> Option<Result<Value
 fn int_bounds_rw(
     interp: &mut Interpreter,
     target: &Value,
-    _args: &[Value],
+    args: &[Value],
     _named: crate::builtins::method_table::Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     target
         .is_range()
-        .then(|| interp.range_int_bounds_rw(target))
+        .then(|| interp.range_int_bounds_rw(target, args))
 }
 
 /// `Range.rand`: a `Num` in the range, and a failure for a range whose
