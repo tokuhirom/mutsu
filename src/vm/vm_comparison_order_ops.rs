@@ -21,6 +21,11 @@ impl Interpreter {
         right: Value,
     ) -> Result<(Value, Value), RuntimeError> {
         let caller_code = self.current_code;
+        // The `$` container an operand came in (`$(Buf.new(1))`, `.item`, an
+        // attribute stored through `(my $ = $value)`) is no part of its
+        // value: `$(Buf.new(1)) eq Buf.new(1)` compares the Blobs (#20924).
+        let left = left.descalarize().clone();
+        let right = right.descalarize().clone();
         // `eq` and its siblings compare the operands' Str values. A lazy
         // Seq's Str is `...` even when its elements are finite; converting it
         // before the shared binary/junction evaluator keeps that evaluator
