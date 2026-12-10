@@ -33,6 +33,18 @@ thread_local! {
     static RUNNING_ROLE_BODIES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Whether `decl` is a parametric role (`role R[$x]`).
+// Cost: O(1).
+fn is_parametric_role(decl: &Stmt) -> bool {
+    matches!(decl, Stmt::RoleDecl { type_params, type_param_defs, .. }
+        if !(type_params.is_empty() && type_param_defs.is_empty()))
+}
+
+/// The suffix of a role's name in [`UNIT_PACKAGE_DECLS`] once the unit
+/// declared a candidate of it, and once it declared another.
+const ROLE_CANDIDATE: &str = "\u{0}candidate";
+const ROLE_CANDIDATES: &str = "\u{0}candidates";
+
 /// Note that the parse composed `decl`, a declaration named `full`, when it
 /// is a role (see [`UNIT_COMPOSED_ROLES`]).
 // Cost: O(b), b = the statements of the role's body and of the roles it does.
@@ -89,6 +101,26 @@ fn does_composed_role(name: &str) -> bool {
         .is_some_and(|runs| runs.is_empty() || RUNNING_ROLE_BODIES.with(std::cell::Cell::get))
 }
 
+/// Whether `does NAME` or `does NAME[ARGS]` (`args`) composes a role the
+/// parse composed (see [`does_composed_role`]). A parameterized one's
+/// arguments must reach nothing of the unit, so the parse-time compose
+/// evaluates them as the unit's would; `name` may carry them as written
+/// (`R[1]`).
+// Cost: O(|name| + a) besides [`does_composed_role`], a = size of `args`.
+fn does_composed_role_with(name: &str, args: Option<&[Expr]>) -> bool {
+    match args {
+        None => does_composed_role(name),
+        Some(args) => args.iter().all(is_closed) && does_composed_role(role_base_name(name)),
+    }
+}
+
+/// `name`, a role as a `does` writes it, without its bracketed arguments
+/// (`R[1]` -> `R`).
+// Cost: O(|name|).
+fn role_base_name(name: &str) -> &str {
+    name.split_once('[').map_or(name, |(base, _)| base)
+}
+
 /// The roles a package body `does`, by name as written: its header's
 /// `does` traits and its `also does` (or lowered) declarations.
 // Cost: O(b), b = the statements of `body`.
@@ -103,12 +135,12 @@ fn does_names(body: &[Stmt]) -> Vec<String> {
                             kind: ParentKind::Does,
                             name,
                             ..
-                        } => Some(name.clone()),
+                        } => Some(role_base_name(name).to_string()),
                         _ => None,
                     }));
                 }
             }
-            Stmt::DoesDecl { name, .. } => names.push(name.resolve().to_string()),
+            Stmt::DoesDecl { name, .. } => names.push(role_base_name(&name.resolve()).to_string()),
             _ => {}
         }
     }
@@ -198,6 +230,32 @@ pub(in crate::parser) fn does_running_role(decl: &Stmt) -> bool {
 /// of the name completes or joins, are not counted.
 // Cost: O(b + |full|), b = the statements of the declaration's body.
 pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> bool {
+    // A role's later candidate (`role R[$x]` beside `role R[$x, $y]` or a
+    // bare `role R`) joins its family. The unit's adoption of a role the
+    // parse composed gives the classes that composed the family the methods
+    // of one candidate (they are matched by name), so the parse composes
+    // only a family's first candidate, and no class against a family of
+    // several (#20911).
+    if let Stmt::RoleDecl { body, .. } = decl
+        && !is_stub_body(body)
+    {
+        let first = UNIT_PACKAGE_DECLS
+            .with(|decls| decls.borrow_mut().insert(format!("{full}{ROLE_CANDIDATE}")));
+        if !first {
+            UNIT_PACKAGE_DECLS.with(|decls| {
+                decls
+                    .borrow_mut()
+                    .insert(format!("{full}{ROLE_CANDIDATES}"))
+            });
+            forget_composed_role(full);
+            // A plain role declared again is a redeclaration (below).
+            if !is_parametric_role(decl) {
+                UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().insert(full.to_string()));
+                crate::compile_time_loader::forget_composed_package(full);
+            }
+            return false;
+        }
+    }
     let counted = match decl {
         Stmt::ClassDecl { body, .. } => !is_stub_body(body),
         Stmt::RoleDecl {
@@ -311,8 +369,14 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
             is_lexical: false,
             custom_traits,
             body,
+            marks,
             ..
-        } if type_params.is_empty() && type_param_defs.is_empty() && custom_traits.is_empty() => {
+        } if custom_traits.is_empty()
+            // A parametric one of a custom HOW (a superseded `role`) is
+            // composed by its HOW at each specialization.
+            && ((type_params.is_empty() && type_param_defs.is_empty())
+                || (marks.declarator.is_none() && params_resolve(type_param_defs))) =>
+        {
             body
         }
         // A `package` or `module` with an empty body (ADR-20414): composing
@@ -591,8 +655,8 @@ fn is_declarative(stmt: &Stmt) -> bool {
                 RoutineTrait::Parent {
                     kind: ParentKind::Does,
                     name,
-                    args: None,
-                } => does_composed_role(name),
+                    args,
+                } => does_composed_role_with(name, args.as_deref()),
                 _ => false,
             }),
             _ => false,
@@ -601,10 +665,10 @@ fn is_declarative(stmt: &Stmt) -> bool {
         // `also does R`), under the same rule.
         Stmt::DoesDecl {
             name,
-            args: None,
+            args,
             from_is: false,
             ..
-        } => does_composed_role(&name.resolve()),
+        } => does_composed_role_with(&name.resolve(), args.as_deref()),
         Stmt::MethodDecl {
             name_expr: None,
             is_our: false,
@@ -727,14 +791,20 @@ fn type_resolves(name: &str) -> bool {
 fn is_closed(expr: &Expr) -> bool {
     use crate::ast_visit::{NameKind, Visit, walk_expr};
     /// Whether a name reaches the unit, and how many bare blocks the walk
-    /// is in: a block's `$_` is its own parameter (`where { $_ > 0 }`).
+    /// is in: a block's `$_` and placeholders are its own parameters
+    /// (`where { $_ > 0 }`).
     struct Reach(bool, usize);
     impl<'ast> Visit<'ast> for Reach {
         fn visit_expr(&mut self, expr: &'ast Expr) {
             if self.0 {
                 return;
             }
-            if let Expr::AnonSub { is_block: true, .. } = expr {
+            if let Expr::AnonSub { is_block: true, .. }
+            | Expr::AnonSubParams {
+                declarator: crate::ast::RoutineDeclarator::Block,
+                ..
+            } = expr
+            {
                 self.1 += 1;
                 walk_expr(self, expr);
                 self.1 -= 1;
@@ -752,7 +822,16 @@ fn is_closed(expr: &Expr) -> bool {
                     !crate::known_types::is_known_type_constraint(name)
                         && !matches!(name, "True" | "False" | "Nil" | "Inf" | "NaN" | "Empty")
                 }
-                NameKind::Var => !(self.1 > 0 && name == "_"),
+                // So are its placeholders (`{ $^n * 2 }`, `@^a`, `$:k`),
+                // which it declares as its parameters.
+                NameKind::Param | NameKind::BlockParam => self.1 == 0,
+                NameKind::Var => {
+                    !(self.1 > 0
+                        && (name == "_"
+                            || name
+                                .trim_start_matches(['@', '%', '&'])
+                                .starts_with(['^', ':'])))
+                }
                 _ => true,
             };
         }
