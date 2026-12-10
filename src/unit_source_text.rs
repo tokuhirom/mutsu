@@ -16,7 +16,9 @@ mod cu_build;
 mod parse_time_cu;
 mod parsed;
 pub(crate) use cu_build::compile_time_cu;
-pub(crate) use parse_time_cu::{UnitParseGuard, parse_time_cu, refresh_cu_resolution};
+pub(crate) use parse_time_cu::{
+    UnitParseGuard, fill_pending_cu, parse_time_cu, refresh_cu_resolution,
+};
 pub(crate) use parsed::{capturing_program_syntax, publish_parsed_unit};
 
 pub(crate) struct Unit {
@@ -256,6 +258,20 @@ pub(crate) fn check_phasers_list() -> Option<Value> {
                 .get_or_insert_with(|| Value::vm_array(Vec::new()))
                 .clone(),
         )
+    })
+}
+
+/// Whether the innermost unit has check code queued: a `BEGIN` its parse ran
+/// called `$*CU.add-check-code` (or pushed onto `$!check-phasers`), so its
+/// compile phase ends with running it even when no prologue or CHECK phaser
+/// is left to mark that end.
+// Cost: O(1).
+pub(crate) fn has_queued_check_code() -> bool {
+    UNITS.with(|units| {
+        units
+            .borrow()
+            .last()
+            .is_some_and(|unit| !unit.check_code.is_empty() || unit.check_phasers.is_some())
     })
 }
 

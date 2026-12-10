@@ -7248,8 +7248,14 @@ impl Interpreter {
                 );
                 *ip += 1;
             }
-            // Cost: O(c) calls plus the closures' own cost, c = closures `add-check-code` queued; O(1) when `$*CU` was never built. Otherwise O(n) to fingerprint `$*CU`, n = nodes of its tree; a rewritten tree is lowered and run, with O(e log e) to remove the old unit's ENDs, e = registered ENDs.
+            // Cost: O(c) calls plus the closures' own cost, c = closures `add-check-code` queued; O(1) when `$*CU` was never built; O(n * d) to fill a `$*CU` still pending from a parse-time `BEGIN`, d = scope depth. Otherwise O(n) to fingerprint `$*CU`, n = nodes of its tree; a rewritten tree is lowered and run, with O(e log e) to remove the old unit's ENDs, e = registered ENDs.
             OpCode::RunCheckCode => {
+                // A `$*CU` a parse-time `BEGIN` kept holds the unit's
+                // statements by the time its check code runs.
+                crate::unit_source_text::fill_pending_cu(
+                    &|routine| self.unit_routine_imported(routine),
+                    &|name| self.has_class(name) || self.slang_minted_type(name),
+                );
                 let queued = crate::unit_source_text::take_check_code();
                 crate::unit_source_text::publish_late_imports(
                     queued.iter().map(|(_, cu)| cu),

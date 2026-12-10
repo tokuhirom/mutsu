@@ -9,10 +9,11 @@ impl Interpreter {
     // Cost: O(n * d) on first read, O(1) later; n = unit tree size,
     // d = scope depth. A unit without a retained tree also pays parse cost.
     pub(crate) fn compile_time_cu_value(&self) -> Option<Value> {
-        // A `BEGIN` the program's parse runs, in the program's unit (not a
-        // module the parse loads): the unit's tree does not exist yet, and its
-        // `$*CU` is the pending compunit the parse fills (#20242).
-        if crate::runtime::compile_time_begin::is_program_parse()
+        // A `BEGIN` the parse of the program or of an `EVAL` runs, in that
+        // unit (not a module the parse loads): the unit's tree does not exist
+        // yet, and its `$*CU` is the pending compunit the parse fills (#20242).
+        if (crate::runtime::compile_time_begin::is_program_parse()
+            || crate::runtime::compile_time_begin::is_eval_parse())
             && let Some(cu) = crate::unit_source_text::parse_time_cu()
         {
             return Some(cu);
