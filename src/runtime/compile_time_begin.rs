@@ -472,14 +472,25 @@ impl Interpreter {
         // A class whose compose runs the bodies of the roles it does
         // (#20911): the `BEGIN`'s body is those bodies, for the analysis
         // and the pad's binding; the run is the class's compose, which runs
-        // them. Only a plain `our` class of the program's parse.
+        // them. Only a plain class of the program's parse: an `our` one, or
+        // a lexical one under its declaration-site key (ADR-0047 D1), which
+        // the unit's declaration adopts.
         let compose = match unit.compose {
             Some(decl @ Stmt::ClassDecl {
                 name,
                 is_lexical: false,
                 name_expr: None,
                 ..
-            }) if is_program_parse() => Some((decl, *name)),
+            }) if is_program_parse() => Some((decl, *name, None)),
+            Some(decl @ Stmt::ClassDecl {
+                name,
+                is_lexical: true,
+                name_expr: None,
+                decl_id,
+                ..
+            }) if is_program_parse() && *decl_id != 0 => {
+                Some((decl, *name, Some(format!("{}\u{0}{decl_id}", name.resolve()))))
+            }
             Some(_) => return not_taken("it composes a class the parse does not compose"),
             None => None,
         };
@@ -492,7 +503,7 @@ impl Interpreter {
         };
         let suspended = crate::parser::unit_state::suspend();
         let compose_lowered = match compose {
-            Some((decl, _)) => match crate::rakuast::frontend::finish_composed_unit(
+            Some((decl, _, _)) => match crate::rakuast::frontend::finish_composed_unit(
                 vec![Self::static_body_decl(decl)],
                 &compose_operators,
             ) {
@@ -518,6 +529,20 @@ impl Interpreter {
             (Err(_), _) => return not_taken("its lowering failed"),
             (Ok(_), None) => return not_taken("its body reaches beyond the closed analysis"),
         };
+        // The role bodies a class's compose runs name what the role's
+        // declaration, at the unit's top level, sees: a variable or routine
+        // a scope around the class binds of the same name is not theirs
+        // (#11087), which the run would reach instead.
+        if compose.is_some()
+            && (closed.unit_vars.iter().any(|name| unit.inner_names.contains(name))
+                || closed
+                    .unit_subs
+                    .iter()
+                    .chain(closed.core.iter())
+                    .any(|name| unit.inner_symbols.contains(name)))
+        {
+            return not_taken("a scope around the class it composes shadows a name a role body reaches");
+        }
         // The `token`s it declares are its block's lexicals, a scope's
         // declared again included: what the run registers is taken out after
         // it. One a package owns is published to every thread, which cannot
@@ -1029,6 +1054,16 @@ impl Interpreter {
             self.bind_parse_lexical_enum_values(unit.lexical_enum_values, &mut stub_bindings);
         }
         self.bind_parsing_packages(&parsing_packages, &mut stub_bindings);
+        // The name a lexical class it composes binds is its scope's: the
+        // run's registration binds it (and its type-only key), which the
+        // compose leaves unbound (`compose_parse_time_package`).
+        if let Some((_, name, Some(_))) = &compose {
+            let short = name.resolve();
+            for key in [crate::term_names::lexical_type_key(&short), short.to_string()] {
+                let previous = self.env.get(key.as_str()).cloned();
+                stub_bindings.push((key, previous));
+            }
+        }
         // A package variable it reaches under `no strict` lives in the
         // package store: bound by name for the run, from what an earlier
         // `BEGIN` left there, and moved back there after it (an
@@ -1216,8 +1251,10 @@ impl Interpreter {
         }
         // The unit's declaration of the class adopts what the compose made
         // (`parse_composed_packages`), as for a declarative package.
-        if let (Some((_, name)), Ok(_)) = (compose, &result) {
-            let fq = if self.current_package_is_global_name() {
+        if let (Some((_, name, site)), Ok(_)) = (compose, &result) {
+            let fq = if let Some(site) = site {
+                crate::symbol::Symbol::intern(&site)
+            } else if self.current_package_is_global_name() {
                 name
             } else {
                 crate::symbol::Symbol::intern(self.current_package_qualified(name.resolve()))
