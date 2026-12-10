@@ -37,11 +37,19 @@ pub(crate) fn block_newline_terminates(
     // ends in `}`.  Its delimiter is not a block boundary: `qq{head}\n~ $x`
     // continues the expression in Rakudo.  The AST is the reliable
     // distinction here; a code block is represented by a block expression,
-    // while a quote is a literal or string interpolation.
-    if matches!(
-        left,
-        Expr::Literal(_) | Expr::LiteralSrc(..) | Expr::StringInterpolation(_)
-    ) {
+    // while a quote is a literal or string interpolation.  An anonymous
+    // `regex`/`token`/`rule { ... }` declarator is a literal too, but its
+    // `}` is a block's: it carries its declared source, a quote does not.
+    let is_regex_declarator = match left {
+        Expr::Literal(v) | Expr::LiteralSrc(v, ..) => v.regex_declared_source().is_some(),
+        _ => false,
+    };
+    if !is_regex_declarator
+        && matches!(
+            left,
+            Expr::Literal(_) | Expr::LiteralSrc(..) | Expr::StringInterpolation(_)
+        )
+    {
         return false;
     }
     // Nor is the `}` closing a hash subscript: `%h{"a"}\n~ $x` continues the
