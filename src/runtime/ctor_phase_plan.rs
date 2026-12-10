@@ -89,9 +89,22 @@ impl Interpreter {
                 if !class_is_6e && class_has_own && !revision_is_6e(&role_lang_rev) {
                     continue;
                 }
+                // The candidates of one role's `multi submethod` form a single
+                // step that dispatches among them, not one step per candidate.
+                if method_def.is_multi
+                    && let Some(ConstructionPhaseStep::Role {
+                        role_name: prev_role,
+                        defs,
+                    }) = steps.last_mut()
+                    && *prev_role == role_name
+                    && defs.first().is_some_and(|d| d.is_multi)
+                {
+                    defs.push(method_def);
+                    continue;
+                }
                 steps.push(ConstructionPhaseStep::Role {
                     role_name,
-                    def: method_def,
+                    defs: vec![method_def],
                 });
             }
             // The class's own candidate at this level (own submethod, or a
@@ -238,18 +251,34 @@ impl Interpreter {
             }
             let probe: &AttrMap = probe_owned.as_ref().unwrap_or(&plan.probe_skeleton);
             let (outcome, fail_mode) = match step {
-                ConstructionPhaseStep::Role { role_name, def } => (
-                    self.run_resolved_method_celled(
-                        &cn,
-                        Symbol::intern(role_name),
-                        method_sym,
-                        def,
-                        probe,
-                        args.to_vec(),
-                        Some(inv.clone()),
-                    ),
-                    &role_fail,
-                ),
+                ConstructionPhaseStep::Role { role_name, defs } => {
+                    let role_sym = Symbol::intern(role_name);
+                    let outcome = match &defs[..] {
+                        [def] => self.run_resolved_method_celled(
+                            &cn,
+                            role_sym,
+                            method_sym,
+                            def,
+                            probe,
+                            args.to_vec(),
+                            Some(inv.clone()),
+                        ),
+                        _ => self
+                            .pick_role_phase_candidate(&cn, role_sym, method_name, defs, args, inv)
+                            .and_then(|def| {
+                                self.run_resolved_method_celled(
+                                    &cn,
+                                    role_sym,
+                                    method_sym,
+                                    &def,
+                                    probe,
+                                    args.to_vec(),
+                                    Some(inv.clone()),
+                                )
+                            }),
+                    };
+                    (outcome, &role_fail)
+                }
                 ConstructionPhaseStep::Class {
                     mro_class,
                     mro_sym,
