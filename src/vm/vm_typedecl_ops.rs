@@ -280,14 +280,21 @@ impl Interpreter {
             // A package the program's parse composed when it closed it
             // (ADR-19959 slice 2) is that package: the unit declares it no
             // second time (its hoisted registration and the one in place).
-            if !*is_lexical
+            let global_parse_composed = !*is_lexical
                 && !self.dispatch.parse_composed_packages.is_empty()
                 && self
                     .dispatch
                     .parse_composed_packages
                     .contains(&qualified_sym)
-                && self.has_class(&qualified_name)
-            {
+                && self.has_class(&qualified_name);
+            // A body with a run-time part (`my $count = 10`, whose static half
+            // the compose declared) keeps the type and runs that part where
+            // the declaration stands, as a re-entered site does (#18070).
+            let body_runs = global_parse_composed
+                && !pass.hoisted
+                && !pass.hoisted_nested
+                && !code.class_decl_plans[idx as usize].reentry_is_static();
+            if global_parse_composed && !body_runs {
                 // Its body's run-time part still runs (ADR-19959 §2.2): its
                 // methods take the bodies the unit compiled in this scope,
                 // and they (and a grammar's rules) close over this frame,
@@ -744,6 +751,7 @@ impl Interpreter {
                 }
             }
             let reuse_site = parse_composed
+                || body_runs
                 || site_stamp
                     .as_ref()
                     .is_some_and(|stamp| self.class_site_is_registered(&storage_name, stamp));
