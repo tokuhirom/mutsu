@@ -9,7 +9,7 @@
 
 use super::*;
 
-impl VM {
+impl Interpreter {
     /// Whether `value` is a Range with a user-object endpoint.
     // Cost: O(1).
     #[inline]
@@ -19,13 +19,17 @@ impl VM {
                 || matches!(end.view(), ValueView::Instance { .. }))
     }
 
-    /// Whether `value` is an instance of a class doing `Real`.
+    /// Whether `value` is an instance of a user class doing `Real`. A
+    /// built-in class (`Duration`, `Date`) keeps the pure range paths.
     // Cost: O(r), r = roles of the class.
-    pub(super) fn is_real_object(&self, value: &Value) -> bool {
+    pub(super) fn is_real_object(&mut self, value: &Value) -> bool {
         match value.view() {
-            ValueView::Instance { class_name, .. } => self
-                .interpreter
-                .class_does_role(&class_name.resolve(), "Real"),
+            ValueView::Instance { class_name, .. }
+                if crate::builtin_types::catalog::builtin_type_info(class_name.as_str())
+                    .is_none() =>
+            {
+                self.is_real_role_object(value)
+            }
             _ => false,
         }
     }
