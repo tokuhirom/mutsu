@@ -807,7 +807,6 @@ pub(in crate::parser) fn run_unit_will_begins(
     use crate::ast::Expr;
     let plain = plain_var_decl_name(decl).is_some_and(|name| name == var_name);
     if !plain
-        || super::in_nested_scope()
         || super::statement_package().is_some()
         || crate::parser::in_fragment_parse()
         || !crate::compile_time_loader::installs_at_parse()
@@ -815,8 +814,14 @@ pub(in crate::parser) fn run_unit_will_begins(
     {
         return Ok(phasers);
     }
-    // The variable is in the unit pad from here on.
-    note_unit_var(decl);
+    // The variable is in the unit pad from here on, or, in a block or a
+    // routine of the program, one of its scope's variables, which the
+    // phaser reaches through its parse-time copy as a nested `BEGIN` does.
+    if super::in_nested_scope() {
+        super::begin_scope_vars::note_scope_statement(decl);
+    } else {
+        note_unit_var(decl);
+    }
     let topic = match var_name.as_bytes().first() {
         Some(b'@') => Expr::ArrayVar(var_name[1..].to_string()),
         Some(b'%') => Expr::HashVar(var_name[1..].to_string()),
@@ -835,9 +840,19 @@ pub(in crate::parser) fn run_unit_will_begins(
             is_statement_modifier: false,
             with_kind: None,
         }];
-        match run_unit_begin(&given, false) {
-            UnitBegin::Ran(replay) => {
+        // A nested one's run notes a replay for its block's statement, which
+        // a phaser of the declaration does not return.
+        let nested_returned = NESTED_REPLAY_RETURNED.with(std::cell::Cell::get);
+        let outcome = run_unit_begin(&given, false);
+        NESTED_REPLAY_RETURNED.with(|flag| flag.set(nested_returned));
+        match outcome {
+            UnitBegin::Ran(mut replay) => {
                 REPLAY_RETURNED.with(|flag| flag.set(false));
+                // A nested one's replay ends with the value its block gave,
+                // which the phaser's caller does not use.
+                if matches!(replay.last(), Some(Stmt::Expr(Expr::Literal(_)))) {
+                    replay.pop();
+                }
                 if !replay.is_empty() {
                     out.push((kind, replay));
                 }

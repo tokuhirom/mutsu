@@ -817,6 +817,9 @@ impl Interpreter {
                     let alias = format!("{}GLOBAL::{}", &name[..1], &name[1..]);
                     stash_aliases.push((alias.clone(), self.env.insert(alias, start.clone())));
                 }
+                // The container is the variable's, so it carries its name
+                // (`$_.VAR.name` in a `will begin`), as the run's does.
+                crate::value::name_container_cell(&start, name);
                 (name.clone(), self.env.insert(name.clone(), start))
             })
             .collect();
