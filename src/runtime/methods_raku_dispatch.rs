@@ -103,6 +103,12 @@ fn contains_dispatch_leaf_seen(
             contains_dispatch_leaf_seen(k, seen, depth + 1)
                 || contains_dispatch_leaf_seen(v, seen, depth + 1)
         }
+        // A Range renders its endpoints, not its elements: an object endpoint
+        // (`0..EC.new(n => 2)`, #20925) is rendered by its own `.raku`.
+        ValueView::GenericRange { start, end, .. } => {
+            contains_dispatch_leaf_seen(start, seen, depth + 1)
+                || contains_dispatch_leaf_seen(end, seen, depth + 1)
+        }
         _ => match value.as_list_items() {
             Some(items) => {
                 let items = items.to_vec();
@@ -135,6 +141,7 @@ pub(crate) fn container_needs_raku_dispatch(value: &Value) -> bool {
             | ValueView::Bag(..)
             | ValueView::Mix(..)
             | ValueView::Capture { .. }
+            | ValueView::GenericRange { .. }
     ) && contains_dispatch_leaf(value)
 }
 
@@ -302,6 +309,17 @@ impl Interpreter {
             ValueView::Slip(_) => {
                 let items = self.expand_list_items(value, active, depth);
                 Value::slip_arc(std::sync::Arc::new(items))
+            }
+            ValueView::GenericRange {
+                start,
+                end,
+                excl_start,
+                excl_end,
+            } => {
+                let (start, end) = (start.as_ref().clone(), end.as_ref().clone());
+                let start = self.expand_raku_leaves(&start, active, depth + 1);
+                let end = self.expand_raku_leaves(&end, active, depth + 1);
+                Value::generic_range(start, end, excl_start, excl_end)
             }
             _ => value.clone(),
         }

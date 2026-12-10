@@ -927,6 +927,18 @@ impl Interpreter {
         {
             return self.vm_smart_match_into(left, &value.to_value(), err);
         }
+        // `Range.ACCEPTS` compares against the endpoints' numeric values: an
+        // endpoint object doing `Real` is read through its `.Bridge` (#20925).
+        if Self::is_object_endpoint_range(right) {
+            match self.object_endpoint_range_bridged(right) {
+                Ok(Some(bridged)) => return self.vm_smart_match_into(left, &bridged, err),
+                Ok(None) => {}
+                Err(e) => {
+                    err.get_or_insert(e);
+                    return false;
+                }
+            }
+        }
         // Try pure matching first
         if let Some(result) = pure_smart_match(left, right) {
             return result;

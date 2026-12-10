@@ -1097,6 +1097,26 @@ impl Interpreter {
         // A plain `gather` index (`@a[gather { take 1; take 2 }]`) holds only an
         // empty seed until it is pulled (ADR-11678): run it the same way.
         self.reify_gather_seq(&index)?;
+        // A Range with an endpoint object doing `Real` lists through the
+        // object's `.Bridge`, as the subscripted target (`(^$obj)[1]`) and as
+        // a slice index (`@a[^$obj]`) (#20925).
+        if is_positional {
+            if Self::is_object_endpoint_range(&index)
+                && let Some(items) = self.object_endpoint_range_list(&index)?
+            {
+                index = items;
+            }
+            if let Some(target) = self.stack.last()
+                && Self::is_object_endpoint_range(target)
+            {
+                let target = target.clone();
+                if let Some(items) = self.object_endpoint_range_list(&target)?
+                    && let Some(slot) = self.stack.last_mut()
+                {
+                    *slot = items;
+                }
+            }
+        }
         // An *itemized* list/Range used as a subscript (`@a[$(7,8,9)]`,
         // `@a[my $ = ^2]`) is a SINGLE subscript, not a slice: itemization makes
         // it one item. (A bare `@a[7,8,9]` / `@a[^2]` is still a slice.)

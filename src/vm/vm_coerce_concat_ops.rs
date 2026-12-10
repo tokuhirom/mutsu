@@ -53,6 +53,13 @@ impl Interpreter {
         let val = Self::lazy_array_view(&val).unwrap_or(val);
         // `|$member` of a `my Array enum` slips its base value's elements.
         let val = Self::enum_aggregate_base(&val, "list").unwrap_or(val);
+        // A Range with an endpoint object doing `Real` slips the elements it
+        // lists through the object's `.Bridge` (`|^$obj`, #20925).
+        let val = if Self::is_object_endpoint_range(&val) {
+            self.object_endpoint_range_list(&val)?.unwrap_or(val)
+        } else {
+            val
+        };
         // `|$obj` is `$obj.Slip`, which `Any` derives from `self.list`: an
         // instance whose class supplies `list` (and no `Slip` of its own)
         // slips that list's elements, not itself as one item.

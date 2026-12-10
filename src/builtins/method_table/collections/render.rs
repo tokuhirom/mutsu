@@ -149,6 +149,10 @@ pub(crate) fn quant_str(target: &Value, _args: &[Value]) -> Option<Result<Value,
 /// `Range.raku` (`Range.gist` is the same text, answered by the cascade): one rendering, `1..5`, `^5`, `"a".."c"`.
 // Cost: O(n), n = chars of the rendering.
 pub(crate) fn range_render(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    // An object endpoint renders through its own `.raku` (#20925).
+    if crate::runtime::container_needs_raku_dispatch(target) {
+        return None;
+    }
     target
         .is_range()
         .then(|| Ok(Value::str(raku_value(target))))
