@@ -1,0 +1,165 @@
+//! A mutable QuantHash's `.pairs` / `.values` weight carriers, and the
+//! container they write through (ADR-19693 D1, stage 5).
+//!
+//! A `BagHash`/`MixHash`/`SetHash` weight is no element cell: assigning zero
+//! removes the key, and mutsu's QuantHash value is replaced, not mutated, on
+//! every weight write. So a `.pairs` Pair (and a `.values` weight cell)
+//! carries the container of the variable that holds the QuantHash, and a
+//! weight store replaces the QuantHash INSIDE that container. The variable's
+//! own slot holds the same container, so the caller reads the write without
+//! any write-back by the variable's name, and so does a closure that kept the
+//! Pair, or a method that iterated an attribute (`$!bag.pairs`).
+
+use super::*;
+
+impl Interpreter {
+    /// Read the current weight behind a carrier Pair. Its stored value remains
+    /// suitable for ordinary data consumers, while `.value` must be live for a
+    /// following compound assignment.
+    // Cost: O(1) expected (one weight-map probe).
+    pub(super) fn quanthash_weight_pair_value(&self, pair: &Value) -> Option<Value> {
+        let source = pair.quanthash_weight_source()?;
+        let key = match pair.view() {
+            ValueView::Pair(key, _) => Value::str(key.clone()),
+            ValueView::ValuePair(key, _) => key.clone(),
+            _ => return None,
+        };
+        let (store_key, _) = crate::runtime::utils::quanthash_elem_entry(&key);
+        let ValueView::ContainerRef(cell) = source.view() else {
+            return None;
+        };
+        match Some(cell.load()).as_ref().map(Value::view) {
+            Some(ValueView::Set(set, true)) => {
+                Some(Value::truth(set.elements.contains(&store_key)))
+            }
+            Some(ValueView::Bag(bag, true)) => Some(
+                bag.counts
+                    .get(&store_key)
+                    .map(|weight| Value::from_bigint(weight.clone()))
+                    .unwrap_or_else(|| Value::int(0)),
+            ),
+            Some(ValueView::Mix(mix, true)) => Some(
+                mix.weights
+                    .get(&store_key)
+                    .map(|weight| crate::value::mix_weight_to_value(weight.clone()))
+                    .unwrap_or_else(|| Value::int(0)),
+            ),
+            _ => None,
+        }
+    }
+
+    /// Produce `.pairs`/`.values` for a mutable QuantHash. A QuantHash weight is not an
+    /// element cell: assigning zero removes the key, so the pair carries the
+    /// container of the QuantHash's variable as dedicated lvalue metadata
+    /// instead, and a weight store replaces the QuantHash inside that
+    /// container (ADR-19693 stage 5: no write by the variable's name).
+    // Cost: O(n), n = elements of the QuantHash.
+    pub(super) fn try_quanthash_weight_pair_producer(
+        &mut self,
+        code: &CompiledCode,
+        target: &Value,
+        target_name: &str,
+        target_slot: Option<u32>,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Value> {
+        if !matches!(method, "pairs" | "values") || !args.is_empty() || target_name.is_empty() {
+            return None;
+        }
+        if !matches!(
+            target.view(),
+            ValueView::Set(_, true) | ValueView::Bag(_, true) | ValueView::Mix(_, true)
+        ) {
+            return None;
+        }
+        let source = self.quanthash_variable_cell(code, target_name, target_slot, target)?;
+        let weights: Vec<(Value, Value)> = match target.view() {
+            ValueView::Set(set, true) => set
+                .iter()
+                .map(|key| (set.typed_key(key), Value::TRUE))
+                .collect(),
+            ValueView::Bag(bag, true) => bag
+                .iter()
+                .map(|(key, weight)| (bag.typed_key(key), Value::from_bigint(weight.clone())))
+                .collect(),
+            ValueView::Mix(mix, true) => mix
+                .iter()
+                .map(|(key, weight)| {
+                    (
+                        mix.typed_key(key),
+                        crate::value::mix_weight_to_value(weight.clone()),
+                    )
+                })
+                .collect(),
+            _ => return None,
+        };
+        Some(Value::seq(
+            weights
+                .into_iter()
+                .map(|(key, weight)| {
+                    if method == "pairs" {
+                        Value::quanthash_weight_pair(key, weight, source.clone())
+                    } else {
+                        let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(weight));
+                        crate::value::register_quanthash_weight_ref(&cell, source.clone(), key);
+                        Value::container_ref(cell)
+                    }
+                })
+                .collect(),
+        ))
+    }
+
+    /// The container of the variable `name` that holds the mutable QuantHash
+    /// `target`, boxing the variable's slot into one when it has none yet:
+    /// a local (by its compiled slot), an attribute (`!name`), or a captured
+    /// outer / package variable (its env entry, promoted in place). `None`
+    /// when no container holding `target` can be had, and the producer then
+    /// declines.
+    // Cost: O(l), l = locals of the frame (the by-name slot fallback).
+    fn quanthash_variable_cell(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        slot: Option<u32>,
+        target: &Value,
+    ) -> Option<Value> {
+        if name.starts_with(['@', '&']) {
+            return None;
+        }
+        let mut cell = self.capture_rw_arg_cell(code, name, target.clone(), slot);
+        if !cell.is_container_ref() {
+            cell = self.capture_outer_scalar_cell(name)?;
+        }
+        let ValueView::ContainerRef(c) = cell.view() else {
+            return None;
+        };
+        let holds_target = matches!(
+            c.load().view(),
+            ValueView::Set(_, true) | ValueView::Bag(_, true) | ValueView::Mix(_, true)
+        );
+        holds_target.then_some(cell)
+    }
+
+    /// Set the weight of the element OBJECT `elem` in the mutable QuantHash
+    /// held by the container `source` (a `.pairs` Pair's or a `.values`
+    /// weight cell's source, ADR-19693 stage 5): the updated QuantHash is
+    /// stored back INTO that container, so the variable it belongs to, and
+    /// every closure sharing it, reads the write. Nothing is written by name.
+    /// No-op (and Ok) when `source` is no container or no longer holds a
+    /// mutable QuantHash.
+    // Cost: O(n), n = elements of the QuantHash (its weight map is copied).
+    pub(crate) fn quanthash_set_weight_in_cell(
+        source: &Value,
+        elem: &Value,
+        value: &Value,
+    ) -> Result<(), RuntimeError> {
+        let ValueView::ContainerRef(cell) = source.view() else {
+            return Ok(());
+        };
+        let (key, elem) = crate::runtime::utils::quanthash_elem_entry(elem);
+        if let Some(updated) = Self::quanthash_with_weight(&cell.load(), key, Some(&elem), value)? {
+            cell.store(updated);
+        }
+        Ok(())
+    }
+}

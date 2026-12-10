@@ -1270,7 +1270,9 @@ pub struct ContainerCell {
 
 #[derive(Debug, Clone)]
 pub struct QuantHashWeightRef {
-    pub source: String,
+    /// The container (a `ContainerRef`) of the mutable QuantHash whose weight
+    /// this cell views; the weight store replaces the QuantHash inside it.
+    pub source: Value,
     pub key: Value,
 }
 
@@ -1552,7 +1554,7 @@ fn decode_readonly_kind(code: u8) -> Option<crate::ast::ReadonlyKind> {
 /// Mark a transient cell yielded by a mutable QuantHash `.values` view.
 pub fn register_quanthash_weight_ref(
     cell: &crate::gc::Gc<crate::value::ContainerCell>,
-    source: String,
+    source: Value,
     key: Value,
 ) {
     cell.note_side_edge();
@@ -3020,7 +3022,10 @@ pub(crate) enum PairKey {
 pub(crate) struct PairData {
     pub(crate) key: PairKey,
     pub(crate) value: Value,
-    pub(crate) source: Option<String>,
+    /// The container of the mutable QuantHash a `.pairs` Pair writes its
+    /// weight into (a `ContainerRef` holding the BagHash/MixHash/SetHash),
+    /// `None` for every other Pair (ADR-19693 stage 5).
+    pub(crate) source: Option<Value>,
     /// The Pair object's own identity, for the `.WHICH` of a Pair that holds
     /// a container (whose identity is the object, not its content). See
     /// [`which_id::WhichId`].

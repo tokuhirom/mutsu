@@ -35,6 +35,9 @@ impl Trace for super::PairData {
             key.gc_trace(visit);
         }
         self.value.gc_trace(visit);
+        if let Some(source) = &self.source {
+            source.gc_trace(visit);
+        }
     }
 
     fn drop_gc_edges(&mut self) {
@@ -52,7 +55,9 @@ impl Trace for super::PairData {
             super::PairKey::Value(key) => super::nanbox::word_has_no_gc_edge(key.nanbox_bits()),
             _ => true,
         };
-        key_ok && super::nanbox::word_has_no_gc_edge(self.value.nanbox_bits())
+        key_ok
+            && super::nanbox::word_has_no_gc_edge(self.value.nanbox_bits())
+            && self.source.is_none()
     }
 }
 
@@ -596,6 +601,7 @@ impl Trace for super::ContainerCell {
             && let Some(weight) = weight.as_ref()
         {
             weight.key.gc_trace(visit);
+            weight.source.gc_trace(visit);
         }
         if let Ok(d) = self.default.lock()
             && let Some(d) = d.as_ref()
