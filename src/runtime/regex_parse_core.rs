@@ -111,6 +111,13 @@ struct SeparatorParse {
 /// A `<...>` whose body starts with one of these holds a nested REGEX, where a
 /// quote is a string delimiter (`<!before '>' | '~'>`). Every other non-class
 /// `<...>` treats it as an ordinary character.
+/// Ends the capture name of the `$<sym>=[...]` a proto-token candidate's
+/// `<sym>` expands to (`Interpreter::instantiate_token_pattern`), so the parsed
+/// token is told apart from a written `$<sym>=[...]` alias: only the former
+/// keeps LTM `litlen` credit (#20876). A NUL cannot appear in a written
+/// capture name.
+pub(crate) const SYM_LITERAL_CAPTURE_MARK: char = '\0';
+
 pub(super) const LOOKAROUND_PREFIXES: [&str; 10] = [
     "before ",
     "?before ",
@@ -199,6 +206,7 @@ fn sigspace_ws_token(ratchet: bool) -> RegexToken {
         separator: None,
         from_runtime_interpolation: false,
         subrule_call_capture: false,
+        sym_literal_capture: false,
     }
 }
 
@@ -231,6 +239,7 @@ fn append_per_item_ws(token: &mut RegexToken, ignore_case: bool, ignore_mark: bo
         separator: None,
         from_runtime_interpolation: false,
         subrule_call_capture: false,
+        sym_literal_capture: false,
     };
     let mut item = std::mem::replace(token, placeholder);
     token.quant = std::mem::replace(&mut item.quant, RegexQuant::One);
@@ -579,6 +588,7 @@ impl RegexParser<'_> {
                 separator: None,
                 from_runtime_interpolation: false,
                 subrule_call_capture: false,
+                sym_literal_capture: false,
             }],
             anchor_start: false,
             anchor_end: false,
@@ -1286,6 +1296,7 @@ impl RegexParser<'_> {
                         separator: None,
                         from_runtime_interpolation: false,
                         subrule_call_capture: false,
+                        sym_literal_capture: false,
                     }],
                     anchor_start: false,
                     anchor_end: false,
@@ -1336,6 +1347,7 @@ impl RegexParser<'_> {
                         separator: None,
                         from_runtime_interpolation: false,
                         subrule_call_capture: false,
+                        sym_literal_capture: false,
                     }],
                     anchor_start: false,
                     anchor_end: false,
@@ -1458,6 +1470,7 @@ impl RegexParser<'_> {
                             separator,
                             from_runtime_interpolation: true,
                             subrule_call_capture: false,
+                            sym_literal_capture: false,
                         });
                     }
                     if ws_after_quant {
@@ -1492,6 +1505,7 @@ impl RegexParser<'_> {
                                 separator: None,
                                 from_runtime_interpolation: false,
                                 subrule_call_capture: false,
+                                sym_literal_capture: false,
                             });
                         }
                     } else {
@@ -1522,6 +1536,7 @@ impl RegexParser<'_> {
                             separator: None,
                             from_runtime_interpolation: false,
                             subrule_call_capture: false,
+                            sym_literal_capture: false,
                         });
                     }
                 }
@@ -1551,6 +1566,7 @@ impl RegexParser<'_> {
                         separator: None,
                         from_runtime_interpolation: false,
                         subrule_call_capture: false,
+                        sym_literal_capture: false,
                     });
                     continue;
                 } else if tokens.is_empty() {
@@ -1570,6 +1586,7 @@ impl RegexParser<'_> {
                         separator: None,
                         from_runtime_interpolation: false,
                         subrule_call_capture: false,
+                        sym_literal_capture: false,
                     });
                     continue;
                 }
@@ -1589,6 +1606,7 @@ impl RegexParser<'_> {
                     separator: None,
                     from_runtime_interpolation: false,
                     subrule_call_capture: false,
+                    sym_literal_capture: false,
                 });
                 continue;
             }
@@ -1825,6 +1843,7 @@ impl RegexParser<'_> {
                             separator: None,
                             from_runtime_interpolation: false,
                             subrule_call_capture: false,
+                            sym_literal_capture: false,
                         });
                         continue 'atoms;
                     }
@@ -1850,6 +1869,7 @@ impl RegexParser<'_> {
                             separator: None,
                             from_runtime_interpolation: false,
                             subrule_call_capture: false,
+                            sym_literal_capture: false,
                         });
                     };
                     // `$!attr` / `@!attr` — interpolating an attribute into a
@@ -1912,6 +1932,7 @@ impl RegexParser<'_> {
                             separator: None,
                             from_runtime_interpolation: false,
                             subrule_call_capture: false,
+                            sym_literal_capture: false,
                         });
                         continue 'atoms;
                     }
@@ -2032,6 +2053,7 @@ impl RegexParser<'_> {
                             separator: None,
                             from_runtime_interpolation: false,
                             subrule_call_capture: false,
+                            sym_literal_capture: false,
                         });
                         continue 'atoms;
                     }
@@ -3074,6 +3096,7 @@ impl RegexParser<'_> {
                                             separator: None,
                                             from_runtime_interpolation: false,
                                             subrule_call_capture: false,
+                                            sym_literal_capture: false,
                                         }],
                                         anchor_start: false,
                                         anchor_end: false,
@@ -3396,6 +3419,7 @@ impl RegexParser<'_> {
                                                         separator: None,
                                                         from_runtime_interpolation: false,
                                                         subrule_call_capture: false,
+                                                        sym_literal_capture: false,
                                                     })
                                                     .collect();
                                                 RegexPattern::from_syntax(RegexPatternSyntax {
@@ -3607,6 +3631,7 @@ impl RegexParser<'_> {
                                                 separator: None,
                                                 from_runtime_interpolation: true,
                                                 subrule_call_capture: false,
+                                                sym_literal_capture: false,
                                             }],
                                             anchor_start: false,
                                             anchor_end: false,
@@ -3674,6 +3699,7 @@ impl RegexParser<'_> {
                                                         separator: None,
                                                         from_runtime_interpolation: false,
                                                         subrule_call_capture: false,
+                                                        sym_literal_capture: false,
                                                     }],
                                                     anchor_start: false,
                                                     anchor_end: false,
@@ -3743,6 +3769,7 @@ impl RegexParser<'_> {
                                                                 separator: None,
                                                                 from_runtime_interpolation: false,
                                                                 subrule_call_capture: false,
+                                                                sym_literal_capture: false,
                                                             },
                                                             RegexToken {
                                                                 atom: RegexAtom::CharClass(
@@ -3765,6 +3792,7 @@ impl RegexParser<'_> {
                                                                 separator: None,
                                                                 from_runtime_interpolation: false,
                                                                 subrule_call_capture: false,
+                                                                sym_literal_capture: false,
                                                             },
                                                         ],
                                                         anchor_start: false,
@@ -3794,6 +3822,7 @@ impl RegexParser<'_> {
                                                         separator: None,
                                                         from_runtime_interpolation: false,
                                                         subrule_call_capture: false,
+                                                        sym_literal_capture: false,
                                                     }],
                                                     anchor_start: false,
                                                     anchor_end: false,
@@ -4222,6 +4251,7 @@ impl RegexParser<'_> {
                                                         separator: None,
                                                         from_runtime_interpolation: false,
                                                         subrule_call_capture: false,
+                                                        sym_literal_capture: false,
                                                     },
                                                     RegexToken {
                                                         atom: RegexAtom::CharClass(CharClass {
@@ -4240,6 +4270,7 @@ impl RegexParser<'_> {
                                                         separator: None,
                                                         from_runtime_interpolation: false,
                                                         subrule_call_capture: false,
+                                                        sym_literal_capture: false,
                                                     },
                                                 ],
                                                 anchor_start: false,
@@ -4270,6 +4301,7 @@ impl RegexParser<'_> {
                                                     separator: None,
                                                     from_runtime_interpolation: false,
                                                     subrule_call_capture: false,
+                                                    sym_literal_capture: false,
                                                 }],
                                                 anchor_start: false,
                                                 anchor_end: false,
@@ -4440,6 +4472,7 @@ impl RegexParser<'_> {
                                                                 separator: None,
                                                                 from_runtime_interpolation: false,
                                                                 subrule_call_capture: false,
+                                                                sym_literal_capture: false,
                                                             },
                                                             RegexToken {
                                                                 atom: RegexAtom::CharClass(
@@ -4462,6 +4495,7 @@ impl RegexParser<'_> {
                                                                 separator: None,
                                                                 from_runtime_interpolation: false,
                                                                 subrule_call_capture: false,
+                                                                sym_literal_capture: false,
                                                             },
                                                         ],
                                                         anchor_start: false,
@@ -4627,6 +4661,7 @@ impl RegexParser<'_> {
                                         separator: None,
                                         from_runtime_interpolation: false,
                                         subrule_call_capture: false,
+                                        sym_literal_capture: false,
                                     }],
                                     anchor_start: false,
                                     anchor_end: false,
@@ -5179,6 +5214,15 @@ impl RegexParser<'_> {
             let subrule_call_capture = secondary_named.is_some()
                 || (!primary_is_user_alias && pending_builtin_named_capture.is_some());
             let primary_named = user_alias.or_else(|| pending_builtin_named_capture.take());
+            // A proto-token candidate's `<sym>` expansion marks its capture
+            // name (`SYM_LITERAL_CAPTURE_MARK`); a written alias cannot.
+            let (primary_named, sym_literal_capture) = match primary_named {
+                Some(name) => match name.strip_suffix(SYM_LITERAL_CAPTURE_MARK) {
+                    Some(bare) => (Some(bare.to_string()), true),
+                    None => (Some(name), false),
+                },
+                None => (None, false),
+            };
             let hash_capture = pending_hash_capture.take();
             // A USER alias on a *quantified* atom (`$<x>=<[a..z]>*`, `$<x>=\w+`)
             // captures the WHOLE quantified span as a single Match (e.g. "abc"),
@@ -5258,6 +5302,7 @@ impl RegexParser<'_> {
                     // instead -- see the atom-building match above).
                     from_runtime_interpolation: in_non_declarative_interp || runtime_value_atom,
                     subrule_call_capture: false,
+                    sym_literal_capture: false,
                 };
                 tokens.push(RegexToken {
                     atom: RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
@@ -5289,6 +5334,7 @@ impl RegexParser<'_> {
                     // carries the real flag.
                     from_runtime_interpolation: false,
                     subrule_call_capture: false,
+                    sym_literal_capture: false,
                 });
             } else {
                 tokens.push(RegexToken {
@@ -5309,6 +5355,7 @@ impl RegexParser<'_> {
                     // instead -- see the atom-building match above).
                     from_runtime_interpolation: in_non_declarative_interp || runtime_value_atom,
                     subrule_call_capture,
+                    sym_literal_capture,
                 });
             }
             if ws_before_quant && let Some(last) = tokens.last_mut() {
@@ -5367,6 +5414,7 @@ impl RegexParser<'_> {
                     separator,
                     from_runtime_interpolation: false,
                     subrule_call_capture: false,
+                    sym_literal_capture: false,
                 });
                 if ws_after_quant {
                     tokens.push(sigspace_ws_token(ratchet));

@@ -762,6 +762,7 @@ pub(super) fn rewrite_tilde_tokens(
                 separator: None,
                 from_runtime_interpolation: false,
                 subrule_call_capture: false,
+                sym_literal_capture: false,
             });
             if let Some(ws_tok) = post_goal_ws {
                 out.push(ws_tok);
@@ -867,6 +868,7 @@ pub(super) fn regex_single_quote_atom(literal: String, ignore_case: bool) -> Reg
                 separator: None,
                 from_runtime_interpolation: false,
                 subrule_call_capture: false,
+                sym_literal_capture: false,
             })
             .collect();
         // `'क्ष'` inside a regex is one grapheme, not three codepoint atoms:

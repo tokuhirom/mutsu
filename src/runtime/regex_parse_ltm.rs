@@ -54,6 +54,11 @@ pub(super) fn static_execution_policy(pattern: &str) -> Option<(bool, bool, bool
 }
 
 fn lower_static_execution_pattern(pattern: &str) -> Option<RegexPattern> {
+    // A proto-token candidate's `<sym>` expansion carries a marked capture
+    // name the tree lowerer does not know; the established parser reads it.
+    if pattern.contains(super::regex_parse_core::SYM_LITERAL_CAPTURE_MARK) {
+        return None;
+    }
     let (ratchet, ignore_case, ignore_mark, source) = static_execution_policy(pattern)?;
     let tree = RegexTree::parse_static(source, false)?;
     tree.lower_execution(ratchet, ignore_case, ignore_mark)
