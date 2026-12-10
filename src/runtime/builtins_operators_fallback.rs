@@ -453,7 +453,8 @@ impl Interpreter {
         // user `only` sub is what this call resolves to at all (GH #8064 —
         // without it `sub pick(Int, Int)` lost `pick(1, "two")` to the native
         // `pick`, turning a binding failure into a silent success).
-        let user_shadows_builtin = (Self::is_builtin_function(name)
+        let user_shadows_builtin = ((Self::is_builtin_function(name)
+            || Self::is_core_code_ref_function(name))
             && prefailed.is_none()
             && self
                 .resolve_function_with_alias(name, args)

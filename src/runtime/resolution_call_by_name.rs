@@ -21,7 +21,7 @@ impl Interpreter {
         if let Some(threaded) = self.autothread_family_call_by_name(name, &args)? {
             return Ok(threaded);
         }
-        if !Self::is_builtin_function(name) {
+        if !Self::is_builtin_function(name) && !Self::is_core_code_ref_function(name) {
             return self.call_function(name, args);
         }
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
