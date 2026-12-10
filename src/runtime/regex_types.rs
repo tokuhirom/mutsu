@@ -86,6 +86,7 @@ impl RegexPattern {
                 separator: None,
                 from_runtime_interpolation: false,
                 subrule_call_capture: false,
+                sym_literal_capture: false,
             }],
             anchor_start: false,
             anchor_end: false,
@@ -140,6 +141,11 @@ pub(crate) struct RegexToken {
     /// no capture; an aliased plain atom still renders an empty Match
     /// (#9212).
     pub(crate) subrule_call_capture: bool,
+    /// True for the `$<sym>` capture a proto-token candidate's `<sym>`
+    /// expands to. Unlike a written `$<name>=[...]` alias, it keeps the
+    /// literal's LTM `litlen` credit, as rakudo's `<sym>` subcapture does
+    /// (#20876).
+    pub(crate) sym_literal_capture: bool,
 }
 
 #[derive(Clone)]

@@ -25,7 +25,9 @@ plan 4;
 }
 
 {
-    # Swapping the declaration order flips the tie-break winner (Rakudo semantics).
+    # Swapping the declaration order does not flip the winner: an unquantified
+    # <sym> earns its literal's litlen credit, which outranks declaration order
+    # (rakudo 2026.11; #20876).
     grammar G2 {
         token TOP { <pp>+ % '/' }
         proto token pp {*}
@@ -37,8 +39,8 @@ plan 4;
         method pp:sym<**>($/) { make 'GLOBSTAR' }
         method pp:sym<m>($/)  { make "M:$/" }
     }
-    is G2.parse('d/**', :actions(Act2)).ast, 'M:d|M:**',
-        'swapping declaration order flips the tie-break winner';
+    is G2.parse('d/**', :actions(Act2)).ast, 'M:d|GLOBSTAR',
+        'a later-declared <sym> candidate still wins the tie on litlen credit';
 }
 
 {

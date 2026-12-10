@@ -33,7 +33,7 @@ pub(super) fn token_keeps_open(token: &RegexToken) -> bool {
     !token.from_runtime_interpolation
         && matches!(token.quant, RegexQuant::One)
         && token.separator.is_none()
-        && token.named_capture.is_none()
+        && (token.named_capture.is_none() || token.sym_literal_capture)
         && token.secondary_named_capture.is_none()
         && token.hash_capture.is_none()
 }
