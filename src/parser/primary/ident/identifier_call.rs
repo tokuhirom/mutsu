@@ -1178,6 +1178,13 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             }
             // anon method (...) { ... } in expression context
             let (r_ws, _) = ws(rest)?;
+            // `anon subset NAME of T where ...`: the subset's type object,
+            // named but installed nowhere.
+            if let Some(after) = keyword("subset", r_ws)
+                && let Ok((r, expr)) = crate::parser::stmt::decl::anon_subset_term(after)
+            {
+                return Ok((r, expr));
+            }
             // anon class/role/grammar { ... } in expression context. The
             // anonymous-package expression parsers (also used for `my class { }`)
             // build the type object as a value; `anon` just means it is not
