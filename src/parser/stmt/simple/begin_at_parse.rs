@@ -487,8 +487,22 @@ pub(super) fn defaulted_scalar_decl(
     let Stmt::VarDecl { custom_traits, .. } = stmt else {
         return None;
     };
-    let [(trait_name, Some(crate::ast::Expr::Literal(default)))] = custom_traits.as_slice() else {
+    let [(trait_name, Some(default))] = custom_traits.as_slice() else {
         return None;
+    };
+    // A value-form `BEGIN` that ran at parse time (`is default(BEGIN f())`)
+    // left its value, after the bindings of the unit variables it reached,
+    // which re-bind the containers they already hold (ADR-20414).
+    let default = match default {
+        crate::ast::Expr::Literal(default) => default,
+        crate::ast::Expr::PhaserExpr {
+            kind: PhaserKind::Begin,
+            body,
+        } if super::prologue_effects::is_replay(body) => match body.last() {
+            Some(Stmt::Expr(crate::ast::Expr::Literal(default))) => default,
+            _ => return None,
+        },
+        _ => return None,
     };
     if trait_name != "default" {
         return None;
