@@ -42,6 +42,7 @@ pub(super) use type_constraint::{
     check_invalid_type_smiley, parse_implicit_invocant_marker, parse_of_type_constraint_chain,
     parse_type_constraint_expr, strip_type_capture,
 };
+pub(super) use where_constraint::parse_optional_where;
 
 /// This module's per-unit thread-locals, for [`crate::parser::unit_state::suspend`].
 // Cost: O(1).

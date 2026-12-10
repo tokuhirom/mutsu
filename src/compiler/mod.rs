@@ -1082,6 +1082,7 @@ mod attr_aggregate_slot;
 mod deferred_slip;
 mod expr_incdec_method;
 mod fatalize;
+mod for_param_where;
 mod lazy_named_arg;
 mod method_named_args;
 mod mop_macro_call;
@@ -5037,6 +5038,7 @@ impl Compiler {
         // @a, `for %h.kv -> \k, \v { v = ... }` writes back through the value).
         // The caller treats any sigilless for-param as rw (see `has_sigilless`
         // in `compile_stmt`), so they must NOT be marked readonly here.
+        Self::push_for_param_where_checks(param, param_def, params, params_def, &mut bind_stmts);
         bind_stmts
     }
 
