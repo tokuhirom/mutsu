@@ -3498,7 +3498,12 @@ impl Interpreter {
                             // `inner(\container)` calling `Replace.replace(container)`).
                             let writeback_source =
                                 self.resolve_sigilless_alias_source_name(&source_name);
-                            raw_aggregate_root = writeback_source.starts_with(['@', '%']);
+                            // A sigilless term relaying an aggregate it was
+                            // bound to (`sub o(\h) { i(h) }` given `@a`) holds
+                            // that very node too; the node check below decides.
+                            raw_aggregate_root = writeback_source.starts_with(['@', '%'])
+                                || writeback_source
+                                    .starts_with(crate::runtime::term_names::TERM_PREFIX);
                             // Preserve the caller slot even when the compiler did not attach
                             // an arg-source descriptor (for example a raw parameter reached
                             // through a multi candidate). Nested calls can report the same
