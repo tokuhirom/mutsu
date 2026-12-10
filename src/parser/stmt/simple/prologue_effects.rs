@@ -173,7 +173,7 @@ impl<'ast> Visit<'ast> for Finder {
 /// literal containers, then a literal value. No source spells a literal
 /// container, so no `BEGIN` the program wrote has this shape.
 // Cost: O(s), s = statements of `body`.
-fn is_replay(body: &[Stmt]) -> bool {
+pub(super) fn is_replay(body: &[Stmt]) -> bool {
     let Some(Stmt::Expr(tail)) = body.last() else {
         return false;
     };
