@@ -472,6 +472,14 @@ impl Interpreter {
                 if let Some(new_value) = updated {
                     if has_proxy {
                         self.store_proxy_lvalue(&into_target_raw.unwrap(), new_value)?;
+                    } else if let Some(target) = into_target.as_ref().map(|t| t.clone().into_deref())
+                        && Self::container_rebuild_in_place(&target, &new_value).is_some()
+                    {
+                        // The `:into` argument is the caller's aggregate itself:
+                        // the rebuilt buckets are copied into its own node, so
+                        // every holder of it (the caller's slot, a closure, a
+                        // `:=` alias) sees them and no name is resolved
+                        // (ADR-19693 D1, stage 5).
                     } else if let Some(ref vname) = into_varname {
                         // ADR-0039 slice 2: `:into(%h)` mutates the CALLER's
                         // hash, so the rebuilt buckets must be written through
