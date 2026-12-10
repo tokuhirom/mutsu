@@ -272,9 +272,9 @@ impl Interpreter {
             // `exec_scalar_incdec_named` instead (`vm_call_func_ops.rs`), so
             // only an indexed `VarRef` or the re-entrant path, which has no
             // frame to reach the variable's container through, write by name.
-            // TODO: compile to bytecode -- the re-entrant callers
-            // (`resolution_call_sub.rs`, `builtins_operators_fallback.rs`)
-            // should hand the operand's container, not its name (ADR-19693).
+            // TODO: the re-entrant callers (`resolution_call_sub.rs`,
+            // `builtins_operators_fallback.rs`) should hand the operand's
+            // container, not its name (ADR-19693 D1); this path predates it.
             self.assign_varref_target(&name, index, new.clone())?;
             self.pending_rw_writeback_sources.push(name);
         } else {
