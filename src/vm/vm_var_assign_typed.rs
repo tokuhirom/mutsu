@@ -793,6 +793,9 @@ impl Interpreter {
             self.stack.push(joined);
             return Ok(());
         }
+        if self.stack[start..].iter().any(Value::is_junction_value) {
+            return self.string_concat_threading_junctions(start);
+        }
         let values: Vec<Value> = self.stack.drain(start..).collect();
         // Slice F: a user `.Str`/`.Stringy` method run during interpolation can
         // mutate a captured-outer caller lexical (`my $c; method Str {$c++; ...}`);

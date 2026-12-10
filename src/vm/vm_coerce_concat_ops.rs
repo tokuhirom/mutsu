@@ -509,6 +509,19 @@ impl Interpreter {
         ) {
             return Ok(v);
         }
+        // A Junction operand is coerced per eigenstate, as the operator it
+        // feeds autothreads over them: `any($obj) eq 'x'` compares `$obj`'s
+        // own `.Str`, not the pure stringifier's `Cls<id>` fallback.
+        if v.is_junction_value()
+            && let ValueView::Junction { kind, values } = v.view()
+        {
+            let values = values.clone();
+            let mut coerced = Vec::with_capacity(values.len());
+            for item in values.iter() {
+                coerced.push(self.coerce_stringy_operand(item.clone())?);
+            }
+            return Ok(Value::junction(kind, coerced));
+        }
         // An exact `ObjAt` / `ValueObjAt` instance (`.WHICH`) is its identity
         // text unless the program gave the class a stringifier. None of the
         // probes below (Proxy, Seq, Failure, Nil, mixin, list, subclass) can
@@ -779,12 +792,10 @@ impl Interpreter {
                 .collect::<Result<Vec<_>, _>>()?;
             return Ok(Value::junction(kind, results));
         }
-        // Each eigenstate asks the user candidates again, as the threaded
-        // arithmetic ops do.
-        if let Some(value) = self.try_user_concat(&left, &right)? {
-            return Ok(value);
-        }
-        Self::concat_values(left, right)
+        // Each eigenstate pair is an ordinary `~`: it asks the user candidates
+        // again, as the threaded arithmetic ops do, and coerces each operand
+        // through its own `.Stringy`/`.Str` (`any($obj) ~ 'x'`).
+        self.infix_concat(left, right)
     }
 
     fn swap_junction_kinds(
