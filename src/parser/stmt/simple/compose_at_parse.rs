@@ -117,13 +117,30 @@ fn does_names(body: &[Stmt]) -> Vec<String> {
 
 /// Whether `stmt`, a statement of a role body, runs when a class composes
 /// the role rather than when the role is declared: an expression or an
-/// assignment, or a plain `my` variable (`role R { @log.push(1) }`). The
+/// assignment, or a plain `my` variable (`role R { @log.push(1) }`), bound
+/// or not (`my $w := $z`). The
 /// declaration registers the role without running it, so the parse
 /// composes such a role; the class that composes it runs it (#20911).
 // Cost: O(1).
 fn runs_at_composition(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::Expr(_) | Stmt::Assign { .. } => true,
+        Stmt::VarDecl { .. } => is_plain_running_my(stmt),
+        // A binding declaration (`my $w := $z`), under the same rule.
+        Stmt::Ast(node) => match node.as_ref() {
+            ParsedStmt::BindDecl(decl) => is_plain_running_my(decl),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Whether `stmt` is a plain `my` variable declaration that runs something
+/// (an initializer or a binding): no `our`, `state`, dynamic, exported,
+/// constant or trait-carrying one.
+// Cost: O(1).
+fn is_plain_running_my(stmt: &Stmt) -> bool {
+    match stmt {
         Stmt::VarDecl {
             is_our: false,
             is_state: false,
