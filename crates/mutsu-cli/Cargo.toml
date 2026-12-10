@@ -1,0 +1,77 @@
+[package]
+# The `mutsu` and `mzef` binaries (ADR-20842). The interpreter itself is the
+# `mutsu` library at the repository root; this crate is the thin layer that
+# turns it into the shipped command line: argument parsing, the process's
+# allocator, the link layout (`build.rs`) and the feature set a release wants.
+name = "mutsu-cli"
+description = "The mutsu and mzef command-line binaries"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Integration tests are two binaries, not one per `tests/*.rs` file: each
+# target links the whole library, and forty-odd links dominated the debug
+# test build. The roots declare every file as a module (see
+# `tests/integration.rs`); `make check-integration-tests` keeps them complete.
+# They stay at the repository root's `tests/`, where `src/` and `docs/` quote
+# their paths, and belong to this crate because they run the `mutsu` binary
+# (`CARGO_BIN_EXE_mutsu`).
+autotests = false
+
+[[bin]]
+name = "mutsu"
+path = "src/main.rs"
+# Its name is the library's: documenting both would collide in `target/doc`.
+doc = false
+
+[[bin]]
+name = "mzef"
+path = "src/bin/mzef.rs"
+
+[[test]]
+name = "integration"
+path = "../../tests/integration.rs"
+
+[[test]]
+name = "alloc_budget"
+path = "../../tests/alloc_budget.rs"
+
+[features]
+# What a shipped `mutsu` is built with. The library's own defaults are empty;
+# each feature here turns on the library's feature of the same name, so
+# `--no-default-features --features native` means the same at the workspace
+# root as it did when the binaries were part of the library package.
+default = ["native", "jit", "jemalloc"]
+native = ["mutsu/native"]
+jit = ["mutsu/jit"]
+# Measurement-only (`src/alloc_stats.rs`): the library installs a counting
+# `#[global_allocator]`, so jemalloc stands down (`src/main.rs`).
+alloc-stats = ["mutsu/alloc-stats"]
+# jemalloc as the process's `#[global_allocator]` for Rust allocations
+# (ADR-19198). A separate feature, not part of `native`, so that the Miri job
+# (`--no-default-features --features native`) never sees C, and so that
+# `--no-default-features --features native,jit` builds a glibc-malloc binary
+# for an A/B measurement. Never compiled for wasm32.
+jemalloc = ["dep:tikv-jemallocator"]
+
+[dependencies]
+mutsu = { path = "../..", default-features = false }
+
+[dev-dependencies]
+# The integration tests read the profiler's JSON output and name crash
+# signals. Both crates are already the library's own dependencies, so these
+# add nothing to the graph.
+serde_json = "1"
+libc = "0.2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# KEEP (c), ADR-19198: jemalloc as the global allocator. glibc malloc/free
+# were 10-20% of instructions on the allocation-heavy rows; this measured
+# -10..-14% wall time on bench-class and bench-json-fast-encode. TiKV's
+# maintained fork of the `jemallocator` crate (rustc ships the same one).
+# Pulls in only `libc` and, at build time, `cc` (both already in the graph);
+# builds jemalloc 5.3 from vendored C with `make`. Symbols are `_rjem_`-
+# prefixed, so C libraries keep the platform malloc. A target-specific
+# dependency so that no wasm32 build tries to compile its C. The dependency
+# policy at the top of the root `Cargo.toml` applies here too.
+tikv-jemallocator = { version = "0.7", optional = true }

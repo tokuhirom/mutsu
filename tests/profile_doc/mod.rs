@@ -30,7 +30,7 @@ pub struct Profiled {
 /// reported locations are a real path rather than `-e`, and two test binaries
 /// running at once cannot collide.
 pub fn fixture_path(tag: &str, source: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+    let dir = Path::new(env!("MUTSU_REPO_ROOT")).join("tmp");
     std::fs::create_dir_all(&dir).expect("cannot create tmp/");
     let path = dir.join(format!("profile-{tag}-{}.raku", std::process::id()));
     std::fs::write(&path, source).expect("cannot write the fixture");
@@ -42,13 +42,11 @@ pub fn fixture_path(tag: &str, source: &str) -> PathBuf {
 /// `MUTSU_VM_STATS=1` rides along because two gates compare the JIT's hooks
 /// against the interpreter's and need to know the JIT actually entered.
 pub fn profile(path: &Path, envs: &[(&str, &str)]) -> Profiled {
-    let out = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
-        .join(format!(
-            "profile-doc-{}-{}.json",
-            std::process::id(),
-            next_serial(),
-        ));
+    let out = Path::new(env!("MUTSU_REPO_ROOT")).join("tmp").join(format!(
+        "profile-doc-{}-{}.json",
+        std::process::id(),
+        next_serial(),
+    ));
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mutsu"));
     cmd.arg(format!("--profile={}", out.display()))
         .arg("--profile-report=json");

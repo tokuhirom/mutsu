@@ -85,7 +85,7 @@ fn mzef_installs_tests_lists_and_uninstalls_a_local_dist() {
     std::fs::create_dir_all(&home).expect("create scratch HOME");
     let dist = root.join("dist");
     copy_tree(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mzef-dist"),
+        &Path::new(env!("MUTSU_REPO_ROOT")).join("tests/fixtures/mzef-dist"),
         &dist,
     );
     let dist_arg = dist.to_str().expect("utf-8 scratch path");
@@ -177,7 +177,7 @@ fn mzef_install_with_failing_tests_exits_nonzero() {
     std::fs::create_dir_all(&home).expect("create scratch HOME");
     let dist = root.join("dist");
     copy_tree(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mzef-dist"),
+        &Path::new(env!("MUTSU_REPO_ROOT")).join("tests/fixtures/mzef-dist"),
         &dist,
     );
     std::fs::write(

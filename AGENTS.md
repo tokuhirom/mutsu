@@ -155,9 +155,12 @@ work, so free space with the `reclaim-disk` skill and continue.
 
 ## Build, run and test
 
-- Build: `cargo build`. Two binaries ship: `mutsu` (`src/main.rs`) and `mzef` (`src/bin/mzef.rs`, a
-  thin re-exec shim over vendored Zef — see `docs/mzef-install-pipeline.md`); touching CLI wiring
-  or adding a `[[bin]]` means remembering both.
+- Build: `cargo build`. The root package is the interpreter library alone; the binaries live in
+  `crates/mutsu-cli` ([ADR-20842](docs/adr/20842-crate-layout-library-and-thin-outer-crates.md)).
+  Two binaries ship: `mutsu` (`crates/mutsu-cli/src/main.rs`) and `mzef`
+  (`crates/mutsu-cli/src/bin/mzef.rs`, a thin re-exec shim over vendored Zef — see
+  `docs/mzef-install-pipeline.md`); touching CLI wiring or adding a `[[bin]]` means remembering
+  both. The library's default features are empty; the CLI crate picks the shipped ones.
 - Run: `./target/debug/mutsu <file>` or `-e '<code>'`. **Always wrap it in `timeout 30`** — parsing
   or execution can hang. `--dump-ast` prints the AST; `--help` lists the rest.
 - Module search order, highest first: `use lib` → `-I <path>` → `MUTSULIB` (colon-separated) →

@@ -9,7 +9,7 @@ network access.
 ## `zef/` — the bundled package manager (drives `mzef`)
 
 mutsu ships the real upstream [Zef](https://github.com/ugexe/zef) as its package
-manager rather than reimplementing one. The `mzef` command (`src/bin/mzef.rs`)
+manager rather than reimplementing one. The `mzef` command (`crates/mutsu-cli/src/bin/mzef.rs`)
 is a thin shim that runs this vendored tree under the mutsu interpreter:
 
 ```text

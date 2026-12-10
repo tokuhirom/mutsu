@@ -115,7 +115,7 @@ names the family:
 - `parser::parse_program()` maps parse failures to `RuntimeError` with structured metadata:
   - `code`: `RuntimeErrorCode::{ParseUnparsed, ParseExpected, ParseGeneric}`
   - `line`, `column`: 1-based source location where available
-- CLI output (`main.rs`) prints this metadata as a separate line (`metadata: code=..., line=..., column=...`) to make failures easier to inspect and machine-process.
+- CLI output (`crates/mutsu-cli/src/main.rs`) prints this metadata as a separate line (`metadata: code=..., line=..., column=...`) to make failures easier to inspect and machine-process.
 
 ## Raku's context-dependent parsing (slangs)
 

@@ -147,7 +147,7 @@ When adding/changing grammar:
 
 ## CLI diagnostics
 
-- `src/main.rs` prints parser/runtime errors via a shared formatter.
+- `crates/mutsu-cli/src/main.rs` prints parser/runtime errors via a shared formatter.
 - When present, structured metadata is emitted as:
   - `metadata: code=PARSE_..., kind=parse, line=N, column=M`
 - This keeps human-readable error text while giving stable fields for tooling.

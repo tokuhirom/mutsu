@@ -438,7 +438,7 @@ one worker *must* share with that worker.
 zef is now vendored **inside this repo** at `vendor/zef/` (version 1.1.3,
 `ugexe/zef@0aa54f5`, Artistic-2.0; lib + bin + resources + LICENSE/META6,
 upstream tests/CI/precomp excluded — see `vendor/README.md`), and a second
-cargo binary `mzef` (`src/bin/mzef.rs`) ships it:
+cargo binary `mzef` (`crates/mutsu-cli/src/bin/mzef.rs`) ships it:
 
 ```text
 mzef install <dist>   ==>   mutsu -I vendor/zef/lib vendor/zef/bin/zef install <dist>
@@ -485,7 +485,7 @@ must place `vendor/zef` at `<prefix>/share/mutsu/zef` next to `bin/mutsu` and
 
 (Moved here from `AGENTS.md`.)
 
-- **Two binaries ship, not one.** `src/main.rs` builds `mutsu` (the interpreter); `src/bin/mzef.rs`
+- **Two binaries ship, not one.** `crates/mutsu-cli/src/main.rs` builds `mutsu` (the interpreter); `crates/mutsu-cli/src/bin/mzef.rs`
   builds `mzef` (the bundled package manager). When you add a `[[bin]]`/test or touch CLI wiring,
   remember both — `cargo build` and `make test` build/exercise both, and `tests/mzef_shim.rs` pins
   the shim's path resolution.

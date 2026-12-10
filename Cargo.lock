@@ -755,10 +755,19 @@ dependencies = [
  "serde",
  "serde_json",
  "stacker",
- "tikv-jemallocator",
  "unicode-normalization",
  "unicode_names2",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "mutsu-cli"
+version = "1.0.0"
+dependencies = [
+ "libc",
+ "mutsu",
+ "serde_json",
+ "tikv-jemallocator",
 ]
 
 [[package]]

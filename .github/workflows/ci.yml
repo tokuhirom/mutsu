@@ -283,8 +283,8 @@ jobs:
         run: make check-t-layout
 
       - name: Every tests/*.rs is in an integration-test binary
-        # Cargo.toml sets `autotests = false` (two test binaries instead of
-        # one link of the whole library per file), so a tests/*.rs file that
+        # crates/mutsu-cli/Cargo.toml sets `autotests = false` (two test binaries
+        # instead of one link of the whole library per file), so a tests/*.rs file that
         # neither root declares as a module would silently never run.
         run: make check-integration-tests
 
@@ -498,8 +498,8 @@ jobs:
         # The server lives in this repository precisely so a parser change that
         # breaks it fails here rather than silently in a separate repo
         # (ADR-0065 D7). `cargo build`/`cargo test` at the root build only the
-        # `mutsu` package (see `default-members` in the root Cargo.toml), so the
-        # crate needs its own step. `--all-targets` lints its tests too: the
+        # library and the binaries (`default-members` in the root Cargo.toml:
+        # `mutsu` and `mutsu-cli`), so the server needs its own step. `--all-targets` lints its tests too: the
         # positional assertions are the only thing standing between a wrong
         # range and a consumer that will never report one (D5).
         run: |
@@ -1033,7 +1033,7 @@ jobs:
         # platform-gated paths (`#[cfg(unix)]` filesystem calls, the worker
         # pool, NativeCall) compile out, and where unused locals and dead helpers
         # pile up unseen.
-        run: cargo clippy --target wasm32-unknown-unknown --no-default-features --features wasm --lib -- -D warnings
+        run: cargo clippy -p mutsu --target wasm32-unknown-unknown --no-default-features --features wasm --lib -- -D warnings
 
       - name: Clippy (alloc-stats measurement build)
         # The opt-in `alloc-stats` feature installs a counting
@@ -1157,11 +1157,11 @@ jobs:
           # The GC's stats and verify hooks read the clock and the environment.
           MIRIFLAGS: -Zmiri-disable-isolation
         run: |
-          cargo miri test --no-default-features --features native \
+          cargo miri test -p mutsu --no-default-features --features native \
             --lib gc:: -- --test-threads=1 --skip gc::soundness_smoke
-          cargo miri test --no-default-features --features native \
+          cargo miri test -p mutsu --no-default-features --features native \
             --lib value::native_cache_shapes -- --test-threads=1
-          cargo miri test --no-default-features --features native \
+          cargo miri test -p mutsu --no-default-features --features native \
             --lib value::seq_body_shapes -- --test-threads=1
 
       # Step 2 — the VM-level half (`gc::soundness_smoke`): a real `Interpreter`
@@ -1182,7 +1182,7 @@ jobs:
         env:
           MIRIFLAGS: -Zmiri-disable-isolation -Zmiri-ignore-leaks
         run: |
-          cargo miri test --no-default-features --features native \
+          cargo miri test -p mutsu --no-default-features --features native \
             --lib gc::soundness_smoke -- --test-threads=1
 
   # ADR-8069 / ADR-18637's lock-free cell reads under Miri, as a job of its
@@ -1231,11 +1231,11 @@ jobs:
         env:
           MIRIFLAGS: -Zmiri-disable-isolation -Zmiri-ignore-leaks -Zmiri-tree-borrows
         run: |
-          cargo miri test --no-default-features --features native \
+          cargo miri test -p mutsu --no-default-features --features native \
             --lib value::cell_publish -- --test-threads=1
           # ADR-18752's shared-side stores ride on the snapshot run: a second
           # filter costs ~12 s, a separate invocation ~34 s of Miri startup.
-          cargo miri test --no-default-features --features native \
+          cargo miri test -p mutsu --no-default-features --features native \
             --lib -- --test-threads=1 value::cell_snapshot value::array_shared_store
 
   wasm-e2e:

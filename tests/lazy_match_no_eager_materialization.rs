@@ -13,7 +13,7 @@ use std::process::Command;
 
 #[test]
 fn grammar_parse_does_not_eagerly_materialize_every_leaf_match() {
-    let bench = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    let bench = std::path::Path::new(env!("MUTSU_REPO_ROOT"))
         .join("benchmarks")
         .join("bench-yaml-parse.raku");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mutsu"));

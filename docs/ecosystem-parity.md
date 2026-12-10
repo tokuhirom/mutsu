@@ -547,7 +547,7 @@ re-measure after a fix is fine in either.
 
 ```sh
 apt-get install bubblewrap          # required; the sweep refuses to run a corpus without it
-touch src/main.rs && cargo build --release   # a stale binary is measured silently otherwise
+touch crates/mutsu-cli/src/main.rs && cargo build --release   # a stale binary is measured silently otherwise
 scripts/ecosystem-ledger.sh worktree tmp/ledger     # the ledger, plus a git checkout of it
 scripts/ecosystem-sweep.py --prefix A --jobs 8      # ~10-15 min, to check the setup
 scripts/ecosystem-sweep.py --all --jobs 8           # ~2.5 h

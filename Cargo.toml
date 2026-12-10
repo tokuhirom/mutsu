@@ -1,43 +1,53 @@
 [workspace]
-# The language server (ADR-0065 D7) must track mutsu's parser in lock-step, so it
-# lives in this repository rather than its own — but in its own crate, so its
-# JSON-RPC dependencies stay out of the interpreter's dependency tree, in the
-# style of the existing native/wasm/jit feature split.
+# The crate layout (ADR-20842): the root package `mutsu` is the interpreter as
+# a library and nothing else; what is built *from* it lives in thin crates
+# under `crates/`:
 #
-# `default-members` keeps a bare `cargo build` / `cargo test` at the repo root
-# meaning exactly what it meant before this became a workspace: the `mutsu`
-# package. The server is built and tested explicitly (`-p mutsu-lsp`), which is
-# what CI does.
-members = ["crates/mutsu-lsp"]
+# - `crates/mutsu-cli`: the `mutsu` and `mzef` binaries, their build script
+#   (link layout) and the integration tests that run the binary. It picks the
+#   features a shipped binary wants (`native`, `jit`, `jemalloc`), so the
+#   library's own defaults can stay empty for an embedder.
+# - `crates/mutsu-lsp`: the language server (ADR-0065 D7). It tracks mutsu's
+#   parser in lock-step, so it lives in this repository, but in its own crate,
+#   so its JSON-RPC dependencies stay out of the interpreter's tree.
+#
+# `default-members` makes a bare `cargo build` / `cargo test` at the repo root
+# build what it built before the split: the library (and its unit tests) and
+# the two binaries (and the integration tests), with the binary's features,
+# which cargo unifies onto the library in that one invocation. The server is
+# built and tested explicitly (`-p mutsu-lsp`), which is what CI does.
+members = ["crates/mutsu-cli", "crates/mutsu-lsp"]
 # The loom model of ADR-18637 is its own workspace, so loom stays out of this one.
 exclude = ["crates/loom-cell-snapshot"]
-default-members = ["."]
+default-members = [".", "crates/mutsu-cli"]
 
-[package]
-name = "mutsu"
+# One version for the library and the binaries: the release bump PR changes
+# only this line (the `cut-release` skill). `mutsu-lsp` keeps its own.
+[workspace.package]
 version = "1.0.0"
 edition = "2024"
 rust-version = "1.100.0"
 license = "Artistic-2.0"
-# Integration tests are two binaries, not one per `tests/*.rs` file: each
-# target links the whole library, and forty-odd links dominated the debug
-# test build. The roots declare every file as a module (see
-# `tests/integration.rs`); `make check-integration-tests` keeps them complete.
+
+[package]
+name = "mutsu"
+description = "A Raku interpreter, as a library. Its Rust API is not stable (ADR-20842)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# The integration tests under `tests/` belong to `crates/mutsu-cli`, which
+# declares them by path: they run the `mutsu` binary. This package has none.
 autotests = false
 
-[[test]]
-name = "integration"
-path = "tests/integration.rs"
-
-[[test]]
-name = "alloc_budget"
-path = "tests/alloc_budget.rs"
-
 [lib]
+# `cdylib` is the wasm build's (wasm-pack builds this package).
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["native", "jit", "jemalloc"]
+# Empty: an embedder opts in to what it needs. The `mutsu` binary's features
+# are chosen by `crates/mutsu-cli` (native, jit, jemalloc).
+default = []
 native = ["rustyline", "libc", "libloading", "libffi", "stacker"]
 wasm = ["wasm-bindgen", "console_error_panic_hook"]
 # NativeCall (C FFI) support — gated under `native`; wasm builds cannot do FFI.
@@ -48,12 +58,6 @@ libffi = ["dep:libffi"]
 # `alloc_scope!` expand to a real guard. Never enable it for a timing run or a
 # shipped binary. See todo/perf/adr0019-g3-diffuse-bless-allocation-cost.md.
 alloc-stats = []
-# jemalloc as the process's `#[global_allocator]` for Rust allocations
-# (ADR-19198). A separate feature, not part of `native`, so that the Miri job
-# (`--no-default-features --features native`) never sees C, and so that
-# `--no-default-features --features native,jit` builds a glibc-malloc binary
-# for an A/B measurement. Never compiled for wasm32 (see `src/lib.rs`).
-jemalloc = ["dep:tikv-jemallocator"]
 # Cranelift method JIT (ADR-0004, layer 4). Compiled in by default but inert
 # unless MUTSU_JIT=on at runtime. Disable for targets Cranelift can't build on.
 jit = [
@@ -172,16 +176,7 @@ cranelift-jit = { version = "0.138", optional = true }
 cranelift-module = { version = "0.138", optional = true }
 cranelift-native = { version = "0.138", optional = true }
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# KEEP (c), ADR-19198: jemalloc as the global allocator. glibc malloc/free
-# were 10-20% of instructions on the allocation-heavy rows; this measured
-# -10..-14% wall time on bench-class and bench-json-fast-encode. TiKV's
-# maintained fork of the `jemallocator` crate (rustc ships the same one).
-# Pulls in only `libc` and, at build time, `cc` (both already in the graph);
-# builds jemalloc 5.3 from vendored C with `make`. Symbols are `_rjem_`-
-# prefixed, so C libraries keep the platform malloc. A target-specific
-# dependency so that no wasm32 build tries to compile its C.
-tikv-jemallocator = { version = "0.7", optional = true }
+# jemalloc (ADR-19198) is the binary's allocator: `crates/mutsu-cli` depends on it.
 
 [dev-dependencies]
 # Used only by `builtins::unicode_name_gen` to (re)generate and verify the
