@@ -13,6 +13,7 @@ mod binding_signature;
 mod checked_param_copy;
 mod caller_slot_promote;
 mod capture_param_containers;
+pub(in crate::runtime) use capture_param_containers::CaptureSource;
 mod coercion;
 mod coercion_bind;
 pub(crate) mod compound_suffix_index;

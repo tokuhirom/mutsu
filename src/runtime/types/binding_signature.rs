@@ -1927,8 +1927,10 @@ impl Interpreter {
                                 );
                                 vec![self.capture_positional_container(
                                     &remaining_positional[0],
-                                    arg_source,
-                                    source_slot,
+                                    crate::runtime::types::CaptureSource {
+                                        name: arg_source,
+                                        slot: source_slot,
+                                    },
                                     Some(&raw_alias_key),
                                     0,
                                     &mut rw_bindings,
@@ -1964,8 +1966,10 @@ impl Interpreter {
                                 );
                                 items.push(self.capture_positional_container(
                                     &raw_val,
-                                    arg_source,
-                                    source_slot,
+                                    crate::runtime::types::CaptureSource {
+                                        name: arg_source,
+                                        slot: source_slot,
+                                    },
                                     Some(&raw_alias_key),
                                     elem_idx,
                                     &mut rw_bindings,
@@ -2065,7 +2069,6 @@ impl Interpreter {
                                     key,
                                     val,
                                     arg_source,
-                                    val.varref_slot().filter(|slot| *slot != u32::MAX),
                                     capture_key,
                                     &mut rw_bindings,
                                     param_defs,
@@ -2085,8 +2088,10 @@ impl Interpreter {
                             );
                             let kept = self.capture_positional_container(
                                 raw_arg,
-                                arg_source,
-                                source_slot,
+                                crate::runtime::types::CaptureSource {
+                                    name: arg_source,
+                                    slot: source_slot,
+                                },
                                 capture_key,
                                 elem_idx,
                                 &mut rw_bindings,
@@ -2194,7 +2199,6 @@ impl Interpreter {
                                 k,
                                 v,
                                 arg_source,
-                                v.varref_slot().filter(|slot| *slot != u32::MAX),
                                 capture_key,
                                 &mut rw_bindings,
                                 param_defs,

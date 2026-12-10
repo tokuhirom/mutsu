@@ -128,8 +128,10 @@ impl Interpreter {
                         Self::arg_source_slot(raw, source.map(String::as_str), arg_source_slots);
                     positional.push(self.capture_positional_container(
                         raw,
-                        source,
-                        source_slot,
+                        crate::runtime::types::CaptureSource {
+                            name: source,
+                            slot: source_slot,
+                        },
                         Some(&key_str),
                         elem_idx,
                         rw_bindings,
