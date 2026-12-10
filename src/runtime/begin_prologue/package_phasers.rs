@@ -208,8 +208,10 @@ impl Mover<'_> {
     /// with the package body, they would run in the prologue, ahead of the
     /// unit's own INITs and before its variables hold their pad containers.
     /// Each one's value goes to a unit-level slot the code block reads. A
-    /// declaration whose phasers read anything of the match (`$/`, `$¢`,
-    /// `self`), a parameter or a name the pattern declares keeps them.
+    /// declaration whose phasers read `self`, a parameter or a name the
+    /// pattern declares keeps them. A match variable (`$/`, `$¢`) is not
+    /// local: an INIT runs before any match, so rakudo's sees it undefined,
+    /// as the unit's is then.
     fn regex_decl(
         &mut self,
         body: &mut Vec<Stmt>,
@@ -221,7 +223,7 @@ impl Mover<'_> {
             crate::ast_visit::walk_regex_tree(&mut declared, tree);
             locals.extend(declared.0);
         }
-        locals.extend(["/", "¢", "self"].map(String::from));
+        locals.insert("self".to_string());
         let lifted =
             crate::runtime::phasers::decl_regex::lift_declaration_phasers_if(body, source_regex, |b| {
                 movable(b, &locals, false)
