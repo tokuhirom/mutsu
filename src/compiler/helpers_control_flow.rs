@@ -398,8 +398,7 @@ impl Compiler {
                 // `binding_var` is a trait-less parameter (`is_simple_if_binding`),
                 // so a `$` one is readonly (#20922). The hidden condition scalar
                 // of any other signature is not the parameter.
-                pointy_readonly: !is_term
-                    && !crate::rakuast::if_branch::is_if_bind_tmp(&bare_name),
+                pointy_readonly: !is_term && !crate::rakuast::if_branch::is_if_bind_tmp(&bare_name),
                 ..Default::default()
             },
             anonymous: false,
