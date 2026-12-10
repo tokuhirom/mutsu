@@ -112,6 +112,14 @@ impl Compiler {
         // reachable only through a method (CSS::Module's
         // `AtFontFace.module`) still gets its classes registered.
         method_compiler.unit_use_ctx = std::sync::Arc::clone(&self.unit_use_ctx);
+        // Which scalars the body rebinds is scanned over the method's own body:
+        // the method compiler sees no enclosing scope's verdicts (design
+        // decision 2), so only its own declarations are asked about, and only
+        // its body (and the closures in it) can rebind them. Left unscanned,
+        // no `my $x := 5` or readonly `if`/`with` pointy parameter of a method
+        // was ever readonly (ADR-19693 D2, #20922).
+        method_compiler.rebound_scalars =
+            std::sync::Arc::new(super::rebound_scalars::rebound_scalars(body));
         method_compiler.set_current_package(package_name.to_string());
         method_compiler.current_distribution = self.current_distribution.clone();
         method_compiler.lexically_in_method = true;
