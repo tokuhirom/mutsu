@@ -644,6 +644,27 @@ impl Interpreter {
         // `undefine` is rw — it returns the container after clearing it.
         if name == "undefine" && call_args.len() == 1 {
             let target = &call_args[0];
+            // The VM bound the argument's own container
+            // (`box_named_sub_lvalue_target`, ADR-19693 D1): write into it.
+            // Undefining is assigning `Nil` (the container's default comes
+            // back), and it happens before the assignment, which may then
+            // refuse the value (`my Int $i; undefine($i) = "s"` leaves `Int`).
+            if let ValueView::ContainerRef(cell) = target.view() {
+                if let Some(Err(err)) = self.assign_lvalue_container(target, value.clone()) {
+                    let default = target_var_hint
+                        .as_deref()
+                        .and_then(|name| self.var_default(name).cloned())
+                        .unwrap_or_else(|| {
+                            let ty = crate::value::lookup_container_constraint(&cell)
+                                .unwrap_or_else(|| "Any".to_string());
+                            let base = crate::runtime::types::strip_type_smiley(&ty).0;
+                            Value::package(crate::symbol::Symbol::intern(base))
+                        });
+                    cell.store(default);
+                    return Err(err);
+                }
+                return Ok(value);
+            }
             let var_name = {
                 let mut found = None;
                 for (k, v) in self.env.iter() {
@@ -674,6 +695,12 @@ impl Interpreter {
         if name == "substr-rw" && !call_args.is_empty() {
             let target = call_args[0].clone();
             let method_args = call_args[1..].to_vec();
+            // The VM bound the variable's own container
+            // (`box_named_sub_lvalue_target`, ADR-19693 D1): the splice writes
+            // into it, and nothing is written back by name.
+            if target.is_container_ref() {
+                return self.assign_substr_rw(target_var_hint.as_deref(), target, method_args, value);
+            }
             let target_var = target_var_hint.clone().or_else(|| {
                 let mut found = None;
                 for (k, v) in self.env.iter() {
@@ -709,6 +736,10 @@ impl Interpreter {
         if name == "subbuf-rw" && !call_args.is_empty() {
             let target = call_args[0].clone();
             let method_args = call_args[1..].to_vec();
+            // The VM bound the variable's own container (ADR-19693 D1).
+            if target.is_container_ref() {
+                return self.assign_subbuf_rw(None, target, method_args, value);
+            }
             // We need to find the variable name for the target to update it.
             // Search the env for a variable whose value matches the target by identity.
             let target_var = target_var_hint.clone().or_else(|| {

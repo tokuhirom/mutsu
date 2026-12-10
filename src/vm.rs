@@ -595,6 +595,7 @@ mod vm_method_value;
 mod vm_mixin_type_new;
 mod vm_multidim_level_read;
 mod vm_named_root_guard;
+mod vm_named_sub_lvalue_target;
 mod vm_object_hash_keys;
 pub(crate) mod vm_op_diag;
 mod vm_proto_winner_light;

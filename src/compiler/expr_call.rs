@@ -351,7 +351,7 @@ impl Compiler {
             self.compile_expr_call_inner(name, &with_chain, false);
             return;
         }
-        if let Some(named) = Self::named_sub_lvalue_with_target_var(name, args) {
+        if let Some(named) = self.named_sub_lvalue_with_target_var(name, args) {
             self.compile_expr_call_inner(name, &named, false);
             return;
         }
@@ -401,7 +401,15 @@ impl Compiler {
     /// written as a plain scalar variable, append its name as a fourth argument
     /// -- the same hint `__mutsu_assign_method_lvalue` carries for the method
     /// form (`$t.substr-rw(...) = v`).
-    fn named_sub_lvalue_with_target_var(name: &Symbol, args: &[Expr]) -> Option<Vec<Expr>> {
+    ///
+    /// The variable's slot in this frame follows as a fifth argument
+    /// (`u32::MAX` for a name that is no local here), so the VM can bind the
+    /// variable's own container to the call (ADR-19693 D1) without guessing a
+    /// slot by name, which a shadowed name would get wrong. `undefine($v) = x`
+    /// carries both too: it is the same write into the first argument's
+    /// container.
+    // Cost: O(a), a = the call's arguments (copied once at compile time).
+    fn named_sub_lvalue_with_target_var(&self, name: &Symbol, args: &[Expr]) -> Option<Vec<Expr>> {
         let Some(crate::lvalue_call::LvalueCall::AssignNamedSub(call)) =
             crate::lvalue_call::classify(name.resolve().as_str(), args)
         else {
@@ -414,7 +422,10 @@ impl Compiler {
         let Expr::Literal(callee) = call.routine else {
             return None;
         };
-        if !matches!(callee.as_str(), Some("substr-rw" | "subbuf-rw")) {
+        if !matches!(
+            callee.as_str(),
+            Some("substr-rw" | "subbuf-rw" | "undefine")
+        ) {
             return None;
         }
         let Expr::ArrayLiteral(call_args) = call.call_args else {
@@ -423,8 +434,14 @@ impl Compiler {
         let Some(Expr::Var(var)) = call_args.first() else {
             return None;
         };
+        let slot = self
+            .local_map
+            .get(var.as_str())
+            .copied()
+            .unwrap_or(u32::MAX);
         let mut named = args.to_vec();
         named.push(Expr::Literal(Value::str(var.to_string())));
+        named.push(Expr::Literal(Value::int(i64::from(slot))));
         Some(named)
     }
 

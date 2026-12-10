@@ -1869,6 +1869,12 @@ impl Interpreter {
             let mut args = args;
             self.box_raw_lvalue_invocant(code, &mut args);
             args
+        } else if name == crate::lvalue_call::ASSIGN_NAMED_SUB && args.len() >= 5 {
+            // The same for the routine spelling (`substr-rw($v, ...) = x`):
+            // the first argument binds `$v`'s container (ADR-19693 D1).
+            let mut args = args;
+            self.box_named_sub_lvalue_target(code, &mut args);
+            args
         } else {
             args
         };

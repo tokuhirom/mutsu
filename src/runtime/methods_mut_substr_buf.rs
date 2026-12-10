@@ -178,6 +178,14 @@ impl Interpreter {
         method_args: Vec<Value>,
         value: Value,
     ) -> Result<Value, RuntimeError> {
+        // The routine spelling's first argument may arrive as the variable's
+        // own container (`box_named_sub_lvalue_target`, ADR-19693 D1): splice
+        // the Buf it holds, and store a rebuilt one into it.
+        let container = target.is_container_ref().then(|| target.clone());
+        let target = match &container {
+            Some(c) => c.deref_container(),
+            None => target,
+        };
         let new_bytes = if let ValueView::Instance { attributes, .. } = value.view() {
             buf_elems_or_empty(&attributes)
         } else {
@@ -246,7 +254,11 @@ impl Interpreter {
             let mut items = buf_elems_or_empty(&attributes);
             splice_window(&mut items, new_bytes);
             let new_buf = make_buf(class_name, items);
-            if let Some(var) = target_var {
+            if let Some(container) = &container {
+                if let Some(stored) = self.assign_lvalue_container(container, new_buf.clone()) {
+                    stored?;
+                }
+            } else if let Some(var) = target_var {
                 self.env.insert(var.to_string(), new_buf.clone());
             }
             return Ok(new_buf);
@@ -255,7 +267,11 @@ impl Interpreter {
         let mut items = Vec::new();
         splice_window(&mut items, new_bytes);
         let new_buf = make_buf(Symbol::intern("Buf"), items);
-        if let Some(var) = target_var {
+        if let Some(container) = &container {
+            if let Some(stored) = self.assign_lvalue_container(container, new_buf.clone()) {
+                stored?;
+            }
+        } else if let Some(var) = target_var {
             self.env.insert(var.to_string(), new_buf.clone());
         }
         Ok(new_buf)
