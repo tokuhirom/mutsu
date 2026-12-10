@@ -1332,7 +1332,23 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let new_val = self.maybe_wrap_native_int(name, name_sym, new_val);
         self.check_incdec_type_constraint_for(name, name_sym, &new_val)?;
-        self.store_scalar_by_name_for(name, name_sym, &new_val);
+        // A slot-only local (nothing reads it by name, `needs_env_sync`) has no
+        // env entry of its own: the by-name store would write an OUTER
+        // same-named variable's cell (`sub a($n is copy) { $n++ }` under a
+        // captured `my $n`). Its slot, mirrored below, is the whole variable,
+        // unless this frame's overlay holds its cell (`own_env_container_for_store`).
+        let slot_only = slot.is_some_and(|s| {
+            let s = s as usize;
+            code.locals.get(s).is_some_and(|local| local == name)
+                && !code.needs_env_sync.get(s).copied().unwrap_or(true)
+                && self
+                    .own_env_container_for_store(code, s, name, name_sym)
+                    .is_none()
+        }) && !name.starts_with('*')
+            && !code.mirrors_all_params();
+        if !slot_only {
+            self.store_scalar_by_name_for(name, name_sym, &new_val);
+        }
         // Track topic mutations for the rw-map writeback (`@a.map({ $_ += 1 })`).
         // A compound assign / inc-dec to `$_` lands here via the fused
         // `AtomicCompoundVar` path; the plain-assign path (`AssignExpr`) records

@@ -129,4 +129,36 @@ impl Interpreter {
             self.locals[idx] = container;
         }
     }
+
+    /// The container (a `ContainerRef` or `Proxy`) env holds under slot
+    /// `idx`'s name that a store into the slot may treat as the slot's own
+    /// variable. A local that something reads by name (`needs_env_sync`)
+    /// mirrors itself into env, so the whole chain answers for it. A
+    /// slot-only local has no env entry of its own: only this frame's
+    /// overlay can hold its cell (one an `EVAL`'d closure boxed), and a hit
+    /// further up the chain is an outer same-named variable --
+    /// `sub a($n is copy) { $n = 7 }` under a captured `my $n` wrote that
+    /// outer `$n`.
+    // Cost: O(1) -- one overlay probe, or the env chain walk of `get_for`.
+    pub(super) fn own_env_container_for_store(
+        &self,
+        code: &CompiledCode,
+        idx: usize,
+        name: &str,
+        name_sym: Option<Symbol>,
+    ) -> Option<Value> {
+        let hit = if code.needs_env_sync.get(idx).copied().unwrap_or(true) {
+            self.env().get_for(name, name_sym)
+        } else {
+            match name_sym {
+                Some(sym) => self.env().overlay_get_sym(sym),
+                None => self.env().overlay_get(name),
+            }
+        }?;
+        match hit.view() {
+            ValueView::ContainerRef(arc) => Some(Value::container_ref(arc.clone())),
+            ValueView::Proxy { .. } => Some(hit.clone()),
+            _ => None,
+        }
+    }
 }
