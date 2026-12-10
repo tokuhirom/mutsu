@@ -37,6 +37,13 @@ pub(in crate::parser) fn note_composed_role(decl: &Stmt, full: &str) {
     }
 }
 
+/// Forget the role `name` the parse composed: a lexical role of the same
+/// name declared since hides it.
+// Cost: O(|name|).
+pub(in crate::parser) fn forget_composed_role(name: &str) {
+    UNIT_COMPOSED_ROLES.with(|roles| roles.borrow_mut().remove(name));
+}
+
 /// Whether `name`, a role a class header `does`, is a role the parse
 /// composed, by the name the class's scope resolves it to. A name a scope
 /// around the class binds (a `my role R`) is that scope's, not the unit's.
@@ -448,6 +455,14 @@ fn is_declarative(stmt: &Stmt) -> bool {
             }),
             _ => false,
         },
+        // A `does` the lowering already took apart (`role Mid does Base`,
+        // `also does R`), under the same rule.
+        Stmt::DoesDecl {
+            name,
+            args: None,
+            from_is: false,
+            ..
+        } => does_composed_role(&name.resolve()),
         Stmt::MethodDecl {
             name_expr: None,
             is_our: false,

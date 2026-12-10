@@ -678,6 +678,17 @@ fn stmt_list_inner(
                     if composed && declarative {
                         super::simple::note_composed_role(decl, &full);
                     }
+                    // A lexical role is never composed at parse time: it
+                    // hides a role of its name a class there would `does`.
+                    if let Stmt::RoleDecl {
+                        is_lexical: true, ..
+                    } = decl
+                    {
+                        super::simple::note_composed_lexical_type(&name.resolve(), String::new());
+                        if !super::simple::in_nested_scope() {
+                            super::simple::forget_composed_role(&name.resolve());
+                        }
+                    }
                     // A parse-time `BEGIN` of this scope reaches a composed
                     // lexical class; one the parse did not compose hides an
                     // outer one of its name.

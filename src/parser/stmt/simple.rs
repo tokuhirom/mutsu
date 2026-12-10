@@ -40,7 +40,7 @@ pub(in crate::parser) use begin_scope_vars::scope_code_var_names;
 pub(in crate::parser) use begin_scope_vars::scope_lexical_types;
 pub(in crate::parser) use compose_at_parse::{
     compose_observable, composes_at_parse, enum_composes_at_parse, first_package_declaration,
-    lexical_class_site_key, lexical_subset_site_key, nested_parent_rebound, note_composed_role,
+    lexical_class_site_key, lexical_subset_site_key, nested_parent_rebound, note_composed_role, forget_composed_role,
 };
 mod control_stmts;
 mod io_stmts;
