@@ -1,0 +1,148 @@
+//! A Range whose endpoint is a user object doing `Real` (#20783).
+//!
+//! rakudo keeps the object as the endpoint (`(^$l).raku` is
+//! `0..^EC.new(n => 2)`) and iterates through its numeric value: the start
+//! is the object itself, each `.succ` is `.Bridge + 1`, and the end test
+//! compares against the end object's `.Bridge`. The pure range expansion
+//! (`value::to_list`) cannot call the object's `Bridge`, so the VM reads both
+//! bounds here and expands the numeric range they span.
+
+use super::*;
+
+impl Interpreter {
+    /// Whether `value` is a Range with a user-object endpoint.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn is_object_endpoint_range(value: &Value) -> bool {
+        matches!(value.view(), ValueView::GenericRange { start, end, .. }
+            if matches!(start.view(), ValueView::Instance { .. })
+                || matches!(end.view(), ValueView::Instance { .. }))
+    }
+
+    /// Whether `value` is an instance of a user class doing `Real`. A
+    /// built-in class (`Duration`, `Date`) keeps the pure range paths.
+    // Cost: O(r), r = roles of the class.
+    pub(super) fn is_real_object(&mut self, value: &Value) -> bool {
+        match value.view() {
+            ValueView::Instance { class_name, .. }
+                if crate::builtin_types::catalog::builtin_type_info(class_name.as_str())
+                    .is_none() =>
+            {
+                self.is_real_role_object(value)
+            }
+            _ => false,
+        }
+    }
+
+    /// The elements of a Range whose endpoint is an object doing `Real`, as a
+    /// List; `None` for any other value, or when a bound is not finite (the
+    /// unbounded-range paths handle those).
+    // Cost: O(n), n = elements of the range, plus one `.Bridge` call per
+    // object endpoint.
+    pub(super) fn object_endpoint_range_list(
+        &mut self,
+        value: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let ValueView::GenericRange {
+            start,
+            end,
+            excl_start,
+            excl_end,
+        } = value.view()
+        else {
+            return Ok(None);
+        };
+        let start_obj = self.is_real_object(start);
+        let end_obj = self.is_real_object(end);
+        if !start_obj && !end_obj {
+            return Ok(None);
+        }
+        let low = self.range_endpoint_bridge(start, start_obj)?;
+        let high = self.range_endpoint_bridge(end, end_obj)?;
+        if !low.is_numeric()
+            || !high.is_numeric()
+            || !low.to_f64().is_finite()
+            || !high.to_f64().is_finite()
+        {
+            return Ok(None);
+        }
+        let numeric = Value::generic_range(low, high, excl_start, excl_end);
+        let mut items = crate::value::to_list::value_to_list(&numeric);
+        // The start object itself is the first element; its successors are
+        // numeric (`Real.succ` is `.Bridge + 1`).
+        if start_obj
+            && !excl_start
+            && let Some(first) = items.first_mut()
+        {
+            *first = start.as_ref().clone();
+        }
+        Ok(Some(Value::array(items)))
+    }
+
+    /// A method called on a Range with an endpoint object doing `Real` sees
+    /// the range's elements, except the methods that describe the range
+    /// itself (its bounds, its spelling, its type).
+    // Cost: O(1) for any other receiver; O(n) for such a range, n = its
+    // elements.
+    pub(super) fn object_endpoint_range_receiver(
+        &mut self,
+        receiver_idx: usize,
+        method: Symbol,
+    ) -> Result<(), RuntimeError> {
+        if !Self::is_object_endpoint_range(&self.stack[receiver_idx]) {
+            return Ok(());
+        }
+        if matches!(
+            method.as_str(),
+            "raku"
+                | "perl"
+                | "gist"
+                | "Str"
+                | "WHAT"
+                | "WHO"
+                | "HOW"
+                | "WHICH"
+                | "WHERE"
+                | "WHY"
+                | "VAR"
+                | "min"
+                | "max"
+                | "minmax"
+                | "bounds"
+                | "excludes-min"
+                | "excludes-max"
+                | "infinite"
+                | "is-int"
+                | "ACCEPTS"
+                | "Range"
+                | "clone"
+                | "new"
+                | "rand"
+                | "isa"
+                | "does"
+                | "can"
+                | "defined"
+                | "item"
+        ) {
+            return Ok(());
+        }
+        let range = self.stack[receiver_idx].clone();
+        if let Some(items) = self.object_endpoint_range_list(&range)? {
+            self.stack[receiver_idx] = items;
+        }
+        Ok(())
+    }
+
+    // Cost: O(1) plus the object's `Bridge`.
+    fn range_endpoint_bridge(
+        &mut self,
+        endpoint: &Value,
+        is_object: bool,
+    ) -> Result<Value, RuntimeError> {
+        if is_object {
+            self.vm_call_method_with_values(endpoint.clone(), "Bridge", vec![])
+        } else {
+            Ok(endpoint.clone())
+        }
+    }
+}

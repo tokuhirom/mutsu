@@ -161,6 +161,13 @@ impl Interpreter {
         }
 
         let mut iterable = self.stack.pop().unwrap();
+        // A Range with an endpoint object doing `Real` iterates through the
+        // object's `.Bridge` (#20783).
+        if Self::is_object_endpoint_range(&iterable)
+            && let Some(items) = self.object_endpoint_range_list(&iterable)?
+        {
+            iterable = items;
+        }
 
         // `for $raw { }` asks the BOOT collection for `.iterator`, which it
         // lacks (#12689).
