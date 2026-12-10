@@ -578,7 +578,8 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     let (after_traits, (traits, trait_args)) = parse_for_param_traits(rest)?;
     // `-> Int $v where -127 .. 127 { ... }` (Imlib2): a post-constraint, as
     // in any other signature.
-    let (after_where, where_constraint) = super::super::sub_param::parse_optional_where(after_traits)?;
+    let (after_where, where_constraint) =
+        super::super::sub_param::parse_optional_where(after_traits)?;
     rest = after_where;
 
     let (r, _) = ws(rest)?;
