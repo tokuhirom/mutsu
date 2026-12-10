@@ -47,12 +47,12 @@ impl IncrementOp {
         }
     }
 
-    fn increments(self) -> bool {
+    pub(crate) fn increments(self) -> bool {
         matches!(self, Self::PreInc | Self::PostInc)
     }
 
     /// `++$x` evaluates to the new value, `$x++` to the old one.
-    fn yields_old_value(self) -> bool {
+    pub(crate) fn yields_old_value(self) -> bool {
         matches!(self, Self::PostInc | Self::PostDec)
     }
 }
@@ -241,7 +241,6 @@ impl Interpreter {
         &mut self,
         op: IncrementOp,
         arg: &Value,
-        code: Option<&crate::opcode::CompiledCode>,
     ) -> Result<Value, RuntimeError> {
         let (source, raw, index) = match arg.as_varref() {
             Some((name, inner, index)) => (
@@ -269,13 +268,14 @@ impl Interpreter {
         };
         if let Some(name) = source {
             self.check_incdec_type_constraint(&name, &new)?;
-            match code {
-                Some(code) => self.store_core_increment_result(code, &name, index, &new)?,
-                // The re-entrant path has no frame to reach the richer store
-                // through; the `VarRef` name/index write is what a user `is rw`
-                // candidate would do from there too.
-                None => self.assign_varref_target(&name, index, new.clone())?,
-            }
+            // A whole-variable operand reached from a frame steps through
+            // `exec_scalar_incdec_named` instead (`vm_call_func_ops.rs`), so
+            // only an indexed `VarRef` or the re-entrant path, which has no
+            // frame to reach the variable's container through, write by name.
+            // TODO: the re-entrant callers (`resolution_call_sub.rs`,
+            // `builtins_operators_fallback.rs`) should hand the operand's
+            // container, not its name (ADR-19693 D1); this path predates it.
+            self.assign_varref_target(&name, index, new.clone())?;
             self.pending_rw_writeback_sources.push(name);
         } else {
             // An element operand (`@a[0]++`) arrives as its location.

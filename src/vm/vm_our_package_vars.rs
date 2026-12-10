@@ -38,7 +38,7 @@
 //! the loading scope's `my $s`. A plain `our $x` does have a single canonical
 //! home for both halves (`OpCode::DeclareOurScalar`'s `ContainerRef` cell), so
 //! the write chokepoints (`SetGlobal` and the read-modify-write ops, via
-//! `store_scalar_by_name`) write THROUGH that cell and suppress their bare
+//! `store_scalar_by_name_for`) write THROUGH that cell and suppress their bare
 //! stores. See `our_package_scalar_cell`.
 
 use super::*;
@@ -317,15 +317,10 @@ impl Interpreter {
     /// name is a package `our` scalar the write goes through its canonical
     /// cell and the bare stores are skipped; otherwise the ordinary bare-name
     /// store applies, exactly as before.
-    pub(crate) fn store_scalar_by_name(&mut self, name: &str, val: &Value) {
-        self.store_scalar_by_name_for(name, None, val)
-    }
-
-    /// [`Self::store_scalar_by_name`] for a caller that already holds `name`'s
-    /// interned form — the three read-modify-write ops, whose name operand is a
-    /// constant-pool index with a symbol memoized per chunk
-    /// ([`CompiledCode::const_sym`]). The env is `Symbol`-keyed, so the `&str`
-    /// form re-hashed the name on every `++`/`--`/`OP=`.
+    ///
+    /// `name_sym` is `name`'s interned form when the caller holds it (the
+    /// read-modify-write ops memoize one per chunk, [`CompiledCode::const_sym`]),
+    /// so the `Symbol`-keyed env is not re-hashed on every `++`/`--`/`OP=`.
     pub(crate) fn store_scalar_by_name_for(
         &mut self,
         name: &str,

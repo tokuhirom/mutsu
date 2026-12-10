@@ -494,7 +494,7 @@ impl Interpreter {
                     .cloned()
                 && self.core_increment_wins_over(&def, &call_args)
             {
-                return self.run_core_increment(op, arg, None);
+                return self.run_core_increment(op, arg);
             }
             return self.call_captured_multi_winner(
                 family_name.unwrap_or(""),
@@ -676,7 +676,7 @@ impl Interpreter {
         if let Some(op) = crate::runtime::native_increment_dispatch::IncrementOp::from_routine_name(name)
             && let [arg] = args
         {
-            return self.run_core_increment(op, arg, None);
+            return self.run_core_increment(op, arg);
         }
         if let Some(op) = name.strip_prefix("prefix:<").and_then(|s| s.strip_suffix('>'))
             && let [arg] = args

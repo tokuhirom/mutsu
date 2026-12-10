@@ -69,11 +69,35 @@ impl Interpreter {
                 return Ok(());
             }
         }
-        let attr_name = Self::const_str(code, name_idx).to_string();
-        self.sync_attr_local_from_cell_by_name(code, &attr_name);
-        let r = self.exec_scalar_incdec_inner(code, name_idx, slot, k);
+        self.exec_scalar_incdec_named(
+            code,
+            Self::const_str(code, name_idx),
+            code.const_sym(name_idx),
+            slot,
+            k,
+        )
+    }
+
+    /// The general body of [`Self::exec_scalar_incdec_op`] for the variable
+    /// `name` (whose interned form is `name_sym`), slot-held at `slot` when the
+    /// caller knows it. Also the store of a core `++`/`--` candidate that won
+    /// against a user `multi` (`vm_call_func_ops.rs`): that call reaches the
+    /// variable's own container exactly as the opcode does (a local, a shared
+    /// cell, a sigilless alias, a Proxy, a state or package variable), so it
+    /// leaves no by-name writeback for a call site to drain (ADR-19693 D1).
+    // Cost: as `exec_scalar_incdec_op`.
+    pub(crate) fn exec_scalar_incdec_named(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        name_sym: Symbol,
+        slot: Option<u32>,
+        k: IncDec,
+    ) -> Result<(), RuntimeError> {
+        self.sync_attr_local_from_cell_by_name(code, name);
+        let r = self.exec_scalar_incdec_inner(code, name, name_sym, slot, k);
         if r.is_ok() {
-            self.mirror_attr_local_to_cell_by_name(code, &attr_name);
+            self.mirror_attr_local_to_cell_by_name(code, name);
         }
         r
     }
@@ -197,17 +221,16 @@ impl Interpreter {
     fn exec_scalar_incdec_inner(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
+        name: &str,
+        // The name's interned form (memoized per chunk for the opcodes): the
+        // readonly registry, the env, and the type-constraint lane are all
+        // Symbol-keyed, and this op probes each of them once per step.
+        name_sym: Symbol,
         slot: Option<u32>,
         k: IncDec,
     ) -> Result<(), RuntimeError> {
         // Lazily convert pending alias bind names into local_bind_pairs.
         self.resolve_pending_alias_binds(code);
-        let name = Self::const_str(code, name_idx);
-        // The name's interned form, memoized per chunk: the readonly registry,
-        // the env, and the type-constraint lane are all Symbol-keyed, and this
-        // op probes each of them once per step.
-        let name_sym = code.const_sym(name_idx);
         // `$CALLER::x++` and friends step the caller's variable.
         if let Some((bare_name, depth)) = crate::compiler::Compiler::parse_caller_prefix(name) {
             let raw_val = loan_env!(self, get_caller_var(&bare_name, depth))?;
