@@ -4,6 +4,32 @@
 use super::*;
 
 impl Interpreter {
+    /// A method body's result: its explicit `return` value, else the value it
+    /// ended in. When the method's return type is to be checked
+    /// (`has_return_check`), a Proxy the body ended in is FETCHed once here,
+    /// so the check and the caller read the same value (#20782); an rw-capable
+    /// method keeps it.
+    // Cost: O(1); O(b) only for a Proxy result under a return check, b = the
+    // method body (the `return-rw` scan of `method_is_rw_capable`).
+    pub(super) fn method_body_result(
+        &mut self,
+        result: Result<(), RuntimeError>,
+        explicit_return: Option<Value>,
+        ret_val: Value,
+        method_def: &crate::runtime::MethodDef,
+        has_return_check: bool,
+    ) -> Result<Value, RuntimeError> {
+        result?;
+        if let Some(value) = explicit_return {
+            return Ok(value);
+        }
+        if has_return_check && ret_val.is_proxy_value() {
+            let returns_container = Self::method_is_rw_capable(method_def);
+            return self.fetch_checked_proxy_return(ret_val, returns_container);
+        }
+        Ok(ret_val)
+    }
+
     /// Turn the outcome of a finished method body into the call's result.
     ///
     /// A `return` signal that still names another routine (`CATCH { return }`
