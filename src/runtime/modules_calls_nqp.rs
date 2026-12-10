@@ -39,6 +39,7 @@ pub(crate) use ctor_kernel_site_memo::{CtorKvSiteMemo, NativeCtorPlanCache, Site
 pub(crate) use ctor_kernel::KernelArgs;
 mod ctor_phase_plan;
 mod ctor_phase_bind_only;
+mod ctor_phase_role_multi;
 pub(crate) mod native_decl;
 pub(crate) mod instance_backing;
 mod native_pointer_value;

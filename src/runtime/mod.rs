@@ -1269,9 +1269,14 @@ pub(crate) enum AttrSeed {
 /// `NativeCtorPlan::{build_steps, tweak_steps}`.
 pub(crate) enum ConstructionPhaseStep {
     /// A role-composed submethod at this MRO level, with its owning role and
-    /// already-collected def (what `ordered_role_submethods_for_class`
-    /// re-derived per construction).
-    Role { role_name: String, def: MethodDef },
+    /// already-collected candidates (what `ordered_role_submethods_for_class`
+    /// re-derived per construction). One def for a plain submethod; every
+    /// candidate of a `multi submethod`, of which one is dispatched per
+    /// construction (`pick_role_phase_candidate`).
+    Role {
+        role_name: String,
+        defs: Vec<MethodDef>,
+    },
     /// The class's own candidate at this MRO level, dispatched with
     /// `mro_class` as the receiver. `pinned` carries the single simple
     /// candidate when dispatch may bypass method resolution (the common
@@ -1282,7 +1287,7 @@ pub(crate) enum ConstructionPhaseStep {
         /// `mro_class` interned at plan build, so a construction does not
         /// re-intern it for every phase call.
         mro_sym: crate::symbol::Symbol,
-        pinned: Option<MethodDef>,
+        pinned: Option<Box<MethodDef>>,
         /// The pinned candidate's whole effect is its attributive named
         /// parameters (`submethod BUILD(:$!a, :@!b) { }`): an empty body,
         /// so a call binds the attributes and runs no frame
