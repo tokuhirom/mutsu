@@ -122,6 +122,9 @@ impl<'ast> Visit<'ast> for Finder {
             } => {
                 *site == 0
                     && !is_inert_pragma(module)
+                    // A lexical pragma of an inner scope, which a `BEGIN` of
+                    // that scope repeats ahead of its body (#20166).
+                    && !(self.depth > 0 && crate::parser::scope_pragma::repeat_of(stmt).is_some())
                     && !(module == "lib"
                         && arg.as_ref().is_some_and(|arg| {
                             crate::parser::use_lib_args(arg)

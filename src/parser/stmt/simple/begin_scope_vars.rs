@@ -59,6 +59,10 @@ pub(in crate::parser) struct BeginScopeVars {
     /// What a `no strict` (`Some(true)`) or `use strict` (`Some(false)`)
     /// among the scope's finished statements left in effect (`begin_strict`).
     pub(super) strict_off: Option<bool>,
+    /// The lexical pragmas among the scope's finished statements that a
+    /// `BEGIN` running away from the scope may repeat ahead of its body
+    /// (`scope_pragma::repeat_of`), in source order.
+    pragmas: Vec<Stmt>,
 }
 
 impl BeginScopeVars {
@@ -282,6 +286,17 @@ pub(in crate::parser) fn note_scope_statement(stmt: &Stmt) {
     // begin` ahead of a nested `BEGIN`), not only those after the statement
     // (ADR-20166). A statement-form `BEGIN` is not counted: one that ran
     // left its replay here, and one the parser kept noted itself.
+    // A lexical pragma a `BEGIN` repeats ahead of its body, at parse time as
+    // in the prologue, is not run by the prologue where it stands: it is no
+    // effect a later `BEGIN` waits for (#20166).
+    if inner && crate::parser::scope_pragma::repeat_of(stmt).is_some() {
+        SCOPES.with(|scopes| {
+            if let Some(scope) = scopes.borrow_mut().last_mut() {
+                scope.begin_scope_vars.pragmas.push(stmt.clone());
+            }
+        });
+        return;
+    }
     if inner && super::prologue_effects::has_prologue_effect(stmt, true) {
         super::begin_trace::trace_nested_effect(stmt);
         super::note_unit_prologue_effect();
@@ -385,6 +400,21 @@ pub(in crate::parser) fn inner_scope_names() -> Vec<String> {
             out.extend(vars.declared.iter().map(|(name, _)| name.clone()));
         }
         out
+    })
+}
+
+/// The repeatable lexical pragmas of the scopes inside the unit's top level
+/// open at the parse position, outermost scope first and each in source
+/// order: what a nested `BEGIN` repeats ahead of its body (#20166).
+// Cost: O(p), p = pragmas of the open scopes.
+pub(in crate::parser) fn inner_scope_pragmas() -> Vec<Stmt> {
+    SCOPES.with(|scopes| {
+        scopes
+            .borrow()
+            .iter()
+            .skip(1)
+            .flat_map(|scope| scope.begin_scope_vars.pragmas.iter().cloned())
+            .collect()
     })
 }
 

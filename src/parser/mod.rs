@@ -137,6 +137,7 @@ mod pod_delimited;
 mod primary;
 mod quote_shadow;
 mod quoted_char;
+pub(crate) mod scope_pragma;
 mod sink_describe;
 pub(crate) mod sink_warn;
 pub(crate) mod soft_sorry;

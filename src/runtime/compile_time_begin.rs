@@ -136,9 +136,21 @@ impl Interpreter {
         // The tokens of the scopes around a program's nested one are declared
         // again at the head of its body: a regex of the body may call one as
         // a subrule (#20166). The run's registration is taken out after it.
+        // So are the lexical pragmas of those scopes (`use fatal`), which
+        // apply to the body as they apply to the rest of their scope.
         let token_begin = program_nested
-            .then(|| Self::begin_with_scope_tokens(begin, unit.scope_tokens))
+            .then(|| Self::begin_with_scope_tokens(begin, unit.scope_pragmas, unit.scope_tokens))
             .flatten();
+        // One the pragmas cannot be repeated ahead of: an expression-form
+        // `BEGIN`, or a bare one that declares into its scope, whose
+        // declaration a block around it would hide.
+        if !unit.scope_pragmas.is_empty()
+            && (token_begin.is_none()
+                || matches!(begin, Stmt::Phaser { bare: true, body, .. }
+                    if body.iter().any(|stmt| matches!(stmt, Stmt::VarDecl { .. }))))
+        {
+            return not_taken("a pragma of its scope cannot be repeated ahead of it");
+        }
         let redeclared_tokens = if token_begin.is_some() {
             Self::redeclared_scope_tokens(unit.scope_tokens)
         } else {
@@ -684,6 +696,24 @@ impl Interpreter {
         if !copies.is_empty() && !(closed.scope_ours.is_empty() && closed.package_ours.is_empty()) {
             drop(suspended);
             return not_taken("a stash entry may keep a parse-time copy of a block variable");
+        }
+        // A pragma that changes the declarations compiled after it (`use
+        // fatal`, `use variables :D`) would apply to the run's copies of the
+        // scope's routines, tokens and variables only where their originals
+        // follow it, which the copies do not record.
+        // TODO: copy each declaration with the pragmas ahead of it in its
+        // scope, as the prologue's lifting guards them (`pragmas::Guard`).
+        if program_nested
+            && unit.scope_pragmas.iter().any(|pragma| {
+                !matches!(
+                    crate::parser::scope_pragma::repeat_of(pragma),
+                    Some(crate::parser::scope_pragma::Repeat::Anywhere)
+                )
+            })
+            && (!copies.is_empty() || !scope_routines.is_empty() || !redeclared_tokens.is_empty())
+        {
+            drop(suspended);
+            return not_taken("a pragma of its scope applies to a declaration the run copies");
         }
         let mut stash_aliases: Vec<(String, Option<Value>)> = Vec::new();
         let mut wrapped: Vec<String> = Vec::new();

@@ -12,26 +12,38 @@ use crate::ast::Stmt;
 pub(super) struct BeginTokensSnapshot(Vec<(Symbol, Option<Vec<std::sync::Arc<FunctionDef>>>)>);
 
 impl Interpreter {
-    /// `begin` with the scope tokens the loader can declare again at the head
-    /// of its body (what their patterns read of the scope, the closed
-    /// analysis binds as the body's own reads), outermost
-    /// scope first, so the innermost declaration of a name is the one the run
-    /// sees. `None` when there is none to declare, or `begin` is not a
-    /// statement-form phaser.
-    // Cost: O(t * p + n), t = `tokens`, p = the length of a pattern, n = the
-    // body's statements.
-    pub(super) fn begin_with_scope_tokens(begin: &Stmt, tokens: &[(String, Stmt)]) -> Option<Stmt> {
-        let decls: Vec<Stmt> = tokens
+    /// `begin` with the lexical `pragmas` of its scopes repeated at the head
+    /// of its body, then the scope tokens the loader can declare again (what
+    /// their patterns read of the scope, the closed analysis binds as the
+    /// body's own reads), each outermost scope first, so the innermost
+    /// declaration of a name is the one the run sees. The body's block
+    /// restores what a pragma switched on when it exits, as the prologue's
+    /// lifted block does. `None` when there is nothing to put ahead of the
+    /// body, or `begin` is not a statement-form phaser.
+    // Cost: O(t * p + n + g), t = `tokens`, p = the length of a pattern, n =
+    // the body's statements, g = `pragmas`.
+    pub(super) fn begin_with_scope_tokens(begin: &Stmt, pragmas: &[Stmt], tokens: &[(String, Stmt)]) -> Option<Stmt> {
+        let decls: Vec<Stmt> = pragmas
             .iter()
-            .filter_map(|(_, decl)| crate::runtime::begin_prologue::closed_scope_token(decl))
+            .cloned()
+            .chain(
+                tokens
+                    .iter()
+                    .filter_map(|(_, decl)| crate::runtime::begin_prologue::closed_scope_token(decl)),
+            )
             .collect();
         if decls.is_empty() {
             return None;
         }
         let mut begin = begin.clone();
-        let Stmt::Phaser { body, .. } = &mut begin else {
+        let Stmt::Phaser { body, bare, .. } = &mut begin else {
             return None;
         };
+        // A pragma needs the block that restores it: a bare one's body gets
+        // its own (the caller keeps one that declares into its scope).
+        if !pragmas.is_empty() {
+            *bare = false;
+        }
         body.splice(0..0, decls);
         Some(begin)
     }
