@@ -56,7 +56,6 @@ pub(in crate::parser) fn scope_subs_snapshot() -> Vec<(String, Stmt, Vec<String>
     })
 }
 
-
 /// The variables of the scopes inside the unit's top level a routine of the
 /// scope at `depth` sees as the innermost open scope (the `BEGIN`'s) does:
 /// bound at or outside its scope, and by no scope between it and the `BEGIN`.

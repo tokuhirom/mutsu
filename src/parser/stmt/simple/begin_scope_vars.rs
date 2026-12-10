@@ -462,7 +462,6 @@ fn scope_sub_decl(name: &str) -> Option<Stmt> {
     })
 }
 
-
 /// The value of `&name` handed to a parse-time `use`: a `sub` a block
 /// declares, made on its own (#20289), or the unit's own, installed now
 /// (ADR-19959 slice 1).
