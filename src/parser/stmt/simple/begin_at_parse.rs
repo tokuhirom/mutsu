@@ -763,7 +763,10 @@ pub(in crate::parser) fn compose_with_role_bodies(decl: &Stmt, runs: &[Stmt]) ->
     let replay = match outcome {
         UnitBegin::Ran(replay) => replay,
         UnitBegin::Failed(message) => {
-            crate::trace::trace_log!("begin", "a class compose with role bodies failed: {message}");
+            crate::trace::trace_log!(
+                "begin",
+                "a class compose with role bodies failed: {message}"
+            );
             return None;
         }
         _ => return None,

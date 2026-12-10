@@ -38,8 +38,16 @@ thread_local! {
 // Cost: O(b), b = the statements of the role's body and of the roles it does.
 pub(in crate::parser) fn note_composed_role(decl: &Stmt, full: &str) {
     if let Stmt::RoleDecl { body, .. } = decl {
-        let mut runs: Vec<Stmt> = body.iter().filter(|stmt| runs_at_composition(stmt)).cloned().collect();
-        runs.extend(does_names(body).iter().flat_map(|name| composed_role_body(name).unwrap_or_default()));
+        let mut runs: Vec<Stmt> = body
+            .iter()
+            .filter(|stmt| runs_at_composition(stmt))
+            .cloned()
+            .collect();
+        runs.extend(
+            does_names(body)
+                .iter()
+                .flat_map(|name| composed_role_body(name).unwrap_or_default()),
+        );
         UNIT_COMPOSED_ROLES.with(|roles| roles.borrow_mut().insert(full.to_string(), runs));
     }
 }

@@ -21,7 +21,7 @@ impl Interpreter {
     /// parse registered, the deferred body the unit compiled in place
     /// (#20911): a composition at run time runs it over the unit's frame.
     // Cost: O(e + c * b), e = the scope's names, c = the role's candidates,
-// b = the body's statements.
+    // b = the body's statements.
     pub(crate) fn adopt_unit_compiled_role_body(
         &mut self,
         role: &str,
