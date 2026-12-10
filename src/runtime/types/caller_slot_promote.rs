@@ -207,4 +207,49 @@ impl Interpreter {
             }
         }
     }
+
+    /// The calling frame's slot-closed `for` topic slot `slot` (ADR-19613
+    /// D1) as a shared cell, for a `$_` argument bound rw: the cell the slot
+    /// already holds (the element's own container), or the slot's plain,
+    /// writable value promoted to a cell in place. The loop reads the slot
+    /// back after its body as it does after a light call's exit write, so
+    /// the callee's write reaches the element with no by-name writeback of
+    /// `_` (ADR-19693 D1's `Slot` source). `None` keeps the by-name route: a
+    /// record that does not describe the argument's frame, a read-only topic
+    /// value, a `Proxy` or a hash-entry token.
+    // Cost: O(1), plus one readonly probe of `_`.
+    pub(crate) fn caller_topic_slot_cell(&mut self, slot: u32) -> Option<Value> {
+        if let Some(cell) = self.caller_slot_cell("_", Some(slot)) {
+            return Some(cell);
+        }
+        let frame = self.call_frames.last()?;
+        if frame.caller_code == 0 || slot == u32::MAX {
+            return None;
+        }
+        // SAFETY: `caller_code` is the address of the `CompiledCode` the
+        // caller was running when it pushed this frame; that caller is
+        // suspended until the frame pops, so its code is alive while the
+        // frame is on `call_frames` (as in `caller_slot_cell`).
+        let caller = unsafe { &*(frame.caller_code as *const crate::opcode::CompiledCode) };
+        let slot = slot as usize;
+        if caller.locals_sym.get(slot).copied() != Some(crate::symbol::wk::for_topic()) {
+            return None;
+        }
+        let base = frame.saved_locals_base.as_ref()?.base();
+        if self.locals.base().checked_sub(base)? != caller.locals.len() {
+            return None;
+        }
+        let index = base + slot;
+        let current = self.locals.all_slots().get(index)?;
+        if current.is_proxy_value()
+            || current.is_varref()
+            || matches!(current.view(), ValueView::HashEntryRef { .. })
+            || self.is_readonly("_")
+        {
+            return None;
+        }
+        let cell = current.clone().into_container_ref();
+        *self.locals.absolute_slot_mut(index) = cell.clone();
+        Some(cell)
+    }
 }

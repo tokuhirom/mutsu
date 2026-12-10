@@ -18,8 +18,8 @@
 //!   interpolation, grouping, ternaries, subscripts and element stores;
 //! - operators other than the ones that topicalize or match against `$_`
 //!   (`~~`, `!~~`, `andthen`, `orelse`, `notandthen`) and metaoperators;
-//! - method calls and named calls with at least one argument, other than
-//!   `EVAL` and the routines that act on the enclosing topicalizer
+//! - method calls, code-object calls (`.&g`, `$code($x)`) and named calls
+//!   with at least one argument, other than `EVAL` and the routines that act on the enclosing topicalizer
 //!   (`succeed`, `proceed`, `callframe`). A callee cannot see the caller's
 //!   `$_`: it is not dynamic (`CALLER::<$_>` dies in rakudo);
 //! - `say` / `put` / `print` / `note`, `die`, `return`, `take`, `if` /
@@ -221,6 +221,13 @@ impl<'ast> Visit<'ast> for SlotScan {
             }
             Expr::Call { name, args, .. } | Expr::UserRoutineCall { name, args, .. } => {
                 !args.is_empty() && !refused_call(name.as_str()) && self.named_args_ok(args)
+            }
+            // A code-object call (`.&g`, `$x.&g`, `&g($x)`, `$code($x)`): the
+            // callee is reached through its target expression, which the walk
+            // below holds to the same rules (a plain `&name`/`$name` read).
+            // Like a method call, a read-only topic is no argument of it.
+            Expr::CallOn { args, .. } => {
+                !args.is_empty() && self.method_args_ok(args) && self.named_args_ok(args)
             }
             _ => false,
         };

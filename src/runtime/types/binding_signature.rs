@@ -3486,7 +3486,8 @@ impl Interpreter {
                             if source_name == "_" {
                                 caller_topic_cell = arg_source_slots
                                     .get(&crate::symbol::wk::topic())
-                                    .and_then(|slot| self.caller_slot_cell("_", Some(*slot)));
+                                    .copied()
+                                    .and_then(|slot| self.caller_topic_slot_cell(slot));
                             }
                             // Write back to the root of a sigilless alias chain.
                             // The argument may itself be a `\name` parameter in
@@ -4113,7 +4114,11 @@ impl Interpreter {
                             // its exit writeback: the parameter keeps its own
                             // cell and copies back to the caller's `$_`, with
                             // no alias (the callee's `_` is its own topic).
-                            let topic_writeback = rw_bindings
+                            // So is a slot-closed topic whose cell the
+                            // parameter binds, with no writeback at all.
+                            let topic_writeback = (source_name == "_"
+                                && caller_topic_cell.is_some())
+                                || rw_bindings
                                 .iter()
                                 .any(|(param, _)| *param == storage_name)
                                 && (source_name == "_"
