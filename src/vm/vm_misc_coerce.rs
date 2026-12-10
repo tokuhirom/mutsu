@@ -539,6 +539,13 @@ impl Interpreter {
         let popped = loan_env!(self, auto_fetch_proxy(&popped))?;
         let popped = self.numify_container_endpoint(popped)?;
         let val = Self::scalarize_range_endpoint(popped);
+        // An object doing `Real` stays the endpoint (`(^$l).raku` is
+        // `0..^EC.new(...)`); iteration reads its `.Bridge` (#20783).
+        if matches!(val.view(), ValueView::Instance { .. }) && self.is_real_object(&val) {
+            self.stack
+                .push(Value::generic_range(Value::int(0), val, false, true));
+            return Ok(());
+        }
         let numeric = if val.is_numeric() {
             val
         } else {

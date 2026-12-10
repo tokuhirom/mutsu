@@ -143,6 +143,10 @@ impl Interpreter {
                 subclass: Some((class_name, attributes)),
                 ..
             } => (attributes.clone(), *class_name),
+            // A role mixed into a value that is no instance (`&foo does R`,
+            // NativeCall's `role Native` on a routine) keeps the role's
+            // attributes in the mixin's own cell (#20926).
+            ValueView::Mixin(..) => return self.promote_mixin_attr_container(&base, attr),
             _ => return None,
         };
         // Public `has $.v` stores under `v`; private-only `has $!v` under `v!`.
@@ -228,6 +232,75 @@ impl Interpreter {
             self.register_attr_cell_default(&cell, &decl_class, attr);
         }
         Some(cell_val)
+    }
+
+    /// [`Self::try_promote_attr_container_named`] for a `self` that is a
+    /// mixin over a non-instance value: the role attribute `attr`'s cell in
+    /// the mixin's role storage, found as a read or write of `$!attr` finds
+    /// it ([`Self::with_self_attr`]), promoted to its shared `ContainerRef`.
+    /// An rw argument or a `:=` bind then holds the attribute's container,
+    /// as it does for an instance's attribute (#20926).
+    // Cost: O(1) attribute map probes, plus the mixin layer walk
+    // `with_self_attr` makes when no method names the owner.
+    fn promote_mixin_attr_container(&mut self, base: &Value, attr: &str) -> Option<Value> {
+        let bare = crate::symbol::Symbol::intern(attr);
+        let (attributes, current, key) =
+            self.with_self_attr(base, None, bare, true, '$', |attributes, map, key| {
+                (attributes.clone(), map.get(key).cloned(), key)
+            })?;
+        let current = current?;
+        if matches!(
+            current.view(),
+            ValueView::Array(..) | ValueView::Hash(_) | ValueView::Mixin(..)
+        ) {
+            return None;
+        }
+        if let ValueView::ContainerRef(cell) = current.view()
+            && !current.container_ref_is_itemized()
+            && Self::cell_binds_a_non_scalar(&cell)
+        {
+            return None;
+        }
+        let already_cell = current.is_container_ref() && !current.container_ref_is_itemized();
+        let cell_val = attributes.promote_attr_to_rw_result(key);
+        // The declaring role's type and `is default` travel with a fresh
+        // cell, as for an instance's attribute.
+        if !already_cell
+            && let ValueView::ContainerRef(cell) = cell_val.view()
+            && let (Some(owner), _) = self.attr_access_owner(None)
+        {
+            let owner = owner.resolve();
+            if let Some(tc) = self.get_attr_type_constraint(&owner, attr)
+                && !matches!(tc.as_str(), "Mu" | "Any")
+            {
+                crate::value::register_container_constraint(&cell, &tc);
+            }
+            // A role is no class, so its declaration is read directly
+            // rather than up an MRO (`register_attr_cell_default`).
+            if cell.default_value().is_none()
+                && let Some(def) = self.role_attr_cell_default(&owner, attr)
+            {
+                cell.set_default(def);
+            }
+        }
+        Some(cell_val)
+    }
+
+    /// The `is default(...)` of attribute `attr` that `owner` declares: a
+    /// class's evaluated default, or a role's deferred expression (a role
+    /// mixed into a routine has no consuming class to copy it onto,
+    /// `registration_class_compose.rs`), evaluated now.
+    // Cost: O(1) registry probes, plus evaluating a role's default expression.
+    fn role_attr_cell_default(&mut self, owner: &str, attr: &str) -> Option<Value> {
+        if let Some(def) = self.class_attribute_default_with_role_fallback(owner, attr) {
+            return Some(def);
+        }
+        let arg = self
+            .registry()
+            .role_attribute_default_exprs
+            .get(&(owner.to_string(), attr.to_string()))
+            .cloned()?;
+        self.eval_decl_trait_arg(&arg).ok()
     }
 
     /// Whether the attribute cell `cell` holds a `:=` binding to something
