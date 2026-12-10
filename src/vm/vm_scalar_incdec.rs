@@ -176,14 +176,10 @@ impl Interpreter {
         }
         let name_sym = code.const_sym(name_idx);
         // A shared cell or Proxy parked in env under this name is what the
-        // slot would adopt and step through -- unless the slot is slot-only:
-        // then the env entry is an outer same-named variable's (an `is copy`
-        // parameter shadowing a captured `$n`).
-        if code.needs_env_sync.get(slot).copied().unwrap_or(true)
-            && self
-                .env()
-                .get_for(name, Some(name_sym))
-                .is_some_and(|v| v.is_container_ref() || v.is_proxy_value())
+        // slot would adopt and step through (`own_env_container_for_store`).
+        if self
+            .own_env_container_for_store(code, slot, name, Some(name_sym))
+            .is_some()
         {
             return Ok(false);
         }
@@ -259,11 +255,8 @@ impl Interpreter {
             .map(|s| s as usize)
             .filter(|&s| code.locals.get(s).is_some_and(|local| local == name))
             .filter(|&s| {
-                !code.needs_env_sync.get(s).copied().unwrap_or(true)
-                    || !self
-                        .env()
-                        .get_for(name, Some(name_sym))
-                        .is_some_and(|v| v.is_container_ref() || v.is_proxy_value())
+                self.own_env_container_for_store(code, s, name, Some(name_sym))
+                    .is_none()
             })
             .and_then(|s| self.locals.get(s).cloned());
         let raw_val = self

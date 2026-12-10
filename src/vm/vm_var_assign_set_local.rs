@@ -3530,14 +3530,11 @@ impl Interpreter {
         // initializer is stored into -- and type-checked against -- the outer
         // variable (#9488).
         //
-        // A slot-only local (`needs_env_sync` false: nothing reads it by name)
-        // never has an env entry of its own, so a same-named env container is
-        // an OUTER variable's: adopting it made `sub a($n is copy) { $n = 7 }`
-        // assign the caller's captured `$n` (List::Utils' `permute`).
+        // A slot-only local adopts only a container of its own frame's
+        // overlay (`own_env_container_for_store`; List::Utils' `permute`).
         if !is_bind
             && !is_rebind
             && !is_vardecl
-            && code.needs_env_sync.get(idx).copied().unwrap_or(true)
             && !self.locals[idx].is_container_ref()
             && !matches!(
                 self.locals[idx].view(),
@@ -3547,14 +3544,7 @@ impl Interpreter {
                     | ValueView::Sub(..)
                     | ValueView::Instance { .. }
             )
-            && let Some(container) =
-                self.env()
-                    .get_for(name, name_sym)
-                    .and_then(|v| match v.view() {
-                        ValueView::ContainerRef(arc) => Some(Value::container_ref(arc.clone())),
-                        ValueView::Proxy { .. } => Some(v.clone()),
-                        _ => None,
-                    })
+            && let Some(container) = self.own_env_container_for_store(code, idx, name, name_sym)
         {
             self.locals[idx] = container;
         }

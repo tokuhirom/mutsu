@@ -1335,11 +1335,15 @@ impl Interpreter {
         // A slot-only local (nothing reads it by name, `needs_env_sync`) has no
         // env entry of its own: the by-name store would write an OUTER
         // same-named variable's cell (`sub a($n is copy) { $n++ }` under a
-        // captured `my $n`). Its slot, mirrored below, is the whole variable.
+        // captured `my $n`). Its slot, mirrored below, is the whole variable,
+        // unless this frame's overlay holds its cell (`own_env_container_for_store`).
         let slot_only = slot.is_some_and(|s| {
             let s = s as usize;
             code.locals.get(s).is_some_and(|local| local == name)
                 && !code.needs_env_sync.get(s).copied().unwrap_or(true)
+                && self
+                    .own_env_container_for_store(code, s, name, name_sym)
+                    .is_none()
         }) && !name.starts_with('*')
             && !code.mirrors_all_params();
         if !slot_only {
