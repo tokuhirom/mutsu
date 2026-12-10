@@ -4063,6 +4063,7 @@ impl Compiler {
             Stmt::Catch(_) | Stmt::Control(_) => {}
             // A `DOC` phaser runs only under `--doc` (`doc_mode`).
             Stmt::DocPhaser(_) => {}
+            Stmt::HasDecl { .. } if self.compile_nested_lexical_accessor(stmt, false) => {}
             // HasDecl outside class context.
             Stmt::HasDecl { is_our, is_my, .. } => {
                 // `our $.x` / `my $.x` in the mainline is not a fatal error in
@@ -5669,6 +5670,55 @@ impl Compiler {
         self.compile_tail_stmt_value(stmt);
     }
 
+    /// The class plan installs the accessor. Its initializer executes here,
+    /// with the routine's arguments and lexical bindings in scope.
+    pub(super) fn compile_nested_lexical_accessor(
+        &mut self,
+        stmt: &Stmt,
+        keep_value: bool,
+    ) -> bool {
+        let Stmt::HasDecl {
+            name,
+            is_my: true,
+            default,
+            default_is_seed,
+            default_is_trait,
+            ..
+        } = stmt
+        else {
+            return false;
+        };
+        if !self.lexically_in_method && self.static_class.is_none() {
+            return false;
+        }
+        if let Some(value) = default
+            && !default_is_seed
+            && !default_is_trait
+        {
+            let assignment = crate::lvalue_call::assign_method(
+                Expr::Var("?CLASS".to_string()),
+                Expr::Literal(Value::str(name.resolve())),
+                Vec::new(),
+                value.clone(),
+                crate::lvalue_call::AssignMethodHints::default(),
+            );
+            self.compile_expr(&assignment);
+            if !keep_value {
+                self.code.emit(OpCode::Pop);
+            }
+        } else if keep_value {
+            self.compile_expr(&Expr::MethodCall {
+                target: Box::new(Expr::Var("?CLASS".to_string())),
+                name: *name,
+                args: Vec::new(),
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            });
+        }
+        true
+    }
+
     /// Compile a block-final statement so exactly one value — the statement's
     /// Raku value — is left on the stack. Mirrors the tail-statement arms of
     /// `Compiler::compile`: a tail `if`/`with` yields its branch value (a
@@ -5727,6 +5777,7 @@ impl Compiler {
                 let slot = self.alloc_local(&var_name);
                 self.code.emit(OpCode::GetLocal(slot));
             }
+            Stmt::HasDecl { .. } if self.compile_nested_lexical_accessor(stmt, true) => {}
             // `sub f { let $x = 42 }` yields 42, exactly like the bare
             // assignment arm below: the save is bookkeeping, the value is the
             // assignment's. The block's value is what decides whether the

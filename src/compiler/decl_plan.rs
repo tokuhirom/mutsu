@@ -910,8 +910,33 @@ impl Compiler {
         let mut nested = Vec::new();
         crate::opcode::collect_nested_has_decl_stmts(body, &mut nested);
         for stmt in nested {
-            if let Stmt::HasDecl { name, .. } = stmt {
-                out.push((*name, self.compile_class_attr_decl(stmt)));
+            if let Stmt::HasDecl { name, is_my, .. } = stmt {
+                if *is_my {
+                    // Install the accessor while composing the class, but
+                    // evaluate its initializer in the declaring routine.
+                    let mut declaration = stmt.clone();
+                    if let Stmt::HasDecl {
+                        default,
+                        sigil,
+                        type_constraint,
+                        default_is_seed,
+                        default_is_trait,
+                        ..
+                    } = &mut declaration
+                        && !*default_is_seed
+                        && !*default_is_trait
+                    {
+                        *default = (*sigil == '$').then(|| {
+                            Expr::Literal(Value::package(Symbol::intern(
+                                type_constraint.as_deref().unwrap_or("Any"),
+                            )))
+                        });
+                        *default_is_seed = default.is_some();
+                    }
+                    out.push((*name, self.compile_class_attr_decl(&declaration)));
+                } else {
+                    out.push((*name, self.compile_class_attr_decl(stmt)));
+                }
             }
         }
         out

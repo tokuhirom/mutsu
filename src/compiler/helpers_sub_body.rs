@@ -1146,6 +1146,9 @@ impl Compiler {
     }
 
     pub(super) fn compile_routine_stmt(&mut self, stmt: &Stmt, is_tail: bool) {
+        if is_tail && self.compile_nested_lexical_accessor(stmt, true) {
+            return;
+        }
         if is_tail && matches!(stmt, Stmt::ProtoDecl { .. }) {
             self.compile_expr_do_stmt(stmt);
             return;

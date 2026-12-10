@@ -37,9 +37,9 @@ pub(super) struct ClassBodyCx<'a> {
     /// `$!attr` access.
     pub(super) class_own_attrs: HashSet<String>,
     /// Precompiled typed descriptor for each of this class body's own
-    /// attributes (ADR-0019 D2b remainder), keyed by attribute name; see
-    /// `class_body_has_decl`.
+    /// attributes (ADR-0019 D2b remainder), in body-plan order.
     pub(super) attr_decls: &'a [(Symbol, crate::opcode::CompiledAttrDecl)],
+    pub(super) next_attr_decl: usize,
     /// See `ClassDeclModifiers::attr_type_aliases`.
     pub(super) attr_type_aliases: &'a [(String, String)],
     /// Precompiled runtime-resolved-name chunk for each top-level `method`/
@@ -201,6 +201,7 @@ impl Interpreter {
             class_def,
             class_own_attrs,
             attr_decls,
+            next_attr_decl: 0,
             attr_type_aliases,
             method_name_chunks,
             method_decls,

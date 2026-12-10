@@ -235,16 +235,14 @@ impl Interpreter {
         sigil: char,
     ) -> Result<ClassBodyFlow, RuntimeError> {
         // Look up this attribute's precompiled descriptor (ADR-0019 D2b
-        // remainder/D10) by name — `compile_class_attr_decls` walks the same
+        // remainder/D10) by position — `compile_class_attr_decls` walks the same
         // (flattened, nested-sub-surfaced) statement sequence as
         // `class_body_plan`, unfiltered, so every `Attr` op this walk visits
         // has a matching entry here by construction.
-        let decl = cx
-            .attr_decls
-            .iter()
-            .find(|(n, decl)| *n == name && decl.sigil == sigil)
-            .map(|(_, decl)| decl.clone())
-            .expect("class_body_has_decl: no attr_decls entry for this Attr op's name");
+        let (declared_name, decl) = &cx.attr_decls[cx.next_attr_decl];
+        debug_assert_eq!((*declared_name, decl.sigil), (name, sigil));
+        let decl = decl.clone();
+        cx.next_attr_decl += 1;
         let attr_name_str = decl.name.clone();
 
         // An initializer that can never satisfy the constraint is a
