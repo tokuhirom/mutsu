@@ -422,6 +422,11 @@ impl Interpreter {
             package_our: &package_our,
             scope_our: &scope_our,
             scope_declares_var: &scope_declares_var,
+            global_scope_sub: &|name: &str| {
+                scope_sub_decl(name).is_some_and(|decl| {
+                    matches!(decl, Stmt::SubDecl { scope: crate::ast::SubScope::Our, .. })
+                })
+            },
             scope_token: &|name: &str| {
                 program_nested
                     && !redeclared_tokens.iter().any(|token| token == name)
