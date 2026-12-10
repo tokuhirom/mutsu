@@ -51,6 +51,25 @@ impl Interpreter {
         Ok(())
     }
 
+    /// An interpolation with a Junction piece (the stack from `start` up):
+    /// it autothreads as a whole, as rakudo joins the pieces through infix
+    /// `~`. `"a$j"` is `any("a1", "a2")`, and each eigenstate is stringified
+    /// through its own `.Str`. The pieces fold through the same `~`
+    /// (`infix_concat`), which threads and coerces.
+    // Cost: O(n + e), n = pieces, e = eigenstate combinations produced.
+    pub(super) fn string_concat_threading_junctions(
+        &mut self,
+        start: usize,
+    ) -> Result<(), RuntimeError> {
+        let values: Vec<Value> = self.stack.drain(start..).collect();
+        let mut acc = Value::str(String::new());
+        for v in values {
+            acc = self.infix_concat(acc, v)?;
+        }
+        self.stack.push(acc);
+        Ok(())
+    }
+
     fn fold_pieces_through_user_concat(
         &mut self,
         acc: &mut Value,

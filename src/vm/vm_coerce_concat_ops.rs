@@ -792,12 +792,10 @@ impl Interpreter {
                 .collect::<Result<Vec<_>, _>>()?;
             return Ok(Value::junction(kind, results));
         }
-        // Each eigenstate asks the user candidates again, as the threaded
-        // arithmetic ops do.
-        if let Some(value) = self.try_user_concat(&left, &right)? {
-            return Ok(value);
-        }
-        Self::concat_values(left, right)
+        // Each eigenstate pair is an ordinary `~`: it asks the user candidates
+        // again, as the threaded arithmetic ops do, and coerces each operand
+        // through its own `.Stringy`/`.Str` (`any($obj) ~ 'x'`).
+        self.infix_concat(left, right)
     }
 
     fn swap_junction_kinds(
