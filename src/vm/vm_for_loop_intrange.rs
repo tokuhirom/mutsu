@@ -295,7 +295,7 @@ impl Interpreter {
                 let run_start = nested_entry.take().unwrap_or(body_start);
                 crate::alloc_scope_named!(_sc_for_body, "op:ForLoop:iter-body");
                 #[cfg(feature = "jit")]
-                let body_res = match driver.entry(self, code, run_start, body_start, loop_end) {
+                let mut body_res = match driver.entry(self, code, run_start, body_start, loop_end) {
                     Some(drv) => {
                         let last = if inclusive { end_val } else { end_val - 1 };
                         let span = (body_start, loop_end);
@@ -305,7 +305,8 @@ impl Interpreter {
                     None => self.run_for_body(code, &mut body_entry, run_start, compiled_fns),
                 };
                 #[cfg(not(feature = "jit"))]
-                let body_res = self.run_for_body(code, &mut body_entry, run_start, compiled_fns);
+                let mut body_res =
+                    self.run_for_body(code, &mut body_entry, run_start, compiled_fns);
                 crate::alloc_scope_end!(_sc_for_body);
                 // State mutations persist on every exit path (`next`/`redo`/
                 // `last`/exception), not just normal completion.
@@ -313,139 +314,147 @@ impl Interpreter {
                     self.sync_state_locals_in_range(code, body_start, loop_end);
                 }
                 crate::alloc_scope_named!(_sc_for_post, "op:ForLoop:iter-post");
-                match body_res {
-                    Ok(()) => {
-                        if writes_back {
-                            self.write_back_to_source_var(
-                                code,
-                                &spec.source_var_names,
-                                &spec.source_var_locals,
-                                &param_name,
-                                (i - start) as usize,
-                            );
+                'iter_outcome: loop {
+                    match body_res {
+                        Ok(()) => {
+                            if writes_back {
+                                self.write_back_to_source_var(
+                                    code,
+                                    &spec.source_var_names,
+                                    &spec.source_var_locals,
+                                    &param_name,
+                                    (i - start) as usize,
+                                );
+                            }
+                            if self.stack.len() > stack_base {
+                                self.stack.truncate(stack_base);
+                            }
+                            // A take in a called routine parked a suspension: the end
+                            // of this iteration is where it is sound (#20844).
+                            if let Some(signal) = self.for_iteration_take_suspend() {
+                                body_res = Err(signal);
+                                continue 'iter_outcome;
+                            }
+                            break 'body_redo;
                         }
-                        if self.stack.len() > stack_base {
+                        Err(e) if e.is_succeed() => {
                             self.stack.truncate(stack_base);
+                            break 'body_redo;
                         }
-                        break 'body_redo;
-                    }
-                    Err(e) if e.is_succeed() => {
-                        self.stack.truncate(stack_base);
-                        break 'body_redo;
-                    }
-                    Err(e) if e.is_redo() && Self::label_matches(&e.label, &spec.label) => {
-                        self.stack.truncate(stack_base);
-                        if param_name.is_none() {
-                            self.set_loop_topic(topic_local, chunk_mode, item.clone());
+                        Err(e) if e.is_redo() && Self::label_matches(&e.label, &spec.label) => {
+                            self.stack.truncate(stack_base);
+                            if param_name.is_none() {
+                                self.set_loop_topic(topic_local, chunk_mode, item.clone());
+                            }
+                            if let Some(ref name) = param_name
+                                && !spec.param_slot_only
+                            {
+                                self.env_mut().insert(name.clone(), item.clone());
+                            }
+                            if let Some(slot) = spec.param_local {
+                                self.locals[slot as usize] = item.clone();
+                            }
+                            continue 'body_redo;
                         }
-                        if let Some(ref name) = param_name
-                            && !spec.param_slot_only
+                        Err(e)
+                            if e.is_leave
+                                && e.leave_callable_id().is_none()
+                                && e.leave_routine().is_none()
+                                && Self::label_matches(&e.label, &spec.label) =>
                         {
-                            self.env_mut().insert(name.clone(), item.clone());
+                            self.stack.truncate(stack_base);
+                            if let Some(v) = e.return_value {
+                                self.set_loop_topic(topic_local, chunk_mode, v.clone());
+                                self.stack.push(v);
+                            }
+                            break 'for_loop;
                         }
-                        if let Some(slot) = spec.param_local {
-                            self.locals[slot as usize] = item.clone();
+                        Err(e) if e.is_last() && Self::label_matches(&e.label, &spec.label) => {
+                            self.stack.truncate(stack_base);
+                            break 'for_loop;
                         }
-                        continue 'body_redo;
-                    }
-                    Err(e)
-                        if e.is_leave
-                            && e.leave_callable_id().is_none()
-                            && e.leave_routine().is_none()
-                            && Self::label_matches(&e.label, &spec.label) =>
-                    {
-                        self.stack.truncate(stack_base);
-                        if let Some(v) = e.return_value {
-                            self.set_loop_topic(topic_local, chunk_mode, v.clone());
-                            self.stack.push(v);
+                        Err(e) if e.is_next() && Self::label_matches(&e.label, &spec.label) => {
+                            self.stack.truncate(stack_base);
+                            break 'body_redo;
                         }
-                        break 'for_loop;
-                    }
-                    Err(e) if e.is_last() && Self::label_matches(&e.label, &spec.label) => {
-                        self.stack.truncate(stack_base);
-                        break 'for_loop;
-                    }
-                    Err(e) if e.is_next() && Self::label_matches(&e.label, &spec.label) => {
-                        self.stack.truncate(stack_base);
-                        break 'body_redo;
-                    }
-                    Err(e)
-                        if e.message
-                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL
-                            || Self::is_await_park(&e) =>
-                    {
-                        // A parked `await` (ADR-19820) re-runs its own op on
-                        // resume, with this body's operand stack handed back;
-                        // a `take` continues right after itself.
-                        let parked_await = Self::is_await_park(&e);
-                        let body_stack = self.suspended_body_stack(&e, code, stack_base);
-                        // Save for-loop state for gather coroutine resumption.
-                        // A state already in the slot belongs to a loop nested
-                        // inside this body: chain it (and re-enter the CURRENT
-                        // iteration so that loop can continue) instead of
-                        // overwriting it.
-                        let mut e = e;
-                        let code_id = code.ops.as_ptr() as usize;
-                        let nested = if self
-                            .async_state
-                            .gather_for_loop_resume
-                            .as_ref()
-                            .is_some_and(|st| {
-                                st.is_lexically_nested_in(code_id, body_start, loop_end)
-                            }) {
-                            self.async_state.gather_for_loop_resume.take()
-                        } else {
-                            None
-                        };
-                        let take_site = e.take_suspend_site().filter(|(cid, t)| {
-                            *cid == code_id && *t >= body_start && *t < loop_end
-                        });
-                        if take_site.is_some() {
-                            e.set_take_suspend_site(None);
-                        }
-                        let resume_body_ip =
-                            take_site.map(|(_, t)| if parked_await { t } else { t + 1 });
-                        self.async_state.gather_for_loop_resume =
-                            Some(crate::value::ForLoopResumeState::IntRange {
-                                current: if nested.is_some() || resume_body_ip.is_some() {
-                                    i
-                                } else {
-                                    i.saturating_add(1)
-                                },
-                                end_val,
-                                inclusive,
-                                code_id,
-                                loop_ip: body_start - 1,
-                                resume_body_ip,
-                                body_stack,
-                                inner: nested.map(Box::new),
+                        Err(e)
+                            if e.message
+                                == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL
+                                || Self::is_await_park(&e) =>
+                        {
+                            // A parked `await` (ADR-19820) re-runs its own op on
+                            // resume, with this body's operand stack handed back;
+                            // a `take` continues right after itself.
+                            let parked_await = Self::is_await_park(&e);
+                            let body_stack = self.suspended_body_stack(&e, code, stack_base);
+                            // Save for-loop state for gather coroutine resumption.
+                            // A state already in the slot belongs to a loop nested
+                            // inside this body: chain it (and re-enter the CURRENT
+                            // iteration so that loop can continue) instead of
+                            // overwriting it.
+                            let mut e = e;
+                            let code_id = code.ops.as_ptr() as usize;
+                            let nested = if self
+                                .async_state
+                                .gather_for_loop_resume
+                                .as_ref()
+                                .is_some_and(|st| {
+                                    st.is_lexically_nested_in(code_id, body_start, loop_end)
+                                }) {
+                                self.async_state.gather_for_loop_resume.take()
+                            } else {
+                                None
+                            };
+                            let take_site = e.take_suspend_site().filter(|(cid, t)| {
+                                *cid == code_id && *t >= body_start && *t < loop_end
                             });
-                        if !spec.is_rw
-                            && let Some(ref name) = param_name
-                        {
-                            self.unmark_readonly(name);
+                            if take_site.is_some() {
+                                e.set_take_suspend_site(None);
+                            }
+                            let resume_body_ip =
+                                take_site.map(|(_, t)| if parked_await { t } else { t + 1 });
+                            self.async_state.gather_for_loop_resume =
+                                Some(crate::value::ForLoopResumeState::IntRange {
+                                    current: if nested.is_some() || resume_body_ip.is_some() {
+                                        i
+                                    } else {
+                                        i.saturating_add(1)
+                                    },
+                                    end_val,
+                                    inclusive,
+                                    code_id,
+                                    loop_ip: body_start - 1,
+                                    resume_body_ip,
+                                    body_stack,
+                                    inner: nested.map(Box::new),
+                                });
+                            if !spec.is_rw
+                                && let Some(ref name) = param_name
+                            {
+                                self.unmark_readonly(name);
+                            }
+                            if !was_topic_readonly {
+                                self.unmark_readonly("_");
+                            }
+                            self.topic_state.topic_source_var = saved_topic_source;
+                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            // Gather suspend: pop (body resumes and re-pushes).
+                            self.suspend_loop_local_scope(code);
+                            return Err(e);
                         }
-                        if !was_topic_readonly {
-                            self.unmark_readonly("_");
+                        Err(e) => {
+                            if !spec.is_rw
+                                && let Some(ref name) = param_name
+                            {
+                                self.unmark_readonly(name);
+                            }
+                            if !was_topic_readonly {
+                                self.unmark_readonly("_");
+                            }
+                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.pop_loop_local_scope(code);
+                            return Err(e);
                         }
-                        self.topic_state.topic_source_var = saved_topic_source;
-                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
-                        // Gather suspend: pop (body resumes and re-pushes).
-                        self.suspend_loop_local_scope(code);
-                        return Err(e);
-                    }
-                    Err(e) => {
-                        if !spec.is_rw
-                            && let Some(ref name) = param_name
-                        {
-                            self.unmark_readonly(name);
-                        }
-                        if !was_topic_readonly {
-                            self.unmark_readonly("_");
-                        }
-                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
-                        self.pop_loop_local_scope(code);
-                        return Err(e);
                     }
                 }
             }
