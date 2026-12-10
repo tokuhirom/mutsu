@@ -319,10 +319,16 @@ impl Interpreter {
             // %h<absent>`): without a cell of its own, this activation's
             // alias kept the cell an earlier iteration of an inline loop
             // body left bound (#12478).
-            if (cur.is_nil() && hoisted_pass) || self.type_constrained_unboxable(&name) {
+            if cur.is_nil() && hoisted_pass {
                 return None;
             }
+            // A typed variable is boxed too: the cell carries its type
+            // constraint, so a write through it is checked as the by-name
+            // assignment was (ADR-19693 D1). Leaving it unboxed made the
+            // sub's write reach the declaring frame only through the
+            // call-exit replay of `free_var_writes` by name.
             let boxed = cur.into_container_ref();
+            self.register_container_cell_constraint_for_name(&boxed, &name);
             self.locals[slot] = boxed.clone();
             self.env_mut().insert(name, boxed.clone());
             return Some(boxed);
