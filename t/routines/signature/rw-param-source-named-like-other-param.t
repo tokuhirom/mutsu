@@ -4,7 +4,7 @@ use Test;
 # parameter of the callee (`f("x", $a)` against `f(Str $a, Int $b is rw)`) must not
 # replace that parameter with the caller's value: the callee's `$a` is "x".
 
-plan 11;
+plan 15;
 
 sub plain(Str $a, Int $b is rw) { "$a|$b" }
 my $a = 42;
@@ -44,3 +44,18 @@ is nested("n", $a), "n|43", "nested call";
 
 class K { method m(Str $a, Int $b is rw) { "$a|$b" } }
 is K.new.m("k", $a), "k|43", "method with the same shape";
+
+# The rw parameter is the caller's container, not a copy written back at
+# exit: the caller sees the write during the call, after a `die`, and from a
+# closure that outlives the call (ADR-19693 D1).
+my $c = 1;
+sub seen(Str $c, Int $b is rw, &peek) { $b = 7; peek() }
+is seen("s", $c, { $c }), 7, "the caller sees the write during the call";
+sub dies(Str $c, Int $b is rw) { $b = 9; die "x" }
+try dies("d", $c);
+is $c, 9, "a write before a die reaches the caller";
+sub later(Str $c, Int $b is rw) { -> { $b = 11 } }
+later("l", $c)();
+is $c, 11, "a closure made in the call writes the caller variable later";
+sub shadow(Str $c, Int $b is rw) { $c }
+is shadow("own", $c), "own", "the same-named parameter keeps its own value";

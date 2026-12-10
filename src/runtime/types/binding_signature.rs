@@ -3631,15 +3631,13 @@ impl Interpreter {
                                 && !source_is_indexed
                                 && !implicit_raw_veto
                                 && !raw_readonly_source
-                                && !source_names_other_param
                             {
-                                rw_shared_cell_key = Some(source_name.clone());
                                 // A `$` parameter bound to a caller local the
                                 // record names binds that slot's cell, so the
                                 // by-name writeback queued above is dropped.
                                 // A term or dynamic source and the topic keep
                                 // the name route.
-                                if caller_topic_cell.is_none()
+                                let caller_slot = if caller_topic_cell.is_none()
                                     && source_name != "_"
                                     && !source_name.starts_with('*')
                                     // A method argument carries no `VarRef` slot;
@@ -3667,12 +3665,24 @@ impl Interpreter {
                                         )
                                     }
                                 {
+                                    Some(slot)
+                                } else {
+                                    None
+                                };
+                                // A source spelled like another parameter keeps
+                                // the by-name route unless its slot is bound:
+                                // the slot's cell goes into this frame under
+                                // the parameter's own name only.
+                                if let Some(slot) = caller_slot {
+                                    rw_shared_cell_key = Some(source_name.clone());
                                     rw_caller_slot = Some(slot);
                                     rw_bindings.retain(|(param, _)| param != storage_name.as_ref());
                                     let owner_depth = self.call_frames.len().saturating_sub(1);
                                     let root = self.resolve_sigilless_alias_source_name(&source_name);
                                     self.pending_rw_writeback_slots.remove(&source_name, owner_depth);
                                     self.pending_rw_writeback_slots.remove(&root, owner_depth);
+                                } else if !source_names_other_param {
+                                    rw_shared_cell_key = Some(source_name.clone());
                                 }
                             }
                             if param_is_plain_scalar && source_name.starts_with('*') {
