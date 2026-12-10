@@ -80,10 +80,12 @@ impl Compiler {
             }
         }
         // The variable the statement being compiled declares is in the pad
-        // already (#15607).
+        // already (#15607) -- the declaring scope's pad only, not that of a
+        // block nested in the initializer (#20875).
         if depth == 0
             && !is_lexical
-            && let Some(name) = &self.decl_in_flight
+            && let Some((name, declaring_scope)) = &self.decl_in_flight
+            && *declaring_scope == target_index
             && !seen.contains(name.as_str())
         {
             entries.push(Value::array(vec![

@@ -1938,7 +1938,11 @@ pub(crate) struct Compiler {
     /// The variable the `my` declaration being compiled declares after its
     /// initializer: raku's pad holds it from the start of the statement, so a
     /// `MY::` read in the initializer lists it (`my @n = MY::.keys`, #15607).
-    decl_in_flight: Option<String>,
+    /// The second field is the index of the declaring scope in
+    /// `full_scope_chain()`: only a `MY::` of that very scope lists it, not
+    /// the `MY::` of a block nested in the initializer (`do { MY::.keys }`,
+    /// #20875).
+    decl_in_flight: Option<(String, usize)>,
     /// Variables declared as `constant` (no Scalar container).
     constant_vars: std::collections::HashSet<String>,
     /// Scalar variables `:=`-bound to a non-itemized value (no Scalar
