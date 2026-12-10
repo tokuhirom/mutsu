@@ -540,7 +540,7 @@ impl Walker<'_> {
                 self.lifted.decls.push(cell_decl);
                 let mut head = decl_from_cell(static_decl, &cell_name, bind);
                 if *lifted_traits {
-                    head = var_traits::seeded_decl(&name, head);
+                    head = crate::var_trait_lift::seeded_decl(&name, head);
                 }
                 let edit = if untyped {
                     // The declaration names a type of an inner scope, which
