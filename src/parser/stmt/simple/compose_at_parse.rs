@@ -22,18 +22,25 @@ thread_local! {
     /// [`first_package_declaration`]).
     pub(super) static UNIT_PACKAGE_DECLS: std::cell::RefCell<rustc_hash::FxHashSet<String>> =
         std::cell::RefCell::new(rustc_hash::FxHashSet::default());
-    /// The roles the unit's parse composed, by full name: a class that
-    /// `does` one composes at parse time too (#20911).
-    pub(super) static UNIT_COMPOSED_ROLES: std::cell::RefCell<rustc_hash::FxHashSet<String>> =
-        std::cell::RefCell::new(rustc_hash::FxHashSet::default());
+    /// The roles the unit's parse composed, by full name, each with the
+    /// statements of its body (and of the roles it does) that run when a
+    /// class composes it: a class that `does` one composes at parse time
+    /// too (#20911).
+    pub(super) static UNIT_COMPOSED_ROLES: std::cell::RefCell<rustc_hash::FxHashMap<String, Vec<Stmt>>> =
+        std::cell::RefCell::new(rustc_hash::FxHashMap::default());
+    /// Set while [`role_bodies_at_parse`] asks whether a declaration
+    /// composes once the bodies of the roles it does run with it.
+    static RUNNING_ROLE_BODIES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Note that the parse composed `decl`, a declaration named `full`, when it
 /// is a role (see [`UNIT_COMPOSED_ROLES`]).
-// Cost: O(|full|).
+// Cost: O(b), b = the statements of the role's body and of the roles it does.
 pub(in crate::parser) fn note_composed_role(decl: &Stmt, full: &str) {
-    if matches!(decl, Stmt::RoleDecl { .. }) {
-        UNIT_COMPOSED_ROLES.with(|roles| roles.borrow_mut().insert(full.to_string()));
+    if let Stmt::RoleDecl { body, .. } = decl {
+        let mut runs: Vec<Stmt> = body.iter().filter(|stmt| runs_at_composition(stmt)).cloned().collect();
+        runs.extend(does_names(body).iter().flat_map(|name| composed_role_body(name).unwrap_or_default()));
+        UNIT_COMPOSED_ROLES.with(|roles| roles.borrow_mut().insert(full.to_string(), runs));
     }
 }
 
@@ -44,21 +51,118 @@ pub(in crate::parser) fn forget_composed_role(name: &str) {
     UNIT_COMPOSED_ROLES.with(|roles| roles.borrow_mut().remove(name));
 }
 
-/// Whether `name`, a role a class header `does`, is a role the parse
-/// composed, by the name the class's scope resolves it to. A name a scope
-/// around the class binds (a `my role R`) is that scope's, not the unit's.
-// Cost: O(|name| + n), n = names the open nested scopes bind.
-fn does_composed_role(name: &str) -> bool {
+/// The statements that run when a class composes `name`, a role the class
+/// `does`, when it is a role the parse composed, by the name the class's
+/// scope resolves it to. A name a scope around the class binds (a `my role
+/// R`) is that scope's, not the unit's.
+// Cost: O(|name| + n + b), n = names the open nested scopes bind, b = the
+// statements returned.
+fn composed_role_body(name: &str) -> Option<Vec<Stmt>> {
     if super::begin_scope_vars::scope_binds_name(name) {
-        return false;
+        return None;
     }
     let composed = |full: &str| {
-        UNIT_COMPOSED_ROLES.with(|roles| roles.borrow().contains(full))
-            && crate::compile_time_loader::composed_package(full)
+        UNIT_COMPOSED_ROLES
+            .with(|roles| roles.borrow().get(full).cloned())
+            .filter(|_| crate::compile_time_loader::composed_package(full))
     };
-    composed(name)
-        || crate::parser::statement_package_name()
-            .is_some_and(|package| composed(&format!("{package}::{name}")))
+    composed(name).or_else(|| {
+        crate::parser::statement_package_name()
+            .and_then(|package| composed(&format!("{package}::{name}")))
+    })
+}
+
+/// Whether `name`, a role a class header `does`, is a role the parse
+/// composed whose body runs nothing, or (while [`role_bodies_at_parse`]
+/// asks) one whose body runs what it may run with the class's compose.
+// Cost: see [`composed_role_body`].
+fn does_composed_role(name: &str) -> bool {
+    composed_role_body(name)
+        .is_some_and(|runs| runs.is_empty() || RUNNING_ROLE_BODIES.with(std::cell::Cell::get))
+}
+
+/// The roles a package body `does`, by name as written: its header's
+/// `does` traits and its `also does` (or lowered) declarations.
+// Cost: O(b), b = the statements of `body`.
+fn does_names(body: &[Stmt]) -> Vec<String> {
+    let mut names = Vec::new();
+    for stmt in body {
+        match stmt {
+            Stmt::Ast(node) => {
+                if let ParsedStmt::RoutineTraits(traits) = node.as_ref() {
+                    names.extend(traits.iter().filter_map(|t| match t {
+                        RoutineTrait::Parent {
+                            kind: ParentKind::Does,
+                            name,
+                            ..
+                        } => Some(name.clone()),
+                        _ => None,
+                    }));
+                }
+            }
+            Stmt::DoesDecl { name, .. } => names.push(name.resolve().to_string()),
+            _ => {}
+        }
+    }
+    names
+}
+
+/// Whether `stmt`, a statement of a role body, runs when a class composes
+/// the role rather than when the role is declared: an expression or an
+/// assignment, or a plain `my` variable (`role R { @log.push(1) }`). The
+/// declaration registers the role without running it, so the parse
+/// composes such a role; the class that composes it runs it (#20911).
+// Cost: O(1).
+fn runs_at_composition(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Expr(_) | Stmt::Assign { .. } => true,
+        Stmt::VarDecl {
+            is_our: false,
+            is_state: false,
+            is_dynamic: false,
+            is_export: false,
+            constant: None,
+            custom_traits,
+            ..
+        } => custom_traits.is_empty() && !is_declarative(stmt),
+        _ => false,
+    }
+}
+
+/// The statements that run when the parse composes `decl`, a package
+/// declaration of the program it just closed, when it composes only once the
+/// bodies of the roles it does run with its compose: those bodies, in the
+/// order rakudo runs them (#20911). `None` when it does not compose so, or
+/// when no role it does has a body that runs (see [`composes_at_parse`]).
+// Cost: O(b), b = the size of the declaration's body and the role bodies.
+pub(in crate::parser) fn role_bodies_at_parse(decl: &Stmt) -> Option<Vec<Stmt>> {
+    let Stmt::ClassDecl { body, .. } = decl else {
+        return None;
+    };
+    let mut runs = Vec::new();
+    for name in does_names(body) {
+        runs.extend(composed_role_body(&name)?);
+    }
+    if runs.is_empty() {
+        return None;
+    }
+    RUNNING_ROLE_BODIES.with(|flag| flag.set(true));
+    let composes = composes_at_parse(decl);
+    RUNNING_ROLE_BODIES.with(|flag| flag.set(false));
+    composes.then_some(runs)
+}
+
+/// Whether `decl`, a class the parse did not compose, `does` a role the
+/// parse composed whose body runs when a class composes it: its run-time
+/// compose runs that body, which a later `BEGIN` must not overtake.
+// Cost: see [`role_bodies_at_parse`].
+pub(in crate::parser) fn does_running_role(decl: &Stmt) -> bool {
+    let Stmt::ClassDecl { body, .. } = decl else {
+        return false;
+    };
+    does_names(body)
+        .iter()
+        .any(|name| composed_role_body(name).is_some_and(|runs| !runs.is_empty()))
 }
 
 /// Note the unit's declaration of `decl`, an `our` package named `full`, and
@@ -84,7 +188,7 @@ pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> b
     }
     let first = UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().insert(full.to_string()));
     if !first {
-        UNIT_COMPOSED_ROLES.with(|roles| roles.borrow_mut().remove(full));
+        forget_composed_role(full);
         crate::compile_time_loader::forget_composed_package(full);
     }
     first
@@ -207,7 +311,17 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
         }
         _ => return false,
     };
-    body.iter().all(is_declarative)
+    // A role's body statements that run when a class composes it do not
+    // run at its declaration (#20911): a class composing it runs them.
+    // So do the bodies of the roles it does: a role that does one composes
+    // at parse time as a role with a body does.
+    let is_role = matches!(decl, Stmt::RoleDecl { .. });
+    let running = RUNNING_ROLE_BODIES.with(|flag| flag.replace(flag.get() || is_role));
+    let declares = body
+        .iter()
+        .all(|stmt| is_declarative(stmt) || (is_role && runs_at_composition(stmt)));
+    RUNNING_ROLE_BODIES.with(|flag| flag.set(running));
+    declares
         && !(body.iter().any(|stmt| matches!(stmt, Stmt::VarDecl { .. }))
             && holds_init_or_check(body))
 }
@@ -383,6 +497,9 @@ pub(in crate::parser) fn compose_observable(decl: &Stmt) -> bool {
                     matches!(stmt, Stmt::DoesDecl { args: Some(args), .. }
                         if !args.iter().all(is_closed))
                 })
+                // A role the parse composed whose body runs at the class's
+                // compose (#20911).
+                || does_running_role(decl)
         }
         _ => false,
     }

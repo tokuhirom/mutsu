@@ -469,7 +469,38 @@ impl Interpreter {
         // must not see or disturb the unit's parser state, which resumes
         // exactly where it was. Only the check of the names the body uses
         // against what the unit provides reads that state.
+        // A class whose compose runs the bodies of the roles it does
+        // (#20911): the `BEGIN`'s body is those bodies, for the analysis
+        // and the pad's binding; the run is the class's compose, which runs
+        // them. Only a plain `our` class of the program's parse.
+        let compose = match unit.compose {
+            Some(decl @ Stmt::ClassDecl {
+                name,
+                is_lexical: false,
+                name_expr: None,
+                ..
+            }) if is_program_parse() => Some((decl, *name)),
+            Some(_) => return not_taken("it composes a class the parse does not compose"),
+            None => None,
+        };
+        // What the class's code sees of the scopes around it, as a parse-time
+        // compose reads it (`compose_parse_time_package`).
+        let (compose_operators, compose_code_vars) = if compose.is_some() {
+            (crate::parser::visible_user_infix_subs(), crate::parser::scope_code_var_names())
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let suspended = crate::parser::unit_state::suspend();
+        let compose_lowered = match compose {
+            Some((decl, _)) => match crate::rakuast::frontend::finish_composed_unit(
+                vec![Self::static_body_decl(decl)],
+                &compose_operators,
+            ) {
+                Ok(lowered) => Some(lowered),
+                Err(_) => return not_taken("the class it composes does not lower"),
+            },
+            None => None,
+        };
         // The parser's tree is lowered for the compiler as the whole unit's
         // is (`parse_compilation_unit_of`); the phaser alone needs nothing of
         // the rest of the unit to lower, since a closed body names none of it.
@@ -672,7 +703,7 @@ impl Interpreter {
                 }
             }
         }
-        program.extend(lowered);
+        program.extend(compose_lowered.unwrap_or(lowered));
         // Compiled as the prologue compiles it, so a failure is the same
         // `X::Comp::BeginTime` the prologue would raise.
         // The imports it runs ahead of it bind for the program unit only, as
@@ -683,7 +714,7 @@ impl Interpreter {
             &program,
             caller_unit || program_nested || unit.wants_value,
             &fragment_lexicals,
-            &[],
+            &compose_code_vars,
         );
         // The unit's variables it reaches are its free variables, which the
         // run resolves by name: bind each to its parse-time copy, starting
@@ -1182,6 +1213,16 @@ impl Interpreter {
         // program's run does not report: it sees the exit and finishes.
         if self.control.halted {
             return BeginOutcome::Failed(RuntimeError::new("exit in a parse-time BEGIN"));
+        }
+        // The unit's declaration of the class adopts what the compose made
+        // (`parse_composed_packages`), as for a declarative package.
+        if let (Some((_, name)), Ok(_)) = (compose, &result) {
+            let fq = if self.current_package_is_global_name() {
+                name
+            } else {
+                crate::symbol::Symbol::intern(self.current_package_qualified(name.resolve()))
+            };
+            self.dispatch.parse_composed_packages.insert(fq);
         }
         match result {
             Ok(value) if is_ast_unit_parse() => {

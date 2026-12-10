@@ -6445,6 +6445,7 @@ t/oo/role/role-body-lexical-class-stub-identity.t
 t/oo/role/role-body-lexical-does-not-leak.t
 t/oo/role/role-body-lexicals-sub-parameterised.t
 t/oo/role/role-body-qualified-incdec-from-routine.t
+t/oo/role/role-body-runs-at-class-compose-at-parse.t
 t/oo/role/role-body-runs-once-before-mainline.t
 t/oo/role/role-body-sees-attribute-is-built-trait.t
 t/oo/role/role-body-sees-class-parents.t

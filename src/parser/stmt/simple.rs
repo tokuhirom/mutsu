@@ -41,7 +41,7 @@ pub(in crate::parser) use begin_scope_vars::scope_lexical_types;
 pub(in crate::parser) use compose_at_parse::{
     compose_observable, composes_at_parse, enum_composes_at_parse, first_package_declaration,
     forget_composed_role, lexical_class_site_key, lexical_subset_site_key, nested_parent_rebound,
-    note_composed_role,
+    note_composed_role, role_bodies_at_parse, does_running_role,
 };
 mod control_stmts;
 mod io_stmts;
@@ -61,7 +61,7 @@ mod slang_use;
 mod slang_wrapper_block;
 mod user_ops;
 pub(in crate::parser) use begin_at_parse::{
-    UnitBeginValue, import_unit_use, install_unit_sub_for, note_parse_time_use,
+    UnitBeginValue, compose_with_role_bodies, import_unit_use, install_unit_sub_for, note_parse_time_use,
     note_unit_prologue_effects_of, note_unit_sub, restore_parse_time_uses,
     restore_unit_effects_seen, restore_unit_state_keeping_begin_values, run_unit_begin_value,
     run_unit_will_begins, take_parse_time_uses, take_unit_effects_seen, unit_constant,

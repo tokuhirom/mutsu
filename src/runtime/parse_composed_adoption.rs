@@ -17,6 +17,39 @@ impl Interpreter {
     /// compiled bodies, while retaining the role and method identities that a
     /// following BEGIN may already have observed.
     // Cost: O(d * c * m), d = declared methods, c = role candidates, m = methods per candidate.
+    /// Give the role `role` (the one with `role_id`), which the program's
+    /// parse registered, the deferred body the unit compiled in place
+    /// (#20911): a composition at run time runs it over the unit's frame.
+    // Cost: O(e + c * b), e = the scope's names, c = the role's candidates,
+// b = the body's statements.
+    pub(crate) fn adopt_unit_compiled_role_body(
+        &mut self,
+        role: &str,
+        role_id: u64,
+        deferred_body_ops: &[crate::opcode::DeferredBodyOp],
+    ) {
+        // The names the body reaches that the composing scope lacks are
+        // this scope's (`finish_role_registration`), not the parse's.
+        let captured_env = self.env.flattened().capture_view();
+        let adopt = |def: &mut crate::runtime::RoleDef| {
+            def.deferred_body = deferred_body_ops.to_vec();
+            def.captured_env = Some(captured_env.clone());
+        };
+        let mut registry = self.registry_mut();
+        if let Some(def) = registry.roles.get_mut(role)
+            && def.role_id == role_id
+        {
+            adopt(def);
+        }
+        if let Some(candidates) = registry.role_candidates.get_mut(role) {
+            for candidate in candidates.iter_mut() {
+                if candidate.role_def.role_id == role_id {
+                    adopt(&mut candidate.role_def);
+                }
+            }
+        }
+    }
+
     pub(crate) fn adopt_unit_compiled_role_methods(
         &mut self,
         role: &str,
