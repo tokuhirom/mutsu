@@ -1031,26 +1031,6 @@ impl Interpreter {
         self.finish_light_env(cf, caller_env);
         self.leave_routine_package(saved_package);
 
-        // Slice F (env<->locals coherence): record the captured-outer variables
-        // this body writes so the call-site op writes them straight through to the
-        // caller's local slots (see `call_compiled_function_positional_light`).
-        for sym in &cf.code.free_var_writes {
-            // A write to the callee compunit's own file-scope lexical is not a
-            // captured-outer write; replaying it would clobber the caller's
-            // same-named `my` (see `is_unit_lexical_of`). ADR-0024: same
-            // reasoning for a mainline named sub writing its own captured
-            // mainline lexical (see `call_compiled_function_named_inner`).
-            let fname = sym.resolve();
-            if fname != "_"
-                && fname != "@_"
-                && fname != "%_"
-                && !self.is_unit_lexical_of(cf.package_sym(), &fname)
-                && !self.is_mainline_lexical_write(func_name, cf, &fname)
-            {
-                self.pending_rw_writeback_sources.push(fname.to_string());
-            }
-        }
-
         self.current_unit = saved_unit;
         let definite_value = self.light_finish_return(
             cf,

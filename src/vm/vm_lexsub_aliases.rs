@@ -319,10 +319,16 @@ impl Interpreter {
             // %h<absent>`): without a cell of its own, this activation's
             // alias kept the cell an earlier iteration of an inline loop
             // body left bound (#12478).
-            if (cur.is_nil() && hoisted_pass) || self.type_constrained_unboxable(&name) {
+            if cur.is_nil() && hoisted_pass {
                 return None;
             }
+            // A typed variable is boxed too: the cell carries its type
+            // constraint, so a write through it is checked as the by-name
+            // assignment was (ADR-19693 D1). Leaving it unboxed made the
+            // sub's write reach the declaring frame only through the
+            // call-exit replay of `free_var_writes` by name.
             let boxed = cur.into_container_ref();
+            self.register_container_cell_constraint_for_name(&boxed, &name);
             self.locals[slot] = boxed.clone();
             self.env_mut().insert(name, boxed.clone());
             return Some(boxed);
@@ -335,10 +341,11 @@ impl Interpreter {
             if cur.is_container_ref() {
                 return Some(cur);
             }
-            if cur.is_nil() || self.type_constrained_unboxable(&name) {
+            if cur.is_nil() {
                 return None;
             }
             let boxed = cur.into_container_ref();
+            self.register_container_cell_constraint_for_name(&boxed, &name);
             self.env_mut().insert_sym(a.var, boxed.clone());
             return Some(boxed);
         }
@@ -527,37 +534,6 @@ impl Interpreter {
                     .map(|entry| &mut entry.cell)
             }
         }
-    }
-
-    /// True when `callee`'s write to its free variable `name` went through an
-    /// alias bound in the live env chain, or through its latest-activation
-    /// cell, so it must not be replayed into the caller's slot of that name
-    /// (which may be an unrelated shadow). `owner` is the callee's
-    /// [`LexSubOwner`], as [`Self::lexsub_latest_cell`] compares it.
-    pub(crate) fn is_lexsub_alias_write(
-        &self,
-        callee: &str,
-        owner: LexSubOwner,
-        name: &str,
-    ) -> bool {
-        if self.lexicals.lexsub_free_aliases.is_empty() {
-            return false;
-        }
-        let callee = Symbol::intern(callee);
-        let Some(list) = self.lexicals.lexsub_free_aliases.get(&callee) else {
-            return false;
-        };
-        list.iter().any(|(var, alias)| {
-            var.as_str() == name
-                && (self.env().get_sym(*alias).is_some()
-                    || self
-                        .lexicals
-                        .lexsub_latest_cells
-                        .get(&(callee, *var))
-                        .is_some_and(|entry| {
-                            entry.owner == owner || self.env().get_sym(*var).is_none()
-                        }))
-        })
     }
 
     /// The binding a TRIR chunk of the routine-nested sub `callee` reads for

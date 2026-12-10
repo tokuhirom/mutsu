@@ -792,38 +792,6 @@ impl Interpreter {
             *self.env_mut() = restored_env;
         }
 
-        // Slice F (env<->locals coherence): record the captured-outer variables
-        // this body writes so the call-site op writes their new env values
-        // straight through to the caller's local slots (`apply_pending_rw_writeback`),
-        // dropping the dependency on the reverse `sync_locals_from_env` pull. This
-        // mirrors the 0-arg fast-call path (#3317): a qualified/`our` sub reached by
-        // name (`module M { our sub foo() { $called = True } }`) goes through this
-        // path rather than the fast path, but writes its enclosing `$called` the
-        // same way. `free_var_writes` is the compile-time set of free vars this
-        // body writes, so a pure body records nothing and pays no cost. The topic
-        // (`_`/`@_`/`%_`) is excluded — it is a per-call alias, never a caller
-        // lexical. (Cross-frame propagation still relies on the reverse pull.)
-        for sym in &cf.code.free_var_writes {
-            // A write to the callee compunit's own file-scope lexical is not a
-            // captured-outer write; replaying it would clobber the caller's
-            // same-named `my` (see `is_unit_lexical_of`). ADR-0024: the same
-            // reasoning applies to a mainline named sub writing its own
-            // captured mainline lexical — for a call made inside a shadowing
-            // block, the caller's slot and the mainline cell share one
-            // name-addressed slot, and replaying the write would clobber the
-            // shadow instead of the real lexical (which the cell write-through
-            // already updated).
-            let fname = sym.resolve();
-            if fname != "_"
-                && fname != "@_"
-                && fname != "%_"
-                && !self.is_unit_lexical_of(cf.package_sym(), &fname)
-                && !self.is_mainline_lexical_write(fn_name, cf, &fname)
-            {
-                self.pending_rw_writeback_sources.push(fname.to_string());
-            }
-        }
-
         match result {
             Ok(()) if fail_bypass => Ok(ret_val),
             Ok(()) => {

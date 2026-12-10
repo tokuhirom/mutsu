@@ -704,10 +704,9 @@ impl Interpreter {
         // Restricted to a callee in the CALLER'S OWN compilation unit, which is
         // the invariant the light path is written under (`vm_call_light.rs`:
         // "a call into another compilation unit does not take this path"). A
-        // module's file-scope `my` is lexical to its compunit, and only the
-        // general entry's `is_unit_lexical_of` check keeps a module sub's write
-        // to one off the loading script's same-named lexical
-        // (`t/module-file-scope-lexical.t`).
+        // module's file-scope `my` is lexical to its compunit, and a module
+        // sub's write to one must stay off the loading script's same-named
+        // lexical (`t/module-file-scope-lexical.t`).
         let light_eligible = self.unit_of_source_sym(cf.source_file_sym()) == self.current_unit
             && self.is_positional_light_call_eligible(
                 &cf,

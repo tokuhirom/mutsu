@@ -1455,28 +1455,6 @@ impl Interpreter {
             explicit_from_method,
         )?;
 
-        // Slice F (env<->locals coherence): record the captured-outer variables
-        // this body writes so the call-site op writes their new env values straight
-        // through to the caller's local slots, dropping the dependency on the
-        // reverse `sync_locals_from_env` pull. Mirrors the fast-call (#3317) and
-        // named-dispatch (#3323) paths: `sub take($n) { $seen = $n }` writes its
-        // enclosing `$seen` by name. `free_var_writes` is empty for a pure body
-        // (no cost); the topic is excluded as a per-call alias.
-        for sym in &cf.code.free_var_writes {
-            sym.with_str(|fname| {
-                // A compunit or mainline lexical write already reached its own
-                // cell; it must not overwrite a caller's same-named local.
-                if fname != "_"
-                    && fname != "@_"
-                    && fname != "%_"
-                    && !self.is_unit_lexical_of(cf.package_sym(), fname)
-                    && !self.is_mainline_lexical_write(func_name, cf, fname)
-                {
-                    self.pending_rw_writeback_sources.push(fname.to_string());
-                }
-            });
-        }
-
         // ADR-20111: the body returned a parameter bare under an owed site;
         // its result lands at `args_base` of the caller's operand stack, where
         // the enclosing call pays the Scalar or binds the value. A definite

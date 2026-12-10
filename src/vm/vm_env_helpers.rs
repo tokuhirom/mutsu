@@ -1277,60 +1277,6 @@ impl Interpreter {
         self.unit_lexical_slot(name, name_sym).is_some()
     }
 
-    /// True when `name` is a file-scope lexical of `pkg`'s own compunit.
-    ///
-    /// A routine of that compunit writing such a name is writing its module's own
-    /// lexical, NOT a captured-outer lexical of whoever called it — so the write
-    /// must not be replayed into the caller's local slot the way an ordinary
-    /// free-variable write is (`free_var_writes` → `pending_rw_writeback_sources`).
-    /// Replaying it would push the caller's own same-named `my` to whatever `env`
-    /// happens to hold under that key, which is exactly the aliasing this store
-    /// removes.
-    pub(crate) fn is_unit_lexical_of(&self, pkg: Symbol, name: &str) -> bool {
-        if self.lexicals.unit_lexicals.read().is_empty() || crate::qualified::is_global_package(pkg)
-        {
-            return false;
-        }
-        Self::lookup_in_package_chain(&self.lexicals.unit_lexicals.read(), pkg.as_str(), name)
-            .is_some()
-    }
-
-    /// ADR-0024 counterpart of [`Self::is_unit_lexical_of`] for a mainline
-    /// named sub: true when `callee_name` is one of `mainline_lexical_subs`
-    /// AND `name` is one of the mainline lexicals it captured. A write to such
-    /// a name went straight to the shared cell (`unit_scope_lexical_write`),
-    /// so replaying it into `pending_rw_writeback_sources` would clobber
-    /// whatever the *caller's* own same-named slot holds — which, for a call
-    /// made inside a shadowing block, is the shadow's `my`, not the mainline
-    /// lexical the cell already updated (ADR-0024 row 2a).
-    pub(crate) fn is_mainline_lexical_write(
-        &self,
-        callee_name: &str,
-        callee: &CompiledFunction,
-        name: &str,
-    ) -> bool {
-        // mutsu#9111: a routine-nested sub's write through its alias cell.
-        let owner = (callee.package_sym(), callee.source_file_sym());
-        if self.is_lexsub_alias_write(callee_name, owner, name) {
-            return true;
-        }
-        let addr = std::sync::Arc::as_ptr(&callee.code) as usize;
-        let Some(bucket) = self
-            .lexicals
-            .mainline_lexical_subs
-            .get(callee_name)
-            .and_then(|owners| owners.iter().find(|o| o.runs_code(addr)))
-            .map(|o| &o.bucket)
-        else {
-            return false;
-        };
-        self.lexicals
-            .unit_lexicals
-            .read()
-            .get(bucket)
-            .is_some_and(|m| m.contains_key(name))
-    }
-
     /// ADR-0024: `name`'s mainline-captured cell, if it has one. `pub(crate)`
     /// (not `pub(super)`) because it has two call sites outside the `vm`
     /// module tree: the `:=`-bind "reuse an existing cell instead of minting
