@@ -186,7 +186,7 @@ impl Interpreter {
             .and_then(|plan| plan.frame_lexical)
         {
             self.exec_declare_frame_lexical_routine(code, idx, r, compiled_fns)?;
-            self.start_from_site_prototype(code, idx, true);
+            self.start_from_site_prototype(code, idx, true)?;
             return self.declared_monkey_see_no_eval(code, idx);
         }
         // #17771: a block's own plain operator routine binds in the block's
@@ -199,24 +199,36 @@ impl Interpreter {
             return self.exec_declare_block_operator(code, idx, set, compiled_fns);
         }
         self.exec_register_sub_op_in_registry(code, idx, compiled_fns)?;
-        self.start_from_site_prototype(code, idx, false);
+        self.start_from_site_prototype(code, idx, false)?;
         self.declared_monkey_see_no_eval(code, idx)
     }
 
     /// The routine plan `idx` just declared starts from its site's static
-    /// prototype, when a parse-time `BEGIN` left one (ADR-20879 R1).
+    /// prototype, when a parse-time `BEGIN` left one (ADR-20879 R1). A `multi`
+    /// candidate's site keys its scope's derived dispatcher (#20908).
     // Cost: O(1) when no prototype exists (one emptiness test); otherwise as
-    // `adopt_scope_routine_prototype`.
-    fn start_from_site_prototype(&mut self, code: &CompiledCode, idx: u32, frame_lexical: bool) {
+    // `adopt_scope_routine_prototype`, or `adopt_scope_proto_prototype` for a
+    // `multi` candidate.
+    fn start_from_site_prototype(
+        &mut self,
+        code: &CompiledCode,
+        idx: u32,
+        frame_lexical: bool,
+    ) -> Result<(), RuntimeError> {
         let Some(plan) = code.sub_decl_plans.get(idx as usize) else {
-            return;
+            return Ok(());
         };
         if plan.site.0 == 0
             || plan.name_chunk.is_some()
-            || plan.multi
             || self.dispatch.wraps.read().site_prototypes.is_empty()
         {
-            return;
+            return Ok(());
+        }
+        // A scope's first candidate under an outer `proto` keys the scope's
+        // derived dispatcher (#20908): the dispatchees a parse-time `BEGIN`
+        // added through it join the family the scope sees.
+        if plan.multi {
+            return self.adopt_scope_proto_prototype(plan.site.0, &plan.name.resolve());
         }
         let routine = if frame_lexical {
             self.frame_lexical_code_object(code, plan.name)
@@ -226,6 +238,7 @@ impl Interpreter {
         if let Some(routine) = routine.filter(|routine| !routine.is_nil()) {
             self.adopt_scope_routine_prototype(plan.site.0, &routine);
         }
+        Ok(())
     }
 
     /// A routine the scope declares under the `MONKEY-SEE-NO-EVAL` pragma's

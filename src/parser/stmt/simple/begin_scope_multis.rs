@@ -126,9 +126,11 @@ pub(in crate::parser) fn scope_operator_names() -> Vec<String> {
 /// The `proto`s the open scopes declare, the unit's top level included, each
 /// name with its declaration's site (ADR-20879 R1); innermost last.
 ///
-/// A `proto` a deeper open scope adds candidates to is left out: rakudo
+/// A `proto` a deeper open scope adds candidates to is not named: rakudo
 /// derives that scope's dispatcher from it, and `&name` there is the derived
-/// one, so a change made through it is not the declaration's (#20895).
+/// one, so a change made through it is not the declaration's (#20895). The
+/// derived dispatcher is named instead, under the site of the deepest such
+/// scope's first candidate (#20908).
 // Cost: O(s * m^2), s = open scopes, m = family members they declare.
 pub(in crate::parser) fn scope_proto_sites() -> Vec<(String, u64)> {
     SCOPES.with(|scopes| {
@@ -155,13 +157,48 @@ pub(in crate::parser) fn scope_proto_sites() -> Vec<(String, u64)> {
             .filter_map(|(depth, (name, decl))| match decl {
                 Stmt::ProtoDecl {
                     spans: Some(spans), ..
-                } if spans.site.0 != 0 && !extended_deeper(depth, name) => {
-                    Some((name.clone(), spans.site.0))
-                }
+                } if spans.site.0 != 0 => Some(if extended_deeper(depth, name) {
+                    derived_dispatcher_site(&scopes[depth + 1..], name)?
+                } else {
+                    (name.clone(), spans.site.0)
+                }),
                 _ => None,
             })
             .collect()
     })
+}
+
+/// The derived dispatcher of the deepest of `scopes` that declares candidates
+/// of `name`, under a `proto` of a scope around them (#20908): `name` with
+/// the site of that scope's first candidate, which keys its prototype
+/// (ADR-20879 R1). `None` when that scope declares a `proto` of its own (a
+/// family of its own, which [`scope_proto_sites`] names) or its first
+/// candidate has no site.
+// Cost: O(s * m), s = `scopes`, m = family members they declare.
+fn derived_dispatcher_site(scopes: &[LexicalScope], name: &str) -> Option<(String, u64)> {
+    let members: Vec<&Stmt> = scopes.iter().rev().find_map(|scope| {
+        let members: Vec<&Stmt> = scope
+            .begin_scope_vars
+            .multis
+            .iter()
+            .filter(|(known, _)| known == name)
+            .map(|(_, decl)| decl)
+            .collect();
+        (!members.is_empty()).then_some(members)
+    })?;
+    match members.as_slice() {
+        [Stmt::SubDecl {
+            multi: true,
+            spans: Some(spans),
+            ..
+        }, rest @ ..]
+            if spans.site.0 != 0
+                && !rest.iter().any(|decl| matches!(decl, Stmt::ProtoDecl { .. })) =>
+        {
+            Some((name.to_string(), spans.site.0))
+        }
+        _ => None,
+    }
 }
 
 /// The family of `name` a call from the innermost open scope reaches (see
