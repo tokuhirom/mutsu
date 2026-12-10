@@ -64,7 +64,7 @@ mod expr_origins;
 pub(crate) mod for_otherwise;
 mod fragment_origins;
 pub(crate) mod hyper_assign;
-mod if_branch;
+pub(crate) mod if_branch;
 mod lexical_accessor;
 pub(crate) mod list_infix;
 pub(crate) mod literalize;

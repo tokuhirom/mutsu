@@ -1816,12 +1816,14 @@ impl Compiler {
                 // `my $x := <value>` / `my $x := <readonly alias>` binds no
                 // container: a call argument `$x` is a value (ADR-19693 D2).
                 // Asked before the declaration is in scope.
-                let readonly_scalar_bind = is_scalar_colon_bind
+                let readonly_scalar_bind = (is_scalar_colon_bind
                     && !*is_state
                     && !*is_our
                     && !is_dynamic
                     && constant.is_none()
-                    && self.scalar_bind_is_readonly(name, expr);
+                    && self.scalar_bind_is_readonly(name, expr))
+                    // So does a readonly `if`/`with` pointy parameter (#20922).
+                    || (marks.pointy_readonly && self.pointy_param_is_readonly(name));
                 // A body `my $x` shadowing a container-less `$x` parameter is
                 // an ordinary Scalar container again.
                 self.decont_scalar_params.remove(name.as_str());

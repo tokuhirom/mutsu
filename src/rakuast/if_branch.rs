@@ -44,9 +44,23 @@ fn is_simple_if_binding(param: &ParamDef) -> bool {
         && param.code_signature.is_none()
 }
 
+/// The name prefix of the hidden scalar a pointy `if` whose signature is not
+/// [`is_simple_if_binding`] binds its condition to; the then-branch passes it
+/// to the real signature binder as an argument.
+const IF_BIND_TMP_PREFIX: &str = "__mutsu_if_bind_";
+
 fn next_if_bind_tmp_name() -> String {
     let tmp_idx = IF_BIND_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("$__mutsu_if_bind_{tmp_idx}")
+    format!("${IF_BIND_TMP_PREFIX}{tmp_idx}")
+}
+
+/// Whether `name` (sigil-less) is the hidden condition scalar of
+/// [`next_if_bind_tmp_name`]. It is a compiler temporary, not the
+/// parameter: the signature binder it is handed to decides the parameter's
+/// writability, so the temporary itself must stay a container.
+// Cost: O(1).
+pub(crate) fn is_if_bind_tmp(name: &str) -> bool {
+    name.starts_with(IF_BIND_TMP_PREFIX)
 }
 
 /// The expansion of `if COND -> PARAMS { BODY }`: the `binding_var` the
