@@ -3800,6 +3800,14 @@ impl Interpreter {
                 self.register_our_code_alias(&name, &val);
             }
             self.publish_our_pseudo_stash_symbol(&name, &val);
+            // An unsigiled key (`OUR::{"a"} = 1`) is the stash entry `a`
+            // itself, which shares its store key with the scalar `$a`: mark it
+            // a term, as a `Pkg::{"a"} = 1` store does (#20846).
+            if !raw_key.is_empty() && !raw_key.starts_with(['$', '@', '%', '&']) {
+                let package = self.current_package();
+                let qualified = Self::qualify_stash_name(&package, &raw_key);
+                self.our_table_mark_term(Symbol::intern(&qualified), true);
+            }
             // Keep the literal pseudo-var key too, so a read back through the
             // same `OUR::` spelling in this scope resolves as it does for the
             // literal-key form.

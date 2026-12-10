@@ -341,20 +341,6 @@ impl Interpreter {
             }
         }
 
-        // Code-valued `our constant &alias is export(...)` declarations are
-        // stored in the export-variable table rather than the routine
-        // registry.  They are still ordinary members of the defining module's
-        // stash (`Module::<&alias>`), so expose them alongside exported subs.
-        if let Some(vars) = self.module.world.exported_vars.read().get(package_name.as_str()) {
-            for name in vars.keys() {
-                if let Some(value) = self.exported_var_value(&package_name, name) {
-                    symbols
-                        .entry(self.exported_var_stash_key(&package_name, name))
-                        .or_insert(value);
-                }
-            }
-        }
-
         // A named package's `our` symbols also live in the flat `our_vars`
         // store -- that is where an `our` declared in a branch that never RAN
         // is pre-installed (`EndWalker::install_our_symbol`), so a dead-branch

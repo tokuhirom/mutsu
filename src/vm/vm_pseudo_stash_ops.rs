@@ -226,10 +226,31 @@ impl Interpreter {
                 // `tmp::Foo::` where `tmp` is a lexical package bound to its
                 // storage name (`tmp\0<id>`, #17477).
                 .or_else(|| self.resolve_package_alias_prefix(package))
+                .or_else(|| self.own_export_package(package))
                 .unwrap_or_else(|| package.to_string());
             return Some(target);
         }
         None
+    }
+
+    /// `EXPORT::<tag>` written inside a package names that package's own
+    /// export stash (`EXPORT::ALL::.kv` in `unit module M` is
+    /// `M::EXPORT::ALL::`), which lists every export, a `my constant … is
+    /// export` too (#20846).
+    // Cost: O(|package|).
+    fn own_export_package(&self, package: &str) -> Option<String> {
+        if package != "EXPORT" && !package.starts_with("EXPORT::") {
+            return None;
+        }
+        let current = Symbol::intern(&self.current_package());
+        if crate::qualified::is_global_package(current) {
+            return None;
+        }
+        Some(
+            crate::qualified::qualified(current, Symbol::intern(package))
+                .as_str()
+                .to_string(),
+        )
     }
 
     /// `Name::<key>` / `Name::{$key}`: the pseudo-stash read fused with its
