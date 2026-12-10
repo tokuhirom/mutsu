@@ -6245,6 +6245,7 @@ t/oo/role/can-methods-composed-role-methods.t
 t/oo/role/can-role-declared-methods.t
 t/oo/role/class-body-my-role-leaves-no-type-key.t
 t/oo/role/class-does-enumeration-role.t
+t/oo/role/class-does-role-composes-at-parse.t
 t/oo/role/class-does-role-memo-invalidation.t
 t/oo/role/class-does-self-named-role.t
 t/oo/role/class-multi-method-outranks-role-multi-on-tie.t
