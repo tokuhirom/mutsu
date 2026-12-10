@@ -1181,14 +1181,6 @@ impl Interpreter {
                 value = cell.clone();
             }
         } else if slot == u32::MAX
-            && let Some(cell) = self.lex_free_container(code, sym)
-        {
-            // A free variable read through its `GetLexFree` slot: the slot
-            // holds the variable's container for this call, so that is what
-            // the argument names, with no by-name resolution (ADR-19693 D1's
-            // `Captured` source, #20869).
-            value = cell;
-        } else if slot == u32::MAX
             && let Some(cell) = self.outer_store_lexical_cell(code, sym)
         {
             value = cell;

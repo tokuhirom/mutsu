@@ -216,7 +216,6 @@ pub(crate) fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Optio
         numeric_operand_names,
         interp_part_names,
         free_var_rebinds,
-        lex_free_slots,
     );
     cmp_serde!(stmt_pool, proto_token_plans,);
     if format!("{:?}", a.declarator_doc) != format!("{:?}", b.declarator_doc) {

@@ -8756,13 +8756,6 @@ pub(crate) struct CompiledCode {
     /// binding cell, so a rebind made inside one closure is seen by the frame
     /// and by every sibling closure over the same variable.
     pub(crate) free_var_rebinds: Vec<Symbol>,
-    /// The hidden local of each free variable whose reads ADR-18244 stage B
-    /// rewrote into [`OpCode::GetLexFree`], by variable
-    /// (`apply_lexsub_free_slot_plan`). Once a read of the call filled it,
-    /// the slot holds the variable's binding for this call: its container,
-    /// which a `WrapVarRef` of the variable hands on (ADR-19693 D1's
-    /// `Captured` source). Usually empty or a handful of entries.
-    pub(crate) lex_free_slots: Vec<(Symbol, u32)>,
     /// Lazily-built `Symbol` sets over [`free_var_syms`](Self::free_var_syms)
     /// and [`locals_sym`](Self::locals_sym), for `capture_closure_env`'s
     /// membership tests. Both are pure functions of the chunk, but the capture
@@ -9543,7 +9536,6 @@ impl CompiledCode {
             numeric_operand_names: Vec::new(),
             interp_part_names: Vec::new(),
             free_var_rebinds: Vec::new(),
-            lex_free_slots: Vec::new(),
             free_var_sym_set: std::sync::OnceLock::new(),
             local_sym_set: std::sync::OnceLock::new(),
             mentioned_name_set: std::sync::OnceLock::new(),

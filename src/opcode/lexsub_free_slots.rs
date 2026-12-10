@@ -89,7 +89,6 @@ impl CompiledCode {
         for (pos, i, name_idx, kind) in rewrites {
             if chosen[i].1 == 0 {
                 chosen[i].1 = self.push_hidden_local(chosen[i].0) + 1;
-                self.lex_free_slots.push((chosen[i].0, chosen[i].1 - 1));
             }
             self.ops[pos] = OpCode::GetLexFree {
                 slot: chosen[i].1 - 1,
@@ -97,15 +96,6 @@ impl CompiledCode {
                 kind,
             };
         }
-    }
-
-    /// The hidden local holding `var`'s free-variable binding, when this
-    /// chunk's reads of `var` were rewritten into [`OpCode::GetLexFree`].
-    // Cost: O(v), v = rewritten free variables of the chunk (a handful).
-    pub(crate) fn lex_free_slot_of(&self, var: Symbol) -> Option<u32> {
-        self.lex_free_slots
-            .iter()
-            .find_map(|&(v, slot)| (v == var).then_some(slot))
     }
 
     /// Append a hidden local for `var`'s free-variable binding to this
