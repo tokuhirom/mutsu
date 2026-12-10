@@ -786,8 +786,19 @@ impl Interpreter {
             // machinery, which invokes the accessor in lvalue context and
             // writes through its returned container exactly once.
             let at_method = if is_positional { "AT-POS" } else { "AT-KEY" };
-            let idx_arg = match idx.view() {
-                ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
+            // A slice subscript (`$obj<a b c> = 1, 2, 3`) assigns each element
+            // through its own accessor call (#20945).
+            let slice_keys: Option<Vec<Value>> = match idx.view() {
+                ValueView::Array(items, kind)
+                    if items.len() != 1 && !matches!(kind, crate::value::ArrayKind::ItemList) =>
+                {
+                    Some(items.to_vec())
+                }
+                _ => None,
+            };
+            let idx_arg = match (&slice_keys, idx.view()) {
+                (Some(keys), _) => keys.first().cloned().unwrap_or(Value::NIL),
+                (None, ValueView::Array(items, _)) if items.len() == 1 => items[0].clone(),
                 _ => idx.clone(),
             };
             // A user ASSIGN-KEY/ASSIGN-POS (declared or role-composed) owns
@@ -810,6 +821,25 @@ impl Interpreter {
             {
                 let raw_val = self.stack.pop().unwrap_or(Value::NIL);
                 let (val, _) = Self::unwrap_bind_index_value(raw_val);
+                if let Some(keys) = slice_keys {
+                    // The right side is distributed across the elements as a
+                    // list assignment; an element past its end gets `Nil`.
+                    let mut values = crate::runtime::value_to_list(&val).into_iter();
+                    let mut assigned = Vec::with_capacity(keys.len());
+                    for key in keys {
+                        let value = values.next().unwrap_or(Value::NIL);
+                        assigned.push(self.assign_method_lvalue_with_values(
+                            Some(&var_name),
+                            target.clone(),
+                            at_method,
+                            vec![key],
+                            value,
+                            false,
+                        )?);
+                    }
+                    self.stack.push(Value::array(assigned));
+                    return Ok(());
+                }
                 let assigned = self.assign_method_lvalue_with_values(
                     Some(&var_name),
                     target,
