@@ -387,6 +387,30 @@ impl Compiler {
             let bare = var_name.trim_start_matches('$').to_string();
             (bare.clone(), Expr::Var(bare))
         };
+        // The hidden argument of a pointy `if` whose signature needs the real
+        // binder BINDS the condition, so `if $x -> $t is rw { $t = 5 }` writes
+        // `$x` (#20932). A copy would hand the binder a fresh container.
+        if crate::rakuast::if_branch::is_if_bind_arg_tmp(&bare_name) {
+            let bind_decl = crate::ast::bind_decl::expand(Stmt::VarDecl {
+                marks: Default::default(),
+                anonymous: false,
+                name: bare_name,
+                expr: cond.clone(),
+                type_constraint: None,
+                is_state: false,
+                is_our: false,
+                is_dynamic: false,
+                is_export: false,
+                export_tags: vec![],
+                custom_traits: Vec::new(),
+                has_initializer: false,
+                constant: None,
+                bind: Some(crate::ast::bind_decl::BindKind::Scalar),
+                where_constraint: None,
+            });
+            self.compile_stmt(&bind_decl);
+            return (read_expr, None);
+        }
         let var_decl = Stmt::VarDecl {
             // A sigilless pointy parameter is a term (ADR-12441).
             marks: crate::ast::var_marks::VarMarks {
