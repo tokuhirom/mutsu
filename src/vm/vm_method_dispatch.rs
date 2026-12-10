@@ -612,8 +612,14 @@ impl Interpreter {
                     // that lookup (`vm_jit::LOCAL_READ_SPOILERS`).
                     self.threads.sigilless_attrs_active = true;
                     crate::vm::vm_jit::note_local_read_spoiler();
-                    // Set up bidirectional alias: !x ↔ alias_name
-                    let attr_var = format!("!{actual_attr}");
+                    // Set up bidirectional alias: !x ↔ alias_name, and
+                    // @!a ↔ @a / %!h ↔ %h for an array or hash attribute.
+                    let attr_var = match source_name.as_bytes().first() {
+                        Some(sigil @ (b'@' | b'%')) => {
+                            format!("{}!{actual_attr}", *sigil as char)
+                        }
+                        _ => format!("!{actual_attr}"),
+                    };
                     self.env_mut().insert_sym_noting(
                         crate::runtime::sigilless_alias_key(&attr_var),
                         Value::str(source_name.to_string()),

@@ -624,7 +624,10 @@ impl Interpreter {
                             Self::mark_attr_where_constraint_seen();
                         }
                         if decl.is_alias {
-                            class_def.alias_attributes.insert(attr_name_str.clone());
+                            class_def.alias_attributes.insert(crate::runtime::alias_attribute_var(
+                &attr_name_str,
+                decl.sigil,
+            ));
                         }
                         if let Some(tc) = &decl.type_constraint {
                             class_def
