@@ -677,6 +677,25 @@ thread_local! {
     /// Armed by [`parse_nested_block_fragment`]: the scope state the next
     /// `parse_program` starts from instead of a fresh unit's.
     static INHERITED_SCOPES: RefCell<Option<InheritedScopes>> = const { RefCell::new(None) };
+    /// Whether the innermost fragment parse in progress is a block nested in
+    /// the unit being parsed ([`parse_nested_block_fragment`]), which is part
+    /// of that unit, not a run-time fragment.
+    static IN_BLOCK_FRAGMENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the `parse_program` about to start is a [`parse_nested_block_fragment`]'s,
+/// which keeps the enclosing unit's parse-time `BEGIN` state.
+// Cost: O(1).
+pub(in crate::parser) fn inherits_enclosing_unit() -> bool {
+    INHERITED_SCOPES.with(|slot| slot.borrow().is_some())
+}
+
+/// Whether the innermost fragment parse in progress is a block nested in the
+/// unit being parsed (a regex code block's body): a `BEGIN` in it is the
+/// unit's, nested in a scope (#20166).
+// Cost: O(1).
+pub(in crate::parser) fn in_block_fragment_parse() -> bool {
+    in_fragment_parse() && IN_BLOCK_FRAGMENT.with(std::cell::Cell::get)
 }
 
 /// Arm the value-tail sink semantics for the next `parse_program` call (see
@@ -781,6 +800,9 @@ fn apply_inherited_scopes() {
         return;
     };
     stmt::simple::restore_scopes(inherited.scopes);
+    // The block is a scope of its own inside them: what it declares is its
+    // own, and a `BEGIN` in it is a nested one (#20166).
+    stmt::simple::push_scope_without_params();
     stmt::simple::restore_package_path(inherited.package_path);
     stmt::simple::set_current_language_version(&inherited.language_version);
 }
@@ -845,19 +867,41 @@ pub(crate) fn parse_fragment_unfinalized(
     let type_index_was_incomplete = !stmt::simple::type_index_is_complete();
     // A fragment is part of the enclosing unit: a `BEGIN` before it still
     // precedes the unit's later `use`s, and one inside it does too.
-    let effects_were_seen = stmt::simple::take_unit_effects_seen();
-    let parse_time_uses = stmt::simple::take_parse_time_uses();
+    // A block nested in the unit keeps the unit's parse-time state live: its
+    // `BEGIN`s are the unit's (#20166).
+    let block = inherits_enclosing_unit();
+    let saved_unit = (!block).then(|| {
+        (
+            stmt::simple::take_unit_effects_seen(),
+            stmt::simple::take_parse_time_uses(),
+        )
+    });
+    // Its statements are not the unit's: what they would note as the unit's
+    // declarations is dropped afterwards, but what its `BEGIN`s left in the
+    // unit's variables is kept.
+    let block_saved = block.then(|| {
+        let state = stmt::simple::take_parse_time_uses();
+        stmt::simple::restore_parse_time_uses(state.clone());
+        state
+    });
+    let was_block = IN_BLOCK_FRAGMENT.with(|flag| flag.replace(block));
     SUPPRESS_SINK_WARNINGS.with(|f| f.set(true));
     FRAGMENT_DEPTH.with(|depth| depth.set(depth.get() + 1));
     let result = parse_program_unfinalized(input);
     FRAGMENT_DEPTH.with(|depth| depth.set(depth.get() - 1));
     SUPPRESS_SINK_WARNINGS.with(|f| f.set(false));
-    stmt::simple::restore_parse_time_uses(parse_time_uses);
-    let (begin_now, prologue_now) = stmt::simple::take_unit_effects_seen();
-    stmt::simple::restore_unit_effects_seen((
-        effects_were_seen.0 || begin_now,
-        effects_were_seen.1 || prologue_now,
-    ));
+    IN_BLOCK_FRAGMENT.with(|flag| flag.set(was_block));
+    if let Some(saved) = block_saved {
+        stmt::simple::restore_unit_state_keeping_begin_values(saved);
+    }
+    if let Some((effects_were_seen, parse_time_uses)) = saved_unit {
+        stmt::simple::restore_parse_time_uses(parse_time_uses);
+        let (begin_now, prologue_now) = stmt::simple::take_unit_effects_seen();
+        stmt::simple::restore_unit_effects_seen((
+            effects_were_seen.0 || begin_now,
+            effects_were_seen.1 || prologue_now,
+        ));
+    }
     if type_index_was_incomplete {
         stmt::simple::note_type_index_incomplete();
     }
@@ -1581,6 +1625,10 @@ pub(crate) fn parse_program_unfinalized(
                 err.set_parse_pos(source[..near_offset].chars().count());
                 Err(err)
             } else {
+                // A block nested in the unit leaves this to the unit's parse.
+                if !in_fragment_parse() {
+                    stmt::simple::bind_reached_pad_containers(&mut stmts);
+                }
                 settle_unit(source, passes, &mut stmts).map(|()| (stmts, finish_content))
             }
         }

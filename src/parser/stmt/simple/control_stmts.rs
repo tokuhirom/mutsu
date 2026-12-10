@@ -567,7 +567,8 @@ pub(crate) fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
     // A unit-level `BEGIN` may run now, as on rakudo (ADR-17558 slice 5).
     let mut ran_left = None;
     if kind == PhaserKind::Begin {
-        match super::begin_at_parse::run_unit_begin(&body, bare) {
+        let at = crate::parser::primary::unit_offset_of(brace);
+        match super::begin_at_parse::run_unit_begin_at(&body, bare, at) {
             super::begin_at_parse::UnitBegin::Ran(replay) if replay.is_empty() => {
                 return block_phaser_modifier(rest, bare, Stmt::Block(Vec::new()));
             }
