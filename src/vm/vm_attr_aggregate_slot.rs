@@ -29,6 +29,9 @@ use super::*;
 pub(super) enum AttrOpPre {
     /// The by-name path's snapshot (also `None` for a non-attribute target).
     Named(Option<Value>),
+    /// The by-name snapshot of a scalar attribute holding a Hash or Array
+    /// (`$!h.push(...)`), which the epilogue mirrors as an element op does.
+    NamedScalarContainer(Option<Value>),
     /// The aggregate attribute slot `slot`, refreshed to `container`, and
     /// what the frame's env bound the attribute's name to before the op.
     Slot {
@@ -50,7 +53,7 @@ impl Interpreter {
     /// `name_idx` held in `target_slot`.
     // Cost: O(d) for an aggregate attribute slot on a site-cache hit, d = the
     // frame's env tiers (one in-frame probe); the by-name snapshot's cost
-    // otherwise.
+    // otherwise, plus one attribute cell read for a scalar attribute.
     pub(super) fn attr_container_op_prologue(
         &mut self,
         code: &CompiledCode,
@@ -59,6 +62,23 @@ impl Interpreter {
     ) -> AttrOpPre {
         if let Some(pre) = self.aggregate_attr_slot_refresh(code, target_slot) {
             return pre;
+        }
+        // A scalar attribute holding a container is mutated in place by a
+        // container method (`$!h.append(...)`), so its cell has to see the
+        // result as an element op's does (#20948).
+        let sym = code.const_sym(name_idx);
+        if crate::value::is_attr_twigil_sym(sym)
+            && !Self::is_array_hash_attr_twigil(Self::const_str(code, name_idx))
+            && self
+                .read_self_attr_cell(Self::const_str(code, name_idx))
+                .is_some_and(|v| {
+                    matches!(
+                        v.deref_container().descalarize().view(),
+                        ValueView::Hash(_) | ValueView::Array(..)
+                    )
+                })
+        {
+            return AttrOpPre::NamedScalarContainer(self.attr_elem_env_snapshot(code, name_idx));
         }
         AttrOpPre::Named(self.attr_env_snapshot(code, name_idx))
     }
@@ -132,6 +152,9 @@ impl Interpreter {
     ) {
         match pre {
             AttrOpPre::Named(pre) => self.mirror_attr_env_to_cell(code, name_idx, pre),
+            AttrOpPre::NamedScalarContainer(pre) => {
+                self.mirror_attr_elem_env_to_cell(code, name_idx, pre)
+            }
             AttrOpPre::Slot {
                 slot,
                 container,
@@ -149,7 +172,9 @@ impl Interpreter {
         pre: AttrOpPre,
     ) {
         match pre {
-            AttrOpPre::Named(pre) => self.mirror_attr_elem_env_to_cell(code, name_idx, pre),
+            AttrOpPre::Named(pre) | AttrOpPre::NamedScalarContainer(pre) => {
+                self.mirror_attr_elem_env_to_cell(code, name_idx, pre)
+            }
             AttrOpPre::Slot {
                 slot,
                 container,
