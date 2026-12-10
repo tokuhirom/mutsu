@@ -1064,11 +1064,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
     };
     let scope_multis = super::begin_scope_multis::scope_multis_snapshot();
     let scope_operators = super::begin_scope_multis::scope_operator_names();
-    let scope_protos = if nested {
-        super::begin_scope_multis::scope_proto_sites()
-    } else {
-        Vec::new()
-    };
+    let scope_protos = super::begin_scope_multis::scope_proto_sites();
     let scope_pragmas = if nested {
         super::begin_scope_vars::inner_scope_pragmas()
     } else {

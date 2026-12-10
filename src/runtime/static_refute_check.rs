@@ -333,7 +333,16 @@ impl Interpreter {
         if survey.sites.is_empty() {
             return Ok(Vec::new());
         }
-        let callees = callees(stmts, &survey);
+        let callees = {
+            let wraps = self.dispatch.wraps.read();
+            callees(stmts, &survey, &|site| {
+                site != 0
+                    && wraps
+                        .site_prototypes
+                        .get(&site)
+                        .is_some_and(|prototype| !prototype.dispatchees.is_empty())
+            })
+        };
         let typed_vars = typed_vars(&survey);
         let mut errors: Vec<RuntimeError> = Vec::new();
         let mut conditions: Vec<Vec<(String, Vec<crate::ast::ParamDef>)>> = Vec::new();
