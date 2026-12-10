@@ -304,6 +304,7 @@ impl Interpreter {
                 lazy_tail: None,
                 exhausted_falls_through: false,
             });
+        self.dispatch.capture_handoff = Some(dispatch_token);
     }
 
     /// The terminal leg of a dispatcher wrap chain: dispatch `method` afresh

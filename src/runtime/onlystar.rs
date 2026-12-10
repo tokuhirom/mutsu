@@ -34,7 +34,9 @@ impl Interpreter {
             dispatch_token,
             method_depth: self.dispatch.method_call_depth,
             dispatcher: None,
+            bodyless: false,
         });
+        self.dispatch.capture_handoff = Some(dispatch_token);
     }
 
     /// [`Self::push_proto_dispatch_frame`] for a proto a captured-candidate

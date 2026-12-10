@@ -135,18 +135,24 @@ impl Interpreter {
     /// element, a `|c` capture element) whose source is the plain caller local
     /// `source`, carried with its slot by `arg`'s `VarRef`: the slot promoted
     /// in place ([`Self::caller_slot_promote`]), named after the caller's
-    /// variable. `None` (the by-name route) for the topic, a dynamic, a
-    /// sigilless term or an argument whose frame the record does not
-    /// verifiably describe.
+    /// variable. `slot` is the source's slot in the caller
+    /// ([`Self::arg_source_slot`]). `None` (the by-name route) for the topic,
+    /// a dynamic, a sigilless term or an argument whose frame the record does
+    /// not verifiably describe.
     // Cost: O(1).
-    pub(crate) fn caller_slot_rw_cell(&mut self, source: &str, arg: &Value) -> Option<Value> {
+    pub(crate) fn caller_slot_rw_cell(
+        &mut self,
+        source: &str,
+        arg: &Value,
+        slot: Option<u32>,
+    ) -> Option<Value> {
         if source == "_"
             || source.starts_with('*')
             || source.starts_with(crate::runtime::term_names::TERM_PREFIX)
         {
             return None;
         }
-        let slot = arg.varref_slot()?;
+        let slot = slot?;
         if !self.caller_slot_promotable(source, slot, arg) {
             return None;
         }
@@ -154,18 +160,52 @@ impl Interpreter {
         crate::value::name_container_cell(&cell, source);
         // A write through the element checks the caller variable's type,
         // which the `VarRef` resolved in the caller's own frame (ADR-13757):
-        // this runs in the callee's, where the name is not the caller's.
-        if let Some(crate::value::VarRefDeclared::Resolved(Some(declared))) = arg.varref_declared()
-            && let ValueView::Str(constraint) = declared.view()
+        // this runs in the callee's, where the name is not the caller's. A
+        // method argument carries no `VarRef`; its type is looked up as the
+        // general binder looks up an `is rw` source's (`source_type_constraint`).
+        // TODO: read the slot's declared type from `(caller code, slot)`
+        // (ADR-19693 D1) once the compiler records it, instead of by name.
+        let declared = match arg.varref_declared() {
+            Some(crate::value::VarRefDeclared::Resolved(declared)) => {
+                declared.and_then(|declared| match declared.view() {
+                    ValueView::Str(constraint) => Some(constraint.as_str().to_owned()),
+                    _ => None,
+                })
+            }
+            _ => self.var_type_constraint(source),
+        };
+        if let Some(constraint) = declared
             && let ValueView::ContainerRef(c) = cell.view()
         {
             crate::value::register_container_constraint_named(
                 &c,
-                constraint.as_str(),
+                &constraint,
                 &format!("${source}"),
             );
         }
         Some(cell)
+    }
+
+    /// The caller slot of an argument's source variable: the slot its
+    /// `WrapVarRef` tag resolved, else the call site's slot map entry for
+    /// `source` (a method call's arguments carry no `VarRef` slot, but its
+    /// descriptor bakes one for a caller local). Only a hint: every user
+    /// re-verifies it against the call-frame record
+    /// ([`Self::caller_slot_index`]).
+    // Cost: O(1) expected (one intern and one map probe when the tag has none).
+    pub(crate) fn arg_source_slot(
+        arg: &Value,
+        source: Option<&str>,
+        slots: &rustc_hash::FxHashMap<crate::symbol::Symbol, u32>,
+    ) -> Option<u32> {
+        arg.varref_slot().filter(|slot| *slot != u32::MAX).or_else(|| {
+            if slots.is_empty() {
+                return None;
+            }
+            slots
+                .get(&crate::symbol::Symbol::intern(source?))
+                .copied()
+        })
     }
 
     /// The calling frame's slot of `source` as a shared cell, promoted in

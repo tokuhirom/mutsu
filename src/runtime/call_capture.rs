@@ -97,6 +97,7 @@ impl Interpreter {
         &mut self,
         args: &[Value],
         arg_sources: Option<&[Option<String>]>,
+        arg_source_slots: &rustc_hash::FxHashMap<crate::symbol::Symbol, u32>,
         rw_bindings: &mut Vec<(String, String)>,
     ) {
         let Some(frame) = self.call_frames.last_mut() else {
@@ -123,9 +124,12 @@ impl Interpreter {
                         .and_then(|names| names.get(arg_idx))
                         .and_then(Option::as_ref);
                     let elem_idx = positional.len();
+                    let source_slot =
+                        Self::arg_source_slot(raw, source.map(String::as_str), arg_source_slots);
                     positional.push(self.capture_positional_container(
                         raw,
                         source,
+                        source_slot,
                         Some(&key_str),
                         elem_idx,
                         rw_bindings,

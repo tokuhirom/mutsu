@@ -404,13 +404,17 @@ impl Interpreter {
                     call_arg_sources,
                 }),
             );
-            let Some(frame) = self.dispatch.proto_dispatch_stack.last().cloned() else {
+            // `current_code` names the caller's bytecode here, not a proto
+            // body. It stays set: the candidate's call-frame record then
+            // describes its real caller, whose variables an `is rw` parameter
+            // binds as containers (ADR-19693 D1).
+            let Some(frame) = self.dispatch.proto_dispatch_stack.last_mut().map(|frame| {
+                frame.bodyless = true;
+                frame.clone()
+            }) else {
                 return Err(RuntimeError::new("proto dispatch frame was not pushed"));
             };
-            // `current_code` names the caller's bytecode here, not a proto body.
-            let saved_code = std::mem::replace(&mut self.current_code, 0);
             let result = self.in_method_call(|interp| interp.dispatch_proto_frame(frame));
-            self.current_code = saved_code;
             self.pop_proto_dispatch_frame();
             return result;
         }
