@@ -191,6 +191,7 @@ impl Compiler {
         // bare key is also a same-named scalar's (`my $R; my class R { method
         // r { $R } }`), which the declaration-time capture must keep (#18327).
         self.inherit_block_lexical_types(&mut method_compiler);
+        self.inherit_enclosing_enum_keys(&mut method_compiler);
         if let Some(name) = lexical_type_name {
             method_compiler.seed_lexical_type_name(name);
         }

@@ -80,6 +80,22 @@ impl Compiler {
         sub.enclosing_lexical_types = names;
     }
 
+    /// Hand a closure, method or sub body's compiler the `my enum` names
+    /// visible at its definition: this compilation's own declarations so far
+    /// and the ones it inherited (`CompiledCode::enclosing_enum_key_syms`).
+    ///
+    /// Cost: O(e + m), e = inherited names, m = this code's enum names.
+    pub(super) fn inherit_enclosing_enum_keys(&self, sub: &mut Compiler) {
+        let own = &self.code.my_declared_enum_sym;
+        let inherited = &self.code.enclosing_enum_key_syms;
+        if own.is_empty() && inherited.is_empty() {
+            return;
+        }
+        let target = &mut sub.code.enclosing_enum_key_syms;
+        target.extend(inherited.iter().copied());
+        target.extend(own.iter().copied());
+    }
+
     /// Whether a bare `name` read here names a lexical type an enclosing
     /// block declared: this closure body inherited it and binds nothing of
     /// that spelling itself (its own lexical type, a sigilless term, a local

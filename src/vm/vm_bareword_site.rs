@@ -91,6 +91,16 @@ impl Interpreter {
             }
         }
         let name = Self::const_str(code, name_idx);
+        // A `my enum` key this code lexically sees (declared here or in an
+        // enclosing scope it was written in) is that key, ahead of a nested
+        // package type of the same spelling: `my enum <Header Body>` in a
+        // method of a class that declares `class Body` (HTTP::Request::Supply).
+        // Only a lexically visible declaration counts, so an enum key the
+        // caller's env leaks into a module routine does not.
+        if let Some(value) = self.lexical_enum_key_value(code, code.const_sym(name_idx), name)? {
+            self.stack.push(value);
+            return Ok(());
+        }
         // A `C[T]` spelling of a class with its own `^parameterize` (the
         // desugared `my Pointer[uint16] $p .= new`) is the type object that
         // meta-method builds, memoized per spelling.
