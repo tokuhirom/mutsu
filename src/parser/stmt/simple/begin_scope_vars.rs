@@ -386,6 +386,33 @@ pub(in crate::parser) fn definite_scope_var(name: &str) -> bool {
     })
 }
 
+/// Whether `name`'s innermost binding in a scope inside the unit's top level
+/// is a `my` variable whose parse-time copy is its static container: a plain
+/// one, one plain but for its core type (not `:D`) or a defaulted scalar. A
+/// value-form `BEGIN { $x }` hands that container out, as rakudo hands out
+/// the static lexpad entry (ADR-20414). A parameter, an `our` variable, a
+/// `:D` scalar (whose initializer overwrites its static state) and a
+/// variable the table does not model are not.
+// Cost: O(v), v = variables and parameters of the enclosing scopes.
+pub(in crate::parser) fn scope_static_container_var(name: &str) -> bool {
+    SCOPES.with(|scopes| {
+        let scopes = scopes.borrow();
+        for scope in scopes.iter().skip(1).rev() {
+            let vars = &scope.begin_scope_vars;
+            if let Some((_, reach)) = vars.declared.iter().rev().find(|(var, _)| var == name) {
+                return matches!(
+                    reach,
+                    DeclReach::Plain | DeclReach::Typed(_, false) | DeclReach::Defaulted(_)
+                );
+            }
+            if vars.params.iter().any(|(var, _)| var == name) {
+                return false;
+            }
+        }
+        false
+    })
+}
+
 /// The names the scopes inside the unit's top level declare or bind (their
 /// variables and parameters): a nested `BEGIN` of the program that names one
 /// means that scope's variable, not the unit's (ADR-20166).
