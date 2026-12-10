@@ -133,6 +133,17 @@ impl Interpreter {
         // shadows, through their unit-pad containers; its replay, a `BEGIN`
         // where it stood, is lifted to the unit's prologue (ADR-20166).
         let program_nested = nested && !is_ast_unit_parse() && !is_eval_parse();
+        // The tokens of the scopes around a program's nested one are declared
+        // again at the head of its body: a regex of the body may call one as
+        // a subrule (#20166). The run's registration is taken out after it.
+        let token_begin = program_nested
+            .then(|| Self::begin_with_scope_tokens(begin, unit.scope_tokens))
+            .flatten();
+        let redeclared_tokens = if token_begin.is_some() {
+            Self::redeclared_scope_tokens(unit.scope_tokens)
+        } else {
+            Vec::new()
+        };
         let uses = unit.uses;
         let imports_name = |use_stmt: &Stmt, name: &str| {
             matches!(use_stmt, Stmt::Use { imports, .. } if imports.iter().any(|i| i == name))
@@ -411,7 +422,11 @@ impl Interpreter {
             package_our: &package_our,
             scope_our: &scope_our,
             scope_declares_var: &scope_declares_var,
-            scope_token: &|name: &str| program_nested && unit.scope_tokens.iter().any(|token| token == name),
+            scope_token: &|name: &str| {
+                program_nested
+                    && !redeclared_tokens.iter().any(|token| token == name)
+                    && unit.scope_tokens.iter().any(|(token, _)| token == name)
+            },
             unit_type: &unit_type,
             compile_dynamics: is_program_parse() && !nested,
             unit_var: &unit_var,
@@ -440,7 +455,7 @@ impl Interpreter {
         // The parser's tree is lowered for the compiler as the whole unit's
         // is (`parse_compilation_unit_of`); the phaser alone needs nothing of
         // the rest of the unit to lower, since a closed body names none of it.
-        let lowered = crate::rakuast::frontend::finish_unit(vec![begin.clone()])
+        let lowered = crate::rakuast::frontend::finish_unit(vec![token_begin.as_ref().unwrap_or(begin).clone()])
             .map(|lowered| Self::begin_declaration_as_assignment(lowered, &declares));
         let closed = match lowered.as_deref() {
             Ok([Stmt::Phaser { body, bare, .. }]) => {
@@ -454,6 +469,19 @@ impl Interpreter {
             (Err(_), _) => return not_taken("its lowering failed"),
             (Ok(_), None) => return not_taken("its body reaches beyond the closed analysis"),
         };
+        // The `token`s it declares are its block's lexicals, a scope's
+        // declared again included: what the run registers is taken out after
+        // it. One a package owns is published to every thread, which cannot
+        // be taken back.
+        let own_tokens = match lowered.as_slice() {
+            [Stmt::Phaser { body, .. }] => self.snapshot_begin_tokens(body),
+            _ => None,
+        };
+        if own_tokens.is_some()
+            && !crate::qualified::is_global_package(crate::symbol::Symbol::intern(&self.current_package()))
+        {
+            return not_taken("it declares a token in a package");
+        }
         if closed.core.iter().any(|name| crate::parser::unit_provides_name(name))
             || closed.imported.iter().any(|name| crate::parser::unit_declares_name(name))
             || closed.caller.iter().any(|name| crate::parser::unit_declares_name(name))
@@ -923,6 +951,9 @@ impl Interpreter {
         }
         if let Some(snapshot) = own_routines {
             self.restore_routine_names(&closed.own_subs, snapshot);
+        }
+        if let Some(snapshot) = own_tokens {
+            self.restore_begin_tokens(snapshot);
         }
         if let Some(snapshot) = scope_routine_snapshot {
             self.restore_scope_routines(&scope_routines, snapshot);
