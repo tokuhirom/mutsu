@@ -4427,9 +4427,17 @@ impl Interpreter {
                                 // lives only in that captured cell: the
                                 // parameter binds it, so there is no slot to
                                 // resync and nothing to write back by name.
+                                // An upvalue read hands the value over with
+                                // no `VarRef` at all; its by-name descriptor
+                                // carries no slot either (ADR-19693 D1's
+                                // `Captured` source).
+                                let source_has_no_slot = match args[positional_idx].varref_slot() {
+                                    Some(slot) => slot == u32::MAX,
+                                    None => !arg_source_slots.contains_key(&cell_key_sym),
+                                };
                                 if existing.is_some()
                                     && caller_topic_cell.is_none()
-                                    && args[positional_idx].varref_slot() == Some(u32::MAX)
+                                    && source_has_no_slot
                                 {
                                     rw_bindings.retain(|(param, _)| param != storage_name.as_ref());
                                 }
