@@ -31,19 +31,17 @@ impl Compiler {
             && let Some(key) = lit.as_str()
             && !key.starts_with('&')
         {
-            // A literal bare-symbol bind addresses the package's symbol slot.
-            // Keep the shared qualified binding machinery (including export
-            // metadata and the RHS cell), rather than binding a stash snapshot.
+            // A literal bare-symbol bind (`Pkg::<a> := v`) installs the stash
+            // entry `a` itself, a term, exactly as the runtime-key form
+            // `Pkg::{$k} := v` does: it takes that store below. The `$Pkg::a`
+            // scalar bind would list it as `$a` and leave `Pkg::<a>` unbound
+            // (#20920).
             if !key.starts_with(['$', '@', '%', '&'])
                 && !crate::qualified::is_qualified_str(key)
                 && key.starts_with(|c: char| c.is_alphabetic() || c == '_')
-                && let Expr::IndexBindValue(rhs) = value
+                && matches!(value, Expr::IndexBindValue(_))
             {
-                self.compile_expr(&Expr::AssignExpr {
-                    name: format!("{stash_name}{key}"),
-                    expr: rhs.clone(),
-                    is_bind: true,
-                });
+                self.compile_package_stash_keyed_store(stash_name, index, value);
                 return true;
             }
             // `Pkg::<@a> = ...` / `Pkg::<%h> = ...` (assignment, not bind).
@@ -105,11 +103,16 @@ impl Compiler {
             });
             return true;
         }
+        self.compile_package_stash_keyed_store(stash_name, index, value);
+        true
+    }
+
+    /// `Pkg::{key} {=,:=} value` through the run-time-keyed stash store.
+    fn compile_package_stash_keyed_store(&mut self, stash_name: &str, index: &Expr, value: &Expr) {
         self.compile_bind_index_value(value);
         self.compile_expr(index);
-        let stash_name_idx = self.code.add_constant(Value::str(stash_name.clone()));
+        let stash_name_idx = self.code.add_constant(Value::str(stash_name.to_string()));
         self.code
             .emit(OpCode::IndexAssignPseudoStashKeyed { stash_name_idx });
-        true
     }
 }
