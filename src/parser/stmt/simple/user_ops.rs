@@ -440,6 +440,22 @@ pub(crate) fn is_declared_symbol_name(name: &str) -> bool {
     })
 }
 
+/// Whether a scope open at the parse position binds `name` as a term
+/// (a sigilless variable, a constant, a type or an enum value), the entry a
+/// `MY::name` lookup finds; a routine (`&name`) is not one (#20166).
+// Cost: O(s), s = open scopes.
+pub(crate) fn binds_term_name(name: &str) -> bool {
+    SCOPES.with(|s| {
+        s.borrow().iter().any(|scope| {
+            scope.user_types.contains(name)
+                || scope.user_enum_values.contains(name)
+                || scope.term_symbols.contains_key(name)
+                || scope.imported_value_terms.contains(name)
+                || scope.compile_time_constants.contains_key(name)
+        })
+    })
+}
+
 /// The routine names the innermost parse scope declares itself so far: its
 /// `sub`/`proto`/`multi` declarations, not the names a `use` registered
 /// there. Taken before a `use` registers its exports, it says which of them

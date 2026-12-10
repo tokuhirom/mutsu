@@ -214,6 +214,9 @@ pub(crate) fn begin_body_core_names(
     if mentions.symbolic && !reach.dynamic_reach_ok {
         return refused("a symbolic lookup");
     }
+    if let Some(term) = mentions.my_terms.iter().find(|term| !super::mentions::my_term_unbound(term, reach)) {
+        return refused(format!("MY::{term} may find a term the run does not model"));
+    }
     if mentions.has_begin {
         return refused("a BEGIN of its own");
     }

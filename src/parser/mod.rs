@@ -257,6 +257,13 @@ pub(crate) fn unit_declares_name(name: &str) -> bool {
     stmt::simple::is_declared_symbol_name(name)
 }
 
+/// Whether a scope open at the parse position binds the term `name`, which
+/// `MY::name` finds (a sigilless variable, constant, type or enum value).
+// Cost: O(s), s = open scopes.
+pub(crate) fn binds_term_name(name: &str) -> bool {
+    stmt::simple::binds_term_name(name)
+}
+
 pub(crate) use stmt::simple::begin_scope_vars::ScopeVarReach;
 
 /// The name and type of the typed variable a bare `BEGIN my T $x = EXPR`
