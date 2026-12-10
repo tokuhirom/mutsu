@@ -4423,6 +4423,10 @@ impl Interpreter {
                                 .filter(|v| matches!(v.view(), ValueView::Proxy { .. }))
                                 .cloned()
                             {
+                                // The Proxy is the caller's container: the
+                                // body's writes fire its STORE, so there is
+                                // nothing to write back by name at exit.
+                                rw_bindings.retain(|(param, _)| param != storage_name.as_ref());
                                 value = proxy;
                             } else {
                                 // A slot-closed `for` topic keeps the element's
