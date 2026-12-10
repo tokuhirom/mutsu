@@ -536,37 +536,6 @@ impl Interpreter {
         }
     }
 
-    /// True when `callee`'s write to its free variable `name` went through an
-    /// alias bound in the live env chain, or through its latest-activation
-    /// cell, so it must not be replayed into the caller's slot of that name
-    /// (which may be an unrelated shadow). `owner` is the callee's
-    /// [`LexSubOwner`], as [`Self::lexsub_latest_cell`] compares it.
-    pub(crate) fn is_lexsub_alias_write(
-        &self,
-        callee: &str,
-        owner: LexSubOwner,
-        name: &str,
-    ) -> bool {
-        if self.lexicals.lexsub_free_aliases.is_empty() {
-            return false;
-        }
-        let callee = Symbol::intern(callee);
-        let Some(list) = self.lexicals.lexsub_free_aliases.get(&callee) else {
-            return false;
-        };
-        list.iter().any(|(var, alias)| {
-            var.as_str() == name
-                && (self.env().get_sym(*alias).is_some()
-                    || self
-                        .lexicals
-                        .lexsub_latest_cells
-                        .get(&(callee, *var))
-                        .is_some_and(|entry| {
-                            entry.owner == owner || self.env().get_sym(*var).is_none()
-                        }))
-        })
-    }
-
     /// The binding a TRIR chunk of the routine-nested sub `callee` reads for
     /// its free variable `name`. Per activation, so never memoized. `owner`
     /// is the chunk's [`LexSubOwner`].
