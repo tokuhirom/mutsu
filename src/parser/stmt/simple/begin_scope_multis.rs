@@ -57,7 +57,11 @@ pub(in crate::parser) fn is_modelled_member(decl: &Stmt) -> bool {
             ..
         } => {
             let name = name.resolve();
-            !name.contains(':') || crate::parser::stmt::sub::is_operator_routine_name(&name)
+            !name.contains(':')
+                || crate::parser::stmt::sub::is_operator_routine_name(&name)
+                // A user trait's handler, which a parse-time variable trait
+                // calls (#20166).
+                || name.starts_with("trait_mod:<")
         }
         _ => false,
     }

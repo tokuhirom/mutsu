@@ -119,6 +119,7 @@ pub(crate) mod unit_diagnostics;
 pub(crate) mod unit_source_file;
 pub(crate) mod unit_source_text;
 mod value;
+pub(crate) mod var_trait_lift;
 mod vm;
 /// Cooperative scheduler standing in for OS threads in the browser.
 #[cfg(target_arch = "wasm32")]

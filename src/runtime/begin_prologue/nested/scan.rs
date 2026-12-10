@@ -110,6 +110,14 @@ impl Scan {
                 self.reflective |= is_pseudo_qualified(name);
                 self.callees.insert(name);
             }
+            // A user variable trait calls the `trait_mod:<is>` routines in
+            // scope (`Stmt::VarTrait`'s application, #20166).
+            if let crate::opcode::OpCode::ApplyVarTrait { trait_name_idx, .. } = op
+                && const_str(*trait_name_idx)
+                    .is_some_and(|name| crate::var_trait_lift::is_user_trait(&name))
+            {
+                self.callees.insert(crate::symbol::Symbol::intern("trait_mod:<is>"));
+            }
             // A word operator (`1 plus 2`) calls its `infix:<...>` routine,
             // which the op names without the category.
             if let crate::opcode::OpCode::InfixFunc { name_idx, .. } = op
