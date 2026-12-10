@@ -44,6 +44,10 @@ pub(crate) struct WrapTables {
     /// `BEGIN` changed, by declaration site (ADR-20879 R1).
     pub(crate) site_prototypes:
         HashMap<u64, super::scope_routine_prototype::ScopeRoutinePrototype>,
+    /// The dispatchees (by `Sub` id) a site prototype's `proto` registered
+    /// ahead of their anchor, the scope candidate at the key site they
+    /// follow in source: when it registers, they move behind it (#20934).
+    pub(crate) anchored_dispatchees: HashMap<u64, Vec<u64>>,
 }
 
 impl WrapTables {

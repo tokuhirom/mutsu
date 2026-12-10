@@ -228,7 +228,13 @@ impl Interpreter {
         // derived dispatcher (#20908): the dispatchees a parse-time `BEGIN`
         // added through it join the family the scope sees.
         if plan.multi {
-            return self.adopt_scope_proto_prototype(plan.site.0, &plan.name.resolve());
+            self.adopt_scope_proto_prototype(plan.site.0, &plan.name.resolve())?;
+            // A dispatchee a `BEGIN` following this candidate added ranks
+            // right after it (#20934).
+            let parse_stamped =
+                crate::runtime::compile_time_use::parse_decl_order(&plan.custom_traits).is_some();
+            self.restamp_anchored_dispatchees(plan.site.0, parse_stamped);
+            return Ok(());
         }
         let routine = if frame_lexical {
             self.frame_lexical_code_object(code, plan.name)
