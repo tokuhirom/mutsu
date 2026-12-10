@@ -141,6 +141,11 @@ pub(crate) struct UnitReach<'a> {
     /// variable (by the compiler's name), which the text of a literal `EVAL`
     /// may not name yet.
     pub(crate) scope_declares_var: &'a dyn Fn(&str) -> bool,
+    /// Whether `GLOBAL::name` calls the `our sub` of a scope around a
+    /// program's nested `BEGIN` that the run installs: its innermost
+    /// declaration of `name`, which rakudo installs in `GLOBAL` as the parse
+    /// reaches it (#20166).
+    pub(crate) global_scope_sub: &'a dyn Fn(&str) -> bool,
     /// Whether a scope around a nested `BEGIN` declares a `token`, `rule` or
     /// `regex` of this name, which a regex in the body may call as a subrule
     /// and the run does not install.
@@ -409,7 +414,7 @@ pub(crate) fn begin_body_core_names(
     }
     // What the body's code reaches, with each call through a literal symbolic
     // lookup (`&::('helper').()`) read as the call `helper()` it makes.
-    let static_body = static_symbolic_calls(body);
+    let static_body = static_symbolic_calls(body, reach.global_scope_sub);
     let body = static_body.as_slice();
     let mut scan = Scan::of(body);
     // What the patterns of the tokens it declares read and call is the
@@ -742,11 +747,12 @@ pub(crate) fn closure_captures_any(body: &[Stmt], unit_vars: &[String]) -> bool 
 /// `body` with each call through a symbolic lookup of a literal routine name
 /// (`&::('helper').(1)`) replaced by the call `helper(1)`: the lookup finds
 /// at run time the routine the plain call names, as no declaration can come
-/// between. The run itself keeps the lookup.
+/// between. So is a `GLOBAL::helper(1)` call of a scope's `our sub` the run
+/// installs (`global_scope_sub`). The run itself keeps the lookup.
 // Cost: O(n), n = size of `body`.
-fn static_symbolic_calls(body: &[Stmt]) -> Vec<Stmt> {
-    struct Rewrite;
-    impl VisitMut for Rewrite {
+fn static_symbolic_calls(body: &[Stmt], global_scope_sub: &dyn Fn(&str) -> bool) -> Vec<Stmt> {
+    struct Rewrite<'a>(&'a dyn Fn(&str) -> bool);
+    impl VisitMut for Rewrite<'_> {
         fn visit_expr_mut(&mut self, expr: &mut Expr) {
             if let Expr::CallOn { target, args } = expr
                 && let Some(name) = super::mentions::literal_code_lookup(target)
@@ -757,12 +763,19 @@ fn static_symbolic_calls(body: &[Stmt]) -> Vec<Stmt> {
                     listop: false,
                 };
             }
+            if let Expr::Call { name, .. } = expr
+                && let Some((package, bare)) = crate::qualified::split_qualified(*name)
+                && package.as_str() == "GLOBAL"
+                && (self.0)(bare.as_str())
+            {
+                *name = bare;
+            }
             walk_expr_mut(self, expr);
         }
     }
     let mut rewritten = body.to_vec();
     for stmt in &mut rewritten {
-        Rewrite.visit_stmt_mut(stmt);
+        Rewrite(global_scope_sub).visit_stmt_mut(stmt);
     }
     rewritten
 }
