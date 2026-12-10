@@ -172,6 +172,7 @@ mod hyper_prefix;
 mod hyper_subscript;
 mod immediate_call;
 mod infix_func;
+pub(crate) mod json_dump;
 pub(crate) mod literal_queries;
 mod mixin_value;
 pub(crate) mod name_queries;

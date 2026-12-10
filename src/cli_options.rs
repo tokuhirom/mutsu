@@ -26,6 +26,7 @@ fn usage_text(program: &str) -> String {
     println!("  -M MODULE      use MODULE before executing program (repeatable)");
     println!("  -c             Compile only: run BEGIN/CHECK, print Syntax OK, skip the rest");
     println!("  --dump-ast     Dump the AST instead of executing");
+    println!("  --dump-rakuast-json  Dump the RakuAST tree as JSON (no execution)");
     println!("  --dump-bytecode  Dump compiled bytecode instead of executing");
     println!("  --doc          Render Pod documentation from the source");
     println!("  --doc=module   Render it with Pod::To::[module] (only Text)");

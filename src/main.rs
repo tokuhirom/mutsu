@@ -124,6 +124,7 @@ fn run_main() {
 
     let mut dump_ast = false;
     let mut dump_bytecode = false;
+    let mut dump_rakuast_json = false;
     let mut compile_only = false;
     let mut doc_mode = false;
     let mut repl_flag = false;
@@ -169,6 +170,8 @@ fn run_main() {
             return;
         } else if arg == "--dump-ast" {
             dump_ast = true;
+        } else if arg == "--dump-rakuast-json" {
+            dump_rakuast_json = true;
         } else if arg == "--dump-bytecode" {
             dump_bytecode = true;
         } else if arg == "-c" {
@@ -397,6 +400,17 @@ fn run_main() {
     if dump_ast {
         match mutsu::dump_ast(&input) {
             Ok(ast) => println!("{}", ast),
+            Err(err) => {
+                print_error("Parse error", &err, Some(&input), Some(&program_name));
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+
+    if dump_rakuast_json {
+        match mutsu::dump_rakuast_json(&input) {
+            Ok(json) => println!("{}", json),
             Err(err) => {
                 print_error("Parse error", &err, Some(&input), Some(&program_name));
                 std::process::exit(1);

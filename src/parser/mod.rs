@@ -1801,7 +1801,7 @@ pub(crate) fn parse_program_recovering(
     }
 }
 
-fn parse_program_recovering_unfinalized(
+pub(crate) fn parse_program_recovering_unfinalized(
     input: &str,
 ) -> (Vec<Stmt>, Option<String>, Vec<RuntimeError>) {
     let _origins = term_origins::begin(true);

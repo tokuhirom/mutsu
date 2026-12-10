@@ -239,6 +239,18 @@ pub fn dump_ast(input: &str) -> Result<String, RuntimeError> {
     Ok(format!("{:#?}", stmts))
 }
 
+/// Parse source code without executing it and render its RakuAST tree (the
+/// tree `Str.AST` builds) as JSON, for static analysis tools. See
+/// `rakuast::json_dump` for the schema. A parser panic becomes an error.
+pub fn dump_rakuast_json(input: &str) -> Result<String, RuntimeError> {
+    let _no_execute = parser::no_execute::NoExecuteGuard::enter();
+    let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rakuast::json_dump::render(input)
+    }))
+    .map_err(|_| RuntimeError::new("mutsu panicked while parsing"))?;
+    Ok(rendered.to_string())
+}
+
 /// Parse and compile source code, returning a disassembly of the compiled
 /// bytecode: the mainline followed by each compiled function. Used for
 /// compiler/JIT debugging (`--dump-bytecode`).
