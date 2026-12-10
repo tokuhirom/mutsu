@@ -61,7 +61,7 @@ impl Interpreter {
             crate::runtime::native_increment_dispatch::IncrementOp::from_routine_name(name)
             && self.core_increment_candidate_wins(name, args) == Some(true)
         {
-            return self.run_core_increment(inc_op, &args[0], None);
+            return self.run_core_increment(inc_op, &args[0]);
         }
         if let Some(op) = name
             .strip_prefix("infix:<")

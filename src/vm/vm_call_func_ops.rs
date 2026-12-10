@@ -1207,11 +1207,27 @@ impl Interpreter {
                     // An attribute operand (`++$!x`) is read-modify-written
                     // through its backing cell, exactly as the increment
                     // opcodes do around `exec_scalar_incdec_op`.
-                    if let Some((attr, _, _)) = arg.as_varref() {
-                        let attr = attr.resolve();
-                        self.sync_attr_local_from_cell_by_name(code, &attr);
+                    //
+                    // A whole variable operand steps the variable's own
+                    // container through the increment opcodes' body, so the
+                    // write lands where the variable lives (a promoted rw
+                    // cell, a sigilless alias, a captured outer) and nothing
+                    // is written back by name (ADR-19693 D1).
+                    if let Some((sym, _, None)) = arg.as_varref()
+                        && !sym.resolve().contains("\u{0}idx\u{0}")
+                    {
+                        let name = sym.resolve();
+                        let slot = self.find_local_slot(code, &name).map(|s| s as u32);
+                        let k = crate::vm::vm_scalar_incdec::IncDec {
+                            increment: op.increments(),
+                            prefix: !op.yields_old_value(),
+                        };
+                        if let Err(e) = self.exec_scalar_incdec_named(code, &name, sym, slot, k) {
+                            return Some(Err(e));
+                        }
+                        return Some(Ok(()));
                     }
-                    let result = match self.run_core_increment(op, &arg, Some(code)) {
+                    let result = match self.run_core_increment(op, &arg) {
                         Ok(result) => result,
                         Err(e) => return Some(Err(e)),
                     };
