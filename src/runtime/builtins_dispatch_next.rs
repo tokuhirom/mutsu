@@ -1779,7 +1779,15 @@ impl Interpreter {
                     let caller_source =
                         crate::runtime::types::indexed_varref_from_value(&arg).map(|(n, _, _)| n);
                     // The first candidate's live (body-mutated) param value.
+                    // A param bound to the caller's own container (ADR-19693
+                    // D1) hands that container on: the next candidate binds
+                    // and writes the same cell, so there is nothing to copy
+                    // back into the first candidate's slot afterwards (a
+                    // by-name read of the caller's variable from here can be
+                    // a stale copy of it).
+                    let mut shares_cell = false;
                     if let Some(cur) = self.first_candidate_rw_value(first_param) {
+                        shares_cell = cur.is_container_ref();
                         call_args[*pos] =
                             match crate::runtime::types::indexed_varref_from_value(&arg) {
                                 Some((name, _, index)) => {
@@ -1792,7 +1800,9 @@ impl Interpreter {
                         if *pos < rw_sources.len() {
                             rw_sources[*pos] = Some(src.clone());
                         }
-                        rw_writebacks.push((src, first_param.clone()));
+                        if !shares_cell {
+                            rw_writebacks.push((src, first_param.clone()));
+                        }
                         have_rw_source = true;
                     }
                 }

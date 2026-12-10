@@ -248,7 +248,32 @@ impl Interpreter {
             }
             return outcome;
         }
-        let Some(def) = self.resolve_proto_candidate_with_types(&proto_name, &args)? else {
+        // `{*}` rw-redispatch, as the VM's `vm_dispatch_proto_frame` does it
+        // before it falls back here: the candidate binds the proto's CURRENT
+        // rw parameter (the caller's container, ADR-19693 D1), named by the
+        // proto parameter, not the entry-time argument re-resolved by the
+        // caller variable's name.
+        let proto_body_code: Option<&CompiledCode> = (self.current_code != 0).then(|| {
+            // SAFETY: `self.current_code` is the CompiledCode of the proto body
+            // synchronously executing this `{*}` dispatch.
+            unsafe { &*(self.current_code as *const CompiledCode) }
+        });
+        let (args, rw_sources) = match self
+            .resolve_proto_function(&proto_name)
+            .and_then(|proto| self.proto_rw_redispatch_args(&proto.param_defs, &args, proto_body_code))
+        {
+            Some((rebuilt, sources)) => (rebuilt, Some(sources)),
+            None => (args, None),
+        };
+        let had_rw_sources = rw_sources.is_some();
+        if had_rw_sources {
+            self.set_pending_call_arg_sources(rw_sources);
+        }
+        let resolved = self.resolve_proto_candidate_with_types(&proto_name, &args);
+        if had_rw_sources && !matches!(resolved, Ok(Some(_))) {
+            self.set_pending_call_arg_sources(None);
+        }
+        let Some(def) = resolved? else {
             if !self.has_multi_candidates(&proto_name) {
                 return Err(self.multi_no_candidates_error(&proto_name, &args));
             }
@@ -284,6 +309,9 @@ impl Interpreter {
         // Err-with-return_value is a non-local return targeting an outer
         // callable and must propagate.
         let result = self.call_routine_def(&def, args);
+        if had_rw_sources {
+            self.set_pending_call_arg_sources(None);
+        }
         self.pop_samewith_context();
         if pushed_dispatch {
             self.dispatch.multi_dispatch_stack.pop();
