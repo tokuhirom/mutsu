@@ -190,6 +190,10 @@ struct SourceOrigin {
     /// The buffer's text, for a slang host matching at a place in it
     /// ([`unit_text_at`]).
     text: Option<std::sync::Arc<str>>,
+    /// The unit's key for routine declaration sites ([`routine_site`]): a
+    /// stable hash of the unit's text, the enclosing unit's for a copy of a
+    /// fragment of it, 0 (no site) for text of an unknown place.
+    unit_site: u64,
 }
 
 impl SourceOrigin {
@@ -203,6 +207,7 @@ impl SourceOrigin {
         span_base: SpanBase::Unit,
         line_base: 0,
         text: None,
+        unit_site: 0,
     };
 
     fn newlines(&self) -> &[usize] {
@@ -264,10 +269,44 @@ pub(crate) fn parsing_buffer() -> (usize, usize) {
     })
 }
 
+/// The key of a unit whose text is `source`, for its routine declaration
+/// sites: the same in every process, as the compiled-bytecode cache that
+/// carries a site from one process into another is keyed by the text too.
+// Cost: O(n), n = length of `source`.
+fn unit_site_of(source: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::hash::DefaultHasher::new();
+    source.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The site of a routine declaration whose name was written at `name`
+/// (ADR-20879 R1): its unit's text and the name's unit offset, so a
+/// declaration parsed again (a parse attempt the parser backs out of, a
+/// unit compiled from the bytecode cache) keeps its site. 0 (no site) when
+/// either is not known.
+// Cost: O(1).
+pub(in crate::parser) fn routine_site(name: crate::ast::SrcSpan) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let unit = ORIGINAL_SOURCE.with(|s| s.borrow().unit_site);
+    if unit == 0 || name.from == u32::MAX {
+        return 0;
+    }
+    let mut hasher = std::hash::DefaultHasher::new();
+    (unit, name.from).hash(&mut hasher);
+    hasher.finish().max(1)
+}
+
 /// Set the original source for $?LINE computation.
 pub(super) fn set_original_source(source: &str) {
     let newlines = newline_index(source);
     ORIGINAL_SOURCE.with(|s| {
+        let span_base = PENDING_SPAN_BASE.with(|p| p.take()).unwrap_or(SpanBase::Unit);
+        let unit_site = match span_base {
+            SpanBase::Unit => unit_site_of(source),
+            SpanBase::Copy(_) => s.borrow().unit_site,
+            SpanBase::Unknown => 0,
+        };
         *s.borrow_mut() = SourceOrigin {
             ptr: source.as_ptr() as usize,
             len: source.len(),
@@ -279,11 +318,10 @@ pub(super) fn set_original_source(source: &str) {
                 }))
             }),
             attempt_base: None,
-            span_base: PENDING_SPAN_BASE
-                .with(|p| p.take())
-                .unwrap_or(SpanBase::Unit),
+            span_base,
             line_base: PENDING_LINE_BASE.with(|p| p.take()).unwrap_or(0),
             text: Some(std::sync::Arc::from(source)),
+            unit_site,
         };
     });
     fragment_attempts::adopt_lent_attempts();

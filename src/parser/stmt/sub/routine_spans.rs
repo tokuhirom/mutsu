@@ -32,7 +32,7 @@ pub(crate) fn routine_spans(
         traits,
         only: false,
         name_written: None,
-        site: crate::ast::parsed::RoutineSite(crate::ast::next_class_decl_id()),
+        site: crate::ast::parsed::RoutineSite(crate::parser::primary::routine_site(name)),
     }))
 }
 

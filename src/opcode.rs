@@ -5937,7 +5937,6 @@ pub(crate) struct CompiledSubDeclPlan {
     pub(crate) frame_lexical_value: bool,
     /// The declaration's site (ADR-20879 R1): the run's registration starts
     /// from the static prototype a parse-time `BEGIN` left for it, if any.
-    /// Read back from a cache it is no site.
     #[bincode(with_serde)]
     pub(crate) site: crate::ast::parsed::RoutineSite,
 }

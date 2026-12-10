@@ -584,15 +584,15 @@ pub(crate) struct RoutineSpans {
     pub(crate) site: RoutineSite,
 }
 
-/// The site id of a routine declaration (ADR-20879 R1): drawn from the
-/// process-global declaration-site counter when the parser reads it, so the
-/// copy a parse-time `BEGIN` installs and the declaration the run registers
-/// name the same static prototype. 0 is no site.
+/// The site of a routine declaration (ADR-20879 R1): a hash of its unit's
+/// text and the unit offset of its name (`parser::primary::routine_site`), so
+/// the copy a parse-time `BEGIN` installs and the declaration the run
+/// registers name the same static prototype, whichever parse or cache either
+/// came from. 0 is no site.
 ///
-/// It says where a routine was declared in this process, not what it is: it
-/// hashes to nothing (the stable hash skips it as a [`ProcessLocalId`]), and
-/// a node read back from a cache has no site, as nothing in that process made
-/// a prototype for it.
+/// Like a source span, it says where a routine was declared, not what it is:
+/// it hashes to nothing, and the stable hash skips it (it serializes as a
+/// [`ProcessLocalId`]).
 ///
 /// [`ProcessLocalId`]: crate::ast::stable_hash::ProcessLocalId
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -613,7 +613,7 @@ impl serde::Serialize for RoutineSite {
 impl<'de> serde::Deserialize<'de> for RoutineSite {
     // Cost: O(1).
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::ast::stable_hash::ProcessLocalId::deserialize(deserializer).map(|_| Self(0))
+        crate::ast::stable_hash::ProcessLocalId::deserialize(deserializer).map(|id| Self(id.0))
     }
 }
 
