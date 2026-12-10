@@ -106,6 +106,34 @@ impl Interpreter {
             && self.lex_free_guards_hold_at(code, name_idx, kind)
     }
 
+    /// The container a free variable `var` of this chunk is bound to for
+    /// the running call, when its reads go through a `GetLexFree` slot that a
+    /// read already filled with a shared cell and that still serves reads.
+    /// `None` otherwise (the variable is read by name, the slot is empty, or
+    /// it holds a plain read-only value).
+    // Cost: O(v + l), v = the chunk's rewritten free variables, l = as
+    // `lex_free_guards_hold_at`.
+    pub(super) fn lex_free_container(
+        &self,
+        code: &CompiledCode,
+        var: crate::symbol::Symbol,
+    ) -> Option<Value> {
+        if code.lex_free_slots.is_empty() {
+            return None;
+        }
+        let slot = code.lex_free_slot_of(var)?;
+        let held = self.locals.get(slot as usize)?;
+        if !held.is_container_ref() {
+            return None;
+        }
+        // An `@`/`%` variable is its own container (`outer_store_lexical_cell`).
+        if var.as_str().starts_with(['@', '%', '&']) {
+            return None;
+        }
+        self.lex_free_guards_hold(var.as_str(), LexFreeKind::Scalar)
+            .then(|| held.clone())
+    }
+
     /// The value a `GetLexFree` of a filled `slot` pushes when the slot
     /// serves it; `None` when the by-name read has to answer instead.
     // Cost: as `lex_free_guards_hold_at`, plus one cell read.

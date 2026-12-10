@@ -245,7 +245,12 @@ impl Interpreter {
         let (source, raw, index) = match arg.as_varref() {
             Some((name, inner, index)) => (
                 Some(name.resolve().to_string()),
-                inner.clone(),
+                // A container operand (`lex_free_container`) reads through.
+                if inner.is_container_ref() {
+                    inner.deref_clone()
+                } else {
+                    inner.clone()
+                },
                 index.map(|i| i as usize),
             ),
             None => (None, Self::element_location_value(arg), None),
@@ -268,6 +273,16 @@ impl Interpreter {
         };
         if let Some(name) = source {
             self.check_incdec_type_constraint(&name, &new)?;
+            // A whole-variable operand that carries the variable's own
+            // container (a free variable's `GetLexFree` cell, ADR-19693 D1's
+            // `Captured` source) is stepped through it: nothing by name.
+            if index.is_none()
+                && let Some((_, cell, _)) = arg.as_varref()
+                && cell.is_container_ref()
+            {
+                cell.assign_into_container(new.clone());
+                return Ok(if op.yields_old_value() { old } else { new });
+            }
             // A whole-variable operand reached from a frame steps through
             // `exec_scalar_incdec_named` instead (`vm_call_func_ops.rs`), so
             // only an indexed `VarRef` or the re-entrant path, which has no

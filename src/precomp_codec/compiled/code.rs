@@ -194,6 +194,7 @@ impl Encode for CompiledCode {
             numeric_operand_names,
             interp_part_names,
             free_var_rebinds,
+            lex_free_slots,
             free_var_sym_set: _,
             local_sym_set: _,
             mentioned_name_set: _,
@@ -377,6 +378,7 @@ impl Encode for CompiledCode {
         numeric_operand_names.encode(encoder)?;
         interp_part_names.encode(encoder)?;
         free_var_rebinds.encode(encoder)?;
+        lex_free_slots.encode(encoder)?;
         Ok(())
     }
 }
@@ -565,6 +567,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             numeric_operand_names: Decode::decode(decoder)?,
             interp_part_names: Decode::decode(decoder)?,
             free_var_rebinds: Decode::decode(decoder)?,
+            lex_free_slots: Decode::decode(decoder)?,
             free_var_sym_set: Default::default(),
             local_sym_set: Default::default(),
             mentioned_name_set: Default::default(),

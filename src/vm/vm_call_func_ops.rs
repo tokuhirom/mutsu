@@ -1213,11 +1213,15 @@ impl Interpreter {
                     // write lands where the variable lives (a promoted rw
                     // cell, a sigilless alias, a captured outer) and nothing
                     // is written back by name (ADR-19693 D1).
-                    if let Some((sym, _, None)) = arg.as_varref()
+                    if let Some((sym, inner, None)) = arg.as_varref()
                         && !sym.resolve().contains("\u{0}idx\u{0}")
+                        && let name = sym.resolve()
+                        && let slot = self.find_local_slot(code, &name).map(|s| s as u32)
+                        // A free variable whose operand carries its container
+                        // (`lex_free_container`) is stepped through that
+                        // container by `run_core_increment` below.
+                        && (slot.is_some() || !inner.is_container_ref())
                     {
-                        let name = sym.resolve();
-                        let slot = self.find_local_slot(code, &name).map(|s| s as u32);
                         let k = crate::vm::vm_scalar_incdec::IncDec {
                             increment: op.increments(),
                             prefix: !op.yields_old_value(),
