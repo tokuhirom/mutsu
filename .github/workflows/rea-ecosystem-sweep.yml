@@ -1,6 +1,13 @@
 name: REA-only ecosystem sweep
 
 on:
+  # Twice a week (maintainer request, 2026-12-10): Monday and Thursday
+  # 08:23 UTC = 17:23 JST. On a `schedule:` event `inputs.*` are all empty,
+  # so every numeric input below is read as `inputs.x || <default>`; the
+  # empty prefix/only mean "the whole REA-only corpus", as on dispatch.
+  schedule:
+    - cron: '23 8 * * 1'
+    - cron: '23 8 * * 4'
   workflow_dispatch:
     inputs:
       jobs:
@@ -77,9 +84,9 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Measure REA-only distributions
         env:
-          JOBS: ${{ inputs.jobs }}
-          ATTEMPTS: ${{ inputs.attempts }}
-          FILE_TIMEOUT: ${{ inputs.file_timeout }}
+          JOBS: ${{ inputs.jobs || 4 }}
+          ATTEMPTS: ${{ inputs.attempts || 3 }}
+          FILE_TIMEOUT: ${{ inputs.file_timeout || 120 }}
           PREFIX: ${{ inputs.prefix }}
           ONLY: ${{ inputs.only }}
           MUTSU_BIN: target/release/mutsu
