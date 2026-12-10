@@ -106,6 +106,7 @@ impl Interpreter {
                             crate::env::is_plain_user_lexical(name)
                                 || (name.starts_with(['@', '%', '&', '$'])
                                     && crate::env::is_user_variable_key(name))
+                                || is_uppercase_scalar_key(name)
                         }))
             });
         }
@@ -129,9 +130,10 @@ impl Interpreter {
             .filter(|(sym, v)| {
                 !v.is_container_ref()
                     && sym.with_str(|name| {
-                        crate::env::is_plain_user_lexical(name)
+                        (crate::env::is_plain_user_lexical(name)
                             && !name.starts_with('&')
-                            && !name.starts_with(crate::term_names::TERM_PREFIX)
+                            && !name.starts_with(crate::term_names::TERM_PREFIX))
+                            || (is_uppercase_scalar_key(name) && !is_type_or_code(v))
                     })
             })
             .map(|(sym, _)| *sym)
@@ -348,4 +350,30 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// Whether `name` is an uppercase-initial sigil-less env key: a scalar
+/// lexical (`my $Xb`, stored as `Xb`) or a type name. `is_plain_user_lexical`
+/// classes them all as type/system names. A bareword type read is no free
+/// variable (`GetBareWord` names none), so one the body's free variables list
+/// is a variable it reads (#20866).
+// Cost: O(|name|).
+fn is_uppercase_scalar_key(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_uppercase())
+        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\'')
+}
+
+/// Whether `value` is a type object, a role or a routine: a binding the
+/// nested-method capture keeps as it is rather than boxing it into a shared
+/// scalar cell.
+// Cost: O(1).
+fn is_type_or_code(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Package(_)
+            | ValueView::ParametricRole { .. }
+            | ValueView::Sub(_)
+            | ValueView::Routine { .. }
+    )
 }
