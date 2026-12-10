@@ -1,6 +1,6 @@
 # ADR-20879: A parse-time BEGIN that changes a routine of its scope
 
-- **Status**: Proposed
+- **Status**: Accepted as R1 (maintainer decision, 2026-12-10, [comment on #20880](https://github.com/tokuhirom/mutsu/pull/20880#issuecomment-7580022398))
 - **Issue**: [#20879](https://github.com/tokuhirom/mutsu/issues/20879); carrier
   [#20166](https://github.com/tokuhirom/mutsu/issues/20166)
 - **Relates to**: ADR-20414 (A2 + B1), ADR-20786 (O1), ADR-17558 (§7.1),
@@ -124,7 +124,7 @@ stay, which contradicts the accepted goal (ADR-20414).
 
 ## 3. Recommendation
 
-**R1.** It is the model rakudo uses and the only option that is sound without a complete list of
+**R1.** (Decision: R1 was accepted.) It is the model rakudo uses and the only option that is sound without a complete list of
 mutating operations. Its cost is a site key for scope routines and moving the wrap chain of a
 prototype-backed routine into its prototype. Both are steps toward retiring the name-keyed wrap
 table, which is debt in its own right.
