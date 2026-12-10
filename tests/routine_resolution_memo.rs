@@ -19,7 +19,7 @@ fn full_resolves(n: u32) -> u64 {
     let out = Command::new(env!("CARGO_BIN_EXE_mutsu"))
         .arg("-e")
         .arg(&src)
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .current_dir(env!("MUTSU_REPO_ROOT"))
         .env("MUTSU_VM_STATS", "1")
         .output()
         .expect("failed to spawn mutsu");

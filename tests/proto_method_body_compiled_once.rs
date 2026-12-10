@@ -13,7 +13,7 @@ use std::process::Command;
 
 #[test]
 fn recursive_proto_method_body_compiles_once_not_per_call() {
-    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    let script = std::path::Path::new(env!("MUTSU_REPO_ROOT"))
         .join("t")
         .join("routines")
         .join("signature")

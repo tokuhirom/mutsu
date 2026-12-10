@@ -24,8 +24,22 @@ use std::env;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    repo_root_env();
     pack_relative_relocs();
     startup_layout();
+}
+
+/// `env!("MUTSU_REPO_ROOT")`: the repository root, for the integration tests.
+///
+/// They live at the root's `tests/` and read `t/`, `scripts/`, `benchmarks/`
+/// and their fixtures from there, but they are targets of this crate
+/// (ADR-20842), so their `CARGO_MANIFEST_DIR` is `crates/mutsu-cli` and cargo
+/// runs them with that as the working directory.
+fn repo_root_env() {
+    let manifest_dir = env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+    let root = std::path::Path::new(&manifest_dir).join("../..");
+    let root = root.canonicalize().unwrap_or(root);
+    println!("cargo:rustc-env=MUTSU_REPO_ROOT={}", root.display());
 }
 
 /// Link the binaries with their relative relocations packed into DT_RELR.

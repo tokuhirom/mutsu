@@ -46,7 +46,7 @@ fn mzef_version_runs_vendored_zef() {
 /// wired and not shadowed by the exe-relative fallbacks.
 #[test]
 fn mzef_zef_home_override_is_honored() {
-    let repo_root = env!("CARGO_MANIFEST_DIR");
+    let repo_root = env!("MUTSU_REPO_ROOT");
     let zef_home = format!("{repo_root}/vendor/zef");
     let (out, err, ok) = run_mzef(&["--version"], &[("MZEF_ZEF_HOME", zef_home.as_str())]);
     assert!(ok, "mzef --version with MZEF_ZEF_HOME failed: stderr={err}");

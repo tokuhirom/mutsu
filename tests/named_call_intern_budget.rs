@@ -189,7 +189,13 @@ fn test_assertion_does_not_intern_the_assertion_routine_names() {
 /// already in the symbol table, so both now look it up.
 #[test]
 fn unit_lexical_store_does_not_intern_its_name() {
-    let preamble = "use lib 't/lib';\nuse InternBudgetDynBind;";
+    // The repository's `t/lib`, by absolute path: cargo runs this test binary
+    // from `crates/mutsu-cli`, not from the repository root.
+    let preamble = format!(
+        "use lib '{}/t/lib';\nuse InternBudgetDynBind;",
+        env!("MUTSU_REPO_ROOT")
+    );
+    let preamble = preamble.as_str();
     // The first load of the fixture in this process interns a couple of names
     // the later loads do not (the module is compiled once per process and
     // looked up afterwards), and which test of this file ran before decides

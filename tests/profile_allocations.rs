@@ -11,7 +11,7 @@ use std::process::Command;
 
 #[test]
 fn allocation_profile_attributes_totals_to_source_lines() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = Path::new(env!("MUTSU_REPO_ROOT"));
     let pid = std::process::id();
     let source = root.join("tmp").join(format!("profile-alloc-{pid}.raku"));
     let output = root.join("tmp").join(format!("profile-alloc-{pid}.json"));

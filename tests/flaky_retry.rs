@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    PathBuf::from(env!("MUTSU_REPO_ROOT"))
 }
 
 /// A fake test command that fails its first `fail_first` invocations and passes
