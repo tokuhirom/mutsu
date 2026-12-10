@@ -3782,6 +3782,21 @@ impl Interpreter {
         if !matches!(stash_name, "PROCESS::" | "OUR::") {
             return self.index_assign_named_package_stash(code, stash_name_idx, key, val);
         }
+        // A sigilless key (`OUR::{"a"} = 1`) is a member of the current
+        // package's stash, stored as `Pkg::{"a"} = 1` stores it; the pseudo-var
+        // spelling below would read it as the scalar `$a` (#20846).
+        if stash_name == "OUR::" && !raw_key.is_empty() && !raw_key.starts_with(['$', '@', '%', '&'])
+        {
+            let package = self.current_package();
+            let stash = match loan_env!(self, package_stash_keyed_value(&package, &raw_key)) {
+                Some((stash, _found)) => stash,
+                None => loan_env!(self, package_stash_value(&package)),
+            };
+            self.stack.push(stash);
+            self.stack.push(key);
+            self.stack.push(val);
+            return self.exec_index_assign_generic_op(code, false);
+        }
         if stash_name == "OUR::" {
             // The stash key carries its own sigil (`'&' ~ $tag`); the internal
             // pseudo-var spelling drops a leading `$` and keeps every other
