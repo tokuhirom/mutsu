@@ -5935,6 +5935,11 @@ pub(crate) struct CompiledSubDeclPlan {
     /// identity a registration would have, so every `&name` read in one
     /// activation of the enclosing routine denotes the same routine object.
     pub(crate) frame_lexical_value: bool,
+    /// The declaration's site (ADR-20879 R1): the run's registration starts
+    /// from the static prototype a parse-time `BEGIN` left for it, if any.
+    /// Read back from a cache it is no site.
+    #[bincode(with_serde)]
+    pub(crate) site: crate::ast::parsed::RoutineSite,
 }
 
 /// One free variable of a routine-nested sub and the hidden local its
@@ -14535,6 +14540,7 @@ impl CompiledCode {
             supersede,
             scope,
             custom_traits,
+            spans,
             ..
         } = stmt
         else {
@@ -14613,6 +14619,7 @@ impl CompiledCode {
             pass,
             fingerprint,
             routine_metadata,
+            site: spans.as_ref().map(|spans| spans.site).unwrap_or_default(),
         });
         let idx = self.decl_plans.len() as u32;
         self.decl_plans.push(CompiledDeclPlanRef::Sub(plan_idx));

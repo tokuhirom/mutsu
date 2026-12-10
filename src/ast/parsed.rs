@@ -578,6 +578,43 @@ pub(crate) struct RoutineSpans {
     /// differently; RakuAST keeps the written quote form.
     #[serde(default)]
     pub(crate) name_written: Option<Box<str>>,
+    /// The declaration's site: one id per routine the parser read, shared by
+    /// every copy of its node (ADR-20879 R1).
+    #[serde(default)]
+    pub(crate) site: RoutineSite,
+}
+
+/// The site id of a routine declaration (ADR-20879 R1): drawn from the
+/// process-global declaration-site counter when the parser reads it, so the
+/// copy a parse-time `BEGIN` installs and the declaration the run registers
+/// name the same static prototype. 0 is no site.
+///
+/// It says where a routine was declared in this process, not what it is: it
+/// hashes to nothing (the stable hash skips it as a [`ProcessLocalId`]), and
+/// a node read back from a cache has no site, as nothing in that process made
+/// a prototype for it.
+///
+/// [`ProcessLocalId`]: crate::ast::stable_hash::ProcessLocalId
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct RoutineSite(pub(crate) u64);
+
+impl std::hash::Hash for RoutineSite {
+    // Cost: O(1).
+    fn hash<H: std::hash::Hasher>(&self, _state: &mut H) {}
+}
+
+impl serde::Serialize for RoutineSite {
+    // Cost: O(1).
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        crate::ast::stable_hash::ProcessLocalId(self.0).serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for RoutineSite {
+    // Cost: O(1).
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::ast::stable_hash::ProcessLocalId::deserialize(deserializer).map(|_| Self(0))
+    }
 }
 
 /// Where a trait was written (`is copy`, `returns Int`): all of it, and the

@@ -75,10 +75,16 @@ impl Interpreter {
     /// through the code object (`&name(...)`) and a read-only method chain
     /// that ends in a plain value (`&name.candidates.elems`) outside a
     /// closure keep nothing, as a plain call does not.
+    ///
+    /// A statement `&name.wrap(...)` of a routine of `wrappable` keeps
+    /// nothing either: the routine has a static prototype, which takes the
+    /// wrap after the run (ADR-20879 R1). Its handle names the chain by the
+    /// routine's name and the handle's id, which the run's routine carries.
     // Cost: O(n), n = size of `body`.
-    pub(super) fn keeps_scope_routine(body: &[Stmt], subs: &[String]) -> bool {
+    pub(super) fn keeps_scope_routine(body: &[Stmt], subs: &[String], wrappable: &[String]) -> bool {
         struct Keeps<'a> {
             subs: &'a [String],
+            wrappable: &'a [String],
             closures: usize,
             found: bool,
             /// The next expression visited is the callee of `&name(...)`,
@@ -92,6 +98,19 @@ impl Interpreter {
         }
         impl<'ast> crate::ast_visit::Visit<'ast> for Keeps<'_> {
             fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+                // `&name.wrap(...)` as a statement: only its arguments can
+                // keep anything.
+                if self.closures == 0
+                    && let Stmt::Expr(Expr::MethodCall { target, name, args, modifier: None, .. }) = stmt
+                    && let Expr::CodeVar(routine) = target.as_ref()
+                    && name.resolve() == "wrap"
+                    && self.wrappable.iter().any(|known| known == routine)
+                {
+                    for arg in args {
+                        self.visit_expr(arg);
+                    }
+                    return;
+                }
                 let closure = matches!(stmt, Stmt::SubDecl { .. });
                 self.closures += usize::from(closure);
                 if !self.found {
@@ -136,6 +155,7 @@ impl Interpreter {
         }
         let mut keeps = Keeps {
             subs,
+            wrappable,
             closures: 0,
             found: false,
             callee: false,
