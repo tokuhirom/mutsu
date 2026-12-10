@@ -411,7 +411,18 @@ pub(crate) fn begin_body_core_names(
     // lookup (`&::('helper').()`) read as the call `helper()` it makes.
     let static_body = static_symbolic_calls(body);
     let body = static_body.as_slice();
-    let scan = Scan::of(body);
+    let mut scan = Scan::of(body);
+    // What the patterns of the tokens it declares read and call is the
+    // body's too: their code blocks run, and their interpolations are read,
+    // when a regex of the body calls them (#20166).
+    for stmt in body {
+        if matches!(stmt, Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. }) {
+            match super::routine_copy::token_decl_reads(stmt) {
+                Some(reads) => scan.merge(reads),
+                None => return refused("it declares a token whose pattern the analysis cannot read"),
+            }
+        }
+    }
     // A literal `EVAL` makes the body reflective; what its text reaches is
     // checked by name above, so only the rest of the body must not be.
     let literal_evals_only = reach.literal_eval_ok && !mentions.unreadable_eval && !mentions.symbolic;

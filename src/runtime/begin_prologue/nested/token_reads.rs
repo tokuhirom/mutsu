@@ -52,13 +52,6 @@ impl TokenReads {
         Some(reads)
     }
 
-    /// Whether the pattern reads nothing of the scope: no code block, no
-    /// argument expression and no interpolated variable.
-    // Cost: O(1).
-    pub(super) fn is_empty(&self) -> bool {
-        self.code.is_empty() && self.vars.is_empty()
-    }
-
     /// The scan of everything the pattern reads.
     // Cost: O(c), c = the size of the pattern's code.
     pub(super) fn scan(&self) -> Scan {
