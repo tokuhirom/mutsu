@@ -505,6 +505,19 @@ impl Interpreter {
             }
         }
 
+        // An `our token` is a stash member like an `our sub`; its value is
+        // the Regex `&G::t` names.
+        let our_tokens = std::sync::Arc::clone(&self.routines().our_tokens);
+        for key in our_tokens.iter() {
+            let key_s = key.resolve();
+            let Some(base) = self.routine_stash_member(&key_s, &package_name, true) else {
+                continue;
+            };
+            if registered_routines.insert(base.to_string()) {
+                symbols.insert(format!("&{base}"), self.resolve_code_var(&key_s));
+            }
+        }
+
         // A custom EXPORT hook commonly reads the lowercase stash as a
         // source of first-class code values (`EXPORT::all::{...}:p`).  The
         // registry loop above covers exported subs, but code-valued `our

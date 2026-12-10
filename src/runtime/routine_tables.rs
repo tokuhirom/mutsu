@@ -95,6 +95,9 @@ pub(crate) struct RoutineTables {
     /// the rule's qualified name: the shared cells of the declaring frame's
     /// variables its body names, re-captured on every entry of that frame.
     pub(crate) token_captures: HashMap<Symbol, std::sync::Arc<Vec<(String, Value)>>>,
+    /// The `our token`/`our rule` declarations, by qualified name: each is a
+    /// `&name` member of its package's stash (`G::<&t>`), as an `our sub` is.
+    pub(crate) our_tokens: std::sync::Arc<HashSet<Symbol>>,
     /// `proto sub` declaration markers (existence set). Private: every
     /// mutation must go through the `proto_subs_*` accessors below so the
     /// `proto_gen` invalidation counter for `Interpreter::has_proto_cached`

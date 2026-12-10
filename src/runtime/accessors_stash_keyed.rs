@@ -388,6 +388,14 @@ impl Interpreter {
                     return Some(Some(self.resolve_code_var(qualified.as_str())));
                 }
             }
+            // An `our token` is a member as an `our sub` is.
+            for &name in &candidates {
+                if registry.our_tokens.contains(&name)
+                    && self.routine_stash_member(name.as_str(), &package_name, true) == Some(bare)
+                {
+                    return Some(Some(self.resolve_code_var(name.as_str())));
+                }
+            }
             // An `our sub` another thread declared lives only in the world
             // table (ADR-17216); the whole-stash build lists it too.
             drop(registry);
