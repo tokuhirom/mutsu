@@ -84,6 +84,14 @@ pub(crate) struct VarMarks {
     /// The declared name is a sigilless term, which the compiler tracks as such
     /// (see [`TermMark`]).
     pub(crate) term: TermMark,
+    /// The `my $.x` declaration (a `Stmt::HasDecl`) this lexical was expanded
+    /// from, inside a routine or block of a package body: the declaration
+    /// generates an accessor method returning this variable
+    /// (`rakuast::lexical_accessor`). The RakuAST view renders the original
+    /// declaration instead of the expansion. Not part of
+    /// [`VarMarks::is_plain`]: the lexical compiles as the plain declaration
+    /// it is.
+    pub(crate) accessor_of: Option<Box<super::Stmt>>,
 }
 
 /// How a declaration introduces a sigilless term (`my \x = 5`, `my \x := $y`,
