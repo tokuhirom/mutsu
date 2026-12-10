@@ -99,13 +99,14 @@ impl Interpreter {
                 .filter(|sym| env.contains_key_sym(**sym))
                 .map(|sym| Interpreter::type_meta_key_for_sym(*sym))
                 .collect();
-            env.retain(|sym, _| {
+            env.retain(|sym, v| {
                 type_keys.contains(sym)
                     || (reads.contains(sym)
                         && sym.with_str(|name| {
                             crate::env::is_plain_user_lexical(name)
                                 || (name.starts_with(['@', '%', '&', '$'])
                                     && crate::env::is_user_variable_key(name))
+                                || is_uppercase_scalar_lexical(name, v)
                         }))
             });
         }
@@ -129,9 +130,10 @@ impl Interpreter {
             .filter(|(sym, v)| {
                 !v.is_container_ref()
                     && sym.with_str(|name| {
-                        crate::env::is_plain_user_lexical(name)
+                        (crate::env::is_plain_user_lexical(name)
                             && !name.starts_with('&')
-                            && !name.starts_with(crate::term_names::TERM_PREFIX)
+                            && !name.starts_with(crate::term_names::TERM_PREFIX))
+                            || is_uppercase_scalar_lexical(name, v)
                     })
             })
             .map(|(sym, _)| *sym)
@@ -348,4 +350,24 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// Whether the env entry `name` => `value` is an uppercase-initial scalar
+/// lexical (`my $Xb`, stored sigil-less as `Xb`) rather than a type name. A
+/// sigil-less uppercase key is either; `is_plain_user_lexical` classes them
+/// all as type/system names. The caller already knows the body reads the
+/// key, so a value that is not a type object, a role or a routine is the
+/// scalar (#20866).
+// Cost: O(1).
+fn is_uppercase_scalar_lexical(name: &str, value: &Value) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_uppercase())
+        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\'')
+        && !matches!(
+            value.view(),
+            ValueView::Package(_)
+                | ValueView::ParametricRole { .. }
+                | ValueView::Sub(_)
+                | ValueView::Routine { .. }
+        )
 }
