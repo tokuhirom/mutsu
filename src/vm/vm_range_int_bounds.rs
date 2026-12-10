@@ -40,7 +40,8 @@ impl Interpreter {
                     | MethodContainerBind::RelayCaptured
                     | MethodContainerBind::Promote(_)),
                 ) = self.method_container_arg_classify(false, idx, arg, args.len())
-                && let cell = self.promote_classified_container_arg(Some(bind), false, idx, arg.clone())
+                && let cell =
+                    self.promote_classified_container_arg(Some(bind), false, idx, arg.clone())
                 && let ValueView::ContainerRef(container) = cell.view()
             {
                 container.store(value);
