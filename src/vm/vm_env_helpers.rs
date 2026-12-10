@@ -2848,6 +2848,8 @@ impl Interpreter {
     fn apply_pending_rw_writeback_slow(&mut self, code: &CompiledCode) {
         {
             let sources = std::mem::take(&mut self.pending_rw_writeback_sources);
+            #[cfg(debug_assertions)]
+            self.debug_assert_no_name_drain_in_slot_frame(&sources);
             // The sources this drain already wrote into one of THIS frame's
             // slots. The list can name a variable twice (a call's rw writeback
             // plus an alias-chain write of the same caller variable); the

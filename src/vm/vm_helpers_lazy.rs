@@ -2067,6 +2067,8 @@ impl Interpreter {
         let code = unsafe { &*(caller_code as *const CompiledCode) };
         if !self.pending_rw_writeback_sources.is_empty() {
             let sources = std::mem::take(&mut self.pending_rw_writeback_sources);
+            #[cfg(debug_assertions)]
+            self.debug_assert_no_name_drain_in_slot_frame(&sources);
             let mut retained = Vec::new();
             for source in sources {
                 if let Some(slot) = self.find_local_slot(code, &source) {
