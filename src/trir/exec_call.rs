@@ -441,8 +441,8 @@ impl Interpreter {
         );
         let mut mask = core_rw
             | self
-            .resolve_function(name)
-            .map_or(0, |def| Self::rw_positional_mask(&def));
+                .resolve_function(name)
+                .map_or(0, |def| Self::rw_positional_mask(&def));
         let sym = crate::symbol::Symbol::intern(name);
         for cand in self
             .resolve_all_multi_candidates_cached_sym(name, sym)
