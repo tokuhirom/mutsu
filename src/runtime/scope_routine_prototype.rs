@@ -24,11 +24,25 @@ pub(crate) struct ScopeRoutinePrototype {
     /// The wrap chain: (handle id, wrapper), outermost last.
     pub(crate) wrappers: Vec<(u64, Value)>,
     /// The dispatchees `add_dispatchee` added to a `proto`, in the order
-    /// they were added, each with its anchor: the site of the scope's
-    /// candidate the adding `BEGIN` follows in source (0 when it follows
-    /// none). The dispatchee ranks right after its anchor among the family's
-    /// candidates, as in the source (#20934).
-    pub(crate) dispatchees: Vec<(u64, Value)>,
+    /// they were added.
+    pub(crate) dispatchees: Vec<PrototypeDispatchee>,
+}
+
+/// A dispatchee a parse-time `BEGIN` added to a scope's `proto`, with where it
+/// ranks among the family's candidates: at its source position, as on rakudo
+/// (#20934).
+#[derive(Clone)]
+pub(crate) struct PrototypeDispatchee {
+    /// The site of the scope's `multi` candidate the adding `BEGIN` follows
+    /// in source, 0 when it follows none.
+    pub(crate) anchor: u64,
+    /// The declaration stamp the dispatchee took when the `BEGIN` added it at
+    /// parse time: it ranks it right among the candidates the parse stamps
+    /// (the program's top level, ADR-17558 5b), and ahead of every candidate
+    /// the run stamps.
+    pub(crate) parse_order: u64,
+    /// The code value.
+    pub(crate) code: Value,
 }
 
 /// The identity of a dispatchee code value: its `Sub` id.
@@ -144,8 +158,9 @@ impl Interpreter {
     /// declared at `site` candidates of the proto `name` the run (or the
     /// loader, for a later `BEGIN`) has just registered. A site without a
     /// prototype changes nothing.
-    // Cost: O(1) when no prototype exists; otherwise O(d * (a + b)),
-    // d = dispatchees, a = parameters, b = body (one fingerprint hash each).
+    // Cost: O(1) when no prototype exists; otherwise O(r * d + d * (a + b)),
+    // r = registered routines, d = dispatchees, a = parameters, b = body
+    // (one fingerprint hash each).
     pub(crate) fn adopt_scope_proto_prototype(
         &mut self,
         site: u64,
@@ -166,16 +181,43 @@ impl Interpreter {
                 _ => return Ok(()),
             }
         };
+        // A dispatchee already registered (the candidate's in-sequence
+        // registration after its hoisted one) keeps its rank.
+        let present: Vec<u64> = {
+            let registry = self.routines();
+            registry
+                .functions
+                .values()
+                .filter_map(|def| def.dispatchee.as_ref().and_then(dispatchee_id))
+                .filter(|id| dispatchees.iter().any(|d| dispatchee_id(&d.code) == Some(*id)))
+                .collect()
+        };
         let package = self.current_package();
-        for (_, dispatchee) in &dispatchees {
-            self.add_routine_dispatchee(&package, name, dispatchee)?;
+        for dispatchee in &dispatchees {
+            self.add_routine_dispatchee(&package, name, &dispatchee.code)?;
         }
-        // One anchored to a candidate the scope registers after this point
-        // moves behind it when it registers (`restamp_anchored_dispatchees`).
-        let pending: Vec<(u64, u64)> = dispatchees
+        // Each ranks at its parse stamp; one anchored to a candidate the run
+        // stamps, and registers after this point, moves behind that
+        // candidate when it registers (`restamp_anchored_dispatchees`).
+        // One anchored to the candidate registering now (a derived
+        // dispatcher's first, #20908) follows it at once.
+        let ranked: Vec<(u64, u64, u64)> = dispatchees
             .iter()
-            .filter(|(anchor, _)| *anchor != 0 && *anchor != site)
-            .filter_map(|(anchor, code)| Some((*anchor, dispatchee_id(code)?)))
+            .filter(|d| dispatchee_id(&d.code).is_some_and(|id| !present.contains(&id)))
+            .filter_map(|d| {
+                let order = if d.anchor == site {
+                    crate::runtime::resolution::next_decl_order()
+                } else {
+                    d.parse_order
+                };
+                Some((d.anchor, dispatchee_id(&d.code)?, order))
+            })
+            .collect();
+        self.set_dispatchee_orders(ranked.iter().map(|(_, id, order)| (*id, *order)));
+        let pending: Vec<(u64, u64)> = ranked
+            .iter()
+            .filter(|(anchor, _, _)| *anchor != 0 && *anchor != site)
+            .map(|(anchor, id, _)| (*anchor, *id))
             .collect();
         if !pending.is_empty() {
             self.dispatch.write_wraps(|wraps| {
@@ -190,15 +232,41 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Give every registry row of each dispatchee (by `Sub` id) its
+    /// declaration stamp.
+    // Cost: O(r * d), r = registered routines, d = `orders`.
+    fn set_dispatchee_orders(&mut self, orders: impl Iterator<Item = (u64, u64)>) {
+        let orders: Vec<(u64, u64)> = orders.collect();
+        if orders.is_empty() {
+            return;
+        }
+        {
+            let mut registry = self.routines_mut();
+            for def in registry.functions_mut().values_mut() {
+                let Some(id) = def.dispatchee.as_ref().and_then(dispatchee_id) else {
+                    continue;
+                };
+                if let Some((_, order)) = orders.iter().find(|(known, _)| *known == id)
+                    && def.decl_order != *order
+                {
+                    std::sync::Arc::make_mut(def).decl_order = *order;
+                }
+            }
+        }
+        self.invalidate_fn_resolution();
+    }
+
     /// The scope's candidate at `site` has just registered: the dispatchees
     /// a parse-time `BEGIN` following it added (anchored to it) take the next
     /// declaration stamps, so they rank right after it, ahead of the scope's
-    /// later candidates, as in the source (#20934). Each anchor is honoured
-    /// once per registration of its family: the candidate's in-sequence
-    /// registration does not move them again.
+    /// later candidates, as in the source (#20934). A candidate the parse
+    /// stamped (`parse_stamped`) needs nothing: the dispatchees' own parse
+    /// stamps already follow it. Each anchor is honoured once per
+    /// registration of its family: the candidate's in-sequence registration
+    /// does not move them again.
     // Cost: O(1) when nothing is anchored to `site`; otherwise O(r * d),
     // r = registered routines, d = dispatchees anchored to it.
-    pub(crate) fn restamp_anchored_dispatchees(&mut self, site: u64) {
+    pub(crate) fn restamp_anchored_dispatchees(&mut self, site: u64, parse_stamped: bool) {
         if !self.dispatch.wraps.read().anchored_dispatchees.contains_key(&site) {
             return;
         }
@@ -208,19 +276,14 @@ impl Interpreter {
         else {
             return;
         };
-        {
-            let mut registry = self.routines_mut();
-            let funcs = registry.functions_mut();
-            for id in ids {
-                let stamp = crate::runtime::resolution::next_decl_order();
-                for def in funcs.values_mut() {
-                    if def.dispatchee.as_ref().and_then(dispatchee_id) == Some(id) {
-                        std::sync::Arc::make_mut(def).decl_order = stamp;
-                    }
-                }
-            }
+        if parse_stamped {
+            return;
         }
-        self.invalidate_fn_resolution();
+        let orders: Vec<(u64, u64)> = ids
+            .into_iter()
+            .map(|id| (id, crate::runtime::resolution::next_decl_order()))
+            .collect();
+        self.set_dispatchee_orders(orders.into_iter());
     }
 
     /// Take the dispatchees a parse-time `BEGIN` added to the run's copy of
@@ -259,13 +322,18 @@ impl Interpreter {
             // this run) keep their anchors; this run's follow its own.
             let earlier = std::mem::take(&mut prototype.dispatchees);
             let mut dispatchees = Vec::with_capacity(added.len());
-            for (_, value) in added {
-                let id = dispatchee_id(&value);
-                let anchor = earlier
+            for (parse_order, code) in added {
+                let id = dispatchee_id(&code);
+                let dispatchee = earlier
                     .iter()
-                    .find(|(_, code)| id.is_some() && dispatchee_id(code) == id)
-                    .map_or(anchor, |(anchor, _)| *anchor);
-                dispatchees.push((anchor, value));
+                    .find(|d| id.is_some() && dispatchee_id(&d.code) == id)
+                    .cloned()
+                    .unwrap_or(PrototypeDispatchee {
+                        anchor,
+                        parse_order,
+                        code,
+                    });
+                dispatchees.push(dispatchee);
             }
             prototype.dispatchees = dispatchees;
             if prototype.wrappers.is_empty() && prototype.dispatchees.is_empty() {

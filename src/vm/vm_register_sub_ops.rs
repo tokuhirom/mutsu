@@ -231,7 +231,9 @@ impl Interpreter {
             self.adopt_scope_proto_prototype(plan.site.0, &plan.name.resolve())?;
             // A dispatchee a `BEGIN` following this candidate added ranks
             // right after it (#20934).
-            self.restamp_anchored_dispatchees(plan.site.0);
+            let parse_stamped =
+                crate::runtime::compile_time_use::parse_decl_order(&plan.custom_traits).is_some();
+            self.restamp_anchored_dispatchees(plan.site.0, parse_stamped);
             return Ok(());
         }
         let routine = if frame_lexical {
