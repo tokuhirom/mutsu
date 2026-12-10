@@ -37,6 +37,7 @@ pub(super) use method_decl::{
     method_decl_body_my, submethod_decl,
 };
 pub(crate) use param_inner::param_spans;
+pub(super) use where_constraint::parse_optional_where;
 pub(super) use param_inner::parse_single_param;
 pub(super) use type_constraint::{
     check_invalid_type_smiley, parse_implicit_invocant_marker, parse_of_type_constraint_chain,
