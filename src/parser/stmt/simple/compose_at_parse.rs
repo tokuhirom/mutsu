@@ -4,12 +4,14 @@
 //! The unit adopts a package the parse composed (ADR-19959 §2.2): its
 //! registration does not run again, its methods take the bodies the unit
 //! compiled in place and close over the unit's frame. Nothing else of the
-//! declaration runs with the unit. So a declaration composes at parse time
-//! only when its body is purely declarative: attributes, methods and line
-//! markers, with nothing evaluated at the declaration that could
-//! read the unit's lexicals. The compose itself still declines what it
-//! cannot resolve at parse time (an unknown parent or role), and such a
-//! declaration keeps the unit's run-time registration.
+//! declaration runs with the unit but the initializers of its body's `my`
+//! variables, whose static halves the compose declared. So a declaration
+//! composes at parse time only when its body is purely declarative:
+//! attributes, methods, line markers and plain `my` variables, with nothing
+//! evaluated at the declaration that could read the unit's lexicals. The
+//! compose itself still declines what it cannot resolve at parse time (an
+//! unknown parent or role), and such a declaration keeps the unit's run-time
+//! registration.
 
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::routine_trait::{ParentKind, RoutineTrait};
@@ -166,6 +168,51 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
         _ => return false,
     };
     body.iter().all(is_declarative)
+        && !(body.iter().any(|stmt| matches!(stmt, Stmt::VarDecl { .. }))
+            && holds_init_or_check(body))
+}
+
+/// Whether a phaser that runs at init or check time is written anywhere in
+/// `body`. Run-time registration runs a method's `INIT` ahead of the body's
+/// variable initializers, so it sees their static values; the parse-time
+/// compose would run those initializers first.
+// TODO: order a parse-composed class's INITs ahead of its body's re-entry,
+// then let such a body compose at parse time too.
+// Cost: O(n), n = size of `body`.
+fn holds_init_or_check(body: &[Stmt]) -> bool {
+    use crate::ast::PhaserKind;
+    use crate::ast_visit::{Visit, walk_expr, walk_stmt};
+    #[derive(Default)]
+    struct Finder(bool);
+    impl<'ast> Visit<'ast> for Finder {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            if let Stmt::Phaser {
+                kind: PhaserKind::Init | PhaserKind::Check,
+                ..
+            } = stmt
+            {
+                self.0 = true;
+            } else if !self.0 {
+                walk_stmt(self, stmt);
+            }
+        }
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            if let Expr::PhaserExpr {
+                kind: PhaserKind::Init | PhaserKind::Check,
+                ..
+            } = expr
+            {
+                self.0 = true;
+            } else if !self.0 {
+                walk_expr(self, expr);
+            }
+        }
+    }
+    let mut finder = Finder::default();
+    for stmt in body {
+        finder.visit_stmt(stmt);
+    }
+    finder.0
 }
 
 /// Whether `decl`, a statement of the program's top level the parser just
@@ -340,8 +387,8 @@ fn role_body_declares(stmt: &Stmt) -> bool {
 }
 
 /// Whether `stmt`, a statement of a package body, only declares: the unit's
-/// adoption leaves nothing of it to run.
-// Cost: O(1).
+/// adoption leaves nothing of it to run but a `my` variable's initializer.
+// Cost: O(n), n = size of `stmt`.
 fn is_declarative(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::SetLine(..) => true,
@@ -397,6 +444,35 @@ fn is_declarative(stmt: &Stmt) -> bool {
                 && unknown_traits.is_empty()
                 && default.as_ref().is_none_or(is_closed)
                 && is_default.as_ref().is_none_or(is_closed)
+        }
+        // A plain `my` variable of a class body (ADR-19959 §2.2): the compose
+        // declares its static half in the package's store, and the unit runs
+        // its initializer where the declaration stands, re-entering the body
+        // (`static_body_decl` in `runtime::compile_time_sub`). What the static
+        // half cannot stand for keeps the run-time registration: a shaped or
+        // sigilless declaration, a typed one (a native type has no `Nil`), a
+        // trait, a binding.
+        // TODO: an initializer that reads the unit's lexicals or routines,
+        // which only the unit's run reaches; `is_closed` keeps it out for now.
+        Stmt::VarDecl {
+            anonymous: false,
+            is_state: false,
+            is_our: false,
+            is_dynamic: false,
+            is_export: false,
+            constant: None,
+            bind: None,
+            where_constraint: None,
+            type_constraint: None,
+            custom_traits,
+            expr,
+            marks,
+            ..
+        } => {
+            custom_traits.is_empty()
+                && !marks.shaped
+                && marks.term == crate::ast::var_marks::TermMark::No
+                && is_closed(expr)
         }
         _ => false,
     }
