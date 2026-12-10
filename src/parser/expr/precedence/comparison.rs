@@ -15,6 +15,17 @@ pub(crate) fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, E
         if crate::parser::expr::no_tight_infix_at(r) {
             break;
         }
+        // A block-final `}` at the end of a line ends the statement: the
+        // next line's `!.defined` is a new statement, not a negated `.`
+        // metaop (Email::Address).
+        if crate::parser::expr::precedence_meta_ops::block_newline_terminates(
+            input,
+            rest,
+            r,
+            left.as_ref().expect("left operand"),
+        ) {
+            break;
+        }
         let rhs = |s| structural_comparison_expr_mode(s, mode);
         if let Some(r2) = set_relation_tail(r, &mut left, &rhs)? {
             chaining = r.split_whitespace().next();
