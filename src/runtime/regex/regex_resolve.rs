@@ -183,16 +183,16 @@ impl Interpreter {
         let escaped = Self::regex_escape_literal(&sym);
         // `<sym>` is a *named capture* of the literal in Rakudo
         // (`QAST::Regex(:rxtype<subcapture>, :name<sym>, literal)`), not a bare
-        // literal splice. Two things follow, both of which a bare splice got
-        // wrong: the match must expose `$<sym>`, and — since ADR-0022 §4.3 has a
-        // capture group END the leading-literal region — the expansion must NOT
-        // earn its candidate any `litlen` tie-break credit. Validated against
-        // `raku`: with `token v:sym<cc> { <-[/]>+ }` declared first, a sibling
-        // `token v:sym<ab> { 'ab' }` wins the prefix tie on litlen but
-        // `token v:sym<ab> { <sym> }` does not (it ties and loses on declaration
-        // order). Wrapping in a group also makes `<sym>+` quantify the whole
+        // literal splice: the match must expose `$<sym>`. Unlike a written
+        // `$<sym>=[...]` alias, which ends the leading-literal region (ADR-0022
+        // §4.3), rakudo 2026.11 gives an unquantified `<sym>` its literal's
+        // `litlen` credit: with `token v:sym<cc> { <-[/]>+ }` declared first,
+        // `token v:sym<ab> { <sym> }` wins the prefix tie, as `'ab'` does, and
+        // `$<sym>=[ab]` / `<sym>+` do not (#20876). The expansion's capture name
+        // carries `SYM_LITERAL_CAPTURE_MARK` so the parsed token knows it is this
+        // capture. Wrapping in a group also makes `<sym>+` quantify the whole
         // symbol rather than only its last character.
-        // `<.sym>` is the non-capturing form, so it keeps litlen credit.
+        // `<.sym>` is the non-capturing form, so it keeps litlen credit too.
         Self::replace_sym_assertions(pattern, &escaped)
     }
 
@@ -219,7 +219,9 @@ impl Interpreter {
                     out.push(']');
                 }
                 SymAssertion::Capture => {
-                    out.push_str("$<sym>=[");
+                    out.push_str("$<sym");
+                    out.push(crate::runtime::regex_parse_core::SYM_LITERAL_CAPTURE_MARK);
+                    out.push_str(">=[");
                     out.push_str(escaped);
                     out.push(']');
                 }

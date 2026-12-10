@@ -446,7 +446,8 @@ impl Interpreter {
                     && unit.scope_tokens.iter().any(|(token, _)| token == name)
             },
             unit_type: &unit_type,
-            compile_dynamics: (is_program_parse() || is_eval_parse()) && !nested,
+            compile_dynamics: (is_program_parse() || is_eval_parse() || is_ast_unit_parse())
+                && !nested,
             unit_var: &unit_var,
             caller: &caller,
             caller_var: &caller_var,

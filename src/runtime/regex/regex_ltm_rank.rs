@@ -470,6 +470,23 @@ mod tests {
     }
 
     #[test]
+    fn sym_expansion_capture_keeps_litlen() {
+        // A proto-token candidate's `<sym>` expands to a marked `$<sym>=[...]`
+        // that keeps its literal's credit, as rakudo's `<sym>` does; a written
+        // `$<sym>=[ab]` alias does not (#20876).
+        let mark = crate::runtime::regex_parse_core::SYM_LITERAL_CAPTURE_MARK;
+        assert_eq!(litlen(&format!("$<sym{mark}>=[ab]"), "ab"), 2);
+        assert_eq!(litlen("$<sym>=[ab]", "ab"), 0);
+        assert_eq!(litlen(&format!("$<sym{mark}>=[ab]+"), "ab"), 0);
+        assert_eq!(measure("ab {}", "ab"), measure(&format!("$<sym{mark}>=[ab] {{}}"), "ab"));
+        assert_eq!(measure("<-[/]>+ {}", "ab"), measure(&format!("$<sym{mark}>=[ab] {{}}"), "ab"));
+        assert_eq!(litlen(":ratchet [ab] {}", "ab"), 2, "ratchet group");
+        assert_eq!(litlen(&format!(":ratchet $<sym{mark}>=[ab]"), "ab"), 2, "ratchet sym");
+        assert_eq!(litlen("ab {}", "ab"), 2, "literal before a block");
+        assert_eq!(litlen(&format!("$<sym{mark}>=[ab] {{}}"), "ab"), 2, "sym before a block");
+    }
+
+    #[test]
     fn capture_group_kills_litlen_after_leading_literal() {
         // `'a' (\w\w)`: the leading 'a' still counts; the capture group ends
         // the chain right after it.

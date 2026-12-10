@@ -11,6 +11,9 @@
 //! place in the tree and runs when the tree is lowered, as before. The phasers
 //! that ran are marked in the tree, so lowering does not run them again.
 //!
+//! The check code queued with `$*CU.add-check-code` (by a `BEGIN` the parse
+//! ran, or by a phaser) runs after the phasers, as a program's does (#20953).
+//!
 //! Only `Str.AST` reaches this: the analysis paths never parse with a loader
 //! and never run code (docs/security.md).
 
@@ -25,6 +28,16 @@ impl Interpreter {
     // Cost: O(n) to lower the tree and scan it, n = its nodes; plus each
     // phaser's run.
     pub(crate) fn run_str_ast_check_phase(&mut self, tree: Value) -> Result<Value, RuntimeError> {
+        let tree = self.run_str_ast_check_phasers(tree)?;
+        self.run_str_ast_check_code(tree)
+    }
+
+    /// The `CHECK` phasers of the check phase (see
+    /// [`Interpreter::run_str_ast_check_phase`]): the tree with those that ran
+    /// marked, which is also the unit's tree `$*CU` is built from.
+    // Cost: as [`Interpreter::run_str_ast_check_phase`].
+    fn run_str_ast_check_phasers(&mut self, tree: Value) -> Result<Value, RuntimeError> {
+        crate::unit_source_text::set_unit_tree(tree.clone());
         let ValueView::RakuAst(list) = tree.view() else {
             return Ok(tree);
         };
@@ -77,7 +90,7 @@ impl Interpreter {
         // The marks are part of the tree the phasers see as `$*CU`, so a
         // rewrite keeps them.
         let marked = crate::rakuast::begin_ran_view::mark_check_phasers_ran(&tree, |n| runs[n]);
-        let _unit = crate::unit_source_text::UnitSourceTextGuard::enter_tree(marked.clone());
+        crate::unit_source_text::set_unit_tree(marked.clone());
         for (check, _) in checks.iter().zip(&runs).rev().filter(|(_, runs)| **runs) {
             // Compiled as a unit's CHECK is, so what dies in it is
             // `X::Comp::BeginTime`.
@@ -87,9 +100,38 @@ impl Interpreter {
             let (code, compiled_fns) = compiler.compile(std::slice::from_ref(*check));
             self.run_nested(&code, &compiled_fns)?;
         }
-        let rewritten = crate::unit_source_text::rewritten_cu()
-            .and_then(|cu| crate::rakuast::begin_ran_view::compunit_statement_list(&cu));
-        Ok(rewritten.unwrap_or(marked))
+        Ok(marked)
+    }
+
+    /// The end of the check phase: the closures a parse-time `BEGIN` or a
+    /// `CHECK` phaser queued with `$*CU.add-check-code` run, after the
+    /// phasers, as `OpCode::RunCheckCode` runs a program's (#20953); then the
+    /// unit's sorries are reported. Answers the tree `.AST` returns: `tree`,
+    /// or the one the phasers or closures rewrote `$*CU` into.
+    // Cost: O(c) calls plus the closures' own cost, c = closures queued;
+    // O(n * d) to fill a pending `$*CU`, n = nodes of the tree, d = scope
+    // depth; O(n) to fingerprint a built `$*CU`.
+    fn run_str_ast_check_code(&mut self, tree: Value) -> Result<Value, RuntimeError> {
+        if crate::unit_source_text::has_queued_check_code() {
+            crate::unit_source_text::fill_pending_cu(
+                &|routine| self.unit_routine_imported(routine),
+                &|name| self.has_class(name) || self.slang_minted_type(name),
+            );
+            let queued = crate::unit_source_text::take_check_code();
+            crate::unit_source_text::publish_late_imports(
+                queued.iter().map(|(_, cu)| cu),
+                &|routine| self.unit_routine_imported(routine),
+            );
+            for (closure, _cu) in queued {
+                self.vm_call_on_value(closure, Vec::new(), None)?;
+            }
+        }
+        let rewritten = crate::unit_source_text::rewritten_cu();
+        let (sorries, worries) = crate::unit_diagnostics::take();
+        self.report_compile_diagnostics(sorries, worries)?;
+        Ok(rewritten
+            .and_then(|cu| crate::rakuast::begin_ran_view::compunit_statement_list(&cu))
+            .unwrap_or(tree))
     }
 }
 

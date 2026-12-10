@@ -185,9 +185,9 @@ sub nested($g, $subject = 'Foo=Strict') {
 }
 
 # `<sym>` is a NAMED CAPTURE of the literal in Rakudo, not a bare literal
-# splice. So it exposes `$<sym>`, and -- since a capture group ends the
-# leading-literal region (ADR-0022 §4.3) -- it earns no litlen tie-break credit,
-# unlike an equivalent hand-written literal.
+# splice, so it exposes `$<sym>`. Unlike a written capture group, an
+# unquantified `<sym>` still earns its literal's litlen tie-break credit, like an
+# equivalent hand-written literal (rakudo 2026.11; #20876).
 {
     grammar SymCap {
         proto token v {*}
@@ -207,15 +207,15 @@ sub nested($g, $subject = 'Foo=Strict') {
         token v:sym<cc> { <-[/]>+ }
         token v:sym<ab> { <sym> }
     }
-    is SymLtm.parse('ab', :rule<v>, :actions(SymActs.new)).made, 'CC',
-        '<sym> earns no litlen credit, so the first-declared candidate keeps the tie';
+    is SymLtm.parse('ab', :rule<v>, :actions(SymActs.new)).made, 'AB',
+        '<sym> earns litlen credit, so it wins the tie over the first-declared candidate';
     grammar PlainLtm {
         proto token v {*}
         token v:sym<cc> { <-[/]>+ }
         token v:sym<ab> { 'ab' }
     }
     is PlainLtm.parse('ab', :rule<v>, :actions(SymActs.new)).made, 'AB',
-        'a hand-written literal DOES earn litlen credit (negative control)';
+        'a hand-written literal earns the same litlen credit';
 }
 
 # A rule's implicit leading sigspace is zero-width here. It must not make the

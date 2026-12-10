@@ -469,6 +469,7 @@ impl RegexTree {
                 separator: None,
                 from_runtime_interpolation: false,
                 subrule_call_capture: false,
+                sym_literal_capture: false,
             }
         }
 

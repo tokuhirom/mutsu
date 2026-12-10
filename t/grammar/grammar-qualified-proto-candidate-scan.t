@@ -40,9 +40,10 @@ plan 8;
 }
 
 {
-    # An equal-length tie between an inherited candidate and a derived one is
-    # broken by declaration order, and the derived grammar still reaches its
-    # own candidate when the base one cannot match.
+    # An equal-length tie between an inherited <sym> candidate and a derived
+    # one goes to the <sym> candidate, whose literal earns litlen credit
+    # (rakudo 2026.11; #20876), and the derived grammar still reaches its own
+    # candidate when the base one cannot match.
     grammar B2 {
         proto token pp {*}
         token pp:sym<ab> { <sym> }
@@ -54,8 +55,8 @@ plan 8;
         method pp:sym<ab>($/) { make 'BASE' }
         method pp:sym<ax>($/) { make 'DERIVED' }
     }
-    is D2.parse('ab', :rule<pp>, :actions(A2)).ast, 'DERIVED',
-        'the later-declared derived candidate wins the equal-length tie';
+    is D2.parse('ab', :rule<pp>, :actions(A2)).ast, 'BASE',
+        'the inherited <sym> candidate wins the equal-length tie on litlen credit';
     is D2.parse('az', :rule<pp>, :actions(A2)).ast, 'DERIVED',
         'the derived candidate matches where the inherited one cannot';
 }
