@@ -334,14 +334,20 @@ pub(crate) fn reset_user_subs() {
         }
     });
     DECLARE_KEYWORDS.with(|m| m.borrow_mut().clear());
-    UNIT_BEGIN_SEEN.with(|seen| seen.set(false));
-    begin_at_parse::UNIT_PROLOGUE_EFFECT_SEEN.with(|seen| seen.set(false));
-    begin_at_parse::UNIT_PARSE_TIME_USES.with(|uses| uses.borrow_mut().clear());
-    begin_at_parse::UNIT_VARS.with(|vars| vars.borrow_mut().clear());
-    begin_at_parse::UNIT_SUB_NAMES.with(|names| names.borrow_mut().clear());
-    begin_at_parse::UNIT_DECLARED_VARS.with(|vars| vars.borrow_mut().clear());
+    // A block nested in the unit (a regex code block's body) is parsed as a
+    // fragment that starts from the unit's scopes: it is part of the unit,
+    // so it keeps the unit's parse-time `BEGIN` state (#20166).
+    if !crate::parser::inherits_enclosing_unit() {
+        UNIT_BEGIN_SEEN.with(|seen| seen.set(false));
+        begin_at_parse::UNIT_PROLOGUE_EFFECT_SEEN.with(|seen| seen.set(false));
+        begin_at_parse::UNIT_PARSE_TIME_USES.with(|uses| uses.borrow_mut().clear());
+        begin_at_parse::UNIT_VARS.with(|vars| vars.borrow_mut().clear());
+        begin_at_parse::UNIT_SUB_NAMES.with(|names| names.borrow_mut().clear());
+        begin_at_parse::UNIT_DECLARED_VARS.with(|vars| vars.borrow_mut().clear());
+        begin_at_parse::UNIT_DECLARED_SYMBOLS.with(|declared| declared.set(false));
+        begin_at_parse::BLOCK_FRAGMENT_BEGINS.with(|ran| ran.borrow_mut().clear());
+    }
     compose_at_parse::UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().clear());
-    begin_at_parse::UNIT_DECLARED_SYMBOLS.with(|declared| declared.set(false));
     EXPORTHOW_ERRORS.with(|e| e.borrow_mut().clear());
     super::slang_modes::reset_slang_modes();
     super::slang_hooks::reset_hooks();
