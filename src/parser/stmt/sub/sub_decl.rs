@@ -83,13 +83,10 @@ pub(crate) fn top_level_main_semicolon_decl(input: &str) -> PResult<'_, Stmt> {
 // Cost: O(k), k = the length of the declarators and the name.
 fn names_main(input: &str) -> bool {
     let mut rest = input;
-    loop {
-        let Some(after) = ["supersede", "multi", "only", "sub"]
-            .iter()
-            .find_map(|declarator| keyword(declarator, rest))
-        else {
-            break;
-        };
+    while let Some(after) = ["supersede", "multi", "only", "sub"]
+        .iter()
+        .find_map(|declarator| keyword(declarator, rest))
+    {
         rest = ws(after).map_or(after, |(r, _)| r);
     }
     rest.strip_prefix("MAIN").is_some_and(|after| {
