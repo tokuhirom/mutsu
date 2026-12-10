@@ -2,6 +2,7 @@ use crate::ast::{Expr, Stmt};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
+use crate::token_kind::TokenKind;
 use crate::value::Value;
 use std::collections::HashMap;
 
@@ -212,6 +213,15 @@ fn expr_leads_with_whatever(expr: &Expr) -> bool {
             body,
             ..
         } => body.first().is_some_and(stmt_leads_with_whatever),
+        // A smartmatch does not curry a WhateverCode on its left: in
+        // `{ *.all ~~ Int }` the `*.all` is a closure of its own and the
+        // statement is a smartmatch (LLVM's `where {*.all ~~ ...}`). Only a
+        // bare `*` there makes the whole block a WhateverCode.
+        Expr::Binary {
+            op: TokenKind::SmartMatch,
+            left,
+            ..
+        } => matches!(left.as_ref(), Expr::Whatever | Expr::HyperWhatever),
         Expr::Binary { left, .. }
         | Expr::HyperOp { left, .. }
         | Expr::MetaOp { left, .. }
