@@ -181,16 +181,13 @@ impl Interpreter {
                     // An inner stage's or a static inner `whenever`'s die that
                     // nothing there handled is this stage's quit, as its
                     // body's own die above is.
-                    let outcome = match self.register_nested_on_demand_source(
-                        &v,
-                        react_subs,
-                        depth + 1,
-                    ) {
-                        Ok(Some(early)) => Ok(early),
-                        Ok(None) => self.replay_static_whenever_of_body(&v)?,
-                        Err(e) if e.is_react_done() || e.is_return() => return Err(e),
-                        Err(e) => Err(e),
-                    };
+                    let outcome =
+                        match self.register_nested_on_demand_source(&v, react_subs, depth + 1) {
+                            Ok(Some(early)) => Ok(early),
+                            Ok(None) => self.replay_static_whenever_of_body(&v)?,
+                            Err(e) if e.is_react_done() || e.is_return() => return Err(e),
+                            Err(e) => Err(e),
+                        };
                     match outcome {
                         Ok(true) => return Ok(Some(true)),
                         Ok(false) => {}
