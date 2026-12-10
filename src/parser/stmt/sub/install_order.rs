@@ -57,7 +57,7 @@ pub(super) fn note_multi_installed(parsed: PResult<'_, Stmt>) -> PResult<'_, Stm
     // of a class the scope declares later mean, which a parse-time compose
     // would miss (`t/oo/method/method-kernel-arithmetic.t`).
     // TODO: let a parse-time compose see a nested scope's operators, then
-    // free a nested candidate too.
+    // free a nested candidate too (#20885).
     if let Stmt::SubDecl { name, .. } = &stmt
         && is_operator_routine_name(name.resolve().as_str())
         && !(stamp.is_some()
