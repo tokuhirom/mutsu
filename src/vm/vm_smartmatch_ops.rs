@@ -6,7 +6,7 @@ impl Interpreter {
     /// direct scalar-variable read. Native values are not carried through the
     /// NaN box as a distinct `Value` tag: their declared container type is the
     /// provenance that distinguishes `my int $x; $x ~~ int` from `5 ~~ int`.
-    pub(super) fn direct_native_lhs_match(
+    pub(crate) fn direct_native_lhs_match(
         &self,
         lhs_var: Option<&String>,
         boxed_native: bool,

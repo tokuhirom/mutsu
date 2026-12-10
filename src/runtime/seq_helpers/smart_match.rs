@@ -502,6 +502,12 @@ impl Interpreter {
             let inner = cell.load();
             return self.smart_match_inner(&inner, right, err);
         }
+        // A native type object accepts only itself: a value has no native
+        // container by the time it gets here (`uint8.ACCEPTS(5)`,
+        // `.grep(int)`; #20929).
+        if let Some(matched) = self.direct_native_lhs_match(None, false, None, left, right) {
+            return matched;
+        }
         // A type object, or an instance of a type, minted on another thread
         // (#17697): its type has to be in this registry before any role or
         // MRO question about it can be answered.
