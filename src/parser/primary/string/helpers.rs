@@ -30,91 +30,11 @@ pub(crate) fn unicode_bracket_close_pub(open: char) -> Option<char> {
     unicode_bracket_close(open)
 }
 
-/// Map a Unicode opening bracket to its closing counterpart.
-/// Only includes pairs that Raku recognizes for quoting.
+/// Map a Unicode opening bracket to its closing counterpart: the single
+/// bracket-pair table, [`crate::source_comments::matching_bracket`].
+// Cost: O(1).
 pub(crate) fn unicode_bracket_close(open: char) -> Option<char> {
-    match open {
-        '\u{0028}' => Some('\u{0029}'), // ( )
-        '\u{003C}' => Some('\u{003E}'), // < >
-        '\u{005B}' => Some('\u{005D}'), // [ ]
-        '\u{007B}' => Some('\u{007D}'), // { }
-        '\u{00AB}' => Some('\u{00BB}'), // « »
-        '\u{0F3A}' => Some('\u{0F3B}'), // ༺ ༻
-        '\u{0F3C}' => Some('\u{0F3D}'), // ༼ ༽
-        '\u{169B}' => Some('\u{169C}'), // ᚛ ᚜
-        '\u{2018}' => Some('\u{2019}'), // ' '
-        '\u{201A}' => Some('\u{2019}'), // ‚ '
-        '\u{201C}' => Some('\u{201D}'), // " "
-        '\u{201E}' => Some('\u{201D}'), // „ "
-        '\u{2039}' => Some('\u{203A}'), // ‹ ›
-        '\u{2045}' => Some('\u{2046}'), // ⁅ ⁆
-        '\u{207D}' => Some('\u{207E}'), // ⁽ ⁾
-        '\u{208D}' => Some('\u{208E}'), // ₍ ₎
-        '\u{2308}' => Some('\u{2309}'), // ⌈ ⌉
-        '\u{230A}' => Some('\u{230B}'), // ⌊ ⌋
-        '\u{2329}' => Some('\u{232A}'), // 〈 〉
-        '\u{2768}' => Some('\u{2769}'), // ❨ ❩
-        '\u{276A}' => Some('\u{276B}'), // ❪ ❫
-        '\u{276C}' => Some('\u{276D}'), // ❬ ❭
-        '\u{276E}' => Some('\u{276F}'), // ❮ ❯
-        '\u{2770}' => Some('\u{2771}'), // ❰ ❱
-        '\u{2772}' => Some('\u{2773}'), // ❲ ❳
-        '\u{2774}' => Some('\u{2775}'), // ❴ ❵
-        '\u{27C5}' => Some('\u{27C6}'), // ⟅ ⟆
-        '\u{27E6}' => Some('\u{27E7}'), // ⟦ ⟧
-        '\u{27E8}' => Some('\u{27E9}'), // ⟨ ⟩
-        '\u{27EA}' => Some('\u{27EB}'), // ⟪ ⟫
-        '\u{27EC}' => Some('\u{27ED}'), // ⟬ ⟭
-        '\u{27EE}' => Some('\u{27EF}'), // ⟮ ⟯
-        '\u{2983}' => Some('\u{2984}'), // ⦃ ⦄
-        '\u{2985}' => Some('\u{2986}'), // ⦅ ⦆
-        '\u{2987}' => Some('\u{2988}'), // ⦇ ⦈
-        '\u{2989}' => Some('\u{298A}'), // ⦉ ⦊
-        '\u{298B}' => Some('\u{298C}'), // ⦋ ⦌
-        '\u{298D}' => Some('\u{2990}'), // ⦍ ⦐
-        '\u{298F}' => Some('\u{298E}'), // ⦏ ⦎
-        '\u{2991}' => Some('\u{2992}'), // ⦑ ⦒
-        '\u{2993}' => Some('\u{2994}'), // ⦓ ⦔
-        '\u{2995}' => Some('\u{2996}'), // ⦕ ⦖
-        '\u{2997}' => Some('\u{2998}'), // ⦗ ⦘
-        '\u{29D8}' => Some('\u{29D9}'), // ⧘ ⧙
-        '\u{29DA}' => Some('\u{29DB}'), // ⧚ ⧛
-        '\u{29FC}' => Some('\u{29FD}'), // ⧼ ⧽
-        '\u{2E22}' => Some('\u{2E23}'), // ⸢ ⸣
-        '\u{2E24}' => Some('\u{2E25}'), // ⸤ ⸥
-        '\u{2E26}' => Some('\u{2E27}'), // ⸦ ⸧
-        '\u{2E28}' => Some('\u{2E29}'), // ⸨ ⸩
-        '\u{3008}' => Some('\u{3009}'), // 〈 〉
-        '\u{300A}' => Some('\u{300B}'), // 《 》
-        '\u{300C}' => Some('\u{300D}'), // 「 」
-        '\u{300E}' => Some('\u{300F}'), // 『 』
-        '\u{3010}' => Some('\u{3011}'), // 【 】
-        '\u{3014}' => Some('\u{3015}'), // 〔 〕
-        '\u{3016}' => Some('\u{3017}'), // 〖 〗
-        '\u{3018}' => Some('\u{3019}'), // 〘 〙
-        '\u{301A}' => Some('\u{301B}'), // 〚 〛
-        '\u{301D}' => Some('\u{301E}'), // 〝 〞
-        '\u{FD3E}' => Some('\u{FD3F}'), // ﴾ ﴿
-        '\u{FE17}' => Some('\u{FE18}'), // ︗ ︘
-        '\u{FE35}' => Some('\u{FE36}'), // ︵ ︶
-        '\u{FE37}' => Some('\u{FE38}'), // ︷ ︸
-        '\u{FE39}' => Some('\u{FE3A}'), // ︹ ︺
-        '\u{FE3B}' => Some('\u{FE3C}'), // ︻ ︼
-        '\u{FE3D}' => Some('\u{FE3E}'), // ︽ ︾
-        '\u{FE3F}' => Some('\u{FE40}'), // ︿ ﹀
-        '\u{FE41}' => Some('\u{FE42}'), // ﹁ ﹂
-        '\u{FE43}' => Some('\u{FE44}'), // ﹃ ﹄
-        '\u{FE47}' => Some('\u{FE48}'), // ﹇ ﹈
-        '\u{FE59}' => Some('\u{FE5A}'), // ﹙ ﹚
-        '\u{FE5B}' => Some('\u{FE5C}'), // ﹛ ﹜
-        '\u{FE5D}' => Some('\u{FE5E}'), // ﹝ ﹞
-        '\u{FF08}' => Some('\u{FF09}'), // （ ）
-        '\u{FF3B}' => Some('\u{FF3D}'), // ［ ］
-        '\u{FF5B}' => Some('\u{FF5D}'), // ｛ ｝
-        '\u{FF5F}' => Some('\u{FF60}'), // ｟ ｠
-        '\u{FF62}' => Some('\u{FF63}'), // ｢ ｣
-        _ => None,
-    }
+    crate::source_comments::matching_bracket(open)
 }
 
 /// Read a bracketed string with nesting support (e.g., `{...{...}...}`).
