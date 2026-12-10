@@ -567,18 +567,24 @@ impl Interpreter {
                                             tagged_live = true;
                                         }
                                         react_subs.push(rsub);
-                                    } else if let Some(early) =
-                                        self.register_nested_on_demand_source(&v, react_subs, 0)?
-                                    {
-                                        // A chained `supply { }` stage: wired up
-                                        // with its own emitter so the pipeline
-                                        // streams rather than being replayed once.
-                                        if early {
-                                            early_done = true;
-                                            break;
-                                        }
                                     } else {
-                                        match self.replay_static_whenever_of_body(&v)? {
+                                        // A chained `supply { }` stage is wired
+                                        // up with its own emitter so the
+                                        // pipeline streams rather than being
+                                        // replayed once; a finite source is
+                                        // replayed inline. A die either one
+                                        // leaves unhandled is this supply's quit.
+                                        let outcome = match self
+                                            .register_nested_on_demand_source(&v, react_subs, 0)
+                                        {
+                                            Ok(Some(early)) => Ok(early),
+                                            Ok(None) => self.replay_static_whenever_of_body(&v)?,
+                                            Err(e) if e.is_react_done() || e.is_return() => {
+                                                return Err(e);
+                                            }
+                                            Err(e) => Err(e),
+                                        };
+                                        match outcome {
                                             Ok(true) => {
                                                 early_done = true;
                                                 break;
