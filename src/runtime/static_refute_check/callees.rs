@@ -73,11 +73,14 @@ pub(super) type Callee<'ast> = (Rules, Vec<&'ast [ParamDef]>, Vec<bool>);
 /// The callees the pass judges, by name: an `only` sub declared once at the
 /// unit's top level, or the unit's top-level `multi` candidates (with their
 /// `proto`, if any) when the name is declared nowhere else; never a name
-/// written as `&name`.
+/// written as `&name`, nor one whose `proto` a parse-time `BEGIN` added
+/// candidates to (`extended`, by the declaration's site): the unit's tree no
+/// longer shows that `BEGIN` (#20895).
 // Cost: O(s), s = top-level statements.
 pub(super) fn callees<'ast>(
     stmts: &'ast [Stmt],
     survey: &Survey<'_>,
+    extended: &dyn Fn(u64) -> bool,
 ) -> HashMap<&'ast str, Callee<'ast>> {
     let mut found: HashMap<&str, Callee<'_>> = HashMap::new();
     let mut protos: HashMap<&str, usize> = HashMap::new();
@@ -102,7 +105,12 @@ pub(super) fn callees<'ast>(
                 entry.1.push(params);
                 entry.2.push(traited);
             }
-            Stmt::ProtoDecl { name, .. } => *protos.entry(name.as_str()).or_insert(0) += 1,
+            Stmt::ProtoDecl { name, spans, .. } => {
+                if spans.as_ref().is_some_and(|spans| extended(spans.site.0)) {
+                    unjudged.insert(name.as_str());
+                }
+                *protos.entry(name.as_str()).or_insert(0) += 1;
+            }
             _ => {}
         }
     }

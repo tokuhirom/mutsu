@@ -866,13 +866,13 @@ impl Interpreter {
                 (spans.site.0 != 0).then(|| (name.clone(), spans.site.0))
             })
             .collect();
-        // So does a `proto` of a scope around a nested `BEGIN`: a dispatchee
-        // the run adds to it is taken into the prototype after the run. The
-        // unit's own families are not lexical to a scope: the unit adopts
-        // what the run installs.
+        // So does a `proto` of a scope around it, the program's top level
+        // included: a dispatchee the run adds to it is taken into the
+        // prototype after the run, and the declaration's registration starts
+        // from it (#20895).
         let proto_prototyped: Vec<(String, u64)> = scope_routines
             .iter()
-            .filter(|_| program_nested)
+            .filter(|_| program_nested || (!nested && is_program_parse()))
             .filter_map(|name| {
                 // The family's `proto`: the one its outermost scope declares.
                 let site = scope_family(name)?.iter().find_map(|(decl, _)| match decl {

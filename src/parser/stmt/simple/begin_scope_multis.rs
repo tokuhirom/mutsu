@@ -123,20 +123,41 @@ pub(in crate::parser) fn scope_operator_names() -> Vec<String> {
     })
 }
 
-/// The `proto`s the open scopes declare, the unit's top level left out, each
+/// The `proto`s the open scopes declare, the unit's top level included, each
 /// name with its declaration's site (ADR-20879 R1); innermost last.
-// Cost: O(s * m), s = open scopes, m = family members they declare.
+///
+/// A `proto` a deeper open scope adds candidates to is left out: rakudo
+/// derives that scope's dispatcher from it, and `&name` there is the derived
+/// one, so a change made through it is not the declaration's (#20895).
+// Cost: O(s * m^2), s = open scopes, m = family members they declare.
 pub(in crate::parser) fn scope_proto_sites() -> Vec<(String, u64)> {
     SCOPES.with(|scopes| {
+        let scopes = scopes.borrow();
+        let extended_deeper = |depth: usize, name: &str| {
+            scopes[depth + 1..].iter().any(|scope| {
+                scope
+                    .begin_scope_vars
+                    .multis
+                    .iter()
+                    .any(|(known, _)| known == name)
+            })
+        };
         scopes
-            .borrow()
             .iter()
-            .skip(1)
-            .flat_map(|scope| &scope.begin_scope_vars.multis)
-            .filter_map(|(name, decl)| match decl {
+            .enumerate()
+            .flat_map(|(depth, scope)| {
+                scope
+                    .begin_scope_vars
+                    .multis
+                    .iter()
+                    .map(move |member| (depth, member))
+            })
+            .filter_map(|(depth, (name, decl))| match decl {
                 Stmt::ProtoDecl {
                     spans: Some(spans), ..
-                } if spans.site.0 != 0 => Some((name.clone(), spans.site.0)),
+                } if spans.site.0 != 0 && !extended_deeper(depth, name) => {
+                    Some((name.clone(), spans.site.0))
+                }
                 _ => None,
             })
             .collect()
