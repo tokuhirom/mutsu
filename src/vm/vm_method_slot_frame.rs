@@ -442,6 +442,19 @@ impl Interpreter {
     /// line, the slot window and the stack depth. Nothing else is moved out
     /// of the interpreter, which `VmCallFrame::slot` tells `pop_call_frame`.
     // Cost: O(1).
+    /// ADR-19693 D4's debug invariant: a by-name rw writeback drain never runs
+    /// in a slot frame. Its body reads and writes no name, so no source it
+    /// could produce is `ByName`; a drained name here would write the caller's
+    /// variable by name past the slot window the frame keeps.
+    // Cost: O(1).
+    #[cfg(debug_assertions)]
+    pub(super) fn debug_assert_no_name_drain_in_slot_frame(&self, sources: &[String]) {
+        debug_assert!(
+            sources.is_empty() || !self.call_frames.last().is_some_and(|frame| frame.slot),
+            "ADR-19693 D4: a by-name rw writeback drain ran in a slot frame: {sources:?}"
+        );
+    }
+
     fn push_slot_call_frame(&mut self) {
         crate::vm::vm_poll::poll(crate::gc::SafepointKind::Call, 0);
         let frame = VmCallFrame {
