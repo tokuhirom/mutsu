@@ -1166,7 +1166,11 @@ impl Interpreter {
         }
         if let Some(snapshot) = scope_routine_snapshot {
             for (name, site) in &proto_prototyped {
-                self.take_scope_proto_prototype(*site, name, package, &snapshot);
+                // The scope's candidate the `BEGIN` follows (#20934).
+                let anchor = super::scope_routine_prototype::dispatchee_anchor(
+                    scope_family(name).into_iter().flatten().map(|(decl, _)| decl),
+                );
+                self.take_scope_proto_prototype(*site, name, package, &snapshot, anchor);
             }
             self.restore_scope_routines(&scope_routines, snapshot);
         }

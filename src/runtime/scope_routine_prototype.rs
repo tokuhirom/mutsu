@@ -24,8 +24,38 @@ pub(crate) struct ScopeRoutinePrototype {
     /// The wrap chain: (handle id, wrapper), outermost last.
     pub(crate) wrappers: Vec<(u64, Value)>,
     /// The dispatchees `add_dispatchee` added to a `proto`, in the order
-    /// they were added.
-    pub(crate) dispatchees: Vec<Value>,
+    /// they were added, each with its anchor: the site of the scope's
+    /// candidate the adding `BEGIN` follows in source (0 when it follows
+    /// none). The dispatchee ranks right after its anchor among the family's
+    /// candidates, as in the source (#20934).
+    pub(crate) dispatchees: Vec<(u64, Value)>,
+}
+
+/// The identity of a dispatchee code value: its `Sub` id.
+// Cost: O(1).
+fn dispatchee_id(code: &Value) -> Option<u64> {
+    match code.view() {
+        ValueView::Sub(data) => Some(data.id),
+        _ => None,
+    }
+}
+
+/// The anchor of a dispatchee a `BEGIN` adds to a family whose members, in
+/// source order, precede it: the site of the last `multi` candidate among
+/// them, or 0 when none is one.
+// Cost: O(m), m = `members`.
+pub(crate) fn dispatchee_anchor<'a>(members: impl DoubleEndedIterator<Item = &'a Stmt>) -> u64 {
+    members
+        .rev()
+        .find_map(|decl| match decl {
+            Stmt::SubDecl {
+                multi: true,
+                spans: Some(spans),
+                ..
+            } => Some(spans.site.0),
+            _ => None,
+        })
+        .unwrap_or(0)
 }
 
 impl Interpreter {
@@ -137,10 +167,60 @@ impl Interpreter {
             }
         };
         let package = self.current_package();
-        for dispatchee in &dispatchees {
+        for (_, dispatchee) in &dispatchees {
             self.add_routine_dispatchee(&package, name, dispatchee)?;
         }
+        // One anchored to a candidate the scope registers after this point
+        // moves behind it when it registers (`restamp_anchored_dispatchees`).
+        let pending: Vec<(u64, u64)> = dispatchees
+            .iter()
+            .filter(|(anchor, _)| *anchor != 0 && *anchor != site)
+            .filter_map(|(anchor, code)| Some((*anchor, dispatchee_id(code)?)))
+            .collect();
+        if !pending.is_empty() {
+            self.dispatch.write_wraps(|wraps| {
+                for (anchor, id) in pending {
+                    let ids = wraps.anchored_dispatchees.entry(anchor).or_default();
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+            });
+        }
         Ok(())
+    }
+
+    /// The scope's candidate at `site` has just registered: the dispatchees
+    /// a parse-time `BEGIN` following it added (anchored to it) take the next
+    /// declaration stamps, so they rank right after it, ahead of the scope's
+    /// later candidates, as in the source (#20934). Each anchor is honoured
+    /// once per registration of its family: the candidate's in-sequence
+    /// registration does not move them again.
+    // Cost: O(1) when nothing is anchored to `site`; otherwise O(r * d),
+    // r = registered routines, d = dispatchees anchored to it.
+    pub(crate) fn restamp_anchored_dispatchees(&mut self, site: u64) {
+        if !self.dispatch.wraps.read().anchored_dispatchees.contains_key(&site) {
+            return;
+        }
+        let Some(ids) = self
+            .dispatch
+            .write_wraps(|wraps| wraps.anchored_dispatchees.remove(&site))
+        else {
+            return;
+        };
+        {
+            let mut registry = self.routines_mut();
+            let funcs = registry.functions_mut();
+            for id in ids {
+                let stamp = crate::runtime::resolution::next_decl_order();
+                for def in funcs.values_mut() {
+                    if def.dispatchee.as_ref().and_then(dispatchee_id) == Some(id) {
+                        std::sync::Arc::make_mut(def).decl_order = stamp;
+                    }
+                }
+            }
+        }
+        self.invalidate_fn_resolution();
     }
 
     /// Take the dispatchees a parse-time `BEGIN` added to the run's copy of
@@ -155,6 +235,7 @@ impl Interpreter {
         name: &str,
         package: Symbol,
         kept: &super::compile_time_begin_pad::RoutineNamesSnapshot,
+        anchor: u64,
     ) {
         let family = crate::qualified::qualified(package, Symbol::intern(name));
         let family = family.as_str();
@@ -172,9 +253,20 @@ impl Interpreter {
             .filter_map(|(_, def)| Some((def.decl_order, def.dispatchee.clone()?)))
             .collect();
         added.sort_by_key(|(order, _)| *order);
-        let dispatchees: Vec<Value> = added.into_iter().map(|(_, value)| value).collect();
         self.dispatch.write_wraps(|wraps| {
             let prototype = wraps.site_prototypes.entry(site).or_default();
+            // An earlier `BEGIN`'s dispatchees (the loader re-added them for
+            // this run) keep their anchors; this run's follow its own.
+            let earlier = std::mem::take(&mut prototype.dispatchees);
+            let mut dispatchees = Vec::with_capacity(added.len());
+            for (_, value) in added {
+                let id = dispatchee_id(&value);
+                let anchor = earlier
+                    .iter()
+                    .find(|(_, code)| id.is_some() && dispatchee_id(code) == id)
+                    .map_or(anchor, |(anchor, _)| *anchor);
+                dispatchees.push((anchor, value));
+            }
             prototype.dispatchees = dispatchees;
             if prototype.wrappers.is_empty() && prototype.dispatchees.is_empty() {
                 wraps.site_prototypes.remove(&site);

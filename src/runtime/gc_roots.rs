@@ -226,7 +226,7 @@ impl Interpreter {
                 for (_, v) in &prototype.wrappers {
                     visitor.visit_value(v);
                 }
-                for v in &prototype.dispatchees {
+                for (_, v) in &prototype.dispatchees {
                     visitor.visit_value(v);
                 }
             }
