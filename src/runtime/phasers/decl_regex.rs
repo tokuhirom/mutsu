@@ -77,6 +77,59 @@ pub(super) fn lift_declaration_phasers(
     init.append(&mut lifted_init);
 }
 
+/// One phaser [`lift_declaration_phasers_if`] took out of a declaration: its
+/// kind, the declaration of the slot its value goes to, and the assignment of
+/// the phaser's value to that slot.
+pub(crate) struct LiftedDeclPhaser {
+    pub(crate) kind: crate::ast::PhaserKind,
+    pub(crate) slot_decl: Stmt,
+    pub(crate) assign: Stmt,
+}
+
+/// [`lift_declaration_phasers`], all or nothing: the declaration changes only
+/// when `accept` takes the body of every phaser the lift would take out of it.
+/// Returns the lifted phasers, `CHECK`s then `INIT`s, each in source order;
+/// none when the declaration was left alone.
+// Cost: O(n), n = size of the declaration's tree and pattern text.
+pub(crate) fn lift_declaration_phasers_if(
+    body: &mut Vec<Stmt>,
+    source_regex: &mut Option<RegexTree>,
+    accept: impl Fn(&[Stmt]) -> bool,
+) -> Vec<LiftedDeclPhaser> {
+    let (mut new_body, mut new_regex) = (body.clone(), source_regex.clone());
+    let (mut check, mut init) = (Vec::new(), Vec::new());
+    lift_declaration_phasers(&mut new_body, &mut new_regex, &mut check, &mut init);
+    let mut lifted = Vec::with_capacity((check.len() + init.len()) / 2);
+    for (kind, bucket) in [
+        (crate::ast::PhaserKind::Check, check),
+        (crate::ast::PhaserKind::Init, init),
+    ] {
+        let mut stmts = bucket.into_iter();
+        while let (Some(slot_decl), Some(assign)) = (stmts.next(), stmts.next()) {
+            let Stmt::Assign {
+                expr: Expr::DoBlock { body, .. },
+                ..
+            } = &assign
+            else {
+                return Vec::new();
+            };
+            if !accept(body) {
+                return Vec::new();
+            }
+            lifted.push(LiftedDeclPhaser {
+                kind: kind.clone(),
+                slot_decl,
+                assign,
+            });
+        }
+    }
+    if !lifted.is_empty() {
+        *body = new_body;
+        *source_regex = new_regex;
+    }
+    lifted
+}
+
 /// One code block of a regex tree: its text and the slots of the phasers the
 /// lift took out of its top-level statements.
 #[derive(Default)]
