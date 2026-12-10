@@ -178,6 +178,19 @@ pub(super) fn copyable_token(decl: &Stmt) -> Option<(String, Stmt, TokenReads)> 
     Some((name.resolve(), copy, reads))
 }
 
+/// The lexical copy of the `token`, `rule` or `regex` `decl` that a nested
+/// parse-time `BEGIN` declares again for its run (#20166), when its pattern
+/// reads nothing of the scope around it ([`copyable_token`]).
+// TODO: bind what a token's code blocks and interpolations read through the
+// scope copies, as a scope `sub`'s free variables are (#20166), so a token
+// that closes over the scope is installed too.
+// Cost: O(p), p = the length of the pattern.
+pub(crate) fn closed_scope_token(decl: &Stmt) -> Option<Stmt> {
+    copyable_token(decl)
+        .filter(|(_, _, reads)| reads.is_empty())
+        .map(|(_, copy, _)| copy)
+}
+
 /// Whether a computed routine name (`sub ::(...)`) is a string literal, which
 /// the parser already took as the routine's name.
 fn is_literal_name(expr: &crate::ast::Expr) -> bool {

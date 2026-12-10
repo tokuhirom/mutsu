@@ -1,5 +1,5 @@
 //! The routines of the scopes around a nested parse-time `BEGIN`: the `sub`s
-//! it installs for its run (#20166), and the `token`s it does not install yet.
+//! and `token`s it installs for its run (#20166).
 
 use super::begin_scope_vars::BeginScopeVars;
 use super::*;
@@ -9,15 +9,16 @@ use super::*;
 // Cost: O(1).
 pub(super) fn note_scope_token(vars: &mut BeginScopeVars, stmt: &Stmt) {
     if let Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } = stmt {
-        vars.tokens.push(name.resolve().to_string());
+        vars.tokens.push((name.resolve().to_string(), stmt.clone()));
     }
 }
 
 /// The `token`s, `rule`s and `regex`es the scopes inside the unit's top
-/// level declared before the parse position: a nested `BEGIN`'s regex may
-/// call one as a subrule.
+/// level declared before the parse position, outermost scope first, each
+/// with its declaration: a nested `BEGIN`'s regex may call one as a
+/// subrule, which the loader installs for its run.
 // Cost: O(t), t = the token declarations of the open nested scopes.
-pub(super) fn scope_tokens() -> Vec<String> {
+pub(super) fn scope_tokens() -> Vec<(String, Stmt)> {
     SCOPES.with(|scopes| {
         scopes
             .borrow()

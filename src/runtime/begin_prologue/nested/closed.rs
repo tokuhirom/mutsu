@@ -248,9 +248,23 @@ pub(crate) fn begin_body_core_names(
         .map(|(name, _)| name.clone())
         .collect();
     let own_terms = super::own_terms::sigilless_bindings(body);
+    // A `token`, `rule` or `regex` the body declares is its own lexical too,
+    // and so is a scope's the loader declares again at the body's head: a
+    // regex of the body calls it (the loader takes it out after the run).
+    let own_tokens: Vec<String> = body
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } => Some(name.resolve().to_string()),
+            _ => None,
+        })
+        .collect();
     for (name, kind) in &mentions.names {
-        // TODO: install the scope's `token`/`rule`/`regex` for the run, as
-        // its `sub`s are (#20166); until then such a `BEGIN` keeps its place.
+        if matches!(kind, NameKind::Decl | NameKind::Regex) && own_tokens.contains(name) {
+            continue;
+        }
+        // A token of a scope around it the loader does not declare again (one
+        // that reads the scope, a `multi` or a parameterized one) keeps the
+        // `BEGIN` in its place.
         if matches!(kind, NameKind::Regex) && (reach.scope_token)(name) {
             return refused(format!("a regex calls {name}, a token of a scope around it"));
         }

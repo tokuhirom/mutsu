@@ -41,8 +41,8 @@ pub(in crate::parser) struct BeginScopeVars {
     /// name, for a `use M &name` that hands one to the module (#20289).
     pub(super) subs: Vec<(String, Stmt)>,
     /// The `token`s, `rule`s and `regex`es the scope's finished statements
-    /// declare, by name (`begin_scope_subs`).
-    pub(super) tokens: Vec<String>,
+    /// declare, by name, with each declaration (`begin_scope_subs`).
+    pub(super) tokens: Vec<(String, Stmt)>,
     /// The `multi` candidates and `proto`s of routines the scope's finished
     /// statements declare, by name in source order: the
     /// family a nested `BEGIN` that calls the name installs for its run

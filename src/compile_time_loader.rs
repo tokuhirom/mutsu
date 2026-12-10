@@ -154,9 +154,10 @@ pub(crate) struct UnitAtParse<'a> {
     /// (ADR-20414).
     pub(crate) inner_symbols: &'a [String],
     /// For a nested `BEGIN`: the `token`s, `rule`s and `regex`es the scopes
-    /// inside the unit's top level declared, which a regex in its body may
-    /// call as a subrule.
-    pub(crate) scope_tokens: &'a [String],
+    /// inside the unit's top level declared, outermost scope first, each with
+    /// its declaration: a regex in its body may call one as a subrule, which
+    /// the loader installs for its run only (#20166).
+    pub(crate) scope_tokens: &'a [(String, crate::ast::Stmt)],
     /// The `sub`s the scopes around a program's nested `BEGIN` declared,
     /// each the innermost binding of its name: one the `BEGIN` calls is
     /// installed for its run only (#20166). Each comes with the variables
