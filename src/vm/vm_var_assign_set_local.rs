@@ -3529,9 +3529,15 @@ impl Interpreter {
         // (the one an escaping closure's capture promoted it to), or its
         // initializer is stored into -- and type-checked against -- the outer
         // variable (#9488).
+        //
+        // A slot-only local (`needs_env_sync` false: nothing reads it by name)
+        // never has an env entry of its own, so a same-named env container is
+        // an OUTER variable's: adopting it made `sub a($n is copy) { $n = 7 }`
+        // assign the caller's captured `$n` (List::Utils' `permute`).
         if !is_bind
             && !is_rebind
             && !is_vardecl
+            && code.needs_env_sync.get(idx).copied().unwrap_or(true)
             && !self.locals[idx].is_container_ref()
             && !matches!(
                 self.locals[idx].view(),
