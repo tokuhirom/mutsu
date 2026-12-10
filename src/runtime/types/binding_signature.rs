@@ -1873,36 +1873,23 @@ impl Interpreter {
                         match single.view() {
                             ValueView::Array(arr, kind) if !kind.is_itemized() => {
                                 // An array source (`f(@arr)` to `+@a is raw`): each
-                                // element aliases `@arr[idx]`, as for `*@a is raw`.
-                                let source_name = indexed_varref_from_value(&remaining_positional[0])
-                                    .map(|(n, _, _)| n)
-                                    .or_else(|| {
-                                        arg_sources
+                                // element binds `@arr[idx]`'s own container,
+                                // promoted in place, as for `*@a is raw`. The
+                                // body writes that container, so nothing is
+                                // written back by name (ADR-19693 D1).
+                                let source_is_variable = raw_alias
+                                    && (indexed_varref_from_value(&remaining_positional[0])
+                                        .is_some()
+                                        || arg_sources
                                             .as_ref()
                                             .and_then(|names| names.get(remaining_idx[0]))
-                                            .and_then(|n| n.clone())
-                                    })
-                                    .filter(|_| raw_alias);
-                                match source_name {
-                                    Some(source_name) => {
-                                        let mut cells = Vec::with_capacity(arr.len());
-                                        for idx in 0..arr.len() {
-                                            let Some(cell) = single.array_slot_ref(idx, true) else {
-                                                continue;
-                                            };
-                                            rw_bindings.push((
-                                                encode_slurpy_rw_param(
-                                                    &raw_alias_key,
-                                                    cells.len(),
-                                                    Some(idx),
-                                                ),
-                                                source_name.clone(),
-                                            ));
-                                            cells.push(cell);
-                                        }
-                                        cells
-                                    }
-                                    None => arr.to_vec(),
+                                            .is_some_and(Option::is_some));
+                                if source_is_variable {
+                                    (0..arr.len())
+                                        .filter_map(|idx| single.array_slot_ref(idx, true))
+                                        .collect()
+                                } else {
+                                    arr.to_vec()
                                 }
                             }
                             ValueView::Slip(arr) => arr.to_vec(),
@@ -2414,24 +2401,15 @@ impl Interpreter {
                                 && !kind.is_itemized()
                             {
                                 // An array source (`incr(@arr)`): each element of
-                                // `@arr` becomes a slurpy element aliasing `@arr[idx]`.
+                                // `@arr` becomes a slurpy element bound to
+                                // `@arr[idx]`'s own container, promoted in place.
+                                // The body writes that container, so nothing is
+                                // written back by name (ADR-19693 D1).
                                 let source_array = source_value.clone();
-                                for idx in 0..arr.len() {
-                                    let Some(cell) = source_array.array_slot_ref(idx, true) else {
-                                        continue;
-                                    };
-                                    rw_bindings.push((
-                                        encode_slurpy_rw_param(&slurpy_key, items.len(), Some(idx)),
-                                        source_name.clone(),
-                                    ));
-                                    // Keep each raw-slurpy element writable as
-                                    // an lvalue too. This matters for
-                                    // `my \\a := @args[$i]`: the existing
-                                    // slurpy writeback handles `@args[$i]++`,
-                                    // but a sigilless alias needs the source's
-                                    // own array-slot cell, not a copied cell.
-                                    items.push(cell);
-                                }
+                                items.extend(
+                                    (0..arr.len())
+                                        .filter_map(|idx| source_array.array_slot_ref(idx, true)),
+                                );
                             } else if source_index.is_none()
                                 && !source_value.is_container_ref()
                                 && !matches!(source_value.view(), ValueView::Proxy { .. })
