@@ -4040,16 +4040,29 @@ impl Interpreter {
                 aliased_slots.push(slot);
             }
             self.check_sigilless_alias_target_constraint(&current_alias, &val)?;
-            self.update_local_if_exists(code, &current_alias, &val);
-            self.env_mut().insert(current_alias.clone(), val.clone());
-            // Sigilless attribute write: mirror an attr-twigil alias (`!x`) into
-            // self's shared cell (no-op for non-attribute aliases). Stage 2c (ii).
-            self.write_self_attr_cell(&current_alias, val.clone());
-            // Slice F: a sigilless param (`\target`) aliases a caller variable;
-            // record it so the call-site drain writes the env value through to the
-            // caller's local slot (without relying on the reverse pull).
-            self.pending_rw_writeback_sources
-                .push(current_alias.clone());
+            // An `Array` / `Hash` the alias target already holds is the node
+            // `SigillessAggregateStore` just stored into in place (ADR-19693
+            // D1): the target sees the write, so neither the by-name copy nor
+            // the caller's slot drain has anything to do for this hop.
+            let target_holds_node = Self::is_sigilless_assignable_aggregate(&val)
+                && self
+                    .env()
+                    .get(&current_alias)
+                    .is_some_and(|v| v.deref_container().same_binding(&val));
+            if !target_holds_node {
+                self.update_local_if_exists(code, &current_alias, &val);
+                self.env_mut().insert(current_alias.clone(), val.clone());
+                // Sigilless attribute write: mirror an attr-twigil alias (`!x`)
+                // into self's shared cell (no-op for non-attribute aliases).
+                // Stage 2c (ii).
+                self.write_self_attr_cell(&current_alias, val.clone());
+                // Slice F: a sigilless param (`\target`) aliases a caller
+                // variable; record it so the call-site drain writes the env
+                // value through to the caller's local slot (without relying on
+                // the reverse pull).
+                self.pending_rw_writeback_sources
+                    .push(current_alias.clone());
+            }
             let next_key = runtime::sigilless_alias_key(&current_alias);
             alias_name = self.env().get_sym(next_key).and_then(|v| {
                 if let ValueView::Str(name) = v.view() {
