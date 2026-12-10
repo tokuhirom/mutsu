@@ -794,7 +794,9 @@ impl Interpreter {
             // one installed by a custom `sub EXPORT` (`Map.new: '&infix:<op>' =>
             // &infix:<op>`) — must win over the by-name GLOBAL routine ref.
             let var_key = format!("&{}", normalized_name);
-            if let Some(val) = self.env.get(&var_key) {
+            // (Through a parse-time `BEGIN`'s copy of a scope's one, a
+            // Scalar cell.)
+            if let Some(val) = self.env.get(&var_key).map(Value::deref_container) {
                 match val.view() {
                     ValueView::WeakSub(weak) => {
                         return match weak.upgrade() {
@@ -805,6 +807,11 @@ impl Interpreter {
                     ValueView::Sub(_) | ValueView::Instance { .. } | ValueView::Mixin(..) => {
                         return val.clone();
                     }
+                    // A `my &infix:<op>` not assigned yet holds its type
+                    // object (`Callable`), which is what the name reads
+                    // then: a parse-time `BEGIN` reaches the scope's
+                    // declaration before its initializer runs (#20166).
+                    ValueView::Package(_) => return val.clone(),
                     _ => {}
                 }
             }

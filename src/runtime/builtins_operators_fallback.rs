@@ -930,7 +930,9 @@ impl Interpreter {
         let code_sigil_key = format!("&{}", name);
         // A module's top-level `constant &Pkg::name` is a package symbol, not
         // a frame-env entry (ADR-12529 phase 1).
-        let callable_from_code_sigil = self.env.get(&code_sigil_key).cloned().or_else(|| {
+        // (Read through the Scalar cell of a parse-time `BEGIN`'s copy of a
+        // scope's `my &name`, #20166.)
+        let callable_from_code_sigil = self.env.get(&code_sigil_key).map(Value::deref_container).or_else(|| {
             crate::qualified::is_qualified_str(name)
                 .then(|| self.toplevel_package_symbol(&code_sigil_key))
                 .flatten()
