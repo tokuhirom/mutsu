@@ -1459,340 +1459,348 @@ impl Interpreter {
                 if !code.state_locals.is_empty() {
                     self.sync_state_locals_in_range(code, body_start, loop_end);
                 }
-                match body_result {
-                    Ok(()) => {
-                        if writes_back_loop_var {
-                            self.write_back_for_topic_item(
-                                code,
-                                &container_binding,
-                                container_source_slot,
-                                &param_name,
-                                idx,
-                                container_reversed,
-                                total_items,
-                                spec.values_mode,
-                                &hash_keys_for_writeback,
-                            );
-                        }
-                        if rw_writeback {
-                            self.write_back_for_rw_param(
-                                code,
-                                &container_binding,
-                                &param_name,
-                                &spec.rw_param_names,
-                                idx,
-                                arity,
-                                spec.kv_mode,
-                                &hash_keys_for_writeback,
-                            );
-                        }
-                        self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
-                        if let Some(ref mut coll) = collected
-                            && self.stack.len() > stack_base
-                        {
-                            let val = self.stack.pop().unwrap();
-                            let deferred_ref = self.take_container_ref_for(code);
-                            let coll_start_len = coll.len();
-                            Self::collect_loop_value(coll, val);
-                            if let Some((name, slot)) = deferred_ref
-                                && coll.len() == coll_start_len + 1
-                                && let Some(container) =
-                                    self.collect_container_ref(code, &name, slot)
+                'iter_outcome: loop {
+                    match body_result {
+                        Ok(()) => {
+                            if writes_back_loop_var {
+                                self.write_back_for_topic_item(
+                                    code,
+                                    &container_binding,
+                                    container_source_slot,
+                                    &param_name,
+                                    idx,
+                                    container_reversed,
+                                    total_items,
+                                    spec.values_mode,
+                                    &hash_keys_for_writeback,
+                                );
+                            }
+                            if rw_writeback {
+                                self.write_back_for_rw_param(
+                                    code,
+                                    &container_binding,
+                                    &param_name,
+                                    &spec.rw_param_names,
+                                    idx,
+                                    arity,
+                                    spec.kv_mode,
+                                    &hash_keys_for_writeback,
+                                );
+                            }
+                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            if let Some(ref mut coll) = collected
+                                && self.stack.len() > stack_base
                             {
-                                coll[coll_start_len] = container;
-                            }
-                        }
-                        // Drain anything else this iteration left behind
-                        // (usually nothing: skip the out-of-line truncate).
-                        if self.stack.len() > stack_base {
-                            self.stack.truncate(stack_base);
-                        }
-                        break 'body_redo;
-                    }
-                    Err(e) if e.is_succeed() => {
-                        // A matched `when` abandons the body mid-range, so drop
-                        // whatever it had already pushed (ADR-0052 Slice 1); the
-                        // clause's value travels in the signal, and it IS this
-                        // iteration's value — `do for 1..3 { when 2 { "hit" };
-                        // "plain" }` is ("plain", "hit", "plain") in raku.
-                        self.stack.truncate(stack_base);
-                        if let Some(ref mut coll) = collected
-                            && let Some(v) = e.return_value.clone()
-                        {
-                            Self::collect_loop_value(coll, v);
-                        }
-                        if writes_back_loop_var {
-                            self.write_back_for_topic_item(
-                                code,
-                                &container_binding,
-                                container_source_slot,
-                                &param_name,
-                                idx,
-                                container_reversed,
-                                total_items,
-                                spec.values_mode,
-                                &hash_keys_for_writeback,
-                            );
-                        }
-                        if rw_writeback {
-                            self.write_back_for_rw_param(
-                                code,
-                                &container_binding,
-                                &param_name,
-                                &spec.rw_param_names,
-                                idx,
-                                arity,
-                                spec.kv_mode,
-                                &hash_keys_for_writeback,
-                            );
-                        }
-                        self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
-                        break 'body_redo;
-                    }
-                    Err(e) if e.is_redo() && Self::label_matches(&e.label, &spec.label) => {
-                        // The iteration restarts from the top; anything the
-                        // abandoned pass pushed is not part of the retry.
-                        self.stack.truncate(stack_base);
-                        if param_name.is_none() {
-                            self.set_loop_topic(topic_local, chunk_mode, item.clone());
-                        }
-                        if let Some(ref name) = param_name
-                            && !spec.param_slot_only
-                        {
-                            self.env_mut().insert(name.clone(), item.clone());
-                        }
-                        if let Some(slot) = spec.param_local {
-                            self.locals[slot as usize] = item.clone();
-                        }
-                        continue 'body_redo;
-                    }
-                    Err(e)
-                        if e.is_leave
-                            && e.leave_callable_id().is_none()
-                            && e.leave_routine().is_none()
-                            && Self::label_matches(&e.label, &spec.label) =>
-                    {
-                        // `leave` ends the loop; its value comes from the signal
-                        // (pushed below), not from the abandoned body's stack.
-                        self.stack.truncate(stack_base);
-                        if writes_back_loop_var {
-                            self.write_back_for_topic_item(
-                                code,
-                                &container_binding,
-                                container_source_slot,
-                                &param_name,
-                                idx,
-                                container_reversed,
-                                total_items,
-                                spec.values_mode,
-                                &hash_keys_for_writeback,
-                            );
-                        }
-                        if rw_writeback {
-                            self.write_back_for_rw_param(
-                                code,
-                                &container_binding,
-                                &param_name,
-                                &spec.rw_param_names,
-                                idx,
-                                arity,
-                                spec.kv_mode,
-                                &hash_keys_for_writeback,
-                            );
-                        }
-                        self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
-                        if let Some(v) = e.return_value {
-                            if let Some(ref mut coll) = collected {
-                                Self::collect_loop_value(coll, v);
-                            } else {
-                                self.set_loop_topic(topic_local, chunk_mode, v.clone());
-                                // Push return value on stack so enclosing compiled
-                                // closures can see it as the block result.
-                                self.stack.push(v);
-                            }
-                        }
-                        completed_all = false;
-                        break 'for_loop;
-                    }
-                    Err(e) if e.is_last() && Self::label_matches(&e.label, &spec.label) => {
-                        self.stack.truncate(stack_base);
-                        Self::collect_loop_control_value(&mut collected, e.return_value);
-                        if writes_back_loop_var {
-                            self.write_back_for_topic_item(
-                                code,
-                                &container_binding,
-                                container_source_slot,
-                                &param_name,
-                                idx,
-                                container_reversed,
-                                total_items,
-                                spec.values_mode,
-                                &hash_keys_for_writeback,
-                            );
-                        }
-                        if rw_writeback {
-                            self.write_back_for_rw_param(
-                                code,
-                                &container_binding,
-                                &param_name,
-                                &spec.rw_param_names,
-                                idx,
-                                arity,
-                                spec.kv_mode,
-                                &hash_keys_for_writeback,
-                            );
-                        }
-                        self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
-                        completed_all = false;
-                        break 'for_loop;
-                    }
-                    Err(e) if e.is_next() && Self::label_matches(&e.label, &spec.label) => {
-                        self.stack.truncate(stack_base);
-                        Self::collect_loop_control_value(&mut collected, e.return_value);
-                        if writes_back_loop_var {
-                            self.write_back_for_topic_item(
-                                code,
-                                &container_binding,
-                                container_source_slot,
-                                &param_name,
-                                idx,
-                                container_reversed,
-                                total_items,
-                                spec.values_mode,
-                                &hash_keys_for_writeback,
-                            );
-                        }
-                        if rw_writeback {
-                            self.write_back_for_rw_param(
-                                code,
-                                &container_binding,
-                                &param_name,
-                                &spec.rw_param_names,
-                                idx,
-                                arity,
-                                spec.kv_mode,
-                                &hash_keys_for_writeback,
-                            );
-                        }
-                        self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
-                        break 'body_redo;
-                    }
-                    Err(e)
-                        if e.message
-                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL
-                            || Self::is_await_park(&e) =>
-                    {
-                        // A parked `await` (ADR-19820) re-runs its own op on
-                        // resume, with this body's operand stack handed back;
-                        // a `take` continues right after itself.
-                        let parked_await = Self::is_await_park(&e);
-                        let body_stack = self.suspended_body_stack(&e, code, stack_base);
-                        // Save for-loop state for gather coroutine resumption.
-                        // A state already in the slot belongs to a loop nested
-                        // inside this body: chain it (and re-enter the CURRENT
-                        // iteration so that loop can continue) instead of
-                        // overwriting it. A take-suspend site directly in this
-                        // body likewise re-enters the CURRENT iteration, right
-                        // after the take.
-                        let mut e = e;
-                        let code_id = code.ops.as_ptr() as usize;
-                        let nested = if self
-                            .async_state
-                            .gather_for_loop_resume
-                            .as_ref()
-                            .is_some_and(|st| {
-                                st.is_lexically_nested_in(code_id, body_start, loop_end)
-                            }) {
-                            self.async_state.gather_for_loop_resume.take()
-                        } else {
-                            None
-                        };
-                        let take_site = e.take_suspend_site().filter(|(cid, t)| {
-                            *cid == code_id && *t >= body_start && *t < loop_end
-                        });
-                        if take_site.is_some() {
-                            e.set_take_suspend_site(None);
-                        }
-                        let resume_body_ip =
-                            take_site.map(|(_, t)| if parked_await { t } else { t + 1 });
-                        // Keep promoted items in the continuation snapshot.  A
-                        // resumed gather may have let its consumer mutate an
-                        // earlier element before the producer re-enters; the
-                        // source-entry guard must compare the same cell, not
-                        // the old by-value snapshot that preceded promotion.
-                        let mut resume_items = match (live, &mut loop_items) {
-                            (Some(array), _) => match array.view() {
-                                ValueView::Array(current, _) => current.to_vec(),
-                                _ => Vec::new(),
-                            },
-                            // A streamed `.map`/`.grep` has to be pulled
-                            // whole for the list continuation to hold it.
-                            (None, ForItemIter::Pulled { stream, .. }) => {
-                                match self.for_map_grep_stream_drain(stream) {
-                                    Ok(all) => all,
-                                    Err(pull_err) => {
-                                        e = pull_err;
-                                        Vec::new()
-                                    }
+                                let val = self.stack.pop().unwrap();
+                                let deferred_ref = self.take_container_ref_for(code);
+                                let coll_start_len = coll.len();
+                                Self::collect_loop_value(coll, val);
+                                if let Some((name, slot)) = deferred_ref
+                                    && coll.len() == coll_start_len + 1
+                                    && let Some(container) =
+                                        self.collect_container_ref(code, &name, slot)
+                                {
+                                    coll[coll_start_len] = container;
                                 }
                             }
-                            (None, _) => items.to_vec(),
-                        };
-                        if let Some(slot) = resume_items.get_mut(idx) {
-                            *slot = item;
+                            // Drain anything else this iteration left behind
+                            // (usually nothing: skip the out-of-line truncate).
+                            if self.stack.len() > stack_base {
+                                self.stack.truncate(stack_base);
+                            }
+                            // A take in a called routine parked a suspension: the end
+                            // of this iteration is where it is sound (#20844).
+                            if let Some(signal) = self.for_iteration_take_suspend() {
+                                body_result = Err(signal);
+                                continue 'iter_outcome;
+                            }
+                            break 'body_redo;
                         }
-                        self.async_state.gather_for_loop_resume =
-                            Some(crate::value::ForLoopResumeState::List {
-                                items: resume_items,
-                                next_index: if nested.is_some() || resume_body_ip.is_some() {
-                                    idx
+                        Err(e) if e.is_succeed() => {
+                            // A matched `when` abandons the body mid-range, so drop
+                            // whatever it had already pushed (ADR-0052 Slice 1); the
+                            // clause's value travels in the signal, and it IS this
+                            // iteration's value — `do for 1..3 { when 2 { "hit" };
+                            // "plain" }` is ("plain", "hit", "plain") in raku.
+                            self.stack.truncate(stack_base);
+                            if let Some(ref mut coll) = collected
+                                && let Some(v) = e.return_value.clone()
+                            {
+                                Self::collect_loop_value(coll, v);
+                            }
+                            if writes_back_loop_var {
+                                self.write_back_for_topic_item(
+                                    code,
+                                    &container_binding,
+                                    container_source_slot,
+                                    &param_name,
+                                    idx,
+                                    container_reversed,
+                                    total_items,
+                                    spec.values_mode,
+                                    &hash_keys_for_writeback,
+                                );
+                            }
+                            if rw_writeback {
+                                self.write_back_for_rw_param(
+                                    code,
+                                    &container_binding,
+                                    &param_name,
+                                    &spec.rw_param_names,
+                                    idx,
+                                    arity,
+                                    spec.kv_mode,
+                                    &hash_keys_for_writeback,
+                                );
+                            }
+                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            break 'body_redo;
+                        }
+                        Err(e) if e.is_redo() && Self::label_matches(&e.label, &spec.label) => {
+                            // The iteration restarts from the top; anything the
+                            // abandoned pass pushed is not part of the retry.
+                            self.stack.truncate(stack_base);
+                            if param_name.is_none() {
+                                self.set_loop_topic(topic_local, chunk_mode, item.clone());
+                            }
+                            if let Some(ref name) = param_name
+                                && !spec.param_slot_only
+                            {
+                                self.env_mut().insert(name.clone(), item.clone());
+                            }
+                            if let Some(slot) = spec.param_local {
+                                self.locals[slot as usize] = item.clone();
+                            }
+                            continue 'body_redo;
+                        }
+                        Err(e)
+                            if e.is_leave
+                                && e.leave_callable_id().is_none()
+                                && e.leave_routine().is_none()
+                                && Self::label_matches(&e.label, &spec.label) =>
+                        {
+                            // `leave` ends the loop; its value comes from the signal
+                            // (pushed below), not from the abandoned body's stack.
+                            self.stack.truncate(stack_base);
+                            if writes_back_loop_var {
+                                self.write_back_for_topic_item(
+                                    code,
+                                    &container_binding,
+                                    container_source_slot,
+                                    &param_name,
+                                    idx,
+                                    container_reversed,
+                                    total_items,
+                                    spec.values_mode,
+                                    &hash_keys_for_writeback,
+                                );
+                            }
+                            if rw_writeback {
+                                self.write_back_for_rw_param(
+                                    code,
+                                    &container_binding,
+                                    &param_name,
+                                    &spec.rw_param_names,
+                                    idx,
+                                    arity,
+                                    spec.kv_mode,
+                                    &hash_keys_for_writeback,
+                                );
+                            }
+                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            if let Some(v) = e.return_value {
+                                if let Some(ref mut coll) = collected {
+                                    Self::collect_loop_value(coll, v);
                                 } else {
-                                    idx + 1
-                                },
-                                container_binding: container_binding
-                                    .clone()
-                                    .map(|name| (name, container_source_slot)),
-                                code_id,
-                                loop_ip: body_start - 1,
-                                resume_body_ip,
-                                body_stack,
-                                inner: nested.map(Box::new),
+                                    self.set_loop_topic(topic_local, chunk_mode, v.clone());
+                                    // Push return value on stack so enclosing compiled
+                                    // closures can see it as the block result.
+                                    self.stack.push(v);
+                                }
+                            }
+                            completed_all = false;
+                            break 'for_loop;
+                        }
+                        Err(e) if e.is_last() && Self::label_matches(&e.label, &spec.label) => {
+                            self.stack.truncate(stack_base);
+                            Self::collect_loop_control_value(&mut collected, e.return_value);
+                            if writes_back_loop_var {
+                                self.write_back_for_topic_item(
+                                    code,
+                                    &container_binding,
+                                    container_source_slot,
+                                    &param_name,
+                                    idx,
+                                    container_reversed,
+                                    total_items,
+                                    spec.values_mode,
+                                    &hash_keys_for_writeback,
+                                );
+                            }
+                            if rw_writeback {
+                                self.write_back_for_rw_param(
+                                    code,
+                                    &container_binding,
+                                    &param_name,
+                                    &spec.rw_param_names,
+                                    idx,
+                                    arity,
+                                    spec.kv_mode,
+                                    &hash_keys_for_writeback,
+                                );
+                            }
+                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            completed_all = false;
+                            break 'for_loop;
+                        }
+                        Err(e) if e.is_next() && Self::label_matches(&e.label, &spec.label) => {
+                            self.stack.truncate(stack_base);
+                            Self::collect_loop_control_value(&mut collected, e.return_value);
+                            if writes_back_loop_var {
+                                self.write_back_for_topic_item(
+                                    code,
+                                    &container_binding,
+                                    container_source_slot,
+                                    &param_name,
+                                    idx,
+                                    container_reversed,
+                                    total_items,
+                                    spec.values_mode,
+                                    &hash_keys_for_writeback,
+                                );
+                            }
+                            if rw_writeback {
+                                self.write_back_for_rw_param(
+                                    code,
+                                    &container_binding,
+                                    &param_name,
+                                    &spec.rw_param_names,
+                                    idx,
+                                    arity,
+                                    spec.kv_mode,
+                                    &hash_keys_for_writeback,
+                                );
+                            }
+                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            break 'body_redo;
+                        }
+                        Err(e)
+                            if e.message
+                                == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL
+                                || Self::is_await_park(&e) =>
+                        {
+                            // A parked `await` (ADR-19820) re-runs its own op on
+                            // resume, with this body's operand stack handed back;
+                            // a `take` continues right after itself.
+                            let parked_await = Self::is_await_park(&e);
+                            let body_stack = self.suspended_body_stack(&e, code, stack_base);
+                            // Save for-loop state for gather coroutine resumption.
+                            // A state already in the slot belongs to a loop nested
+                            // inside this body: chain it (and re-enter the CURRENT
+                            // iteration so that loop can continue) instead of
+                            // overwriting it. A take-suspend site directly in this
+                            // body likewise re-enters the CURRENT iteration, right
+                            // after the take.
+                            let mut e = e;
+                            let code_id = code.ops.as_ptr() as usize;
+                            let nested = if self
+                                .async_state
+                                .gather_for_loop_resume
+                                .as_ref()
+                                .is_some_and(|st| {
+                                    st.is_lexically_nested_in(code_id, body_start, loop_end)
+                                }) {
+                                self.async_state.gather_for_loop_resume.take()
+                            } else {
+                                None
+                            };
+                            let take_site = e.take_suspend_site().filter(|(cid, t)| {
+                                *cid == code_id && *t >= body_start && *t < loop_end
                             });
-                        if let Some(saved) = saved_topic_readonly {
-                            self.restore_topic_readonly(saved);
+                            if take_site.is_some() {
+                                e.set_take_suspend_site(None);
+                            }
+                            let resume_body_ip =
+                                take_site.map(|(_, t)| if parked_await { t } else { t + 1 });
+                            // Keep promoted items in the continuation snapshot.  A
+                            // resumed gather may have let its consumer mutate an
+                            // earlier element before the producer re-enters; the
+                            // source-entry guard must compare the same cell, not
+                            // the old by-value snapshot that preceded promotion.
+                            let mut resume_items = match (live, &mut loop_items) {
+                                (Some(array), _) => match array.view() {
+                                    ValueView::Array(current, _) => current.to_vec(),
+                                    _ => Vec::new(),
+                                },
+                                // A streamed `.map`/`.grep` has to be pulled
+                                // whole for the list continuation to hold it.
+                                (None, ForItemIter::Pulled { stream, .. }) => {
+                                    match self.for_map_grep_stream_drain(stream) {
+                                        Ok(all) => all,
+                                        Err(pull_err) => {
+                                            e = pull_err;
+                                            Vec::new()
+                                        }
+                                    }
+                                }
+                                (None, _) => items.to_vec(),
+                            };
+                            if let Some(slot) = resume_items.get_mut(idx) {
+                                *slot = item;
+                            }
+                            self.async_state.gather_for_loop_resume =
+                                Some(crate::value::ForLoopResumeState::List {
+                                    items: resume_items,
+                                    next_index: if nested.is_some() || resume_body_ip.is_some() {
+                                        idx
+                                    } else {
+                                        idx + 1
+                                    },
+                                    container_binding: container_binding
+                                        .clone()
+                                        .map(|name| (name, container_source_slot)),
+                                    code_id,
+                                    loop_ip: body_start - 1,
+                                    resume_body_ip,
+                                    body_stack,
+                                    inner: nested.map(Box::new),
+                                });
+                            if let Some(saved) = saved_topic_readonly {
+                                self.restore_topic_readonly(saved);
+                            }
+                            if let Some(ref name) = param_name {
+                                self.restore_readonly(name, saved_param_readonly);
+                            }
+                            self.topic_state.topic_source_var = saved_topic_source;
+                            self.topic_state.quanthash_bind_params = saved_quanthash_bind;
+                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.suspend_loop_local_scope(code);
+                            return Err(e);
                         }
-                        if let Some(ref name) = param_name {
-                            self.restore_readonly(name, saved_param_readonly);
+                        Err(e) => {
+                            // Restore the topic marking before propagating error
+                            if let Some(saved) = saved_topic_readonly {
+                                self.restore_topic_readonly(saved);
+                            }
+                            if let Some(ref name) = param_name {
+                                self.restore_readonly(name, saved_param_readonly);
+                            }
+                            // Restore the loop param's prior binding on abnormal exit
+                            // (`return`, an exception, an outer loop's `last`/`next`):
+                            // the normal path defers this to `RestoreForParam`, which
+                            // never runs when the frame unwinds past it. Leaving the
+                            // final iteration value bound leaked it out of the routine
+                            // via merge_method_env when the CALLER had a same-named
+                            // binding (`for @!ranges -> $r { ... and return True }`
+                            // inside a method clobbered the caller's `-> $r` param —
+                            // Text::CSV RangeSet.in vs method CSV's gather loop).
+                            if let Some(entry) = saved_param {
+                                self.restore_saved_for_param(entry);
+                            }
+                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.pop_loop_local_scope(code);
+                            return Err(e);
                         }
-                        self.topic_state.topic_source_var = saved_topic_source;
-                        self.topic_state.quanthash_bind_params = saved_quanthash_bind;
-                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
-                        self.suspend_loop_local_scope(code);
-                        return Err(e);
-                    }
-                    Err(e) => {
-                        // Restore the topic marking before propagating error
-                        if let Some(saved) = saved_topic_readonly {
-                            self.restore_topic_readonly(saved);
-                        }
-                        if let Some(ref name) = param_name {
-                            self.restore_readonly(name, saved_param_readonly);
-                        }
-                        // Restore the loop param's prior binding on abnormal exit
-                        // (`return`, an exception, an outer loop's `last`/`next`):
-                        // the normal path defers this to `RestoreForParam`, which
-                        // never runs when the frame unwinds past it. Leaving the
-                        // final iteration value bound leaked it out of the routine
-                        // via merge_method_env when the CALLER had a same-named
-                        // binding (`for @!ranges -> $r { ... and return True }`
-                        // inside a method clobbered the caller's `-> $r` param —
-                        // Text::CSV RangeSet.in vs method CSV's gather loop).
-                        if let Some(entry) = saved_param {
-                            self.restore_saved_for_param(entry);
-                        }
-                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
-                        self.pop_loop_local_scope(code);
-                        return Err(e);
                     }
                 }
             }

@@ -57,4 +57,25 @@ impl Interpreter {
         e.set_take_suspend_site(Some((code.ops.as_ptr() as usize, ip)));
         Err(e)
     }
+
+    /// Called by a `for` loop after one iteration of its body completed
+    /// normally: when a `take` in a routine the body called reached the lazy
+    /// pull's limit (it could only park `gather_suspend_pending`, see
+    /// `lazy_pull_entry_call_depth`), the end of the iteration is a sound
+    /// suspension point in the driver's own frame. The returned signal goes
+    /// through the loop's ordinary take-limit arm, which, with no take site
+    /// inside the body, resumes at the next element. Without this a
+    /// `gather for 1..* { helper($_) }` whose `take` lives in `helper` never
+    /// suspended and pulled the infinite source forever (#20844).
+    // Cost: O(1).
+    pub(super) fn for_iteration_take_suspend(&mut self) -> Option<RuntimeError> {
+        if self.async_state.take_defer_to_op_end
+            || self.async_state.lazy_take_boundary_defer
+            || !self.gather_suspend_boundary_reached()
+        {
+            return None;
+        }
+        self.async_state.gather_suspend_pending = false;
+        Some(RuntimeError::new(Self::LAZY_GATHER_TAKE_LIMIT_SIGNAL))
+    }
 }

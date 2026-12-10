@@ -192,147 +192,155 @@ impl Interpreter {
             }
             'body_redo: loop {
                 let run_start = nested_entry.take().unwrap_or(body_start);
-                let body_res = self.run_range(code, run_start, loop_end, compiled_fns);
+                let mut body_res = self.run_range(code, run_start, loop_end, compiled_fns);
                 // State mutations persist on every exit path (`next`/`redo`/
                 // `last`/exception), not just normal completion.
                 if !code.state_locals.is_empty() {
                     self.sync_state_locals_in_range(code, body_start, loop_end);
                 }
-                match body_res {
-                    Ok(()) => {
-                        if let Some(ref mut coll) = collected
-                            && self.stack.len() > stack_base
-                        {
-                            Self::collect_loop_value(coll, self.stack.pop().unwrap());
-                        }
-                        // Drain any extra values pushed during this iteration.
-                        self.stack.truncate(stack_base);
-                        break 'body_redo;
-                    }
-                    Err(e) if e.is_succeed() => {
-                        // A matched `when` abandons the body mid-range: the
-                        // clause's value IS this iteration's value (ADR-0052),
-                        // so a collecting loop must take it from the signal —
-                        // `do for 1..3 { when 2 { "hit" }; "plain" }` is
-                        // ("plain", "hit", "plain") in raku. Drop the abandoned
-                        // body's own stack residue first.
-                        self.stack.truncate(stack_base);
-                        if let Some(ref mut coll) = collected
-                            && let Some(v) = e.return_value
-                        {
-                            Self::collect_loop_value(coll, v);
-                        }
-                        break 'body_redo;
-                    }
-                    Err(e) if e.is_redo() && Self::label_matches(&e.label, &spec.label) => {
-                        self.stack.truncate(stack_base);
-                        if param_name.is_none() {
-                            self.set_loop_topic(topic_local, chunk_mode, item.clone());
-                        }
-                        if let Some(sym) = param_sym {
-                            self.env_mut().insert_sym_noting(sym, item.clone());
-                        }
-                        if let Some(slot) = spec.param_local {
-                            self.locals[slot as usize] = item.clone();
-                        }
-                        continue 'body_redo;
-                    }
-                    Err(e)
-                        if e.is_leave
-                            && e.leave_callable_id().is_none()
-                            && e.leave_routine().is_none()
-                            && Self::label_matches(&e.label, &spec.label) =>
-                    {
-                        // `LABEL.leave($v)`: the leave value joins the
-                        // collection (mirrors the eager path).
-                        self.stack.truncate(stack_base);
-                        if let Some(v) = e.return_value {
-                            if let Some(ref mut coll) = collected {
-                                Self::collect_loop_value(coll, v);
-                            } else {
-                                self.set_loop_topic(topic_local, chunk_mode, v.clone());
-                                self.stack.push(v);
+                'iter_outcome: loop {
+                    match body_res {
+                        Ok(()) => {
+                            if let Some(ref mut coll) = collected
+                                && self.stack.len() > stack_base
+                            {
+                                Self::collect_loop_value(coll, self.stack.pop().unwrap());
                             }
+                            // Drain any extra values pushed during this iteration.
+                            self.stack.truncate(stack_base);
+                            // A take in a called routine parked a suspension: the end
+                            // of this iteration is where it is sound (#20844).
+                            if let Some(signal) = self.for_iteration_take_suspend() {
+                                body_res = Err(signal);
+                                continue 'iter_outcome;
+                            }
+                            break 'body_redo;
                         }
-                        break 'for_loop;
-                    }
-                    Err(e) if e.is_last() && Self::label_matches(&e.label, &spec.label) => {
-                        self.stack.truncate(stack_base);
-                        Self::collect_loop_control_value(&mut collected, e.return_value);
-                        break 'for_loop;
-                    }
-                    Err(e) if e.is_next() && Self::label_matches(&e.label, &spec.label) => {
-                        self.stack.truncate(stack_base);
-                        Self::collect_loop_control_value(&mut collected, e.return_value);
-                        break 'body_redo;
-                    }
-                    Err(e)
-                        if e.message
-                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
-                    {
-                        // Save lazy-gather for-loop state for coroutine resumption.
-                        // A state already in the slot belongs to a loop nested
-                        // inside this body: chain it (and re-enter the CURRENT
-                        // chunk, which starts at idx - arity, so that loop can
-                        // continue) instead of overwriting it.
-                        let mut e = e;
-                        let code_id = code.ops.as_ptr() as usize;
-                        let nested = if self
-                            .async_state
-                            .gather_for_loop_resume
-                            .as_ref()
-                            .is_some_and(|st| {
-                                st.is_lexically_nested_in(code_id, body_start, loop_end)
-                            }) {
-                            self.async_state.gather_for_loop_resume.take()
-                        } else {
-                            None
-                        };
-                        let take_site = e.take_suspend_site().filter(|(cid, t)| {
-                            *cid == code_id && *t >= body_start && *t < loop_end
-                        });
-                        if take_site.is_some() {
-                            e.set_take_suspend_site(None);
+                        Err(e) if e.is_succeed() => {
+                            // A matched `when` abandons the body mid-range: the
+                            // clause's value IS this iteration's value (ADR-0052),
+                            // so a collecting loop must take it from the signal —
+                            // `do for 1..3 { when 2 { "hit" }; "plain" }` is
+                            // ("plain", "hit", "plain") in raku. Drop the abandoned
+                            // body's own stack residue first.
+                            self.stack.truncate(stack_base);
+                            if let Some(ref mut coll) = collected
+                                && let Some(v) = e.return_value
+                            {
+                                Self::collect_loop_value(coll, v);
+                            }
+                            break 'body_redo;
                         }
-                        let resume_body_ip = take_site.map(|(_, t)| t + 1);
-                        self.async_state.gather_for_loop_resume =
-                            Some(crate::value::ForLoopResumeState::LazyGather {
-                                lazy_list: ll_arc,
-                                next_index: if nested.is_some() || resume_body_ip.is_some() {
-                                    idx.saturating_sub(arity)
+                        Err(e) if e.is_redo() && Self::label_matches(&e.label, &spec.label) => {
+                            self.stack.truncate(stack_base);
+                            if param_name.is_none() {
+                                self.set_loop_topic(topic_local, chunk_mode, item.clone());
+                            }
+                            if let Some(sym) = param_sym {
+                                self.env_mut().insert_sym_noting(sym, item.clone());
+                            }
+                            if let Some(slot) = spec.param_local {
+                                self.locals[slot as usize] = item.clone();
+                            }
+                            continue 'body_redo;
+                        }
+                        Err(e)
+                            if e.is_leave
+                                && e.leave_callable_id().is_none()
+                                && e.leave_routine().is_none()
+                                && Self::label_matches(&e.label, &spec.label) =>
+                        {
+                            // `LABEL.leave($v)`: the leave value joins the
+                            // collection (mirrors the eager path).
+                            self.stack.truncate(stack_base);
+                            if let Some(v) = e.return_value {
+                                if let Some(ref mut coll) = collected {
+                                    Self::collect_loop_value(coll, v);
                                 } else {
-                                    idx
-                                },
-                                code_id,
-                                loop_ip: body_start - 1,
-                                resume_body_ip,
-                                inner: nested.map(Box::new),
+                                    self.set_loop_topic(topic_local, chunk_mode, v.clone());
+                                    self.stack.push(v);
+                                }
+                            }
+                            break 'for_loop;
+                        }
+                        Err(e) if e.is_last() && Self::label_matches(&e.label, &spec.label) => {
+                            self.stack.truncate(stack_base);
+                            Self::collect_loop_control_value(&mut collected, e.return_value);
+                            break 'for_loop;
+                        }
+                        Err(e) if e.is_next() && Self::label_matches(&e.label, &spec.label) => {
+                            self.stack.truncate(stack_base);
+                            Self::collect_loop_control_value(&mut collected, e.return_value);
+                            break 'body_redo;
+                        }
+                        Err(e)
+                            if e.message
+                                == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
+                        {
+                            // Save lazy-gather for-loop state for coroutine resumption.
+                            // A state already in the slot belongs to a loop nested
+                            // inside this body: chain it (and re-enter the CURRENT
+                            // chunk, which starts at idx - arity, so that loop can
+                            // continue) instead of overwriting it.
+                            let mut e = e;
+                            let code_id = code.ops.as_ptr() as usize;
+                            let nested = if self
+                                .async_state
+                                .gather_for_loop_resume
+                                .as_ref()
+                                .is_some_and(|st| {
+                                    st.is_lexically_nested_in(code_id, body_start, loop_end)
+                                }) {
+                                self.async_state.gather_for_loop_resume.take()
+                            } else {
+                                None
+                            };
+                            let take_site = e.take_suspend_site().filter(|(cid, t)| {
+                                *cid == code_id && *t >= body_start && *t < loop_end
                             });
-                        if !spec.is_rw
-                            && let Some(sym) = param_sym
-                        {
-                            self.unmark_readonly_sym(sym);
+                            if take_site.is_some() {
+                                e.set_take_suspend_site(None);
+                            }
+                            let resume_body_ip = take_site.map(|(_, t)| t + 1);
+                            self.async_state.gather_for_loop_resume =
+                                Some(crate::value::ForLoopResumeState::LazyGather {
+                                    lazy_list: ll_arc,
+                                    next_index: if nested.is_some() || resume_body_ip.is_some() {
+                                        idx.saturating_sub(arity)
+                                    } else {
+                                        idx
+                                    },
+                                    code_id,
+                                    loop_ip: body_start - 1,
+                                    resume_body_ip,
+                                    inner: nested.map(Box::new),
+                                });
+                            if !spec.is_rw
+                                && let Some(sym) = param_sym
+                            {
+                                self.unmark_readonly_sym(sym);
+                            }
+                            self.restore_topic_readonly(saved_topic_readonly);
+                            self.topic_state.topic_source_var = saved_topic_source;
+                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            if let Some(entry) = saved_param {
+                                self.restore_saved_for_param(entry);
+                            }
+                            return Err(e);
                         }
-                        self.restore_topic_readonly(saved_topic_readonly);
-                        self.topic_state.topic_source_var = saved_topic_source;
-                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
-                        if let Some(entry) = saved_param {
-                            self.restore_saved_for_param(entry);
+                        Err(e) => {
+                            if !spec.is_rw
+                                && let Some(sym) = param_sym
+                            {
+                                self.unmark_readonly_sym(sym);
+                            }
+                            self.restore_topic_readonly(saved_topic_readonly);
+                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            if let Some(entry) = saved_param {
+                                self.restore_saved_for_param(entry);
+                            }
+                            return Err(e);
                         }
-                        return Err(e);
-                    }
-                    Err(e) => {
-                        if !spec.is_rw
-                            && let Some(sym) = param_sym
-                        {
-                            self.unmark_readonly_sym(sym);
-                        }
-                        self.restore_topic_readonly(saved_topic_readonly);
-                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
-                        if let Some(entry) = saved_param {
-                            self.restore_saved_for_param(entry);
-                        }
-                        return Err(e);
                     }
                 }
             }
