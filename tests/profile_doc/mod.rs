@@ -42,13 +42,11 @@ pub fn fixture_path(tag: &str, source: &str) -> PathBuf {
 /// `MUTSU_VM_STATS=1` rides along because two gates compare the JIT's hooks
 /// against the interpreter's and need to know the JIT actually entered.
 pub fn profile(path: &Path, envs: &[(&str, &str)]) -> Profiled {
-    let out = Path::new(env!("MUTSU_REPO_ROOT"))
-        .join("tmp")
-        .join(format!(
-            "profile-doc-{}-{}.json",
-            std::process::id(),
-            next_serial(),
-        ));
+    let out = Path::new(env!("MUTSU_REPO_ROOT")).join("tmp").join(format!(
+        "profile-doc-{}-{}.json",
+        std::process::id(),
+        next_serial(),
+    ));
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mutsu"));
     cmd.arg(format!("--profile={}", out.display()))
         .arg("--profile-report=json");
