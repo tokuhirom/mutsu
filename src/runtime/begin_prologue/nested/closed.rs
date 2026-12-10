@@ -272,7 +272,7 @@ pub(crate) fn begin_body_core_names(
                 // against yet.
                 // TODO: compile a nested `EVAL` against the scope copies, as
                 // the top level's compiles against the unit pad (ADR-20414 A2).
-                Some(var) if (reach.scope_declares_var)(&var) => {
+                Some(var) if (reach.scope_declares_var)(&var) && !(reach.unit_var)(&var) => {
                     return refused(format!("its EVAL text names the scope variable {var}"));
                 }
                 Some(var) if reach.unit_pad && (reach.unit_var)(&var) => {
