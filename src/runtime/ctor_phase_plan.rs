@@ -136,7 +136,7 @@ impl Interpreter {
                 steps.push(ConstructionPhaseStep::Class {
                     mro_class: mro_class.to_string(),
                     mro_sym,
-                    pinned,
+                    pinned: pinned.map(Box::new),
                     bind_only,
                     lean,
                     attr_slots: std::sync::OnceLock::new(),

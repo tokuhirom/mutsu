@@ -1287,7 +1287,7 @@ pub(crate) enum ConstructionPhaseStep {
         /// `mro_class` interned at plan build, so a construction does not
         /// re-intern it for every phase call.
         mro_sym: crate::symbol::Symbol,
-        pinned: Option<MethodDef>,
+        pinned: Option<Box<MethodDef>>,
         /// The pinned candidate's whole effect is its attributive named
         /// parameters (`submethod BUILD(:$!a, :@!b) { }`): an empty body,
         /// so a call binds the attributes and runs no frame
