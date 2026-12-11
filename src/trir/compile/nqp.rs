@@ -222,11 +222,16 @@ impl TrirCompiler<'_> {
         {
             for (a, k) in args.iter().zip(want) {
                 let got = self.compile_nqp_operand(a)?;
-                // A boxed operand of an `_i` form is read by `nqp`'s own
-                // `iarg` coercion (`to_int`), wherever it came from -- a free
-                // `int` variable (`nqp::sub_i(..., $spacing)`) included -- so
-                // `UnboxI`, which is that coercion, is exact here.
-                if got == TrKind::Obj && *k == TrKind::Int {
+                // A free variable read as an operand of an `_i` form
+                // (`nqp::sub_i(..., $spacing)` on the encoder's `int`) is
+                // read by `nqp`'s own `iarg` coercion (`to_int`), which is
+                // what `UnboxI` is. Only a free variable: a boxed parameter
+                // of this routine keeps declining (its nominal type is the
+                // general binder's to check, `trir::tests`).
+                if got == TrKind::Obj
+                    && *k == TrKind::Int
+                    && matches!(a, Expr::Var(n) if self.binding_of(n).is_none())
+                {
                     self.ops.push(TrOp::UnboxI);
                 } else {
                     self.coerce(got, *k)?;
