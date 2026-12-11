@@ -282,3 +282,13 @@ pub(crate) const EVAL_KNOWN_ROUTINE_NAMES: &[&str] = &[
     "words",
     "zip",
 ];
+
+/// Whether `name` is one of [`EVAL_KNOWN_ROUTINE_NAMES`].
+// Cost: O(len(name)) -- one hash probe over the ~270 names.
+pub(crate) fn is_eval_known_routine_name(name: &str) -> bool {
+    static NAMES: std::sync::OnceLock<rustc_hash::FxHashSet<&'static str>> =
+        std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| EVAL_KNOWN_ROUTINE_NAMES.iter().copied().collect())
+        .contains(name)
+}
