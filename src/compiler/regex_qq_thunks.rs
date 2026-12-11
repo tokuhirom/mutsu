@@ -95,12 +95,30 @@ impl Compiler {
         // pass has taken the parse marks (a late-classified bareword, `{ Q }`)
         // off it: the compiler accepts none.
         crate::ast::spelled::strip_parse_marks(&mut expr);
-        Some(Expr::AnonSub {
+        if !crate::regex_qq_atoms::body_reads_positional_capture(body) {
+            return Some(Expr::AnonSub {
+                body: vec![Stmt::Expr(expr)],
+                is_rw: false,
+                is_raw: false,
+                is_block: true,
+                doc: Default::default(),
+            });
+        }
+        let params = vec!["_".to_string(), "/".to_string()];
+        let param_defs = params
+            .iter()
+            .map(|name| crate::ast::ParamDef::blank(name.clone()))
+            .collect();
+        Some(Expr::AnonSubParams {
+            params,
+            param_defs,
+            return_type: None,
             body: vec![Stmt::Expr(expr)],
             is_rw: false,
             is_raw: false,
-            is_block: true,
-            doc: Default::default(),
+            custom_traits: Default::default(),
+            is_whatever_code: false,
+            declarator: crate::ast::RoutineDeclarator::Block,
         })
     }
 
