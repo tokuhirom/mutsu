@@ -780,13 +780,20 @@ impl Interpreter {
         let _ = self.reify_map_grep_seq(left);
         let _ = self.reify_map_grep_seq(right);
         // A plain gather matched against a list is read whole (ADR-11678); a
-        // type or a code matcher does not need its elements.
-        if Self::is_gather_seq(left)
-            && matches!(right.view(), ValueView::Array(..) | ValueView::Seq(..))
-            && let Err(e) = self.reify_gather_seq(left)
-        {
-            *err = Some(e);
-            return false;
+        // type or a code matcher does not need its elements. Either side may
+        // be the gather: `$seq ~~ gather {...}` compares elements too, so two
+        // separate gathers taking the same values match (#21043).
+        let list_side = |v: &Value| matches!(v.view(), ValueView::Array(..) | ValueView::Seq(..));
+        for (side, other) in [(left, right), (right, left)] {
+            // A `lazy gather` stays unread: a lazy list never matches.
+            if Self::is_gather_seq(side)
+                && list_side(other)
+                && !self.dispatch_is_lazy_method(side).truthy()
+                && let Err(e) = self.reify_gather_seq(side)
+            {
+                *err = Some(e);
+                return false;
+            }
         }
         // Force finite lazy operands first so list matching sees their
         // elements (see reify_finite_lazy_for_match).
