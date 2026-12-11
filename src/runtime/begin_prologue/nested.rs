@@ -303,7 +303,17 @@ impl Walker<'_> {
             return;
         }
         let split = crate::runtime::phasers::split_var_decl(stmt);
+        // An `our` of a role, or of a class or package declared in code, is
+        // the type's package variable, which a lifted body declaring it at the
+        // unit's level would not reach: a phaser that reads it stays in place
+        // (#21019).
+        let detached_our = *is_our
+            && self
+                .frames
+                .last()
+                .is_some_and(|f| f.role.is_some() && f.package.is_none());
         let kind = match (split, index) {
+            _ if detached_our => BindingKind::Opaque,
             (Some((static_decl, _)), _) if *is_our => BindingKind::Our(Box::new(static_decl)),
             (Some((static_decl, assign)), Some(index)) if !*is_state => BindingKind::Local {
                 index,
