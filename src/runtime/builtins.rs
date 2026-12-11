@@ -1098,6 +1098,16 @@ impl Interpreter {
         crate::builtin_functions::is_builtin_function(name)
     }
 
+    /// Whether some builtin route answers a bare call of `name` -- the
+    /// `BUILTIN_FUNCTION_NAMES` list plus every name `call_function_arms`
+    /// and the arity dispatchers match on (`emit`, `first`, `take`, ...),
+    /// which `EVAL_KNOWN_ROUTINE_NAMES` unions. A superset: a name listed
+    /// here that no builtin actually answers only costs its caller a probe.
+    // Cost: O(len(name)) -- two hash probes.
+    pub(crate) fn is_builtin_routine_name(name: &str) -> bool {
+        Self::is_builtin_function(name) || system_eval_names::is_eval_known_routine_name(name)
+    }
+
     /// MOP pseudo-methods (`WHAT`, `HOW`, `VAR`) that Raku also exposes as
     /// first-class `&`-callables (`&WHAT`, `.map(&WHAT)`). They are dispatched as
     /// bare functions (see the function-call handler), but are deliberately kept

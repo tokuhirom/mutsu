@@ -1067,6 +1067,15 @@ pub(crate) struct FunctionDef {
     /// `.wrap` chain (`wrap_tables::family_anchor`, #20983).
     #[serde(default)]
     pub(crate) scope_depth: u32,
+    /// The stamp the parse reserved for this candidate, on the scale of the
+    /// program's parse (`compile_time_loader::reserve_decl_order`): its
+    /// `decl_order` for a candidate of the program's top level, the
+    /// `PARSE_SCOPE_ORDER_TRAIT` stamp for one of a nested scope. A nested
+    /// scope's family leaves out the outer candidates the parse reached after
+    /// the scope's first candidate (`wrap_tables::retain_derived_family`,
+    /// #21049). `None` when the parse stamped nothing (an `EVAL`, a module).
+    #[serde(default)]
+    pub(crate) parse_order: Option<u64>,
     /// Bytecode body selected by the declaration plan that installed this
     /// candidate. Temporary ADR-0019 adapter; skipped by the AST/precomp format.
     #[serde(skip)]

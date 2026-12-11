@@ -358,12 +358,21 @@ pub(crate) const PARSE_DECL_ORDER_TRAIT: &str = "__decl_order";
 /// to the candidate's registration.
 pub(crate) const PARSE_SCOPE_DEPTH_TRAIT: &str = "__scope_depth";
 
+/// The internal routine trait that carries the stamp [`reserve_decl_order`]
+/// handed out when the parser finished a nested scope's `multi` candidate
+/// (`FunctionDef::parse_order`), from the parse to its registration: where
+/// the scope's derived family is made (#21049).
+pub(crate) const PARSE_SCOPE_ORDER_TRAIT: &str = "__scope_order";
+
 /// Whether `name` is one of the internal traits the parse stamps on a
 /// routine declaration ([`PARSE_DECL_ORDER_TRAIT`],
-/// [`PARSE_SCOPE_DEPTH_TRAIT`]): no trait the program wrote.
+/// [`PARSE_SCOPE_DEPTH_TRAIT`], [`PARSE_SCOPE_ORDER_TRAIT`]): no trait the
+/// program wrote.
 // Cost: O(1).
 pub(crate) fn is_parse_stamp_trait(name: &str) -> bool {
-    name == PARSE_DECL_ORDER_TRAIT || name == PARSE_SCOPE_DEPTH_TRAIT
+    name == PARSE_DECL_ORDER_TRAIT
+        || name == PARSE_SCOPE_DEPTH_TRAIT
+        || name == PARSE_SCOPE_ORDER_TRAIT
 }
 
 thread_local! {

@@ -194,7 +194,7 @@ impl Interpreter {
     /// `X::Coerce::Impossible` when the class has no coercion method), but
     /// mutsu has no such coercion protocol yet, so those names keep resolving
     /// to whatever routine is declared.
-    pub(super) fn name_is_core_type_coercer(name: &str) -> bool {
+    pub(crate) fn name_is_core_type_coercer(name: &str) -> bool {
         matches!(
             name,
             "Int"

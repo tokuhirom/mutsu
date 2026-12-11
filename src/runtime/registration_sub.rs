@@ -1525,6 +1525,8 @@ impl Interpreter {
             decl_order: crate::runtime::compile_time_use::parse_decl_order(custom_traits)
                 .unwrap_or_else(crate::runtime::resolution::next_decl_order),
             scope_depth: crate::runtime::compile_time_use::parse_scope_depth(custom_traits),
+            parse_order: crate::runtime::compile_time_use::parse_decl_order(custom_traits)
+                .or_else(|| crate::runtime::compile_time_use::parse_scope_order(custom_traits)),
             compiled: None,
             dispatchee: None,
             // Seed the structural fingerprint eagerly from the plan (ADR-0019
@@ -2489,6 +2491,7 @@ impl Interpreter {
             source_line,
             decl_order: crate::runtime::resolution::next_decl_order(),
             scope_depth: 0,
+            parse_order: None,
             compiled: None,
             dispatchee: None,
             body_fp_cache: std::sync::OnceLock::new(),
@@ -2708,6 +2711,7 @@ impl Interpreter {
                 source_line: None,
                 decl_order: crate::runtime::resolution::next_decl_order(),
                 scope_depth: 0,
+                parse_order: None,
                 compiled: compiled.map(|lazy| {
                     std::sync::Arc::new(crate::compiled_lazy::RoutineBody::plain(lazy.clone()))
                 }),
@@ -2793,6 +2797,7 @@ impl Interpreter {
                 source_line: None,
                 decl_order: crate::runtime::resolution::next_decl_order(),
                 scope_depth: 0,
+                parse_order: None,
                 compiled: compiled.map(|lazy| {
                     std::sync::Arc::new(crate::compiled_lazy::RoutineBody::plain(lazy.clone()))
                 }),

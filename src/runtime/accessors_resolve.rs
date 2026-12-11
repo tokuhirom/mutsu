@@ -480,6 +480,9 @@ impl Interpreter {
         // arbitrarily (Red's `:%column!` pair, #18043). Stable, so rows that
         // carry no stamp keep the order they came in.
         candidates.sort_by_key(|def| def.decl_order);
+        // A nested scope's family holds only the outer candidates the parse
+        // reached before the scope's first one (#21049).
+        crate::runtime::wrap_tables::retain_derived_family(&mut candidates, |def| def);
         // The family's wrap chain lives on its anchor's family cell, so every
         // `&name` mention of this family shares it, and a scope that adds
         // candidates under an outer family has a family of its own, as

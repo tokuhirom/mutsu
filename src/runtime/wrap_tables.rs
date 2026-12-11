@@ -100,6 +100,35 @@ pub(crate) fn family_anchor(
     anchor.or_else(|| candidates.first())
 }
 
+/// Drop from `candidates`, a gathered multi family, the outer candidates a
+/// nested declaring scope does not see (#21049). rakudo derives a scope's
+/// proto when it compiles the scope's first candidate, copying the outer
+/// candidates known at that point, so an outer candidate the parse reaches
+/// later is not in the scope's family, hoisting notwithstanding. The scope is
+/// the innermost one declaring candidates of the family, as for
+/// [`family_anchor`]; its derivation point is the earliest parse stamp
+/// (`FunctionDef::parse_order`) among its candidates. A candidate the parse
+/// stamped nothing on (an `EVAL`'s, a module's) is kept: nothing places it.
+// Cost: O(c), c = candidates.
+pub(crate) fn retain_derived_family<T>(candidates: &mut Vec<T>, def: impl Fn(&T) -> &FunctionDef) {
+    let declared = || candidates.iter().map(&def).filter(|cand| cand.dispatchee.is_none());
+    let depth = declared().map(|cand| cand.scope_depth).max().unwrap_or(0);
+    if depth == 0 {
+        return;
+    }
+    let Some(derived_at) = declared()
+        .filter(|cand| cand.scope_depth == depth)
+        .filter_map(|cand| cand.parse_order)
+        .min()
+    else {
+        return;
+    };
+    candidates.retain(|item| {
+        let cand = def(item);
+        cand.scope_depth >= depth || cand.parse_order.is_none_or(|order| order < derived_at)
+    });
+}
+
 impl Interpreter {
     /// The cell routine `data`'s wrap chain lives in: its own registration
     /// cell, or, for a routine reached by name only, the cell of the
