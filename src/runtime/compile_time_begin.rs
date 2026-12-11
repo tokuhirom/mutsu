@@ -1026,15 +1026,25 @@ impl Interpreter {
         // that frame's slot is published by name for the run, which reads
         // and writes it there, and its value goes back into the slot after.
         // The slot is the variable: an env entry of the same name may be stale.
-        let published: Vec<(String, usize, bool)> = closed
+        // A plain scalar is published as a shared cell, boxed in the slot as
+        // well: a closure the run makes captures the cell, so its writes reach
+        // the variable during the run and after it (#20960).
+        let published: Vec<(String, usize, bool, bool)> = closed
             .caller
             .iter()
             .filter_map(|name| {
                 let slot = self.caller_local_slot(name)?;
-                Some((name.clone(), slot, self.env.get(name.as_str()).is_some()))
+                let rebound = self
+                    .running_code()
+                    .is_some_and(|code| code.rebound_slots.contains(&(slot as u32)));
+                Some((name.clone(), slot, self.env.get(name.as_str()).is_some(), rebound))
             })
             .collect();
-        for (name, slot, _) in &published {
+        for (name, slot, _, rebound) in &published {
+            // A scalar's name carries no sigil.
+            if !name.starts_with(['@', '%', '&']) {
+                self.box_scalar_local_cell(*slot, name, *rebound);
+            }
             let value = self.locals[*slot].clone();
             self.env.insert(name.clone(), value);
         }
@@ -1187,7 +1197,7 @@ impl Interpreter {
                 }
             }
         }
-        for (name, slot, had_env) in published {
+        for (name, slot, had_env, _) in published {
             let value = if had_env {
                 self.env.get(name.as_str()).cloned()
             } else {

@@ -840,6 +840,16 @@ impl Interpreter {
             self.box_decl_local_container_cell(code, idx, false);
             return;
         }
+        let rebound = code.rebound_slots.contains(&(idx as u32));
+        self.box_scalar_local_cell(idx, name, rebound);
+    }
+
+    /// Box the plain scalar local `idx`, named `name`, into a shared cell
+    /// placed in the slot and the env alike ([`Self::box_decl_local_cell`]'s
+    /// scalar leg); `rebound` when the frame rebinds it (`$a := ...`), which
+    /// needs a binding cell.
+    // Cost: O(1).
+    pub(crate) fn box_scalar_local_cell(&mut self, idx: usize, name: &str, rebound: bool) {
         if self.locals[idx].is_container_ref() {
             crate::value::name_container_cell(&self.locals[idx], name);
             return;
@@ -883,11 +893,11 @@ impl Interpreter {
         crate::value::name_container_cell(&container, name);
         // A lexical this frame later rebinds (`$a := ...`) needs a binding
         // cell so the rebind reaches every sharer of the cell.
-        if code.rebound_slots.contains(&(idx as u32)) {
+        if rebound {
             container = Self::wrap_in_binding_cell(container);
         }
         self.locals[idx] = container.clone();
-        let nm = code.locals[idx].clone();
+        let nm = name.to_string();
         self.env_mut().insert(nm.clone(), container.clone());
         // Track C: keep a running thread's shared snapshot pointing at the cell
         // (mirrors box_captured_lexicals).
