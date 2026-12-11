@@ -298,6 +298,23 @@ impl Interpreter {
                     v
                 }
             };
+            // As at the outermost door (`trir_bind_from_stack`): a read-only
+            // parameter binds the argument's VALUE. A computed argument can
+            // still be a container (`nqp::atpos` on a `$!reified` view hands
+            // out the element's Scalar), and a sigilless parameter that is
+            // not read at entry would bind that container itself, which only
+            // the generic binder does (#20991).
+            if p.sigilless
+                && !p.value_at_entry
+                && matches!(
+                    val.view(),
+                    ValueView::VarRef { .. } | ValueView::ContainerRef(_)
+                )
+            {
+                self.trir.pop_frame(callee_frame);
+                return Ok(GenOutcome::NotLinked);
+            }
+            let val = super::entry::deref_cell(val.unwrap_varref());
             // Whether the constraint's base type is already settled by the
             // value's own type; the binder then skips asking it again.
             let mut base_known = false;
