@@ -34,6 +34,11 @@ pub(crate) struct WrapTables {
     /// forwarding `Sub` (`routine_dispatch_sub`). The first such `Sub` is
     /// kept under the name it dispatches to; its cell is the routine's.
     pub(crate) handle_routines: HashMap<String, Value>,
+    /// The handles of wraps made while a `BEGIN` ran: they belong to the
+    /// routine's declaration, so every clone of it made later keeps them
+    /// ([`Interpreter::fresh_clone_cell`]); a run-time wrap stays on the
+    /// clone it was made on.
+    pub(crate) static_handles: rustc_hash::FxHashSet<u64>,
     /// The static prototypes of scope routine declarations a parse-time
     /// `BEGIN` changed, by declaration site (ADR-20879 R1).
     pub(crate) site_prototypes:
@@ -121,6 +126,20 @@ impl Interpreter {
         // re-resolves.
         self.invalidate_fn_resolution();
         result
+    }
+
+    /// The cell of a new clone of the routine whose cell is `cell`, made when
+    /// its declaration runs again (a new entry of its scope): it starts from
+    /// `cell`'s composition and keeps only the wraps a `BEGIN` made.
+    // Cost: O(c), c = entries of the chain.
+    pub(crate) fn fresh_clone_cell(
+        &self,
+        cell: &crate::value::RoutineCell,
+    ) -> crate::value::RoutineCell {
+        let fresh = cell.forked();
+        let wraps = self.dispatch.wraps.read();
+        fresh.edit_wrappers(|chain| chain.retain(|(h, _)| wraps.static_handles.contains(h)));
+        fresh
     }
 
     /// An owned copy of routine `data`'s wrap chain, if it has one: a caller

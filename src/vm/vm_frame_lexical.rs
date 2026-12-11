@@ -108,8 +108,7 @@ impl Interpreter {
                 && def.routine_cell.has_wrappers()
             {
                 let mut fresh = (**def).clone();
-                fresh.routine_cell = def.routine_cell.forked();
-                fresh.routine_cell.edit_wrappers(Vec::clear);
+                fresh.routine_cell = self.fresh_clone_cell(&def.routine_cell);
                 let mut target = target.clone();
                 target.def = Some(std::sync::Arc::new(fresh));
                 crate::runtime::cow_table_mut(&mut self.lexicals.frame_lexical_routines)

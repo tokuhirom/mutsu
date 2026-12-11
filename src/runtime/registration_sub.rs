@@ -202,16 +202,15 @@ fn registration_identity(def: &FunctionDef) -> u64 {
 impl Interpreter {
     /// `def`, or, when a run-time `.wrap` left a chain on it, a copy with a
     /// fresh cell: each execution of a routine's declaration makes a new
-    /// clone of it (rakudo's closure clone per scope entry), and a wrap stays
-    /// on the clone it was made on (ADR-20889 W1).
+    /// clone of it (rakudo's closure clone per scope entry), and a run-time wrap
+    /// stays on the clone it was made on (ADR-20889 W1).
     // Cost: O(1) when unwrapped; one `FunctionDef` clone otherwise.
-    fn unwrapped_clone_of(def: std::sync::Arc<FunctionDef>) -> std::sync::Arc<FunctionDef> {
+    fn unwrapped_clone_of(&self, def: std::sync::Arc<FunctionDef>) -> std::sync::Arc<FunctionDef> {
         if !def.routine_cell.has_wrappers() {
             return def;
         }
         let mut fresh = (*def).clone();
-        fresh.routine_cell = def.routine_cell.forked();
-        fresh.routine_cell.edit_wrappers(Vec::clear);
+        fresh.routine_cell = self.fresh_clone_cell(&def.routine_cell);
         std::sync::Arc::new(fresh)
     }
 
@@ -226,7 +225,7 @@ impl Interpreter {
         if !current.routine_cell.has_wrappers() {
             return;
         }
-        let fresh = Self::unwrapped_clone_of(current);
+        let fresh = self.unwrapped_clone_of(current);
         if let Some(entry) = self.dispatch.registered_fn_fingerprints.get_mut(&fq_sym) {
             entry.1 = fresh.clone();
         }
@@ -1217,7 +1216,7 @@ impl Interpreter {
                 // installed, so the map lands in a state it has already been in
                 // and the version stamp should say so rather than name a new one
                 // (#8314, `runtime::function_table`).
-                let cached = Self::unwrapped_clone_of(cached);
+                let cached = self.unwrapped_clone_of(cached);
                 self.dispatch
                     .prepared_fn_defs
                     .insert(fq_sym, (site_fp, cached.clone()));

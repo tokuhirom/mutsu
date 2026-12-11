@@ -145,6 +145,10 @@ impl Interpreter {
             // The chain lives on the routine `.wrap` is called on (ADR-20889
             // W1): every value of it shares the cell.
             self.edit_wrap_chain(target, data, |chain| chain.push((handle_id, wrapper)));
+            if self.in_begin_time() {
+                self.dispatch
+                    .write_wraps(|wraps| wraps.static_handles.insert(handle_id));
+            }
             // Return a WrapHandle instance
             let mut attrs = std::collections::HashMap::new();
             attrs.insert("handle-id".to_string(), Value::int(handle_id as i64));

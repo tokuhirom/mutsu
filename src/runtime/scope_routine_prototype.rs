@@ -130,19 +130,19 @@ impl Interpreter {
         });
     }
 
-    /// Take the wrap chain a parse-time `BEGIN` left on the routine `name` of
-    /// `package`, the run's copy of the declaration at `site`, off that
-    /// routine and into the site's prototype.
-    // Cost: O(c) plus one function resolution, c = wrappers on the routine.
-    pub(crate) fn take_scope_routine_prototype(&mut self, site: u64, name: &str, package: Symbol) {
-        let spelled = Self::package_routine_spelling(name, package);
-        let wrappers = match self.resolve_function(&spelled) {
-            Some(def) => {
-                let wrappers = def.routine_cell.wrappers().unwrap_or_default();
-                def.routine_cell.edit_wrappers(Vec::clear);
+    /// Take the wrap chain a parse-time `BEGIN` left on `routine`, the run's
+    /// copy of the declaration at `site`, off it and into the site's
+    /// prototype.
+    // Cost: O(c), c = wrappers on the routine.
+    pub(crate) fn take_scope_routine_prototype(&mut self, site: u64, routine: &Value) {
+        let wrappers = match Self::unwrap_callable_mixin(routine.clone()).view() {
+            ValueView::Sub(data) => {
+                let cell = self.wrap_cell_of(&data);
+                let wrappers = cell.wrappers().unwrap_or_default();
+                cell.edit_wrappers(Vec::clear);
                 wrappers
             }
-            None => Vec::new(),
+            _ => Vec::new(),
         };
         self.dispatch.write_wraps(|wraps| {
             let prototype = wraps.site_prototypes.entry(site).or_default();
