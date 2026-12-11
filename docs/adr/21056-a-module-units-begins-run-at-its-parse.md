@@ -1,6 +1,6 @@
 # ADR-21056: A module unit's BEGINs run at its parse
 
-- **Status**: Proposed
+- **Status**: Accepted (M1) (maintainer decision, 2026-12-11, [comment on #21057](https://github.com/tokuhirom/mutsu/pull/21057#issuecomment-7636143223))
 - **Issue**: [#21056](https://github.com/tokuhirom/mutsu/issues/21056); carrier
   [#20166](https://github.com/tokuhirom/mutsu/issues/20166)
 - **Relates to**: ADR-17558 (§7.1, the transitional rule; slice 5, parse-time `BEGIN`),
