@@ -74,6 +74,9 @@ impl Interpreter {
             let name_sym = Symbol::intern(name);
             candidates.retain(|(def, _)| self.operator_candidate_visible(name_sym, def));
         }
+        // A nested scope's family holds only the outer candidates the parse
+        // reached before the scope's first one (#21049).
+        crate::runtime::wrap_tables::retain_derived_family(&mut candidates, |(def, _)| def);
         candidates.sort_by_key(|(def, _)| def.decl_order);
         let mut seen = std::collections::HashSet::new();
         let mut defs = Vec::new();
