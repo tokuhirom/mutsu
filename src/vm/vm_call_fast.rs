@@ -501,7 +501,8 @@ impl Interpreter {
         // literal created during the call may have escaped via a side channel
         // (e.g. handed to `.tap`) — see `closures_created`.
         if let Some(snapshot) = routine_snapshot {
-            let closure_escaped = self.closures_created != closures_created_before;
+            let closure_escaped = cf.code.closures_name_inner_routines
+                && self.closures_created != closures_created_before;
             let skip_restore = closure_escaped
                 || matches!(&final_result, Ok(v) if Self::return_value_escapes_routine(v));
             if !skip_restore {

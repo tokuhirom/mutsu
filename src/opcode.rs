@@ -8191,6 +8191,10 @@ pub(crate) struct CompiledCode {
     /// carrier paths that compile a closure's AST instead of running its
     /// chunk) inherits the same call table (ADR-0113).
     pub(crate) lexical_subtree: bool,
+    /// Whether a closure made while this routine body runs can name one of
+    /// the routines the body registers, so the call must keep them registered
+    /// when it made a closure (`compiler::inner_routine_escape`, #20997).
+    pub(crate) closures_name_inner_routines: bool,
     /// Full free-variable set (reads AND writes) of each directly-nested
     /// *registered routine*'s finalized `CompiledCode`
     /// (`CompiledFunction::code.free_var_syms`) — one entry per nested
@@ -9514,6 +9518,7 @@ impl CompiledCode {
             code_var_upvalue_reads: Vec::new(),
             upvalue_index_candidates: Vec::new(),
             lexical_subtree: false,
+            closures_name_inner_routines: false,
             nested_routine_free_reads: Vec::new(),
             bounded_lazy_decl_plans: Vec::new(),
             lazy_body_env_sync_slots: Vec::new(),

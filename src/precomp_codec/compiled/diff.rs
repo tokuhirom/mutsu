@@ -168,6 +168,7 @@ pub(crate) fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Optio
         lexsub_refs,
         code_var_upvalue_reads,
         lexical_subtree,
+        closures_name_inner_routines,
         nested_routine_free_reads,
         bounded_lazy_decl_plans,
         lazy_body_env_sync_slots,
