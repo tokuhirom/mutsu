@@ -33,6 +33,7 @@ impl Interpreter {
             .map(|(ks, def)| (ks.to_string(), def.clone()))
             .collect();
         drop(registry);
+        crate::runtime::wrap_tables::retain_derived_family(&mut candidates, |(_, def)| def);
         self.sort_candidates_by_specificity(&mut candidates);
         candidates
     }
@@ -216,6 +217,7 @@ impl Interpreter {
         // A scoped family only another compunit declared or imported is not
         // a candidate here (#11004, `runtime/unit_multi_scope.rs`).
         self.retain_visible_operator_candidates(name, &mut all);
+        crate::runtime::wrap_tables::retain_derived_family(&mut all, |(_, def)| def);
         self.sort_candidates_by_specificity(&mut all);
         all.into_iter().map(|(_, def)| def).collect()
     }

@@ -27,6 +27,19 @@ pub(crate) fn parse_decl_order(custom_traits: &[(String, Option<crate::opcode::D
     })
 }
 
+/// The stamp the parse reserved for a nested scope's `multi` candidate
+/// (`compile_time_loader::PARSE_SCOPE_ORDER_TRAIT`, #21049); `None` when it
+/// stamped none.
+// Cost: O(t), t = the declaration's traits.
+pub(crate) fn parse_scope_order(custom_traits: &[(String, Option<crate::opcode::DeclTraitArg>)]) -> Option<u64> {
+    custom_traits.iter().find_map(|(t, arg)| {
+        (t == crate::compile_time_loader::PARSE_SCOPE_ORDER_TRAIT)
+            .then(|| arg.as_ref()?.literal()?.as_int())
+            .flatten()
+            .and_then(|order| u64::try_from(order).ok())
+    })
+}
+
 /// How deep the scope declaring a `multi` candidate is nested, as the parse
 /// stamped it among the declaration's traits
 /// (`compile_time_loader::PARSE_SCOPE_DEPTH_TRAIT`); 0 when it stamped none.
