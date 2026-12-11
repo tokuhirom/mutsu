@@ -403,7 +403,7 @@ impl Compiler {
                 self.code.emit(OpCode::ReactDone);
             }
             Expr::BareWord(name) => {
-                if self.emit_strict_my_read("", name)
+                if self.emit_my_stash_read("", name)
                     || self.emit_core_revision_name(name)
                     || self.emit_pseudo_chain_bareword(name)
                 {
@@ -455,16 +455,12 @@ impl Compiler {
                     });
                     return;
                 }
-                // `UNIT::errno` / `MY::errno` naming a lexical class declared in
+                // `UNIT::errno` naming a lexical class declared in
                 // this compunit is that class, read by its bare name so a
                 // closure (a `Proxy` FETCH) captures the binding.
-                if let Some(bare) = name
-                    .strip_prefix("UNIT::")
-                    .or_else(|| name.strip_prefix("MY::"))
-                    .filter(|bare| {
-                        !bare.contains("::") && self.lexical_types_in_scope.contains(*bare)
-                    })
-                {
+                if let Some(bare) = name.strip_prefix("UNIT::").filter(|bare| {
+                    !bare.contains("::") && self.lexical_types_in_scope.contains(*bare)
+                }) {
                     let name_idx = self.code.add_constant(Value::str(bare.to_string()));
                     self.code.emit(OpCode::GetGlobal(name_idx));
                     return;
