@@ -14,6 +14,11 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     pub(crate) fn is_object_endpoint_range(value: &Value) -> bool {
+        // Tag-probed first: string contexts ask this of every `~$/` in
+        // grammar-action code, and `view()` would materialize a lazy Match.
+        if value.is_lazy_match_value() {
+            return false;
+        }
         matches!(value.view(), ValueView::GenericRange { start, end, .. }
             if matches!(start.view(), ValueView::Instance { .. })
                 || matches!(end.view(), ValueView::Instance { .. }))
