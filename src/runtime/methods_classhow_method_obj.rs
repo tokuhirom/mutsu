@@ -898,6 +898,11 @@ impl Interpreter {
         // wrapped value for the base MRO, then add methods contributed by
         // the mixed-in roles, mirroring the `.can` handling above.
         if let ValueView::Mixin(inner, mixins) = target.view() {
+            // A method `.^add_method` installed on a value mixin's
+            // composition (#20956).
+            if let Some(added) = mixins.added_method(method_name) {
+                return vec![added];
+            }
             // The type object of `Class.^mixin(R)` has a registered class of
             // its own: the methods installed on it (`^add_method`) count.
             if let Some(mixin_class) = self.mixin_class_of_type_object(target) {

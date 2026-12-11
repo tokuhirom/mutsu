@@ -150,6 +150,9 @@ pub(crate) struct MixinOverrides {
     overrides: ValueMap,
     attributes: Gc<InstanceAttrs>,
     type_name: RwLock<Option<Arc<str>>>,
+    /// The methods `.^add_method` installed on this composition (see
+    /// `mixin_added_methods.rs`).
+    added_methods: RwLock<mixin_added_methods::AddedMethods>,
     /// The memoized `+{...}` suffix of this composition's type name for one
     /// base name (see `mixin_type_name.rs`); cleared by every `&mut self`
     /// accessor of `overrides`.
@@ -168,6 +171,7 @@ impl MixinOverrides {
             overrides,
             attributes: Gc::new(InstanceAttrs::role_storage(attributes)),
             type_name: RwLock::new(None),
+            added_methods: RwLock::default(),
             name_suffix: NameSuffixMemo::default(),
         }
     }
@@ -201,6 +205,7 @@ impl MixinOverrides {
             overrides: self.overrides.clone(),
             attributes: earlier.attributes.clone(),
             type_name: RwLock::new(self.type_name()),
+            added_methods: RwLock::new(self.added_methods_snapshot()),
             name_suffix: NameSuffixMemo::default(),
         }
     }
@@ -398,6 +403,7 @@ impl Clone for MixinOverrides {
             overrides: self.overrides.clone(),
             attributes,
             type_name: RwLock::new(self.type_name()),
+            added_methods: RwLock::new(self.added_methods_snapshot()),
             name_suffix: NameSuffixMemo::default(),
         }
     }
@@ -414,6 +420,7 @@ impl MixinOverrides {
             overrides: self.overrides.clone(),
             attributes: Gc::new((*self.attributes).clone()),
             type_name: RwLock::new(self.type_name()),
+            added_methods: RwLock::new(self.added_methods_snapshot()),
             name_suffix: NameSuffixMemo::default(),
         }
     }
@@ -676,6 +683,7 @@ pub(crate) mod match_view;
 pub(crate) mod which_id;
 pub(crate) use match_lazy::{ActionWalkNode, MatchNode};
 mod mix_weight;
+mod mixin_added_methods;
 mod mixin_type_name;
 use mixin_type_name::NameSuffixMemo;
 /// NaN-boxed 8-byte representation core (3b-1 step B): the packed word that

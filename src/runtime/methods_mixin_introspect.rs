@@ -18,6 +18,10 @@ impl Interpreter {
             return None;
         };
         let method_name = arg.to_string_value();
+        // A method `.^add_method` installed on this composition (#20956).
+        if let Some(added) = mixins.added_method(&method_name) {
+            return Some(Value::array(vec![added]));
+        }
         // First collect from the inner value's MRO
         let mut results = self.collect_can_methods(inner, &method_name);
         // Also check mixin-specific methods
