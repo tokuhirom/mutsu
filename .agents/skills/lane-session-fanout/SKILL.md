@@ -103,7 +103,7 @@ A child that finishes cleanly does **not** report back to the parent. So:
 
 ### Relaunching
 
-`completed` does **not** mean the lane is finished. The reasons differ (5-ticket cap, a crash,
+`completed` does **not** mean the lane is finished. The reasons differ (the context limit, a crash,
 "needs a design first", "no workable issue"), and the summary does not always say which. Before
 relaunching a `completed` child:
 
@@ -116,7 +116,7 @@ relaunching a `completed` child:
    report, and the status note it posted on the carrier or issue). Tell the child which
    comment to read first; if there is none, the carrier issue and its ADR are enough.
 4. **Model.** Same model as before, except: if the previous session stopped because the next
-   item needs a design (not because of the cap or a crash), a sonnet child tends to stop
+   item needs a design (not because of the context limit or a crash), a sonnet child tends to stop
    at the same place (method-table reverted a slice and stopped; nqp stopped at the `p6*` ops
    and `ctxouter`). Then *propose* opus to the user, and launch it when they agree. Do not
    switch on your own.

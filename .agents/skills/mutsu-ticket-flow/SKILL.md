@@ -1,8 +1,8 @@
 ---
 name: mutsu-ticket-flow
-description: Implement up to five mutsu backlog issues end-to-end, including slices of a deep campaign issue, deep-ticket triage, PR publication, and verified merges. Use when asked to fix, process or work through todo:ticket or todo:deep issues — the whole queue or a named slice of it, such as the tier:N tickets, the ones with no tier label yet, or "keep opening PRs for them".
+description: Implement mutsu backlog issues end-to-end, including slices of a deep campaign issue, deep-ticket triage, PR publication, and verified merges. Use when asked to fix, process or work through todo:ticket or todo:deep issues — the whole queue or a named slice of it, such as the tier:N tickets, the ones with no tier label yet, or "keep opening PRs for them".
 metadata:
-  short-description: Deliver up to five mutsu tickets through merge
+  short-description: Deliver mutsu tickets through merge
 ---
 
 # Mutsu Ticket Flow
@@ -352,4 +352,4 @@ blocked tickets, and items whose
 current evidence makes them deep (relabel the latter through this workflow). Never start a dependent
 ticket before its prerequisite merge is verified. For a single-ticket request, report that issue
 number and stop. Continue only when the user explicitly requested multiple tickets or queue
-processing, and stop after five processed tickets in that run.
+processing; there is no ticket-count cap (see above).
