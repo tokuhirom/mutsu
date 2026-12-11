@@ -78,7 +78,13 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         let site = std::panic::Location::caller();
-        self.loan_env_for(|i| i.call_method_with_values_at(site, target, method, args))
+        let result = self.loan_env_for(|i| i.call_method_with_values_at(site, target, method, args));
+        // A pure row reached through the interpreter's method dispatch (an
+        // enum needle sends `Map.contains` here) answers a resumable warning
+        // as an unwinding `warn_signal_with_resume`; settle it at this call
+        // site, as `try_native_method` does for the native lane, or the
+        // enclosing routine boundary applies its resume value as a `return`.
+        self.settle_native_warning(result)
     }
 
     #[inline]
