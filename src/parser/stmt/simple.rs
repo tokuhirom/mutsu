@@ -71,7 +71,7 @@ pub(in crate::parser) use begin_at_parse::{
 };
 pub(in crate::parser) use begin_package_ours::unit_package_our_var;
 pub(in crate::parser) use begin_trace::trace_effect_reason;
-pub(in crate::parser) use begin_var_traits::run_var_traits;
+pub(in crate::parser) use begin_var_traits::{enter_role_body, run_var_traits};
 pub(in crate::parser) use outer_vars::note_scope_var_decl;
 pub(crate) use outer_vars::visible_scope_vars;
 

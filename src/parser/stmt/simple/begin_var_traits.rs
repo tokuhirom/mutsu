@@ -31,8 +31,10 @@ pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String>
     };
     // A routine body's declaration reports its routine as the variable's
     // `.block`, which the parse does not track; a package body's applies its
-    // traits when the package's body runs (`lift_package_var_traits`).
+    // traits when the package's body runs (`lift_package_var_traits`); a role
+    // body is a `Sub`, whose traits run once per role (#14532).
     if super::statement_package().is_some()
+        || in_role_body()
         || crate::parser::in_fragment_parse()
         || !crate::compile_time_loader::installs_at_parse()
         || super::current_scope_is_routine_body()
@@ -96,4 +98,32 @@ pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String>
         UnitBegin::Failed(message) => Err(message),
         UnitBegin::Kept | UnitBegin::Declared(_) | UnitBegin::RanKept(..) => Ok(vec![stmt]),
     }
+}
+
+thread_local! {
+    /// How many role bodies enclose the parse position.
+    static ROLE_BODY_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether the parse position is inside a role body.
+// Cost: O(1).
+fn in_role_body() -> bool {
+    ROLE_BODY_DEPTH.with(|d| d.get() > 0)
+}
+
+/// Held while the parser reads a role body (see [`enter_role_body`]).
+pub(in crate::parser) struct RoleBodyGuard(());
+
+impl Drop for RoleBodyGuard {
+    fn drop(&mut self) {
+        ROLE_BODY_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
+
+/// Mark the parse position as inside a role body until the guard drops: a
+/// variable trait there keeps its owner (`Sub`) for the prologue.
+// Cost: O(1).
+pub(in crate::parser) fn enter_role_body() -> RoleBodyGuard {
+    ROLE_BODY_DEPTH.with(|d| d.set(d.get() + 1));
+    RoleBodyGuard(())
 }
