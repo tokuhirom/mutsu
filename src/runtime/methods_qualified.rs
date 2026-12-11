@@ -234,6 +234,7 @@ impl Interpreter {
         &mut self,
         target: &Value,
         method: &str,
+        args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let private_rest = method.strip_prefix('!')?;
         if matches!(
@@ -261,6 +262,45 @@ impl Interpreter {
             // Owner trusts the caller but the value is not an instance of it:
             // the private method genuinely does not exist on this invocant.
             return Some(Err(make_method_not_found_error(private_name, "Any", true)));
+        }
+        // A private method an `augment` composed onto a built-in type
+        // (`augment class Str { also does R }`, whose `R` method calls
+        // `self!priv`): found on the receiver's type like an instance's.
+        let type_name = crate::runtime::utils::value_type_name(target).to_string();
+        if self.registry().classes.contains_key(type_name.as_str()) {
+            match self.resolve_private_method_any_owner(&type_name, private_rest, args) {
+                Ok(Some((owner, method_def))) => {
+                    let caller_class = self.private_calling_package();
+                    // A method of the role that brought the private method
+                    // calls it as its own.
+                    let from_own_role = method_def.role_origin.is_some()
+                        && method_def.role_origin.as_deref() == caller_class.as_deref();
+                    if !from_own_role
+                        && !self.private_owner_trusts_caller(caller_class.as_deref(), &owner)
+                        && !self.lexical_self_allows_private(&owner)
+                    {
+                        return Some(Err(make_private_permission_error(
+                            private_rest,
+                            &type_name,
+                            caller_class.as_deref().unwrap_or("GLOBAL"),
+                        )));
+                    }
+                    return Some(
+                        self.run_resolved_method_compiled_or_treewalk(
+                            &type_name,
+                            &owner,
+                            private_rest,
+                            method_def,
+                            AttrMap::new(),
+                            args.to_vec(),
+                            Some(target.clone()),
+                        )
+                        .map(|(result, _)| result),
+                    );
+                }
+                Ok(None) => {}
+                Err(e) => return Some(Err(e)),
+            }
         }
         // An unqualified private call (`$o!meth`) on something other than `self`
         // must name the defining package; Raku reports X::Method::Private::Unqualified.
