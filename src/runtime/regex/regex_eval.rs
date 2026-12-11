@@ -12,10 +12,12 @@ pub(super) struct InlineCodeOutcome {
     /// currently being matched — the caller threads it onto that node through
     /// `RegexCaptures::ast`, where the match trail can undo it on backtracking.
     pub(super) made: Option<Value>,
+    /// The block's final `$/`, visible to later interpolations on this path.
+    pub(super) published_match: Option<Value>,
 }
 
-/// The in-regex variable that records a code block ran earlier in the rule's
-/// current frame (never a user-visible name).
+/// The in-regex key for the latest code block's published match in this
+/// frame. Its presence also records that the block ran.
 pub(super) const CODE_RAN_VAR: &str = "\u{0}code-ran";
 
 impl Interpreter {
@@ -294,6 +296,7 @@ impl Interpreter {
                 value: None,
                 writes: ValueMap::default(),
                 made: None,
+                published_match: None,
             };
         }
         let (stmts, code_cache_id) = if let Some(body) = parsed_body {
@@ -304,6 +307,7 @@ impl Interpreter {
                     value: None,
                     writes: ValueMap::default(),
                     made: None,
+                    published_match: None,
                 };
             };
             (stmts, code_cache_id)
@@ -530,6 +534,7 @@ impl Interpreter {
                 .match_ast()
                 .filter(|ast| caps.ast.as_ref() != Some(ast))
         });
+        let published_match = self.env.get_sym(super::regex_code_env_keys::match_var_sym()).cloned();
         match saved_made {
             Some(v) => {
                 self.env.insert_sym_noting(made_key, v);
@@ -569,6 +574,7 @@ impl Interpreter {
             value,
             writes,
             made,
+            published_match,
         }
     }
 

@@ -63,7 +63,19 @@ impl Interpreter {
                     self.env.insert(key, value);
                 }
             }
-            let r = self.call_sub_value(installed, vec![topic]);
+            let mut args = vec![topic];
+            if key
+                .as_str()
+                .strip_prefix(crate::meta_ns::MetaNs::RegexQq.prefix())
+                .is_some_and(crate::regex_qq_atoms::body_reads_positional_capture)
+            {
+                let published_match = caps
+                    .and_then(|caps| caps.regex_vars().get(super::regex_eval::CODE_RAN_VAR))
+                    .cloned()
+                    .unwrap_or(Value::NIL);
+                args.push(published_match);
+            }
+            let r = self.call_sub_value(installed, args);
             for (key, prior) in saved.into_iter().rev() {
                 match prior {
                     Some(v) => self.env.insert(key, v),
