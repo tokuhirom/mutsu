@@ -49,6 +49,7 @@ mod run_prelude_trait_export;
 mod run_prelude_x_comp;
 mod run_roast_preprocess;
 mod caller_implicit_bind;
+mod caller_frame_flush;
 mod runtime_caller_env;
 mod runtime_callers_var;
 mod caller_outer_lookup;
