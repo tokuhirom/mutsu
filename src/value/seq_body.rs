@@ -1380,7 +1380,19 @@ impl SeqBody {
     /// Every `Value` edge this body retains — used only by `Trace`, which
     /// must never pull (a pull mid-collect would re-enter allocation/the VM
     /// from inside the collector; same reasoning as `NativeBacking::trace_edges`).
+    ///
+    /// The edges live in the shared `core`, which several handles can own at
+    /// once (`.cache`/`.List` views, `$`-store retags, each repetition of
+    /// `$seq xx 2`). Every handle tracing them would report each edge once per
+    /// handle — a phantom edge that underflows trial deletion (#21006) — so
+    /// they are traced only while one handle owns the core, exactly as a
+    /// shared `Arc` wrapper is gated in `Value::gc_trace`, and the shared core
+    /// is noted so the holder is re-traced once it becomes unique.
     pub(crate) fn trace_edges(&self, visit: &mut dyn FnMut(&crate::gc::ErasedGc)) {
+        if Arc::strong_count(&self.core) != 1 {
+            crate::gc::note_shared_edge(&self.core);
+            return;
+        }
         self.core.gens.for_each_value(&mut |v| v.gc_trace(visit));
         // Never `lock_state`: a collect must not wait for a pull, whose thread
         // is itself stopped at a safepoint. The moved-out source of an
