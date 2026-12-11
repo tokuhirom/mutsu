@@ -4,9 +4,10 @@ use Test;
 # unit's variable at BEGIN time, whether or not the routine ever runs, as one
 # in a class body there does (#21019). So does one in a class or role nested
 # in such a body. Its INIT and CHECK phasers run at their own time too.
-# Checked against rakudo.
+# A `BEGIN` there that writes the body's own `our` variable stays in the
+# body, so it writes the package's variable. Checked against rakudo.
 
-plan 7;
+plan 9;
 
 my $m;
 sub fm { module M { BEGIN $m = 4 } }
@@ -37,3 +38,10 @@ my @order;
 sub fi { module MI { INIT @order.push: 'init' } }
 @order.push: 'main';
 is-deeply @order, ['init', 'main'], 'an INIT in such a body runs before the mainline';
+
+{
+    module MO { our @T; BEGIN @T = (7, 8) }
+    is @MO::T.join(','), '7,8', "a block's module keeps its our's BEGIN-time value";
+    class CO { our @T; BEGIN @T = (5, 6) }
+    is @CO::T.join(','), '5,6', "so does a block's class";
+}
