@@ -686,6 +686,18 @@ impl Interpreter {
         tags: &[String],
         import: bool,
     ) -> Result<(), RuntimeError> {
+        // With positional arguments, the EXPORT hook supplies the imports
+        // alongside MANDATORY and any explicit tags. An empty tag list
+        // otherwise selects DEFAULT, even though no default was requested.
+        let mandatory_only = import
+            && tags.is_empty()
+            && self
+                .module
+                .pending_use_export_args
+                .as_ref()
+                .is_some_and(|args| args.iter().any(|value| !value.is_string_pair_value()));
+        let mandatory = mandatory_only.then(|| ["MANDATORY".to_string()]);
+        let tags = mandatory.as_ref().map_or(tags, |tags| tags.as_slice());
         if self.module.world.loaded_modules.read().contains(module) {
             if module == "strict" {
                 self.module.strict_mode = true;

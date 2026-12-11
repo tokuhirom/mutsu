@@ -15,7 +15,7 @@ is-deeply EVAL(q[{ use EvalHookSelective 'before'; MY::<&after>:exists }]), Fals
     'only the imported names';
 
 # The hook runs once per `use`, not once more for the EVAL's pre-run.
-my $top = EVAL q[use EvalHookSelective 'after'; hook-runs()];
-my $nested = EVAL q[my $c; { use EvalHookSelective 'after'; $c = hook-runs() }; $c];
+my $top = EVAL q[use EvalHookSelective 'after', :DEFAULT; hook-runs()];
+my $nested = EVAL q[my $c; { use EvalHookSelective 'after', :DEFAULT; $c = hook-runs() }; $c];
 is $nested - $top, 1, 'a nested use runs the hook once';
 is EVAL(q[{ use EvalHookSelective 'after'; after("x") }]), 'ax', 'the routine is callable';
