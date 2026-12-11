@@ -380,7 +380,10 @@ impl Walker<'_> {
         // (#10328). One that reads more keeps its old handling.
         if begin && self.innermost_package_frame().is_none() && !self.body_reaches_unit_level(body)
         {
-            self.lifted.halted = true;
+            // One in the body of a role of the unit's top level runs when the
+            // prologue declares the role, ahead of a later lifted one, so it
+            // keeps none behind it (#21005).
+            self.lifted.halted |= !self.directly_in_unit_role();
             return false;
         }
         // A blockless `BEGIN my %h = ...` declares into the enclosing scope,
