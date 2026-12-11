@@ -18,11 +18,12 @@ pub(super) fn view_node(v: &Value) -> Result<RakuAstNode, RuntimeError> {
         // So is a routine or block: a parse-time `BEGIN my &f = { ... }`
         // leaves its value in the replay (ADR-20414).
         ValueView::Instance { .. } | ValueView::Sub(_) | ValueView::Routine { .. } => {
-            Ok(RakuAstNode {
-                origin: Default::default(),
-                class: RakuAstClass::Literal,
-                fields: vec![leaf_field(None, v.clone())],
-            })
+            Ok(literal(v))
+        }
+        // So is a regex such a `BEGIN` left (#20558); one the parser folded
+        // into a literal stays a conversion gap.
+        ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) if super::begin_left::is_left_regex(v) => {
+            Ok(literal(v))
         }
         // Only the kind: a value's `Debug` form can be unbounded (a routine
         // holds its whole lexical environment).
@@ -30,5 +31,15 @@ pub(super) fn view_node(v: &Value) -> Result<RakuAstNode, RuntimeError> {
             "literal {}",
             crate::value::type_name::value_type_name(v)
         ))),
+    }
+}
+
+/// The `RakuAST::Literal` holding `v` as it is.
+// Cost: O(1).
+fn literal(v: &Value) -> RakuAstNode {
+    RakuAstNode {
+        origin: Default::default(),
+        class: RakuAstClass::Literal,
+        fields: vec![leaf_field(None, v.clone())],
     }
 }

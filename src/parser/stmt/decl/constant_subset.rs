@@ -555,9 +555,9 @@ fn inline_subset_term_scoped(input: &str, anon: bool) -> PResult<'_, Expr> {
 /// declaration (ADR-20414): the value it gave, or the replay of the unit
 /// variables it reached followed by that value. A literal, a type alias (a
 /// bare type name, which the compiler resolves as an alias), a variable
-/// (whose container the constant binds), a regex (whose value the RakuAST
-/// frontend does not spell as a literal yet, #20558) and an initializer the
-/// loader does not take stay as they are, for the BEGIN-time prologue.
+/// (whose container the constant binds) and an initializer the loader does
+/// not take stay as they are, for the BEGIN-time prologue. A regex it leaves
+/// is a literal the RakuAST frontend carries as it is (#20558).
 // Cost: O(n) besides the run, n = size of `expr`.
 fn constant_value_at_parse(
     input: &str,
@@ -577,7 +577,6 @@ fn constant_value_at_parse(
                 | Expr::ArrayVar(_)
                 | Expr::HashVar(_)
         )
-        || writes_regex(&expr)
     {
         return Ok(expr);
     }
@@ -597,31 +596,6 @@ fn constant_value_at_parse(
             Ok(expr)
         }
     }
-}
-
-/// Whether `expr` writes a regex literal anywhere.
-// Cost: O(n), n = size of `expr`.
-fn writes_regex(expr: &Expr) -> bool {
-    use crate::ast_visit::{Visit, walk_expr};
-    struct Finder(bool);
-    impl<'ast> Visit<'ast> for Finder {
-        fn visit_expr(&mut self, expr: &'ast Expr) {
-            if self.0 {
-                return;
-            }
-            self.0 = matches!(
-                expr,
-                Expr::RegexLiteral { .. }
-                    | Expr::MatchRegex(_)
-                    | Expr::MatchRegexTree { .. }
-                    | Expr::MatchRegexDynamicAdverbs { .. }
-            );
-            walk_expr(self, expr);
-        }
-    }
-    let mut finder = Finder(false);
-    finder.visit_expr(expr);
-    finder.0
 }
 
 /// The keys of a constant's value written as colon pairs -- `:a`, `(:a, :b)`,
