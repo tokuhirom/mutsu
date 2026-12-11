@@ -340,14 +340,22 @@ impl Interpreter {
                 continue;
             }
             let arg = &self.stack[args_base + i];
-            if p.sigilless
-                && !p.value_at_entry
-                && matches!(
-                    arg.view(),
-                    ValueView::VarRef { .. } | ValueView::ContainerRef(_)
-                )
-            {
-                return None;
+            if p.sigilless && !p.value_at_entry {
+                // A sigilless parameter read after an effect binds the
+                // argument's container itself, as the linked-call door does
+                // (#20991): every read of it is a method receiver or an
+                // `nqp::` operand, which reads through the container then.
+                // A by-variable argument has no container of its own to
+                // bind here.
+                if matches!(arg.view(), ValueView::VarRef { .. }) {
+                    return None;
+                }
+                if arg.as_container_ref().is_some() {
+                    let container = arg.clone();
+                    self.bind_ro_param(frame, p, &deref_cell(&container), err)?;
+                    self.trir.ol[frame.obase as usize + p.slot as usize] = container;
+                    continue;
+                }
             }
             let val = deref_cell(arg.unwrap_varref());
             self.bind_ro_param(frame, p, &val, err)?;
