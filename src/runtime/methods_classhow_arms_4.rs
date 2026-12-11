@@ -45,12 +45,22 @@ impl Interpreter {
                 ValueView::Package(name) => name.resolve(),
                 ValueView::Str(name) => name.to_string(),
                 // The type object of `Class.^mixin(R)`: its mixin class.
-                ValueView::Mixin(..) => match self.mixin_class_of_type_object(&args[0]) {
-                    Some(class_name) => class_name,
-                    None => {
-                        return Err(RuntimeError::new("add_method target must be a type object"));
+                ValueView::Mixin(_, composition) => {
+                    match self.mixin_class_of_type_object(&args[0]) {
+                        Some(class_name) => class_name,
+                        // A value mixin (`"x" but R`) has no registered class:
+                        // its type is the composition node, which keeps the
+                        // method for every value of that composition, as
+                        // rakudo's anonymous mixin class does (#20956).
+                        None => {
+                            let name = args[1].to_string_value();
+                            let key = if private { format!("!{name}") } else { name };
+                            composition.add_method(&key, args[2].clone());
+                            self.registry_mut().bump_method_generation();
+                            return Ok(Value::NIL);
+                        }
                     }
-                },
+                }
                 _ => {
                     return Err(RuntimeError::new("add_method target must be a type object"));
                 }
