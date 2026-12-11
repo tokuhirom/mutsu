@@ -163,6 +163,12 @@ fn gist_route(v: &Value) -> GistRoute {
                     visit(k);
                     visit(val);
                 }
+                // A Range renders its endpoints' gist, and an object endpoint
+                // (`0..^$real-object`) needs dispatch for it.
+                ValueView::GenericRange { start, end, .. } => {
+                    visit(start);
+                    visit(end);
+                }
                 // Clone the cell's contents out and drop the guard before
                 // descending: the renderers below hold this very lock across
                 // their recursion, so a cell reached twice would deadlock rather
