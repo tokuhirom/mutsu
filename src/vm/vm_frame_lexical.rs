@@ -100,6 +100,22 @@ impl Interpreter {
             .get(plan_idx as usize)
             .is_some_and(|plan| plan.frame_lexical_value);
         if let Some(target) = self.lexicals.frame_lexical_routines.get(&r) {
+            // Each entry of the scope makes a new clone of the routine
+            // (rakudo): a run-time wrap of the previous entry's clone stays
+            // on it, and this entry starts from a cell of its own
+            // (ADR-20889 W1). The site's prototype chain is adopted again.
+            if let Some(def) = target.def.as_ref()
+                && def.routine_cell.has_wrappers()
+            {
+                let mut fresh = (**def).clone();
+                fresh.routine_cell = def.routine_cell.forked();
+                fresh.routine_cell.edit_wrappers(Vec::clear);
+                let mut target = target.clone();
+                target.def = Some(std::sync::Arc::new(fresh));
+                crate::runtime::cow_table_mut(&mut self.lexicals.frame_lexical_routines)
+                    .insert(r, target);
+            }
+            let target = &self.lexicals.frame_lexical_routines[&r];
             if plan_value {
                 let package = target.package;
                 self.mint_frame_lexical_callable_id(package, r.name);
@@ -203,10 +219,12 @@ impl Interpreter {
         name: Symbol,
     ) -> Option<&Arc<crate::ast::FunctionDef>> {
         let r = code.lexical_routine(name)?;
-        if self.any_routine_wrapped() && self.routine_is_wrapped(name.as_str()) {
+        let def = self.lexicals.frame_lexical_routines.get(&r)?.def.as_ref()?;
+        // A wrapped routine runs its chain (ADR-20889 W1).
+        if self.any_routine_wrapped() && def.routine_cell.has_wrappers() {
             return None;
         }
-        self.lexicals.frame_lexical_routines.get(&r)?.def.as_ref()
+        Some(def)
     }
 
     /// The cold path of a `CallTrir` site whose callee is a frame-lexical
@@ -314,11 +332,6 @@ impl Interpreter {
         site: FrameLexicalCallSite,
         compiled_fns: &CompiledFns,
     ) -> Result<Option<Value>, RuntimeError> {
-        // A wrapper installed through `&name.wrap` intercepts calls by name;
-        // step aside so the ordinary dispatch runs it.
-        if self.any_routine_wrapped() && self.routine_is_wrapped(r.name.as_str()) {
-            return Ok(None);
-        }
         let Some(target) = self.lexicals.frame_lexical_routines.get(&r).cloned() else {
             return Ok(None);
         };
@@ -378,6 +391,15 @@ impl Interpreter {
         call_has_named: bool,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
+        // A wrapped routine runs its wrap chain, which lives on the routine
+        // itself (ADR-20889 W1).
+        if self.any_routine_wrapped()
+            && let Some(def) = target.def.as_ref()
+            && def.routine_cell.has_wrappers()
+        {
+            let routine = self.sub_value_from_function_def((**def).clone());
+            return self.call_sub_value(routine, args);
+        }
         let cf = &target.cf;
         let name_sym = target.name;
         let name = name_sym.as_str();

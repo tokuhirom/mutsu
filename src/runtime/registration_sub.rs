@@ -200,6 +200,42 @@ fn registration_identity(def: &FunctionDef) -> u64 {
 }
 
 impl Interpreter {
+    /// `def`, or, when a run-time `.wrap` left a chain on it, a copy with a
+    /// fresh cell: each execution of a routine's declaration makes a new
+    /// clone of it (rakudo's closure clone per scope entry), and a wrap stays
+    /// on the clone it was made on (ADR-20889 W1).
+    // Cost: O(1) when unwrapped; one `FunctionDef` clone otherwise.
+    fn unwrapped_clone_of(def: std::sync::Arc<FunctionDef>) -> std::sync::Arc<FunctionDef> {
+        if !def.routine_cell.has_wrappers() {
+            return def;
+        }
+        let mut fresh = (*def).clone();
+        fresh.routine_cell = def.routine_cell.forked();
+        fresh.routine_cell.edit_wrappers(Vec::clear);
+        std::sync::Arc::new(fresh)
+    }
+
+    /// Re-register the routine at `fq_sym` as a new clone when a run-time
+    /// wrap is on the current one ([`Self::unwrapped_clone_of`]).
+    // Cost: O(1) when unwrapped; one `FunctionDef` clone and an install
+    // otherwise.
+    fn reclone_wrapped_registration(&mut self, fq_sym: Symbol) {
+        let Some(current) = self.routines().functions.get(&fq_sym).cloned() else {
+            return;
+        };
+        if !current.routine_cell.has_wrappers() {
+            return;
+        }
+        let fresh = Self::unwrapped_clone_of(current);
+        if let Some(entry) = self.dispatch.registered_fn_fingerprints.get_mut(&fq_sym) {
+            entry.1 = fresh.clone();
+        }
+        self.routines_mut()
+            .deref_mut_tables()
+            .install_function(fq_sym, fresh);
+        self.invalidate_fn_resolution_for_keys([fq_sym]);
+    }
+
     /// Whether an `EVAL` forbids a routine declared here to shadow an outer one
     /// of the same name: the `EVAL` unit's own top level may not redeclare what
     /// its caller (or a previous `EVAL`) declared, but a block nested in the unit
@@ -1123,6 +1159,7 @@ impl Interpreter {
                 });
             if already_installed {
                 self.note_registration_callable_id(&self.current_package(), name);
+                self.reclone_wrapped_registration(fq_sym);
                 return Ok(SubRegisterOutcome::Unchanged);
             }
         }
@@ -1180,6 +1217,10 @@ impl Interpreter {
                 // installed, so the map lands in a state it has already been in
                 // and the version stamp should say so rather than name a new one
                 // (#8314, `runtime::function_table`).
+                let cached = Self::unwrapped_clone_of(cached);
+                self.dispatch
+                    .prepared_fn_defs
+                    .insert(fq_sym, (site_fp, cached.clone()));
                 self.routines_mut()
                     .deref_mut_tables()
                     .install_function(fq_sym, cached.clone());
