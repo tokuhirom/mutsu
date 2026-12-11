@@ -442,12 +442,17 @@ impl Interpreter {
 
     /// The user routine a generic call site names when that name is also a
     /// built-in routine's (`my sub parse-base(...)` beside the core
-    /// `parse-base`). `call_function` is the built-in funnel: its arms answer
-    /// a built-in name before any user routine is consulted, so a TRIR body
-    /// calling its own `parse-base` reached the core one. The VM's call op
-    /// resolves the declared routine first (`find_compiled_function_memo`);
-    /// this is that order for `CallGen`. `None` for a name no user routine
-    /// declares, which keeps every other call on the funnel unchanged.
+    /// `parse-base`, a routine-nested `sub emit` beside the core `emit`).
+    /// `call_function` is the built-in funnel: its arms answer a built-in
+    /// name before any user routine is consulted, so a TRIR body calling its
+    /// own `parse-base` reached the core one. The VM's call op resolves the
+    /// declared routine first (`find_compiled_function_memo`); this is that
+    /// order for `CallGen`. The name test is every name a builtin arm
+    /// answers, not only `BUILTIN_FUNCTION_NAMES` (`emit`, `first`, `take`
+    /// have arms but are not on that list, #21045), less the core type
+    /// coercers, which a same-named user sub does not shadow on the VM path
+    /// either. `None` for a name no user routine declares, which keeps every
+    /// other call on the funnel unchanged.
     // Cost: O(1) for a name that is not a built-in's or that no user routine
     // declares; otherwise one candidate resolution, O(c * p), c = the name's
     // candidates, p = their parameters.
@@ -456,7 +461,11 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Result<Option<std::sync::Arc<crate::ast::FunctionDef>>, RuntimeError> {
-        if !Self::is_builtin_function(name) || !self.has_function(name) {
+        if !Self::is_builtin_routine_name(name)
+            || Self::name_is_core_type_coercer(name)
+            || self.is_interpreter_handled_function(name)
+            || !self.has_function(name)
+        {
             return Ok(None);
         }
         self.resolve_function_with_types(name, args)

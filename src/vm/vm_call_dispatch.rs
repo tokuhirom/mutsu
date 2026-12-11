@@ -840,7 +840,7 @@ impl Interpreter {
     /// methods. They are ordinary imported Raku subs from the vendored
     /// `Test.rakumod` now (#7566), so they resolve through the normal
     /// compiled-function path like any other import.
-    pub(super) fn is_interpreter_handled_function(&self, name: &str) -> bool {
+    pub(crate) fn is_interpreter_handled_function(&self, name: &str) -> bool {
         // Internal functions are dispatched by the interpreter's call_function match
         if name.starts_with("__mutsu_") {
             return true;
