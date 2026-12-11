@@ -107,8 +107,8 @@ impl Interpreter {
     /// ADR-18357 stage 1): step the slot word and push the result. Declines
     /// (`false`, nothing consumed) when the slot does not hold an `Int`, when
     /// the step leaves the `i64` range (the generic op wraps a native `int`
-    /// and promotes an untyped one), or when a process-wide store spoiler is
-    /// raised; the generic body then runs as before.
+    /// and promotes an untyped one), or when a store spoiler or name-based
+    /// reader requires the generic body.
     // Cost: O(1).
     #[inline]
     pub(super) fn exec_native_int_step(
@@ -117,7 +117,7 @@ impl Interpreter {
         slot: usize,
         k: IncDec,
     ) -> bool {
-        if !code.native_int_step_slot(slot) {
+        if !code.native_int_step_slot(slot) || code.mirrors_all_params() {
             return false;
         }
         let Some(ValueView::Int(old)) = self.locals.get(slot).map(Value::view) else {
