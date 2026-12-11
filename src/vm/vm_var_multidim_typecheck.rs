@@ -3,8 +3,8 @@
 //! rakudo stores `@a[1;0] = v` as `@a.AT-POS(1).ASSIGN-POS(0, v)`: a missing
 //! `@a[1]` autovivifies an Array that is itself stored into `@a`, so it is
 //! checked against `@a`'s element type first (`my Int @a; @a[1;0] = 1` dies
-//! with "Type check failed for an element of @a[1]; expected Int but got
-//! Array ([])"), and the leaf value is checked against the element type of
+//! with `Type check failed for an element of @a[1]; expected Int but got
+//! Array ([])`), and the leaf value is checked against the element type of
 //! the container that receives it. Both checks run before anything is
 //! written, so a failed store leaves the variable untouched (#21033).
 use super::*;
