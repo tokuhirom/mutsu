@@ -143,6 +143,11 @@ impl Interpreter {
                         data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
                     {
                         wraps.wrapped_family_names.insert(family.to_string());
+                    } else if data.env.contains_key("__mutsu_is_multi_candidate") {
+                        // A candidate's chain is on its declaration's cell; a
+                        // call of the family's name finds it through the
+                        // family's dispatcher (#21058).
+                        wraps.wrapped_family_names.insert(data.name.resolve());
                     }
                     data.routine_cell.clone()
                 }

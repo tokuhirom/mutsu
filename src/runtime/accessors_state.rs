@@ -369,7 +369,11 @@ impl Interpreter {
             if let ValueView::Sub(data) = Self::unwrap_callable_mixin(family.clone()).view()
                 && data.env.contains_key("__mutsu_multi_dispatch_name")
             {
-                return self.has_wrap_chain(&data).then_some(family);
+                // A wrapped candidate (`&name.candidates[0].wrap`) runs its
+                // chain when the dispatcher calls it (#21058).
+                let candidate_wrapped = Self::captured_dispatch_candidates(&data)
+                    .is_some_and(|cands| Self::captured_candidate_wrapped(&cands));
+                return (self.has_wrap_chain(&data) || candidate_wrapped).then_some(family);
             }
         }
         if let Some(local) = self.env.get(&format!("&{name}"))
