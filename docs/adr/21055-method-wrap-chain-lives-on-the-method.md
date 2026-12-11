@@ -1,6 +1,6 @@
 # ADR-21055: A method's wrap chain lives on the method
 
-- **Status**: Proposed
+- **Status**: Accepted (M1, D1) (maintainer decision, 2026-12-11, [comment on #21061](https://github.com/tokuhirom/mutsu/pull/21061#issuecomment-7636143780))
 - **Issue**: [#21055](https://github.com/tokuhirom/mutsu/issues/21055); carrier
   [#20166](https://github.com/tokuhirom/mutsu/issues/20166)
 - **Relates to**: ADR-20889 (W1: a routine's wrap chain lives in its `RoutineCell`; §4 leaves
