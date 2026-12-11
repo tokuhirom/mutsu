@@ -76,11 +76,13 @@ fn subst_mutate_row(
         return None;
     }
     // `Str.subst-mutate` binds its invocant as a writable container: a
-    // receiver with no binding (a literal) matches no candidate.
-    if place
-        .name()
-        .is_none_or(|name| interp.name_is_readonly_binding(name))
-    {
+    // receiver with no binding and no location (a literal, a read-only
+    // accessor's value) matches no candidate.
+    let writable = match place.name() {
+        Some(name) => !interp.name_is_readonly_binding(name),
+        None => place.receiver_cell().is_some(),
+    };
+    if !writable {
         return Some(Err(
             crate::runtime::methods_signature_errors::builtin_method_needs_mutable(
                 place.value(),
@@ -107,7 +109,9 @@ fn cool_subst_mutate_row(
     args: &[Value],
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    if matches!(place.value().view(), ValueView::Str(_)) || place.name().is_none() {
+    if matches!(place.value().view(), ValueView::Str(_))
+        || (place.name().is_none() && place.receiver_cell().is_none())
+    {
         return None;
     }
     if place
@@ -172,9 +176,28 @@ fn subst_mutate(
         interp.dispatch_match_method(target, &match_args)?
     };
     if store_on_miss || ret.truthy() {
-        place.assign(interp, new_str);
+        match place.receiver_cell() {
+            // An element or an `is rw` attribute reached as a location
+            // (`@a[0].subst-mutate`, `$o.s.subst-mutate`): a store that
+            // obeys the container's constraint like any assignment to it.
+            Some(cell) => {
+                if let Some(Err(err)) = interp.assign_lvalue_container(cell, new_str) {
+                    return Err(err);
+                }
+            }
+            None => place.assign(interp, new_str),
+        }
     }
     Ok(ret)
+}
+
+/// Whether a method of this name binds its invocant `is rw` to replace the
+/// value it holds (`Str.subst-mutate`): a receiver that is a subscript or an
+/// `is rw` accessor is then compiled as the element's or attribute's location,
+/// so the row can store the new value through it (ADR-13823's producers).
+// Cost: O(1), one name compare.
+pub(crate) fn writes_receiver_value(name: &str) -> bool {
+    name == "subst-mutate"
 }
 
 /// `$s.substr-rw(...)` outside an assignment: hand back the same write-through

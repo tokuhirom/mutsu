@@ -21,7 +21,7 @@ impl Compiler {
     /// `is rw` parameter can bind them after the argument list is spread.
     pub(super) fn compile_slip_operand(&mut self, operand: &Expr) {
         self.compile_expr(operand);
-        self.mark_trailing_index_as_invocant_ref(operand, false, true);
+        self.mark_trailing_index_as_invocant_ref(operand, false, true, false);
     }
 
     /// For each of `args`, whether it is a `|EXPR` slip to flatten after the

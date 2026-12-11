@@ -46,6 +46,7 @@ impl Interpreter {
         is_positional: bool,
         vivify: bool,
         slice_cells: bool,
+        want_cell: bool,
     ) -> Result<(), RuntimeError> {
         // A Junction key threads the whole load over its values: every addressed
         // element is vivified to an `Array` and the call autothreads over a
@@ -64,7 +65,7 @@ impl Interpreter {
             for v in values.iter() {
                 self.stack.push(container.clone());
                 self.stack.push(v.clone());
-                self.exec_index_invocant_ref_op(is_positional, true, false)?;
+                self.exec_index_invocant_ref_op(is_positional, true, false, false)?;
                 let element = self.stack.pop().unwrap_or(Value::NIL);
                 elems.push(self.vivify_element_array(element)?);
             }
@@ -90,7 +91,9 @@ impl Interpreter {
             }
             return Ok(());
         }
-        if (vivify || crate::runtime::raw_invocant::any_raw_invocant_method_possible())
+        if (vivify
+            || want_cell
+            || crate::runtime::raw_invocant::any_raw_invocant_method_possible())
             && let Some(cell) = self.take_subscript_element_cell(is_positional, vivify)
         {
             if vivify {

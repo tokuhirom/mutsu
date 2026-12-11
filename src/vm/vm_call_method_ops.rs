@@ -1343,7 +1343,10 @@ impl Interpreter {
         // (`@a[2].push`, `%h<k>.ASSIGN-KEY`) is remembered before it is
         // decontainerized, so an `Any:U` row can store the fresh container
         // through it.
-        let receiver_cell = (crate::builtins::method_table::vivifies_undefined_receiver(method)
+        // A method that replaces its receiver's value (`subst-mutate`) keeps
+        // the location the same way, to store the new value through it.
+        let receiver_cell = ((crate::builtins::method_table::vivifies_undefined_receiver(method)
+            || crate::builtins::method_table::writes_receiver_value(method))
             && matches!(
                 target.view(),
                 ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. }
@@ -1355,6 +1358,7 @@ impl Interpreter {
         // refuses the Array). A typed-container element constraint is handled by
         // the subscript producer, which stores the typed container itself.
         if let Some(cell) = &receiver_cell
+            && crate::builtins::method_table::vivifies_undefined_receiver(method)
             && let Some((ty, sigil)) = cell
                 .hash_entry_locate()
                 .and_then(|t| t.element_constraint())
@@ -2239,7 +2243,12 @@ impl Interpreter {
                         return Err(RuntimeError::assignment_ro_type_object(&type_name));
                     }
                     let mut place = match &receiver_cell {
-                        Some(cell) if undefined_element => {
+                        Some(cell)
+                            if undefined_element
+                                || crate::builtins::method_table::writes_receiver_value(
+                                    method,
+                                ) =>
+                        {
                             crate::builtins::method_table::ReceiverPlace::cell(cell, &detached)
                         }
                         _ => crate::builtins::method_table::ReceiverPlace::detached(&mut detached),

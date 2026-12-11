@@ -121,6 +121,7 @@ pub(crate) use mutating::autoviv::{
     vivifies_undefined_receiver, writes_undefined_receiver_binding,
 };
 pub(crate) use mutating::subscript_bind::bind_key_in;
+pub(crate) use mutating::text::writes_receiver_value;
 pub(crate) use scalars::{
     blob, coerce, complex_math, numeric_base, numeric_coerce, numify, real, real_misc, str,
     str_numeric, str_search, truth,

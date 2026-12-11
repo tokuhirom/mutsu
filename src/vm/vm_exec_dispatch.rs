@@ -5076,8 +5076,9 @@ impl Interpreter {
                 is_positional,
                 vivify,
                 slice_cells,
+                cell,
             } => {
-                self.exec_index_invocant_ref_op(*is_positional, *vivify, *slice_cells)?;
+                self.exec_index_invocant_ref_op(*is_positional, *vivify, *slice_cells, *cell)?;
                 *ip += 1;
             }
             // Cost: O(1) (element cell for a single index), otherwise as Index.

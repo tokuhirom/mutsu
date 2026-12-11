@@ -271,7 +271,7 @@ impl Compiler {
             } = expr
             && crate::ast::subscript_adverb::subscript_what(target, index) == "slice"
         {
-            self.mark_trailing_index_as_invocant_ref(expr, false, true);
+            self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
         }
         if !name.starts_with('@')
             && !name.starts_with('%')
