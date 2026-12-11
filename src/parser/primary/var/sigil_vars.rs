@@ -840,6 +840,12 @@ pub(crate) fn code_var(input: &str) -> PResult<'_, Expr> {
             },
         ));
     }
+    if let Ok((suffix, _)) = parse_qualified_ident_with_hyphens(input)
+        && let Some((rest, name)) =
+            crate::parser::stmt::parse_extended_sub_name(input, suffix, true)
+    {
+        return Ok((rest, Expr::CodeVar(name)));
+    }
     // Handle package-qualified code refs: &SETTING::OUTER::...::name
     // or &CALLER::SETTING::OUTER::...::name
     if let Ok((_, first_ident)) = parse_ident_with_hyphens(input)

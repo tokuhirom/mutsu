@@ -351,6 +351,41 @@ impl Interpreter {
         self.set_current_package(saved_package);
         Ok(())
     }
+
+    /// Run the `BEGIN`s written directly in the role body `role_name`, once,
+    /// as the role is declared: in the role's package, with `$?ROLE` naming
+    /// it, as rakudo runs them while it parses the body. Composition skips
+    /// them, and a later registration of the same declaration `role_id` (a
+    /// role declared in a routine) does not run them again (#21001). A `BEGIN` the parse ran, or the prologue lifted, is no
+    /// longer in the body.
+    // Cost: O(b) plus each BEGIN's run, b = deferred body statements.
+    pub(crate) fn run_role_body_begins(
+        &mut self,
+        role_name: &str,
+        role_id: u64,
+        deferred_body_ops: &[crate::opcode::DeferredBodyOp],
+    ) -> Result<(), RuntimeError> {
+        let begins = deferred_body_ops
+            .iter()
+            .filter(|op| op.kind == crate::opcode::DeferredBodyOpKind::Begin)
+            .filter_map(|op| op.chunk.as_ref());
+        let mut begins = begins.peekable();
+        if begins.peek().is_none()
+            || !self.registry_mut().role_body_begins_run.insert(role_id)
+        {
+            return Ok(());
+        }
+        let saved_package = self.current_package().to_string();
+        self.set_current_package(role_name.to_string());
+        let result = self.with_role_body_role_var(role_name, |interp| {
+            for chunk in begins {
+                interp.run_compiled_block_raw(&chunk.code, &chunk.fns)?;
+            }
+            Ok(())
+        });
+        self.set_current_package(saved_package);
+        result
+    }
 }
 
 /// Whether `trait_name` is a user routine trait: one a `trait_mod:<is>`

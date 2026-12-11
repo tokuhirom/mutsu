@@ -1155,6 +1155,7 @@ mod helpers_control_flow;
 mod helpers_do_expr;
 mod helpers_dynamic;
 mod helpers_method_body;
+mod inner_routine_escape;
 mod literal_index_assign;
 mod method_body_captures;
 mod pending_dynamics;

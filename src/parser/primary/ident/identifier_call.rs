@@ -22,7 +22,7 @@ use crate::parser::primary::ident::predicates::{
     balanced_paren_text, is_expr_listop, is_infix_word_op, is_keyword, is_listop,
     is_require_terminator, is_stmt_modifier_ahead, is_unspace_before_postfix,
     is_zero_arg_callable_builtin, keyword_as_function_error, looks_like_binding, parens_then_block,
-    starts_with_term_keyword, try_extend_colon_name,
+    starts_with_term_keyword,
 };
 use crate::parser::primary::ident::statement_terminator::restore_statement_terminator;
 use crate::parser::primary::ident::supply::supply_block;
@@ -663,43 +663,15 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
 
     // Try to extend the identifier with colon-pair adverbs (e.g. meow:foo<bar>)
     // if the extended name matches a known user-defined sub.
+    let rest = if let Some((extended_rest, extended_name)) =
+        crate::parser::stmt::parse_extended_sub_name(input, rest, false)
+        && crate::parser::stmt::simple::is_user_declared_sub(&extended_name)
     {
-        let (extended_rest, extended_name) = try_extend_colon_name(rest, &name);
-        if extended_name != name
-            && crate::parser::stmt::simple::is_user_declared_sub(&extended_name)
-        {
-            let (r, _) = ws(extended_rest)?;
-            if let Some(r) = r.strip_prefix('(') {
-                let (r, _) = ws(r)?;
-                let full_name = Symbol::intern(&extended_name);
-                if let Some(r) = r.strip_prefix(')') {
-                    return Ok((
-                        r,
-                        Expr::Call {
-                            name: full_name,
-                            args: vec![],
-                            listop: false,
-                        },
-                    ));
-                }
-                let (r, args) = crate::parser::primary::parse_call_arg_list(r)?;
-                let (r, _) = ws(r)?;
-                let Some(r) = r.strip_prefix(')') else {
-                    return Err(PError::expected("')'"));
-                };
-                return Ok((
-                    r,
-                    Expr::Call {
-                        name: full_name,
-                        args,
-                        listop: false,
-                    },
-                ));
-            }
-            // No parens — bare reference
-            return Ok((extended_rest, Expr::BareWord(extended_name)));
-        }
-    }
+        name = extended_name;
+        extended_rest
+    } else {
+        rest
+    };
 
     // `undef` as a value is obsolete Perl 5 syntax. A following `(` makes it a
     // routine call instead (e.g. `sub undef {}; undef()`), so only flag the

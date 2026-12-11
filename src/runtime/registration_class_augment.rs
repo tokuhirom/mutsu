@@ -671,6 +671,9 @@ impl Interpreter {
                         }
                     }
                 }
+                // `also does R;` in the body composes like a `does R` on the
+                // augment declaration itself, after the body's own methods.
+                Stmt::DoesDecl { .. } => {}
                 // Sub declarations in the class body should persist across scope
                 // boundaries so that methods can call them. Use run_block_raw
                 // instead of eval_block_value to avoid function registry rollback.
@@ -703,8 +706,12 @@ impl Interpreter {
         // (`augment class Str does Rotate { }`): copy each role's methods
         // (including those of its parent roles) onto the augmented class, and
         // record the composition so `.^roles`/`does` introspection sees it.
-        for role_name in does_roles {
-            self.compose_role_into_augmented_class(name, role_name);
+        let body_roles = body.iter().filter_map(|stmt| match stmt {
+            Stmt::DoesDecl { name, .. } => Some(name.resolve()),
+            _ => None,
+        });
+        for role_name in does_roles.iter().cloned().chain(body_roles) {
+            self.compose_role_into_augmented_class(name, &role_name);
         }
 
         // Augmentation is a declaration boundary just like an ordinary class
@@ -1834,7 +1841,8 @@ impl Interpreter {
                 // own plain `sub`s are registered there at declaration, and a
                 // statement that calls one finds it there -- see the twin in
                 // `run_composed_role_deferred_body` (#13645).
-                crate::opcode::DeferredBodyOpKind::Plain => Some(type_owner),
+                crate::opcode::DeferredBodyOpKind::Plain
+                | crate::opcode::DeferredBodyOpKind::Begin => Some(type_owner),
             };
             let is_use_or_need = matches!(op.raw, Stmt::Use { .. } | Stmt::Need { .. });
             if let Some(pkg) = body_pkg {

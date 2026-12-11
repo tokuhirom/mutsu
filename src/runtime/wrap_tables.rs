@@ -1,0 +1,196 @@
+//! The routine `.wrap` tables of the `dispatch` subsystem (ADR-10779,
+//! ADR-20889 W1): which routine cells hold a wrap chain, the routines reached
+//! by name only, the multi families' cells, and the static prototypes a
+//! parse-time `BEGIN` left.
+
+use super::*;
+/// The routine `.wrap` state of the program (ADR-17216: world, shared by
+/// every thread through [`super::dispatch_state::DispatchState::wraps`]). A routine's chain lives in
+/// its own `RoutineCell` (ADR-20889 W1); these tables only index the cells.
+#[derive(Clone, Default)]
+pub(crate) struct WrapTables {
+    /// Every routine cell a wrapper was ever stored on, by
+    /// [`crate::value::RoutineCell::key`]: the chains' GC root (ADR-17216),
+    /// and the cells a mixin replacement walks (`update_mixin_in_wraps`).
+    pub(crate) wrapped_cells: HashMap<usize, crate::value::RoutineCell>,
+    /// A routine reached by name only, which has no registration cell of its
+    /// own: a native routine or a proto/token name handle, wrapped through a
+    /// forwarding `Sub` (`routine_dispatch_sub`). The first such `Sub` is
+    /// kept under the name it dispatches to; its cell is the routine's.
+    pub(crate) handle_routines: HashMap<String, Value>,
+    /// The names of multi families a dispatcher of which was ever wrapped:
+    /// a by-name call of one of them builds the family's dispatcher to read
+    /// its cell (`wrapped_sub_for_call`). Only an index; the chain is on the
+    /// family's cell.
+    pub(crate) wrapped_family_names: HashSet<String>,
+    /// The family cell of each multi declaration that anchored a family, by
+    /// its compiled body (shared by every registration of the declaration):
+    /// a family's proto is one object per declaration, not per scope entry,
+    /// as on rakudo. The weak body tells a reused address from its own.
+    pub(crate) family_cells:
+        HashMap<usize, (std::sync::Weak<crate::compiled_lazy::LazyFn>, crate::value::RoutineCell)>,
+    /// The handles of wraps made while a `BEGIN` ran: they belong to the
+    /// routine's declaration, so every clone of it made later keeps them
+    /// ([`Interpreter::fresh_clone_cell`]); a run-time wrap stays on the
+    /// clone it was made on.
+    pub(crate) static_handles: rustc_hash::FxHashSet<u64>,
+    /// The static prototypes of scope routine declarations a parse-time
+    /// `BEGIN` changed, by declaration site (ADR-20879 R1).
+    pub(crate) site_prototypes:
+        HashMap<u64, super::scope_routine_prototype::ScopeRoutinePrototype>,
+    /// The dispatchees (by `Sub` id) a site prototype's `proto` registered
+    /// ahead of their anchor, the scope candidate at the key site they
+    /// follow in source: when it registers, they move behind it (#20934).
+    pub(crate) anchored_dispatchees: HashMap<u64, Vec<u64>>,
+}
+
+/// The name a forwarding `Sub` dispatches to, when `data` is one: a code
+/// value of a routine reached by name only (`routine_dispatch_sub`,
+/// `core_routine_sub`), which has no registration cell of its own. A multi
+/// family's dispatcher is not one: it carries its family's cell
+/// (`sub_value_from_multi_candidates`), unless it has no candidate to anchor
+/// it (a `proto` with none yet).
+// Cost: O(1), three env probes.
+pub(crate) fn handle_routine_name(data: &crate::value::SubData) -> Option<String> {
+    // An `.assuming` carrier is a code object of its own.
+    if !data.body.is_empty()
+        || !data.assumed_positional.is_empty()
+        || !data.assumed_named.is_empty()
+    {
+        return None;
+    }
+    let carrier = data
+        .env
+        .get("__mutsu_wrap_name")
+        .or_else(|| data.env.get_sym(crate::symbol::wk::routine_name_marker()))
+        .or_else(|| {
+            // A dispatcher with no candidate has no family cell to carry.
+            match data.env.get("__mutsu_multi_dispatch_candidates").map(Value::view) {
+                Some(ValueView::Array(items, _)) if !items.is_empty() => None,
+                _ => data.env.get("__mutsu_multi_dispatch_name"),
+            }
+        })?;
+    match carrier.view() {
+        ValueView::Str(name) if !name.is_empty() => Some(name.to_string()),
+        _ => None,
+    }
+}
+
+impl Interpreter {
+    /// The cell routine `data`'s wrap chain lives in: its own registration
+    /// cell, or, for a routine reached by name only, the cell of the
+    /// forwarding `Sub` first wrapped under that name.
+    // Cost: O(1).
+    pub(crate) fn wrap_cell_of(&self, data: &crate::value::SubData) -> crate::value::RoutineCell {
+        if let Some(name) = handle_routine_name(data)
+            && let Some(kept) = self.dispatch.wraps.read().handle_routines.get(&name)
+            && let ValueView::Sub(kept) = Self::unwrap_callable_mixin(kept.clone()).view()
+        {
+            return kept.routine_cell.clone();
+        }
+        data.routine_cell.clone()
+    }
+
+    /// Apply `f` to the wrap chain of routine `target` (its `data`), and
+    /// record the cell as wrapped. A routine reached by name only keeps
+    /// `target` as the forwarding `Sub` of its name on its first wrap.
+    // Cost: O(1) plus `f`.
+    pub(crate) fn edit_wrap_chain<R>(
+        &mut self,
+        target: &Value,
+        data: &crate::value::SubData,
+        f: impl FnOnce(&mut Vec<(u64, Value)>) -> R,
+    ) -> R {
+        let handle_name = handle_routine_name(data);
+        let cell = self.dispatch.write_wraps(|wraps| {
+            let cell = match &handle_name {
+                Some(name) => {
+                    let kept = wraps
+                        .handle_routines
+                        .entry(name.clone())
+                        .or_insert_with(|| target.clone());
+                    match Self::unwrap_callable_mixin(kept.clone()).view() {
+                        ValueView::Sub(kept) => kept.routine_cell.clone(),
+                        _ => data.routine_cell.clone(),
+                    }
+                }
+                None => {
+                    if let Some(ValueView::Str(family)) =
+                        data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
+                    {
+                        wraps.wrapped_family_names.insert(family.to_string());
+                    }
+                    data.routine_cell.clone()
+                }
+            };
+            wraps.wrapped_cells.insert(cell.key(), cell.clone());
+            cell
+        });
+        let result = cell.edit_wrappers(f);
+        // The name-keyed call caches bypass the chain: the next call
+        // re-resolves.
+        self.invalidate_fn_resolution();
+        result
+    }
+
+    /// The cell a multi family anchored by candidate `cand` (its
+    /// first-declared one) keeps its `.wrap` chain in (ADR-20889 W1): one per
+    /// declaration of `cand`, whichever registration of it this is.
+    // Cost: O(1).
+    pub(crate) fn family_cell_of(&self, cand: &FunctionDef) -> crate::value::RoutineCell {
+        if let Some(code) = &cand.dispatchee
+            && let ValueView::Sub(data) = code.view()
+        {
+            return data.routine_cell.family_cell(Default::default);
+        }
+        cand.routine_cell.family_cell(|| {
+            let Some(body) = cand.compiled.as_ref().map(|body| body.source()) else {
+                return Default::default();
+            };
+            let key = std::sync::Arc::as_ptr(body) as usize;
+            self.dispatch.wraps.write(|wraps| {
+                match wraps.family_cells.get(&key) {
+                    Some((weak, cell)) if weak.strong_count() > 0 => cell.clone(),
+                    _ => {
+                        let cell = crate::value::RoutineCell::default();
+                        wraps
+                            .family_cells
+                            .insert(key, (std::sync::Arc::downgrade(body), cell.clone()));
+                        cell
+                    }
+                }
+            })
+        })
+    }
+
+    /// The cell of a new clone of the routine whose cell is `cell`, made when
+    /// its declaration runs again (a new entry of its scope): it starts from
+    /// `cell`'s composition and keeps only the wraps a `BEGIN` made.
+    // Cost: O(c), c = entries of the chain.
+    pub(crate) fn fresh_clone_cell(
+        &self,
+        cell: &crate::value::RoutineCell,
+    ) -> crate::value::RoutineCell {
+        let fresh = cell.forked();
+        let wraps = self.dispatch.wraps.read();
+        fresh.edit_wrappers(|chain| chain.retain(|(h, _)| wraps.static_handles.contains(h)));
+        fresh
+    }
+
+    /// An owned copy of routine `data`'s wrap chain, if it has one: a caller
+    /// runs the wrappers, which may wrap or unwrap in turn.
+    // Cost: O(c), c = wrappers in the chain; O(1) when nothing was wrapped.
+    pub(crate) fn wrap_chain_of(&self, data: &crate::value::SubData) -> Option<Vec<(u64, Value)>> {
+        if !crate::value::RoutineCell::any_wrapped() {
+            return None;
+        }
+        self.wrap_cell_of(data).wrappers()
+    }
+}
+
+/// A wrap handle id no other wrap of this process has had, on any thread.
+// Cost: O(1), one atomic increment.
+pub(crate) fn next_wrap_handle_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}

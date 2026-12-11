@@ -495,6 +495,9 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
         Stmt::Phaser { kind, .. } => *kind == PhaserKind::Begin,
         Stmt::Use { .. } | Stmt::Need { .. } | Stmt::Import { .. } => !is_positional_pragma(stmt),
         Stmt::VarDecl { constant, .. } => constant.is_some(),
+        // Rakudo applies an `augment` while it compiles the enclosing code,
+        // so code ahead of it already sees what it adds (#20975).
+        Stmt::AugmentClass { .. } => true,
         Stmt::SyntheticBlock(inner) => is_will_begin_group(inner),
         // A user `trait_mod:<is>` runs when the declaration is compiled, so its
         // argument sees the unit's lexicals in their static state (#14146).

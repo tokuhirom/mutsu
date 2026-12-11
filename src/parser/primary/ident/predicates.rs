@@ -1,5 +1,5 @@
 use crate::parser::helpers::consume_unspace;
-use crate::parser::parse_result::{PError, take_while1};
+use crate::parser::parse_result::PError;
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -732,30 +732,6 @@ pub(crate) fn parens_then_block(input: &str) -> bool {
         return false;
     }
     input[idx..].trim_start().starts_with('{')
-}
-
-/// Try to extend an identifier with colon-pair adverbs (e.g. `meow:foo<bar>`).
-/// Returns the extended name and remaining input, or the original name and input unchanged.
-pub(crate) fn try_extend_colon_name<'a>(input: &'a str, base: &str) -> (&'a str, String) {
-    let mut rest = input;
-    let mut name = base.to_string();
-    while rest.starts_with(':') && !rest.starts_with(":<") && !rest.starts_with(":<<") {
-        let r = &rest[1..];
-        // Try to parse identifier part
-        if let Ok((r2, part)) =
-            take_while1(r, |c: char| c.is_alphanumeric() || c == '_' || c == '-')
-            && let Some(after_open) = r2.strip_prefix('<')
-            && let Some(end) = after_open.find('>')
-        {
-            name.push(':');
-            name.push_str(part);
-            name.push_str(&r2[..=end + 1]);
-            rest = &r2[end + 2..];
-            continue;
-        }
-        break;
-    }
-    (rest, name)
 }
 
 /// Build the X::Comp::Group error for a statement-control keyword used as a

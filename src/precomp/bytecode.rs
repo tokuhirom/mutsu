@@ -59,6 +59,9 @@ pub(crate) struct CompileLatches {
     /// A reader of the immediate caller's frame by name (#14337).
     #[serde(default)]
     pub(crate) caller_frame_read: bool,
+    /// A reader that can reach past the immediate caller's frame (#7565).
+    #[serde(default)]
+    pub(crate) deep_caller_read: bool,
     pub(crate) dispatcher: bool,
 }
 

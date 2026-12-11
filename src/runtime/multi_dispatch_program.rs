@@ -258,7 +258,8 @@ impl Interpreter {
                             }),
                         }
                     } else if !self.native_dispatch_arg_matches(tc, args, Some(idx))
-                        || !self.param_constraint_accepts(tc, &arg)
+                        // A check that threw is the general walk's to raise.
+                        || !self.param_constraint_accepts(tc, &arg).ok()?
                     {
                         nominal_ok = false;
                     }
@@ -351,7 +352,7 @@ impl Interpreter {
             let ok = step.nominal_ok
                 && self.with_candidate_scope(&step.def, |this| {
                     this.run_value_checks(args, &step.def.param_defs, &step.checks)
-                });
+                })?;
             if !ok {
                 continue;
             }
@@ -387,21 +388,21 @@ impl Interpreter {
         args: &[Value],
         param_defs: &[ParamDef],
         checks: &[ValueCheck],
-    ) -> bool {
+    ) -> Result<bool, RuntimeError> {
         for check in checks {
             match check {
                 ValueCheck::Type { arg, constraint } => {
                     let value =
                         crate::runtime::types::unwrap_varref_value_for_dispatch(&args[*arg]);
-                    if !self.type_matches_value(constraint, &value) {
-                        return false;
+                    if !self.type_matches_value_checked(constraint, &value)? {
+                        return Ok(false);
                     }
                 }
                 ValueCheck::Where { arg, param } => {
                     let value =
                         crate::runtime::types::unwrap_varref_value_for_dispatch(&args[*arg]);
                     if !self.simple_where_holds(&param_defs[*param], value) {
-                        return false;
+                        return Ok(false);
                     }
                 }
                 ValueCheck::IntCompare {
@@ -413,14 +414,14 @@ impl Interpreter {
                         crate::runtime::types::unwrap_varref_value_for_dispatch(&args[*arg]);
                     let holds = match self.topic_int_compare_holds(*cmp, &value) {
                         Some(holds) => holds,
-                        None => self.type_matches_value(constraint, &value),
+                        None => self.type_matches_value_checked(constraint, &value)?,
                     };
                     if !holds {
-                        return false;
+                        return Ok(false);
                     }
                 }
             }
         }
-        true
+        Ok(true)
     }
 }

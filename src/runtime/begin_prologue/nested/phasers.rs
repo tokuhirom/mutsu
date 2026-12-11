@@ -62,7 +62,9 @@
 //!   package's declaration in the prologue, so the package is composed by then.
 //! - **In a role, or a class declared in code.** Lifted to the prologue with no
 //!   package, as the `INIT`s of such a type are. A body that reads `self`, a
-//!   `$?` variable or `$*PACKAGE` stays where it is.
+//!   `$?` variable or `$*PACKAGE` stays where it is; in a role body it then
+//!   runs once, in the role's package, as the role is declared, not per
+//!   composition (`Interpreter::run_role_body_begins`, #21001).
 
 use super::routines::{Dependencies, FrameBlock};
 use super::{Binding, BindingKind, Frame, Walker};
@@ -272,12 +274,14 @@ impl Walker<'_> {
                 // A class is walked in any body; a package only in a package.
                 Stmt::ClassDecl { .. } => true,
                 Stmt::Package { .. } => in_package,
-                // A role's BEGIN is lifted to the prologue.
+                // A role's BEGIN is lifted to the prologue. One that stays
+                // runs as the role is declared (#21001), so the role is
+                // declared in the prologue too.
                 Stmt::Phaser {
                     kind: PhaserKind::Begin,
                     ..
                 } => {
-                    declares_begin |= in_package;
+                    declares_begin |= in_package || in_role;
                     !in_package
                 }
                 // A role's own variable with a user trait: its lift gives the

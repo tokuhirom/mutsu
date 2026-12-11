@@ -1,12 +1,16 @@
-//! Calling a subset's `where` predicate as a closure.
+//! Calling a subset's `where` predicate as a closure, and the fallible type
+//! check that lets an exception thrown by such a predicate escape.
 
 use super::*;
 
 impl Interpreter {
     /// Run a callable subset predicate on `arg` and report whether it accepts
-    /// it. A predicate that dies, or returns an unhandled `Failure` (`fail
-    /// "msg"` in its body), rejects the value and records why in
-    /// `why` so the type-check error can report it.
+    /// it. A predicate that throws (`die`, or `fail` in its block body, which
+    /// is no routine to return a `Failure` from) rejects the value and records
+    /// the exception in `why`; the fallible checks
+    /// ([`Self::type_matches_value_checked`]) raise it, as rakudo lets it
+    /// propagate out of every type check. A returned `Failure` is just a false
+    /// verdict, as `Failure.Bool` is in rakudo.
     // Cost: O(1) plus the predicate's own body.
     pub(super) fn call_subset_predicate(
         &mut self,
@@ -22,18 +26,30 @@ impl Interpreter {
             self.call_sub_value(callable, vec![arg])
         };
         match called {
-            Ok(v) => {
-                if let Some(e) = self.failure_to_runtime_error_if_unhandled(&v) {
-                    super::type_matching::record_subset_where_fail(why, e);
-                    false
-                } else {
-                    v.truthy()
-                }
-            }
+            Ok(v) => v.truthy(),
             Err(e) => {
                 super::type_matching::record_subset_where_fail(why, e);
                 false
             }
+        }
+    }
+
+    /// [`Self::type_matches_value`], raising the exception a subset's `where`
+    /// predicate threw instead of reading it as a mismatch. Rakudo propagates
+    /// such an exception out of parameter binding, multi dispatch, smartmatch
+    /// and assignment alike (`my subset S where { die "x" }; 1 ~~ S` dies with
+    /// `x`), so those funnels check through this.
+    // Cost: as `type_matches_value`.
+    pub(crate) fn type_matches_value_checked(
+        &mut self,
+        constraint: &str,
+        value: &Value,
+    ) -> Result<bool, RuntimeError> {
+        let mut why = None;
+        let matched = self.type_matches_value_why(constraint, value, &mut why);
+        match why {
+            Some(e) if !matched => Err(*e),
+            _ => Ok(matched),
         }
     }
 }

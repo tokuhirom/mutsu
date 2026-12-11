@@ -6,57 +6,6 @@ impl Interpreter {
         self.push_caller_env_with_code(None);
     }
 
-    /// Copy the slot-only locals of the frame that is making this call (returned, for the `caller_env_stack` / `callframe_stack` entries pushed right
-    /// after), so a by-name read of the immediate caller (`CALLER::<$x>`, `CALLER::`, `callframe`)
-    /// sees them although no store mirrored them into `env` (#14337, #15048).
-    ///
-    /// `caller_code` is the address of the calling frame's live `CompiledCode`
-    /// and `caller_base` the base of its slot window (`VmCallFrame::caller_code`
-    /// / `saved_locals_base` for a call that already opened its frame, else the
-    /// executing frame). Nothing is copied when the caller's chunk mirrors every
-    /// store anyway. The entries hold them in a scoped overlay, so the flush
-    /// costs O(k) in the copied locals, never a copy of the whole env.
-    // Cost: O(k), k = the calling frame's slot-only locals; O(1) when none exist.
-    fn flush_calling_frame_slots(
-        &self,
-        caller_code: usize,
-        caller_base: usize,
-    ) -> Vec<(crate::symbol::Symbol, Value)> {
-        if caller_code == 0 {
-            return Vec::new();
-        }
-        // SAFETY: `caller_code` is the address of the calling frame's
-        // `CompiledCode`, which stays alive while the frame waits for this call to
-        // return (see `VmCallFrame::caller_code`, `Interpreter::running_code`).
-        let code = unsafe { &*(caller_code as *const crate::opcode::CompiledCode) };
-        if code.mirrors_all_params() {
-            return Vec::new();
-        }
-        let mut flushed: Vec<(crate::symbol::Symbol, Value)> = Vec::new();
-        for (slot, sym) in code.locals_sym.iter().enumerate() {
-            if code.needs_env_sync.get(slot).copied().unwrap_or(true) {
-                continue;
-            }
-            let Some(value) = self.locals.absolute_slot(caller_base + slot) else {
-                break;
-            };
-            // A slot nothing has written yet is a declaration still to come: by
-            // name it must not hide an outer variable of the same name.
-            if value.is_nil() {
-                continue;
-            }
-            // Only the names a store would have mirrored: plain user variables.
-            // `self`, `?CLASS`, `$_`, `$!`, `$/` and the internal keys are the
-            // frame's own state, and an env key by their name would mislead the
-            // readers that look those up env-first (ADR-14792).
-            if !sym.with_str(|name| name != "self" && crate::opcode::is_plain_user_var_name(name)) {
-                continue;
-            }
-            flushed.push((*sym, value.clone()));
-        }
-        flushed
-    }
-
     /// Push caller env with an explicit code (Sub) value for the current frame.
     pub(crate) fn push_caller_env_with_code(&mut self, code: Option<Value>) {
         let frame = (self.current_code, self.locals.base());
@@ -65,7 +14,7 @@ impl Interpreter {
         } else {
             Vec::new()
         };
-        self.push_caller_env_entry(code, flushed, frame);
+        self.push_caller_env_entry(code, flushed, frame, false);
     }
 
     /// [`Self::push_caller_env`] for a call whose callee frame is already open:
@@ -77,33 +26,17 @@ impl Interpreter {
         } else {
             Vec::new()
         };
-        self.push_caller_env_entry(None, flushed, (caller_code, caller_base));
+        self.push_caller_env_entry(None, flushed, (caller_code, caller_base), false);
     }
 
-    fn push_caller_env_entry(
+    pub(super) fn push_caller_env_entry(
         &mut self,
         code: Option<Value>,
         flushed: Vec<(crate::symbol::Symbol, Value)>,
         frame: (usize, usize),
+        flush_deferred: bool,
     ) {
-        // The flushed locals sit in a scoped overlay on the entries' env, never
-        // on the live env: a callee or closure resolving a free name through the
-        // live chain must not meet the caller's variables there.
-        let entry_env = if flushed.is_empty() {
-            self.env.clone()
-        } else {
-            // A block tier, not a frame root: the entry is the calling frame,
-            // whose root (and static link, which `CALLER::OUTER::` reads,
-            // #18787) lies below the overlay.
-            let mut env = match Env::open_block_tier(self.env.clone()) {
-                Ok((env, _)) => env,
-                Err(env) => Env::scoped_child(env),
-            };
-            for (sym, value) in &flushed {
-                env.insert_sym(*sym, value.clone());
-            }
-            env
-        };
+        let entry_env = Self::caller_overlay_env(self.env.clone(), &flushed);
         self.caller_env_stack.push(entry_env.clone());
         // The entry describes the frame this call is being made *from*, so its
         // file is the file the currently-executing routine was defined in.
@@ -126,6 +59,7 @@ impl Interpreter {
             routine_depth: self.routine_stack.len(),
             flushed_frame: (frame.0 != 0).then_some(frame),
             flushed,
+            flush_deferred,
         });
     }
 
@@ -133,24 +67,6 @@ impl Interpreter {
     // Cost: O(1).
     pub(crate) fn callframe_stack_len(&self) -> usize {
         self.callframe_stack.len()
-    }
-
-    /// Record the frame a light call (`vm_call_light*`) is made from, as the
-    /// full call path does, when some code in the program reads caller frames
-    /// (`caller_frame_read_possible`). Without it a `$CALLER::CALLER::x` or
-    /// `callframe(2)` in code this routine calls skipped this call's frame and
-    /// read one frame too far out. Called after the callee's slot window is
-    /// opened (`caller_base` is the caller's) and before its env is, while
-    /// the executing state is still the caller's. Returns whether it pushed;
-    /// pair a `true` with [`Self::pop_caller_env`] on every exit.
-    // Cost: O(k), k = the calling frame's slot-only locals; O(1) when no code
-    // reads caller frames.
-    pub(crate) fn push_light_call_caller_frame(&mut self, caller_base: usize) -> bool {
-        if !crate::opcode::caller_frame_read_possible() {
-            return false;
-        }
-        self.push_caller_env_of_frame(self.current_code, caller_base);
-        true
     }
 
     pub(crate) fn pop_caller_env(&mut self) {
@@ -230,6 +146,7 @@ impl Interpreter {
                 routine_depth: self.routine_stack.len(),
                 flushed: Vec::new(),
                 flushed_frame: None,
+                flush_deferred: false,
             });
         }
     }

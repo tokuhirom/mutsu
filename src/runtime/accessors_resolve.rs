@@ -480,6 +480,12 @@ impl Interpreter {
         // arbitrarily (Red's `:%column!` pair, #18043). Stable, so rows that
         // carry no stamp keep the order they came in.
         candidates.sort_by_key(|def| def.decl_order);
+        // The family's wrap chain lives on its first-declared candidate's
+        // family cell, so every `&name` mention of this family shares it and
+        // a same-named family of another scope does not (ADR-20889 W1).
+        // TODO: a scope that adds candidates under an outer family derives a
+        // proto of its own in rakudo; mutsu anchors it to the outer family.
+        let family_cell = candidates.first().map(|cand| self.family_cell_of(cand));
         let mut base_env = self.env.clone();
         // The caller's callable kind belongs to its frame, not to the routine
         // being resolved. Stamp each candidate from its own declarator below.
@@ -546,7 +552,7 @@ impl Interpreter {
             "__mutsu_multi_dispatch_gen".to_string(),
             Value::int(self.caches.fn_resolve_gen as i64),
         );
-        let dispatcher = Value::make_sub(
+        let mut dispatcher = Value::make_sub(
             candidates
                 .first()
                 .map(|cand| cand.package)
@@ -558,6 +564,13 @@ impl Interpreter {
             false,
             dispatcher_env,
         );
+        if let Some(cell) = family_cell
+            && let ValueView::Sub(data) = dispatcher.view()
+        {
+            let mut next: crate::value::SubData = (**data).clone();
+            next.routine_cell = cell;
+            dispatcher = Value::sub_value(crate::gc::Gc::new(next));
+        }
         // The dispatcher belongs to the compunit its candidates were declared
         // in. A `sub EXPORT` override built from it must not capture bareword
         // calls made from that same unit (JSON::Pretty's

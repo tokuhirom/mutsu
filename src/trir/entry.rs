@@ -76,8 +76,8 @@ impl Interpreter {
             return None;
         }
         let pkg = site.link.pkg;
-        self.run_trir_from_outside(&chunk, pkg, compiled_fns, |me, frame| {
-            me.trir_bind_from_slots(&chunk, frame, site, caller_code)
+        self.run_trir_from_outside(&chunk, pkg, compiled_fns, |me, frame, err| {
+            me.trir_bind_from_slots(&chunk, frame, site, caller_code, err)
         })
     }
 
@@ -103,8 +103,8 @@ impl Interpreter {
             return None;
         }
         let pkg = trir_body_package(cf);
-        let out = self.run_trir_from_outside(&chunk, pkg, compiled_fns, |me, frame| {
-            me.trir_bind_from_stack(&chunk, frame, args_base, caller_code)
+        let out = self.run_trir_from_outside(&chunk, pkg, compiled_fns, |me, frame, err| {
+            me.trir_bind_from_stack(&chunk, frame, args_base, caller_code, err)
         })?;
         self.stack.truncate(args_base);
         Some(out)
@@ -119,7 +119,7 @@ impl Interpreter {
         chunk: &TrChunk,
         pkg: Option<Symbol>,
         compiled_fns: &CompiledFns,
-        bind: impl FnOnce(&mut Self, TrFrame) -> Option<RwPlan>,
+        bind: impl FnOnce(&mut Self, TrFrame, &mut Option<RuntimeError>) -> Option<RwPlan>,
     ) -> Option<Result<Value, RuntimeError>> {
         // The frame carries one SPILL slot per `is rw` parameter above its own
         // native slots: the caller's variable lives in a `Value`, which has no
@@ -135,8 +135,14 @@ impl Interpreter {
         }
         let spills = chunk.params.iter().filter(|p| p.is_rw).count() as u16;
         let frame = self.trir.push_frame(chunk.n_native + spills, chunk.n_obj);
-        let Some((rw, rw_len)) = bind(self, frame) else {
+        // A parameter check that threw (a subset's `where`) ends the call
+        // with that exception; the general binder must not run it again.
+        let mut bind_err = None;
+        let Some((rw, rw_len)) = bind(self, frame, &mut bind_err) else {
             self.trir.pop_frame(frame);
+            if let Some(e) = bind_err {
+                return Some(Err(e));
+            }
             super::stats::record(super::stats::TrirEntry::BindDeclined);
             return None;
         };
@@ -232,6 +238,7 @@ impl Interpreter {
         frame: TrFrame,
         site: &crate::trir::TrCallSite,
         caller_code: &CompiledCode,
+        err: &mut Option<RuntimeError>,
     ) -> Option<RwPlan> {
         let mut rw = [(0u16, RwTarget::Slot(0, TrKind::Int)); 4];
         let mut rw_len = 0usize;
@@ -269,7 +276,7 @@ impl Interpreter {
                 self.locals[idx] = cell;
             }
             let val = deref_cell(&self.locals[idx]);
-            self.bind_ro_param(frame, p, &val)?;
+            self.bind_ro_param(frame, p, &val, err)?;
         }
         Some((rw, rw_len))
     }
@@ -281,6 +288,7 @@ impl Interpreter {
         frame: TrFrame,
         args_base: usize,
         caller_code: Option<&CompiledCode>,
+        err: &mut Option<RuntimeError>,
     ) -> Option<RwPlan> {
         let mut rw = [(0u16, RwTarget::Slot(0, TrKind::Int)); 4];
         let mut rw_len = 0usize;
@@ -322,7 +330,7 @@ impl Interpreter {
                 return None;
             }
             let val = deref_cell(arg.unwrap_varref());
-            self.bind_ro_param(frame, p, &val)?;
+            self.bind_ro_param(frame, p, &val, err)?;
         }
         Some((rw, rw_len))
     }
@@ -346,8 +354,9 @@ impl Interpreter {
         frame: TrFrame,
         p: &crate::trir::TrParam,
         val: &Value,
+        err: &mut Option<RuntimeError>,
     ) -> Option<()> {
-        self.bind_ro_param_known(frame, p, val, false)
+        self.bind_ro_param_known(frame, p, val, false, err)
     }
 
     /// [`Self::bind_ro_param`], told whether the value is already known to
@@ -361,6 +370,7 @@ impl Interpreter {
         p: &crate::trir::TrParam,
         val: &Value,
         base_known: bool,
+        err: &mut Option<RuntimeError>,
     ) -> Option<()> {
         match p.kind {
             TrKind::Int => {
@@ -396,8 +406,18 @@ impl Interpreter {
                     {
                         return None;
                     }
-                    if !base_known && !self.type_matches_value(&check.base, val) {
-                        return None;
+                    if !base_known {
+                        // A subset's `where` that throws leaves its exception
+                        // in `err`, for the caller to raise rather than
+                        // re-run the check on the general binder.
+                        match self.type_matches_value_checked(&check.base, val) {
+                            Ok(true) => {}
+                            Ok(false) => return None,
+                            Err(e) => {
+                                *err = Some(e);
+                                return None;
+                            }
+                        }
                     }
                 }
                 // Binding hllizes a raw `VMArray`/`VMHash` (ADR-12666).

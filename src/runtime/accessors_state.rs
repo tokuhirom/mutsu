@@ -362,6 +362,16 @@ impl Interpreter {
                 .has_wrappers()
                 .then(|| self.sub_value_from_function_def((*def).clone()));
         }
+        // A multi family's chain is on its family cell, which the family's
+        // dispatcher carries.
+        if self.dispatch.wraps.read().wrapped_family_names.contains(name) {
+            let family = self.resolve_code_var(name);
+            if let ValueView::Sub(data) = Self::unwrap_callable_mixin(family.clone()).view()
+                && data.env.contains_key("__mutsu_multi_dispatch_name")
+            {
+                return self.has_wrap_chain(&data).then_some(family);
+            }
+        }
         if let Some(local) = self.env.get(&format!("&{name}"))
             && let ValueView::Sub(data) = Self::unwrap_callable_mixin(local.clone()).view()
             && crate::runtime::dispatch_state::handle_routine_name(&data).is_none()
@@ -386,14 +396,28 @@ impl Interpreter {
             || !self.dispatch.wraps.read().site_prototypes.is_empty()
     }
 
-    /// The `Sub` id of `value`, a wrapped routine (0 for anything else): what
-    /// its wrap dispatch frame is keyed by.
+    /// The wrap dispatch frame key of `value`, a wrapped routine (0 for
+    /// anything else): [`Self::wrap_frame_id`].
     // Cost: O(1).
     pub(crate) fn wrapped_sub_value_id(value: &Value) -> u64 {
         match Self::unwrap_callable_mixin(value.clone()).view() {
-            ValueView::Sub(data) => data.id,
+            ValueView::Sub(data) => Self::wrap_frame_id(&data),
             _ => 0,
         }
+    }
+
+    /// What the wrap dispatch frame of routine `data` is keyed by: its `Sub`
+    /// id, or, for a multi family's dispatcher (a fresh `Sub` for each
+    /// `&name` mention), its family cell, tagged in the top bit so it cannot
+    /// meet a `Sub` id.
+    // Cost: O(1).
+    pub(crate) fn wrap_frame_id(data: &crate::value::SubData) -> u64 {
+        if data.env.contains_key("__mutsu_multi_dispatch_name")
+            && crate::runtime::dispatch_state::handle_routine_name(data).is_none()
+        {
+            return (data.routine_cell.key() as u64) | (1 << 63);
+        }
+        data.id
     }
 
     /// Whether the routine a call spelled `name` reaches currently carries a

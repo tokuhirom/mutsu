@@ -67,7 +67,7 @@ impl Interpreter {
         // rollback is dropping a tier.
         // A candidate of plain nominal positionals reads none of the window
         // below: match it on the argument types alone (#12942).
-        if let Some(verdict) = self.match_candidate_by_type_alone(def, role_bindings, arg_values) {
+        if let Some(verdict) = self.match_candidate_by_type_alone(def, role_bindings, arg_values)? {
             return Ok(verdict);
         }
         let saved_env = self.env.clone();

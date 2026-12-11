@@ -1262,7 +1262,8 @@ impl Interpreter {
         // literal created during the call may have escaped via a side channel
         // (e.g. handed to `.tap`) -- see `closures_created`.
         if let Some(snapshot) = routine_snapshot {
-            let closure_escaped = self.closures_created != closures_created_before;
+            let closure_escaped =
+                cc.closures_name_inner_routines && self.closures_created != closures_created_before;
             let skip_restore = closure_escaped
                 || matches!(&final_result, Ok(v) if Self::return_value_escapes_routine(v));
             if !skip_restore {
@@ -2015,7 +2016,15 @@ impl Interpreter {
                                 // A bare enum value / constant (`method m(Store)`).
                                 self.type_only_param_value_matches(&resolved_constraint, &val)
                             } else {
-                                self.type_matches_value(&resolved_constraint, &val)
+                                // A subset's `where` that throws raises its
+                                // exception instead of a type-check failure.
+                                match self.type_matches_value_checked(&resolved_constraint, &val) {
+                                    Ok(matched) => matched,
+                                    Err(e) => {
+                                        native_err = Some(e);
+                                        false
+                                    }
+                                }
                             })
                     {
                         param_values.push((
@@ -2746,7 +2755,8 @@ impl Interpreter {
         // literal created during the call may have escaped via a side channel
         // (e.g. handed to `.tap`) -- see `closures_created`.
         if let Some(snapshot) = routine_snapshot {
-            let closure_escaped = self.closures_created != closures_created_before;
+            let closure_escaped =
+                cc.closures_name_inner_routines && self.closures_created != closures_created_before;
             let skip_restore = closure_escaped
                 || matches!(&final_result, Ok(v) if Self::return_value_escapes_routine(v));
             if !skip_restore {

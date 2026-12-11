@@ -317,7 +317,7 @@ impl Interpreter {
                     }
                     val = reset_value;
                 }
-            } else if !self.type_matches_value(&constraint, &val) {
+            } else if !self.type_matches_value_checked(&constraint, &val)? {
                 return Err(self.type_check_assignment_failure(name, &constraint, &val));
             }
             if !matches!(val.view(), ValueView::Nil | ValueView::Package(_)) {

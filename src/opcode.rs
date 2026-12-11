@@ -77,6 +77,26 @@ pub(crate) fn caller_frame_read_possible() -> bool {
     CALLER_FRAME_READ_SEEN.load(Ordering::Relaxed)
 }
 
+/// Process-global latch: some compiled code reads a lexical of a caller frame
+/// that need not be its immediate caller, by a spelling that only latches
+/// [`CALLER_FRAME_READ_SEEN`]: `nqp::getlexcaller` / `nqp::bindlexdyn` walk
+/// every caller frame, and a 6.e `CALLERS::<$x>` searches outward from the
+/// immediate caller (#18836). Every other deeper reader (`CALLER::CALLER::`,
+/// a cascading `CALLERS::`) latches [`NON_EVAL_REFLECTIVE_SEEN`].
+///
+/// A light call's caller-frame entry is only ever a deeper frame to such a
+/// reader, because a reader of the immediate caller is never a light call
+/// (`uses_callframe`). So while neither latch is set, the light call defers
+/// copying its caller's slot-only locals (`push_light_call_caller_frame`), and
+/// `callframe(N)` copies them when it builds that frame's `.my` (#7565).
+static DEEP_CALLER_READ_SEEN: AtomicBool = AtomicBool::new(false);
+
+/// See [`DEEP_CALLER_READ_SEEN`].
+#[inline]
+pub(crate) fn deep_caller_read_possible() -> bool {
+    DEEP_CALLER_READ_SEEN.load(Ordering::Relaxed)
+}
+
 /// True if any compiled code may read a caller frame's lexical by dynamic name.
 /// See [`REFLECTIVE_NAME_ACCESS_SEEN`].
 #[inline]
@@ -132,6 +152,7 @@ pub(crate) fn replay_compile_latches(
     reflective: bool,
     non_eval_reflective: bool,
     caller_frame_read: bool,
+    deep_caller_read: bool,
     dispatcher: bool,
 ) {
     if reflective {
@@ -142,6 +163,9 @@ pub(crate) fn replay_compile_latches(
     }
     if caller_frame_read {
         CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
+    }
+    if deep_caller_read {
+        DEEP_CALLER_READ_SEEN.store(true, Ordering::Relaxed);
     }
     if dispatcher {
         DISPATCHER_SEEN.store(true, Ordering::Relaxed);
@@ -7002,6 +7026,10 @@ pub(crate) enum DeferredBodyOpKind {
     /// Everything else — runs with whatever package was ambient when
     /// composition started.
     Plain,
+    /// A `BEGIN` written directly in the body: it runs once, while the role
+    /// is declared, in the role's own package, never per composition
+    /// (#21001).
+    Begin,
 }
 
 /// One deferred role-body statement, precompiled (ADR-0019 D8-1). Every
@@ -7013,7 +7041,8 @@ pub(crate) enum DeferredBodyOpKind {
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub(crate) struct DeferredBodyOp {
     pub(crate) kind: DeferredBodyOpKind,
-    /// `Some` only for `TypeDecl`: a nested `class`/`role` in a role body
+    /// `Some` for `Begin`, compiled in the role's own package, where it runs
+    /// at declaration (#21001), and for `TypeDecl`: a nested `class`/`role` in a role body
     /// always registers under the role's OWN package regardless of the
     /// composition call site, so precompiling against that fixed package is
     /// verified-correct (ADR-0019 D8-2's V1 check: a parametric role's
@@ -7056,6 +7085,10 @@ pub(crate) fn classify_deferred_body_op_kind(stmt: &Stmt) -> DeferredBodyOpKind 
             DeferredBodyOpKind::TypeDecl
         }
         Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. } => DeferredBodyOpKind::TokenRule,
+        Stmt::Phaser {
+            kind: crate::ast::PhaserKind::Begin,
+            ..
+        } => DeferredBodyOpKind::Begin,
         _ => DeferredBodyOpKind::Plain,
     }
 }
@@ -8167,6 +8200,10 @@ pub(crate) struct CompiledCode {
     /// carrier paths that compile a closure's AST instead of running its
     /// chunk) inherits the same call table (ADR-0113).
     pub(crate) lexical_subtree: bool,
+    /// Whether a closure made while this routine body runs can name one of
+    /// the routines the body registers, so the call must keep them registered
+    /// when it made a closure (`compiler::inner_routine_escape`, #20997).
+    pub(crate) closures_name_inner_routines: bool,
     /// Full free-variable set (reads AND writes) of each directly-nested
     /// *registered routine*'s finalized `CompiledCode`
     /// (`CompiledFunction::code.free_var_syms`) — one entry per nested
@@ -9490,6 +9527,7 @@ impl CompiledCode {
             code_var_upvalue_reads: Vec::new(),
             upvalue_index_candidates: Vec::new(),
             lexical_subtree: false,
+            closures_name_inner_routines: false,
             nested_routine_free_reads: Vec::new(),
             bounded_lazy_decl_plans: Vec::new(),
             lazy_body_env_sync_slots: Vec::new(),
@@ -11464,6 +11502,9 @@ impl CompiledCode {
         // Whether a reader of the immediate caller's frame was seen (see
         // `CALLER_FRAME_READ_SEEN`).
         let mut caller_read = false;
+        // Whether one of those readers can reach past the immediate caller
+        // (see `DEEP_CALLER_READ_SEEN`).
+        let mut deep_caller_read = false;
         // Computed on the first `SymbolicDeref`: whether every one in this
         // chunk is the `&CALLER::LEXICAL::(..)` spelling.
         let mut derefs_read_caller_lexical: Option<bool> = None;
@@ -11475,13 +11516,18 @@ impl CompiledCode {
                 // spelling: no routine has to mirror its parameters for it,
                 // because `push_caller_env` copies the light caller's
                 // slot-only parameters into the entry it pushes (#14337).
-                OpCode::GetCallerVar { depth: 1, .. }
-                | OpCode::GetCallersVar {
+                OpCode::GetCallerVar { depth: 1, .. } => {
+                    op_reads_caller = true;
+                    true
+                }
+                // Under 6.e it searches outward from the immediate caller.
+                OpCode::GetCallersVar {
                     depth: 1,
                     cascade: false,
                     ..
                 } => {
                     op_reads_caller = true;
+                    deep_caller_read = true;
                     true
                 }
                 OpCode::GetPseudoStash(name_idx) | OpCode::GetPseudoStashKeyed(name_idx)
@@ -11505,6 +11551,7 @@ impl CompiledCode {
                     ) =>
                 {
                     op_reads_caller = true;
+                    deep_caller_read = true;
                     true
                 }
                 OpCode::SymbolicDeref { .. }
@@ -11618,6 +11665,9 @@ impl CompiledCode {
         if !latch_reflective && self.holds_indirect_regex_lookup() {
             own_reflective = true;
             latch_reflective = true;
+        }
+        if deep_caller_read {
+            DEEP_CALLER_READ_SEEN.store(true, Ordering::Relaxed);
         }
         if caller_read {
             CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);

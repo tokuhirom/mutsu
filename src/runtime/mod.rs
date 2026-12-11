@@ -1499,6 +1499,12 @@ pub(crate) struct CallFrameEntry {
     /// to identify the frame's declarations and write its lexical changes
     /// back into the owning slots.
     pub flushed_frame: Option<(usize, usize)>,
+    /// A light call's entry whose slot-only locals were NOT copied into
+    /// [`Self::env`] at push (`push_light_call_caller_frame`, #7565): no
+    /// reader that latched can reach it by name, and `callframe(N)` copies
+    /// them from [`Self::flushed_frame`] (still live while the entry is on the
+    /// stack) when it builds the frame's `.my`.
+    pub flush_deferred: bool,
 }
 
 /// Entry in the routine stack, tracking the call chain for backtraces.
@@ -2017,13 +2023,13 @@ pub struct Interpreter {
     /// during the call and handed to `.tap`/stored in an attribute/pushed
     /// onto an array can reference the inner routine by name and outlive the
     /// call. Comparing this counter before/after the call is a runtime
-    /// over-approximation that also skips the restore whenever *any* closure
-    /// literal was created during the call — see
-    /// `todo/tickets/lexical-sub-lost-after-routine-return.md`. This can
-    /// leave an unrelated inner routine registered a little longer than
-    /// strictly necessary, but never wrongly unregisters one that is still
-    /// reachable, and a routine that declares no inner routines never pays
-    /// for the snapshot at all (`declares_inner_routines` gates it).
+    /// over-approximation, so it is consulted only when the compiler found a
+    /// closure in the body (or in one of its routines) that names one of the
+    /// body's routines, or runs `EVAL`
+    /// (`CompiledCode::closures_name_inner_routines`, #20997): a `.wrap`
+    /// wrapper or a `.map` block naming none of them no longer keeps them
+    /// registered. A routine that declares no inner routines never pays for
+    /// the snapshot at all (`declares_inner_routines` gates it).
     pub(crate) closures_created: u64,
     /// Name of the package currently in scope (e.g. `GLOBAL`, `Foo::Bar`),
     /// used to build fully-qualified names during function/method dispatch and

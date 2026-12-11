@@ -429,6 +429,8 @@ impl Registry {
             // Keyed by a parametric role declaration's id, which every fork
             // shares from its snapshot.
             param_role_attribute_traits: _,
+            // Keyed by a role declaration's id, likewise.
+            role_body_begins_run: _,
             role_registered_sub_protos,
             role_evaluated_constants,
             role_body_traited_subs,

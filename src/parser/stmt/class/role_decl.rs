@@ -377,7 +377,8 @@ pub(crate) fn role_decl_with_keyword<'a>(input: &'a str, kw: &str) -> PResult<'a
         .filter_map(|pd| pd.name.strip_prefix(crate::ast::TYPE_CAPTURE_PREFIX))
         .collect();
     let brace = rest;
-    let role_body = super::super::simple::enter_role_body();
+    let (role_full_name, package_depth) = super::super::simple::role_full_name(&name);
+    let role_body = super::super::simple::enter_role_body(role_full_name, package_depth);
     let (rest, mut body) = package_body_block_with_captures(rest, &sigilless_terms, &captures)?;
     drop(role_body);
     let spans = crate::parser::stmt::sub::package_spans(name_span, brace, rest, &body);

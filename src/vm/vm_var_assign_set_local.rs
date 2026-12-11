@@ -2765,7 +2765,8 @@ impl Interpreter {
                 if !native_int_store
                     && !decl_typechecked
                     && (!check_val.is_nil() || binding)
-                    && !self.type_matches_value(constraint, check_val)
+                    // A subset's `where` that throws raises its exception.
+                    && !self.type_matches_value_checked(constraint, check_val)?
                 {
                     return Err(if binding {
                         self.type_check_binding_failure(constraint, check_val)

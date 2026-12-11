@@ -36,7 +36,7 @@ impl Interpreter {
         param_defs: &[ParamDef],
         multi_dispatch: bool,
         candidate_package: Option<Symbol>,
-    ) -> Option<bool> {
+    ) -> Result<Option<bool>, RuntimeError> {
         self.args_match_simple_positional_with(
             args,
             param_defs,
@@ -60,7 +60,7 @@ impl Interpreter {
         multi_dispatch: bool,
         candidate_package: Option<Symbol>,
         allow_type_only: bool,
-    ) -> Option<bool> {
+    ) -> Result<Option<bool>, RuntimeError> {
         if args.len() != param_defs.len()
             || !param_defs.iter().all(|pd| {
                 Self::is_simple_positional_param(pd)
@@ -70,7 +70,7 @@ impl Interpreter {
                 .iter()
                 .any(|arg| arg.unwrap_varref().is_string_pair_value())
         {
-            return None;
+            return Ok(None);
         }
         // A constraint that still needs resolving (a type capture, a package
         // alias, a generic) is the general walk's to resolve.
@@ -79,10 +79,10 @@ impl Interpreter {
                 .as_deref()
                 .is_some_and(|tc| self.try_resolved_type_capture_name(tc).is_some())
         }) {
-            return None;
+            return Ok(None);
         }
         if !Self::simple_where_reads_no_parameter(param_defs) {
-            return None;
+            return Ok(None);
         }
         for (idx, (pd, raw)) in param_defs.iter().zip(args).enumerate() {
             let mut arg = unwrap_varref_value_for_dispatch(raw);
@@ -99,17 +99,17 @@ impl Interpreter {
                     if multi_dispatch
                         && !self.native_dispatch_arg_matches(tc, args, Some(idx))
                     {
-                        return Some(false);
+                        return Ok(Some(false));
                     }
-                    if !self.param_constraint_accepts(tc, &arg) {
-                        return Some(false);
+                    if !self.param_constraint_accepts(tc, &arg)? {
+                        return Ok(Some(false));
                     }
                 }
                 // An untyped `$` parameter is implicitly `Any`: it rejects a
                 // Junction (autothreading happens above dispatch) and `Mu`.
                 None => {
                     if !self.type_matches_value("Any", &arg) {
-                        return Some(false);
+                        return Ok(Some(false));
                     }
                 }
             }
@@ -118,10 +118,10 @@ impl Interpreter {
                     this.simple_where_holds(pd, arg)
                 })
             {
-                return Some(false);
+                return Ok(Some(false));
             }
         }
-        Some(true)
+        Ok(Some(true))
     }
 
     /// Whether no parameter's precompiled `where` names one of the
@@ -180,11 +180,11 @@ impl Interpreter {
         def: &MethodDef,
         role_bindings: Option<&rustc_hash::FxHashMap<String, Value>>,
         args: &[Value],
-    ) -> Option<bool> {
+    ) -> Result<Option<bool>, RuntimeError> {
         if role_bindings.is_some_and(|b| !b.is_empty())
             || def.role_param_bindings.as_deref().is_some_and(|b| !b.is_empty())
         {
-            return None;
+            return Ok(None);
         }
         let params = match def.param_defs.split_last() {
             Some((last, rest)) if last.name == "%_" && last.slurpy && last.type_constraint.is_none() => rest,
@@ -198,7 +198,7 @@ impl Interpreter {
                     .is_none_or(|tc| crate::builtin_types::catalog::builtin_type_info(tc).is_some())
         });
         if !plain {
-            return None;
+            return Ok(None);
         }
         self.args_match_simple_positional_with(args, params, false, None, true)
     }
