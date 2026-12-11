@@ -1578,6 +1578,11 @@ pub(crate) struct Compiler {
     /// it bare, so it resolves through the package's static store
     /// (`package_lexicals`) as it does from the body's methods.
     pub(crate) package_body_lexicals: HashSet<String>,
+    /// The `our` names the package bodies around a class or role body's
+    /// chunk declare, in `VarDecl` naming. Each is also a lexical alias of
+    /// its package's variable, which a nested body's statement chunk reaches
+    /// by its bare name, as it reaches an enclosing body's `my` (#21009).
+    pub(crate) enclosing_package_ours: HashSet<String>,
     /// While compiling the run-time part of a split package body
     /// ([`Compiler::compile_package_runtime_body`]): the `our` names the body
     /// declares. Any other bare variable in that part is an enclosing lexical
@@ -2439,6 +2444,7 @@ impl Compiler {
             class_body_our_code_vars: HashSet::new(),
             type_body_method_writes: None,
             package_body_lexicals: HashSet::new(),
+            enclosing_package_ours: HashSet::new(),
             package_runtime_our_names: None,
             eval_unit_lax: false,
             static_class: None,
