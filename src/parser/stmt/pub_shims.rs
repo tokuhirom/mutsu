@@ -64,6 +64,22 @@ pub(crate) fn parse_sub_name_pub(input: &str) -> PResult<'_, String> {
     sub::parse_sub_name(input)
 }
 
+/// Read named colon pairs attached to a routine reference. The caller
+/// supplies the end of the qualified identifier so ordinary references and
+/// operator-category spellings such as `infix:<+>` use their existing paths.
+pub(crate) fn parse_extended_sub_name<'a>(
+    input: &'a str,
+    suffix: &'a str,
+    allow_parenthesized: bool,
+) -> Option<(&'a str, String)> {
+    let after_colon = suffix.strip_prefix(':')?;
+    if !after_colon.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    let (rest, name) = sub::parse_sub_name_inner(input, false, allow_parenthesized).ok()?;
+    (rest.len() < suffix.len() && !name.contains(sub::DEFERRED_NAME_MARK)).then_some((rest, name))
+}
+
 /// Public accessor for sub_decl_with_semicolon_mode (used by primary/ident.rs for multi sub exprs).
 pub(crate) fn sub_decl_with_semicolon_mode_pub(
     input: &str,
