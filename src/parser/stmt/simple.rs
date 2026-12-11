@@ -510,6 +510,13 @@ pub(in crate::parser) fn in_nested_scope() -> bool {
     SCOPES.with(|scopes| scopes.borrow().len() > 1)
 }
 
+/// How deep the innermost open scope is nested in the unit (0 at its top
+/// level).
+// Cost: O(1).
+pub(in crate::parser) fn scope_depth() -> usize {
+    SCOPES.with(|scopes| scopes.borrow().len().saturating_sub(1))
+}
+
 /// Note that the unit being parsed has a compile-time effect here (a `BEGIN`
 /// phaser, a `multi` or `proto` declaration).
 // Cost: O(1).

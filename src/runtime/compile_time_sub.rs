@@ -657,7 +657,7 @@ fn closed_routine_names(
     // precedence (`is assoc<right>`), which the install registers with it.
     if !signature_alternates.is_empty()
         || custom_traits.iter().any(|(name, _)| {
-            name != crate::compile_time_loader::PARSE_DECL_ORDER_TRAIT
+            !crate::compile_time_loader::is_parse_stamp_trait(name)
                 && name != crate::op_prec::PREC_TRAIT
         })
         || Interpreter::is_stub_routine_body(body)

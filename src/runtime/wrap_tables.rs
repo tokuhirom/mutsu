@@ -77,18 +77,13 @@ pub(crate) fn handle_routine_name(data: &crate::value::SubData) -> Option<String
 }
 
 /// The candidate a multi family's `.wrap` chain is anchored to (ADR-20889
-/// W1): a candidate of the innermost scope that declares candidates of the
-/// family, so a scope adding candidates under an outer family has a family of
-/// its own, as rakudo derives a proto for it (#20983), while a scope adding
-/// none shares the outer one.
-///
-/// A declaration's registrations are stamped with the order they were made
-/// in (`decl_order`), and a scope registers its candidates (its hoist pass)
-/// when it is entered, after every scope around it did, so the declaration
-/// registered last belongs to the innermost declaring scope. A declaration
-/// registers twice in a scope (the hoist pass, then in sequence), so each
-/// counts by its first registration only: the anchor stays the same while
-/// the scope's statements run. A candidate `add_dispatchee` added is no
+/// W1): the first-declared candidate of the innermost scope that declares
+/// candidates of the family, so a scope adding candidates under an outer
+/// family has a family of its own, as rakudo derives a proto for it
+/// (#20983), while a scope adding none shares the outer one. The parse
+/// stamps how deep a candidate's scope is nested (`FunctionDef::scope_depth`);
+/// a candidate it stamped nothing on (an `EVAL`'s, a module's) counts as one
+/// of the unit's top level. A candidate `add_dispatchee` added is no
 /// declaration of a scope; it anchors only a family of nothing else.
 // `candidates` are in `decl_order` order, as a dispatcher holds them.
 // Cost: O(c), c = candidates.
@@ -96,17 +91,13 @@ pub(crate) fn family_anchor(
     candidates: &[std::sync::Arc<FunctionDef>],
 ) -> Option<&std::sync::Arc<FunctionDef>> {
     debug_assert!(candidates.is_sorted_by_key(|cand| cand.decl_order));
-    let declaration = |cand: &FunctionDef| match cand.compiled.as_ref() {
-        Some(body) => (true, std::sync::Arc::as_ptr(body.source()) as usize as u64),
-        None => (false, cand.body_fingerprint()),
-    };
-    let mut seen = rustc_hash::FxHashSet::default();
-    candidates
-        .iter()
-        .filter(|cand| cand.dispatchee.is_none())
-        .filter(|cand| seen.insert(declaration(cand)))
-        .last()
-        .or_else(|| candidates.first())
+    let mut anchor: Option<&std::sync::Arc<FunctionDef>> = None;
+    for cand in candidates.iter().filter(|cand| cand.dispatchee.is_none()) {
+        if anchor.is_none_or(|first| cand.scope_depth > first.scope_depth) {
+            anchor = Some(cand);
+        }
+    }
+    anchor.or_else(|| candidates.first())
 }
 
 impl Interpreter {

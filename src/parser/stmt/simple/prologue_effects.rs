@@ -102,7 +102,7 @@ impl<'ast> Visit<'ast> for Finder {
             // nor is an operator's precedence, which its registration only
             // attaches to the routine.
             Stmt::SubDecl { custom_traits, .. } => custom_traits.iter().any(|(name, _)| {
-                name != crate::compile_time_loader::PARSE_DECL_ORDER_TRAIT
+                !crate::compile_time_loader::is_parse_stamp_trait(name)
                     && name != crate::op_prec::PREC_TRAIT
             }),
             Stmt::ClassDecl { custom_traits, .. }

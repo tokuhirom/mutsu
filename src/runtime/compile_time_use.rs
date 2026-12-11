@@ -15,7 +15,7 @@ use super::*;
 
 mod hook_flags;
 pub(crate) use hook_flags::{
-    note_hook_reached_importer, parse_decl_order, parse_is_for_ast, parsing_for_ast,
+    note_hook_reached_importer, parse_decl_order, parse_scope_depth, parse_is_for_ast, parsing_for_ast,
     take_hook_reached_importer,
 };
 use crate::compile_time_loader::{

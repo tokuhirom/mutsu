@@ -1060,6 +1060,13 @@ pub(crate) struct FunctionDef {
     /// `multi f(Str :$a)`). 0 only for defs built outside a registration path.
     #[serde(default)]
     pub(crate) decl_order: u64,
+    /// How deep the scope that declares this `multi` candidate is nested in
+    /// its compilation unit (0 for the unit's top level), as the parse
+    /// stamped it (`compile_time_loader::PARSE_SCOPE_DEPTH_TRAIT`). The
+    /// innermost declaring scope of a family's candidates anchors the family's
+    /// `.wrap` chain (`wrap_tables::family_anchor`, #20983).
+    #[serde(default)]
+    pub(crate) scope_depth: u32,
     /// Bytecode body selected by the declaration plan that installed this
     /// candidate. Temporary ADR-0019 adapter; skipped by the AST/precomp format.
     #[serde(skip)]

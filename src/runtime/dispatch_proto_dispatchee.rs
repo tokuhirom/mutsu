@@ -231,6 +231,7 @@ impl Interpreter {
             source_file: None,
             source_line: None,
             decl_order: crate::runtime::resolution::next_decl_order(),
+            scope_depth: 0,
             compiled: None,
             dispatchee: Some(code.clone()),
             body_fp_cache,

@@ -40,6 +40,16 @@ pub(super) fn note_multi_installed(parsed: PResult<'_, Stmt>) -> PResult<'_, Stm
         // the scope binds, so that `BEGIN` waits for the prologue anyway
         // (ADR-20414). Only a later `use` must not overtake it.
         _ if nested_candidate => {
+            // How deep its scope is nested: the innermost declaring scope of
+            // a family anchors the family's `.wrap` chain (#20983).
+            if let Stmt::SubDecl { custom_traits, .. } = &mut stmt {
+                custom_traits.push((
+                    crate::compile_time_loader::PARSE_SCOPE_DEPTH_TRAIT.to_string(),
+                    Some(Expr::Literal(Value::int(
+                        crate::parser::stmt::simple::scope_depth() as i64,
+                    ))),
+                ));
+            }
             crate::parser::stmt::simple::note_unit_use_order_effect();
         }
         _ => {
