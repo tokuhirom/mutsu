@@ -121,6 +121,18 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     // `use newline :lf|:cr|:crlf` uses a colonpair argument and must be preserved.
     if module == "newline" && rest.starts_with(':') && !rest.starts_with("::") {
         let (rest, arg) = super::super::super::primary::colonpair_expr(rest)?;
+        if let Expr::Binary { left, right, .. } = &arg
+            && let (Expr::Literal(name), Expr::Literal(value)) = (left.as_ref(), right.as_ref())
+            && value.as_bool() == Some(true)
+            && let Some(newline) = match name.as_str() {
+                Some("lf") => Some("\n"),
+                Some("cr") => Some("\r"),
+                Some("crlf") => Some("\r\n"),
+                _ => None,
+            }
+        {
+            super::super::simple::set_quoted_newline(newline);
+        }
         let (rest, _) = ws(rest)?;
         let (rest, _) = opt_char(rest, ';');
         return Ok((

@@ -9,8 +9,8 @@ is Buf.new(72, 101, 108, 108, 111).decode("utf-8"), "Hello",
 
 {
     use newline :crlf;
-    is Buf.new(0x0D, 0x0A).decode("ascii"), "\n",
-        "Buf.decode still respects newline translation through the fast path";
+    is Buf.new(0x0D, 0x0A).decode("ascii").ords.join(","), "13,10",
+        "Buf.decode preserves CRLF through the fast path";
 }
 
 is Blob.new(72, 101, 108, 108, 111).decode, "Hello",

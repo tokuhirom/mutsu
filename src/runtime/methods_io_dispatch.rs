@@ -175,13 +175,12 @@ impl Interpreter {
             Some(nf) => Self::normalize_for_encode(&raw_input, &nf),
             None => raw_input,
         };
-        let translated = self.translate_newlines_for_encode(&input);
-        self.encode_string_buffer(&translated, &encoding, replacement.as_deref())
+        self.encode_string_buffer(&input, &encoding, replacement.as_deref())
     }
 
     /// `Blob.decode($encoding, :$replacement)`: the buffer as text, by the
     /// encoding named (the buffer's own default when absent: UTF-16 for a
-    /// `utf16`, UTF-8 otherwise, 16-bit buffers included), with the platform's newline translation.
+    /// `utf16`, UTF-8 otherwise, 16-bit buffers included).
     /// `None` for a receiver that is not a `Buf`/`Blob`. The one implementation,
     /// reached only through the `Blob`/`Buf` `decode` rows
     /// (`method_table::blob_decode`).
@@ -259,8 +258,7 @@ impl Interpreter {
                 Ok(d) => d,
                 Err(e) => return Some(Err(e)),
             };
-            let normalized = self.translate_newlines_for_decode(&decoded);
-            return Some(Ok(Value::str(normalized)));
+            return Some(Ok(Value::str(decoded)));
         }
         None
     }
