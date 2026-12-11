@@ -510,22 +510,10 @@ impl RuntimeError {
         repr: &str,
     ) -> Self {
         let got_type = crate::value::types::what_type_name(got_value);
-        // A package-scoped enum constraint names its qualified identity; the
-        // message uses the declared name, as rakudo does (#9654).
-        let expected_display = crate::value::enum_display_name(expected);
-        let shown_expected = expected_display.as_deref().unwrap_or(expected);
-        // Demangle a lexical type's storage name (ADR-0047), and show an
-        // anonymous `where` subset as `<anon>`, as every other assignment
-        // path does (`expected_type_display`).
-        let demangled;
-        let shown_expected = if shown_expected.contains('\u{0}')
-            || shown_expected.starts_with("__mutsu_anon_subset_")
-        {
-            demangled = crate::value::user_facing_type_name(shown_expected).into_owned();
-            demangled.as_str()
-        } else {
-            shown_expected
-        };
+        // A package-scoped enum, a lexical type and an anonymous `where`
+        // subset (`<anon>`) are named the way rakudo spells them (#9654,
+        // ADR-0047), through the one display helper.
+        let shown_expected = crate::value::type_arg_display_name(expected);
         // Rakudo's wording is `expected X but got Y (repr)` — the `(repr)` tail
         // is present for any value with a short representation. Kept identical
         // to `runtime::utils::type_check_assignment_error`, which builds the

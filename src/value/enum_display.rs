@@ -70,12 +70,19 @@ pub(crate) fn enum_display_name(key: &str) -> Option<String> {
 }
 
 /// `key` as a type argument of a parameterized container name
-/// (`Array[E]`, `Hash[E,Str]`): a package-scoped enum answers to its declared
-/// name there, as its own `.^name` does, every other type to its key.
-// Cost: O(1) -- see `enum_display_name`; borrows when `key` is not such an enum.
+/// (`Array[E]`, `Hash[E,Str]`) or as the expected type of a type-check
+/// message: a package-scoped enum answers to its declared name there, as its
+/// own `.^name` does (#9654), a lexical (`my`) type or subset to its source
+/// spelling rather than its storage name with the declaration-site id
+/// (ADR-0047, #20990, #21034), every other type to its key.
+// Cost: O(n), n = length of `key` (O(1) past the enum probe for a key with no
+// site suffix); borrows when nothing needs renaming.
 pub(crate) fn type_arg_display_name(key: &str) -> std::borrow::Cow<'_, str> {
-    match enum_display_name(key) {
-        Some(declared) => std::borrow::Cow::Owned(declared),
-        None => std::borrow::Cow::Borrowed(key),
+    if let Some(declared) = enum_display_name(key) {
+        return std::borrow::Cow::Owned(declared);
     }
+    if key.contains('\u{0}') || key.starts_with("__mutsu_anon_subset_") {
+        return super::user_facing_type_name(key);
+    }
+    std::borrow::Cow::Borrowed(key)
 }
