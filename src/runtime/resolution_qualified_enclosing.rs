@@ -2,15 +2,17 @@
 //! packages that enclose the running code.
 
 use super::*;
-use crate::qualified::{is_global_package, package_ancestors, package_parent, qualified};
+use crate::qualified::{
+    is_global_package, is_qualified, package_ancestors, package_parent, qualified, unqualified_part,
+};
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    /// The fully qualified name a qualified call `name` (`Q::k`) means when
-    /// `Q` is a package declared inside a package enclosing the running code:
-    /// inside a method of `class M::C`, `Q::k` is `M::C::Q::k` or else
-    /// `M::Q::k`. The innermost match wins. A package is considered only when
-    /// `Q` is declared under it, so an unrelated `Q` elsewhere never matches.
+    /// The fully qualified name a call `Q::k` means when `Q` is imported
+    /// or declared inside a package enclosing the running code:
+    /// inside a method of `class M::C`, an imported `Q` names its type.
+    /// Otherwise, `Q::k` is `M::C::Q::k` or `M::Q::k` if either package
+    /// declares `Q`. The innermost enclosing package match wins.
     ///
     /// Rakudo finds `Q` through the lexical scope of the code, which for a
     /// method body is the class block and then the module around it. mutsu
@@ -23,6 +25,19 @@ impl Interpreter {
     pub(crate) fn enclosing_qualified_routine_name(&mut self, name: &str) -> Option<String> {
         let name_sym = Symbol::intern(name);
         let prefix_sym = package_parent(name_sym)?;
+        // The compunit's imported type is the binding for a short qualifier,
+        // even if a namespace with the same name encloses the calling code.
+        // An absent member is still looked up in that type's own stash.
+        if !is_qualified(prefix_sym)
+            && let Some(target) = self.package_type_alias(prefix_sym.as_str())
+            && target != prefix_sym.as_str()
+        {
+            return Some(
+                qualified(Symbol::intern(&target), unqualified_part(name_sym))
+                    .as_str()
+                    .to_string(),
+            );
+        }
         let mut bases: Vec<Symbol> = package_ancestors(self.current_package_sym()).collect();
         if let Some(class) = self.method_class_stack_top_str() {
             bases.extend(package_ancestors(Symbol::intern(class)));
@@ -39,7 +54,7 @@ impl Interpreter {
             if let Some(&storage) = self.types.package_block_types.get(&package)
                 && storage != package
             {
-                let short = crate::qualified::unqualified_part(name_sym);
+                let short = unqualified_part(name_sym);
                 let candidate = qualified(storage, short);
                 if self.fn_base_name_registered_sym(candidate.as_str(), candidate) {
                     return Some(candidate.as_str().to_string());
