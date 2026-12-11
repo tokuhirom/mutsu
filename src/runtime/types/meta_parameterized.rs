@@ -77,6 +77,15 @@ impl Interpreter {
         value: &Value,
     ) -> Option<bool> {
         let ty = self.meta_parameterized_type(constraint)?;
+        // A `^parameterize` that returns a value, not a type object, makes
+        // the parameter `ValueClass $x where VALUE` on rakudo: the nominal
+        // `.WHAT` check (which a class with `:call_accepts` type checking
+        // answers itself) and then the smartmatch.
+        if let ValueView::Instance { class_name, .. } = ty.view()
+            && !self.type_matches_value(&class_name.resolve(), value)
+        {
+            return Some(false);
+        }
         Some(self.smart_match(value, &ty))
     }
 

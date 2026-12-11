@@ -345,6 +345,11 @@ impl Interpreter {
         &mut self,
         data: &crate::value::SubData,
     ) -> Option<Result<Value, RuntimeError>> {
+        // A `C[T]` parameter type is the value `C.^parameterize(T)` returns,
+        // evaluated once (as rakudo does when it compiles the signature), so
+        // the `Parameter` built below reports it. A routine declaration
+        // resolved its own already; a block's are resolved here.
+        self.resolve_decl_parameterizations(&data.param_defs, None);
         // A multi sub's dispatcher answers its proto's signature (declared
         // or generated), never its candidates'.
         if let Some(sig) = self.sub_dispatcher_signature(data) {

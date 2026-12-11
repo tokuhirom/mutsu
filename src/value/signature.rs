@@ -105,8 +105,32 @@ pub(crate) trait SubsetBases {
 // Cost: O(1) expected.
 fn signature_type_value(name: &str, interp: Option<&dyn SubsetBases>) -> Value {
     interp
-        .and_then(|i| i.parameterized_type(name).or_else(|| i.type_term(name)))
+        .and_then(|i| {
+            i.parameterized_type(name)
+                .map(|ty| match ty.view() {
+                    // `^parameterize` built a value, not a type: the nominal
+                    // type is its `.WHAT` and the value itself is a
+                    // post-constraint (see `parameterization_constraint`).
+                    ValueView::Instance { class_name, .. } => Value::Package(class_name),
+                    _ => ty,
+                })
+                .or_else(|| i.type_term(name))
+        })
         .unwrap_or_else(|| Value::Package(Symbol::intern(name)))
+}
+
+/// The value a `C[T]` type spelling evaluated to when `C`'s `^parameterize`
+/// returns an instance rather than a type object (JSONHound's
+/// `Either[Short, Long]`). Rakudo makes such a parameter's type the value's
+/// `.WHAT` and smartmatches the value as a post-constraint, so it is the
+/// first entry of `.constraint_list`.
+// Cost: O(1) expected, one cache probe.
+fn parameterization_constraint(name: &str, interp: Option<&dyn SubsetBases>) -> Option<Value> {
+    if !name.ends_with(']') {
+        return None;
+    }
+    let value = interp?.parameterized_type(name)?;
+    matches!(value.view(), ValueView::Instance { .. }).then_some(value)
 }
 
 /// Lightweight representation of a signature parameter for runtime use.
@@ -1302,6 +1326,13 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
         && (builtin_subset_base(t).is_some() || resolve_subset_base(t, interp).is_some())
     {
         constraint_items.push(Value::Package(Symbol::intern(t)));
+    }
+    if let Some(value) = p
+        .type_constraint
+        .as_deref()
+        .and_then(|t| parameterization_constraint(t, interp))
+    {
+        constraint_items.push(value);
     }
     if let Some(ref lit) = p.literal_value {
         constraint_items.push(lit.clone());
