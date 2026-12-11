@@ -370,7 +370,9 @@ pub(crate) const PARSE_SCOPE_ORDER_TRAIT: &str = "__scope_order";
 /// program wrote.
 // Cost: O(1).
 pub(crate) fn is_parse_stamp_trait(name: &str) -> bool {
-    name == PARSE_DECL_ORDER_TRAIT || name == PARSE_SCOPE_DEPTH_TRAIT || name == PARSE_SCOPE_ORDER_TRAIT
+    name == PARSE_DECL_ORDER_TRAIT
+        || name == PARSE_SCOPE_DEPTH_TRAIT
+        || name == PARSE_SCOPE_ORDER_TRAIT
 }
 
 thread_local! {
