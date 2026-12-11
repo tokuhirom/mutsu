@@ -290,19 +290,15 @@ impl Interpreter {
     // lookup walks.
     #[inline(never)]
     fn trir_seed_frame_lexical_outers(&mut self, chunk: &TrChunk) -> bool {
-        let Some((bindings, all_cells)) = self.trir_frame_lexical_bindings(chunk) else {
+        let Some((bindings, _)) = self.trir_frame_lexical_bindings(chunk) else {
             return false;
         };
-        if all_cells {
-            // Every binding is a cell, which a reseed re-reads from the
-            // region (`outer_src_at`) without resolving anything again.
-            self.trir.seed_lazy(&bindings.into());
-        } else {
-            for v in &bindings {
-                let v = super::entry::deref_cell(v);
-                self.trir.outers.push(Some(v));
-            }
-        }
+        // The region keeps the bindings (`outer_src_at`), so a reseed after a
+        // call re-reads a cell and keeps a bound value, without resolving
+        // anything again -- what the per-chunk cache's reseed does for a
+        // program-scope routine. A written free variable is always a cell
+        // (`trir_frame_lexical_bindings` refuses one that is not).
+        self.trir.seed_lazy(&bindings.into());
         true
     }
 
