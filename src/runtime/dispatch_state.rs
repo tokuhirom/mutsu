@@ -21,25 +21,19 @@ pub(crate) struct LexicalOperatorScope {
 }
 
 /// The routine `.wrap` state of the program (ADR-17216: world, shared by
-/// every thread through [`DispatchState::wraps`]).
+/// every thread through [`DispatchState::wraps`]). A routine's chain lives in
+/// its own `RoutineCell` (ADR-20889 W1); these tables only index the cells.
 #[derive(Clone, Default)]
 pub(crate) struct WrapTables {
-    /// Wrap chains: sub_id -> stack of (handle_id, wrapper_sub). Outermost is last.
-    pub(crate) chains: HashMap<u64, Vec<(u64, Value)>>,
-    /// Maps sub_id to function name for named call wrap chain lookup.
-    pub(crate) sub_names: HashMap<u64, String>,
-    /// Maps sub_id to the package the wrapped routine is declared in. Wrap
-    /// state is recorded under the routine's bare name, so two routines of
-    /// different packages sharing it (`class A { sub nc ... }` and
-    /// `class B { sub nc ... }`, each with a bound `$!do`) are told apart by
-    /// this table, not merged into one chain.
-    pub(crate) sub_packages: HashMap<u64, Symbol>,
-    /// Maps function name to the Sub value that was wrapped. Used to get the right sub_id
-    /// when dispatching named function calls through the wrap chain.
-    pub(crate) name_to_sub: ValueMap,
-    /// Maps function name to the callable_id at the time wrap was first called.
-    /// Used to detect sub redefinition (e.g. `sub foo` in a new block).
-    pub(crate) callable_ids: HashMap<String, Option<i64>>,
+    /// Every routine cell a wrapper was ever stored on, by
+    /// [`crate::value::RoutineCell::key`]: the chains' GC root (ADR-17216),
+    /// and the cells a mixin replacement walks (`update_mixin_in_wraps`).
+    pub(crate) wrapped_cells: HashMap<usize, crate::value::RoutineCell>,
+    /// A routine reached by name only, which has no registration cell of its
+    /// own: a native routine or a proto/token name handle, wrapped through a
+    /// forwarding `Sub` (`routine_dispatch_sub`). The first such `Sub` is
+    /// kept under the name it dispatches to; its cell is the routine's.
+    pub(crate) handle_routines: HashMap<String, Value>,
     /// The static prototypes of scope routine declarations a parse-time
     /// `BEGIN` changed, by declaration site (ADR-20879 R1).
     pub(crate) site_prototypes:
@@ -50,66 +44,87 @@ pub(crate) struct WrapTables {
     pub(crate) anchored_dispatchees: HashMap<u64, Vec<u64>>,
 }
 
-impl WrapTables {
-    /// Whether the wrapped routine `sub_id` is declared in `package`. A chain
-    /// recorded without a package (none is, once noted) matches any.
-    // Cost: O(1).
-    pub(crate) fn id_is_in_package(&self, sub_id: u64, package: Symbol) -> bool {
-        self.sub_packages.get(&sub_id).is_none_or(|p| {
-            *p == package
-                || (crate::qualified::is_global_package(*p)
-                    && crate::qualified::is_global_package(package))
-        })
+/// The name a forwarding `Sub` dispatches to, when `data` is one: a code
+/// value of a routine reached by name only (`routine_dispatch_sub`,
+/// `core_routine_sub`, an `.assuming` carrier), which has no registration
+/// cell of its own.
+// Cost: O(1), two env probes.
+pub(crate) fn handle_routine_name(data: &crate::value::SubData) -> Option<String> {
+    // An `.assuming` carrier is a code object of its own.
+    if !data.body.is_empty()
+        || !data.assumed_positional.is_empty()
+        || !data.assumed_named.is_empty()
+    {
+        return None;
     }
-
-    /// Forget routine `sub_id`'s name-keyed wrap records, under whatever name
-    /// they were noted.
-    // Cost: O(1).
-    pub(crate) fn cleanup_name_entries(&mut self, sub_id: u64) {
-        if let Some(name) = self.sub_names.get(&sub_id).cloned() {
-            self.drop_name_entries(sub_id, &name);
-        }
-    }
-
-    /// Forget routine `sub_id`'s name-keyed wrap records. The bare-name entry
-    /// is only removed when it is this routine's own (a same-named routine of
-    /// another package may hold it).
-    // Cost: O(1).
-    pub(crate) fn drop_name_entries(&mut self, sub_id: u64, func_name: &str) {
-        self.sub_names.remove(&sub_id);
-        let package = self.sub_packages.remove(&sub_id);
-        let sub_ids_of = |v: &Value| match Interpreter::unwrap_callable_mixin(v.clone()).view() {
-            ValueView::Sub(d) => Some(d.id),
-            _ => None,
-        };
-        if let Some(package) = package
-            && !crate::qualified::is_global_package(package)
-        {
-            self.name_to_sub
-                .remove(&super::code_do_attr::wrap_ledger_name(package, func_name));
-        }
-        if self
-            .name_to_sub
-            .get(func_name)
-            .is_none_or(|v| sub_ids_of(v).is_none_or(|id| id == sub_id))
-        {
-            self.name_to_sub.remove(func_name);
-        }
+    let carrier = data.env.get("__mutsu_wrap_name").or_else(|| {
+        data.env
+            .get_sym(crate::symbol::wk::routine_name_marker())
+    })?;
+    match carrier.view() {
+        ValueView::Str(name) if !name.is_empty() => Some(name.to_string()),
+        _ => None,
     }
 }
 
 impl Interpreter {
-    /// An owned copy of `sub_id`'s wrap chain, if it has one: a caller runs
-    /// the wrappers, which may wrap or unwrap in turn.
-    // Cost: O(c), c = wrappers in the chain.
-    pub(crate) fn wrap_chain_of(&self, sub_id: u64) -> Option<Vec<(u64, Value)>> {
-        self.dispatch.wraps.read().chains.get(&sub_id).cloned()
+    /// The cell routine `data`'s wrap chain lives in: its own registration
+    /// cell, or, for a routine reached by name only, the cell of the
+    /// forwarding `Sub` first wrapped under that name.
+    // Cost: O(1).
+    pub(crate) fn wrap_cell_of(&self, data: &crate::value::SubData) -> crate::value::RoutineCell {
+        if let Some(name) = handle_routine_name(data)
+            && let Some(kept) = self.dispatch.wraps.read().handle_routines.get(&name)
+            && let ValueView::Sub(kept) = Self::unwrap_callable_mixin(kept.clone()).view()
+        {
+            return kept.routine_cell.clone();
+        }
+        data.routine_cell.clone()
     }
 
-    /// Whether `sub_id` has a wrap-chain entry at all (possibly empty).
-    // Cost: O(1).
-    pub(crate) fn has_wrap_chain_entry(&self, sub_id: u64) -> bool {
-        self.dispatch.wraps.read().chains.contains_key(&sub_id)
+    /// Apply `f` to the wrap chain of routine `target` (its `data`), and
+    /// record the cell as wrapped. A routine reached by name only keeps
+    /// `target` as the forwarding `Sub` of its name on its first wrap.
+    // Cost: O(1) plus `f`.
+    pub(crate) fn edit_wrap_chain<R>(
+        &mut self,
+        target: &Value,
+        data: &crate::value::SubData,
+        f: impl FnOnce(&mut Vec<(u64, Value)>) -> R,
+    ) -> R {
+        let handle_name = handle_routine_name(data);
+        let cell = self.dispatch.write_wraps(|wraps| {
+            let cell = match &handle_name {
+                Some(name) => {
+                    let kept = wraps
+                        .handle_routines
+                        .entry(name.clone())
+                        .or_insert_with(|| target.clone());
+                    match Self::unwrap_callable_mixin(kept.clone()).view() {
+                        ValueView::Sub(kept) => kept.routine_cell.clone(),
+                        _ => data.routine_cell.clone(),
+                    }
+                }
+                None => data.routine_cell.clone(),
+            };
+            wraps.wrapped_cells.insert(cell.key(), cell.clone());
+            cell
+        });
+        let result = cell.edit_wrappers(f);
+        // The name-keyed call caches bypass the chain: the next call
+        // re-resolves.
+        self.invalidate_fn_resolution();
+        result
+    }
+
+    /// An owned copy of routine `data`'s wrap chain, if it has one: a caller
+    /// runs the wrappers, which may wrap or unwrap in turn.
+    // Cost: O(c), c = wrappers in the chain; O(1) when nothing was wrapped.
+    pub(crate) fn wrap_chain_of(&self, data: &crate::value::SubData) -> Option<Vec<(u64, Value)>> {
+        if !crate::value::RoutineCell::any_wrapped() {
+            return None;
+        }
+        self.wrap_cell_of(data).wrappers()
     }
 }
 
