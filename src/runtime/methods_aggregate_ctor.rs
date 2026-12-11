@@ -501,25 +501,7 @@ impl Interpreter {
         {
             for value in map.values() {
                 if !self.type_matches_value_checked(constraint, value)? {
-                    let got_type = crate::value::what_type_name(value);
-                    let got_repr = value.to_string_value();
-                    let msg = format!(
-                        "Type check failed in assignment to ; expected {} but got {} (\"{}\")",
-                        constraint, got_type, got_repr,
-                    );
-                    let mut attrs = HashMap::new();
-                    attrs.insert("message".to_string(), Value::str(msg.clone()));
-                    attrs.insert("operation".to_string(), Value::str_from("assignment"));
-                    attrs.insert("got".to_string(), value.clone());
-                    attrs.insert(
-                        "expected".to_string(),
-                        Value::package(Symbol::intern(constraint)),
-                    );
-                    let ex =
-                        Value::make_instance(Symbol::intern("X::TypeCheck::Assignment"), attrs);
-                    let mut err = RuntimeError::new(msg);
-                    err.exception = Some(Box::new(ex));
-                    return Err(err);
+                    return Err(self.typecheck_assignment_failure(constraint, value, None));
                 }
             }
         }
@@ -575,25 +557,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         for item in items {
             if !self.type_matches_value_checked(constraint, item)? {
-                let got_type = crate::value::what_type_name(item);
-                let got_repr = item.to_string_value();
-                let msg = format!(
-                    "Type check failed in assignment to ; expected {} but got {} ({})",
-                    constraint, got_type, got_repr,
-                );
-                let mut attrs = HashMap::new();
-                attrs.insert("message".to_string(), Value::str(msg.clone()));
-                attrs.insert("operation".to_string(), Value::str_from("assignment"));
-                attrs.insert("got".to_string(), item.clone());
-                attrs.insert(
-                    "expected".to_string(),
-                    Value::package(Symbol::intern(constraint)),
-                );
-                let ex =
-                    Value::make_instance(Symbol::intern("X::TypeCheck::Assignment"), attrs);
-                let mut err = RuntimeError::new(msg);
-                err.exception = Some(Box::new(ex));
-                return Err(err);
+                return Err(self.typecheck_assignment_failure(constraint, item, None));
             }
         }
         Ok(())

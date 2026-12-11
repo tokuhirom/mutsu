@@ -323,19 +323,11 @@ pub(crate) fn type_check_binding_typed_error(
     RuntimeError::typed("X::TypeCheck::Binding", attrs)
 }
 
-/// The expected type of a type-check message as rakudo spells it: a
-/// package-scoped enum by its declared name (#9654), a lexical (`my`) type or
-/// subset by its source spelling rather than its storage name, which carries
-/// the declaration-site id (ADR-0047, #20990).
-// Cost: O(n), n = length of `expected`; borrows when nothing needs renaming.
+/// The expected type of a type-check message as rakudo spells it; see
+/// [`crate::value::type_arg_display_name`], the one implementation.
+// Cost: as `type_arg_display_name`.
 pub(crate) fn expected_type_display(expected: &str) -> std::borrow::Cow<'_, str> {
-    if let Some(declared) = crate::value::enum_display_name(expected) {
-        return std::borrow::Cow::Owned(declared);
-    }
-    if expected.contains('\u{0}') || expected.starts_with("__mutsu_anon_subset_") {
-        return crate::value::user_facing_type_name(expected);
-    }
-    std::borrow::Cow::Borrowed(expected)
+    crate::value::type_arg_display_name(expected)
 }
 
 /// Build a structured X::TypeCheck::Assignment RuntimeError.
