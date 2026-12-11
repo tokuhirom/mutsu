@@ -1785,6 +1785,10 @@ impl Interpreter {
                 deferred_body_ops,
                 pass.hoisted,
             )?;
+            // The body's `BEGIN`s run once, as the role is declared (#21001).
+            if !pass.hoisted {
+                self.run_role_body_begins(&qualified_name, *role_id, deferred_body_ops)?;
+            }
             // A role declared in a CLASS body (`unit class UA; role Connection
             // { … }`) is scoped to that class, like a nested `my class`. Record
             // the short name so `resolve_suppressed_type` resolves it through the

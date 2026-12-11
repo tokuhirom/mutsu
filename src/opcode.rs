@@ -7026,6 +7026,10 @@ pub(crate) enum DeferredBodyOpKind {
     /// Everything else — runs with whatever package was ambient when
     /// composition started.
     Plain,
+    /// A `BEGIN` written directly in the body: it runs once, while the role
+    /// is declared, in the role's own package, never per composition
+    /// (#21001).
+    Begin,
 }
 
 /// One deferred role-body statement, precompiled (ADR-0019 D8-1). Every
@@ -7037,7 +7041,8 @@ pub(crate) enum DeferredBodyOpKind {
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub(crate) struct DeferredBodyOp {
     pub(crate) kind: DeferredBodyOpKind,
-    /// `Some` only for `TypeDecl`: a nested `class`/`role` in a role body
+    /// `Some` for `Begin`, compiled in the role's own package, where it runs
+    /// at declaration (#21001), and for `TypeDecl`: a nested `class`/`role` in a role body
     /// always registers under the role's OWN package regardless of the
     /// composition call site, so precompiling against that fixed package is
     /// verified-correct (ADR-0019 D8-2's V1 check: a parametric role's
@@ -7080,6 +7085,10 @@ pub(crate) fn classify_deferred_body_op_kind(stmt: &Stmt) -> DeferredBodyOpKind 
             DeferredBodyOpKind::TypeDecl
         }
         Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. } => DeferredBodyOpKind::TokenRule,
+        Stmt::Phaser {
+            kind: crate::ast::PhaserKind::Begin,
+            ..
+        } => DeferredBodyOpKind::Begin,
         _ => DeferredBodyOpKind::Plain,
     }
 }

@@ -731,6 +731,11 @@ impl Interpreter {
             Vec::new()
         };
         for op in &role.deferred_body {
+            // A body `BEGIN` ran once, when the role was declared
+            // (`run_role_body_begins`, #21001).
+            if op.kind == crate::opcode::DeferredBodyOpKind::Begin {
+                continue;
+            }
             // A lexical `my constant` is initialised once per role, not once
             // per composing class (#16255): a later composition of a
             // non-parametric role reuses the binding the first one persisted.
