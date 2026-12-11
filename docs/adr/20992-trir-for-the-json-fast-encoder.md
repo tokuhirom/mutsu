@@ -171,3 +171,68 @@ that becomes Part A's gate figure.
 - If B.5 (aggregate into a sigilless parameter) proves insufficient for the call-carrying column,
   should B add ADR-8673-style inlining of `pretty-*` into `jsonify`? It is recursive, so only a
   bounded one-level inline would apply. To be decided on Part B's measurement, not now.
+
+## Amendment B.6 (Proposed, 2026-12-11): capture-free closures in a TRIR body
+
+- **Status**: Proposed (P39). Needs the maintainer's decision; nothing below is implemented.
+
+### Context
+
+After B.1 (`with` / `given`, PR #21077) `jsonify` and both `*-positional`
+helpers run in TRIR, and the encode bench went from 3.97M to 3.00M Ir per
+encode. `pretty-associative` and `unpretty-associative` still do not. They
+are never offered to the TRIR compiler, because their pair source
+
+```raku
+my \pairs := $sorted-keys
+  ?? associative.sort($sorted-keys<> =:= True ?? *.key !! $sorted-keys)
+  !! associative.list;
+```
+
+contains a closure (`*.key`, a `WhateverCurry` that compiles to
+`MakeLambda`). Any closure sets `CompiledFunction::has_inner_subs`, and the
+TRIR gate in `compiler/helpers_sub_body.rs` skips such a routine
+outright. B.1 to B.5 do not cover a closure. The branch is cold on the bench
+(`:sorted-keys` is off), but the gate is per routine. So every hash value's
+`jsonify(.value)` still enters TRIR from the bytecode loop through the
+frame-lexical door (`trir_seed_frame_lexical_outers` plus
+`lexsub_alias_binding_for`, ~8% of the encode in callgrind), and the loop
+body itself runs on the bytecode path.
+
+### Proposal
+
+Admit a closure literal into a TRIR body when its body names **no free
+lexical at all**: no variable, no `&sub` or bare routine name, and no
+implicit (`$_`, `$/`, `$!`, `self`) other than its own parameters and the
+whatever-arguments. `*.key`, `*.Str` and `{ .key }` qualify.
+
+- The gate admits a routine whose only inner subs are such closures. An
+  `ast_visit::Visit` analysis over each closure body decides it (AGENTS.md:
+  no private walker).
+- A new `TrOp::MakeClosure` builds the closure through the same routine as
+  the VM's `MakeLambda` / `MakeBlockClosure` (`build_closure`), from the
+  template the routine's bytecode compile already produced. The TRIR chunk
+  holds that `CompiledCode` and the statement index.
+- The captured environment is the TRIR frame's declaring scope. A closure
+  with no free lexical resolves nothing through it, so which activation it
+  names is unobservable. That is why the free-lexical condition is the whole
+  safety argument. A closure that names anything stays declined, because
+  TRIR slots are not published to an env a closure could capture.
+
+The rest of the two helpers is ordinary B work: a sigilless `my \x := EXPR`
+local, `.sort` in `VALUE_METHODS`, `$x<>` (a decont) and `=:=`.
+
+### Gain (estimate, to be measured)
+
+This removes ~50 bytecode-to-TRIR entries per encode, along with the
+bytecode `for` loop around them. From the profile: ~8% for the entries
+alone. The loop share is not yet measured.
+
+### Alternatives
+
+- Shave the frame-lexical door instead: give a TRIR entry from bytecode the
+  bytecode path's static link (`lexsub_static_link_cells`) rather than the
+  by-name alias walk. This keeps the loop on bytecode. It helps every
+  frame-lexical TRIR callee, so it is worth doing either way.
+- General closures in TRIR (captured slots published as cells): a much
+  larger change, and not needed here.
