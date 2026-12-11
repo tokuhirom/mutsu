@@ -416,6 +416,17 @@ impl<'a> TrirCompiler<'a> {
                 {
                     self.declare_inline_sub(stmt)?;
                 }
+                // A `for` yields the list of its iterations' values, which
+                // TRIR does not build, so only in sink position.
+                Stmt::For { .. } => {
+                    if !sink_all && Some(i) == final_idx {
+                        self.note_decline(|| {
+                            "a trailing `for` statement, whose value is the routine's".to_string()
+                        });
+                        return None;
+                    }
+                    self.compile_for(stmt)?;
+                }
                 Stmt::Return(e) => {
                     self.compile_return(std::slice::from_ref(e))?;
                     // A `return` ends this statement list's value flow; a
@@ -536,6 +547,7 @@ mod binary;
 mod call;
 mod dump;
 mod expr;
+mod for_loop;
 mod inline;
 mod inline_call;
 pub(crate) use inline_call::inlining_enabled;

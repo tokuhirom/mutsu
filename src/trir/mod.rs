@@ -43,6 +43,7 @@ pub(crate) mod exec;
 pub(crate) mod exec_call;
 mod exec_list;
 mod exec_nqp_typed;
+mod exec_for;
 mod exec_observe;
 mod exec_str;
 pub(crate) mod forward;

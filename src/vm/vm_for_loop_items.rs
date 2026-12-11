@@ -39,30 +39,34 @@ impl ForItemIter<'_> {
             ForItemIter::Pulled { .. } => None,
             ForItemIter::Owned(items) => items.next(),
             ForItemIter::Live { array, next } => {
-                let (items, kind) = array.as_array()?;
-                // A live source can be restructured by another thread between
-                // two steps (ADR-0068): read each item under the node's stripe,
-                // released before the body runs. An Array's nqp null reads as
-                // its default (#20085).
-                let item = {
-                    let _structure =
-                        crate::value::container_lock::ContainerStructGuard::acquire_for(
-                            None, array,
-                        );
-                    let slot = items.get(*next)?;
-                    items
-                        .array_null_read(kind, *next, slot)
-                        .unwrap_or_else(|| slot.clone())
-                };
-                if item.is_iteration_end() {
-                    return None;
-                }
+                let item = for_live_array_item(array, *next)?;
                 let idx = *next;
                 *next += 1;
                 Some((idx, item))
             }
         }
     }
+}
+
+/// Element `idx` of a `List` / `Array` a `for` loop reads in place, or `None`
+/// past its end or at an `IterationEnd` sentinel. Shared by the bytecode
+/// loop's live iteration and TRIR's `ForNext`.
+// Cost: O(1).
+#[inline]
+pub(crate) fn for_live_array_item(array: &Value, idx: usize) -> Option<Value> {
+    let (items, kind) = array.as_array()?;
+    // A live source can be restructured by another thread between two steps
+    // (ADR-0068): read each item under the node's stripe, released before the
+    // body runs. An Array's nqp null reads as its default (#20085).
+    let item = {
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
+        let slot = items.get(idx)?;
+        items
+            .array_null_read(kind, idx, slot)
+            .unwrap_or_else(|| slot.clone())
+    };
+    (!item.is_iteration_end()).then_some(item)
 }
 
 impl Interpreter {

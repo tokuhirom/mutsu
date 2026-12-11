@@ -611,6 +611,25 @@ pub(crate) enum TrOp {
     /// `CallGen` (ADR-0112 Step 2).
     MethodGen(u32),
 
+    // ---- `for` with the implicit topic (ADR-20992 B.2, `compile/for_loop.rs`) ----
+    /// Pop the iterable and start iterating it: a plain `List` / `Array` is
+    /// kept in boxed slot `iter` and read in place from native slot `pos` =
+    /// 0; anything else stores its `.iterator` in `iter` and -1 in `pos`.
+    ForInit {
+        iter: u16,
+        pos: u16,
+    },
+    /// Bind the next element to boxed slot `topic` -- the element's
+    /// container when `alias` and the source is an aliasable `Array` -- or
+    /// jump to `exit` when there is none.
+    ForNext {
+        iter: u16,
+        pos: u16,
+        topic: u16,
+        alias: bool,
+        exit: u32,
+    },
+
     // ---- exits ----
     /// Return the top of the int bank, boxed.
     ReturnI,
@@ -645,6 +664,7 @@ impl TrOp {
             | TrOp::ShiftCopyRun { push: t, .. }
             | TrOp::ScanAtPosIRef { exit: t, .. }
             | TrOp::IndexScanRun { exit: t, .. }
+            | TrOp::ForNext { exit: t, .. }
             | TrOp::InlineEnter { join: t, .. }
             | TrOp::InlineReturn { join: t, .. } => Some(t),
             _ => None,
@@ -670,6 +690,7 @@ impl TrOp {
             | TrOp::ShiftCopyRun { push: t, .. }
             | TrOp::ScanAtPosIRef { exit: t, .. }
             | TrOp::IndexScanRun { exit: t, .. }
+            | TrOp::ForNext { exit: t, .. }
             | TrOp::InlineEnter { join: t, .. }
             | TrOp::InlineReturn { join: t, .. } => Some(*t),
             _ => None,

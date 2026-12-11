@@ -185,6 +185,7 @@ pub(crate) use vm_lexsub_call_cells::{LexSubActivation, LexSubCallCells, LexSubC
 pub(crate) use vm_lexsub_free_cache::LexSubFreeCache;
 pub(crate) use vm_method_return_spec::MethodReturnSpecMemo;
 pub(crate) use vm_method_role_bindings::MethodRoleBindingsMemo;
+pub(crate) use vm_for_loop_items::for_live_array_item;
 pub(crate) use vm_mixin_type_new::MixinDefaultNewVerdict;
 mod vm_call_light_typed;
 mod vm_call_light_uint;

@@ -23,6 +23,9 @@ use crate::trir::{TrKind, TrMethodCall, TrOp};
 const VALUE_METHODS: &[&str] = &[
     "Numeric", "Bool", "Str", "Int", "Num", "raku", "gist", "base", "chars", "substr", "fmt",
     "chr", "ord", "NFC", "NFD", "NFKC", "NFKD",
+    // ADR-20992 B.4: the encoder's `positional.list`, `.key` / `.value` of a
+    // `Pair` topic, `.cache` of a `Seq` and `.contains`.
+    "list", "cache", "key", "value", "contains",
 ];
 
 impl TrirCompiler<'_> {
