@@ -67,10 +67,6 @@ pub(super) fn package_scope(is_lexical: bool, is_unit: bool) -> Option<&'static 
     }
 }
 
-/// The custom trait the parser gives an operator sub that declares its
-/// precedence or associativity.
-const OP_PREC_TRAIT: &str = "__prec";
-
 /// Whether `stmt` is a block-form loop or conditional the parser carries in an
 /// expression (`do for ...`) as a `DoStmt`.
 // Cost: O(1).
@@ -589,12 +585,9 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                     "sub with `is test-assertion`",
                 ),
                 (
-                    custom_traits.iter().any(|(t, _)| {
-                        t.starts_with("__")
-                            // The operator-precedence record the parser derives
-                            // from `is assoc` / `is tighter`; lowering rebuilds it.
-                            && t != OP_PREC_TRAIT
-                    }),
+                    custom_traits
+                        .iter()
+                        .any(|(t, _)| super::routine_traits::is_unlowered_internal(t)),
                     "sub with an internal trait",
                 ),
             ];

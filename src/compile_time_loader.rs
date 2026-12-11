@@ -353,6 +353,19 @@ pub(crate) trait CompileTimeLoader {
 /// handed out, from the parse to the candidate's registration.
 pub(crate) const PARSE_DECL_ORDER_TRAIT: &str = "__decl_order";
 
+/// The internal routine trait that carries how deep the scope declaring a
+/// `multi` candidate is nested (`FunctionDef::scope_depth`), from the parse
+/// to the candidate's registration.
+pub(crate) const PARSE_SCOPE_DEPTH_TRAIT: &str = "__scope_depth";
+
+/// Whether `name` is one of the internal traits the parse stamps on a
+/// routine declaration ([`PARSE_DECL_ORDER_TRAIT`],
+/// [`PARSE_SCOPE_DEPTH_TRAIT`]): no trait the program wrote.
+// Cost: O(1).
+pub(crate) fn is_parse_stamp_trait(name: &str) -> bool {
+    name == PARSE_DECL_ORDER_TRAIT || name == PARSE_SCOPE_DEPTH_TRAIT
+}
+
 thread_local! {
     /// The loaders whose parse is in progress on this thread, innermost last.
     /// `None` marks a parse that must not load: a static scan nested in a

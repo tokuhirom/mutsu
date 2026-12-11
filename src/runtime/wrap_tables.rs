@@ -76,6 +76,30 @@ pub(crate) fn handle_routine_name(data: &crate::value::SubData) -> Option<String
     }
 }
 
+/// The candidate a multi family's `.wrap` chain is anchored to (ADR-20889
+/// W1): the first-declared candidate of the innermost scope that declares
+/// candidates of the family, so a scope adding candidates under an outer
+/// family has a family of its own, as rakudo derives a proto for it
+/// (#20983), while a scope adding none shares the outer one. The parse
+/// stamps how deep a candidate's scope is nested (`FunctionDef::scope_depth`);
+/// a candidate it stamped nothing on (an `EVAL`'s, a module's) counts as one
+/// of the unit's top level. A candidate `add_dispatchee` added is no
+/// declaration of a scope; it anchors only a family of nothing else.
+// `candidates` are in `decl_order` order, as a dispatcher holds them.
+// Cost: O(c), c = candidates.
+pub(crate) fn family_anchor(
+    candidates: &[std::sync::Arc<FunctionDef>],
+) -> Option<&std::sync::Arc<FunctionDef>> {
+    debug_assert!(candidates.is_sorted_by_key(|cand| cand.decl_order));
+    let mut anchor: Option<&std::sync::Arc<FunctionDef>> = None;
+    for cand in candidates.iter().filter(|cand| cand.dispatchee.is_none()) {
+        if anchor.is_none_or(|first| cand.scope_depth > first.scope_depth) {
+            anchor = Some(cand);
+        }
+    }
+    anchor.or_else(|| candidates.first())
+}
+
 impl Interpreter {
     /// The cell routine `data`'s wrap chain lives in: its own registration
     /// cell, or, for a routine reached by name only, the cell of the
@@ -133,8 +157,8 @@ impl Interpreter {
         result
     }
 
-    /// The cell a multi family anchored by candidate `cand` (its
-    /// first-declared one) keeps its `.wrap` chain in (ADR-20889 W1): one per
+    /// The cell a multi family anchored by candidate `cand` ([`family_anchor`])
+    /// keeps its `.wrap` chain in (ADR-20889 W1): one per
     /// declaration of `cand`, whichever registration of it this is.
     // Cost: O(1).
     pub(crate) fn family_cell_of(&self, cand: &FunctionDef) -> crate::value::RoutineCell {

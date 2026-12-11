@@ -27,6 +27,22 @@ pub(crate) fn parse_decl_order(custom_traits: &[(String, Option<crate::opcode::D
     })
 }
 
+/// How deep the scope declaring a `multi` candidate is nested, as the parse
+/// stamped it among the declaration's traits
+/// (`compile_time_loader::PARSE_SCOPE_DEPTH_TRAIT`); 0 when it stamped none.
+// Cost: O(t), t = the declaration's traits.
+pub(crate) fn parse_scope_depth(custom_traits: &[(String, Option<crate::opcode::DeclTraitArg>)]) -> u32 {
+    custom_traits
+        .iter()
+        .find_map(|(t, arg)| {
+            (t == crate::compile_time_loader::PARSE_SCOPE_DEPTH_TRAIT)
+                .then(|| arg.as_ref()?.literal()?.as_int())
+                .flatten()
+                .and_then(|depth| u32::try_from(depth).ok())
+        })
+        .unwrap_or(0)
+}
+
 /// Run `parse`, a `Str.AST` parse, with [`PARSE_FOR_AST`] set.
 // Cost: O(1) besides `parse`.
 pub(crate) fn parsing_for_ast<T>(parse: impl FnOnce() -> T) -> T {

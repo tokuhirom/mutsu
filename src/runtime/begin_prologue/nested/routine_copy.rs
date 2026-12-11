@@ -34,7 +34,11 @@ pub(super) fn copyable_routine(decl: &Stmt) -> Option<(String, bool, Stmt)> {
             let internal = *scope == crate::ast::SubScope::Anon
                 || custom_traits
                     .iter()
-                    .any(|(t, _)| t.starts_with("__") && t != OP_PREC);
+                    .any(|(t, _)| {
+                        t.starts_with("__")
+                            && t != OP_PREC
+                            && !crate::compile_time_loader::is_parse_stamp_trait(t)
+                    });
             if internal
                 || (name.contains(':') && !is_category_routine(&name))
                 || name_expr.as_ref().is_some_and(|e| !is_literal_name(e))

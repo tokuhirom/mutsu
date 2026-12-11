@@ -207,6 +207,18 @@ pub(super) fn add_flags(
     }
 }
 
+/// Whether `name` is an internal trait of a `sub` declaration that the
+/// `.AST` view cannot carry. The operator-precedence record the parser derives
+/// from `is assoc` / `is tighter` is not one (lowering rebuilds it), nor is
+/// the scope depth the parse stamps on a nested `multi` (#20983): a lowered
+/// one counts as a top-level candidate, as an `EVAL`'s does.
+// Cost: O(1).
+pub(super) fn is_unlowered_internal(name: &str) -> bool {
+    name.starts_with("__")
+        && name != crate::op_prec::PREC_TRAIT
+        && name != crate::compile_time_loader::PARSE_SCOPE_DEPTH_TRAIT
+}
+
 /// Trait names the parser folds into a field of its own, or keeps as an
 /// internal marker, rather than leaving as a plain custom trait.
 fn is_generic_trait_name(name: &str) -> bool {

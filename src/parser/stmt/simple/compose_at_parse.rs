@@ -610,7 +610,7 @@ fn role_body_declares(stmt: &Stmt) -> bool {
         Stmt::MethodDecl { custom_traits, .. } => custom_traits.is_empty(),
         Stmt::SubDecl { custom_traits, .. } => custom_traits
             .iter()
-            .all(|(name, _)| name == crate::compile_time_loader::PARSE_DECL_ORDER_TRAIT),
+            .all(|(name, _)| crate::compile_time_loader::is_parse_stamp_trait(name)),
         Stmt::HasDecl {
             unknown_traits,
             is_default,

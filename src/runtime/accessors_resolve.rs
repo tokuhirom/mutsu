@@ -480,12 +480,12 @@ impl Interpreter {
         // arbitrarily (Red's `:%column!` pair, #18043). Stable, so rows that
         // carry no stamp keep the order they came in.
         candidates.sort_by_key(|def| def.decl_order);
-        // The family's wrap chain lives on its first-declared candidate's
-        // family cell, so every `&name` mention of this family shares it and
-        // a same-named family of another scope does not (ADR-20889 W1).
-        // TODO: a scope that adds candidates under an outer family derives a
-        // proto of its own in rakudo; mutsu anchors it to the outer family.
-        let family_cell = candidates.first().map(|cand| self.family_cell_of(cand));
+        // The family's wrap chain lives on its anchor's family cell, so every
+        // `&name` mention of this family shares it, and a scope that adds
+        // candidates under an outer family has a family of its own, as
+        // rakudo's derived proto is (ADR-20889 W1, #20983).
+        let family_cell =
+            crate::runtime::wrap_tables::family_anchor(&candidates).map(|cand| self.family_cell_of(cand));
         let mut base_env = self.env.clone();
         // The caller's callable kind belongs to its frame, not to the routine
         // being resolved. Stamp each candidate from its own declarator below.
