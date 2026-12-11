@@ -20,7 +20,7 @@ pub(crate) fn process_escape_sequence<'a>(
     };
     let after_escape = &after_backslash[c.len_utf8()..];
     match c {
-        'n' => current.push('\n'),
+        'n' => current.push_str(crate::parser::stmt::simple::quoted_newline()),
         't' => current.push('\t'),
         'r' => current.push('\r'),
         'b' => current.push('\u{0008}'),

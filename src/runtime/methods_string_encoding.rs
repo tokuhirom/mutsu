@@ -35,22 +35,6 @@ impl Interpreter {
         ))
     }
 
-    pub(super) fn translate_newlines_for_encode(&self, input: &str) -> String {
-        match self.io.newline_mode {
-            NewlineMode::Lf => input.to_string(),
-            NewlineMode::Cr => input.replace('\n', "\r"),
-            NewlineMode::Crlf => input.replace('\n', "\r\n"),
-        }
-    }
-
-    pub(crate) fn translate_newlines_for_decode(&self, input: &str) -> String {
-        match self.io.newline_mode {
-            NewlineMode::Lf => input.to_string(),
-            NewlineMode::Cr => input.replace('\r', "\n"),
-            NewlineMode::Crlf => input.replace("\r\n", "\n"),
-        }
-    }
-
     pub(super) fn encode_with_encoding_and_replacement(
         &self,
         input: &str,

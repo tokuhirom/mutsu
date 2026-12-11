@@ -1,5 +1,23 @@
 use super::*;
 
+pub(in crate::parser) fn set_quoted_newline(newline: &'static str) {
+    SCOPES.with(|scopes| {
+        if let Some(scope) = scopes.borrow_mut().last_mut() {
+            scope.quoted_newline = Some(newline);
+        }
+    });
+}
+
+pub(in crate::parser) fn quoted_newline() -> &'static str {
+    SCOPES.with(|scopes| {
+        scopes
+            .borrow()
+            .last()
+            .and_then(|scope| scope.quoted_newline)
+            .unwrap_or("\n")
+    })
+}
+
 /// Register a compile-time constant value (for resolving `<<$x>>` in operator names).
 pub(crate) fn register_compile_time_constant(name: &str, value: String) {
     SCOPES.with(|s| {

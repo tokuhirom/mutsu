@@ -6,17 +6,17 @@ use Test;
 
 plan 5;
 
-is $?NL, "\n", 'default $?NL is LF';
+is $?NL.ords.join(','), '10', 'default $?NL is LF';
 {
     use newline :crlf;
-    is $?NL, "\r\n", 'use newline :crlf';
+    is $?NL.ords.join(','), '13,10', 'use newline :crlf';
 }
 {
     use newline :cr;
-    is $?NL, "\r", 'use newline :cr';
+    is $?NL.ords.join(','), '13', 'use newline :cr';
 }
 {
     use newline :lf;
-    is $?NL, "\n", 'use newline :lf';
+    is $?NL.ords.join(','), '10', 'use newline :lf';
 }
-is $?NL, "\n", 'the pragma is block-scoped';
+is $?NL.ords.join(','), '10', 'the pragma is block-scoped';
