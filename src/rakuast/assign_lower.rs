@@ -26,6 +26,7 @@ pub(crate) fn is_expression_target(target: &Expr) -> bool {
     match target {
         Expr::MethodCall { name, args, .. } => !(*name == crate::sym!("item") && args.is_empty()),
         Expr::Var(_)
+        | Expr::CodeVar(_)
         | Expr::ArrayVar(_)
         | Expr::HashVar(_)
         | Expr::Index { .. }
