@@ -496,34 +496,31 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
         }
     };
     let expr = match expr {
-        Expr::MetaOp {
-            meta,
-            op,
-            left,
-            right,
-        } if is_scalar && matches!(meta.as_str(), "X" | "Z") => {
-            let stmt = Stmt::Expr(Expr::MetaOp {
-                meta,
-                op,
-                left: Box::new(Expr::DoStmt(Box::new(Stmt::VarDecl {
-                    anonymous: s.anonymous,
-                    name: s.name.clone(),
-                    expr: *left,
-                    type_constraint: s.type_constraint.clone(),
-                    is_state: s.is_state,
-                    is_our: s.is_our,
-                    is_dynamic: s.has_dynamic_trait,
-                    is_export: s.has_export_trait,
-                    export_tags: s.export_tags.clone(),
-                    custom_traits: s.custom_traits.clone(),
-                    marks: s.marks.clone(),
-                    has_initializer: true,
-                    constant: None,
-                    bind: None,
-                    where_constraint: s.where_constraint.clone(),
-                }))),
-                right,
-            });
+        expr if is_scalar
+            && matches!(&expr, Expr::MetaOp { meta, .. } if matches!(meta.as_str(), "X" | "Z")) =>
+        {
+            let stmt = Stmt::Expr(super::super::assign::wrap_list_infix_left_operand(
+                expr,
+                |value| {
+                    Expr::DoStmt(Box::new(Stmt::VarDecl {
+                        anonymous: s.anonymous,
+                        name: s.name.clone(),
+                        expr: value,
+                        type_constraint: s.type_constraint.clone(),
+                        is_state: s.is_state,
+                        is_our: s.is_our,
+                        is_dynamic: s.has_dynamic_trait,
+                        is_export: s.has_export_trait,
+                        export_tags: s.export_tags.clone(),
+                        custom_traits: s.custom_traits.clone(),
+                        marks: s.marks.clone(),
+                        has_initializer: true,
+                        constant: None,
+                        bind: None,
+                        where_constraint: s.where_constraint.clone(),
+                    }))
+                },
+            ));
             let stmt = will_decl(stmt, &var_name_for_leave, s.will_phasers)
                 .map_err(|message| PError::fatal_at(message, input))?;
             let (rest, stmt) = parse_comma_chained_decls(rest, stmt)?;

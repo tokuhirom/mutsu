@@ -543,11 +543,12 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                 remaining_len: err.remaining_len.or(Some(rest.len())),
                 exception: None,
             })?;
+            let assign_expr = wrap_list_infix_left_operand(rhs, |value| {
+                super::written_assignment(written_target(&var_expr), value)
+            });
             let (after_ws, _) = ws(after_rhs)?;
             if after_ws.starts_with(',') && !after_ws.starts_with(",,") {
                 // `($x = rhs), <rest...>` — assign the first element, sink the rest.
-                let target = written_target(&var_expr);
-                let assign_expr = super::written_assignment(target, rhs);
                 let mut items = vec![assign_expr];
                 let mut r = after_ws;
                 while r.starts_with(',') && !r.starts_with(",,") {
@@ -575,9 +576,12 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                     )?;
                 return parse_statement_modifier(r, stmt);
             }
-            let (after_rhs, stmt) =
-                assignment_statement(after_rhs, written_target(&var_expr), rhs)?;
-            return parse_statement_modifier(after_rhs, stmt);
+            let (after_rhs, expr) =
+                crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(
+                    after_rhs,
+                    assign_expr,
+                )?;
+            return parse_statement_modifier(after_rhs, Stmt::Expr(expr));
         }
 
         let (rest, expr) =
@@ -638,6 +642,25 @@ fn written_target(var_expr: &Expr) -> Expr {
         Expr::Var(name) if name.starts_with('&') => Expr::CodeVar(name[1..].to_string()),
         other => other.clone(),
     }
+}
+
+/// Zip and cross bind looser than scalar assignment. Place the assignment
+/// at the left edge of that infix chain, without crossing a parenthesis.
+// Cost: O(d), d = zip/cross operators down the left edge.
+pub(in crate::parser) fn wrap_list_infix_left_operand(
+    mut source: Expr,
+    wrap: impl FnOnce(Expr) -> Expr,
+) -> Expr {
+    let mut operand = &mut source;
+    while matches!(&*operand, Expr::MetaOp { meta, .. } if matches!(meta.as_str(), "X" | "Z")) {
+        let Expr::MetaOp { left, .. } = operand else {
+            unreachable!("checked the operand above");
+        };
+        operand = left;
+    }
+    let value = std::mem::replace(operand, Expr::Literal(Value::NIL));
+    *operand = wrap(value);
+    source
 }
 
 /// `TARGET = SOURCE` as a statement, with a loose word-logical tail
