@@ -283,6 +283,10 @@ impl TrirCompiler<'_> {
             TrOp::InlineEnter { .. } | TrOp::InlineReturn { .. } | TrOp::InlineReseed(_) => {
                 return None;
             }
+            // A free-variable write (ADR-20992 B.3) is not inlined: its
+            // store resolves the binding from its own frame's region, which
+            // an inlined region does not have.
+            TrOp::StoreOuter(_) => return None,
             // Everything else names no slot, constant, call or position.
             TrOp::ConstI(_)
             | TrOp::AddI

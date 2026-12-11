@@ -61,11 +61,28 @@ impl Interpreter {
                 // `rw` methods could write a bare Slip into a scalar attribute,
                 // while `$attr = |$value` through its accessor stored an
                 // itemized Slip.
+                // The cell is a Scalar, which cannot hold `Nil`: it resets to
+                // the container's default (#20946).
+                let value = if value.is_nil() {
+                    self.cell_nil_reset_value(&cell)
+                } else {
+                    value
+                };
                 let value = Self::itemize_scalar_store_value(value);
                 cell.store(value.clone());
                 Some(Ok(value))
             }
             ValueView::HashEntryRef { .. } => {
+                // A slot already promoted to a cell resets a `Nil` to the cell's
+                // own default; an unpromoted slot gets its container's default
+                // from `EntryTerminal::insert` (#20946).
+                let value = match container.hash_entry_locate().and_then(|t| t.peek()) {
+                    Some(slot) if value.is_nil() => match slot.view() {
+                        ValueView::ContainerRef(cell) => self.cell_nil_reset_value(&cell),
+                        _ => value,
+                    },
+                    _ => value,
+                };
                 container.hash_entry_write(value.clone());
                 Some(Ok(value))
             }

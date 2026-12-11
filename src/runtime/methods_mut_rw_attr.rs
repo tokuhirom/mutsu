@@ -520,7 +520,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut updated = attributes.to_map();
         let container = updated.get(attr_name).cloned().unwrap_or(Value::NIL);
-        let new_container = if is_positional {
+        let (new_container, value) = if is_positional {
             let idx = crate::runtime::utils::to_int(&index_value);
             let (mut data, kind) = match container.view() {
                 ValueView::Array(items, kind) => ((**items).clone(), kind),
@@ -545,8 +545,9 @@ impl Interpreter {
             if idx >= data.items().len() {
                 data.items_mut().resize(idx + 1, Value::NIL);
             }
+            let value = self.element_nil_reset(&container, data.get(idx), value);
             data.live_mut()[idx] = value.clone();
-            Value::array_with_kind(crate::gc::Gc::new(data), kind)
+            (Value::array_with_kind(crate::gc::Gc::new(data), kind), value)
         } else {
             let key = index_value.to_string_value();
             let mut data = match container.view() {
@@ -559,8 +560,9 @@ impl Interpreter {
                     ));
                 }
             };
+            let value = self.element_nil_reset(&container, data.map.get(&key), value);
             crate::value::Value::hash_insert_through(&mut data.map, key, value.clone());
-            Value::hash_with_data(crate::gc::Gc::new(data))
+            (Value::hash_with_data(crate::gc::Gc::new(data)), value)
         };
         updated.insert(attr_name.to_string(), new_container);
         if let Some(var_name) = target_var {

@@ -306,6 +306,31 @@ impl TrirCompiler<'_> {
     /// Whether `name` (not a binding of this frame) is a free variable TRIR
     /// serves as an outer: a plain, unqualified, sigil-less scalar name.
     // Cost: O(n), n = length of `name`.
+    /// `$x = EXPR` on a free scalar of an enclosing scope (ADR-20992 B.3's
+    /// write half, JSON::Fast's `$comma = ...`): the value is stored through
+    /// the variable's shared cell (`TrOp::StoreOuter`), which the seed
+    /// requires the binding to be. Leaves nothing on a bank.
+    pub(super) fn compile_outer_assign(&mut self, name: &str, expr: &Expr) -> Option<()> {
+        // The routine-owned implicit variables are never a free variable
+        // (see `compile_var`), and a sigiled, twigiled or qualified name is
+        // not a plain lexical scalar.
+        if name == "_"
+            || name == "¢"
+            || crate::symbol::is_routine_scoped_implicit_var(name)
+            || !Self::is_plain_outer_name(name)
+        {
+            let n = name.to_string();
+            self.note_decline(|| format!("assignment to non-local {n}"));
+            return None;
+        }
+        let got = self.compile_expr(expr)?;
+        self.coerce(got, TrKind::Obj)?;
+        let idx = self.outer(name);
+        self.outers[idx as usize].written = true;
+        self.ops.push(TrOp::StoreOuter(idx));
+        Some(())
+    }
+
     pub(super) fn is_plain_outer_name(name: &str) -> bool {
         !(name.is_empty()
             || name.starts_with(['$', '@', '%', '&', '*', '?', '!', '.', '='])
@@ -376,9 +401,10 @@ impl TrirCompiler<'_> {
 
     fn compile_assign(&mut self, name: &str, expr: &Expr) -> Option<TrKind> {
         let Some(Binding { slot, kind }) = self.binding_of(name) else {
-            let n = name.to_string();
-            self.note_decline(|| format!("assignment to non-local {n}"));
-            return None;
+            self.compile_outer_assign(name, expr)?;
+            let idx = self.outer(name);
+            self.ops.push(TrOp::LoadOuter(idx));
+            return Some(TrKind::Obj);
         };
         if self.slot_is_readonly_param(slot, kind) {
             let n = name.to_string();

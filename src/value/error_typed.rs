@@ -510,8 +510,9 @@ impl RuntimeError {
         repr: &str,
     ) -> Self {
         let got_type = crate::value::types::what_type_name(got_value);
-        // A package-scoped enum or a lexical type is named the way its source
-        // spells it (#9654, ADR-0047).
+        // A package-scoped enum, a lexical type and an anonymous `where`
+        // subset (`<anon>`) are named the way rakudo spells them (#9654,
+        // ADR-0047), through the one display helper.
         let shown_expected = crate::value::type_arg_display_name(expected);
         // Rakudo's wording is `expected X but got Y (repr)` — the `(repr)` tail
         // is present for any value with a short representation. Kept identical
