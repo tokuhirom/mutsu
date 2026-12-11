@@ -25,6 +25,16 @@ pub(crate) struct LexSubActivation {
     pub(crate) cells: Vec<(Symbol, Value)>,
 }
 
+/// The cells one running call of a routine-nested sub selected at entry.
+pub(crate) struct LexSubCallCells {
+    pub(crate) cells: Vec<(Symbol, Value)>,
+    /// The `invocation_id` of the declaring activation these cells are
+    /// exactly the recorded cells of: the call's static link. `None` when the
+    /// selection came from anywhere else (a code value's captured env, the
+    /// latest-activation table, a by-name alias of another activation).
+    pub(crate) outer: Option<u64>,
+}
+
 impl Interpreter {
     /// Retain the declaration's identity and the cells this activation bound.
     /// A subsequent registration in the same activation replaces the hoisted
@@ -107,18 +117,142 @@ impl Interpreter {
     /// Bind the running compiled call directly to its declaring activation.
     /// A sibling or recursive call inherits the live activation; an escaped
     /// routine uses the declaration's latest cells, as `capturelex` does.
-    // Cost: O(a + d * v), a = active declarations, d = declarations sharing
-    // the compiled body, v = their free variables.
+    // Cost: O(a + v^2) through the static link (a = activation records,
+    // v = the sub's free variables); otherwise O(a + d * v * c), d =
+    // declarations sharing the compiled body, c = the env chain's depth.
     pub(super) fn bind_lexsub_call_cells(
         &mut self,
         code: usize,
         name: Symbol,
         capture: Option<&crate::env::Env>,
     ) {
-        let Some(frame) = self.routine_stack().last() else {
-            return;
+        let selected = if capture.is_none()
+            && let Some(linked) = self.lexsub_static_link_cells(code, name)
+        {
+            #[cfg(debug_assertions)]
+            self.debug_assert_static_link_agrees(code, name, &linked);
+            Some(linked)
+        } else {
+            self.select_lexsub_call_cells(code, name, capture)
         };
-        let call_id = frame.invocation_id;
+        if let Some(selected) = selected
+            && let Some(frame) = self.routine_stack().last()
+        {
+            let call_id = frame.invocation_id;
+            self.lexicals.lexsub_call_cells.insert(call_id, selected);
+        }
+    }
+
+    /// The call's cells through its static link, without a by-name walk:
+    /// the latest live activation of this body is the one the calling frame
+    /// is (the declaring routine calls its nested sub) or the one the calling
+    /// frame is itself linked to (a nested sub calls itself or a sibling).
+    ///
+    /// The by-name selection ([`Self::select_lexsub_call_cells`]) answers the
+    /// same then. A declaration's hidden aliases are written to the env and
+    /// to that activation's record together (`bind_lexsub_free_aliases`), so
+    /// the record is what the declaring tier holds. The calling frame is a
+    /// routine (not a block that may run on another activation's captured
+    /// env), its own tiers hold no alias of a sub it did not declare, and the
+    /// tiers below it are the ones its own selection walked to reach that
+    /// same activation. Anything that could make the walk answer otherwise
+    /// declines: several declarations sharing the body, another declaration
+    /// of the same name whose aliases the walk would also try, a variable the
+    /// record has no cell for (the walk would continue below the activation),
+    /// or a unit-lexical bucket. A debug build checks every answer against the
+    /// by-name selection.
+    // Cost: O(a + v^2), a = activation records, v = the sub's free variables.
+    fn lexsub_static_link_cells(&self, code: usize, name: Symbol) -> Option<LexSubCallCells> {
+        if self.lexicals.lexsub_activations.is_empty() {
+            return None;
+        }
+        let stack = self.routine_stack();
+        let [.., caller, frame] = stack else {
+            return None;
+        };
+        if caller.is_block {
+            return None;
+        }
+        let entry = self
+            .lexicals
+            .lexsub_activations
+            .iter()
+            .rev()
+            .find(|entry| {
+                entry.code == code
+                    && stack
+                        .get(entry.declaring_depth)
+                        .is_some_and(|f| f.invocation_id == entry.declaring_id)
+            })?;
+        if entry.declaring_id != caller.invocation_id
+            && self
+                .lexicals
+                .lexsub_call_cells
+                .get(&caller.invocation_id)
+                .and_then(|linked| linked.outer)
+                != Some(entry.declaring_id)
+        {
+            return None;
+        }
+        let owner = (frame.package, frame.def_file);
+        let mut owned = self
+            .lexicals
+            .lexsub_code_captures
+            .get(&code)?
+            .iter()
+            .filter(|decl| decl.owner == owner);
+        let decl = owned.next()?;
+        if owned.next().is_some()
+            || decl.declaration != entry.declaration
+            || entry.cells.len() != decl.aliases.len()
+        {
+            return None;
+        }
+        let searched = self.lexicals.lexsub_free_aliases.get(&name)?;
+        if searched.len() != decl.aliases.len()
+            || !searched.iter().all(|pair| decl.aliases.contains(pair))
+            || self.active_unit_lexical_bucket().is_some()
+        {
+            return None;
+        }
+        Some(LexSubCallCells {
+            cells: entry.cells.clone(),
+            outer: Some(entry.declaring_id),
+        })
+    }
+
+    /// The static link answered `linked`: the by-name selection must agree.
+    #[cfg(debug_assertions)]
+    fn debug_assert_static_link_agrees(&self, code: usize, name: Symbol, linked: &LexSubCallCells) {
+        let by_name = self.select_lexsub_call_cells(code, name, None);
+        let agrees = by_name.as_ref().is_some_and(|by_name| {
+            by_name.cells.len() == linked.cells.len()
+                && by_name.cells.iter().all(|(var, cell)| {
+                    linked
+                        .cells
+                        .iter()
+                        .any(|(v, c)| v == var && c.same_binding(cell))
+                })
+        });
+        debug_assert!(
+            agrees,
+            "lexsub static link: `{}`'s cells are not what the by-name selection answers",
+            name.as_str()
+        );
+    }
+
+    /// The call's cells, selected by the declaration's hidden aliases as the
+    /// env chain answers them by name.
+    // Cost: O(a + d * v * c), a = activation records, d = declarations
+    // sharing the compiled body, v = their free variables, c = the env
+    // chain's depth.
+    fn select_lexsub_call_cells(
+        &self,
+        code: usize,
+        name: Symbol,
+        capture: Option<&crate::env::Env>,
+    ) -> Option<LexSubCallCells> {
+        let frame = self.routine_stack().last()?;
         let owner = (frame.package, frame.def_file);
         // A declaration's hidden alias is the lexical link even when its
         // body is deduplicated with a program-scope routine's compiled code.
@@ -141,16 +275,7 @@ impl Interpreter {
             }
         }
         let Some(declarations) = self.lexicals.lexsub_code_captures.get(&code) else {
-            if !alias_cells.is_empty() {
-                self.lexicals.lexsub_call_cells.insert(
-                    call_id,
-                    alias_cells
-                        .into_iter()
-                        .map(|(var, _, cell)| (var, cell))
-                        .collect(),
-                );
-            }
-            return;
+            return Self::unlinked_alias_cells(alias_cells);
         };
         // Identical bodies may share a `CompiledCode` even when they were
         // declared in different scopes (#13890). The hidden alias, minted at
@@ -184,19 +309,10 @@ impl Interpreter {
             // A program-scope sub can share this body's address. With no
             // declaration alias in scope, its unit bucket is authoritative.
             if self.active_unit_lexical_bucket().is_some() && alias_cells.is_empty() {
-                return;
+                return None;
             }
             let Some(decl) = declarations.iter().rev().find(|decl| decl.owner == owner) else {
-                if !alias_cells.is_empty() {
-                    self.lexicals.lexsub_call_cells.insert(
-                        call_id,
-                        alias_cells
-                            .into_iter()
-                            .map(|(var, _, cell)| (var, cell))
-                            .collect(),
-                    );
-                }
-                return;
+                return Self::unlinked_alias_cells(alias_cells);
             };
             (decl, Vec::new())
         };
@@ -238,7 +354,31 @@ impl Interpreter {
                 cells.push((var, cell));
             }
         }
-        self.lexicals.lexsub_call_cells.insert(call_id, cells);
+        // The static link a nested call can follow: these are exactly the
+        // live activation's recorded cells.
+        let outer = active
+            .filter(|entry| {
+                capture.is_none()
+                    && entry.cells.len() == cells.len()
+                    && entry.cells.iter().all(|(var, cell)| {
+                        cells.iter().any(|(v, c)| v == var && c.same_binding(cell))
+                    })
+            })
+            .map(|entry| entry.declaring_id);
+        Some(LexSubCallCells { cells, outer })
+    }
+
+    /// The by-name alias cells alone, when no declaration of the body is
+    /// known: no static link.
+    // Cost: O(v), v = the cells.
+    fn unlinked_alias_cells(alias_cells: Vec<(Symbol, Symbol, Value)>) -> Option<LexSubCallCells> {
+        (!alias_cells.is_empty()).then(|| LexSubCallCells {
+            cells: alias_cells
+                .into_iter()
+                .map(|(var, _, cell)| (var, cell))
+                .collect(),
+            outer: None,
+        })
     }
 
     /// The binding selected at call entry for a compiled free-variable read.
@@ -248,6 +388,7 @@ impl Interpreter {
         self.lexicals
             .lexsub_call_cells
             .get(&id)?
+            .cells
             .iter()
             .find(|(name, _)| *name == var)
             .map(|(_, cell)| cell)
