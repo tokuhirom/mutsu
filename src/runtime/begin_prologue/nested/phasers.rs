@@ -38,9 +38,9 @@
 //!
 //! - A role's body declares nothing a lifted phaser can reach, so a phaser that
 //!   reads one of its names, or takes a role parameter, stays where it is.
-//! - A class declared inside code runs its body each time the code runs, so its
-//!   body is a scope like a routine's (#10711): its lexicals get static cells and
-//!   its routines are copied into the lifted body. Every phaser in it, in the
+//! - A class or package declared inside code runs its body each time the code
+//!   runs, so its body is a scope like a routine's (#10711, #21019): its
+//!   lexicals get static cells and its routines are copied into the lifted body. Every phaser in it, in the
 //!   body or in a method, is lifted, because the per-level handling runs it when
 //!   the code runs the declaration, and never if that code never runs. A phaser
 //!   that names the class itself (which does not exist at the unit's level) stays
@@ -231,9 +231,16 @@ impl Walker<'_> {
             }
             // A class declared in code runs its body each time the code runs,
             // so its body is a scope like a routine's: its lexicals get static
-            // cells, and its routines are copied into a lifted phaser.
+            // cells, and its routines are copied into a lifted phaser. So does
+            // a package's: a `BEGIN` the parse ran leaves its replay there,
+            // which only the lift runs at BEGIN time (#21019).
             Stmt::ClassDecl {
                 name_expr: None,
+                is_unit: false,
+                body,
+                ..
+            }
+            | Stmt::Package {
                 is_unit: false,
                 body,
                 ..

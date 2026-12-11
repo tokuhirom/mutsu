@@ -384,10 +384,15 @@ impl Walker<'_> {
             {
                 self.walk_package(stmt)
             }
-            // A role, and a class declared in code, are walked without a
-            // package to re-enter, and are recorded as a type of their scope
-            // as before.
-            Stmt::RoleDecl { .. } | Stmt::ClassDecl { .. } => {
+            // A role, and a class or package declared in code, are walked
+            // without a package to re-enter, and are recorded as a type of
+            // their scope as before.
+            Stmt::RoleDecl { .. }
+            | Stmt::ClassDecl { .. }
+            | Stmt::Package {
+                is_unit: false,
+                ..
+            } => {
                 self.walk_detached(stmt);
                 self.declare_type_or_import(stmt);
             }
