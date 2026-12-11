@@ -33,10 +33,22 @@ impl Interpreter {
             // A second `.restore()` on an already-restored handle is a
             // no-op that answers `False`, not an error (raku: `$h.restore`
             // is `True` once, `False` on every later call).
-            return Ok(Value::truth(
-                self.registry_mut()
-                    .remove_method_wrap(&cls, &meth, idx, handle_id),
-            ));
+            // The handle keeps the method object it wrapped: a clone's wrap
+            // is removed from the clone (ADR-21055 M1).
+            let own = attributes
+                .get("wrapped-sub")
+                .map(|v| Self::unwrap_callable_mixin(v.clone()))
+                .and_then(|v| match v.view() {
+                    ValueView::Sub(data) => Some(data.routine_cell.clone()),
+                    _ => None,
+                });
+            return Ok(Value::truth(self.registry_mut().remove_method_wrap(
+                own.as_ref(),
+                &cls,
+                &meth,
+                idx,
+                handle_id,
+            )));
         }
         // The routine's handle keeps the wrapped routine: the chain lives on
         // it (ADR-20889 W1), however long the handle outlives its scope.

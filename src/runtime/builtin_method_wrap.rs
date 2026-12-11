@@ -138,7 +138,6 @@ impl Interpreter {
                     .iter()
                     .find_map(|owner| registry.method_wrap_chain(owner, method, 0))
             })
-            .cloned()
     }
 
     /// Whether some method `.wrap` chain in the program could run for a call

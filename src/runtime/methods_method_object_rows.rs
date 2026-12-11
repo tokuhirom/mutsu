@@ -193,7 +193,7 @@ impl Interpreter {
                         let handle_id = crate::runtime::dispatch_state::next_wrap_handle_id();
                         let (cls, meth) = (cls.to_string(), meth.to_string());
                         self.registry_mut()
-                            .push_method_wrap(&cls, &meth, idx, handle_id, wrapper);
+                            .push_method_wrap(None, &cls, &meth, idx, handle_id, wrapper);
                         let wh = super::methods_sub::method_wrap_handle_attrs(
                             &cls, &meth, idx, handle_id, &target,
                         );
@@ -248,7 +248,7 @@ impl Interpreter {
                 {
                     let (cls, meth) = (cls.to_string(), meth.to_string());
                     if args.is_empty() {
-                        return Some(match self.registry_mut().pop_method_wrap(&cls, &meth, idx) {
+                        return Some(match self.registry_mut().pop_method_wrap(None, &cls, &meth, idx) {
                             Some(_) => Ok(Value::TRUE),
                             None => Err(super::methods_sub::routine_unwrap_error(
                                 "Cannot unwrap routine: not wrapped",
@@ -262,7 +262,7 @@ impl Interpreter {
                     };
                     return Some(if self
                         .registry_mut()
-                        .remove_method_wrap(&cls, &meth, idx, handle_id)
+                        .remove_method_wrap(None, &cls, &meth, idx, handle_id)
                     {
                         Ok(Value::TRUE)
                     } else {

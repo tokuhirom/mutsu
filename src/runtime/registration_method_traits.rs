@@ -51,8 +51,12 @@ impl Interpreter {
         owner: &str, name: &str, candidate: usize,
     ) -> Result<(), RuntimeError> {
         if let Some(prototype) = prototype {
-            let wrappers = self.registry().method_wrap_chain(owner, name, candidate)
-                .cloned().unwrap_or_default();
+            // The declaration's own cell holds what its traits wrapped
+            // (ADR-21055 M1); a role's method is in no table yet.
+            let wrappers = match prototype.cell.wrappers() {
+                Some(chain) => chain,
+                None => self.registry().method_wrap_chain(owner, name, candidate).unwrap_or_default(),
+            };
             prototype.finish(wrappers).map_err(|_| RuntimeError::new("Method prototype completed twice"))?;
         }
         Ok(())

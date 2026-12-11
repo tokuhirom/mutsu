@@ -134,31 +134,6 @@ impl Interpreter {
             .find(|cls| registry.method_overloads_present(**cls, method))?;
         registry
             .method_wrap_chain(owner.as_str(), method, DISPATCHER_WRAP_IDX)
-            .cloned()
-    }
-
-    /// The wrap chain a method composed from a role carries from that role: a
-    /// trait on the role's method (`method m() is probe(...)`, whose handler
-    /// wraps it) wrapped the role's own candidate, which rakudo's composition
-    /// shares with every class that does the role (#19944). A punned role
-    /// (`R.new.m`) dispatches its own methods with the role as their owner.
-    // Cost: O(c), c = the role's candidates of `method`; O(1) for a method
-    // neither composed from a role nor owned by one.
-    fn role_method_wrap_chain(
-        &self,
-        owner_class: Symbol,
-        method: &str,
-        method_def: &MethodDef,
-    ) -> Option<Vec<(u64, Value)>> {
-        let role = match method_def.role_origin.as_deref() {
-            Some(role) => role,
-            None if self.is_role(owner_class.as_str()) => owner_class.as_str(),
-            None => return None,
-        };
-        let idx = self
-            .find_method_candidate_index(role, method, method_def)
-            .unwrap_or(0);
-        self.get_method_wrap_chain(role, method, idx)
     }
 
     /// Enter the wrap chain of a method call about to run `method_def` (the
@@ -196,12 +171,17 @@ impl Interpreter {
         {
             return Ok(None);
         }
-        let own_chain = self
-            .find_method_candidate_index(owner_class.as_str(), method, method_def)
-            .and_then(|idx| self.get_method_wrap_chain(owner_class.as_str(), method, idx));
-        let Some(chain) =
-            own_chain.or_else(|| self.role_method_wrap_chain(owner_class, method, method_def))
-        else {
+        // The resolved declaration's own cell holds its chain (ADR-21055
+        // M1). A role's method composed into a class carries the wraps its
+        // traits made on the role's declaration (#19944): the class's cell is
+        // forked from the role's at composition.
+        let chain = if method_def.routine_cell.method_owner().is_some() {
+            method_def.routine_cell.wrappers()
+        } else {
+            self.find_method_candidate_index(owner_class.as_str(), method, method_def)
+                .and_then(|idx| self.get_method_wrap_chain(owner_class.as_str(), method, idx))
+        };
+        let Some(chain) = chain else {
             return Ok(None);
         };
         self.push_method_samewith_context(receiver_class, method, args, Some(invocant.clone()));

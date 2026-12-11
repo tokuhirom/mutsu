@@ -124,6 +124,13 @@ struct Inner {
     /// candidate of its family): the family's dispatcher, built afresh for
     /// each `&name` mention, keeps its `.wrap` chain here (ADR-20889 W1).
     family: std::sync::OnceLock<RoutineCell>,
+    /// The package whose method table this method declaration's cell belongs
+    /// to (ADR-21055 M1): set when the declaration is registered in a class
+    /// or role. A method a role composes into a class is another method of
+    /// that class, so the class's table forks the role's cell instead of
+    /// sharing it, and a `.wrap` on one class's method leaves the other
+    /// classes' alone. Unset for a cell that is no method declaration's.
+    method_owner: std::sync::OnceLock<Symbol>,
 }
 
 /// Set once any routine has had a composition stored; never cleared. A
@@ -425,11 +432,48 @@ impl RoutineCell {
         result
     }
 
+    /// The package whose method table owns this method declaration's cell,
+    /// if it is one (ADR-21055 M1).
+    // Cost: O(1).
+    pub(crate) fn method_owner(&self) -> Option<Symbol> {
+        self.0.method_owner.get().copied()
+    }
+
+    /// The cell a method table of `owner` keeps for a declaration with this
+    /// cell: this one, claimed for `owner` when unclaimed or already
+    /// `owner`'s, or a fork owned by `owner` when another package's table
+    /// owns it (a role's method composed into a class, ADR-21055 M1).
+    // Cost: O(1); O(c) for a fork, c = entries of the wrap chain.
+    pub(crate) fn for_method_owner(&self, owner: Symbol) -> Self {
+        match self.0.method_owner.get() {
+            Some(current) if *current != owner => self.forked_with_owner(Some(owner)),
+            Some(_) => self.clone(),
+            None => {
+                let _ = self.0.method_owner.set(owner);
+                if self.method_owner() == Some(owner) {
+                    self.clone()
+                } else {
+                    // Another thread claimed it first.
+                    self.forked_with_owner(Some(owner))
+                }
+            }
+        }
+    }
+
     /// A new, unshared cell starting from this one's composition: what a
-    /// Raku-level `.clone` of the routine gets (ADR-11827 §2.3).
+    /// Raku-level `.clone` of the routine gets (ADR-11827 §2.3). A clone of a
+    /// method stays a method of the same package.
     // Cost: O(c), c = entries of the wrap chain.
     pub(crate) fn forked(&self) -> Self {
+        self.forked_with_owner(self.method_owner())
+    }
+
+    // Cost: O(c), c = entries of the wrap chain.
+    fn forked_with_owner(&self, owner: Option<Symbol>) -> Self {
         let fresh = Self::default();
+        if let Some(owner) = owner {
+            let _ = fresh.0.method_owner.set(owner);
+        }
         // A clone of a candidate is still its family's anchor: rakudo's
         // family proto is one object per declaration, not per scope entry.
         if let Some(family) = self.0.family.get() {
