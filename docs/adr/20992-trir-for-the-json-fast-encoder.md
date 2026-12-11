@@ -1,6 +1,6 @@
 # ADR-20992: TRIR for the JSON::Fast encoder: typed `nqp::` ops first, then the topic, `for` and captured lexicals
 
-- **Status**: Proposed (2026-12-11)
+- **Status**: Accepted (2026-12-11, by tokuhirom: option A first, then option B; option C is not the main route. [Decision](https://github.com/tokuhirom/mutsu/pull/20993#issuecomment-7617561645))
 - **Issue**: [#20992](https://github.com/tokuhirom/mutsu/issues/20992). It is a sub-issue of
   [#20411](https://github.com/tokuhirom/mutsu/issues/20411), whose goal is
   `bench-json-fast-encode@section+jit` below 1.0x rakudo. The last row was 1.71.
