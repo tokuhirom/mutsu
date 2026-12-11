@@ -5538,6 +5538,7 @@ pub(super) fn view_literal(names: &NameScope, v: &Value) -> Result<RakuAstNode, 
         // the declarator's tree on the value.
         ValueView::Regex(_) => match v.regex_source_tree() {
             Some(tree) if tree.declaration_kind.is_some() => anon_regex_declaration(names, v, tree),
+            _ if super::begin_left::is_left_regex(v) => super::object_literal::view_node(v),
             _ => Err(unsupported("literal Regex without a declarator tree")),
         },
         // `∅`

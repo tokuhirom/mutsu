@@ -92,9 +92,14 @@ pub(super) fn expr_carried(expr: &Expr) -> bool {
         Expr::Literal(v) => match v.view() {
             // The regex a `token`/`rule`/`regex` declaration holds: carried when it has
             // no code, whose copy would keep the spelled parse's annotations.
-            ValueView::Regex(_) => v
-                .regex_source_tree()
-                .is_some_and(|tree| tree.declaration_kind.is_some()),
+            ValueView::Regex(_) => {
+                v.regex_source_tree()
+                    .is_some_and(|tree| tree.declaration_kind.is_some())
+                    // A regex a parse-time `BEGIN` left is the object itself
+                    // (#20558).
+                    || super::begin_left::is_left_regex(v)
+            }
+            ValueView::RegexWithAdverbs(_) if super::begin_left::is_left_regex(v) => true,
             // The live stand-in a declaration adopts (ADR-19903) is the object
             // itself, not a parsed routine to read back; so is a routine a
             // parse-time `BEGIN` left (ADR-20166).
