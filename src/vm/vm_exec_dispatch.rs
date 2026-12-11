@@ -3555,7 +3555,7 @@ impl Interpreter {
                 self.exec_approx_eq_op()?;
                 *ip += 1;
             }
-            // Cost: O(1) (pointer identity); two plain Str values compare by content, O(n).
+            // Cost: O(p + n), p = deferred index path steps, n = compared Str length.
             OpCode::ContainerEq(flags) => {
                 let flags = *flags;
                 self.exec_container_eq_op(flags);
