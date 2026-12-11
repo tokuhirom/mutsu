@@ -435,14 +435,7 @@ impl Interpreter {
                     source,
                 ))
             }
-            ForElementAlias::ArrayValue(arr) => {
-                let _structure =
-                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, arr);
-                if !Self::array_is_aliasable(arr, Some(idx)) {
-                    return None;
-                }
-                arr.array_slot_ref(idx, true)
-            }
+            ForElementAlias::ArrayValue(arr) => Self::for_alias_array_element(arr, idx),
             ForElementAlias::ScalarVar(source, slot) => self.scalar_var_container(source, *slot),
             ForElementAlias::HashValue(source, keys) => {
                 let key = keys.get(idx)?;
@@ -609,6 +602,19 @@ impl Interpreter {
             None => !matches!(kind, crate::value::ArrayKind::Shaped),
             Some(shape) => shape.len() == 1,
         }
+    }
+
+    /// The container of element `idx` of `arr`, promoted to a shared cell,
+    /// when `arr` is a real mutable `Array` a loop topic may alias; `None`
+    /// otherwise. Shared by the bytecode loop (`ForElementAlias::ArrayValue`)
+    /// and TRIR's `ForNext`.
+    // Cost: O(1) -- one promotion of the slot, idempotent.
+    pub(crate) fn for_alias_array_element(arr: &Value, idx: usize) -> Option<Value> {
+        let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, arr);
+        if !Self::array_is_aliasable(arr, Some(idx)) {
+            return None;
+        }
+        arr.array_slot_ref(idx, true)
     }
 
     fn array_is_aliasable(v: &Value, idx: Option<usize>) -> bool {

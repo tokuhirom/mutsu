@@ -293,11 +293,8 @@ impl TrirCompiler<'_> {
     /// is not `is rw` (the only trait TRIR admits), i.e. a readonly one.
     // Cost: O(p), p = parameters.
     fn is_readonly_param(&self, name: &str) -> bool {
-        self.binding_of(name).is_some_and(|Binding { slot, kind }| {
-            self.params
-                .iter()
-                .any(|p| !p.is_rw && p.slot == slot && p.kind == kind)
-        })
+        self.binding_of(name)
+            .is_some_and(|Binding { slot, kind }| self.slot_is_readonly_param(slot, kind))
     }
 
     /// Whether `slot` is one of this routine's own native `is rw` parameters,

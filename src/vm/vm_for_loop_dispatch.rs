@@ -638,11 +638,22 @@ impl Interpreter {
             && !spec.zero_positional_params
             && !spec.scalar_list_source
             && spec.multi_param_names.is_empty()
-            && matches!(
-                iterable.view(),
-                ValueView::Array(data, crate::value::ArrayKind::Array | crate::value::ArrayKind::List)
-                    if data.native_storage_node().is_none()
-            )
+            && Self::for_source_reads_in_place(iterable)
+    }
+
+    /// The source half of [`Self::for_iterates_array_in_place`]: a plain,
+    /// non-itemized `List` / `Array` with ordinary storage and no Blob to
+    /// decode. Shared with TRIR's `ForInit`, which binds one element per
+    /// iteration and so needs only this half. (A lazy-tailed Array never gets
+    /// here on the bytecode path, which takes its lazy view first; TRIR's
+    /// caller tests that itself.)
+    // Cost: O(1).
+    pub(crate) fn for_source_reads_in_place(iterable: &Value) -> bool {
+        matches!(
+            iterable.view(),
+            ValueView::Array(data, crate::value::ArrayKind::Array | crate::value::ArrayKind::List)
+                if data.native_storage_node().is_none()
+        )
             // A one-element List holding a Blob (a `Blob:D` parameter's
             // argument list) iterates the Blob's bytes.
             && Self::for_blob_byte_items(iterable).is_none()

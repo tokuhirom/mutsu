@@ -186,7 +186,8 @@ pub(crate) fn interpreter_version() -> String {
     // calls out of a TRIR body).
     // 84: `TrOuter` gained `written` and `TrOp` gained `StoreOuter`
     // (ADR-20992 B.3's write half).
-    const CACHE_FORMAT_VERSION: u32 = 84;
+    // 85: `TrOp` gained `ForInit` and `ForNext` (ADR-20992 B.2).
+    const CACHE_FORMAT_VERSION: u32 = 85;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

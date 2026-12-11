@@ -41,6 +41,7 @@ pub(crate) mod entry;
 mod entry_values;
 pub(crate) mod exec;
 pub(crate) mod exec_call;
+mod exec_for;
 mod exec_list;
 mod exec_nqp_typed;
 mod exec_observe;

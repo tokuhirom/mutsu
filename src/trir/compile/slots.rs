@@ -152,10 +152,14 @@ impl TrirCompiler<'_> {
     /// The kind is part of the identity: the native and boxed banks number
     /// their slots independently, so native slot 0 and boxed slot 0 are
     /// different bindings.
+    ///
+    /// A loop topic (`compile/for_loop.rs`) and an inlined callee's
+    /// parameter are read-only slots too.
     pub(super) fn slot_is_readonly_param(&self, slot: u16, kind: TrKind) -> bool {
         self.params
             .iter()
             .any(|p| !p.is_rw && p.slot == slot && p.kind == kind)
+            || self.readonly_slots.contains(&(slot, kind))
     }
 
     pub(super) fn slot_is_ref(&self, slot: u16, kind: TrKind) -> bool {

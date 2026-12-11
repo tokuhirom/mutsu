@@ -704,6 +704,36 @@ impl Interpreter {
                     }
                 }
 
+                // ---- `for` (ADR-20992 B.2, `exec_for.rs`) ----
+                // Not observers on an in-place source; a source iterated
+                // through its `.iterator` pushes the deferred entries itself.
+                TrOp::ForInit {
+                    iter,
+                    pos,
+                    via_list,
+                } => {
+                    if self
+                        .exec_trir_for_init(chunk, frame, (*iter, *pos, *via_list))?
+                        .is_none()
+                    {
+                        return Ok(TrOutcome::Bail);
+                    }
+                }
+                TrOp::ForNext {
+                    iter,
+                    pos,
+                    topic,
+                    alias,
+                    exit,
+                } => match self.exec_trir_for_next(chunk, frame, (*iter, *pos, *topic, *alias))? {
+                    Some(true) => {}
+                    Some(false) => {
+                        ip = *exit as usize;
+                        continue;
+                    }
+                    None => return Ok(TrOutcome::Bail),
+                },
+
                 // ---- exits ----
                 TrOp::ReturnI => {
                     let v = self.ipop();

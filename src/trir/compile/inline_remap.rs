@@ -287,6 +287,9 @@ impl TrirCompiler<'_> {
             // store resolves the binding from its own frame's region, which
             // an inlined region does not have.
             TrOp::StoreOuter(_) => return None,
+            // A `for` loop's hidden slots are not remapped; a callee that
+            // loops is not inlined.
+            TrOp::ForInit { .. } | TrOp::ForNext { .. } => return None,
             // Everything else names no slot, constant, call or position.
             TrOp::ConstI(_)
             | TrOp::AddI
