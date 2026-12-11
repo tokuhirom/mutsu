@@ -239,6 +239,11 @@ impl Interpreter {
                         }
                         if i < new_items.len() {
                             new_items[i] = val;
+                            // A written cell is assigned, even when it holds
+                            // the `Any` marker (`my Int @a[2] = 1, Any`):
+                            // only the cells the data does not reach stay
+                            // holes (#20966).
+                            new_items.mark_initialized(i);
                         }
                     }
                     let mut result = Value::array_with_kind(crate::gc::Gc::new(new_items), is_arr);
