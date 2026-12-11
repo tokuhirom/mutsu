@@ -231,6 +231,7 @@ impl Interpreter {
         let cell = method_object_cell(attrs)?;
         cell.method_owner()?;
         let chain = cell.wrappers()?;
+        let outermost = chain.last()?.1.clone();
         let (Some(ValueView::Str(owner)), Some(ValueView::Str(method))) = (
             attrs.get("__mutsu_lookup_class").map(Value::view),
             attrs.get("__mutsu_lookup_method").map(Value::view),
@@ -263,7 +264,6 @@ impl Interpreter {
             self.pop_method_samewith_context();
             return Some(Err(e));
         }
-        let outermost = chain.last().expect("wrap chain is non-empty").1.clone();
         let mut call_args = vec![invocant];
         call_args.extend(rest.iter().cloned());
         self.shift_arg_sources_for_wrap_invocant();
