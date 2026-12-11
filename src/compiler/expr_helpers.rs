@@ -723,7 +723,7 @@ impl Compiler {
     }
 
     pub(super) fn compile_expr_var(&mut self, name: &str) {
-        if self.emit_strict_my_read("$", name) {
+        if self.emit_my_stash_read("$", name) {
             return;
         }
         if let Some(plain) = self.lexical_read_name(name) {

@@ -160,20 +160,18 @@ impl Compiler {
         true
     }
 
-    /// Under 6.e, `MY::` is the innermost pad and nothing else: `$MY::x` or
-    /// `MY::Name` naming a symbol that pad does not declare is a `MY::<key>`
-    /// read, whose miss is an `X::NoSuchSymbol` Failure (rakudo 2026.11; 6.c
-    /// and 6.d still find an enclosing scope's `$x`). Emits that read and
-    /// returns true when `name` is such a spelling; `sigil` is the variable's
-    /// sigil (empty for a bare word).
+    /// Emit a keyed read of the innermost pad for a bare `MY::Name`, and
+    /// for a 6.e `$MY::x` whose variable is missing from that pad. The
+    /// keyed read handles each revision's missing-symbol result.
     // Cost: O(|name|) at compile time.
-    pub(crate) fn emit_strict_my_read(&mut self, sigil: &str, name: &str) -> bool {
+    pub(crate) fn emit_my_stash_read(&mut self, sigil: &str, name: &str) -> bool {
         let Some(bare) = name.strip_prefix("MY::") else {
             return false;
         };
         if bare.is_empty()
             || bare.contains("::")
-            || !super::compile_inputs::current_language_version_starts_with("6.e")
+            || (!sigil.is_empty()
+                && !super::compile_inputs::current_language_version_starts_with("6.e"))
         {
             return false;
         }
@@ -183,7 +181,7 @@ impl Compiler {
         } else {
             format!("{sigil}{bare}")
         };
-        if self.innermost_pad_declares(&pad_key, sigil.is_empty()) {
+        if !sigil.is_empty() && self.innermost_pad_declares(&pad_key) {
             return false;
         }
         self.compile_expr(&Expr::Index {
@@ -196,14 +194,13 @@ impl Compiler {
     }
 
     /// Whether the innermost scope declares `pad_key` (a scalar's bare name,
-    /// another variable's sigiled one), or, for a `type` spelling, the type.
+    /// another variable's sigiled one).
     // Cost: O(n), n = names the innermost scope declares.
-    fn innermost_pad_declares(&self, pad_key: &str, type_name: bool) -> bool {
+    fn innermost_pad_declares(&self, pad_key: &str) -> bool {
         let Some(frame) = self.local_scopes.last().or(self.enclosing_scopes.last()) else {
             return false;
         };
         frame.all_declared_names().any(|n| n == pad_key)
-            || (type_name && frame.declared_type(pad_key).is_some())
     }
 
     /// `$MY::x` as an assignment or bind target names the innermost scope's
@@ -219,7 +216,7 @@ impl Compiler {
                 .then_some(bare);
         }
         let bare = name.strip_prefix("MY::")?;
-        (!bare.is_empty() && !bare.contains("::") && self.innermost_pad_declares(bare, false))
+        (!bare.is_empty() && !bare.contains("::") && self.innermost_pad_declares(bare))
             .then_some(bare)
     }
 
