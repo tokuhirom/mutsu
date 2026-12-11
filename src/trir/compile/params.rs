@@ -47,6 +47,13 @@ pub(super) fn sigilless_key(name: &str) -> String {
     format!("\\{name}")
 }
 
+/// The slot name of a sigilless LOCAL (`my \x := EXPR`), distinct from a
+/// sigilless parameter's: the local's slot holds exactly what was bound, so a
+/// read of it is admitted anywhere (`compile/sigilless_local.rs`).
+pub(super) fn sigilless_local_key(name: &str) -> String {
+    format!("\\local\u{0}{name}")
+}
+
 /// A boxed parameter's nominal constraint as a bind-time check: a plain,
 /// capitalized type name, optionally qualified, with at most a `:D`/`:U`
 /// smiley. Anything else — a coercion type `Str()`, a parameterization

@@ -60,6 +60,15 @@ impl TrirCompiler<'_> {
                     // A no-paren zero-argument nqp term.
                     return self.compile_nqp_value_op(name, &[]);
                 }
+                // A sigilless local (`my \pairs := EXPR`) holds exactly what
+                // was bound: its read is that value, wherever it is used.
+                if let Some(Binding { slot, kind }) =
+                    self.binding_of(&super::params::sigilless_local_key(name))
+                {
+                    self.nqp_operand = false;
+                    self.load(slot, kind);
+                    return Some(kind);
+                }
                 // A sigilless parameter (`\codes`) is read as a bareword. It
                 // may be bound to the caller's CONTAINER, which a slot holding
                 // its value can stand in for only where the value is all that

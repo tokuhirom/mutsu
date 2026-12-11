@@ -104,6 +104,9 @@ impl TrirCompiler<'_> {
             && self
                 .binding_of(&super::params::sigilless_key(name))
                 .is_none()
+            && self
+                .binding_of(&super::params::sigilless_local_key(name))
+                .is_none()
             && !self.inline_subs.contains_key(name)
     }
 }
