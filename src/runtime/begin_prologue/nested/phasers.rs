@@ -124,6 +124,15 @@ impl Walker<'_> {
         self.frames[frame].package.is_some().then_some(frame)
     }
 
+    /// Whether the innermost scope is the body of a role of the unit's top
+    /// level. The unit declares the role in the prologue, which runs a
+    /// `BEGIN` left in its body then, in source order with the lifted ones
+    /// (`Interpreter::run_role_body_begins`, #21001).
+    // Cost: O(1).
+    pub(super) fn directly_in_unit_role(&self) -> bool {
+        matches!(self.frames.as_slice(), [frame] if frame.role.is_some())
+    }
+
     /// Whether the innermost scope is a package or role body, so a method
     /// declared now is a member of it.
     pub(super) fn directly_in_package(&self) -> bool {
