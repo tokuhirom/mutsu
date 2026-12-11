@@ -4287,18 +4287,10 @@ impl Interpreter {
                 self.stack.push(Self::list_assign_rhs_value(&val));
                 *ip += 1;
             }
-            // Cost: O(1) for an Array/List/Range; O(e) for a Seq or Hash operand
-            // (copied / turned into pairs), O(k) for a lazy list forced here, e/k
-            // = elements.
-            // Cost: O(1), or O(k) for a Seq of k elements (copied into a List).
+            // Cost: O(1), or O(k) for a Seq of k stored elements.
             OpCode::SeqToList => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                // Tag probe first: only a Seq is copied, anything else passes.
-                let out = match val.is_seq_value().then(|| val.view()) {
-                    Some(ValueView::Seq(items)) => Value::array(items.to_vec()),
-                    _ => val,
-                };
-                self.stack.push(out);
+                self.stack.push(val.listify_repeat_operand());
                 *ip += 1;
             }
             // Cost: O(k), k = elements (copied into a Seq); O(1) for a non-List.

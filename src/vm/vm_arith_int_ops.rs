@@ -433,10 +433,7 @@ impl Interpreter {
             let items = self
                 .vm_xx_repeat_thunk(&data, n)?
                 .into_iter()
-                .map(|v| match v.view() {
-                    ValueView::Seq(seq) => Value::array(seq.to_vec()),
-                    _ => v,
-                })
+                .map(Value::listify_repeat_operand)
                 .collect();
             self.stack.push(Value::seq(items));
             return Ok(());
