@@ -201,10 +201,37 @@ impl Compiler {
             self.code.emit(OpCode::ContainerEqRaw);
             return;
         }
-        let left_fresh = Self::expr_is_fresh_container(left);
-        let right_fresh = Self::expr_is_fresh_container(right);
+        let left_fresh = Self::expr_is_fresh_container(left.peel_parens());
+        let right_fresh = Self::expr_is_fresh_container(right.peel_parens());
         let mut flags =
             (if left_fresh { 1u8 } else { 0u8 }) | (if right_fresh { 2u8 } else { 0u8 });
+        // A subscript can denote either a Scalar or a value bound directly
+        // to a slot. Keep the raw operand until the comparison can tell them
+        // apart. The variable cases above already compare their raw slots.
+        if left_fresh != right_fresh
+            && self
+                .container_eq_decont_name(if left_fresh { right } else { left })
+                .is_none()
+        {
+            for (operand, indexed) in [(left, left_fresh), (right, right_fresh)] {
+                if indexed {
+                    let saved_av = self.scalar_bind_autovivify;
+                    let saved_term = self.bind_terminal;
+                    let saved_list = self.raw_list_elem_terminal;
+                    self.scalar_bind_autovivify = true;
+                    self.bind_terminal = true;
+                    self.raw_list_elem_terminal = true;
+                    self.compile_expr(operand);
+                    self.scalar_bind_autovivify = saved_av;
+                    self.bind_terminal = saved_term;
+                    self.raw_list_elem_terminal = saved_list;
+                } else {
+                    self.compile_expr(operand);
+                }
+            }
+            self.code.emit(OpCode::ContainerEq(flags | 8));
+            return;
+        }
         // `f($a) =:= $b` / `f($a) =:= g($b)` for a Block `f` returning its
         // tail's container: compare the cells, so a scalar variable
         // operand is captured as its cell and a call result is kept raw.

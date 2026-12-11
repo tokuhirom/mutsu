@@ -14,9 +14,20 @@ impl Interpreter {
     /// Reference types (Array, Hash, Sub, Instance, …) have `Arc`
     /// pointer identity, which `values_same_object` (the `nqp::eqaddr`
     /// identity) already checks.
+    // Cost: O(p + n), p = deferred index path steps, n = compared Str length.
     pub(super) fn exec_container_eq_op(&mut self, flags: u8) {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
+        if flags & 8 != 0 {
+            let (element, other) = if flags & 1 != 0 {
+                (&left, &right)
+            } else {
+                (&right, &left)
+            };
+            self.stack
+                .push(Value::truth(Self::element_matches_value(element, other)));
+            return;
+        }
         // Bit 4: an operand is a call that may hand back a container (a Block
         // returns its tail's cell) and the other a variable's captured cell:
         // two cells are identical only if they are the same cell, a cell and
@@ -40,6 +51,37 @@ impl Interpreter {
             crate::runtime::utils::values_same_object(&left, &right)
         };
         self.stack.push(Value::truth(result));
+    }
+
+    /// Compare an indexed operand with an already evaluated value. A deferred
+    /// path or a live Scalar has identity of its own. A cell standing for a
+    /// bound value contributes that value's identity instead.
+    // Cost: O(p) to follow a deferred path of p steps, plus value identity.
+    fn element_matches_value(element: &Value, other: &Value) -> bool {
+        let deferred = matches!(element.view(), ValueView::HashEntryRef { .. });
+        let bound = if deferred {
+            element
+                .hash_entry_locate()
+                .and_then(|slot| slot.peek())
+                .and_then(|value| Self::bound_value_of_element(&value))
+        } else {
+            Self::bound_value_of_element(element)
+        };
+        let other_has_container = matches!(
+            other.view(),
+            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } | ValueView::Scalar(_)
+        );
+        if let Some(value) = bound {
+            return !other_has_container
+                && crate::runtime::utils::values_same_object(&value, other);
+        }
+        if deferred && !other_has_container {
+            return false;
+        }
+        if deferred || element.is_container_ref() || other_has_container {
+            return Self::containers_same_slot(element, other);
+        }
+        crate::runtime::utils::values_same_object(element, other)
     }
 
     /// Returns `true` when **both** values are simple, non-reference

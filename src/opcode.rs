@@ -2212,6 +2212,8 @@ pub(crate) enum OpCode {
     /// When an operand is containerised (came from a variable / index),
     /// non-reference values on the stack can never be the same container,
     /// so the operator returns False for non-Arc value types.
+    /// Bit 3 compares one raw indexed operand (selected by bit 0 or 1) with
+    /// the other value, using the element's runtime binding.
     ContainerEq(u8),
     /// Container identity (`=:=`) when both operands are named variables.
     /// The VM checks the alias table to see if the two variable names
