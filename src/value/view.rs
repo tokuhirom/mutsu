@@ -511,6 +511,20 @@ impl Value {
         Value::Seq(body.as_list_view())
     }
 
+    /// Listify a repetition of `xx`. A gather keeps its producer and caches
+    /// through the shared Seq body as each element is requested.
+    // Cost: O(1) for a gather or non-Seq, O(n) for a Seq with n stored elements.
+    pub(crate) fn listify_repeat_operand(self) -> Self {
+        if let ValueView::Seq(body) = self.view() {
+            if body.is_gather_source() {
+                body.mark_cache_requested();
+                return Self::seq_list_view(&body);
+            }
+            return Self::array(body.to_vec());
+        }
+        self
+    }
+
     /// `Some(list)` when `value` is a `SeqView::List`/`ItemList` handle (what
     /// [`Value::seq_list_view`] produced) — i.e. a value that Raku calls a
     /// `List` even though mutsu still represents it with a `Seq` body.

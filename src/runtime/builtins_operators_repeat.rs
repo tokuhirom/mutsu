@@ -263,13 +263,10 @@ impl Interpreter {
                     }
                 }
                 // A thunk yielding a Seq repeats as a List, like a plain Seq LHS.
-                result.map(|v| match v.view() {
-                    ValueView::Seq(items) => Value::array(items.to_vec()),
-                    _ => v,
-                })
+                result.map(Value::listify_repeat_operand)
             }
             // Seq → List when used as xx LHS (Raku caches/listifies Seq on repeat)
-            ValueView::Seq(items) => Ok(Value::array(items.to_vec())),
+            ValueView::Seq(_) => Ok(left.clone().listify_repeat_operand()),
             // xx thunks the LHS: each repetition must be an independent copy
             ValueView::Array(items, kind) => Ok(Value::array_with_kind(
                 crate::gc::Gc::new(items.as_ref().clone()),
