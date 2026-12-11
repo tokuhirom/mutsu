@@ -417,7 +417,7 @@ pub(super) fn splice(
         && !matches!(constraint.as_str(), "" | "Any" | "Mu")
     {
         for v in &replacement {
-            if !interp.type_matches_value(&constraint, v) {
+            if !interp.type_matches_value_checked(&constraint, v)? {
                 let declared = interp
                     .container_type_metadata(&target)
                     .and_then(|info| info.declared_type);

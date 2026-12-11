@@ -284,7 +284,7 @@ impl Interpreter {
                 if let Some(vt) = value_type.as_deref()
                     && !matches!(vt, "Any" | "Mu" | "")
                     && !value.is_nil()
-                    && !self.type_matches_value(vt, &value)
+                    && !self.type_matches_value_checked(vt, &value)?
                 {
                     return Err(self.type_check_element_failure(
                         target_var.unwrap_or("%"),
@@ -1144,7 +1144,7 @@ impl Interpreter {
                     && let ValueView::Array(items, ..) = value.view()
                 {
                     for item in items.iter() {
-                        if !self.type_matches_value(&type_constraint, item) {
+                        if !self.type_matches_value_checked(&type_constraint, item)? {
                             let native_name = match type_constraint.as_str() {
                                 "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8"
                                 | "uint16" | "uint32" | "uint64" => "a native integer",

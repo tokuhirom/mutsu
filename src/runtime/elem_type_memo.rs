@@ -17,22 +17,23 @@ pub(crate) struct ElemTypeMemo {
 }
 
 impl Interpreter {
-    /// [`Self::type_matches_value`] with the per-loop class memo of
-    /// [`ElemTypeMemo`].
+    /// [`Self::type_matches_value_checked`] with the per-loop class memo of
+    /// [`ElemTypeMemo`]: an exception thrown by a subset's `where` predicate
+    /// is raised, not read as a mismatch (#20989).
     // Cost: O(1) on a memo hit; otherwise as `type_matches_value`.
     pub(crate) fn type_matches_value_memo(
         &mut self,
         constraint: &str,
         value: &Value,
         memo: &mut ElemTypeMemo,
-    ) -> bool {
+    ) -> Result<bool, RuntimeError> {
         let ValueView::Instance { class_name, .. } = value.view() else {
-            return self.type_matches_value(constraint, value);
+            return self.type_matches_value_checked(constraint, value);
         };
         if memo.ok_class == Some(class_name) {
-            return true;
+            return Ok(true);
         }
-        let ok = self.type_matches_value(constraint, value);
+        let ok = self.type_matches_value_checked(constraint, value)?;
         if ok {
             let value_dependent = match memo.value_dependent {
                 Some(v) => v,
@@ -46,6 +47,6 @@ impl Interpreter {
                 memo.ok_class = Some(class_name);
             }
         }
-        ok
+        Ok(ok)
     }
 }

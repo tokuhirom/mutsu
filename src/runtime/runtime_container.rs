@@ -32,7 +32,7 @@ impl Interpreter {
             && constraint.starts_with(char::is_uppercase)
         {
             for item in &items {
-                if !self.type_matches_value(constraint, item) {
+                if !self.type_matches_value_checked(constraint, item)? {
                     return Err(self.type_check_element_failure("", constraint, item));
                 }
             }
@@ -499,7 +499,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         if let Some(constraint) = self.element_constraint_for(var_name, target) {
             for val in values {
-                if !val.is_nil() && !self.type_matches_value(&constraint, val) {
+                if !val.is_nil() && !self.type_matches_value_checked(&constraint, val)? {
                     return Err(self.type_check_element_failure(var_name, &constraint, val));
                 }
             }
@@ -530,7 +530,7 @@ impl Interpreter {
             let constraint = &info.value_type;
             if !constraint.is_empty() && constraint != "Mu" && constraint != "Any" {
                 for val in values {
-                    if !val.is_nil() && !self.type_matches_value(constraint, val) {
+                    if !val.is_nil() && !self.type_matches_value_checked(constraint, val)? {
                         return Err(self.type_check_element_failure(name, constraint, val));
                     }
                 }
@@ -668,7 +668,7 @@ impl Interpreter {
             let mut memo = crate::runtime::elem_type_memo::ElemTypeMemo::default();
             for it in &elems {
                 if !it.is_nil()
-                    && !self.type_matches_value_memo(elem_type, it, &mut memo)
+                    && !self.type_matches_value_memo(elem_type, it, &mut memo)?
                     // The freshly re-seeded element type object is type-legal.
                     && !(matches!(it.view(), ValueView::Package(p) if p.resolve() == elem_type))
                 {

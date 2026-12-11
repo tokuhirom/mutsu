@@ -500,7 +500,7 @@ impl Interpreter {
             && constraint.starts_with(char::is_uppercase)
         {
             for value in map.values() {
-                if !self.type_matches_value(constraint, value) {
+                if !self.type_matches_value_checked(constraint, value)? {
                     let got_type = crate::value::what_type_name(value);
                     let got_repr = value.to_string_value();
                     let msg = format!(
@@ -574,7 +574,7 @@ impl Interpreter {
         items: &[Value],
     ) -> Result<(), RuntimeError> {
         for item in items {
-            if !self.type_matches_value(constraint, item) {
+            if !self.type_matches_value_checked(constraint, item)? {
                 let got_type = crate::value::what_type_name(item);
                 let got_repr = item.to_string_value();
                 let msg = format!(

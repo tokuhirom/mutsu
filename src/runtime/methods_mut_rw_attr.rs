@@ -128,7 +128,7 @@ impl Interpreter {
             }
             return Ok(value);
         }
-        if self.type_matches_value(&type_constraint, &value)
+        if self.type_matches_value_checked(&type_constraint, &value)?
             || self.is_container_subclass(&type_constraint)
         {
             let value = Self::wrap_native_int_by_constraint(&type_constraint, value)?;

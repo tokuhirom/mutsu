@@ -1128,7 +1128,7 @@ impl Interpreter {
             };
             if inner.starts_with(char::is_uppercase) {
                 for it in &items {
-                    if !it.is_nil() && !self.type_matches_value(&inner, it) {
+                    if !it.is_nil() && !self.type_matches_value_checked(&inner, it)? {
                         return Err(self.type_check_element_failure("", &inner, it));
                     }
                 }

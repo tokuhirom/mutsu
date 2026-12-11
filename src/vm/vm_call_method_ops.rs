@@ -1378,7 +1378,7 @@ impl Interpreter {
             } else {
                 Value::real_array(Vec::new())
             };
-            if !self.type_matches_value(&ty, &fresh) {
+            if !self.type_matches_value_checked(&ty, &fresh)? {
                 return Err(self.type_check_assignment_failure(sigil, &ty, &fresh));
             }
         }
