@@ -8,6 +8,10 @@ impl Interpreter {
         if name.is_empty() {
             return Self::no_such_symbol_failure(name);
         }
+        // The first component of an indirect name can be a sigilless
+        // lexical bound to a package, just as it can for a bare qualified name.
+        let alias = self.resolve_constant_package_alias_prefix(name);
+        let name = alias.as_deref().unwrap_or(name);
         // A leading `EXPORT` is the running unit's own export package, a
         // lexical of the unit (rakudo: `MY::<EXPORT>`), which mutsu keeps
         // under the unit's package: `::('EXPORT::DEFAULT::&mine')` in a
