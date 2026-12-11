@@ -349,7 +349,12 @@ impl TrirCompiler<'_> {
             | TrOp::BindAttrC(_)
             | TrOp::ElemsO
             | TrOp::ShiftIO
-            | TrOp::PushIO => op.clone(),
+            | TrOp::PushIO
+            | TrOp::IsTypeO(_)
+            | TrOp::IsConcreteO
+            | TrOp::DecontO
+            | TrOp::AtPosO
+            | TrOp::PushSO => op.clone(),
         };
         Some(vec![op])
     }

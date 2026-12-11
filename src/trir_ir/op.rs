@@ -357,6 +357,24 @@ pub(crate) enum TrOp {
     ShiftILocal(u16),
     /// `PushIO` onto boxed slot `n`: pops only the int.
     PushILocal(u16),
+    /// `nqp::istype(x, T)` whose type operand is a bareword
+    /// (`ClassOperand`), answered on the native bank (ADR-20992 Part A). Pops
+    /// the type operand, then the tested value. When the operand is the
+    /// site's type object and the value has a built-in kind, the site's cache
+    /// answers it (the bytecode `NqpIsTypeC` site's own
+    /// `nqp_istype_site_answer`); anything else runs the dispatch table's op,
+    /// as `NqpOpGen` does.
+    IsTypeO(Box<crate::nqp_istype_site::NqpIsTypeSite>),
+    /// `nqp::isconcrete(x)`, answered on the native bank.
+    IsConcreteO,
+    /// `nqp::decont(x)`.
+    DecontO,
+    /// `nqp::atpos(list, i)` with a native index: pops the int, then the
+    /// list.
+    AtPosO,
+    /// `nqp::push_s(target, s)`: leaves the pushed value boxed, as `NqpOpGen`
+    /// does.
+    PushSO,
 
     // ---- fused compare-and-branch forms (`peephole.rs`) ----
     //

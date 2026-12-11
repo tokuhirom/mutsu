@@ -233,6 +233,32 @@ pub(crate) fn nqp_push_typed(op: &str, target: &Value, val: &Value) -> Result<Va
     push_elem(op, target, val)
 }
 
+/// The common `nqp::push_s`: a `Str` onto a native `str` array (`my str
+/// @out`, JSON::Fast's output buffer). For exactly these operands the general
+/// body ([`nqp_push_typed`] behind the REPR check) is a no-op except for the
+/// append itself:
+///
+/// * the REPR check passes (an `array[...]` store is `VMArray`, and only an
+///   `Instance` can be an opaque `IterationBuffer` subclass);
+/// * `push_s` of a `Str` pushes the `Str` itself;
+/// * `push_elem`'s Buf and `Uni` probes miss on a list store, which it then
+///   appends to through `with_list_data_mut`.
+///
+/// Appends and answers `true` for those operands (the op's result is `val`);
+/// `false`, touching nothing, for any other. Shared by the VM's direct form
+/// and TRIR's `TrOp::PushSO`.
+// Cost: O(1) amortized.
+pub(crate) fn push_s_onto_str_array(target: &Value, val: &Value) -> bool {
+    if !val.is_str_value()
+        || !target.as_array_data().is_some_and(|data| {
+            !data.has_native_backing() && data.declared_type.as_deref() == Some("array[str]")
+        })
+    {
+        return false;
+    }
+    crate::runtime::nqp_backing::with_list_data_mut(target, |data| data.push(val.clone())).is_some()
+}
+
 /// The native string operand of `push_s` and `bindpos_s`; runtime objects must
 /// already be strings, while the compiler handles literal coercion.
 // Cost: O(1).

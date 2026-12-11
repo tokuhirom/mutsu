@@ -641,51 +641,16 @@ impl Interpreter {
                     }
                     self.trir.os.push(val);
                 }
-                TrOp::NqpOpGen { id, arity } => {
-                    let n = *arity as usize;
-                    let base = self.trir.os.len().saturating_sub(n);
-                    // The pure native ops (`crate::runtime::nqp_pure`) run
-                    // straight off the boxed bank: no argument vector, no
-                    // name, no table walk. TRIR has typed forms for most of
-                    // these already, so what reaches here is the residue a
-                    // chunk could not type — an `nqp::iseq_i` whose operand
-                    // came back boxed from a `CallGen`, say (#8900).
-                    let direct = crate::runtime::nqp_pure::pure_op(*id).and_then(|op| {
-                        crate::runtime::nqp_pure::try_eval_native(op, &self.trir.os[base..])
-                    });
-                    match direct {
-                        Some(v) => {
-                            self.trir.os.truncate(base);
-                            self.trir.os.push(v);
-                        }
-                        None => {
-                            // The argument vector is the bank's own spare,
-                            // taken out for the call and put back empty, so a
-                            // generic op allocates nothing. An op that
-                            // re-enters TRIR finds it taken and uses a fresh
-                            // one.
-                            // A generic `nqp::` op can read the routine stack
-                            // (`die`/`throw` take a backtrace, `iscont*` reads
-                            // the top frame's invocant): push the deferred
-                            // entries first (ADR-8673 D1), unless it is a data
-                            // op on plain data.
-                            if self.trir.lazy.pending()
-                                && !super::lazy_frames::nqp_op_never_observes(
-                                    *id,
-                                    &self.trir.os[base..],
-                                )
-                            {
-                                self.trir_observe();
-                            }
-                            let mut args = std::mem::take(&mut self.trir.nqp_args);
-                            args.extend(self.trir.os.drain(base..));
-                            let v = self.dispatch_nqp_op_by_id(*id, &args);
-                            args.clear();
-                            self.trir.nqp_args = args;
-                            self.trir.os.push(v?);
-                        }
-                    }
-                }
+                // Cost: O(a) plus the op's own cost, a = operands.
+                TrOp::NqpOpGen { id, arity } => self.trir_nqp_generic(*id, *arity as usize)?,
+                // ADR-20992 Part A: the typed forms of the encoder's ops.
+                // Cost: O(1) for the operands each form serves; otherwise the
+                // generic op's cost (`trir_nqp_typed_op`).
+                TrOp::IsTypeO(_)
+                | TrOp::IsConcreteO
+                | TrOp::DecontO
+                | TrOp::AtPosO
+                | TrOp::PushSO => self.trir_nqp_typed_op(&ops[ip])?,
 
                 // ---- calls ----
                 // A call between TRIR bodies observes nothing: the callee's
