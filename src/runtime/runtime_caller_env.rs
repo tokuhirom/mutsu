@@ -65,7 +65,7 @@ impl Interpreter {
         } else {
             Vec::new()
         };
-        self.push_caller_env_entry(code, flushed, frame);
+        self.push_caller_env_entry(code, flushed, frame, false);
     }
 
     /// [`Self::push_caller_env`] for a call whose callee frame is already open:
@@ -77,7 +77,46 @@ impl Interpreter {
         } else {
             Vec::new()
         };
-        self.push_caller_env_entry(None, flushed, (caller_code, caller_base));
+        self.push_caller_env_entry(None, flushed, (caller_code, caller_base), false);
+    }
+
+    /// `base` with `flushed` in a scoped overlay on top. The flushed locals
+    /// never go on the live env: a callee or closure resolving a free name
+    /// through the live chain must not meet the caller's variables there.
+    // Cost: O(k), k = flushed locals, plus one env handle clone.
+    fn caller_overlay_env(base: Env, flushed: &[(crate::symbol::Symbol, Value)]) -> Env {
+        if flushed.is_empty() {
+            return base;
+        }
+        // A block tier, not a frame root: the entry is the calling frame,
+        // whose root (and static link, which `CALLER::OUTER::` reads,
+        // #18787) lies below the overlay.
+        let mut env = match Env::open_block_tier(base) {
+            Ok((env, _)) => env,
+            Err(env) => Env::scoped_child(env),
+        };
+        for (sym, value) in flushed {
+            env.insert_sym(*sym, value.clone());
+        }
+        env
+    }
+
+    /// The env a by-name reader sees for `entry`: its own, plus the calling
+    /// frame's slot-only locals when the light call that pushed it deferred
+    /// copying them (`CallFrameEntry::flush_deferred`).
+    // Cost: O(1) for an entry that was flushed at push; else
+    // `flush_calling_frame_slots`' O(k).
+    pub(crate) fn caller_entry_env<'a>(
+        &self,
+        entry: &'a CallFrameEntry,
+    ) -> std::borrow::Cow<'a, Env> {
+        match entry.flushed_frame {
+            Some((code, base)) if entry.flush_deferred => {
+                let flushed = self.flush_calling_frame_slots(code, base);
+                std::borrow::Cow::Owned(Self::caller_overlay_env(entry.env.clone(), &flushed))
+            }
+            _ => std::borrow::Cow::Borrowed(&entry.env),
+        }
     }
 
     fn push_caller_env_entry(
@@ -85,25 +124,9 @@ impl Interpreter {
         code: Option<Value>,
         flushed: Vec<(crate::symbol::Symbol, Value)>,
         frame: (usize, usize),
+        flush_deferred: bool,
     ) {
-        // The flushed locals sit in a scoped overlay on the entries' env, never
-        // on the live env: a callee or closure resolving a free name through the
-        // live chain must not meet the caller's variables there.
-        let entry_env = if flushed.is_empty() {
-            self.env.clone()
-        } else {
-            // A block tier, not a frame root: the entry is the calling frame,
-            // whose root (and static link, which `CALLER::OUTER::` reads,
-            // #18787) lies below the overlay.
-            let mut env = match Env::open_block_tier(self.env.clone()) {
-                Ok((env, _)) => env,
-                Err(env) => Env::scoped_child(env),
-            };
-            for (sym, value) in &flushed {
-                env.insert_sym(*sym, value.clone());
-            }
-            env
-        };
+        let entry_env = Self::caller_overlay_env(self.env.clone(), &flushed);
         self.caller_env_stack.push(entry_env.clone());
         // The entry describes the frame this call is being made *from*, so its
         // file is the file the currently-executing routine was defined in.
@@ -126,6 +149,7 @@ impl Interpreter {
             routine_depth: self.routine_stack.len(),
             flushed_frame: (frame.0 != 0).then_some(frame),
             flushed,
+            flush_deferred,
         });
     }
 
@@ -143,13 +167,29 @@ impl Interpreter {
     /// opened (`caller_base` is the caller's) and before its env is, while
     /// the executing state is still the caller's. Returns whether it pushed;
     /// pair a `true` with [`Self::pop_caller_env`] on every exit.
-    // Cost: O(k), k = the calling frame's slot-only locals; O(1) when no code
-    // reads caller frames.
+    ///
+    /// A reader of the immediate caller is never a light call, so this entry
+    /// is only ever a deeper frame to a reader. Unless some code reads deeper
+    /// frames' lexicals by name (`deep_caller_read_possible`,
+    /// `non_eval_reflective_possible`), the calling frame's slot-only locals
+    /// are not copied here: `callframe(N)` copies them if it ever builds this
+    /// frame's `.my` (#7565). That copy was ~2.5k instructions per light call
+    /// in every program that loads `Test`.
+    // Cost: O(1) when no code reads caller frames or only the immediate
+    // caller's; else O(k), k = the calling frame's slot-only locals.
     pub(crate) fn push_light_call_caller_frame(&mut self, caller_base: usize) -> bool {
         if !crate::opcode::caller_frame_read_possible() {
             return false;
         }
-        self.push_caller_env_of_frame(self.current_code, caller_base);
+        let frame = (self.current_code, caller_base);
+        if crate::opcode::deep_caller_read_possible()
+            || crate::opcode::non_eval_reflective_possible()
+        {
+            let flushed = self.flush_calling_frame_slots(frame.0, frame.1);
+            self.push_caller_env_entry(None, flushed, frame, false);
+        } else {
+            self.push_caller_env_entry(None, Vec::new(), frame, true);
+        }
         true
     }
 
@@ -230,6 +270,7 @@ impl Interpreter {
                 routine_depth: self.routine_stack.len(),
                 flushed: Vec::new(),
                 flushed_frame: None,
+                flush_deferred: false,
             });
         }
     }

@@ -81,7 +81,8 @@ impl Interpreter {
             .as_ref()
             .map(|frame| self.code_frame_value(frame))
             .unwrap_or_else(|| Self::routine_frame_code(entry));
-        let my_hash = self.build_lexical_hash(&entry.env, Some(depth), entry.package);
+        let env = self.caller_entry_env(entry);
+        let my_hash = self.build_lexical_hash(&env, Some(depth), entry.package);
         let mut attrs = ValueMap::default();
         attrs.insert("line".to_string(), Value::int(entry.line));
         attrs.insert("file".to_string(), Value::str(crate::module_display_files::display_owned(entry.file.resolve())));
@@ -136,6 +137,7 @@ impl Interpreter {
                     routine_depth: k,
                     flushed: Vec::new(),
                     flushed_frame: None,
+                    flush_deferred: false,
                 });
             }
         }
