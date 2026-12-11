@@ -1788,6 +1788,13 @@ impl Interpreter {
             // The body's `BEGIN`s run once, as the role is declared (#21001).
             if !pass.hoisted {
                 self.run_role_body_begins(&qualified_name, *role_id, deferred_body_ops)?;
+                // They wrote the declaring scope's lexicals into env by name
+                // and queued a caller-var writeback: claim it into this
+                // frame's slots now, as a class body's statements do. In a
+                // `package`/`module` body nothing else would, since the
+                // body's exit restores only the slots the body names
+                // itself (#21008).
+                self.apply_pending_caller_var_writeback(code);
             }
             // A role declared in a CLASS body (`unit class UA; role Connection
             // { … }`) is scoped to that class, like a nested `my class`. Record
