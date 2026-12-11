@@ -77,6 +77,30 @@ impl Interpreter {
     /// `$pair.value<k> = v` writes through to `$var`'s backing Array/Hash.
     /// (See S02:1704 / roast S02-types/pair.t.)
     // Cost: O(1) with a source slot; O(l) by-name fallback, l = frame locals.
+    /// The value an element bind (`%h{k} := RHS`) stores for its RHS: the
+    /// shared cell of a sigilless term's container (`%h{$k} := v` with
+    /// `Mu \v` bound to the caller's `$c`, #21067), and the plain value of
+    /// any other `VarRef`-tagged operand, whose source name the bind
+    /// resolves itself.
+    // Cost: O(1), plus O(l) for a term's cell capture, l = frame locals.
+    pub(super) fn index_bind_source_value(
+        &mut self,
+        code: &crate::opcode::CompiledCode,
+        value: Value,
+    ) -> Value {
+        if let ValueView::VarRef {
+            name, value: inner, ..
+        } = value.view()
+            && crate::runtime::term_names::term_spelling(name.as_str()).is_some()
+            && !inner.is_container_ref()
+        {
+            let inner = inner.clone();
+            let slot_hint = value.varref_slot();
+            return self.capture_rw_arg_cell(code, name.as_str(), inner, slot_hint);
+        }
+        Self::unwrap_var_ref_value(value)
+    }
+
     fn pop_pair_operands_capturing(
         &mut self,
         code: &crate::opcode::CompiledCode,
