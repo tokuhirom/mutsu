@@ -459,6 +459,10 @@ impl Interpreter {
                 _ => None,
             })
             .unwrap_or(Value::NIL);
+        // A variable a parse-time trait reaches lives in a shared cell (the
+        // unit pad's container, a nested scope's copy, #20166): the VarRef
+        // holds what the cell holds, as for a variable held in place.
+        let source_value = source_value.deref_container();
         Some(Value::varref(
             crate::symbol::Symbol::intern(&source_name),
             source_value,
