@@ -131,6 +131,18 @@ impl Interpreter {
                     next_obj += 1;
                 }
             }
+            // A read-only parameter binds the argument's VALUE, as the
+            // general binder and the other doors do: a boxed argument can
+            // still be a container (`nqp::atpos` on a `$!reified` view hands
+            // out the element's Scalar). A sigilless parameter that is not
+            // read at entry binds the container itself (#20991).
+            if !p.is_rw && p.kind == TrKind::Obj && (!p.sigilless || p.value_at_entry) {
+                let held = &self.trir.ol[cob + slot];
+                if held.as_varref().is_some() || held.as_container_ref().is_some() {
+                    let v = super::entry::deref_cell(held.unwrap_varref());
+                    self.trir.ol[cob + slot] = v;
+                }
+            }
         }
         // The consumed values sit below the callee frame's operand marks.
         self.trir.ns.truncate(ns_base);
@@ -354,6 +366,18 @@ impl Interpreter {
             self.trir.os.push(Value::str(rendered));
             return Ok(());
         }
+        // Every other method TRIR admits reads its receiver's value
+        // (`VALUE_METHODS`), so a receiver that arrives as a container (an
+        // element's Scalar from `nqp::atpos` on a `$!reified` view) is read
+        // through, as the VM's `CallMethod` reads it (#20991). `raku` and
+        // `gist` render a container's itemization, so they see it as it is.
+        let target = if !matches!(name.as_str(), "raku" | "gist")
+            && (target.as_container_ref().is_some() || target.as_varref().is_some())
+        {
+            super::entry::deref_cell(target.unwrap_varref())
+        } else {
+            target
+        };
         // `.NFC` / `.NFD` / `.NFKC` / `.NFKD` on a `Str` (JSON::Fast's
         // `str-escape` takes `.NFD` of every key and string value it
         // encodes): the handler the method table's `Str` row names, past the
