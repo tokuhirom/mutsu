@@ -285,6 +285,13 @@ impl<'a> ReceiverPlace<'a> {
                     if let Some(slot) = interp.frame_invocant_mut() {
                         *slot = new.clone();
                     }
+                } else if !name.starts_with(['@', '%', '&'])
+                    && Interpreter::attr_twigil_base(name).is_some()
+                {
+                    // A scalar attribute (`$!s.subst-mutate(...)`): the value
+                    // lives in `self`'s cell, which every later read of the
+                    // attribute goes to (#20951).
+                    interp.write_self_attr_cell(name, new.clone());
                 } else {
                     // A named rw loop parameter can hold the source element's
                     // shared cell in its local slot. Replace the cell's value,
