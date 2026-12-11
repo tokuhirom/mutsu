@@ -22,7 +22,9 @@ pub(super) fn view_node(v: &Value) -> Result<RakuAstNode, RuntimeError> {
         }
         // So is a regex such a `BEGIN` left (#20558); one the parser folded
         // into a literal stays a conversion gap.
-        ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) if super::begin_left::is_left_regex(v) => {
+        ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)
+            if super::begin_left::is_left_regex(v) =>
+        {
             Ok(literal(v))
         }
         // Only the kind: a value's `Debug` form can be unbounded (a routine
