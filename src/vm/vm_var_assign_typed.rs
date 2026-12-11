@@ -861,6 +861,8 @@ impl Interpreter {
             } else {
                 v
             };
+            // A Range with a `Real`-object endpoint renders its elements.
+            let v = self.object_endpoint_range_for_str(v)?;
             // Interpolating a not-yet-run `.map`/`.grep` Seq must run its
             // callback: the renderer below is pure and would see ADR-0034's
             // empty seed, so `"X{ @a.map({...}) }Y"` rendered `XY`. Same

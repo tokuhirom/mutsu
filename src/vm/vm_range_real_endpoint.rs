@@ -13,7 +13,7 @@ impl Interpreter {
     /// Whether `value` is a Range with a user-object endpoint.
     // Cost: O(1).
     #[inline]
-    pub(super) fn is_object_endpoint_range(value: &Value) -> bool {
+    pub(crate) fn is_object_endpoint_range(value: &Value) -> bool {
         matches!(value.view(), ValueView::GenericRange { start, end, .. }
             if matches!(start.view(), ValueView::Instance { .. })
                 || matches!(end.view(), ValueView::Instance { .. }))
@@ -22,7 +22,7 @@ impl Interpreter {
     /// Whether `value` is an instance of a user class doing `Real`. A
     /// built-in class (`Duration`, `Date`) keeps the pure range paths.
     // Cost: O(r), r = roles of the class.
-    pub(super) fn is_real_object(&mut self, value: &Value) -> bool {
+    pub(crate) fn is_real_object(&mut self, value: &Value) -> bool {
         match value.view() {
             ValueView::Instance { class_name, .. }
                 if crate::builtin_types::catalog::builtin_type_info(class_name.as_str())
@@ -74,6 +74,22 @@ impl Interpreter {
             *first = start.as_ref().clone();
         }
         Ok(Some(Value::array(items)))
+    }
+
+    /// `value` as a string context reads it: a Range with an endpoint object
+    /// doing `Real` is its elements (`Range.Str` joins them, so `~(0..$obj)`
+    /// is `0 1 2`, #20942); every other value is returned unchanged. The one
+    /// expansion behind prefix `~`, interpolation, infix `~` and the string
+    /// operators, and `put`/`print`.
+    // Cost: O(1) for any other value; otherwise as `object_endpoint_range_list`.
+    pub(crate) fn object_endpoint_range_for_str(
+        &mut self,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        if !Self::is_object_endpoint_range(&value) {
+            return Ok(value);
+        }
+        Ok(self.object_endpoint_range_list(&value)?.unwrap_or(value))
     }
 
     /// The numeric Range that a Range with an endpoint object doing `Real`
@@ -134,7 +150,6 @@ impl Interpreter {
             "raku"
                 | "perl"
                 | "gist"
-                | "Str"
                 | "WHAT"
                 | "WHO"
                 | "HOW"

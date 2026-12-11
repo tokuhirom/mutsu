@@ -545,6 +545,8 @@ impl Interpreter {
                 return Ok(text);
             }
         }
+        // A Range with a `Real`-object endpoint renders its elements.
+        let v = self.object_endpoint_range_for_str(v)?;
         // ADR-0058: a string context renders a Seq's elements, so a
         // still-deferred `.map` must run its callback first.
         self.reify_nested_map_grep_for_read(&v)?;
