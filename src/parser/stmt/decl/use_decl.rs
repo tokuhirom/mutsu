@@ -321,12 +321,13 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
                 }
                 r = after_expr;
             }
-            split_use_argument_pairs(&mut items, &mut use_tags);
-            if items.len() == 1 {
-                (r, items.pop(), inline_proto)
-            } else {
-                (r, Some(Expr::ArrayLiteral(items)), inline_proto)
-            }
+            split_use_argument_pairs(&mut items, &mut use_tags, module == "Test::More");
+            let arg = match items.len() {
+                0 => None,
+                1 => items.pop(),
+                _ => Some(Expr::ArrayLiteral(items)),
+            };
+            (r, arg, inline_proto)
         };
     let (rest, _) = ws(rest)?;
     let (rest, _) = opt_char(rest, ';');
@@ -937,13 +938,16 @@ fn skip_name_adverbs(mut input: &str) -> &str {
     input
 }
 
-/// Move the literal colon pairs (`:span`, `tag => 1`) of a `use` argument
-/// list that has positionals into its import tags: only the positionals
-/// reach the module's `sub EXPORT`, as in rakudo. A list of pairs alone is
-/// left as it is (`use Test::More tests => 1`).
+/// Move literal named arguments from a `use` argument list into its import
+/// tags. Parentheses around the whole list don't change the role of a pair.
+/// The Test::More compatibility handler reads its pair-only plan arguments.
 // Cost: O(n), n = the arguments.
-fn split_use_argument_pairs(items: &mut Vec<Expr>, use_tags: &mut Vec<String>) {
-    let pair_key = |expr: &Expr| match expr {
+fn split_use_argument_pairs(
+    items: &mut Vec<Expr>,
+    use_tags: &mut Vec<String>,
+    preserve_pair_only: bool,
+) {
+    let pair_key = |expr: &Expr| match expr.postfix_operand().peel_parens() {
         Expr::Binary {
             left,
             op: crate::token_kind::TokenKind::FatArrow,
@@ -957,8 +961,17 @@ fn split_use_argument_pairs(items: &mut Vec<Expr>, use_tags: &mut Vec<String>) {
         },
         _ => None,
     };
-    if items.iter().all(|item| pair_key(item).is_some()) {
+    let arguments = match items.as_slice() {
+        [Expr::Grouped(inner)] => inner.peel_parens().comma_items(),
+        _ => items.as_slice(),
+    };
+    if preserve_pair_only && arguments.iter().all(|item| pair_key(item).is_some()) {
         return;
+    }
+    if matches!(items.as_slice(), [Expr::Grouped(_)])
+        && arguments.iter().any(|item| pair_key(item).is_some())
+    {
+        *items = arguments.to_vec();
     }
     items.retain(|item| match pair_key(item) {
         Some(key) => {
