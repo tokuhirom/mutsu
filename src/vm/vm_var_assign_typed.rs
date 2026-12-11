@@ -476,7 +476,7 @@ impl Interpreter {
         &mut self,
         var_name: &str,
         constraint: &str,
-        items: &[Value],
+        items: &crate::value::ArrayData,
         kind: crate::value::ArrayKind,
         coercion_target: &dyn Fn(&str) -> Option<String>,
         explicit_initializer: bool,
@@ -484,7 +484,7 @@ impl Interpreter {
         let native_constraint =
             crate::runtime::native_types::is_native_array_element_type(constraint);
         let mut coerced_items = Vec::with_capacity(items.len());
-        for item in items.iter() {
+        for (idx, item) in items.iter().enumerate() {
             // A lazy/infinite Range (e.g. `-Inf..0e0`, `0e0..Inf`) cannot initialize
             // a native array, regardless of which end is unbounded.
             if native_constraint && crate::builtins::methods_0arg::is_value_lazy(item) {
@@ -516,11 +516,13 @@ impl Interpreter {
             }
             // A shaped declaration's unset cell seed (the Any type object from
             // `Array.new(:shape(...))`) re-seeds as the element type object,
-            // exactly like a Nil cell. Only the no-initializer shaped form —
-            // a user-supplied `Any` element must still fail the type check.
+            // exactly like a Nil cell: every cell of the no-initializer form,
+            // and the cells a short initializer list left unset
+            // (`my Int @a[3] = 1, 2`, #20966), which are still holes. A
+            // user-supplied `Any` element must still fail the type check.
             if kind == crate::value::ArrayKind::Shaped
-                && !explicit_initializer
                 && item.is_any_type_object()
+                && (!explicit_initializer || items.hole_at(idx))
             {
                 let base = crate::runtime::types::strip_type_smiley(constraint).0;
                 coerced_items.push(Value::package(crate::symbol::Symbol::intern(base)));
