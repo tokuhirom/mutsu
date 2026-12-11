@@ -58,10 +58,9 @@ impl Compiler {
     /// The scalar variable a plain assignment `($var = v)` (or the anonymous
     /// `($ = v)`) writes, whose container the assignment evaluates to. Not a
     /// bind, an `@`/`%`/`&` target or a package-qualified name.
-    // Cost: O(g + n), g = grouping parens, n = the name's length.
+    // Cost: O(g), g = grouping parens around the assignment.
     pub(super) fn scalar_assign_container_name(expr: &Expr) -> Option<&str> {
-        match expr {
-            Expr::Grouped(inner) => Self::scalar_assign_container_name(inner),
+        match super::topic_choice::peel_grouped(expr) {
             Expr::AssignExpr {
                 name,
                 is_bind: false,
