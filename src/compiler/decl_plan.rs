@@ -129,7 +129,7 @@ impl Compiler {
         package: &str,
         class_body_static_code_vars: &std::collections::HashSet<String>,
         class_body_type_aliases: &std::collections::HashMap<String, String>,
-        package_body_lexicals: &std::collections::HashSet<String>,
+        package_body_lexicals: &PackageChunkLexicals,
         static_class: Option<(&str, bool)>,
     ) -> crate::opcode::CompiledDeclExpr {
         let chunk_compiler = self.package_chunk_compiler(
@@ -149,7 +149,7 @@ impl Compiler {
         package: &str,
         class_body_static_code_vars: &std::collections::HashSet<String>,
         class_body_type_aliases: &std::collections::HashMap<String, String>,
-        package_body_lexicals: &std::collections::HashSet<String>,
+        package_body_lexicals: &PackageChunkLexicals,
         static_class: Option<(&str, bool)>,
     ) -> Compiler {
         let mut chunk_compiler = self.new_decl_chunk_compiler();
@@ -162,7 +162,8 @@ impl Compiler {
         chunk_compiler.static_class_hidden = static_class.is_some_and(|(_, hidden)| hidden);
         chunk_compiler.class_body_static_code_vars = class_body_static_code_vars.clone();
         chunk_compiler.class_body_our_code_vars = self.class_body_our_code_vars.clone();
-        chunk_compiler.package_body_lexicals = package_body_lexicals.clone();
+        chunk_compiler.package_body_lexicals = package_body_lexicals.names.clone();
+        chunk_compiler.enclosing_package_ours = package_body_lexicals.ours.clone();
         chunk_compiler
             .type_aliases
             .extend(class_body_type_aliases.clone());
@@ -1119,7 +1120,7 @@ impl Compiler {
     /// lexicals rather than as package variables: the body's own `my`s and
     /// the declaring scopes' lexicals, less what the body declares `our`.
     // Cost: O(b + l), b = body statements, l = lexicals of the declaring scopes.
-    fn package_chunk_lexicals(&self, body: &[Stmt]) -> std::collections::HashSet<String> {
+    fn package_chunk_lexicals(&self, body: &[Stmt]) -> PackageChunkLexicals {
         // The declaring scope's lexicals are in scope for the body too, and a
         // lexical always wins over a same-named package variable: a body
         // statement `$z = 4` writes the outer `my $z`, not `$C::z`. Compiling
@@ -1133,6 +1134,14 @@ impl Compiler {
         // these as lexicals, and so does the inner one's (#21002).
         body_lexicals.extend(
             self.package_body_lexicals
+                .iter()
+                .filter(|name| !body_our_names.contains(name.as_str()))
+                .cloned(),
+        );
+        // So are the `our` names of the bodies around it: each is a lexical
+        // alias of its package's variable there (#21009).
+        body_lexicals.extend(
+            self.enclosing_package_ours
                 .iter()
                 .filter(|name| !body_our_names.contains(name.as_str()))
                 .cloned(),
@@ -1155,7 +1164,12 @@ impl Compiler {
                 .filter(|name| !name.contains("::") && !body_our_names.contains(name.as_str()))
                 .cloned(),
         );
-        body_lexicals
+        let mut ours = self.enclosing_package_ours.clone();
+        ours.extend(body_our_names);
+        PackageChunkLexicals {
+            names: body_lexicals,
+            ours,
+        }
     }
 
     /// Precompile each deferred role-body statement into a
@@ -1249,7 +1263,7 @@ impl Compiler {
                 let lexicals = if kind == crate::opcode::DeferredBodyOpKind::Begin {
                     self.package_chunk_lexicals(body)
                 } else {
-                    std::collections::HashSet::new()
+                    PackageChunkLexicals::default()
                 };
                 Some(self.compile_decl_stmts_chunk_in_package(
                     std::slice::from_ref(raw.as_ref()),
@@ -1371,4 +1385,14 @@ impl Compiler {
             })
             .collect()
     }
+}
+
+/// The names a statement chunk of a package body resolves as lexicals
+/// ([`Compiler::package_body_lexicals`]), and the `our` names of that body and
+/// the bodies around it, which a body nested in it resolves as lexicals too
+/// ([`Compiler::enclosing_package_ours`]).
+#[derive(Default)]
+pub(super) struct PackageChunkLexicals {
+    pub(super) names: std::collections::HashSet<String>,
+    pub(super) ours: std::collections::HashSet<String>,
 }

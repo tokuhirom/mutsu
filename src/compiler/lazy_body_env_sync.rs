@@ -424,7 +424,7 @@ impl Compiler {
             package,
             &HashSet::new(),
             &HashMap::new(),
-            &HashSet::new(),
+            &super::decl_plan::PackageChunkLexicals::default(),
             None,
         );
         chunk_reads(&chunk, out)
