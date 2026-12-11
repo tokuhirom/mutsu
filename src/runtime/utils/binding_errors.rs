@@ -57,7 +57,7 @@ pub(crate) fn typecheck_binding_parameter_with_hint(
     let got_type = crate::runtime::utils::got_type_name(value);
     // A `CORE::`-pinned type (the parser's spelling for a name that a later
     // `my` type takes over) reads as the type's own name, as in rakudo.
-    let shown = expected.strip_prefix("CORE::").unwrap_or(expected);
+    let shown = super::expected_type_display(expected.strip_prefix("CORE::").unwrap_or(expected));
     // Unlike several sibling constructors in this file, the class name is
     // NOT baked into this message: `RuntimeError::typed` copies it verbatim into
     // both the top-level uncaught display AND the exception's own

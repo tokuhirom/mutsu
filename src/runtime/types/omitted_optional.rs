@@ -176,7 +176,7 @@ impl Interpreter {
                 crate::word_wrap::naive_word_wrap(
                     &format!(
                         "expected {} but got {} ({})",
-                        base,
+                        crate::runtime::utils::expected_type_display(base),
                         got,
                         crate::runtime::utils::constraint_value_repr(value)
                     ),
