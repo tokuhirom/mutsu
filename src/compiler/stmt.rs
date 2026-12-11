@@ -3876,6 +3876,12 @@ impl Compiler {
                 });
                 let saved_scope =
                     (!*is_statement_modifier).then(|| self.push_dynamic_scope_lexical());
+                // A `given`/`with` body is a block the enclosing block re-clones
+                // on every execution, so its own `state` restarts each time
+                // (`for 1..3 { with $_ { state $n = 0; print ++$n } }` prints
+                // 111) -- see `OpCode::ResetStateLocals`. A statement modifier
+                // has no block of its own.
+                let state_reset = self.emit_branch_state_reset(body, *is_statement_modifier);
                 if Self::has_block_leave_worthy_phasers(body) {
                     // A `given`/`with` body with a LEAVE/KEEP/UNDO phaser is a
                     // real block scope. Like every other `given`, it nets one
@@ -3925,6 +3931,7 @@ impl Compiler {
                         self.rw_tail_branch = false;
                     }
                 }
+                self.patch_nested_block_state_reset(state_reset);
                 if let Some(idx) = let_frame {
                     self.code.patch_let_block_end(idx);
                 }

@@ -55,6 +55,22 @@ impl Compiler {
         }
     }
 
+    /// The scalar variable a plain assignment `($var = v)` (or the anonymous
+    /// `($ = v)`) writes, whose container the assignment evaluates to. Not a
+    /// bind, an `@`/`%`/`&` target or a package-qualified name.
+    // Cost: O(g + n), g = grouping parens, n = the name's length.
+    pub(super) fn scalar_assign_container_name(expr: &Expr) -> Option<&str> {
+        match expr {
+            Expr::Grouped(inner) => Self::scalar_assign_container_name(inner),
+            Expr::AssignExpr {
+                name,
+                is_bind: false,
+                ..
+            } if !name.starts_with(['@', '%', '&']) && !name.contains("::") => Some(name),
+            _ => None,
+        }
+    }
+
     /// The variable an expression-position `my $x = v` declares, when the
     /// declaration's value is that variable's Scalar container: a plain,
     /// named, non-constant, non-native `$` scalar assigned (not bound) by `my`. A

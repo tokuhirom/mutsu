@@ -757,6 +757,23 @@ impl Compiler {
             return;
         }
 
+        // `key => ($var = v)` / `key => ($ = v)`: an assignment evaluates to
+        // the assigned Scalar container, so the Pair's value aliases it like
+        // `key => $var` (#21046). The anonymous `$` is the per-site state cell
+        // the parser named, so every execution hands back the same container,
+        // as in rakudo.
+        if matches!(op, TokenKind::FatArrow)
+            && !self.suppress_pair_capture
+            && let Some(name) = Self::scalar_assign_container_name(right)
+        {
+            let name = name.to_string();
+            self.compile_expr(left);
+            self.compile_expr(right);
+            self.emit_wrap_var_ref(&name);
+            self.emit_make_pair(mint_named_pair, false);
+            return;
+        }
+
         // `key => alias` where `alias` is a sigilless lexical (`my \alias =
         // $x`): it names the variable's container just like `$x` does, so the
         // Pair's value is tagged with the term's storage key (#16230).
