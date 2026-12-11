@@ -713,6 +713,7 @@ impl Compiler {
         // ADR-0113: bind the body's call-only `my sub`s as frame lexicals.
         // Before `compute_needs_env_sync`, which finalizes the chunk.
         sub_compiler.resolve_frame_lexical_routines(body);
+        sub_compiler.resolve_closures_naming_inner_routines();
         sub_compiler.bake_static_views_closing(0);
         sub_compiler.note_routines_naming_lexicals();
         sub_compiler.code.compute_needs_env_sync();
@@ -2101,6 +2102,7 @@ impl Compiler {
         if frame_lexicals {
             sub_compiler.resolve_frame_lexical_routines(body);
         }
+        sub_compiler.resolve_closures_naming_inner_routines();
         // Transfer any compiled functions from the closure to the parent while
         // preserving the declaration-plan references into the imported table.
         // The imported (post-remap) snapshot is this closure's own nested-sub
