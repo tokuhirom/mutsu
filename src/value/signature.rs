@@ -1571,6 +1571,20 @@ pub(crate) fn parameter_to_raku(attrs: &AttrMap) -> String {
         parts.push("is copy".to_string());
     }
 
+    // Any post-constraint (a `where` clause, a subset the type was
+    // nominalized away from, a `^parameterize` value) renders as
+    // `where { ... }`, as in rakudo. A literal parameter (`sub f(1)`) is
+    // the exception: its constraint is the literal itself.
+    let is_literal = name.trim_start_matches(['$', '@', '%', '&']) == crate::ast::LITERAL_PARAM;
+    if !is_literal
+        && matches!(
+            attrs.get("constraint_list").map(Value::view),
+            Some(ValueView::Array(items, _)) if !items.is_empty()
+        )
+    {
+        parts.push("where { ... }".to_string());
+    }
+
     // Default value
     if let Some(default_val) = attrs.get("default")
         && matches!(

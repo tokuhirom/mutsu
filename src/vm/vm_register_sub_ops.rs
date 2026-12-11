@@ -87,6 +87,23 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Evaluate the `C[T]` parameter types of a block or anonymous routine
+    /// being created. Such a type is the value `C.^parameterize(T)` returns,
+    /// evaluated in the scope that declares the closure (rakudo evaluates it
+    /// when it compiles the signature), where a lexical `my subset` the type
+    /// arguments name is visible; a `.signature` read later from another
+    /// unit's frame (JSONHound's rule set) then reports that value.
+    // Cost: O(p), p = parameters; a spelling already evaluated is one cache
+    // probe, a new one runs its `^parameterize` once.
+    pub(crate) fn resolve_closure_parameterizations(&mut self, param_defs: &[crate::ast::ParamDef]) {
+        if param_defs
+            .iter()
+            .any(|p| p.type_constraint.as_deref().is_some_and(|t| t.ends_with(']')))
+        {
+            self.resolve_decl_parameterizations(param_defs, None);
+        }
+    }
+
     /// `OpCode::MakeLambda`: a pointy block or a WhateverCode. See
     /// [`Interpreter::build_closure`].
     pub(super) fn exec_make_lambda_op(
@@ -107,6 +124,7 @@ impl Interpreter {
             return Err(RuntimeError::new("MakeLambda expects SubDecl"));
         };
         self.check_param_custom_traits(param_defs)?;
+        self.resolve_closure_parameterizations(param_defs);
         // See `closure_signature`: the signature is shared, not cloned out here.
         let signature = code.closure_signature(idx as usize);
         let is_pointy =
