@@ -20,5 +20,5 @@ is Dog.^parents(:all).elems, 3, ':all lists Animal, Any, Mu';
 
 # Elements are still the parent type objects (assignment to @ works)
 my @p = Dog.^parents;
-ok @p[0] =:= Animal, 'first parent element is Animal';
+ok @p[0] === Animal, 'first parent element holds the Animal type object';
 is @p.elems, 1, 'one immediate parent';
