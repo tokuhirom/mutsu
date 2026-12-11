@@ -657,7 +657,9 @@ impl Interpreter {
         };
         let msg = format!(
             "Type check failed for return value; expected {} but got {} ({})",
-            expected, got_type, got_gist
+            crate::runtime::utils::expected_type_display(expected),
+            got_type,
+            got_gist
         );
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("message".to_string(), Value::str(msg.clone()));

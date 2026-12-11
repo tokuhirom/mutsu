@@ -265,19 +265,7 @@ pub(crate) fn type_check_assignment_error_with_repr(
     repr: &str,
 ) -> String {
     let display_name = format_var_name_for_error(var_name);
-    // A package-scoped enum's constraint names its qualified identity, but
-    // the message names it the way rakudo does: by its declared name (#9654).
-    let expected_display = crate::value::enum_display_name(expected);
-    let expected = expected_display.as_deref().unwrap_or(expected);
-    // A lexical (`my`) type's storage name carries its declaration-site id
-    // (ADR-0047); the message names it by its source spelling.
-    let demangled;
-    let expected = if expected.contains('\u{0}') || expected.starts_with("__mutsu_anon_subset_") {
-        demangled = crate::value::user_facing_type_name(expected).into_owned();
-        demangled.as_str()
-    } else {
-        expected
-    };
+    let expected = expected_type_display(expected);
     let got_type = got_type_name(val);
     let mut msg = if repr.is_empty() {
         format!(
@@ -292,7 +280,7 @@ pub(crate) fn type_check_assignment_error_with_repr(
     };
     // rakudo's hint when a `:D` slot was handed its own type object (what `Nil`
     // resets an undefaulted container to).
-    if is_nominal_type_object_of(expected, val) {
+    if is_nominal_type_object_of(&expected, val) {
         msg.push_str(" (perhaps Nil was assigned to a :D which had no default?)");
     }
     msg
@@ -310,17 +298,18 @@ pub(crate) fn type_check_binding_typed_error(
     repr: &str,
 ) -> RuntimeError {
     let got_type = got_type_name(val);
+    let shown = expected_type_display(expected);
     // `.message` / `.Str` carry no class-name prefix (that is `.gist`'s job);
     // Rakudo's message is exactly `Type check failed in binding; expected ...`.
     let msg = if repr.is_empty() {
         format!(
             "Type check failed in binding; expected {} but got {}",
-            expected, got_type
+            shown, got_type
         )
     } else {
         format!(
             "Type check failed in binding; expected {} but got {} {}",
-            expected, got_type, repr
+            shown, got_type, repr
         )
     };
     let mut attrs = ValueMap::default();
@@ -332,6 +321,21 @@ pub(crate) fn type_check_binding_typed_error(
     attrs.insert("operation".to_string(), Value::str("bind".to_string()));
     attrs.insert("message".to_string(), Value::str(msg));
     RuntimeError::typed("X::TypeCheck::Binding", attrs)
+}
+
+/// The expected type of a type-check message as rakudo spells it: a
+/// package-scoped enum by its declared name (#9654), a lexical (`my`) type or
+/// subset by its source spelling rather than its storage name, which carries
+/// the declaration-site id (ADR-0047, #20990).
+// Cost: O(n), n = length of `expected`; borrows when nothing needs renaming.
+pub(crate) fn expected_type_display(expected: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(declared) = crate::value::enum_display_name(expected) {
+        return std::borrow::Cow::Owned(declared);
+    }
+    if expected.contains('\u{0}') || expected.starts_with("__mutsu_anon_subset_") {
+        return crate::value::user_facing_type_name(expected);
+    }
+    std::borrow::Cow::Borrowed(expected)
 }
 
 /// Build a structured X::TypeCheck::Assignment RuntimeError.
@@ -385,16 +389,17 @@ fn assignment_error_with_message(
 /// `repr` is the `(repr)` tail (`""` for none).
 fn type_check_element_error(var_name: &str, expected: &str, val: &Value, repr: &str) -> String {
     let display_name = format_var_name_for_error(var_name);
+    let shown = expected_type_display(expected);
     let got_type = got_type_name(val);
     let mut msg = if repr.is_empty() {
         format!(
             "Type check failed for an element of {}; expected {} but got {}",
-            display_name, expected, got_type
+            display_name, shown, got_type
         )
     } else {
         format!(
             "Type check failed for an element of {}; expected {} but got {} {}",
-            display_name, expected, got_type, repr
+            display_name, shown, got_type, repr
         )
     };
     // The same hint an assignment gets when a `:D` element is handed its own
