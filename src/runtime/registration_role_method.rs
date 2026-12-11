@@ -300,7 +300,11 @@ impl Interpreter {
         } else {
             crate::symbol::Symbol::intern(name)
         };
-        let method_cell = crate::value::RoutineCell::default();
+        // The role's method table owns its declaration's cell (ADR-21055 M1):
+        // a trait that wraps the method wraps it there, and each class
+        // composing the role forks it.
+        let method_cell =
+            crate::value::RoutineCell::default().for_method_owner(Symbol::intern(name));
         if decl.multi && (!decl.is_my || decl.is_submethod) {
             method_cell.note_method_family(Symbol::intern(name), Symbol::intern(&resolved_method_name));
         }

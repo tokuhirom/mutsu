@@ -32,6 +32,16 @@ pub(crate) fn method_object_wrap_slot(attrs: &AttrMap) -> Option<usize> {
     }
 }
 
+/// The declaration cell a `Method` object carries on its callable
+/// (ADR-21055 M1), which its `.wrap`/`.unwrap` edits.
+// Cost: O(1).
+pub(crate) fn method_object_cell(attrs: &AttrMap) -> Option<crate::value::RoutineCell> {
+    match attrs.get("__mutsu_method_callable").map(Value::view) {
+        Some(ValueView::Sub(data)) => Some(data.routine_cell.clone()),
+        _ => None,
+    }
+}
+
 impl Interpreter {
     /// The `method_wrap_chains` slot a `.wrap`/`.unwrap` on a method Sub with
     /// `__mutsu_lookup_*` markers addresses: its candidate index, or
@@ -200,6 +210,67 @@ impl Interpreter {
             return Err(e);
         }
         Ok(chain.last().map(|(_, wrapper)| wrapper.clone()))
+    }
+
+    /// A direct call (`$m($obj, ...)`) of a `Method` object whose own cell
+    /// carries a wrap chain (ADR-21055 M1): run that chain around the
+    /// object's candidate. The object's chain is its own -- a `.clone`'s
+    /// differs from the declaration's -- so the call cannot re-enter by-name
+    /// dispatch, which would run the declaration's. `None` when the object
+    /// carries no wrapped cell or names no user candidate.
+    // Cost: O(m), m = the invocant's MRO length (the deferral tail), plus
+    // the wrappers' own bodies.
+    pub(crate) fn call_method_object_own_chain(
+        &mut self,
+        attrs: &AttrMap,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !self.has_any_wrap_chains() {
+            return None;
+        }
+        let cell = method_object_cell(attrs)?;
+        cell.method_owner()?;
+        let chain = cell.wrappers()?;
+        let (Some(ValueView::Str(owner)), Some(ValueView::Str(method))) = (
+            attrs.get("__mutsu_lookup_class").map(Value::view),
+            attrs.get("__mutsu_lookup_method").map(Value::view),
+        ) else {
+            return None;
+        };
+        let Some(ValueView::Int(idx)) = attrs.get("__mutsu_lookup_candidate_idx").map(Value::view)
+        else {
+            return None;
+        };
+        let (invocant, rest) = args.split_first()?;
+        let invocant = invocant.clone().into_deref();
+        let def = self
+            .registry()
+            .user_method_overloads(owner.as_str(), method.as_str())?
+            .get(idx as usize)?
+            .clone();
+        let owner = Symbol::intern(owner.as_str());
+        let method = method.to_string();
+        self.push_method_samewith_context(owner.as_str(), &method, rest, Some(invocant.clone()));
+        if let Err(e) = self.push_wrapped_method_dispatch_frame(
+            owner.as_str(),
+            &method,
+            rest,
+            invocant.clone(),
+            owner,
+            &def,
+            &chain,
+        ) {
+            self.pop_method_samewith_context();
+            return Some(Err(e));
+        }
+        let outermost = chain.last().expect("wrap chain is non-empty").1.clone();
+        let mut call_args = vec![invocant];
+        call_args.extend(rest.iter().cloned());
+        self.shift_arg_sources_for_wrap_invocant();
+        let result = self.call_method_wrapper(outermost, call_args);
+        self.pop_method_dispatch();
+        self.pop_method_samewith_context();
+        Some(result)
     }
 
     /// Run a call of the proto `method` through its dispatcher wrap `chain`:

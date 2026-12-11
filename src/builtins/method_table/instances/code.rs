@@ -351,8 +351,44 @@ fn capture(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError
 fn clone(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
         ValueView::Sub(data) => Some(Ok(closure_clone(&data))),
-        _ => Some(Ok(target.clone())),
+        _ => Some(Ok(method_object_clone(target).unwrap_or_else(|| target.clone()))),
     }
+}
+
+/// `.clone` of a `Method` object that carries its declaration's cell: another
+/// method object whose callable has a cell of its own, starting from the
+/// original's wrap chain (ADR-21055 M1), so a `.wrap` of the clone leaves the
+/// original alone. `None` for any other value.
+// Cost: O(a + c), a = the object's attributes, c = entries of the wrap chain.
+fn method_object_clone(target: &Value) -> Option<Value> {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        id,
+    } = target.view()
+    else {
+        return None;
+    };
+    let mut attrs = attributes.to_clone_map(&|_| false);
+    let ValueView::Sub(data) = attrs.get("__mutsu_method_callable")?.view() else {
+        return None;
+    };
+    data.routine_cell.method_owner()?;
+    let fresh = closure_clone(&data);
+    attrs.insert("__mutsu_method_callable", fresh);
+    // A single method is its own sole candidate: the clone's is the clone.
+    let self_candidate = attrs.get("candidates").and_then(|c| match c.view() {
+        ValueView::Array(items, ..) => Some(
+            items.len() == 1
+                && matches!(items[0].view(), ValueView::Instance { id: other, .. } if other == id),
+        ),
+        _ => None,
+    }) == Some(true);
+    let clone = Value::make_instance(class_name, attrs);
+    if self_candidate && let ValueView::Instance { attributes, .. } = clone.view() {
+        attributes.insert("candidates", Value::array(vec![clone.clone()]));
+    }
+    Some(clone)
 }
 
 /// A new closure clone of a code object: `Code.clone`, and the copy `$code but
