@@ -641,8 +641,11 @@ impl Interpreter {
                     }
                     self.trir.os.push(val);
                 }
+                // Cost: O(a) plus the op's own cost, a = operands.
                 TrOp::NqpOpGen { id, arity } => self.trir_nqp_generic(*id, *arity as usize)?,
                 // ADR-20992 Part A: the typed forms of the encoder's ops.
+                // Cost: O(1) for the operands each form serves; otherwise the
+                // generic op's cost (`trir_nqp_typed_op`).
                 TrOp::IsTypeO(_)
                 | TrOp::IsConcreteO
                 | TrOp::DecontO

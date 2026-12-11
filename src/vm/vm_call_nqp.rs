@@ -286,7 +286,8 @@ impl Interpreter {
         Ok(true)
     }
 
-    /// The common `nqp::push_s` ([`push_s_onto_str_array`]), off the stack.
+    /// The common `nqp::push_s`
+    /// ([`crate::runtime::nqp_ops_text::push_s_onto_str_array`]), off the stack.
     /// The value moves off the stack and into the target's slot as the op's
     /// result, instead of both operands being dropped and a clone of the value
     /// pushed. `false` (stack untouched) for any other operands.
