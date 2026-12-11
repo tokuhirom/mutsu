@@ -2551,7 +2551,17 @@ impl Env {
             // trace) what it took from its creating frame. Once one tier has
             // been layered, every tier below it must be too, or a copied
             // lower name would outrank the layer above it.
-            if layers.is_empty() && tier.len() < CAPTURE_LAYER_MIN_KEYS {
+            //
+            // The chain's tail is the exception: it is the program scope, not
+            // a frame's own handful of names, and every closure created in a
+            // routine of the program captures it. Copying its system names
+            // made each closure creation pay for every package name, pragma
+            // and import of the program (`use Test` added four; #7565). It is
+            // always layered: its memo survives the per-iteration topic write
+            // (`_` is volatile), so the layer is one `Arc` bump, and being the
+            // last tier, no copied name lies below it.
+            let program_tail = nodes.len() > 1 && std::ptr::eq(*env, nodes[nodes.len() - 1]);
+            if layers.is_empty() && tier.len() < CAPTURE_LAYER_MIN_KEYS && !program_tail {
                 for (k, v) in tier.iter() {
                     if own.contains_key(k) || crate::env_tier::capture_walk_skips(*k) {
                         continue;
