@@ -304,6 +304,7 @@ impl<'a> TrirCompiler<'a> {
         let i = self.outers.len() as u16;
         self.outers.push(TrOuter {
             name: Symbol::intern(name),
+            written: false,
         });
         self.outer_index.insert(name.to_string(), i);
         i
@@ -351,10 +352,17 @@ impl<'a> TrirCompiler<'a> {
                         self.note_decline(|| format!("compound assignment {op:?}"));
                         return None;
                     }
-                    let Binding { slot, kind } = self.binding_of(name).or_else(|| {
-                        self.note_decline(|| format!("assignment to non-local {name}"));
-                        None
-                    })?;
+                    let Some(Binding { slot, kind }) = self.binding_of(name) else {
+                        self.compile_outer_assign(name, expr)?;
+                        if !sink_all && Some(i) == final_idx {
+                            let idx = self.outer(name);
+                            self.ops.push(TrOp::LoadOuter(idx));
+                            last = Some(TrKind::Obj);
+                        } else {
+                            last = None;
+                        }
+                        continue;
+                    };
                     if self.slot_is_readonly_param(slot, kind) {
                         self.note_decline(|| {
                             format!("assignment to the read-only parameter {name}")

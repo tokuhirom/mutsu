@@ -514,9 +514,13 @@ impl RuntimeError {
         // message uses the declared name, as rakudo does (#9654).
         let expected_display = crate::value::enum_display_name(expected);
         let shown_expected = expected_display.as_deref().unwrap_or(expected);
-        // Demangle a lexical type's storage name (ADR-0047).
+        // Demangle a lexical type's storage name (ADR-0047), and show an
+        // anonymous `where` subset as `<anon>`, as every other assignment
+        // path does (`expected_type_display`).
         let demangled;
-        let shown_expected = if shown_expected.contains('\u{0}') {
+        let shown_expected = if shown_expected.contains('\u{0}')
+            || shown_expected.starts_with("__mutsu_anon_subset_")
+        {
             demangled = crate::value::user_facing_type_name(shown_expected).into_owned();
             demangled.as_str()
         } else {

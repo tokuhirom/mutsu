@@ -162,6 +162,11 @@ pub(crate) struct TrInnerCall {
 pub(crate) struct TrOuter {
     /// The free variable's name, sigil-less, exactly as `GetGlobal` spells it.
     pub(crate) name: Symbol,
+    /// Whether the body assigns it (`TrOp::StoreOuter`, ADR-20992 B.3). Such
+    /// a variable is admitted only when it resolves to a shared cell, so the
+    /// write is the one the untyped path makes; any other binding declines
+    /// the call at its seed, before the body runs.
+    pub(crate) written: bool,
 }
 
 /// One TRIR parameter's binding plan.
