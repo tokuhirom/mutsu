@@ -78,7 +78,7 @@ impl Interpreter {
         let names = [name];
         let registered = self.snapshot_routine_names(&names);
         let suspended = crate::parser::unit_state::suspend();
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered, true, &[], &[]);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, true, &[], &[], None);
         let result = if kind == ParseKind::Program {
             self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns))
         } else {
@@ -178,7 +178,7 @@ impl Interpreter {
         let Ok(lowered) = lowered else {
             return Ok(());
         };
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false, &[], &[]);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false, &[], &[], None);
         let before: std::collections::HashSet<Symbol> = self.env.keys().copied().collect();
         let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
         drop(suspended);
@@ -204,14 +204,19 @@ impl Interpreter {
     /// With `begin_value`, `stmts` ends with a `BEGIN` statement whose value
     /// the run hands back.
     // Cost: the compilation of `stmts`.
+    /// `package_scope` is the package whose body the fragment stands in,
+    /// when the parse is inside one: `$?PACKAGE` names it, as in the
+    /// package's own compile.
     pub(super) fn compile_program_fragment(
         &self,
         stmts: &[Stmt],
         begin_value: bool,
         unit_lexicals: &[String],
         outer_code_vars: &[String],
+        package_scope: Option<&str>,
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
         let mut compiler = crate::compiler::Compiler::new();
+        compiler.enclosing_package = package_scope.map(str::to_string);
         // The `&` variables of the scopes around a declaration the parse
         // composes: its methods read them as those scopes' variables.
         compiler.seed_outer_code_var_names(outer_code_vars.iter().cloned());
@@ -454,7 +459,7 @@ impl Interpreter {
             return false;
         };
         let (code, compiled_fns) =
-            self.compile_program_fragment(&lowered, false, &[], &outer_code_vars);
+            self.compile_program_fragment(&lowered, false, &[], &outer_code_vars, None);
         // The run's topic, match and error are its own: the declaration's
         // value must not become the unit's `$_` (`{ say $_ }` after a block
         // whose lexical class composed here said the class).
