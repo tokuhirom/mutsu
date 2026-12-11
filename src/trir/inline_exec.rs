@@ -149,8 +149,11 @@ impl Interpreter {
             frame.outer_base as usize + chunk.outers.len(),
             "an inlined callee's free variables follow its caller's"
         );
+        // An inlined callee is a `CallTr`-linked routine, never a
+        // frame-lexical one: its free variables resolve by name.
         let seeding = TrFrame {
             outer_base,
+            frame_lexical: false,
             ..frame
         };
         if !self.trir_seed_outers(&r.link.chunk, seeding) {
@@ -224,6 +227,7 @@ impl Interpreter {
         let callee = r.link.chunk.clone();
         let seeding = TrFrame {
             outer_base: a.outer_base,
+            frame_lexical: false,
             ..frame
         };
         self.trir_reseed_outers(&callee, seeding)

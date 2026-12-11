@@ -76,7 +76,7 @@ impl Interpreter {
             return None;
         }
         let pkg = site.link.pkg;
-        self.run_trir_from_outside(&chunk, pkg, compiled_fns, |me, frame, err| {
+        self.run_trir_from_outside(&chunk, pkg, false, compiled_fns, |me, frame, err| {
             me.trir_bind_from_slots(&chunk, frame, site, caller_code, err)
         })
     }
@@ -92,6 +92,20 @@ impl Interpreter {
         caller_code: Option<&CompiledCode>,
         compiled_fns: &CompiledFns,
     ) -> Option<Result<Value, RuntimeError>> {
+        self.try_call_trir_as(cf, args_base, caller_code, compiled_fns, false)
+    }
+
+    /// [`Self::try_call_trir`], saying whether the call is a frame-lexical
+    /// routine's lexical call (ADR-0113), whose free variables are its
+    /// declaring activation's (`TrFrame::frame_lexical`).
+    pub(crate) fn try_call_trir_as(
+        &mut self,
+        cf: &CompiledFunction,
+        args_base: usize,
+        caller_code: Option<&CompiledCode>,
+        compiled_fns: &CompiledFns,
+        frame_lexical: bool,
+    ) -> Option<Result<Value, RuntimeError>> {
         // A routine a parkable frame's call site armed runs as bytecode, whose
         // body loop can join the chain of parkable frames (ADR-19820 §5).
         if self.any_routine_wrapped() || self.task_routine_call_armed() {
@@ -103,9 +117,13 @@ impl Interpreter {
             return None;
         }
         let pkg = trir_body_package(cf);
-        let out = self.run_trir_from_outside(&chunk, pkg, compiled_fns, |me, frame, err| {
-            me.trir_bind_from_stack(&chunk, frame, args_base, caller_code, err)
-        })?;
+        let out = self.run_trir_from_outside(
+            &chunk,
+            pkg,
+            frame_lexical,
+            compiled_fns,
+            |me, frame, err| me.trir_bind_from_stack(&chunk, frame, args_base, caller_code, err),
+        )?;
         self.stack.truncate(args_base);
         Some(out)
     }
@@ -118,6 +136,7 @@ impl Interpreter {
         &mut self,
         chunk: &TrChunk,
         pkg: Option<Symbol>,
+        frame_lexical: bool,
         compiled_fns: &CompiledFns,
         bind: impl FnOnce(&mut Self, TrFrame, &mut Option<RuntimeError>) -> Option<RwPlan>,
     ) -> Option<Result<Value, RuntimeError>> {
@@ -134,7 +153,8 @@ impl Interpreter {
             return None;
         }
         let spills = chunk.params.iter().filter(|p| p.is_rw).count() as u16;
-        let frame = self.trir.push_frame(chunk.n_native + spills, chunk.n_obj);
+        let mut frame = self.trir.push_frame(chunk.n_native + spills, chunk.n_obj);
+        frame.frame_lexical = frame_lexical;
         // A parameter check that threw (a subset's `where`) ends the call
         // with that exception; the general binder must not run it again.
         let mut bind_err = None;

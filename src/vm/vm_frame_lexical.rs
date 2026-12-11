@@ -368,7 +368,7 @@ impl Interpreter {
         };
         self.set_pending_callsite_line(callsite_line);
         let result = self.call_frame_lexical_target(
-            code,
+            Some(code),
             &target,
             args,
             arg_sources,
@@ -381,9 +381,12 @@ impl Interpreter {
         result.map(Some)
     }
 
-    fn call_frame_lexical_target(
+    /// Call `target` with `args`. `code` is the calling chunk, which the
+    /// positional light bind reads for rw-argument sources; a call out of a
+    /// TRIR body has none.
+    pub(crate) fn call_frame_lexical_target(
         &mut self,
-        code: &CompiledCode,
+        code: Option<&CompiledCode>,
         target: &FrameLexicalTarget,
         args: Vec<Value>,
         arg_sources: Option<Vec<Option<String>>>,
@@ -416,6 +419,19 @@ impl Interpreter {
         )? {
             return Ok(threaded);
         }
+        // The routine's TRIR chunk, under the admissions the by-name door
+        // applies (`exec_call_func_op`'s resolution-cache hit). Its free
+        // variables are seeded as for any routine-nested sub: by the
+        // declaration's hidden aliases, which the caller's env holds because
+        // a frame-lexical routine is only ever called from inside the
+        // routine that declares it (`trir_declared_binding`).
+        if !call_has_named
+            && cf.trir.is_some()
+            && (!cf.param_defs.is_empty() || Self::zero_param_trir_ok(cf))
+            && let Some(result) = self.try_call_trir_values(cf, &args, code, compiled_fns, true)
+        {
+            return self.maybe_fetch_rw_proxy(result?, !cf.returns_container());
+        }
         let result = if args.is_empty() && !cf.is_raw && Self::is_fast_call_eligible(cf, name) {
             self.call_compiled_function_fast(cf, name, name_sym, compiled_fns)?
         } else if !call_has_named
@@ -424,7 +440,7 @@ impl Interpreter {
                 name,
                 Self::positional_light_argc(&args),
                 &args,
-                Some(code),
+                code,
             )
         {
             self.call_compiled_function_positional_light(
@@ -433,7 +449,7 @@ impl Interpreter {
                 compiled_fns,
                 name,
                 name_sym,
-                Some(code),
+                code,
             )?
         } else if Self::is_light_call_eligible(cf, name)
             && !Self::call_shares_container_into_named_scalar_param(
@@ -458,7 +474,7 @@ impl Interpreter {
     /// rather than one resolved by name.
     fn autothread_frame_lexical_call(
         &mut self,
-        code: &CompiledCode,
+        code: Option<&CompiledCode>,
         target: &FrameLexicalTarget,
         args: &[Value],
         arg_sources: &Option<Vec<Option<String>>>,

@@ -182,7 +182,9 @@ pub(crate) fn interpreter_version() -> String {
     // 80: write-through calls use Expr::LvalueCall (ADR-17198).
     // 81: ItemizeVar carries the compiler-resolved source slot (#8087).
     // 82: `SubScope::WrittenMy` and `OpCode::ApplyVarTrait { scope }` (#20471).
-    const CACHE_FORMAT_VERSION: u32 = 82;
+    // 83: `TrChunk` gained `lexical_routines` (ADR-20992, frame-lexical
+    // calls out of a TRIR body).
+    const CACHE_FORMAT_VERSION: u32 = 83;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

@@ -656,8 +656,9 @@ impl Interpreter {
             && let Some(result) = self.try_call_trir_values(
                 &cf,
                 raw,
-                code,
+                Some(code),
                 cf.compiled_fns.as_deref().unwrap_or(compiled_fns),
+                false,
             )
         {
             let result = result?;

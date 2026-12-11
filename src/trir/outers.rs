@@ -47,6 +47,9 @@ impl Interpreter {
         if chunk.outers.is_empty() {
             return true;
         }
+        if frame.frame_lexical {
+            return self.trir_seed_frame_lexical_outers(chunk);
+        }
         let key = chunk.id;
         let cache_gen = self.trir_outer_cache_gen();
         // A package lexical is found by the CURRENT package, which is the
@@ -125,52 +128,130 @@ impl Interpreter {
         }
         let base = frame.outer_base as usize;
         let key = chunk.id;
-        if !self.env().runs_in_activation_frame()
+        if frame.frame_lexical {
+            // The frame's own region holds its activation's cells: re-read
+            // them, as the cached path below re-reads the memo's.
+            if let Some(bindings) = self.trir.outer_src_at(base) {
+                Self::trir_refresh_outer_slots(&mut self.trir, base, &bindings);
+                return true;
+            }
+        } else if !self.env().runs_in_activation_frame()
             && let Some((g, p, bindings)) = self.trir_outer_cache.get(&key)
             && *g == self.trir_outer_cache_gen()
             && *p == self.current_package_sym()
         {
-            // Most calls write none of the free variables, so a slot usually
-            // still holds what its binding holds: leave it, rather than clone
-            // the same word again and release the copy it replaces (#19537).
-            // A slot not read yet stays empty: its first read loads the
-            // binding as it is then. The call may have re-resolved the
-            // bindings (a recursive seed after a rebind), so the region
-            // loads from the cache's current ones.
+            // The call may have re-resolved the bindings (a recursive seed
+            // after a rebind), so the region loads from the cache's current
+            // ones.
             self.trir.refresh_outer_src(base, bindings);
-            for (i, v) in bindings.iter().enumerate() {
-                let Some(slot) = &mut self.trir.outers[base + i] else {
-                    continue;
-                };
-                match v.as_container_ref() {
-                    Some(cell) => {
-                        if !cell.holds_binding(slot) {
-                            *slot = cell.load();
-                        }
-                    }
-                    None => {
-                        if !v.same_binding(slot) {
-                            *slot = v.clone();
-                        }
-                    }
-                }
-            }
+            Self::trir_refresh_outer_slots(&mut self.trir, base, bindings);
             return true;
         }
         // The memo went stale (a compunit lexical was added somewhere), so
         // resolve again from scratch into the same region.
-        let mut fresh = Vec::with_capacity(chunk.outers.len());
-        for o in &chunk.outers {
-            match self.trir_outer_binding(chunk, o.name.as_str()) {
-                Some((v, _)) => fresh.push(v),
+        let fresh = if frame.frame_lexical {
+            match self.trir_frame_lexical_bindings(chunk) {
+                Some((fresh, _)) => fresh,
                 None => return false,
             }
-        }
+        } else {
+            let mut fresh = Vec::with_capacity(chunk.outers.len());
+            for o in &chunk.outers {
+                match self.trir_outer_binding(chunk, o.name.as_str()) {
+                    Some((v, _)) => fresh.push(v),
+                    None => return false,
+                }
+            }
+            fresh
+        };
         for (i, v) in fresh.iter().enumerate() {
             let v = super::entry::deref_cell(v);
             self.trir.outers[base + i] = Some(v);
         }
         true
+    }
+
+    /// Bring the loaded slots of the free-variable region at `base` up to
+    /// date with `bindings`.
+    ///
+    /// Most calls write none of the free variables, so a slot usually still
+    /// holds what its binding holds: leave it, rather than clone the same
+    /// word again and release the copy it replaces (#19537). A slot not read
+    /// yet stays empty: its first read loads the binding as it is then.
+    // Cost: O(f), f = the region's free variables.
+    fn trir_refresh_outer_slots(
+        trir: &mut super::frame::TrStacks,
+        base: usize,
+        bindings: &[Value],
+    ) {
+        for (i, v) in bindings.iter().enumerate() {
+            let Some(slot) = &mut trir.outers[base + i] else {
+                continue;
+            };
+            match v.as_container_ref() {
+                Some(cell) => {
+                    if !cell.holds_binding(slot) {
+                        *slot = cell.load();
+                    }
+                }
+                None => {
+                    if !v.same_binding(slot) {
+                        *slot = v.clone();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Seed a frame-lexical routine's free variables (a [`TrFrame`] entered
+    /// through its lexical call, ADR-0113): each one its declaring
+    /// activation binds is that activation's cell, found by the hidden alias
+    /// the declaration bound (mutsu#9111). The caller is inside that
+    /// activation's extent -- a frame-lexical routine is only ever called by
+    /// bare name from the routine that declares it, its closures and its
+    /// other nested routines -- so the alias answers there. A routine of the
+    /// same name, package and file at program scope may share the body and
+    /// its chunk; its bindings (the per-chunk cache, the mainline bucket)
+    /// are never this activation's, so neither is consulted for an aliased
+    /// name, and nothing is cached.
+    // Cost: O(f * d), f = free variables, d = the env chain depth an alias
+    // lookup walks.
+    #[inline(never)]
+    fn trir_seed_frame_lexical_outers(&mut self, chunk: &TrChunk) -> bool {
+        let Some((bindings, all_cells)) = self.trir_frame_lexical_bindings(chunk) else {
+            return false;
+        };
+        if all_cells {
+            // Every binding is a cell, which a reseed re-reads from the
+            // region (`outer_src_at`) without resolving anything again.
+            self.trir.seed_lazy(&bindings.into());
+        } else {
+            for v in &bindings {
+                let v = super::entry::deref_cell(v);
+                self.trir.outers.push(Some(v));
+            }
+        }
+        true
+    }
+
+    /// The bindings of a frame-lexical routine's free variables (see
+    /// [`Self::trir_seed_frame_lexical_outers`]), and whether all of them are
+    /// cells.
+    // Cost: O(f * d), as `trir_seed_frame_lexical_outers`.
+    fn trir_frame_lexical_bindings(&self, chunk: &TrChunk) -> Option<(Vec<Value>, bool)> {
+        let owner = (self.current_package_sym(), chunk.def_file.get().copied());
+        let mut bindings = Vec::with_capacity(chunk.outers.len());
+        let mut all_cells = true;
+        for o in &chunk.outers {
+            let name = o.name.as_str();
+            let v = match self.lexsub_alias_binding_for(chunk.name, owner, name) {
+                Some(v) => v,
+                None => self.trir_outer_binding(chunk, name)?.0,
+            };
+            all_cells &= v.is_container_ref();
+            bindings.push(v);
+        }
+        Some((bindings, all_cells))
     }
 
     /// The BINDING (the `unit_lexicals` cell, or the environment entry) a

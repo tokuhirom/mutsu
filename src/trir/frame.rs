@@ -89,6 +89,13 @@ pub(crate) struct TrFrame {
     /// `Bail`, an error out of a generic call) can restore them.
     pub(crate) ns_mark: u32,
     pub(crate) os_mark: u32,
+    /// Whether this frame runs a frame-lexical routine (ADR-0113) entered
+    /// through its lexical call: its free variables are its declaring
+    /// activation's, which the by-name resolution may not answer (a
+    /// same-named program-scope routine sharing the body has its own), so
+    /// they are seeded from that activation's aliases instead
+    /// (`trir::outers`).
+    pub(crate) frame_lexical: bool,
 }
 
 impl TrStacks {
@@ -101,6 +108,7 @@ impl TrStacks {
             outer_base: self.outers.len() as u32,
             ns_mark: self.ns.len() as u32,
             os_mark: self.os.len() as u32,
+            frame_lexical: false,
         };
         self.nl.resize(self.nl.len() + n_native as usize, 0);
         if n_obj > 0 {
@@ -168,6 +176,19 @@ impl TrStacks {
         {
             src.bindings = bindings.clone();
         }
+    }
+
+    /// The bindings of the lazy free-variable region starting at `base`, if
+    /// there is one.
+    // Cost: O(r), r = free-variable regions above it (usually 0).
+    #[inline]
+    pub(crate) fn outer_src_at(&self, base: usize) -> Option<std::sync::Arc<[Value]>> {
+        self.outer_srcs
+            .iter()
+            .rev()
+            .take_while(|s| s.base as usize >= base)
+            .find(|s| s.base as usize == base)
+            .map(|s| s.bindings.clone())
     }
 
     /// Drop the free-variable slots from `len` up, with their regions'

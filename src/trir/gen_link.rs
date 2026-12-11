@@ -182,7 +182,7 @@ impl Interpreter {
         if link_ctx != self.trir_gen_context() {
             return Ok(GenOutcome::NotLinked);
         }
-        self.run_trir_gen_linked(call, frame, compiled_fns, (callee, callee_pkg))
+        self.run_trir_gen_linked(call, frame, compiled_fns, (callee, callee_pkg), false)
     }
 
     /// Run a `CallGen` site through the forward link its first call made
@@ -199,11 +199,41 @@ impl Interpreter {
         let Some(linked) = call.forward.linked() else {
             return Ok(GenOutcome::NotLinked);
         };
-        let outcome = self.run_trir_gen_linked(call, frame, compiled_fns, linked)?;
+        let outcome = self.run_trir_gen_linked(call, frame, compiled_fns, linked, false)?;
         if matches!(outcome, GenOutcome::Done) {
             super::stats::record_forward_link();
         }
         Ok(outcome)
+    }
+
+    /// Run a `CallGen` site whose name denotes a frame-lexical routine
+    /// (ADR-0113) through that routine's chunk, with its free variables
+    /// seeded from its declaring activation (`TrFrame::frame_lexical`).
+    // Cost: O(a), a = arguments, plus the callee's run.
+    pub(super) fn try_trir_frame_lexical_link(
+        &mut self,
+        call: &TrInnerCall,
+        frame: TrFrame,
+        target: &crate::vm::FrameLexicalTarget,
+        compiled_fns: &CompiledFns,
+    ) -> Result<GenOutcome, RuntimeError> {
+        // A wrapped routine runs its wrap chain, which lives on the routine
+        // itself (ADR-20889 W1).
+        if self.any_routine_wrapped()
+            && target
+                .def
+                .as_ref()
+                .is_some_and(|def| def.routine_cell.has_wrappers())
+        {
+            return Ok(GenOutcome::NotLinked);
+        }
+        let Some(callee) = target.cf.trir.clone() else {
+            return Ok(GenOutcome::NotLinked);
+        };
+        callee.note_def_file(&target.cf);
+        let pkg = super::entry::trir_body_package(&target.cf);
+        let fns = target.cf.compiled_fns.as_deref().unwrap_or(compiled_fns);
+        self.run_trir_gen_linked(call, frame, fns, (callee, pkg), true)
     }
 
     /// Bind a linked `CallGen` site's arguments to `callee` and run it. A
@@ -216,6 +246,7 @@ impl Interpreter {
         frame: TrFrame,
         compiled_fns: &CompiledFns,
         (callee, callee_pkg): (Arc<TrChunk>, Option<Symbol>),
+        frame_lexical: bool,
     ) -> Result<GenOutcome, RuntimeError> {
         if callee.params.len() != call.args.len()
             || (self.any_routine_wrapped() && self.routine_is_wrapped(&call.name.resolve()))
@@ -234,7 +265,13 @@ impl Interpreter {
         }
         crate::guard_native_stack!(
             self,
-            self.run_trir_gen_linked(call, frame, compiled_fns, (callee.clone(), callee_pkg))
+            self.run_trir_gen_linked(
+                call,
+                frame,
+                compiled_fns,
+                (callee.clone(), callee_pkg),
+                frame_lexical
+            )
         );
         // A parameter type check can resolve a type name, whose miss path
         // reads the top frame: the deferred entries are pushed before the
@@ -253,6 +290,7 @@ impl Interpreter {
         // Bind by PEEKING, so a declined argument leaves every operand where
         // the generic path expects it.
         let mut callee_frame = self.trir.push_frame(callee.n_native, callee.n_obj);
+        callee_frame.frame_lexical = frame_lexical;
         let cnb = callee_frame.nbase as usize;
         let mut next_value = os_first;
         for (i, p) in callee.params.iter().enumerate() {

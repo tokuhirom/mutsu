@@ -305,6 +305,15 @@ pub(crate) struct TrChunk {
     /// so the run copies an ASCII codepoint with one bit test
     /// (`peephole_copy_loop.rs`).
     pub(crate) copy_masks: Vec<u128>,
+    /// The frame-lexical routines (ADR-0113) this body calls by bare name
+    /// through a `CallGen` site: a sibling `my sub` of the routine that
+    /// declares this one, which is in no registry, so the by-name dispatch
+    /// would not reach it. Filled by the declaring routine's
+    /// frame-lexical pass, as for the bytecode chunk's
+    /// `CompiledCode::lexical_routines`; unset for almost every chunk. Set
+    /// in place, once: the chunk is already shared (the forward-link queue
+    /// holds it) when the pass runs.
+    pub(crate) lexical_routines: std::sync::OnceLock<Vec<crate::opcode::FrameLexicalRef>>,
 }
 
 /// One callee inlined into a TRIR body (ADR-8673 D2).
@@ -340,6 +349,18 @@ pub(crate) fn next_chunk_id() -> u64 {
 }
 
 impl TrChunk {
+    /// The frame-lexical routine a `CallGen` to `name` denotes, if any.
+    // Cost: O(1) for a chunk that calls none; else O(r), r = its
+    // frame-lexical callees.
+    #[inline]
+    pub(crate) fn lexical_routine(&self, name: Symbol) -> Option<crate::opcode::FrameLexicalRef> {
+        self.lexical_routines
+            .get()?
+            .iter()
+            .find(|r| r.name == name)
+            .copied()
+    }
+
     /// Whether `slot` of `kind` holds one of this routine's readonly (not
     /// `is rw`) parameters. A parameter's slot is never reused (every TRIR
     /// binding gets a fresh one), so the slot identifies it exactly.

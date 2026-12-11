@@ -183,11 +183,20 @@ impl Interpreter {
     ) -> Result<Option<()>, RuntimeError> {
         let call = &chunk.calls[site as usize];
         self.trir_adopt_call_line(call.line);
-        let linked = match self.try_trir_forward_link(call, frame, compiled_fns)? {
-            super::gen_link::GenOutcome::NotLinked => {
-                self.try_trir_gen_link(chunk, site, call, frame, compiled_fns)?
-            }
-            done => done,
+        // A sibling `my sub` of the routine that declared this one (ADR-0113)
+        // is in no registry: the name denotes it, as the bytecode chunk's
+        // `lexical_routines` say, and its chunk runs linked when it has one.
+        let lexical = chunk
+            .lexical_routine(call.name)
+            .and_then(|r| self.lexicals.frame_lexical_routines.get(&r).cloned());
+        let linked = match &lexical {
+            Some(target) => self.try_trir_frame_lexical_link(call, frame, target, compiled_fns)?,
+            None => match self.try_trir_forward_link(call, frame, compiled_fns)? {
+                super::gen_link::GenOutcome::NotLinked => {
+                    self.try_trir_gen_link(chunk, site, call, frame, compiled_fns)?
+                }
+                done => done,
+            },
         };
         match linked {
             super::gen_link::GenOutcome::Done => return Ok(Some(())),
@@ -203,10 +212,12 @@ impl Interpreter {
         // Only a by-variable argument can be handed over as a container, so a
         // call whose arguments are all already-evaluated values needs no
         // signature lookup at all — which is most of them (`die "..."`).
-        let rw_mask = if call.args.iter().any(|a| !matches!(a, TrArg::Value(_))) {
-            self.trir_callee_rw_mask(&call.name.resolve())
-        } else {
+        let rw_mask = if !call.args.iter().any(|a| !matches!(a, TrArg::Value(_))) {
             0
+        } else if let Some(target) = &lexical {
+            target.def.as_deref().map_or(0, Self::rw_positional_mask)
+        } else {
+            self.trir_callee_rw_mask(&call.name.resolve())
         };
         let mut args: Vec<Value> = vec![Value::NIL; call.args.len()];
         for (i, arg) in call.args.iter().enumerate().rev() {
@@ -282,34 +293,43 @@ impl Interpreter {
         // when this call boxes them for ordinary multi dispatch.
         let saved = std::mem::replace(&mut self.literal_native_args, call.native_args);
         let saved_static = std::mem::take(&mut self.static_call_args);
-        let armed = self.trir_gen_arm(call.name);
         // Only an `is rw` parameter was handed a container, so only then do
         // the arguments need keeping for the read-back below.
         let kept = (rw_mask != 0).then(|| args.clone());
-        // #11275: an lvalue-method builtin writes its target back by name, so
-        // a file-scope lexical this routine captured (one of its free
-        // variables) must be bound to its compunit cell for the call, or the
-        // write lands on the caller's same-named variable.
-        let unit_redirect = Self::lvalue_writeback_arg_index(&name, args.len())
-            .and_then(|i| args.get(i))
-            .map(Value::to_string_value)
-            .filter(|target| {
-                chunk
-                    .outers
-                    .iter()
-                    .any(|o| o.name.as_str() == target.as_str())
-            })
-            .and_then(|target| self.bind_lvalue_unit_redirect(&target));
-        let result = match self.trir_declared_amp_callable(chunk, call.name) {
-            Some(callable) => self.vm_call_sub_value(callable, args),
-            None => match self.trir_user_routine_shadowing_builtin(&name, &args) {
-                Ok(Some(def)) => self.call_routine_def(&def, args),
-                Ok(None) => self.call_function(&name, args),
-                Err(e) => Err(e),
-            },
+        let result = match &lexical {
+            Some(target) => {
+                self.call_frame_lexical_target(None, target, args, None, false, compiled_fns)
+            }
+            None => {
+                let armed = self.trir_gen_arm(call.name);
+                // #11275: an lvalue-method builtin writes its target back by
+                // name, so a file-scope lexical this routine captured (one of
+                // its free variables) must be bound to its compunit cell for
+                // the call, or the write lands on the caller's same-named
+                // variable.
+                let unit_redirect = Self::lvalue_writeback_arg_index(&name, args.len())
+                    .and_then(|i| args.get(i))
+                    .map(Value::to_string_value)
+                    .filter(|target| {
+                        chunk
+                            .outers
+                            .iter()
+                            .any(|o| o.name.as_str() == target.as_str())
+                    })
+                    .and_then(|target| self.bind_lvalue_unit_redirect(&target));
+                let result = match self.trir_declared_amp_callable(chunk, call.name) {
+                    Some(callable) => self.vm_call_sub_value(callable, args),
+                    None => match self.trir_user_routine_shadowing_builtin(&name, &args) {
+                        Ok(Some(def)) => self.call_routine_def(&def, args),
+                        Ok(None) => self.call_function(&name, args),
+                        Err(e) => Err(e),
+                    },
+                };
+                self.end_lvalue_unit_redirect(unit_redirect);
+                self.trir_gen_settle(chunk, site, armed);
+                result
+            }
         };
-        self.end_lvalue_unit_redirect(unit_redirect);
-        self.trir_gen_settle(chunk, site, armed);
         self.literal_native_args = saved;
         self.static_call_args = saved_static;
         // Read the containers back, so an `is rw` parameter's write lands in

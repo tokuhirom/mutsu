@@ -365,5 +365,32 @@ impl Compiler {
                 super::frame_lexical_inherit::mark_lexical_subtree(code);
             }
         }
+        // A declared routine's TRIR body reaches a sibling the same way: its
+        // `CallGen` to the name dispatches to the frame-lexical routine, not
+        // by name through a registry that does not hold it.
+        for key in &owned {
+            let Some(chunk) = self
+                .compiled_functions
+                .get(key)
+                .and_then(|cf| cf.trir.as_ref())
+            else {
+                continue;
+            };
+            let called: Vec<FrameLexicalRef> = final_refs
+                .iter()
+                .filter(|r| {
+                    chunk.calls.iter().any(|c| {
+                        c.name == r.name && matches!(c.callee, crate::trir::TrCallee::Generic)
+                    })
+                })
+                .copied()
+                .collect();
+            // A body shared with another declaration was equipped by the
+            // first pass that reached it: the same names denote the same
+            // routines (the refs are keyed by body fingerprint).
+            if !called.is_empty() {
+                let _ = chunk.lexical_routines.set(called);
+            }
+        }
     }
 }
