@@ -170,6 +170,35 @@ impl Walker<'_> {
                     self.edit_lifted(index, slot);
                 }
             }
+            // An `augment` is applied at BEGIN time (#20975): lifted like a
+            // BEGIN block, as the declaration itself.
+            Stmt::AugmentClass { .. } => {
+                let (Some((index, _)), false) = (loc, self.frames.is_empty()) else {
+                    if !self.frames.is_empty() {
+                        self.block_current_frame();
+                    }
+                    return;
+                };
+                let body = [stmt.clone()];
+                // Its methods close over the run-time frame of the code around
+                // it: one that reads a lexical of an enclosing scope stays in
+                // place, where that frame exists (#19795).
+                let reads_inner_lexical = super::Scan::of(&body)
+                    .free()
+                    .iter()
+                    .any(|sym| self.find_binding(&sym.resolve(), None).is_some());
+                self.lifting_declaration = true;
+                let lifted =
+                    !reads_inner_lexical && self.lift(&body, None, &PhaserKind::Begin);
+                self.lifting_declaration = false;
+                if lifted {
+                    self.edit_lifted(index, None);
+                } else {
+                    // One that stays in place keeps a later BEGIN of its scope
+                    // behind it, as before.
+                    self.block_current_frame();
+                }
+            }
             // An INIT or CHECK that reads a lexical of the scope it is written
             // in is lifted to the unit's own sequence of them (#10562).
             Stmt::Phaser {
@@ -390,8 +419,7 @@ impl Walker<'_> {
             }
             Stmt::ProtoDecl { .. }
             | Stmt::MethodDecl { .. }
-            | Stmt::ProtoToken { .. }
-            | Stmt::AugmentClass { .. } => self.block_current_frame(),
+            | Stmt::ProtoToken { .. } => self.block_current_frame(),
             // Package bodies and the body copy of a nested method (whose
             // declaration is hoisted into its package) are package code too.
             Stmt::PackageRuntimeBody { .. }

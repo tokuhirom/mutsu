@@ -33,7 +33,6 @@
 //! BEGINs nested inside a top-level statement, and value-form BEGINs, are
 //! lifted into the prologue by [`nested`] ahead of that statement.
 
-mod augment_begin;
 mod destructure;
 mod expr_type_decls;
 mod nested;
@@ -58,8 +57,6 @@ use use_if::{if_condition_check, next_if_condition_slot};
 /// BEGIN-time effect, the prologue is empty and `stmts` is
 /// untouched.
 pub(crate) fn take_unit_prologue(stmts: &mut Vec<Stmt>, is_eval: bool) -> Vec<Stmt> {
-    // `augment` is applied while the enclosing code compiles (#20975).
-    augment_begin::wrap_augments_in_begin(stmts);
     // A class declared in term position is a BEGIN-time declaration too.
     expr_type_decls::lift_expr_type_decls(stmts);
     // So is the parameterization of a class with its own `^parameterize`.
@@ -498,6 +495,9 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
         Stmt::Phaser { kind, .. } => *kind == PhaserKind::Begin,
         Stmt::Use { .. } | Stmt::Need { .. } | Stmt::Import { .. } => !is_positional_pragma(stmt),
         Stmt::VarDecl { constant, .. } => constant.is_some(),
+        // Rakudo applies an `augment` while it compiles the enclosing code,
+        // so code ahead of it already sees what it adds (#20975).
+        Stmt::AugmentClass { .. } => true,
         Stmt::SyntheticBlock(inner) => is_will_begin_group(inner),
         // A user `trait_mod:<is>` runs when the declaration is compiled, so its
         // argument sees the unit's lexicals in their static state (#14146).

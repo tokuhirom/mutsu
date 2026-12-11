@@ -155,6 +155,7 @@ pub(super) fn lift_in_stmt<'a>(
         lifted,
         next_owner: "",
         begin_scope: 0,
+        lifting_declaration: false,
     };
     walker.walk_stmt(stmt, None);
 }
@@ -169,6 +170,10 @@ struct Walker<'a> {
     /// The block id ([`Frame::scope_id`]) of the BEGIN being lifted, which its
     /// prologue effect keeps (#17515).
     begin_scope: u32,
+    /// The body being lifted is a BEGIN-time *declaration* (an `augment`), not
+    /// a `BEGIN` block: it joins the prologue as itself, so an error it raises
+    /// is its own (`X::Augment::NoSuchType`), not `X::Comp::BeginTime`.
+    lifting_declaration: bool,
 }
 
 #[derive(Default)]
@@ -441,14 +446,18 @@ impl Walker<'_> {
             } else {
                 &mut self.lifted.effects
             };
-            effects.push(Stmt::Phaser { spans: Default::default(),
-                kind: PhaserKind::Begin,
-                body,
-                condition: None,
-                end_index: None,
-                bare: false,
-                scope: self.begin_scope,
-            });
+            if self.lifting_declaration {
+                effects.extend(body);
+            } else {
+                effects.push(Stmt::Phaser { spans: Default::default(),
+                    kind: PhaserKind::Begin,
+                    body,
+                    condition: None,
+                    end_index: None,
+                    bare: false,
+                    scope: self.begin_scope,
+                });
+            }
         } else {
             let body = self.run_in_packages(inner);
             self.lifted.phasers.push(Stmt::Phaser { spans: Default::default(),

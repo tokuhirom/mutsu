@@ -996,7 +996,7 @@ impl Interpreter {
         if let Some(result) = self.dispatch_private_method_on_proxy_subclass(&target, method, &args) {
             return result;
         }
-        if let Some(result) = self.dispatch_private_method_on_non_instance(&target, method) {
+        if let Some(result) = self.dispatch_private_method_on_non_instance(&target, method, &args) {
             return result;
         }
 
