@@ -2961,6 +2961,19 @@ impl Interpreter {
                             }
                             Value::array(all)
                         }
+                        // A WhateverCode among a Blob/Buf slice's indices
+                        // (`$buf[1, *-1]`) resolves against the buffer's
+                        // length, as the single-index form does.
+                        ValueView::Sub(_)
+                            if is_positional
+                                && matches!(target.view(), ValueView::Instance { class_name, .. }
+                                    if crate::runtime::utils::is_native_elems_class(class_name.as_str())) =>
+                        {
+                            self.stack.push(target.clone());
+                            self.stack.push(k.clone());
+                            self.exec_index_op_with_positional(is_positional)?;
+                            self.stack.pop().unwrap_or(Value::NIL)
+                        }
                         ValueView::Int(_)
                         | ValueView::Num(_)
                         | ValueView::Range(_, _)
@@ -3651,6 +3664,14 @@ impl Interpreter {
                 };
                 let idx = self.call_subscript_code_checked(&data, len)?;
                 Self::throw_if_failure(&idx)?;
+                // A WhateverCode that names a slice (`$buf[1..*-2]`,
+                // `$buf[*-3..*-1]`) is the slice its value names: index
+                // again with that Range or list.
+                if idx.is_range() || idx.as_list_items().is_some() {
+                    self.stack.push(target.clone());
+                    self.stack.push(idx);
+                    return self.exec_index_op_with_positional(is_positional);
+                }
                 let i = match idx.view() {
                     ValueView::Int(i) => Some(i),
                     ValueView::Num(n) => Some(n as i64),
