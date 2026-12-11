@@ -235,7 +235,9 @@ pub(crate) struct LexicalState {
     pub(crate) lexsub_code_captures:
         rustc_hash::FxHashMap<usize, Vec<crate::vm::LexSubCodeCapture>>,
     pub(crate) lexsub_activations: Vec<crate::vm::LexSubActivation>,
-    pub(crate) lexsub_call_cells: rustc_hash::FxHashMap<u64, Vec<(Symbol, Value)>>,
+    /// The cells each running routine-nested sub call selected at entry,
+    /// keyed by the call's frame (see `vm/vm_lexsub_call_cells.rs`).
+    pub(crate) lexsub_call_cells: rustc_hash::FxHashMap<u64, crate::vm::LexSubCallCells>,
     /// The alias cells the running routine-nested sub's free-variable reads
     /// resolved to, keyed by that call's frame (see
     /// `vm/vm_lexsub_free_cache.rs`). Holds one frame's entries at a time.
