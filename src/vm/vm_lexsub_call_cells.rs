@@ -163,13 +163,45 @@ impl Interpreter {
     /// by-name selection.
     // Cost: O(a + v^2), a = activation records, v = the sub's free variables.
     fn lexsub_static_link_cells(&self, code: usize, name: Symbol) -> Option<LexSubCallCells> {
+        let [.., _, frame] = self.routine_stack() else {
+            return None;
+        };
+        let owner = (frame.package, frame.def_file);
+        self.lexsub_static_link_cells_from(code, name, 2, owner)
+    }
+
+    /// A call of a TRIR chunk of a routine-nested sub, which pushes no
+    /// routine frame (ADR-8673 D1): its cells through the static link, as
+    /// [`Self::lexsub_static_link_cells`] answers them for a bytecode call,
+    /// with the calling frame on top of the routine stack and the chunk's
+    /// `owner`. `code` is the callee's compiled body
+    /// (`Arc::as_ptr(&cf.code)`).
+    // Cost: O(a + v^2), as `lexsub_static_link_cells`.
+    pub(crate) fn lexsub_static_link_cells_for_frameless(
+        &self,
+        code: usize,
+        name: Symbol,
+        owner: LexSubOwner,
+    ) -> Option<Vec<(Symbol, Value)>> {
+        self.lexsub_static_link_cells_from(code, name, 1, owner)
+            .map(|linked| linked.cells)
+    }
+
+    /// The static-link selection, with the calling frame `caller_back`
+    /// frames from the top of the routine stack.
+    // Cost: O(a + v^2), as `lexsub_static_link_cells`.
+    fn lexsub_static_link_cells_from(
+        &self,
+        code: usize,
+        name: Symbol,
+        caller_back: usize,
+        owner: LexSubOwner,
+    ) -> Option<LexSubCallCells> {
         if self.lexicals.lexsub_activations.is_empty() {
             return None;
         }
         let stack = self.routine_stack();
-        let [.., caller, frame] = stack else {
-            return None;
-        };
+        let caller = stack.len().checked_sub(caller_back).and_then(|i| stack.get(i))?;
         if caller.is_block {
             return None;
         }
@@ -194,7 +226,6 @@ impl Interpreter {
         {
             return None;
         }
-        let owner = (frame.package, frame.def_file);
         let mut owned = self
             .lexicals
             .lexsub_code_captures

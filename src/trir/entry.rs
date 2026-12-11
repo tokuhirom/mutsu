@@ -76,7 +76,7 @@ impl Interpreter {
             return None;
         }
         let pkg = site.link.pkg;
-        self.run_trir_from_outside(&chunk, pkg, false, compiled_fns, |me, frame, err| {
+        self.run_trir_from_outside(&chunk, pkg, None, compiled_fns, |me, frame, err| {
             me.trir_bind_from_slots(&chunk, frame, site, caller_code, err)
         })
     }
@@ -117,10 +117,13 @@ impl Interpreter {
             return None;
         }
         let pkg = trir_body_package(cf);
+        // A frame-lexical call names its declaring activation through the
+        // callee's compiled body (the static link's key).
+        let link = frame_lexical.then(|| std::sync::Arc::as_ptr(&cf.code) as usize);
         let out = self.run_trir_from_outside(
             &chunk,
             pkg,
-            frame_lexical,
+            link,
             compiled_fns,
             |me, frame, err| me.trir_bind_from_stack(&chunk, frame, args_base, caller_code, err),
         )?;
@@ -136,7 +139,7 @@ impl Interpreter {
         &mut self,
         chunk: &TrChunk,
         pkg: Option<Symbol>,
-        frame_lexical: bool,
+        frame_lexical: Option<usize>,
         compiled_fns: &CompiledFns,
         bind: impl FnOnce(&mut Self, TrFrame, &mut Option<RuntimeError>) -> Option<RwPlan>,
     ) -> Option<Result<Value, RuntimeError>> {
@@ -154,7 +157,7 @@ impl Interpreter {
         }
         let spills = chunk.params.iter().filter(|p| p.is_rw).count() as u16;
         let mut frame = self.trir.push_frame(chunk.n_native + spills, chunk.n_obj);
-        frame.frame_lexical = frame_lexical;
+        frame.frame_lexical = frame_lexical.is_some();
         // A parameter check that threw (a subset's `where`) ends the call
         // with that exception; the general binder must not run it again.
         let mut bind_err = None;
@@ -170,7 +173,14 @@ impl Interpreter {
         // the free variables resolves the callee's lexicals by name, and so
         // does every `CallGen` the body makes.
         let guard = pkg.map(|p| self.enter_package_guarded_sym(p));
-        if !self.trir_seed_outers(chunk, frame) {
+        let seeded = match frame_lexical {
+            Some(code) if !chunk.outers.is_empty() => {
+                self.trir_seed_frame_lexical_linked(chunk, code)
+                    || self.trir_seed_outers(chunk, frame)
+            }
+            _ => self.trir_seed_outers(chunk, frame),
+        };
+        if !seeded {
             drop(guard);
             self.trir.pop_frame(frame);
             super::stats::record(super::stats::TrirEntry::BindDeclined);

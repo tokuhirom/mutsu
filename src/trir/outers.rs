@@ -302,6 +302,44 @@ impl Interpreter {
         true
     }
 
+    /// [`Self::trir_seed_frame_lexical_outers`] through the static link: the
+    /// declaring activation's recorded cells, selected by the callee's
+    /// compiled body `code` and the calling frame
+    /// (`lexsub_static_link_cells_for_frameless`), without the by-name alias
+    /// walk. `false` (nothing seeded) when the link does not answer, or does
+    /// not name every free variable, and the caller seeds by name.
+    // Cost: O(a + v^2 + f * v), a = activation records, v = the sub's
+    // aliased free variables, f = the chunk's free variables.
+    pub(super) fn trir_seed_frame_lexical_linked(&mut self, chunk: &TrChunk, code: usize) -> bool {
+        let owner = (self.current_package_sym(), chunk.def_file.get().copied());
+        let Some(cells) = self.lexsub_static_link_cells_for_frameless(code, chunk.name, owner)
+        else {
+            return false;
+        };
+        let mut bindings = Vec::with_capacity(chunk.outers.len());
+        for o in &chunk.outers {
+            let Some((_, v)) = cells.iter().find(|(var, _)| *var == o.name) else {
+                return false;
+            };
+            if o.written && !v.is_container_ref() {
+                return false;
+            }
+            bindings.push(v.clone());
+        }
+        #[cfg(debug_assertions)]
+        {
+            let by_name = self.trir_frame_lexical_bindings(chunk);
+            debug_assert!(
+                by_name.as_ref().is_some_and(|(b, _)| b.len() == bindings.len()
+                    && b.iter().zip(&bindings).all(|(x, y)| x.same_binding(y))),
+                "TRIR static link: `{}`'s free variables are not what the by-name seed answers",
+                chunk.name.as_str()
+            );
+        }
+        self.trir.seed_lazy(&bindings.into());
+        true
+    }
+
     /// The bindings of a frame-lexical routine's free variables (see
     /// [`Self::trir_seed_frame_lexical_outers`]), and whether all of them are
     /// cells.
