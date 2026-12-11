@@ -371,10 +371,12 @@ impl Interpreter {
         if !plan.alias_attributes.is_empty() {
             crate::vm::vm_method_call_attrs::note_alias_meta_written();
         }
-        for attr_name in plan.alias_attributes.iter() {
+        for alias_var in plan.alias_attributes.iter() {
             attrs.insert(
-                crate::meta_ns::MetaNs::AttrAlias.owned_key_for_str(attr_name),
-                Value::str(attr_name.clone()),
+                crate::meta_ns::MetaNs::AttrAlias.owned_key_for_str(
+                    crate::runtime::alias_attribute_bare(alias_var),
+                ),
+                Value::str(alias_var.clone()),
             );
         }
         self.finish_native_default_instance(
