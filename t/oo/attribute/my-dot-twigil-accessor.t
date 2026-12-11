@@ -3,7 +3,7 @@ use Test;
 # `my $.x` inside a method declares a lexical and generates an accessor
 # method returning it; it is not an attribute declaration (#20845).
 
-plan 12;
+plan 14;
 
 {
     class C {
@@ -35,7 +35,7 @@ plan 12;
 {
     class E { method m { my $.b = 3 } }
     my $e = E.new;
-    $e.m;
+    is $e.m, 3, 'the declaration yields the lexical after installing the accessor';
     $e.b = 9;
     is $e.b, 9, 'the generated accessor is rw';
 }
@@ -53,3 +53,5 @@ plan 12;
 
 ok Q{class G { method m { my $.a = 5; say $.a } }}.AST.DEPARSE.contains('my $.a = 5;'),
     'the RakuAST view renders the declaration as written';
+unlike Q{class H { method m { my $.a = 5 } }}.AST.DEPARSE, /'lexical-accessor#'/,
+    'the RakuAST view omits the generated tail read';
