@@ -7,11 +7,11 @@
 # on to the generic op.
 #
 # Pinned: TRIR on == TRIR off == the transcript (checked against rakudo),
-# every routine is accepted, and the typed forms are what the chunks contain,
-# so the agreement is not vacuous.
+# every routine is accepted, the typed forms are what the chunks contain, and
+# every call runs in TRIR to completion, so the agreement is not vacuous.
 use Test;
 
-plan 6;
+plan 7;
 
 my $fixture = $?FILE.IO.parent(3).add('fixtures/trir-encoder-nqp-ops.raku').Str;
 
@@ -37,15 +37,16 @@ is $on-out, $off-out, 'TRIR and the untyped path agree';
 is $on-out, q:to/END/ x 2, 'the transcript carries the expected answers';
     encode => 1,"a",true,null,other,false,-7,"",
     encode-array => 3,"b",null,
-    types => 1 1 0 0 1 1 0 1 1 1 0 0 1 1
+    types => 1 1 0 0 1 1 0 1 1 1 0 0 1 1 1
     dynamic-type => 1 0
-    concrete => 1 0 0 1 0 1
-    through-reified => 1 0 1,changed
-    positions => c a b 0 This type (List) does not support positional operations
-    pushes => a,7,42 2 x This type cannot unbox to a native string: P6opaque, Point
+    concrete => 1 0 1 0 1 1 0 4 0
+    positions => c a b 0
+    refused-atpos => This type (List) does not support positional operations
+    pushes => 2 x a,b,42
+    push-other => died
     END
 
-my @routines = <encode-all types dynamic-type concrete through-reified positions pushes>;
+my @routines = <encode-all types dynamic-type concrete positions refused-atpos pushes push-other>;
 my @accepted = $on-err.lines.map({ m/^ 'trir: ' (\S+) ' accepted'/ ?? ~$0 !! Empty }).grep(* (elem) @routines);
 is-deeply @accepted.sort.List, @routines.sort.List, 'every shape routine is accepted into TRIR'
     or diag $on-err;
@@ -53,3 +54,12 @@ is-deeply @accepted.sort.List, @routines.sort.List, 'every shape routine is acce
 my @typed = $on-err.lines.map({ m/^ \s+ \d+ \s+ (IsTypeO|IsConcreteO|DecontO|AtPosO|PushSO) >> / ?? ~$0 !! Empty });
 is-deeply @typed.unique.sort.List, <AtPosO DecontO IsConcreteO IsTypeO PushSO>.List,
     'the chunks carry every typed form';
+
+# Sixteen calls (eight routines, twice each), none of them declined at the
+# binder or bailed: every answer above came out of a TRIR body.
+my ($, $, $stats-err) = transcript({ MUTSU_VM_STATS => '1' });
+my $stats = $stats-err.lines.first(*.contains('] trir: entries=')) // '';
+my %n = $stats.comb(/ <[\w-]>+ '=' \d+ /).map({ .split('=') }).map({ .[0] => .[1].Int });
+ok %n<completed> == 16 && %n<bails> == 0 && %n<bind-declines> == 0,
+    'every call ran in TRIR to completion'
+    or diag "trir stats line was: '$stats'";

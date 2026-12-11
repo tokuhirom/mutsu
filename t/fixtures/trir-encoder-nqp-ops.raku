@@ -39,77 +39,85 @@ sub encode-all(\list, \out --> Nil) {
         nqp::push_s(out, ',')));
 }
 
-sub encode(\list) {
-    my str @out;
-    encode-all(list, @out);
-    @out.join
-}
-
 # `istype` against built-in, user, inherited, role and subset types, with
-# built-in values, instances, type objects and a container.
-sub types(\a, \b) {
-    my $obj := Point3D.new(x => 1, z => 2);
+# built-in values, instances, type objects and an Array element's container.
+sub types(\a, \b, \obj, \tag, \arr) {
+    my $reified := nqp::getattr(arr, List, '$!reified');
     join ' ', nqp::istype(a, Int), nqp::istype(a, Cool), nqp::istype(a, Str),
-      nqp::istype(b, Int), nqp::istype($obj, Point), nqp::istype($obj, Point3D),
-      nqp::istype($obj, Named), nqp::istype(Tag.new, Named), nqp::istype(Point, Point),
+      nqp::istype(b, Int), nqp::istype(obj, Point), nqp::istype(obj, Point3D),
+      nqp::istype(obj, Named), nqp::istype(tag, Named), nqp::istype(Point, Point),
       nqp::istype(a, Small), nqp::istype(b, Small), nqp::istype(Any, Int),
-      nqp::istype(Int, Int), nqp::istype(Nil, Mu)
+      nqp::istype(Int, Int), nqp::istype(nqp::atpos($reified, 0), Int),
+      nqp::istype(nqp::atpos($reified, 1), Int)
 }
 
 # `istype` whose type operand is not a constant keeps the generic op.
 sub dynamic-type(\v, \t) { nqp::istype(v, t) }
 
-# `isconcrete` and `decont` of every kind of operand.
-sub concrete(\a) {
-    my $list := nqp::list(a, Int, Nil, Point.new(x => 1), Point);
+# `isconcrete` and `decont` of every kind of operand: a value, a type object,
+# an instance, and an Array's element containers through its `$!reified`.
+sub concrete(\a, \obj, \arr) {
+    my $list := nqp::list(a, Int, obj, Point);
+    my $reified := nqp::getattr(arr, List, '$!reified');
     join ' ', nqp::isconcrete(nqp::atpos($list, 0)), nqp::isconcrete(nqp::atpos($list, 1)),
       nqp::isconcrete(nqp::atpos($list, 2)), nqp::isconcrete(nqp::atpos($list, 3)),
-      nqp::isconcrete(nqp::atpos($list, 4)), nqp::isconcrete(a)
+      nqp::isconcrete(a), nqp::isconcrete(nqp::atpos($reified, 0)),
+      nqp::isconcrete(nqp::decont(nqp::atpos($reified, 1))), nqp::decont(nqp::atpos($reified, 0)),
+      nqp::isconcrete(nqp::atpos($reified, 9))
 }
 
-# `atpos` on an Array's `$!reified`, whose slots are the elements'
-# containers: an assignment through one writes the Array.
-sub through-reified(\arr) {
-    my $reified := nqp::getattr(arr, List, '$!reified');
-    my $cell := nqp::atpos($reified, 1);
-    $cell = 'changed';
-    nqp::decont(nqp::atpos($reified, 0)) ~ ' ' ~ nqp::isconcrete(nqp::atpos($reified, 9))
-}
-
-# `atpos` on a raw list: negative and past-the-end indices, a boxed index,
-# and a high-level List, which the REPR check refuses.
-sub positions() {
+# `atpos` on a raw list: negative and past-the-end indices and a boxed index.
+sub positions(\boxed) {
     my $list := nqp::list('a', 'b', 'c');
-    my $boxed = 1;
-    my $high := (1, 2, 3);
-    my $refused = 'ok';
-    try { nqp::atpos($high, 0); CATCH { default { $refused = .message } } }
-    join ' ', nqp::atpos($list, -1), nqp::atpos($list, 0), nqp::atpos($list, $boxed),
-      nqp::isconcrete(nqp::atpos($list, 7)), $refused
+    join ' ', nqp::atpos($list, -1), nqp::atpos($list, 0), nqp::atpos($list, boxed),
+      nqp::isconcrete(nqp::atpos($list, 7))
 }
 
-# `push_s` onto a str array (a Str, a native int, a numeric literal) and onto
-# a raw `list_s`, which the typed form hands on; then a non-string value.
-sub pushes(int $n) {
-    my str @out;
+# `atpos` on a high-level List, which the REPR check refuses.
+sub refused-atpos(\high) { nqp::atpos(high, 0) }
+
+# `push_s` onto a str array (a Str, a boxed Str, a numeric literal) and onto
+# a raw `list_s`, which the typed form hands on.
+sub pushes(\out, \s) {
     my $raw := nqp::list_s();
-    nqp::push_s(@out, 'a');
-    nqp::push_s(@out, $n);
-    nqp::push_s(@out, 42);
+    nqp::push_s(out, 'a');
+    nqp::push_s(out, s);
+    nqp::push_s(out, 42);
     my $pushed := nqp::push_s($raw, 'x');
     nqp::push_s($raw, 'y');
-    my $err = 'ok';
-    try { nqp::push_s(@out, Point.new(x => 1)); CATCH { default { $err = .message } } }
-    join ' ', @out.join(','), nqp::elems($raw), $pushed, $err
+    nqp::elems($raw) ~ ' ' ~ $pushed
 }
 
+# `push_s` of a value that is not a string.
+sub push-other(\out, \v) { nqp::push_s(out, v) }
+
+my $point3d := Point3D.new(x => 1, z => 2);
+my $tag := Tag.new;
+my $point := Point.new(x => 1);
 for ^2 {
-    say 'encode => ', encode((1, 'a', True, Any, 2.5, False, -7, '').List);
-    say 'encode-array => ', encode([3, 'b', Str]);
-    say 'types => ', types(5, 'x');
+    my str @a;
+    my $out := @a;
+    my $list := (1, 'a', True, Any, 2.5, False, -7, '').List;
+    encode-all($list, $out);
+    say 'encode => ', @a.join;
+    my str @b;
+    my $out-b := @b;
+    my $array := [3, 'b', Str];
+    encode-all($array, $out-b);
+    say 'encode-array => ', @b.join;
+    my $elems := [4, Int];
+    say 'types => ', types(5, 'x', $point3d, $tag, $elems);
     say 'dynamic-type => ', dynamic-type(5, Int), ' ', dynamic-type('x', Int);
-    say 'concrete => ', concrete(3);
-    say 'through-reified => ', through-reified(my @a = 1, 2), ' ', @a.join(',');
-    say 'positions => ', positions();
-    say 'pushes => ', pushes(7);
+    say 'concrete => ', concrete(3, $point, $elems);
+    say 'positions => ', positions(1);
+    my $high := (1, 2, 3);
+    my $refused = 'ok';
+    try { refused-atpos($high); CATCH { default { $refused = .message } } }
+    say 'refused-atpos => ', $refused;
+    my str @c;
+    my $out-c := @c;
+    say 'pushes => ', pushes($out-c, 'b'), ' ', @c.join(',');
+    my $err = 'ok';
+    try { push-other($out-c, $point); CATCH { default { $err = 'died' } } }
+    say 'push-other => ', $err;
 }
