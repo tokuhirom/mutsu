@@ -133,7 +133,13 @@ impl Interpreter {
             self.unmark_readonly_sym(crate::symbol::wk::topic());
             saved
         });
-        if element_source.is_none() {
+        // A sigilless source's captured cell IS the topic: every write through
+        // `$_` lands in it, as on the slot-topic path, which records no source
+        // name either. A by-name write-back would instead replace the
+        // parameter's slot cell with the bare value once the parameter has no
+        // env mirror (`sigilless_given_tag.rs`), so a second `with o` saw a
+        // value topic.
+        if element_source.is_none() && !(sigilless_source && alias_cell.is_some()) {
             self.topic_state.topic_source_var = container_binding.clone();
         }
         // A whole-container topic (`given @a` / `with %h`): `$_` aliases the whole
