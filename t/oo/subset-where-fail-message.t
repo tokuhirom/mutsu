@@ -27,8 +27,9 @@ plan 4;
         'a plain failing where still throws X::TypeCheck (no custom message)';
 }
 
-# Smartmatch against such a subset is just False (the fail is caught), not a throw.
+# Smartmatch against such a subset propagates the fail, as in rakudo (#20982).
 {
     subset Ev of Int where { $_ %% 2 or fail "nope" };
-    nok (3 ~~ Ev), 'smartmatch against a fail()-where subset is False, not a throw';
+    throws-like { 3 ~~ Ev }, Exception, :message("nope"),
+        'smartmatch against a fail()-where subset propagates the fail, as in rakudo';
 }

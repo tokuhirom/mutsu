@@ -461,7 +461,7 @@ impl Interpreter {
         candidate_package: Option<Symbol>,
     ) -> Result<bool, RuntimeError> {
         if let Some(verdict) =
-            self.args_match_simple_positional(args, param_defs, multi_dispatch, candidate_package)
+            self.args_match_simple_positional(args, param_defs, multi_dispatch, candidate_package)?
         {
             return Ok(verdict);
         }
@@ -947,7 +947,8 @@ impl Interpreter {
                     {
                         debug_assert_eq!(
                             accepts,
-                            self.param_constraint_accepts(&resolved_constraint, &dispatch_arg),
+                            self.param_constraint_accepts(&resolved_constraint, &dispatch_arg)
+                                .unwrap_or(accepts),
                             "the RakuAST hierarchy answer for {resolved_constraint} disagrees \
                              with the general matcher"
                         );
@@ -961,7 +962,7 @@ impl Interpreter {
                             args,
                             arg_idx,
                         ))
-                        || !self.param_constraint_accepts(&resolved_constraint, &dispatch_arg)
+                        || !self.param_constraint_accepts(&resolved_constraint, &dispatch_arg)?
                     {
                         return Ok(false);
                     }
@@ -1290,7 +1291,7 @@ impl Interpreter {
                         {
                             return Ok(false);
                         }
-                    } else if !self.type_matches_value(&resolved_constraint, val) {
+                    } else if !self.type_matches_value_checked(&resolved_constraint, val)? {
                         return Ok(false);
                     }
                 }

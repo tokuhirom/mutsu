@@ -696,7 +696,7 @@ impl Interpreter {
                         loan_env!(self, nominal_type_object_name_for_constraint(&constraint));
                     Value::package(Symbol::intern(&nominal))
                 }
-            } else if !self.type_matches_value(&constraint, &val) {
+            } else if !self.type_matches_value_checked(&constraint, &val)? {
                 return Err(self.type_check_assignment_failure(&name, &constraint, &val));
             } else if !matches!(val.view(), ValueView::Package(_)) {
                 loan_env!(self, try_coerce_value_for_constraint(&constraint, val))?

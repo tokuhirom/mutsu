@@ -808,7 +808,8 @@ impl Interpreter {
                 }
             } else if !(predicate_verified && self.constraint_is_user_subset(&resolved_constraint))
                 && !nominal_verified
-                && !self.type_matches_value(&resolved_constraint, &value)
+                // A subset's `where` that throws raises its exception.
+                && !self.type_matches_value_checked(&resolved_constraint, &value)?
             {
                 // :D/:U smiley mismatch → X::Parameter::InvalidConcreteness
                 let (base_type, smiley) =
