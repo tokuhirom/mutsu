@@ -1389,11 +1389,20 @@ impl Interpreter {
                         v.is_match_instance() || self.type_matches_value("Match", &v)
                     });
                 }
+                // A lazy Seq never matches, not even itself (rakudo:
+                // `my $q = (1..*).map(*+1); $q ~~ $q` is False), while an
+                // identical lazy Array does (`List.ACCEPTS`'s identity check).
+                let lazy_seq =
+                    |v: &Value| matches!(v.view(), ValueView::LazyList(list) if list.is_lazy_now());
+                if lazy_seq(left) || lazy_seq(right) {
+                    return false;
+                }
                 // Same object identity check (short-circuit before expensive comparison)
                 if Self::same_object(left, right) {
                     return true;
                 }
-                // Lazy LHS or lazy RHS: return False (unless same object, handled above)
+                // A lazy side never matches (unless it is the same object,
+                // handled above), as rakudo's `List.ACCEPTS`.
                 if Self::is_lazy(left) || Self::is_lazy(right) {
                     return false;
                 }
@@ -2285,9 +2294,16 @@ impl Interpreter {
         ) || v.is_range()
     }
 
-    /// Check if a value is lazy.
+    /// Whether a list side of a smartmatch `.is-lazy` (`lazy gather`, an
+    /// infinite sequence, a lazy Array). Such a side never matches and is
+    /// never read (#21065).
+    // Cost: O(p), p = pipe stages `is_lazy_now` walks.
     fn is_lazy(v: &Value) -> bool {
-        matches!(v.view(), ValueView::LazyList(_))
+        match v.view() {
+            ValueView::LazyList(list) => list.is_lazy_now(),
+            ValueView::Array(_, kind) => kind.is_lazy(),
+            _ => false,
+        }
     }
 
     /// Check if two values are the same object (pointer equality).
