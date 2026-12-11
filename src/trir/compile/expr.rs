@@ -245,6 +245,15 @@ impl TrirCompiler<'_> {
     fn compile_sigiled_var(&mut self, sigil: char, bare: &str) -> Option<TrKind> {
         let key = format!("{sigil}{bare}");
         let Some(Binding { slot, kind }) = self.binding_of(&key) else {
+            // A free `@`/`%` variable of an enclosing scope (JSON::Fast's
+            // `@out`, ADR-20992 B.3): read through the free-variable
+            // machinery, as a free scalar is. The aggregate is shared, so an
+            // `nqp::push_s` onto it writes the enclosing scope's own.
+            if matches!(sigil, '@' | '%') && Self::is_plain_outer_name(bare) {
+                let idx = self.outer(&key);
+                self.ops.push(TrOp::LoadOuter(idx));
+                return Some(TrKind::Obj);
+            }
             self.note_decline(|| format!("container {key} is not this frame's"));
             return None;
         };
