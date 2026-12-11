@@ -1499,6 +1499,12 @@ pub(crate) struct CallFrameEntry {
     /// to identify the frame's declarations and write its lexical changes
     /// back into the owning slots.
     pub flushed_frame: Option<(usize, usize)>,
+    /// A light call's entry whose slot-only locals were NOT copied into
+    /// [`Self::env`] at push (`push_light_call_caller_frame`, #7565): no
+    /// reader that latched can reach it by name, and `callframe(N)` copies
+    /// them from [`Self::flushed_frame`] (still live while the entry is on the
+    /// stack) when it builds the frame's `.my`.
+    pub flush_deferred: bool,
 }
 
 /// Entry in the routine stack, tracking the call chain for backtraces.
