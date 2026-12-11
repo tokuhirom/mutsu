@@ -17,13 +17,12 @@ plan 2;
 
 # A BEGIN normally runs at parse time (ADR-20414), where a throw fails the
 # whole unit, as it does on rakudo. A prologue effect ahead of it (here a
-# regex constant, which the parse-time loader does not compute yet, #20558)
-# keeps it in the BEGIN-time prologue, the path whose region unwinding this
-# block tests. The token declaring a variable (`:my`) ahead of it in this
-# scope keeps it in place rather than lifted into the prologue (the prologue
-# cannot declare such a token yet, #13096). The test goes with the prologue
-# (ADR-20414).
-constant KEEP-IN-PROLOGUE = /x/;
+# `need`, which the parse never loads) keeps it in the BEGIN-time prologue,
+# the path whose region unwinding this block tests. The token declaring a
+# variable (`:my`) ahead of it in this scope keeps it in place rather than
+# lifted into the prologue (the prologue cannot declare such a token yet,
+# #13096). The test goes with the prologue (ADR-20414).
+need Test;
 {
     my token keeps-begin-in-place { :my $k; x }
     my $caught = False;
