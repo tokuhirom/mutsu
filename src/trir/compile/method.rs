@@ -26,6 +26,10 @@ const VALUE_METHODS: &[&str] = &[
     // ADR-20992 B.4: the encoder's `positional.list`, `.key` / `.value` of a
     // `Pair` topic, `.cache` of a `Seq` and `.contains`.
     "list", "cache", "key", "value", "contains",
+    // ADR-20992 B.1: `jsonify`'s coercions of a `RatStr`, a `Real` and an
+    // `Instant`.
+    "Rat", "Bridge", "DateTime", // ...and its error message's `.^name`.
+    "^name",
 ];
 
 impl TrirCompiler<'_> {

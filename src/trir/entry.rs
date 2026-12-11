@@ -417,6 +417,16 @@ impl Interpreter {
                 self.trir.nl[frame.nbase as usize + p.slot as usize] = n.to_bits() as i64;
             }
             TrKind::Obj => {
+                // Binding hllizes a raw `VMArray`/`VMHash` (ADR-12666) and a
+                // `BOOTInt`/`BOOTNum`/`BOOTStr` box (#12881), as the general
+                // binder does, before any check sees the value.
+                let hll;
+                let val = if val.needs_hllize_for_binding() {
+                    hll = val.clone().hllize_for_binding();
+                    &hll
+                } else {
+                    val
+                };
                 if p.type_name == "str" && !val.is_str_value() {
                     return None;
                 }
@@ -448,9 +458,7 @@ impl Interpreter {
                         }
                     }
                 }
-                // Binding hllizes a raw `VMArray`/`VMHash` (ADR-12666).
-                self.trir.ol[frame.obase as usize + p.slot as usize] =
-                    val.clone().hllize_vm_collection();
+                self.trir.ol[frame.obase as usize + p.slot as usize] = val.clone();
             }
         }
         Some(())

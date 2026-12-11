@@ -345,6 +345,7 @@ impl TrirCompiler<'_> {
             | TrOp::ConcatBin
             | TrOp::DupObj
             | TrOp::TruthyDefined
+            | TrOp::CallDefined
             | TrOp::NewHash
             | TrOp::NewArray
             | TrOp::NewTypedArray(_)

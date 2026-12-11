@@ -266,6 +266,11 @@ pub(crate) enum TrOp {
     /// VM-level null distinct from an undefined Raku value (the untyped
     /// `JumpIfNotNil` arm says the same).
     TruthyDefined,
+    /// Pop a boxed value and push 1 when its `.defined` is true: the
+    /// `with X { ... }` probe, the VM's `CallDefined` (a Proxy is FETCHed, a
+    /// Failure marked handled, a user `.defined` dispatched) through the
+    /// same routine (`Interpreter::call_defined_on_stack`).
+    CallDefined,
     /// Push a FRESH empty `Hash`. A constant would be shared by every
     /// invocation, and `my %result;` declares a new container each time.
     NewHash,

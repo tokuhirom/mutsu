@@ -8,7 +8,8 @@
 //!
 //! - `ConcatN`, `ConcatBin`: `.Str` of a non-`Str` operand, and the warning a
 //!   type object raises (a backtrace, a `CONTROL` handler);
-//! - `TruthyObj`, `TruthyDefined`: `.Bool` / `.defined` of a user object;
+//! - `TruthyObj`, `TruthyDefined`, `CallDefined`: `.Bool` / `.defined` of a
+//!   user object;
 //! - `ClassOperand`: type-name resolution, which reads the top frame's
 //!   package on its miss path;
 //! - `MethodGen`: a call out of TRIR (`callframe`, `CALLER::`, backtraces,
@@ -51,6 +52,19 @@ impl Interpreter {
                 self.trir.ns.push(defined as i64);
             }
 
+            // Cost: O(1), plus a user `.defined` method's call or a Proxy's
+            // FETCH (`call_defined_on_stack`).
+            TrOp::CallDefined => {
+                let v = self.opop();
+                self.stack.push(v);
+                let (defined, user_defined) = self.call_defined_on_stack()?;
+                let t = defined.truthy();
+                self.trir.ns.push(t as i64);
+                // A user `.defined` is a call out of TRIR, as `MethodGen` is.
+                if user_defined && !self.trir_reseed_outers(chunk, frame) {
+                    return Ok(None);
+                }
+            }
             TrOp::TruthyObj => {
                 let v = self.opop();
                 let t = self.eval_truthy(&v);
