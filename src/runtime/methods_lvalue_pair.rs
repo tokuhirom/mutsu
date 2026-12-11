@@ -93,7 +93,7 @@ impl Interpreter {
                 if let Some(c) = crate::value::lookup_cell_constraint(&cell)
                     && !matches!(c.ty.as_str(), "Any" | "Mu")
                     && !value.is_nil()
-                    && !self.type_matches_value(&c.ty, &value)
+                    && !self.type_matches_value_checked(&c.ty, &value)?
                 {
                     return Err(match c.element_of {
                         Some(owner) => self.type_check_element_failure(&owner, &c.ty, &value),

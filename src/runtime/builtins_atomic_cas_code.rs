@@ -64,7 +64,7 @@ impl Interpreter {
                 return Ok(());
             }
         }
-        if !self.type_matches_value(&constraint, new_val) {
+        if !self.type_matches_value_checked(&constraint, new_val)? {
             return Err(self.typecheck_assignment_failure(&constraint, new_val, Some(name)));
         }
         Ok(())

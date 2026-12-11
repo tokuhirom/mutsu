@@ -768,7 +768,7 @@ impl Interpreter {
             // `subset Host of Str where /^ ... $/`) evaluated through it came
             // back false, failing every `--> Host` return while `~~ Host` was
             // True.
-            if !self.type_matches_value(spec, &checked) {
+            if !self.type_matches_value_checked(spec, &checked)? {
                 return Err(self.throw_type_check_return(spec, &checked));
             }
             return Ok(value);
@@ -812,7 +812,7 @@ impl Interpreter {
         // exported) is matched under the name it was declared with, which is
         // what the value's mixin records; a smartmatch evaluates the type
         // object and sees that name already.
-        if !self.type_matches_value(spec, &checked) {
+        if !self.type_matches_value_checked(spec, &checked)? {
             let declared = if spec.contains('[') {
                 Some(self.resolve_declared_type_name(spec))
             } else {
@@ -865,8 +865,8 @@ impl Interpreter {
         // If there's a source constraint, check it
         if let Some(src) = source {
             // The value must match the source type, OR already be of the target type
-            if !self.type_matches_value(src, &value)
-                && !self.type_matches_value(base_target, &value)
+            if !self.type_matches_value_checked(src, &value)?
+                && !self.type_matches_value_checked(base_target, &value)?
             {
                 return Err(self.throw_type_check_return(spec, &value));
             }

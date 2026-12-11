@@ -214,7 +214,7 @@ impl Interpreter {
     fn nqp_p6bindassert(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let value = operand(args, 0);
         let type_name = what_name(&operand(args, 1));
-        if self.type_matches_value(&type_name, &value) {
+        if self.type_matches_value_checked(&type_name, &value)? {
             Ok(value)
         } else {
             Err(self.type_check_binding_failure(&type_name, &value))

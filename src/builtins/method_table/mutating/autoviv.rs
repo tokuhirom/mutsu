@@ -200,13 +200,18 @@ fn grow(
         let fresh = Value::real_array(Vec::new());
         if !name.starts_with(['@', '%', '&'])
             && let Some(constraint) = interp.binding_store_constraint(place.code(), &name)
-            && !interp.type_matches_value(&constraint, &fresh)
         {
-            return Some(Err(interp.type_check_assignment_failure(
-                &name,
-                &constraint,
-                &fresh,
-            )));
+            match interp.type_matches_value_checked(&constraint, &fresh) {
+                Ok(true) => {}
+                Ok(false) => {
+                    return Some(Err(interp.type_check_assignment_failure(
+                        &name,
+                        &constraint,
+                        &fresh,
+                    )));
+                }
+                Err(e) => return Some(Err(e)),
+            }
         }
         let vivified = match interp.vivify_binding(&name, fresh) {
             Ok(vivified) => vivified,

@@ -133,7 +133,7 @@ impl Interpreter {
         for item in &elems {
             if !matches!(value_type, "Mu" | "Any")
                 && !item.is_nil()
-                && !self.type_matches_value_memo(value_type, item, &mut memo)
+                && !self.type_matches_value_memo(value_type, item, &mut memo)?
             {
                 return Err(self.type_check_element_failure(name, value_type, item));
             }

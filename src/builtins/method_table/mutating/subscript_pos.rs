@@ -87,12 +87,17 @@ pub(super) fn assign_pos(
     };
     if !value.is_nil()
         && let Some(constraint) = items.value_type.as_deref()
-        && !interp.type_matches_value(constraint, value)
     {
-        let var_name = interp.array_binding_name(&items);
-        return Some(Err(
-            interp.type_check_element_failure(&var_name, constraint, value)
-        ));
+        match interp.type_matches_value_checked(constraint, value) {
+            Ok(true) => {}
+            Ok(false) => {
+                let var_name = interp.array_binding_name(&items);
+                return Some(Err(
+                    interp.type_check_element_failure(&var_name, constraint, value)
+                ));
+            }
+            Err(e) => return Some(Err(e)),
+        }
     }
     if let Some(shape) = &shape
         && !shape.is_empty()

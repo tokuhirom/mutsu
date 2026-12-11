@@ -522,7 +522,7 @@ impl Interpreter {
             None => vec![val],
         };
         for item in items_to_check {
-            if !self.type_matches_value(&type_name, item) {
+            if !self.type_matches_value_checked(&type_name, item)? {
                 // A rejected element push reports "for an element of @a"
                 // (matching rakudo and the interpreter's other array-mutator
                 // paths), not the scalar "in assignment to @a" wording.

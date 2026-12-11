@@ -385,7 +385,7 @@ impl Interpreter {
                     } else {
                         let target_type =
                             coercion_target(constraint).unwrap_or_else(|| constraint.clone());
-                        let coerced = if self.type_matches_value(&target_type, val) {
+                        let coerced = if self.type_matches_value_checked(&target_type, val)? {
                             val.clone()
                         } else {
                             loan_env!(
@@ -393,7 +393,7 @@ impl Interpreter {
                                 try_coerce_value_for_constraint(constraint, val.clone())
                             )?
                         };
-                        if !self.type_matches_value(&target_type, &coerced) {
+                        if !self.type_matches_value_checked(&target_type, &coerced)? {
                             return Err(self.type_check_element_failure(var_name, constraint, val));
                         }
                         coerced
@@ -608,7 +608,7 @@ impl Interpreter {
                     try_coerce_value_for_constraint(constraint, item.clone())
                 )?
             };
-            if !self.type_matches_value(&target_type, &coerced) {
+            if !self.type_matches_value_checked(&target_type, &coerced)? {
                 return Err(self.type_check_element_failure(var_name, constraint, item));
             }
             // Wrap/check native integer overflow for native typed arrays
@@ -1082,7 +1082,7 @@ impl Interpreter {
             {
                 return Ok(());
             }
-            if !new_val.is_nil() && !self.type_matches_value(&constraint, new_val) {
+            if !new_val.is_nil() && !self.type_matches_value_checked(&constraint, new_val)? {
                 let display = if name.starts_with('$') {
                     name.to_string()
                 } else {
@@ -1163,7 +1163,7 @@ impl Interpreter {
             && !(matches!(new_val.view(), ValueView::Int(_))
                 && (constraint == "Int"
                     || crate::runtime::native_types::is_native_int_type(constraint)))
-            && !self.type_matches_value(constraint, &new_val)
+            && !self.type_matches_value_checked(constraint, &new_val)?
         {
             return Err(self.typecheck_assignment_failure(constraint, &new_val, None));
         }
