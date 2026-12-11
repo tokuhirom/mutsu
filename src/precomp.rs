@@ -184,7 +184,9 @@ pub(crate) fn interpreter_version() -> String {
     // 82: `SubScope::WrittenMy` and `OpCode::ApplyVarTrait { scope }` (#20471).
     // 83: `TrChunk` gained `lexical_routines` (ADR-20992, frame-lexical
     // calls out of a TRIR body).
-    const CACHE_FORMAT_VERSION: u32 = 83;
+    // 84: `TrOuter` gained `written` and `TrOp` gained `StoreOuter`
+    // (ADR-20992 B.3's write half).
+    const CACHE_FORMAT_VERSION: u32 = 84;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

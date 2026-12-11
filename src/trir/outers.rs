@@ -77,6 +77,9 @@ impl Interpreter {
         let mut all_stable = true;
         for o in &chunk.outers {
             match self.trir_outer_binding(chunk, o.name.as_str()) {
+                // A written free variable must be a shared cell
+                // (`TrOuter::written`); declining here is before any effect.
+                Some((v, _)) if o.written && !v.is_container_ref() => return false,
                 Some((v, stable)) => {
                     all_stable &= stable;
                     bindings.push(v);
@@ -158,6 +161,7 @@ impl Interpreter {
             let mut fresh = Vec::with_capacity(chunk.outers.len());
             for o in &chunk.outers {
                 match self.trir_outer_binding(chunk, o.name.as_str()) {
+                    Some((v, _)) if o.written && !v.is_container_ref() => return false,
                     Some((v, _)) => fresh.push(v),
                     None => return false,
                 }
@@ -169,6 +173,82 @@ impl Interpreter {
             self.trir.outers[base + i] = Some(v);
         }
         true
+    }
+
+    /// `StoreOuter`: assign `val` to free variable `n` through its shared
+    /// cell, checked against the cell's constraint exactly as the untyped
+    /// store checks it, and keep the frame's copy current.
+    ///
+    /// The seed admitted the call only if the binding is a cell
+    /// (`TrOuter::written`). A lazily seeded frame holds the bindings in its
+    /// region; an eagerly seeded one resolves the binding again, as its
+    /// reseed would.
+    // Cost: O(1) for a lazily seeded frame, else O(d) to resolve the
+    // binding (see `trir_outer_binding`); plus the constraint check.
+    pub(crate) fn trir_store_outer(
+        &mut self,
+        chunk: &TrChunk,
+        frame: TrFrame,
+        n: u16,
+        val: Value,
+    ) -> Result<(), crate::value::RuntimeError> {
+        let base = frame.outer_base as usize;
+        let i = n as usize;
+        let binding = match self.trir.outer_src_at(base) {
+            Some(bindings) => bindings.get(i).cloned(),
+            None if frame.frame_lexical => self
+                .trir_frame_lexical_bindings(chunk)
+                .and_then(|(b, _)| b.into_iter().nth(i)),
+            None => self
+                .trir_outer_binding(chunk, chunk.outers[i].name.as_str())
+                .map(|(v, _)| v),
+        };
+        let Some(binding) = binding else {
+            return Err(crate::value::RuntimeError::new(format!(
+                "internal error: TRIR free variable {} lost its binding",
+                chunk.outers[i].name.as_str()
+            )));
+        };
+        if !binding.is_container_ref() {
+            return Err(crate::value::RuntimeError::new(format!(
+                "internal error: a written TRIR free variable {} is not a cell",
+                chunk.outers[i].name.as_str()
+            )));
+        }
+        // What the variable is bound to decides where the write goes, as for
+        // the untyped store: an alias to another variable's container
+        // (`$x := $y`) writes that container, and a Proxy runs its STORE (user
+        // code, so the deferred routine-stack entries are pushed first).
+        let mut holder = binding;
+        let mut current = super::entry::deref_cell(&holder);
+        while current.is_container_ref() {
+            holder = current;
+            current = super::entry::deref_cell(&holder);
+        }
+        if current.is_proxy_value() {
+            self.trir_observe();
+            self.store_proxy_lvalue(&current, val)?;
+            self.trir.outers[base + i] = Some(current);
+            return Ok(());
+        }
+        drop(current);
+        let crate::value::ValueView::ContainerRef(cell) = holder.view() else {
+            // The loop above ends on a container: an internal invariant, so
+            // reported rather than a panic (#8186).
+            return Err(crate::value::RuntimeError::new(
+                "internal error: a TRIR free-variable store lost its container".to_string(),
+            ));
+        };
+        // A constraint check can run code (a `where`, a subset's predicate),
+        // which may read the routine stack: push the deferred entries first
+        // (ADR-8673 D1), as any observing op does.
+        if crate::value::lookup_cell_constraint_unless_trivial(&cell).is_some() {
+            self.trir_observe();
+        }
+        let stored = self.coerce_container_cell_store(&cell, val)?;
+        drop(cell.store(stored.clone()));
+        self.trir.outers[base + i] = Some(super::entry::deref_cell(&stored));
+        Ok(())
     }
 
     /// Bring the loaded slots of the free-variable region at `base` up to
@@ -248,6 +328,9 @@ impl Interpreter {
                 Some(v) => v,
                 None => self.trir_outer_binding(chunk, name)?.0,
             };
+            if o.written && !v.is_container_ref() {
+                return None;
+            }
             all_cells &= v.is_container_ref();
             bindings.push(v);
         }

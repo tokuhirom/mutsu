@@ -335,6 +335,10 @@ impl Interpreter {
                     let v = self.trir.outer(abs).clone();
                     self.trir.os.push(v);
                 }
+                TrOp::StoreOuter(n) => {
+                    let v = self.opop();
+                    self.trir_store_outer(chunk, frame, *n, v)?;
+                }
 
                 // ---- operand-direct string and list reads ----
                 TrOp::OrdAtLocal(n) => {

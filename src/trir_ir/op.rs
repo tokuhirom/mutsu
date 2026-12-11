@@ -157,6 +157,11 @@ pub(crate) enum TrOp {
     /// Push the cached value of pre-resolved outer lexical `n`
     /// ([`TrChunk::outers`](super::TrChunk::outers)).
     LoadOuter(u16),
+    /// Pop a boxed value and assign it to pre-resolved outer lexical `n`
+    /// through its shared cell, with the checks the cell's own constraint
+    /// makes (`coerce_container_cell_store`), as an untyped `$x = v` on a
+    /// captured variable does (ADR-20992 B.3). The frame's copy follows.
+    StoreOuter(u16),
     /// Push the value of a dynamic variable (`$*ALLOW-JSONC`), or the
     /// `X::Dynamic::NotFound` Failure when none is declared.
     LoadDynamic(u32),
