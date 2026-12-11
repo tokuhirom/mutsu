@@ -678,18 +678,24 @@ impl Interpreter {
 
     /// Whether an argument satisfies a parameter's nominal `constraint` for
     /// dispatch: the type check, plus the failover a `Positional`-typed
-    /// parameter grants a Seq (`sub f(Positional $p)`, rakudo#4864).
+    /// parameter grants a Seq (`sub f(Positional $p)`, rakudo#4864). An
+    /// exception thrown by a subset's `where` escapes (see
+    /// [`Self::type_matches_value_checked`]).
     // Cost: O(1) amortized, as `type_matches_value`.
-    pub(crate) fn param_constraint_accepts(&mut self, constraint: &str, value: &Value) -> bool {
-        if self.type_matches_value(constraint, value) {
-            return true;
+    pub(crate) fn param_constraint_accepts(
+        &mut self,
+        constraint: &str,
+        value: &Value,
+    ) -> Result<bool, RuntimeError> {
+        if self.type_matches_value_checked(constraint, value)? {
+            return Ok(true);
         }
         // `Positional:D` takes the failover Seq too (a defined one); `:U`
         // never does.
         let (base, smiley) = super::strip_type_smiley(constraint);
-        base == "Positional"
+        Ok(base == "Positional"
             && smiley != Some(":U")
-            && self.type_matches_value("PositionalBindFailover", value)
+            && self.type_matches_value("PositionalBindFailover", value))
     }
 
     // Cost: O(1) when the constraint matches or names no lexical type; the
@@ -2743,8 +2749,14 @@ impl Interpreter {
 /// (`return`/`last`/…) is not a type-check message. See
 /// [`Interpreter::type_matches_value_why`].
 // Cost: O(1).
-pub(super) fn record_subset_where_fail(why: &mut Option<Box<RuntimeError>>, e: RuntimeError) {
+pub(super) fn record_subset_where_fail(why: &mut Option<Box<RuntimeError>>, mut e: RuntimeError) {
     if e.is_fail() || e.exception.is_some() {
+        // A `fail` in the predicate has no routine of its own to return a
+        // `Failure` from: as in rakudo, it throws its exception, so it must
+        // not unwind on to the caller's routine as a `fail` signal.
+        if e.is_fail() {
+            e.control = None;
+        }
         *why = Some(Box::new(e));
     }
 }

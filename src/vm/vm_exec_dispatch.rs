@@ -1733,7 +1733,7 @@ impl Interpreter {
                             self.typed_scalar_nil_seed_value(&name, &constraint)
                         };
                     } else {
-                        if !val.is_nil() && !self.type_matches_value(&constraint, &val) {
+                        if !val.is_nil() && !self.type_matches_value_checked(&constraint, &val)? {
                             // When assigning an unhandled Failure to a typed variable
                             // that can't hold it, explode the Failure first (Raku behavior)
                             if let ValueView::Instance { class_name, .. } = val.view()

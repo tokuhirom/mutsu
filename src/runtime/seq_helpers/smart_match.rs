@@ -380,6 +380,19 @@ impl Interpreter {
         left: &Value,
         type_name: crate::symbol::Symbol,
     ) -> bool {
+        self.type_object_accepts_uncached_why(left, type_name, &mut None)
+    }
+
+    /// [`Self::type_object_accepts_uncached`], leaving in `why` the exception
+    /// a subset's `where` predicate threw (see
+    /// [`Interpreter::type_matches_value_checked`]).
+    // Cost: as `type_object_accepts_uncached`.
+    fn type_object_accepts_uncached_why(
+        &mut self,
+        left: &Value,
+        type_name: crate::symbol::Symbol,
+        why: &mut Option<Box<RuntimeError>>,
+    ) -> bool {
         // Handle type smileys (:U, :D, :_)
         let type_name_resolved = type_name.resolve();
         let (base_type, smiley) = super::super::types::strip_type_smiley(&type_name_resolved);
@@ -465,7 +478,7 @@ impl Interpreter {
         if let ValueView::Package(_) = left.view() {
             // A `class M is Mu` type object is no `Any`: the type check
             // itself consults the MRO (#18804).
-            if !self.type_matches_value(base_type, left) {
+            if !self.type_matches_value_why(base_type, left, why) {
                 return false;
             }
             // Check definedness constraint
@@ -486,7 +499,7 @@ impl Interpreter {
         {
             return false;
         }
-        self.type_matches_value(&type_name_resolved, left)
+        self.type_matches_value_why(&type_name_resolved, left, why)
     }
 
     fn smart_match_inner(
@@ -1698,6 +1711,18 @@ impl Interpreter {
                 }
             }
             // When RHS is a type/Package, check type membership
+            // A subset's `where` runs user code, which no memo answers for;
+            // an exception it throws escapes the smartmatch, as in rakudo.
+            (_, ValueView::Package(type_name))
+                if self.constraint_is_user_subset(type_name.as_str()) =>
+            {
+                let mut why = None;
+                let matched = self.type_object_accepts_uncached_why(left, type_name, &mut why);
+                if !matched && let Some(e) = why {
+                    err.get_or_insert(*e);
+                }
+                matched
+            }
             (_, ValueView::Package(type_name)) => self.type_object_accepts(left, type_name),
             // Backward-compatibility: enum type objects may still arrive as Str values.
             (_, ValueView::Str(type_name))
