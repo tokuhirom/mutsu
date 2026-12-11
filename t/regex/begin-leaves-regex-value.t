@@ -1,8 +1,8 @@
 use Test;
 
-# A regex value a parse-time BEGIN (or a constant's initializer, which runs at
-# parse time) leaves is carried into the unit as it is: the RakuAST frontend
-# holds it in a literal node, as rakudo's `RakuAST::Literal` does (#20558).
+# A regex value a parse-time BEGIN leaves is carried into the unit as it is:
+# the RakuAST frontend holds it in a literal node, as rakudo's
+# `RakuAST::Literal` does (#20558). The constants run in the prologue.
 # Outputs checked against rakudo 2026.11.
 
 plan 8;
@@ -30,4 +30,4 @@ ok "d" ~~ L[1], 'a constant list of regexes';
 
 my @a = 1, 2;
 constant N = do { "aa" ~~ m:g/a/; @a.elems };
-is N, 0, 'a regex in a constant initializer runs at parse time';
+is N, 0, 'a regex in a constant initializer runs at BEGIN time';
