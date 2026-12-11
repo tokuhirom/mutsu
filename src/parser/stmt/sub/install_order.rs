@@ -49,6 +49,16 @@ pub(super) fn note_multi_installed(parsed: PResult<'_, Stmt>) -> PResult<'_, Stm
                         crate::parser::stmt::simple::scope_depth() as i64,
                     ))),
                 ));
+                // Where the parse reached it, on the scale the program's
+                // top-level candidates are stamped on: the scope's family is
+                // derived at its first candidate, so an outer candidate
+                // declared after that point is not in it (#21049).
+                if let Some(order) = crate::compile_time_loader::reserve_decl_order() {
+                    custom_traits.push((
+                        crate::compile_time_loader::PARSE_SCOPE_ORDER_TRAIT.to_string(),
+                        Some(Expr::Literal(Value::int(order as i64))),
+                    ));
+                }
             }
             crate::parser::stmt::simple::note_unit_use_order_effect();
         }

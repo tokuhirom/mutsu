@@ -257,6 +257,7 @@ impl Interpreter {
                 .collect()
         };
         let found_multi_candidates = !candidates.is_empty();
+        crate::runtime::wrap_tables::retain_derived_family(&mut candidates, |(_, def)| def);
         self.sort_candidates_by_specificity(&mut candidates);
         let mut seen = std::collections::HashSet::new();
         candidates.retain(|(_, def)| seen.insert(def.body_fingerprint()));
