@@ -78,8 +78,14 @@ impl Interpreter {
         {
             return None;
         }
-        self.trait_mod_writeback_value = Some(call.value.clone());
-        Some(Ok(call.value.clone()))
+        // `$v.var = 'x'` on an `@`/`%` variable assigns to it, as `@a = 'x'`
+        // does: the value takes the variable's shape (rakudo: `["x"]`).
+        let value = match Self::var_target_from_meta_value(call.target) {
+            Some(name) => crate::runtime::utils::shape_value_for_sigiled_target(&name, call.value),
+            None => call.value.clone(),
+        };
+        self.trait_mod_writeback_value = Some(value.clone());
+        Some(Ok(value))
     }
 
     /// `IO::Path.SPEC = ...` / `.CWD = ...`: the accessors are not `rw`, so the

@@ -365,7 +365,9 @@ pub(crate) fn register_module_exports_with_tags(module: &str, import_tags: Optio
                 is_test_assertion: false,
             })
             .collect();
+        NATIVE_EXPORTS.with(|flag| flag.set(true));
         apply_module_exports(&exports);
+        NATIVE_EXPORTS.with(|flag| flag.set(false));
         // `Test` exports routines only.
         exported_vars::record(module, Some(Rc::from([])));
         exported_types::record(module, Some(Rc::from([])));
@@ -568,10 +570,18 @@ pub(super) fn apply_module_exports(exports: &[InlineModuleExport]) {
         let current = scopes
             .last_mut()
             .expect("scope stack should never be empty");
+        let native = NATIVE_EXPORTS.with(std::cell::Cell::get);
         for export in exports {
             current.imported_functions.insert(export.name.clone());
+            current.foreign_trait_mods |= !native && export.name.starts_with("trait_mod:<");
         }
     });
+}
+
+thread_local! {
+    /// The exports being applied are the built-in `Test`'s, whose
+    /// `trait_mod:<is>` the VM handles itself (`LexicalScope::foreign_trait_mods`).
+    static NATIVE_EXPORTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn is_operator_sub_name(name: &str) -> bool {

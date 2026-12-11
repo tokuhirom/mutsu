@@ -32,6 +32,7 @@ pub(in crate::parser) mod begin_scope_subs;
 pub(in crate::parser) mod begin_scope_vars;
 mod begin_strict;
 mod begin_trace;
+mod begin_var_traits;
 mod compile_consts;
 mod compose_at_parse;
 pub(in crate::parser) use begin_scope_enums::note_lexical_enum;
@@ -70,6 +71,7 @@ pub(in crate::parser) use begin_at_parse::{
 };
 pub(in crate::parser) use begin_package_ours::unit_package_our_var;
 pub(in crate::parser) use begin_trace::trace_effect_reason;
+pub(in crate::parser) use begin_var_traits::{enter_role_body, run_var_traits};
 pub(in crate::parser) use outer_vars::note_scope_var_decl;
 pub(crate) use outer_vars::visible_scope_vars;
 
@@ -117,14 +119,15 @@ pub(super) use io_stmts::{note_stmt, print_stmt, put_stmt, say_stmt};
 pub(in crate::parser) use compile_consts::note_slang_activation_scope;
 pub(in crate::parser) use compile_consts::{
     anon_state_is_per_call, clear_current_scope_self_available, current_scope_anon_state_count,
-    current_scope_anon_state_names_from, enable_experimental_cached, experimental_cached_enabled,
-    finish_block_anon_states, is_test_assertion_callable, lookup_compile_time_constant,
-    lookup_enum_value_text, lookup_export_tag_constant, mark_current_scope_routine_body,
-    mark_current_scope_self_available, pop_scope, prepend_anon_state_decls, push_scope,
-    push_scope_without_params, record_anon_state_name, register_compile_time_constant,
-    register_enum_value_text, register_export_tag_constant, register_loaded_use_exports,
-    register_use_exports, restore_worries, self_available, set_trace_pragma, suppress_worries,
-    trace_pragma_active, truncate_current_scope_anon_states, worries_suppressed,
+    current_scope_anon_state_names_from, current_scope_is_routine_body, enable_experimental_cached,
+    experimental_cached_enabled, finish_block_anon_states, is_test_assertion_callable,
+    lookup_compile_time_constant, lookup_enum_value_text, lookup_export_tag_constant,
+    mark_current_scope_routine_body, mark_current_scope_self_available, pop_scope,
+    prepend_anon_state_decls, push_scope, push_scope_without_params, record_anon_state_name,
+    register_compile_time_constant, register_enum_value_text, register_export_tag_constant,
+    register_loaded_use_exports, register_use_exports, restore_worries, self_available,
+    set_trace_pragma, suppress_worries, trace_pragma_active, truncate_current_scope_anon_states,
+    worries_suppressed,
 };
 pub(in crate::parser) use control_stmts::is_known_call;
 pub(in crate::parser) use l10n::{l10n_vocabulary_snapshot, restore_l10n_vocabulary};
@@ -248,6 +251,10 @@ pub(in crate::parser) struct LexicalScope {
     infix_assoc: HashMap<String, String>,
     test_assertion_subs: HashSet<String>,
     imported_functions: HashSet<String>,
+    /// An import into this scope provides `trait_mod` candidates the program
+    /// runs (Test's `trait_mod:<is>` is native: `is test-assertion` is no
+    /// candidate a variable trait's family joins).
+    foreign_trait_mods: bool,
     term_symbols: HashMap<String, TermBinding>,
     /// Compile-time constants (name → string value) for resolving `<<$x>>` in operator names.
     compile_time_constants: HashMap<String, String>,

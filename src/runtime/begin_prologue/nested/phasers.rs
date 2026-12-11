@@ -283,7 +283,7 @@ impl Walker<'_> {
                 // A role's own variable with a user trait: its lift gives the
                 // variable a static cell the trait is applied over (#14532).
                 Stmt::VarDecl { custom_traits, .. }
-                    if in_role && super::var_traits::applies_user_trait(custom_traits) =>
+                    if in_role && crate::var_trait_lift::applies_user_trait(custom_traits) =>
                 {
                     true
                 }
@@ -391,7 +391,7 @@ impl<'ast> Visit<'ast> for HasPhaser {
             } => self.0 = true,
             // A variable trait is applied at BEGIN time too (ADR-12131).
             Stmt::VarDecl { custom_traits, .. }
-                if super::var_traits::applies_user_trait(custom_traits) =>
+                if crate::var_trait_lift::applies_user_trait(custom_traits) =>
             {
                 self.0 = true
             }

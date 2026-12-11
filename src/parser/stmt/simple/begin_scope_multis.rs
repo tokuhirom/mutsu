@@ -57,7 +57,11 @@ pub(in crate::parser) fn is_modelled_member(decl: &Stmt) -> bool {
             ..
         } => {
             let name = name.resolve();
-            !name.contains(':') || crate::parser::stmt::sub::is_operator_routine_name(&name)
+            !name.contains(':')
+                || crate::parser::stmt::sub::is_operator_routine_name(&name)
+                // A user trait's handler, which a parse-time variable trait
+                // calls (#20166).
+                || name.starts_with("trait_mod:<")
         }
         _ => false,
     }
@@ -220,7 +224,13 @@ fn family(
     for depth in (0..scopes.len()).rev() {
         let scope = &scopes[depth];
         // Candidates an import provides join a family of the top level.
-        if depth == 0 && scope.imported_functions.contains(name) {
+        // (Test's native `trait_mod:<is>` provides none: a variable trait's
+        // family is the unit's own, #20166.)
+        if depth == 0
+            && scope.imported_functions.contains(name)
+            && (!name.starts_with("trait_mod:<")
+                || scopes.iter().any(|scope| scope.foreign_trait_mods))
+        {
             return None;
         }
         let own: Vec<FamilyMember> = scope

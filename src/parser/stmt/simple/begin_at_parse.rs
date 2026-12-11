@@ -395,7 +395,7 @@ fn plain_our_var_decl_name(stmt: &Stmt) -> Option<&String> {
 /// a plain `my` variable a parse-time `BEGIN` may reach
 /// ([`plain_var_decl_name`]).
 // Cost: O(1).
-fn note_unit_var(stmt: &Stmt) {
+pub(super) fn note_unit_var(stmt: &Stmt) {
     if let Stmt::VarDecl {
         name,
         constant: Some(crate::ast::ConstantSigil::Term),

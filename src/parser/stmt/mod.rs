@@ -97,6 +97,36 @@ fn stmt_memo_key(input: &str) -> Option<MemoKey> {
 pub(super) fn reset_statement_memo() {
     STMT_MEMO.reset();
     STMT_ANON_STATES_TLS.with(|m| m.borrow_mut().clear());
+    VAR_TRAIT_RUNS_TLS.with(|m| m.borrow_mut().clear());
+}
+
+thread_local! {
+    /// What [`var_traits_of`] made of the statement at each position: a
+    /// statement list parsed again replays the memoized statement, and its
+    /// user variable traits must not run twice (#20166).
+    static VAR_TRAIT_RUNS_TLS: RefCell<HashMap<MemoKey, Result<Vec<Stmt>, String>>> =
+        RefCell::new(HashMap::default());
+}
+
+/// `stmt`, the statement parsed at `input`, as the statements its scope keeps
+/// once its user variable traits ran (`simple::run_var_traits`), once per
+/// position like the statement's own parse.
+// Cost: O(1) for a position already seen; `run_var_traits` otherwise.
+pub(super) fn var_traits_of(input: &str, stmt: Stmt) -> Result<Vec<Stmt>, String> {
+    if crate::var_trait_lift::liftable_traits(&stmt, true).is_none() {
+        return Ok(vec![stmt]);
+    }
+    let key = stmt_memo_key(input);
+    if let Some(key) = key
+        && let Some(done) = VAR_TRAIT_RUNS_TLS.with(|m| m.borrow().get(&key).cloned())
+    {
+        return done;
+    }
+    let done = simple::run_var_traits(stmt);
+    if let Some(key) = key {
+        VAR_TRAIT_RUNS_TLS.with(|m| m.borrow_mut().insert(key, done.clone()));
+    }
+    done
 }
 
 pub(super) fn reset_user_subs() {

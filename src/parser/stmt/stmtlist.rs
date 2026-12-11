@@ -832,7 +832,14 @@ fn stmt_list_inner(
                 }
                 // A parse-time `BEGIN my ...`'s replay may be a group of
                 // `BEGIN`s, which the list holds one by one.
-                let members = stmt.into_list_members();
+                // A declaration's user variable traits run now, when the
+                // loader takes them (#20166).
+                let members = super::var_traits_of(input_before_stmt, stmt)
+                    .map_err(|message| PError::fatal_at(message, input_before_stmt))?;
+                let members: Vec<Stmt> = members
+                    .into_iter()
+                    .flat_map(Stmt::into_list_members)
+                    .collect();
                 for stmt in &members {
                     super::simple::begin_scope_vars::note_scope_statement(stmt);
                     if !super::simple::in_nested_scope() {
