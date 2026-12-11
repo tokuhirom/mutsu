@@ -216,12 +216,14 @@ impl Interpreter {
             // holds them (ADR-17216): visiting them from each is an over-
             // approximation, never a miss.
             let wraps = self.dispatch.wraps.read();
-            for chain in wraps.chains.values() {
-                for (_, v) in chain {
-                    visitor.visit_value(v);
+            for cell in wraps.wrapped_cells.values() {
+                for (_, v) in cell.wrappers().unwrap_or_default() {
+                    visitor.visit_value(&v);
                 }
             }
-            visit_map_values(visitor, &wraps.name_to_sub);
+            for kept in wraps.handle_routines.values() {
+                visitor.visit_value(kept);
+            }
             for prototype in wraps.site_prototypes.values() {
                 for (_, v) in &prototype.wrappers {
                     visitor.visit_value(v);

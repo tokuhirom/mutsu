@@ -283,11 +283,9 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         // A routine a trait wrapped (`is native` binds the routine's `$!do`)
         // runs its wrapper, as a by-name call does.
-        if self.any_routine_wrapped()
-            && let Some(wrapped) = self.wrapped_sub_for_call(&def.name.resolve())
-            && let ValueView::Sub(data) = Self::unwrap_callable_mixin(wrapped.clone()).view()
-            && data.package == def.package
-        {
+        // The chain lives on the routine itself (ADR-20889 W1).
+        if self.any_routine_wrapped() && def.routine_cell.has_wrappers() {
+            let wrapped = self.sub_value_from_function_def(def.clone());
             return self.vm_call_sub_value(wrapped, args);
         }
         let junction_indices: Vec<usize> = args

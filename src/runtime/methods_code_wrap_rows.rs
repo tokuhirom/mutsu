@@ -92,25 +92,6 @@ impl Interpreter {
         None
     }
 
-    /// The id a `Sub`'s wrap chain is keyed by: the routine's, found by name
-    /// once it was wrapped (`&foo` creates a fresh `Sub` each time), else its
-    /// own.
-    // Cost: O(r), r = wrapped routines.
-    fn wrapped_sub_id(&self, data: &crate::value::SubData) -> u64 {
-        let func_name = data
-            .env
-            .get("__mutsu_wrap_name")
-            .map(Value::to_string_value)
-            .unwrap_or_else(|| data.name.resolve());
-        let wraps = self.dispatch.wraps.read();
-        wraps
-            .sub_names
-            .iter()
-            .find(|(id, n)| **n == func_name && wraps.id_is_in_package(**id, data.package))
-            .map(|(id, _)| *id)
-            .unwrap_or(data.id)
-    }
-
     /// `wrap`/`unwrap`/`is-wrapped` of a `Sub`: its chain (keyed by name once wrapped), or
     /// a method candidate's chain in the registry.
     // Cost: O(w), w = wrappers in the chain.
@@ -133,7 +114,7 @@ impl Interpreter {
                     .method_wrap_chain(&cls, &meth, idx)
                     .is_some_and(|chain| !chain.is_empty())
             } else {
-                self.has_wrap_chain(self.wrapped_sub_id(data))
+                self.has_wrap_chain(data)
             };
             return Some(Ok(Value::truth(wrapped)));
         }
@@ -161,20 +142,15 @@ impl Interpreter {
                     attrs,
                 )));
             }
-            // `&foo` creates a fresh Sub, so the chain is keyed by name once a
-            // routine is wrapped (see `routine_wrap_key`).
-            let (sub_id, func_name) = self.routine_wrap_key(data);
-            self.dispatch.write_wraps(|wraps| {
-                wraps
-                    .chains
-                    .entry(sub_id)
-                    .or_default()
-                    .push((handle_id, wrapper))
-            });
-            self.note_routine_wrap_chain(sub_id, func_name, target);
+            // The chain lives on the routine `.wrap` is called on (ADR-20889
+            // W1): every value of it shares the cell.
+            self.edit_wrap_chain(target, data, |chain| chain.push((handle_id, wrapper)));
+            if self.in_begin_time() {
+                self.dispatch
+                    .write_wraps(|wraps| wraps.static_handles.insert(handle_id));
+            }
             // Return a WrapHandle instance
             let mut attrs = std::collections::HashMap::new();
-            attrs.insert("sub-id".to_string(), Value::int(sub_id as i64));
             attrs.insert("handle-id".to_string(), Value::int(handle_id as i64));
             // Store a reference to the wrapped sub for .restore()
             attrs.insert("wrapped-sub".to_string(), target.clone());
@@ -223,63 +199,32 @@ impl Interpreter {
                     },
                 );
             }
-            let sub_id = self.wrapped_sub_id(data);
+            if !self.has_wrap_chain(data) {
+                return Some(Err(routine_unwrap_error(
+                    "Cannot unwrap routine: not wrapped",
+                )));
+            }
             if args.is_empty() {
-                // Pop the outermost wrapper; unwrap with no args on a
-                // never-wrapped sub errors.
-                let popped = self.dispatch.write_wraps(|wraps| {
-                    let chain = wraps.chains.get_mut(&sub_id)?;
-                    chain.pop()?;
-                    if chain.is_empty() {
-                        wraps.cleanup_name_entries(sub_id);
-                    }
-                    Some(())
-                });
-                if popped.is_none() {
-                    return Some(Err(routine_unwrap_error(
-                        "Cannot unwrap routine: not wrapped",
-                    )));
-                }
-                // Invalidate light-call caches so the sub re-resolves (see wrap).
-                self.invalidate_fn_resolution();
+                // Pop the outermost wrapper.
+                self.edit_wrap_chain(target, data, |chain| chain.pop());
                 return Some(Ok(Value::TRUE));
             }
             // Extract handle-id from the WrapHandle argument
-            let handle = &args[0];
-            let handle_id = self.extract_wrap_handle_id(handle);
-            let Some(handle_id) = handle_id else {
+            let Some(handle_id) = self.extract_wrap_handle_id(&args[0]) else {
                 return Some(Err(routine_unwrap_error(
                     "Cannot unwrap routine: invalid wrap handle",
                 )));
             };
-            // `None`: not wrapped; `Some(false)`: no such handle.
-            let removed = self.dispatch.write_wraps(|wraps| {
-                let chain = wraps.chains.get_mut(&sub_id)?;
+            let removed = self.edit_wrap_chain(target, data, |chain| {
                 let before_len = chain.len();
                 chain.retain(|(hid, _)| *hid != handle_id);
-                if chain.len() == before_len {
-                    return Some(false);
-                }
-                if chain.is_empty() {
-                    wraps.cleanup_name_entries(sub_id);
-                }
-                Some(true)
+                chain.len() != before_len
             });
-            match removed {
-                Some(false) => {
-                    return Some(Err(routine_unwrap_error(
-                        "Cannot unwrap routine: invalid wrap handle",
-                    )));
-                }
-                Some(true) => {
-                    // Invalidate light-call caches so the sub re-resolves (see wrap).
-                    self.invalidate_fn_resolution();
-                    return Some(Ok(Value::TRUE));
-                }
-                None => {}
+            if removed {
+                return Some(Ok(Value::TRUE));
             }
-            return Some(Err(RuntimeError::new(
-                "Cannot unwrap a sub that has not been wrapped",
+            return Some(Err(routine_unwrap_error(
+                "Cannot unwrap routine: invalid wrap handle",
             )));
         }
         None

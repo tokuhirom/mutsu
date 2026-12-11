@@ -1006,15 +1006,17 @@ impl Interpreter {
         }
         // The installed copy starts from the prototype an earlier `BEGIN`
         // left, as the run's routine will.
-        let prototyped: Vec<(String, u64)> = prototyped
+        // The installed copy is the routine the run's wraps land on; its
+        // chain goes back to the prototype after the run.
+        let prototyped: Vec<(u64, Value)> = prototyped
             .into_iter()
-            .filter(|(name, site)| {
-                let routine = self.resolve_code_var(name);
-                let installed = !routine.is_nil();
-                if installed {
-                    self.adopt_scope_routine_prototype(*site, &routine);
+            .filter_map(|(name, site)| {
+                let routine = self.resolve_code_var(&name);
+                if routine.is_nil() {
+                    return None;
                 }
-                installed
+                self.adopt_scope_routine_prototype(site, &routine);
+                Some((site, routine))
             })
             .collect();
         // A `Str.AST` unit's parse runs inside the caller's frame, which this
@@ -1162,8 +1164,8 @@ impl Interpreter {
         if let Some(snapshot) = own_tokens {
             self.restore_begin_tokens(snapshot);
         }
-        for (name, site) in &prototyped {
-            self.take_scope_routine_prototype(*site, name, package);
+        for (site, routine) in &prototyped {
+            self.take_scope_routine_prototype(*site, routine);
         }
         if let Some(snapshot) = scope_routine_snapshot {
             for (name, site) in &proto_prototyped {

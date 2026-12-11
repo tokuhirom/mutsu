@@ -390,7 +390,7 @@ impl Interpreter {
             || data
                 .env
                 .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
-            || self.has_wrap_chain(data.id)
+            || self.has_wrap_chain(&data)
             || Self::sub_multi_method_dispatcher_name(&data).is_some()
         {
             return None;

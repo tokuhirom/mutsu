@@ -101,6 +101,14 @@ struct Inner {
     dispatchees: RwLock<Vec<super::Value>>,
     /// Set once a dispatchee is added; never cleared.
     has_dispatchees: AtomicBool,
+    /// The routine's `.wrap` chain (ADR-20889 W1): (handle id, wrapper),
+    /// innermost first, outermost last. A `$!do` rebind is the innermost
+    /// entry, under `code_do_attr::DO_BODY_HANDLE`. A wrap changes this code
+    /// object only: a closure clone made per scope entry has a cell of its
+    /// own, as rakudo's clone is a distinct object.
+    wrappers: RwLock<Vec<(u64, super::Value)>>,
+    /// Whether [`Self::wrappers`] holds an entry; cleared with the last one.
+    has_wrappers: AtomicBool,
     /// The instance id of the `Method` object the metaclass hands out for
     /// this method in each owning class (`.^find_method`, `.^lookup`,
     /// `.^methods`). The object is rebuilt whenever the lookup caches are
@@ -118,6 +126,10 @@ struct Inner {
 /// by-name call asks it before looking up the callee's cell, so a program that
 /// never mixes into a routine pays one relaxed load per call for it.
 static ANY_COMPOSED: AtomicBool = AtomicBool::new(false);
+
+/// Set once any routine has had a wrapper stored; never cleared. ADR-0110
+/// §3.3's guard: a program that wraps nothing pays one relaxed load for it.
+static ANY_WRAPPED: AtomicBool = AtomicBool::new(false);
 
 /// See the module docs. Cloning shares the cell: a clone of the handle is the
 /// same routine. A Raku-level `.clone` of a routine takes [`Self::forked`].
@@ -349,9 +361,62 @@ impl RoutineCell {
         self.0.has_dispatchees.store(true, Ordering::Release);
     }
 
+    /// A stable identity of this routine's cell, for as long as the cell
+    /// lives (the address of its shared state).
+    // Cost: O(1).
+    pub(crate) fn key(&self) -> usize {
+        Arc::as_ptr(&self.0) as usize
+    }
+
+    /// Whether any routine in the process has ever had a wrapper stored.
+    // Cost: O(1).
+    pub(crate) fn any_wrapped() -> bool {
+        ANY_WRAPPED.load(Ordering::Relaxed)
+    }
+
+    /// Whether the routine's wrap chain holds an entry.
+    // Cost: O(1).
+    pub(crate) fn has_wrappers(&self) -> bool {
+        self.0.has_wrappers.load(Ordering::Acquire)
+    }
+
+    /// An owned copy of the routine's wrap chain (innermost first), `None`
+    /// when it is empty: a caller runs the wrappers, which may wrap or unwrap
+    /// in turn.
+    // Cost: O(1) when unwrapped; O(c) otherwise, c = entries of the chain.
+    pub(crate) fn wrappers(&self) -> Option<Vec<(u64, super::Value)>> {
+        if !self.has_wrappers() {
+            return None;
+        }
+        let chain = self
+            .0
+            .wrappers
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (!chain.is_empty()).then(|| chain.clone())
+    }
+
+    /// Apply `f` to the routine's wrap chain, keeping the "has wrappers" flag
+    /// in step with what it leaves.
+    // Cost: O(1) plus `f`.
+    pub(crate) fn edit_wrappers<R>(&self, f: impl FnOnce(&mut Vec<(u64, super::Value)>) -> R) -> R {
+        let mut chain = self
+            .0
+            .wrappers
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let result = f(&mut chain);
+        let any = !chain.is_empty();
+        self.0.has_wrappers.store(any, Ordering::Release);
+        if any {
+            ANY_WRAPPED.store(true, Ordering::Relaxed);
+        }
+        result
+    }
+
     /// A new, unshared cell starting from this one's composition: what a
     /// Raku-level `.clone` of the routine gets (ADR-11827 §2.3).
-    // Cost: O(1).
+    // Cost: O(c), c = entries of the wrap chain.
     pub(crate) fn forked(&self) -> Self {
         let fresh = Self::default();
         if let Some((owner, name)) = self.method_family() {
@@ -376,6 +441,11 @@ impl RoutineCell {
         // original's candidates and grows on its own from there.
         for candidate in self.added_dispatchees() {
             fresh.add_dispatchee(candidate);
+        }
+        // rakudo's clone keeps the wrappers the routine had at the time of
+        // the clone (ADR-20889 §2, W1).
+        if let Some(chain) = self.wrappers() {
+            fresh.edit_wrappers(|own| *own = chain);
         }
         fresh
     }

@@ -319,14 +319,10 @@ impl Interpreter {
             .filter(|v| v.is_container_ref())
     }
 
-    /// Check whether a sub has an active (non-empty) wrap chain.
-    pub(crate) fn has_wrap_chain(&self, sub_id: u64) -> bool {
-        self.dispatch
-            .wraps
-            .read()
-            .chains
-            .get(&sub_id)
-            .is_some_and(|c| !c.is_empty())
+    /// Whether routine `data` has an active (non-empty) wrap chain.
+    // Cost: O(1).
+    pub(crate) fn has_wrap_chain(&self, data: &crate::value::SubData) -> bool {
+        crate::value::RoutineCell::any_wrapped() && self.wrap_cell_of(data).has_wrappers()
     }
 
     /// Check whether we're already inside a wrap dispatch for a given sub.
@@ -337,168 +333,74 @@ impl Interpreter {
             .any(|f| f.sub_id == sub_id)
     }
 
-    /// Find the sub_id and Sub value for a function name that has an active wrap chain.
-    /// Returns the sub_id if a wrap chain exists for the given function name.
-    pub(crate) fn wrap_sub_id_for_name(&self, name: &str) -> Option<u64> {
-        let wraps = self.dispatch.wraps.read();
-        wraps
-            .sub_names
-            .iter()
-            .find(|(sub_id, sub_name)| {
-                *sub_name == name && wraps.chains.get(sub_id).is_some_and(|c| !c.is_empty())
-            })
-            .map(|(sub_id, _)| *sub_id)
-    }
-
-    /// The wrapped routine a call spelled `name` runs, if it is wrapped: the
-    /// one recorded under `name` itself, or, for a package-qualified call
-    /// (`GLOBAL::a()`, `Pkg::a()`), the one recorded under the bare name when
-    /// that routine is declared in the named package. The wrap is recorded
-    /// under the routine's bare name, but the lexical and the package entry
-    /// are one `Routine`, so every path to it runs the wrapper (#11350).
-    // Cost: O(w), w = wrapped routines.
+    /// The wrapped routine a call spelled `name` runs, if it is wrapped
+    /// (ADR-20889 W1): the chain lives on the routine the call reaches, so
+    /// this finds that routine as the call would -- the lexical `&name` in
+    /// scope, else the registered routine `name` resolves to (a qualified
+    /// `Pkg::a` included), else a routine reached by name only (a native
+    /// routine wrapped through its forwarding `Sub`) -- and answers it when
+    /// its cell holds wrappers.
+    // Cost: O(1) when nothing was wrapped; one env probe and one function
+    // resolution otherwise.
     pub(crate) fn wrapped_sub_for_call(&self, name: &str) -> Option<Value> {
-        if !self.any_routine_wrapped() {
+        if !crate::value::RoutineCell::any_wrapped() {
             return None;
         }
-        if self.wrap_sub_id_for_name(name).is_some() {
-            let sub = self.get_wrapped_sub(name)?;
-            if self.wrapped_sub_is_the_callee(&sub, name) {
-                return Some(sub);
-            }
-            // The bare-name entry belongs to a same-named routine of another
-            // package; the one this call reaches is recorded under its
-            // qualified name.
-            return self
-                .dispatch
-                .wraps
-                .read()
-                .name_to_sub
-                .iter()
-                .filter(|(key, _)| {
-                    key.as_str() != name
-                        && crate::qualified::is_qualified_str(key)
-                        && crate::qualified::unqualified_part(Symbol::intern(key)).as_str()
-                            == name
-                })
-                .map(|(_, sub)| sub)
-                .find(|sub| self.wrapped_sub_is_the_callee(sub, name))
-                .cloned();
-        }
-        let name = Symbol::intern(name);
-        if !crate::qualified::is_qualified(name) {
-            return None;
-        }
-        let bare = crate::qualified::unqualified_part(name);
-        self.wrap_sub_id_for_name(bare.as_str())?;
-        let sub = self.get_wrapped_sub(bare.as_str())?;
-        // A routine with roles mixed in (`$r does Native[...]`) is wrapped as
-        // that mixin; its package is the inner routine's.
-        let code = Self::unwrap_callable_mixin(sub.clone());
-        let ValueView::Sub(data) = code.view() else {
-            return None;
-        };
-        let declared = crate::qualified::qualified(data.package, bare);
-        // A call through a package's exported short name (`Inner::f()` for
-        // `module Inner is export` inside `unit module Outer`) reaches the same
-        // routine as its full spelling.
-        (declared == name
-            || self
-                .resolve_package_alias_prefix(name.as_str())
-                .is_some_and(|full| full == declared.as_str()))
-        .then(|| sub.clone())
-    }
-
-    /// Whether the routine wrapped under the bare name `name` is the one a
-    /// call spelled `name` reaches here. The wrap is recorded by bare name,
-    /// so a same-named routine of another package -- a local `our sub` that
-    /// shadows a `need`ed module's native one, whose `$!do` was bound -- must
-    /// not run the other routine's chain.
-    // Cost: O(1) expected: an env probe and one function resolution; O(f),
-    // f = registered functions, when only multi candidates answer the name.
-    fn wrapped_sub_is_the_callee(&self, sub: &Value, name: &str) -> bool {
-        let sub = Self::unwrap_callable_mixin(sub.clone());
-        let ValueView::Sub(wrapped) = sub.view() else {
-            return true;
-        };
-        if let Some(local) = self.env.get(&format!("&{name}"))
-            && let ValueView::Sub(local) = Self::unwrap_callable_mixin(local.clone()).view()
-            && local.package != wrapped.package
+        // The registered routine `name` resolves to is the one the call
+        // reaches; a lexical `&name` binding only when nothing is registered
+        // (`my &f = ...`, a code parameter). A closure clone of a scope
+        // routine registers on each entry with a cell of its own.
+        if let Some(kept) = self.dispatch.wraps.read().handle_routines.get(name)
+            && let ValueView::Sub(data) = Self::unwrap_callable_mixin(kept.clone()).view()
+            && data.routine_cell.has_wrappers()
         {
-            return false;
+            return Some(kept.clone());
         }
-        match self.resolve_function(name) {
-            Some(def) => def.package == wrapped.package,
-            // Only multi candidates answer the name here: the call reaches
-            // the wrapped routine only if it is one of them.
-            None if self.has_multi_function_unindexed(name) => {
-                self.routines()
-                    .has_multi_function(None, &[wrapped.package], name)
-            }
-            // Nothing registered answers `name` here. When `name` is also a
-            // core routine, the call is the core one unless the wrapped
-            // routine is reachable by scope -- imported, declared in this
-            // package, or global. A module-private `sub open` that was
-            // `.wrap`ped (or is native) must not capture the importing
-            // script's core `open` (#16010).
-            None => {
-                !Self::is_builtin_function(name)
-                    || self.env.contains_key(&format!("&{name}"))
-                    || self.env_key_imported_here(Symbol::intern(&format!("&{name}")))
-                    || crate::qualified::is_global_package(wrapped.package)
-                    || self.current_package_sym() == wrapped.package
-            }
+        if let Some(def) = self.resolve_function(name) {
+            return def
+                .routine_cell
+                .has_wrappers()
+                .then(|| self.sub_value_from_function_def((*def).clone()));
         }
+        if let Some(local) = self.env.get(&format!("&{name}"))
+            && let ValueView::Sub(data) = Self::unwrap_callable_mixin(local.clone()).view()
+            && crate::runtime::dispatch_state::handle_routine_name(&data).is_none()
+        {
+            return self.has_wrap_chain(&data).then(|| local.clone());
+        }
+        None
     }
 
     /// Whether ANY routine has been `.wrap`ped in this program.
     ///
     /// ADR-0110 §3.3's run-time guard: a statically linked TRIR call site must
     /// step aside for a wrapper, and a program that has never wrapped anything
-    /// — every program, almost always — pays one emptiness test for the
-    /// question.
+    /// — every program, almost always — pays one load for the question.
     #[inline]
     pub(crate) fn any_routine_wrapped(&self) -> bool {
         // A scope routine's static prototype carries a wrap its declaration
         // puts on the routine when it registers (ADR-20879 R1): a body that
         // would skip the registration (a TRIR chunk inlining the routine)
         // steps aside too.
-        let wraps = self.dispatch.wraps.read();
-        !wraps.name_to_sub.is_empty() || !wraps.site_prototypes.is_empty()
+        crate::value::RoutineCell::any_wrapped()
+            || !self.dispatch.wraps.read().site_prototypes.is_empty()
     }
 
-    /// The wrapper chain of `value`, a routine a lexical import bound as a
-    /// code object: the wrapped routine when `value` is the routine `.wrap`
-    /// was called on (the wrap is recorded by bare name, so the package must
-    /// agree), else `value` itself.
-    // Cost: O(1) in a program that wraps nothing; O(w) otherwise, w = wrapped routines.
-    pub(crate) fn wrapped_bound_routine(&self, value: Value) -> Value {
-        if !self.any_routine_wrapped() {
-            return value;
-        }
-        let inner = Self::unwrap_callable_mixin(value.clone());
-        let ValueView::Sub(data) = inner.view() else {
-            return value;
-        };
-        let Some(wrapped) = self.wrapped_sub_for_call(&data.name.resolve()) else {
-            return value;
-        };
-        let wrapped_inner = Self::unwrap_callable_mixin(wrapped.clone());
-        match wrapped_inner.view() {
-            ValueView::Sub(w) if w.package == data.package => wrapped,
-            _ => value,
+    /// The `Sub` id of `value`, a wrapped routine (0 for anything else): what
+    /// its wrap dispatch frame is keyed by.
+    // Cost: O(1).
+    pub(crate) fn wrapped_sub_value_id(value: &Value) -> u64 {
+        match Self::unwrap_callable_mixin(value.clone()).view() {
+            ValueView::Sub(data) => data.id,
+            _ => 0,
         }
     }
 
-    /// Whether the routine `name` currently carries a wrapper.
+    /// Whether the routine a call spelled `name` reaches currently carries a
+    /// wrapper.
+    // Cost: as [`Self::wrapped_sub_for_call`].
     pub(crate) fn routine_is_wrapped(&self, name: &str) -> bool {
-        self.dispatch.wraps.read().name_to_sub.contains_key(name)
-    }
-
-    /// Get the original wrapped Sub value for a function name.
-    /// Returns the Sub value stored when wrap was called, preserving the original sub_id.
-    pub(crate) fn get_wrapped_sub(&self, name: &str) -> Option<Value> {
-        self.dispatch.wraps.read().name_to_sub.get(name).cloned()
+        self.wrapped_sub_for_call(name).is_some()
     }
 
     /// A package variable by its qualified key. A key of a package not

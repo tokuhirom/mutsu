@@ -601,47 +601,6 @@ impl Interpreter {
             _ => None,
         }
     }
-
-    /// Drop named wrap state when a new declaration replaces the routine.
-    ///
-    /// `&name` creates a fresh `Sub` value, while named calls find the wrap
-    /// chain through these name-keyed tables. A later lexical declaration of
-    /// the same name (notably one compiled by `EVAL`) therefore has to retire
-    /// the old chain before it becomes the current registry entry; otherwise
-    /// calls to the new routine can still dispatch the old wrapper.
-    ///
-    /// Only the chains of routines of `package` are retired: a same-named
-    /// routine of a sibling package (`class A { sub nc ... }` next to
-    /// `class B { sub nc ... }`) is a different declaration and keeps its own.
-    pub(crate) fn clear_wrap_chains_for_name(&mut self, package: Symbol, name: &str) {
-        let cleared = self.dispatch.write_wraps(|wraps| {
-            let sub_ids: Vec<u64> = wraps
-                .sub_names
-                .iter()
-                .filter_map(|(sub_id, sub_name)| {
-                    (sub_name == name && wraps.id_is_in_package(*sub_id, package))
-                        .then_some(*sub_id)
-                })
-                .collect();
-            if sub_ids.is_empty() {
-                return false;
-            }
-            for sub_id in &sub_ids {
-                wraps.chains.remove(sub_id);
-            }
-            for sub_id in sub_ids {
-                wraps.drop_name_entries(sub_id, name);
-            }
-            wraps
-                .callable_ids
-                .remove(&crate::runtime::code_do_attr::wrap_ledger_name(package, name));
-            true
-        });
-        if !cleared {
-            return;
-        }
-        self.invalidate_fn_resolution();
-    }
 }
 
 /// Rename a code object in place, so every alias of it reports the new name.

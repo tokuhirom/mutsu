@@ -958,7 +958,7 @@ impl Interpreter {
             && data
                 .env
                 .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
-            && self.has_wrap_chain(data.id)
+            && self.has_wrap_chain(&data)
         {
             return self.call_sub_value(target, args);
         }
@@ -1022,7 +1022,7 @@ impl Interpreter {
         // (one-shot `wrap_skip_once`), runs the sub directly. A recursive
         // named call from inside the original re-enters the chain like Raku.
         if let ValueView::Sub(data) = target.view()
-            && self.has_wrap_chain(data.id)
+            && self.has_wrap_chain(&data)
         {
             return self.call_sub_value(target, args);
         }

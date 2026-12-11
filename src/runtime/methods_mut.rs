@@ -594,18 +594,20 @@ impl Interpreter {
             }
         }
         // Also update wrappers in wrap_chains that captured the old mixin
-        if self.dispatch.wraps.read().chains.is_empty()
-            && self.dispatch.wraps.read().name_to_sub.is_empty()
-        {
+        if !crate::value::RoutineCell::any_wrapped() {
             return;
         }
-        self.dispatch.write_wraps(|wraps| {
-            for chain in wraps.chains.values_mut() {
+        let cells: Vec<crate::value::RoutineCell> =
+            self.dispatch.wraps.read().wrapped_cells.values().cloned().collect();
+        for cell in cells {
+            cell.edit_wrappers(|chain| {
                 for (_handle_id, wrapper) in chain.iter_mut() {
                     Self::update_mixin_in_sub(old_mixins, new_mixin, wrapper);
                 }
-            }
-            for wrapper in wraps.name_to_sub.values_mut() {
+            });
+        }
+        self.dispatch.write_wraps(|wraps| {
+            for wrapper in wraps.handle_routines.values_mut() {
                 Self::update_mixin_in_sub(old_mixins, new_mixin, wrapper);
             }
         });

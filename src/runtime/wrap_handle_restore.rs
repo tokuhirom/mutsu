@@ -38,30 +38,26 @@ impl Interpreter {
                     .remove_method_wrap(&cls, &meth, idx, handle_id),
             ));
         }
-        let sub_id = attributes
-            .get("sub-id")
-            .and_then(|v| v.as_int().map(|i| i as u64));
-        if let (Some(sub_id), Some(handle_id)) = (sub_id, handle_id) {
-            let removed = self.dispatch.write_wraps(|wraps| {
-                let Some(chain) = wraps.chains.get_mut(&sub_id) else {
-                    return false;
-                };
+        // The routine's handle keeps the wrapped routine: the chain lives on
+        // it (ADR-20889 W1), however long the handle outlives its scope.
+        let wrapped = attributes
+            .get("wrapped-sub")
+            .map(|v| Self::unwrap_callable_mixin(v.clone()));
+        if let (Some(wrapped), Some(handle_id)) = (wrapped, handle_id)
+            && let ValueView::Sub(data) = wrapped.view()
+        {
+            let target = Value::sub_value(data.clone());
+            let removed = self.edit_wrap_chain(&target, &data, |chain| {
                 let before = chain.len();
                 chain.retain(|(hid, _)| *hid != handle_id);
-                let removed = chain.len() != before;
-                if chain.is_empty() {
-                    wraps.cleanup_name_entries(sub_id);
-                }
-                removed
+                chain.len() != before
             });
-            // Invalidate light-call caches so the sub re-resolves (see wrap).
-            self.invalidate_fn_resolution();
             // A second `.restore()` on an already-restored handle is a
             // no-op that answers `False`, not `True` again (raku).
             return Ok(Value::truth(removed));
         }
         Err(RuntimeError::new(
-            "Invalid WrapHandle: missing sub-id or handle-id",
+            "Invalid WrapHandle: missing wrapped routine or handle-id",
         ))
     
     }

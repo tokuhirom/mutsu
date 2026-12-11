@@ -110,7 +110,7 @@ impl Interpreter {
         let arity = self.stack.len() - start;
         if self.in_lvalue_assignment
             || data.is_decl_expr_thunk
-            || self.has_wrap_chain(data.id)
+            || self.has_wrap_chain(&data)
             || data
                 .env
                 .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())

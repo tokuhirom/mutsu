@@ -95,9 +95,7 @@ impl Interpreter {
                     && let ValueView::Sub(data) = val.view()
                 {
                     let wrappers = wrappers.to_vec();
-                    self.dispatch
-                        .wraps
-                        .write(|wraps| wraps.chains.insert(data.id, wrappers));
+                    self.edit_wrap_chain(&val, &data, |chain| *chain = wrappers);
                 }
             }
             // The value of a `multi` term is that candidate (see
