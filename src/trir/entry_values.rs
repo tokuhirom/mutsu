@@ -23,8 +23,9 @@ impl Interpreter {
         &mut self,
         cf: &CompiledFunction,
         args: &[Value],
-        caller_code: &CompiledCode,
+        caller_code: Option<&CompiledCode>,
         compiled_fns: &CompiledFns,
+        frame_lexical: bool,
     ) -> Option<Result<Value, RuntimeError>> {
         cf.trir.as_ref()?;
         // The hit path's admissions (`exec_call_func_op`): a junction
@@ -40,7 +41,7 @@ impl Interpreter {
         }
         let base = self.stack.len();
         self.stack.extend(args.iter().cloned());
-        let out = self.try_call_trir(cf, base, Some(caller_code), compiled_fns);
+        let out = self.try_call_trir_as(cf, base, caller_code, compiled_fns, frame_lexical);
         if out.is_none() {
             self.stack.truncate(base);
         }

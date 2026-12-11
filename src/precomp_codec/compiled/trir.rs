@@ -29,6 +29,7 @@ impl Encode for TrChunk {
             inline_regions,
             readonly_slots,
             copy_masks,
+            lexical_routines,
         } = self;
         ops.encode(encoder)?;
         constants.encode(encoder)?;
@@ -44,6 +45,10 @@ impl Encode for TrChunk {
         inline_regions.encode(encoder)?;
         readonly_slots.encode(encoder)?;
         copy_masks.encode(encoder)?;
+        lexical_routines
+            .get()
+            .map_or(&[][..], Vec::as_slice)
+            .encode(encoder)?;
         Ok(())
     }
 }
@@ -69,6 +74,14 @@ impl Decode<DecodeCtx> for TrChunk {
             inline_regions: Decode::decode(decoder)?,
             readonly_slots: Decode::decode(decoder)?,
             copy_masks: Decode::decode(decoder)?,
+            lexical_routines: {
+                let refs: Vec<crate::opcode::FrameLexicalRef> = Decode::decode(decoder)?;
+                let cell = std::sync::OnceLock::new();
+                if !refs.is_empty() {
+                    let _ = cell.set(refs);
+                }
+                cell
+            },
         })
     }
 }

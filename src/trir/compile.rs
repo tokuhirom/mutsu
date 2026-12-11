@@ -262,6 +262,7 @@ impl<'a> TrirCompiler<'a> {
             inline_regions: c.inline_regions,
             readonly_slots: c.readonly_slots,
             copy_masks,
+            lexical_routines: std::sync::OnceLock::new(),
         })
     }
 

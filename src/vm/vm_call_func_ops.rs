@@ -2635,7 +2635,8 @@ impl Interpreter {
                 if let Some(raw) = trir_args
                     && cf.trir.is_some()
                     && !self.has_multi_candidates_cached_sym(name_sym)
-                    && let Some(result) = self.try_call_trir_values(cf, raw, code, compiled_fns)
+                    && let Some(result) =
+                        self.try_call_trir_values(cf, raw, Some(code), compiled_fns, false)
                 {
                     let result = result?;
                     self.drain_and_reconcile_after_cached_call(code);
