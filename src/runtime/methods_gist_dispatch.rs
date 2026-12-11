@@ -83,6 +83,12 @@ impl Interpreter {
                             .any(|v| collection_contains_instance_seen(v, seen, depth + 1))
                     }
                     ValueView::Pair(_, v) => collection_contains_instance_seen(v, seen, depth + 1),
+                    // A Range renders its endpoints' gist: an object endpoint
+                    // (`0..^$real-object`) needs dispatch for it.
+                    ValueView::GenericRange { start, end, .. } => {
+                        collection_contains_instance_seen(start, seen, depth + 1)
+                            || collection_contains_instance_seen(end, seen, depth + 1)
+                    }
                     ValueView::ValuePair(k, v) => {
                         collection_contains_instance_seen(k, seen, depth + 1)
                             || collection_contains_instance_seen(v, seen, depth + 1)
