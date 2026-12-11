@@ -346,22 +346,29 @@ impl Interpreter {
         if !crate::value::RoutineCell::any_wrapped() {
             return None;
         }
+        // The registered routine `name` resolves to is the one the call
+        // reaches; a lexical `&name` binding only when nothing is registered
+        // (`my &f = ...`, a code parameter). A closure clone of a scope
+        // routine registers on each entry with a cell of its own.
+        if let Some(kept) = self.dispatch.wraps.read().handle_routines.get(name)
+            && let ValueView::Sub(data) = Self::unwrap_callable_mixin(kept.clone()).view()
+            && data.routine_cell.has_wrappers()
+        {
+            return Some(kept.clone());
+        }
+        if let Some(def) = self.resolve_function(name) {
+            return def
+                .routine_cell
+                .has_wrappers()
+                .then(|| self.sub_value_from_function_def((*def).clone()));
+        }
         if let Some(local) = self.env.get(&format!("&{name}"))
             && let ValueView::Sub(data) = Self::unwrap_callable_mixin(local.clone()).view()
-            && self.has_wrap_chain(&data)
+            && crate::runtime::dispatch_state::handle_routine_name(&data).is_none()
         {
-            return Some(local.clone());
+            return self.has_wrap_chain(&data).then(|| local.clone());
         }
-        if let Some(def) = self.resolve_function(name)
-            && def.routine_cell.has_wrappers()
-        {
-            return Some(self.sub_value_from_function_def((*def).clone()));
-        }
-        let kept = self.dispatch.wraps.read().handle_routines.get(name).cloned()?;
-        match Self::unwrap_callable_mixin(kept.clone()).view() {
-            ValueView::Sub(data) if data.routine_cell.has_wrappers() => Some(kept),
-            _ => None,
-        }
+        None
     }
 
     /// Whether ANY routine has been `.wrap`ped in this program.
@@ -377,6 +384,16 @@ impl Interpreter {
         // steps aside too.
         crate::value::RoutineCell::any_wrapped()
             || !self.dispatch.wraps.read().site_prototypes.is_empty()
+    }
+
+    /// The `Sub` id of `value`, a wrapped routine (0 for anything else): what
+    /// its wrap dispatch frame is keyed by.
+    // Cost: O(1).
+    pub(crate) fn wrapped_sub_value_id(value: &Value) -> u64 {
+        match Self::unwrap_callable_mixin(value.clone()).view() {
+            ValueView::Sub(data) => data.id,
+            _ => 0,
+        }
     }
 
     /// Whether the routine a call spelled `name` reaches currently carries a

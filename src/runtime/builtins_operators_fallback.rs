@@ -467,9 +467,8 @@ impl Interpreter {
             // bypass the wrapper entirely. `is_wrap_dispatching` lets the
             // wrapper's `callsame`/native delegate reach that table without
             // recursing.
-            if let Some(sub_id) = self.wrap_sub_id_for_name(name)
-                && !self.is_wrap_dispatching(sub_id)
-                && let Some(sub_val) = self.get_wrapped_sub(name)
+            if let Some(sub_val) = self.wrapped_sub_for_call(name)
+                && !self.is_wrap_dispatching(Self::wrapped_sub_value_id(&sub_val))
             {
                 return self.call_sub_value(sub_val, args.to_vec());
             }
@@ -602,9 +601,8 @@ impl Interpreter {
             return self.call_proto_function(&proto_name, &proto_def, args);
         }
         // Check wrap chain for named function calls
-        if let Some(sub_id) = self.wrap_sub_id_for_name(name)
-            && !self.is_wrap_dispatching(sub_id)
-            && let Some(sub_val) = self.get_wrapped_sub(name)
+        if let Some(sub_val) = self.wrapped_sub_for_call(name)
+            && !self.is_wrap_dispatching(Self::wrapped_sub_value_id(&sub_val))
         {
             return self.call_sub_value(sub_val, args.to_vec());
         }

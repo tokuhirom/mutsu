@@ -66,15 +66,6 @@ impl Interpreter {
         })
     }
 
-    /// Whether a role-body `sub` named `name` (body identity `identity`)
-    /// already had its traits applied by an earlier registration, so this one
-    /// keeps what they built (a bound `$!do` in its wrap chain included).
-    // Cost: O(n) for the key, plus one map probe.
-    pub(crate) fn role_body_sub_traits_recorded(&self, name: &str, identity: u64) -> bool {
-        self.role_body_sub_trait_key(name, identity)
-            .is_some_and(|key| self.registry().role_body_traited_subs.contains_key(&key))
-    }
-
     /// Give the routine just registered under `name` what its traits left at
     /// the first registration. `false` when this is the first registration
     /// (the caller runs the traits).

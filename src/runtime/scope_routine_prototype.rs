@@ -73,16 +73,23 @@ pub(crate) fn dispatchee_anchor<'a>(members: impl DoubleEndedIterator<Item = &'a
 }
 
 impl Interpreter {
-    /// Whether the routine `name` of `package` carries a name-keyed wrap
-    /// chain: one the prototype of a scope routine of that name could not be
-    /// told apart from.
-    // Cost: O(w), w = wrapped routines.
+    /// Whether the routine `name` of `package` that a call reaches here is
+    /// wrapped: the run's copy of a scope routine of that name could not be
+    /// told apart from it when its chain is taken.
+    // Cost: as `wrapped_sub_for_call`.
     pub(crate) fn routine_name_has_wrap_chain(&self, name: &str, package: Symbol) -> bool {
-        let wraps = self.dispatch.wraps.read();
-        wraps
-            .sub_names
-            .iter()
-            .any(|(id, n)| n == name && wraps.id_is_in_package(*id, package))
+        self.routine_is_wrapped(&Self::package_routine_spelling(name, package))
+    }
+
+    /// `name` as a call from `package` spells the routine: qualified for a
+    /// named package.
+    // Cost: O(n), n = length of the qualified name.
+    fn package_routine_spelling(name: &str, package: Symbol) -> String {
+        if crate::qualified::is_global_package(package) {
+            name.to_string()
+        } else {
+            crate::qualified::qualified_text(package.as_str(), name).as_str().to_string()
+        }
     }
 
     /// Start the routine `routine`, which the declaration at `site` has just
@@ -90,8 +97,8 @@ impl Interpreter {
     /// site's prototype: it carries the prototype's wrap chain under it, with
     /// whatever a run-time wrap of this very routine has put on top since. A
     /// site without a prototype changes nothing.
-    // Cost: O(1) when no prototype exists; otherwise O(w + c), w = wrapped
-    // routines, c = wrappers on the routine.
+    // Cost: O(1) when no prototype exists; otherwise O(c), c = wrappers on
+    // the routine.
     pub(crate) fn adopt_scope_routine_prototype(&mut self, site: u64, routine: &Value) {
         if site == 0 {
             return;
@@ -111,9 +118,7 @@ impl Interpreter {
         let ValueView::Sub(data) = inner.view() else {
             return;
         };
-        let (sub_id, func_name) = self.routine_wrap_key(&data);
-        self.dispatch.write_wraps(|wraps| {
-            let chain = wraps.chains.entry(sub_id).or_default();
+        self.edit_wrap_chain(routine, &data, |chain| {
             let added: Vec<(u64, Value)> = chain
                 .iter()
                 .filter(|(handle, _)| !wrappers.iter().any(|(h, _)| h == handle))
@@ -123,28 +128,23 @@ impl Interpreter {
             started.extend(added);
             *chain = started;
         });
-        self.note_routine_wrap_chain(sub_id, func_name, routine);
     }
 
     /// Take the wrap chain a parse-time `BEGIN` left on the routine `name` of
-    /// `package`, the run's copy of the declaration at `site`, off the
-    /// name-keyed tables and into the site's prototype.
-    // Cost: O(w + c), w = wrapped routines, c = wrappers on the routine.
+    /// `package`, the run's copy of the declaration at `site`, off that
+    /// routine and into the site's prototype.
+    // Cost: O(c) plus one function resolution, c = wrappers on the routine.
     pub(crate) fn take_scope_routine_prototype(&mut self, site: u64, name: &str, package: Symbol) {
-        let ledger_name = super::code_do_attr::wrap_ledger_name(package, name);
-        self.dispatch.write_wraps(|wraps| {
-            let ids: Vec<u64> = wraps
-                .sub_names
-                .iter()
-                .filter(|(id, n)| *n == name && wraps.id_is_in_package(**id, package))
-                .map(|(id, _)| *id)
-                .collect();
-            let mut wrappers = Vec::new();
-            for id in ids {
-                wrappers.extend(wraps.chains.remove(&id).unwrap_or_default());
-                wraps.drop_name_entries(id, name);
+        let spelled = Self::package_routine_spelling(name, package);
+        let wrappers = match self.resolve_function(&spelled) {
+            Some(def) => {
+                let wrappers = def.routine_cell.wrappers().unwrap_or_default();
+                def.routine_cell.edit_wrappers(Vec::clear);
+                wrappers
             }
-            wraps.callable_ids.remove(&ledger_name);
+            None => Vec::new(),
+        };
+        self.dispatch.write_wraps(|wraps| {
             let prototype = wraps.site_prototypes.entry(site).or_default();
             prototype.wrappers = wrappers;
             if prototype.wrappers.is_empty() && prototype.dispatchees.is_empty() {

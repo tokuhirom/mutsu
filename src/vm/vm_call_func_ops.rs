@@ -1606,7 +1606,7 @@ impl Interpreter {
             );
             let use_cache = !self.has_multi_candidates_cached_sym(name_sym);
             if use_cache
-                && self.wrap_sub_id_for_name(name_str).is_none()
+                && !self.routine_is_wrapped(name_str)
                 && !loan_env!(self, routine_is_test_assertion_by_name(name_str, &[]))
                 && let Some((cached_key, cached_fp, _)) = self
                     .caches
@@ -2193,11 +2193,6 @@ impl Interpreter {
                 Some(current) => CodeVarBinding::Bound(current),
                 None => CodeVarBinding::Routine(def),
             },
-            // A routine an import bound as a code object (a `proto`/`multi`
-            // family) runs its `.wrap` chain, as the by-name call does.
-            CodeVarBinding::Bound(value) => {
-                CodeVarBinding::Bound(self.wrapped_bound_routine(value))
-            }
             other => other,
         };
         if let CodeVarBinding::Routine(def) = &binding
@@ -2604,7 +2599,7 @@ impl Interpreter {
                     )
                     && !self.has_multi_candidates_cached_sym(name_sym)
                     && !loan_env!(self, routine_is_test_assertion_by_name(name, &args))
-                    && self.wrap_sub_id_for_name(name).is_none();
+                    && !self.routine_is_wrapped(name);
                 if positional_light {
                     let cur_pkg_sym = self.current_package_sym();
                     if self
@@ -2681,7 +2676,7 @@ impl Interpreter {
                         arg_sources.as_deref().map(Vec::as_slice),
                     )
                     && !loan_env!(self, routine_is_test_assertion_by_name(name, &args))
-                    && self.wrap_sub_id_for_name(name).is_none()
+                    && !self.routine_is_wrapped(name)
                 {
                     // Populate light-call cache so subsequent calls skip resolution
                     let cur_pkg_sym = self.current_package_sym();
@@ -2736,7 +2731,7 @@ impl Interpreter {
                         },
                     )
                     && !loan_env!(self, routine_is_test_assertion_by_name(name, &args))
-                    && self.wrap_sub_id_for_name(name).is_none()
+                    && !self.routine_is_wrapped(name)
                 {
                     self.note_multi_light_call(
                         name,

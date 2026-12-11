@@ -46,8 +46,11 @@ pub(crate) struct WrapTables {
 
 /// The name a forwarding `Sub` dispatches to, when `data` is one: a code
 /// value of a routine reached by name only (`routine_dispatch_sub`,
-/// `core_routine_sub`, an `.assuming` carrier), which has no registration
-/// cell of its own.
+/// `core_routine_sub`, a multi family's dispatcher), which has no
+/// registration cell of its own.
+// TODO: a multi family keyed by name shares its chain with a same-named
+// family of another scope; the proto's own registration cell is the right
+// home (ADR-20889 W1 step 4).
 // Cost: O(1), two env probes.
 pub(crate) fn handle_routine_name(data: &crate::value::SubData) -> Option<String> {
     // An `.assuming` carrier is a code object of its own.
@@ -57,10 +60,13 @@ pub(crate) fn handle_routine_name(data: &crate::value::SubData) -> Option<String
     {
         return None;
     }
-    let carrier = data.env.get("__mutsu_wrap_name").or_else(|| {
-        data.env
-            .get_sym(crate::symbol::wk::routine_name_marker())
-    })?;
+    // A multi family's dispatcher is built afresh for each `&name` mention;
+    // the family is one routine, as rakudo's proto is.
+    let carrier = data
+        .env
+        .get("__mutsu_wrap_name")
+        .or_else(|| data.env.get_sym(crate::symbol::wk::routine_name_marker()))
+        .or_else(|| data.env.get("__mutsu_multi_dispatch_name"))?;
     match carrier.view() {
         ValueView::Str(name) if !name.is_empty() => Some(name.to_string()),
         _ => None,

@@ -107,7 +107,7 @@ impl Interpreter {
             Some(code),
             trust,
         ) || loan_env!(self, routine_is_test_assertion_by_name(name, &args))
-            || self.wrap_sub_id_for_name(name).is_some()
+            || self.routine_is_wrapped(name)
         {
             return Ok(false);
         }

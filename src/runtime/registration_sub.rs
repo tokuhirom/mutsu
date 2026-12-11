@@ -1977,15 +1977,6 @@ impl Interpreter {
             } else {
                 self.dispatch.registered_fn_fingerprints.remove(&fq_sym);
             }
-            // A named wrap chain belongs to the declaration it wrapped, not
-            // to every later routine with the same name. Retire it before an
-            // EVAL-local redeclaration replaces the registry entry; named
-            // call dispatch otherwise finds the stale chain by name. A role
-            // body's sub re-registered for a later composition keeps the
-            // chain its traits built at the first one (#18097).
-            if !self.role_body_sub_traits_recorded(name, registration_identity(&arc)) {
-                self.clear_wrap_chains_for_name(Symbol::intern(&package), name);
-            }
             self.routines_mut().functions_mut().insert(fq_sym, arc);
             // Invalidate name-keyed resolution caches — one key moved (#8314).
             self.invalidate_fn_resolution_for_keys([fq_sym]);

@@ -60,7 +60,7 @@ impl Interpreter {
         if !self.light_plan_key_current(&entry.plan_key)
             || self.dispatch.empty_sig_proto_names.contains(&name_sym)
             || loan_env!(self, routine_is_test_assertion_by_name(name, args))
-            || self.wrap_sub_id_for_name(name).is_some()
+            || self.routine_is_wrapped(name)
         {
             return None;
         }

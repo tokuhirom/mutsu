@@ -33,7 +33,6 @@
 
 use super::*;
 use crate::gc::Gc;
-use crate::meta_ns::MetaNs;
 use crate::value::SubData;
 
 /// The wrap-chain handle id of a bound `$!do` body. `.wrap` handles count up
@@ -152,101 +151,10 @@ fn direct_code(data: &Gc<SubData>) -> Value {
 }
 
 impl Interpreter {
-    /// The wrap-chain key of routine `data`, plus its bare name for named-call
-    /// dispatch. A routine already wrapped by name keeps the key its first
-    /// wrap chose, because each `&foo` mention builds a fresh `Sub`. A routine
-    /// redefined since then (its registration callable id changed) drops the
-    /// stale chain and starts a new one under its own id.
-    // Cost: O(w), w = routines currently wrapped (a scan of `wrap_sub_names`).
-    pub(crate) fn routine_wrap_key(&mut self, data: &SubData) -> (u64, String) {
-        let func_name = data
-            .env
-            .get("__mutsu_wrap_name")
-            .map(Value::to_string_value)
-            .unwrap_or_else(|| data.name.resolve());
-        if func_name.is_empty() {
-            return (data.id, func_name);
-        }
-        let key = MetaNs::CallableId.key_pair_for_strs(&self.current_package(), &func_name);
-        let current_callable_id = self.registration_callable_id(key).or_else(|| {
-            let key = MetaNs::CallableId.key_pair_for_strs("GLOBAL", &func_name);
-            self.registration_callable_id(key)
-        });
-        // The wrap tables are keyed by bare name, so the callable-id ledger
-        // is keyed by it too -- qualified for a routine of a named package,
-        // so a same-named routine of a sibling package keeps its own record.
-        let ledger_name = wrap_ledger_name(data.package, &func_name);
-        // One write: the lookup of the routine's existing chain and the update
-        // that follows it must not interleave with another thread's wrap.
-        let sub_id = self.dispatch.write_wraps(|wraps| {
-            let mut sub_id = data.id;
-            if let Some((&old_id, _)) = wraps
-                .sub_names
-                .iter()
-                .find(|(id, n)| **n == func_name && wraps.id_is_in_package(**id, data.package))
-            {
-                let stored_callable_id = wraps.callable_ids.get(&ledger_name).copied().flatten();
-                let same_sub = match (stored_callable_id, current_callable_id) {
-                    (Some(stored), Some(current)) => stored == current,
-                    // If we can't tell, assume same.
-                    _ => true,
-                };
-                if same_sub {
-                    sub_id = old_id;
-                } else {
-                    // Redefined: clear the old wrap chain and mappings.
-                    wraps.chains.remove(&old_id);
-                    wraps.drop_name_entries(old_id, &func_name);
-                }
-            }
-            wraps.callable_ids.insert(ledger_name, current_callable_id);
-            sub_id
-        });
-        (sub_id, func_name)
-    }
-
-    /// Record that the chain under `sub_id` now changes what routine
-    /// `func_name` runs, so named calls dispatch through it. The name-keyed
-    /// call caches bypass `wrap_chains`, so the resolution generation is
-    /// bumped and the next call re-resolves.
-    // Cost: O(1) amortized, plus the cache invalidation.
-    pub(crate) fn note_routine_wrap_chain(
-        &mut self,
-        sub_id: u64,
-        func_name: String,
-        target: &Value,
-    ) {
-        self.invalidate_fn_resolution();
-        if !func_name.is_empty() {
-            let package = match Self::unwrap_callable_mixin(target.clone()).view() {
-                ValueView::Sub(d) => d.package,
-                _ => crate::symbol::wk::global_package(),
-            };
-            self.dispatch.write_wraps(|wraps| {
-                wraps.sub_names.insert(sub_id, func_name.clone());
-                wraps.sub_packages.insert(sub_id, package);
-                // The first Sub value for a bare name is the one kept under
-                // it: it carries the chain's key. A routine of a named package
-                // is also recorded under its qualified name, which is what
-                // tells it from a same-named routine of a sibling package.
-                if !crate::qualified::is_global_package(package) {
-                    wraps
-                        .name_to_sub
-                        .entry(wrap_ledger_name(package, &func_name))
-                        .or_insert_with(|| target.clone());
-                }
-                wraps
-                    .name_to_sub
-                    .entry(func_name)
-                    .or_insert_with(|| target.clone());
-            });
-        }
-    }
-
     /// The body bound to routine `data`'s `$!do`, if one was bound. Read-only:
     /// it does not touch the wrap tables.
-    // Cost: O(1) when nothing is wrapped; otherwise O(w + c), w = wrapped
-    // routines, c = wrappers on this routine.
+    // Cost: O(1) when nothing is wrapped; otherwise O(c), c = wrappers on
+    // this routine.
     fn bound_do_body(&self, data: &SubData) -> Option<Value> {
         if let Some((cls, meth, idx)) = method_do_slot(data) {
             return self
@@ -256,22 +164,7 @@ impl Interpreter {
                 .find(|(h, _)| *h == DO_BODY_HANDLE)
                 .map(|(_, body)| body.clone());
         }
-        let wraps = self.dispatch.wraps.read();
-        if wraps.chains.is_empty() {
-            return None;
-        }
-        let name = data
-            .env
-            .get("__mutsu_wrap_name")
-            .map(Value::to_string_value)
-            .unwrap_or_else(|| data.name.resolve());
-        let sub_id = wraps
-            .sub_names
-            .iter()
-            .find(|(_, n)| !name.is_empty() && **n == name)
-            .map_or(data.id, |(&id, _)| id);
-        let chain = wraps.chains.get(&sub_id)?;
-        chain
+        self.wrap_chain_of(data)?
             .iter()
             .find(|(h, _)| *h == DO_BODY_HANDLE)
             .map(|(_, body)| body.clone())
@@ -363,13 +256,10 @@ impl Interpreter {
                 .bind_method_do_body(&cls, &meth, idx, body);
             return Ok(());
         }
-        let (sub_id, func_name) = self.routine_wrap_key(data);
-        self.dispatch.write_wraps(|wraps| {
-            let chain = wraps.chains.entry(sub_id).or_default();
+        self.edit_wrap_chain(target, data, |chain| {
             chain.retain(|(h, _)| *h != DO_BODY_HANDLE);
             chain.insert(0, (DO_BODY_HANDLE, body));
         });
-        self.note_routine_wrap_chain(sub_id, func_name, target);
         Ok(())
     }
 
