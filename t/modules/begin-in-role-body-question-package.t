@@ -4,9 +4,9 @@ use Test;
 # class body that runs while the unit's prologue declares the class (a
 # prologue effect comes before it) names the class, as rakudo does (#20998).
 # A routine declared in a class body names the class too. The role tests
-# come first: a role the parse does not compose keeps every later `BEGIN` in
-# the prologue, where a role body's `BEGIN` reading `$?PACKAGE` runs per
-# composition instead (#21001).
+# come first, so their `BEGIN`s run at parse time: a role the parse does not
+# compose keeps every later `BEGIN` in the prologue
+# (t/oo/role/role-body-begin-runs-once-at-declaration.t covers that path).
 
 plan 7;
 

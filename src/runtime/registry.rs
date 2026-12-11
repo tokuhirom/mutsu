@@ -738,6 +738,10 @@ pub(crate) struct Registry {
     /// `proto sub f(|) {*}` declares one routine for the role — registering
     /// it again would be a redeclaration.
     pub(crate) role_registered_sub_protos: CowTable<std::collections::HashSet<(String, String)>>,
+    /// The role declarations (`RoleDef::role_id`) whose body `BEGIN`s have
+    /// run. A role declared in code registers each time the code runs, but
+    /// its `BEGIN`s run once (#21001).
+    pub(crate) role_body_begins_run: CowTable<std::collections::HashSet<u64>>,
     /// `my constant`s of a non-parametric role body a composition has already
     /// evaluated: (role, constant name). Rakudo initialises a `my constant`
     /// once, so a later composition reuses the persisted binding (#16255).
