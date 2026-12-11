@@ -225,6 +225,13 @@ impl RoutineBody {
         }
     }
 
+    /// The compiled routine this body adapts: one per declaration, shared by
+    /// every registration of it.
+    // Cost: O(1).
+    pub(crate) fn source(&self) -> &Arc<LazyFn> {
+        &self.source
+    }
+
     /// The adapted body, producing it on the first call.
     // Cost: O(n) on the first call, n = size of the body's metadata; O(1) after.
     pub(crate) fn get(&self) -> &Arc<CompiledFunction> {

@@ -120,6 +120,10 @@ struct Inner {
     /// nameless stand-in answers `is_dispatcher` as the proto it becomes
     /// (ADR-19903, #19949).
     proto_stand_in: AtomicBool,
+    /// The cell of the multi family this routine anchors (the first-declared
+    /// candidate of its family): the family's dispatcher, built afresh for
+    /// each `&name` mention, keeps its `.wrap` chain here (ADR-20889 W1).
+    family: std::sync::OnceLock<RoutineCell>,
 }
 
 /// Set once any routine has had a composition stored; never cleared. A
@@ -191,6 +195,13 @@ impl RoutineCell {
     // Cost: O(1).
     pub(crate) fn note_method_family(&self, owner: Symbol, name: Symbol) {
         let _ = self.0.method_family.set((owner, name));
+    }
+
+    /// The cell of the multi family whose first-declared candidate this
+    /// routine is, taken from `init` on first use.
+    // Cost: O(1) plus `init` on first use.
+    pub(crate) fn family_cell(&self, init: impl FnOnce() -> RoutineCell) -> RoutineCell {
+        self.0.family.get_or_init(init).clone()
     }
 
     // Cost: O(1).
@@ -419,6 +430,11 @@ impl RoutineCell {
     // Cost: O(c), c = entries of the wrap chain.
     pub(crate) fn forked(&self) -> Self {
         let fresh = Self::default();
+        // A clone of a candidate is still its family's anchor: rakudo's
+        // family proto is one object per declaration, not per scope entry.
+        if let Some(family) = self.0.family.get() {
+            let _ = fresh.0.family.set(family.clone());
+        }
         if let Some((owner, name)) = self.method_family() {
             fresh.note_method_family(owner, name);
         }

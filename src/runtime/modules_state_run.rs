@@ -3,6 +3,7 @@ mod bound_decont_names;
 pub(crate) mod control_state;
 pub(crate) mod declarator_docs;
 pub(crate) mod dispatch_state;
+pub(crate) mod wrap_tables;
 pub(crate) mod scope_routine_prototype;
 pub(crate) mod io_state;
 pub(crate) mod lexical_state;

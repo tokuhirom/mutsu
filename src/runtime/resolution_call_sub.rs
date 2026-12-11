@@ -1027,7 +1027,7 @@ impl Interpreter {
                 // Add the original sub at the end
                 remaining.push(Value::sub_value(data.clone()));
                 let frame = super::WrapDispatchFrame {
-                    sub_id: data.id,
+                    sub_id: Self::wrap_frame_id(&data),
                     remaining,
                     args: sanitized_args.clone(),
                     arg_sources: self.pending_call_arg_sources().cloned(),
