@@ -351,7 +351,9 @@ fn capture(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError
 fn clone(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
         ValueView::Sub(data) => Some(Ok(closure_clone(&data))),
-        _ => Some(Ok(method_object_clone(target).unwrap_or_else(|| target.clone()))),
+        _ => Some(Ok(
+            method_object_clone(target).unwrap_or_else(|| target.clone())
+        )),
     }
 }
 
