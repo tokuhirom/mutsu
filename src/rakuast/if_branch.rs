@@ -49,9 +49,19 @@ fn is_simple_if_binding(param: &ParamDef) -> bool {
 /// to the real signature binder as an argument.
 const IF_BIND_TMP_PREFIX: &str = "__mutsu_if_bind_";
 
+/// The name prefix of the hidden scalar that is handed to a pointy `if`'s
+/// real signature binder as its one argument. It extends
+/// [`IF_BIND_TMP_PREFIX`], so [`is_if_bind_tmp`] holds for it too.
+const IF_BIND_ARG_PREFIX: &str = "__mutsu_if_bind_arg_";
+
 fn next_if_bind_tmp_name() -> String {
     let tmp_idx = IF_BIND_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     format!("${IF_BIND_TMP_PREFIX}{tmp_idx}")
+}
+
+fn next_if_bind_arg_name() -> String {
+    let tmp_idx = IF_BIND_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("${IF_BIND_ARG_PREFIX}{tmp_idx}")
 }
 
 /// Whether `name` (sigil-less) is the hidden condition scalar of
@@ -61,6 +71,16 @@ fn next_if_bind_tmp_name() -> String {
 // Cost: O(1).
 pub(crate) fn is_if_bind_tmp(name: &str) -> bool {
     name.starts_with(IF_BIND_TMP_PREFIX)
+}
+
+/// Whether `name` (sigil-less) is the hidden scalar passed to a pointy `if`'s
+/// signature binder ([`next_if_bind_arg_name`]). It is BOUND to the condition
+/// (`:=`), not assigned, so an `is rw` parameter binds the condition's own
+/// container (#20932), and a condition that is a bare value stays one: the
+/// binder then refuses it for `is rw`, as rakudo does.
+// Cost: O(1).
+pub(crate) fn is_if_bind_arg_tmp(name: &str) -> bool {
+    name.starts_with(IF_BIND_ARG_PREFIX)
 }
 
 /// The expansion of `if COND -> PARAMS { BODY }`: the `binding_var` the
@@ -116,7 +136,7 @@ fn expand_if_pointy(
         return (Some(name), then_branch);
     }
 
-    let source_binding = next_if_bind_tmp_name();
+    let source_binding = next_if_bind_arg_name();
     let source_expr = Expr::Var(source_binding.trim_start_matches('$').to_string());
     // The condition is ONE argument. `if (1, 2) -> $a, $b` is "expected 2
     // arguments but got 1" in rakudo, not a two-way bind -- the clause receives
