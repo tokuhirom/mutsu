@@ -1129,6 +1129,14 @@ impl Compiler {
         // name the body itself declares `our` is a package variable there.
         let mut body_lexicals = Self::package_body_lexical_names(body);
         let body_our_names = Self::package_body_our_names(body);
+        // A package declared in a package body: the outer body's chunk names
+        // these as lexicals, and so does the inner one's (#21002).
+        body_lexicals.extend(
+            self.package_body_lexicals
+                .iter()
+                .filter(|name| !body_our_names.contains(name.as_str()))
+                .cloned(),
+        );
         body_lexicals.extend(
             self.local_map
                 .keys()
