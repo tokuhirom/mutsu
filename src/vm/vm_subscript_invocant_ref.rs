@@ -91,9 +91,7 @@ impl Interpreter {
             }
             return Ok(());
         }
-        if (vivify
-            || want_cell
-            || crate::runtime::raw_invocant::any_raw_invocant_method_possible())
+        if (vivify || want_cell || crate::runtime::raw_invocant::any_raw_invocant_method_possible())
             && let Some(cell) = self.take_subscript_element_cell(is_positional, vivify)
         {
             if vivify {

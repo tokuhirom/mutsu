@@ -2245,9 +2245,7 @@ impl Interpreter {
                     let mut place = match &receiver_cell {
                         Some(cell)
                             if undefined_element
-                                || crate::builtins::method_table::writes_receiver_value(
-                                    method,
-                                ) =>
+                                || crate::builtins::method_table::writes_receiver_value(method) =>
                         {
                             crate::builtins::method_table::ReceiverPlace::cell(cell, &detached)
                         }
