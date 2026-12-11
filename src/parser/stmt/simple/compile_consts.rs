@@ -226,7 +226,11 @@ pub(crate) fn mark_current_scope_routine_body() {
 /// [`mark_current_scope_routine_body`]).
 // Cost: O(1).
 pub(in crate::parser) fn current_scope_is_routine_body() -> bool {
-    SCOPES.with(|s| s.borrow().last().is_some_and(|current| current.is_routine_body))
+    SCOPES.with(|s| {
+        s.borrow()
+            .last()
+            .is_some_and(|current| current.is_routine_body)
+    })
 }
 
 /// Whether a bare anonymous-state variable is inside a block nested below a

@@ -55,7 +55,10 @@ pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String>
         UnitBegin::Ran(mut replay) => {
             // A nested one's replay ends with the value its block gave,
             // which the declaration does not use.
-            if matches!(replay.last(), Some(Stmt::Expr(crate::ast::Expr::Literal(_)))) {
+            if matches!(
+                replay.last(),
+                Some(Stmt::Expr(crate::ast::Expr::Literal(_)))
+            ) {
                 replay.pop();
             }
             // A handler that assigned through `.var` left a plain value in

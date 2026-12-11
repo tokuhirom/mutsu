@@ -72,9 +72,7 @@ pub(crate) fn liftable_traits(stmt: &Stmt, allow_init: bool) -> Option<(String, 
     else {
         return None;
     };
-    if name.starts_with('&')
-        || (*has_initializer && !allow_init)
-    {
+    if name.starts_with('&') || (*has_initializer && !allow_init) {
         return None;
     }
     let applied: Vec<_> = custom_traits
@@ -157,7 +155,8 @@ pub(crate) fn entry_phasers(name: &str, site: &str) -> Vec<Stmt> {
                 body.push(Stmt::Expr(Expr::Literal(crate::value::Value::TRUE)));
                 crate::symbol::Symbol::intern("{ ... }")
             });
-            Stmt::Phaser { spans: Default::default(),
+            Stmt::Phaser {
+                spans: Default::default(),
                 kind: kind.clone(),
                 body,
                 condition,
