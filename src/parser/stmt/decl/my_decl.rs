@@ -1,4 +1,3 @@
-use super::super::super::expr::expression;
 use super::super::super::helpers::{ws, ws1};
 use super::super::super::parse_result::{PError, PResult};
 use super::super::idents::qualified_ident;
@@ -852,7 +851,9 @@ fn parse_variable_traits<'a>(
     // Optional `where` constraint on variable: my $x where * > 0
     let where_constraint = if let Some(r) = keyword("where", rest) {
         let (r, _) = ws(r)?;
-        let (r, pred) = expression(r)?;
+        // An unparenthesized assignment introduces the declaration's
+        // initializer, even if the predicate is itself a code variable.
+        let (r, pred) = crate::parser::expr::expression_no_assign(r)?;
         let (r, _) = ws(r)?;
         rest = r;
         Some(Box::new(pred))
