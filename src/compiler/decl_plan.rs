@@ -154,6 +154,10 @@ impl Compiler {
     ) -> Compiler {
         let mut chunk_compiler = self.new_decl_chunk_compiler();
         chunk_compiler.set_current_package(package.to_string());
+        // The chunk's code runs in `package`: its `$?PACKAGE`, and that of a
+        // routine or `BEGIN` it declares, names `package`, not the scope the
+        // declaration sits in (#20998).
+        chunk_compiler.enclosing_package = Some(package.to_string());
         chunk_compiler.static_class = static_class.map(|(name, _)| name.to_string());
         chunk_compiler.static_class_hidden = static_class.is_some_and(|(_, hidden)| hidden);
         chunk_compiler.class_body_static_code_vars = class_body_static_code_vars.clone();

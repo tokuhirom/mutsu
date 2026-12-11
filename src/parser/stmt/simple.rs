@@ -71,6 +71,7 @@ pub(in crate::parser) use begin_at_parse::{
 };
 pub(in crate::parser) use begin_package_ours::unit_package_our_var;
 pub(in crate::parser) use begin_trace::trace_effect_reason;
+use begin_var_traits::innermost_role_body;
 pub(in crate::parser) use begin_var_traits::{enter_role_body, run_var_traits};
 pub(in crate::parser) use outer_vars::note_scope_var_decl;
 pub(crate) use outer_vars::visible_scope_vars;
@@ -571,6 +572,34 @@ pub(in crate::parser) fn parsing_packages() -> Vec<(String, String)> {
         }
         names
     })
+}
+
+/// The full name of the innermost package-like body around the parse
+/// position, a role's included: what `$?PACKAGE` names there (#20998). A
+/// type declared in a role body is named under the role.
+// Cost: O(d), d = enclosing package depth.
+pub(in crate::parser) fn parsing_package_scope() -> Option<String> {
+    PACKAGE_PATH.with(|path| {
+        let path = path.borrow();
+        match innermost_role_body() {
+            Some((role, depth)) if depth >= path.len() => Some(role),
+            Some((role, depth)) => Some(format!("{role}::{}", path[depth..].join("::"))),
+            None => (!path.is_empty()).then(|| path.join("::")),
+        }
+    })
+}
+
+/// The full name a role declared here as `name` goes by, and the depth of
+/// the package path its body opens at.
+// Cost: O(d), d = enclosing package depth.
+pub(in crate::parser) fn role_full_name(name: &str) -> (String, usize) {
+    let name = name.strip_prefix("GLOBAL::").unwrap_or(name);
+    let depth = PACKAGE_PATH.with(|path| path.borrow().len());
+    let full = match parsing_package_scope() {
+        Some(scope) => format!("{scope}::{name}"),
+        None => name.to_string(),
+    };
+    (full, depth)
 }
 
 pub(in crate::parser) fn restore_package_path(path: Vec<String>) {

@@ -101,14 +101,23 @@ pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String>
 }
 
 thread_local! {
-    /// How many role bodies enclose the parse position.
-    static ROLE_BODY_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The role bodies that enclose the parse position, innermost last: each
+    /// role's full name, and the depth of the package path its body opened at.
+    static ROLE_BODIES: std::cell::RefCell<Vec<(String, usize)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Whether the parse position is inside a role body.
 // Cost: O(1).
 fn in_role_body() -> bool {
-    ROLE_BODY_DEPTH.with(|d| d.get() > 0)
+    ROLE_BODIES.with(|r| !r.borrow().is_empty())
+}
+
+/// The innermost role body around the parse position: the role's full name
+/// and the depth of the package path its body opened at.
+// Cost: O(|name|).
+pub(in crate::parser) fn innermost_role_body() -> Option<(String, usize)> {
+    ROLE_BODIES.with(|r| r.borrow().last().cloned())
 }
 
 /// Held while the parser reads a role body (see [`enter_role_body`]).
@@ -116,14 +125,17 @@ pub(in crate::parser) struct RoleBodyGuard(());
 
 impl Drop for RoleBodyGuard {
     fn drop(&mut self) {
-        ROLE_BODY_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+        ROLE_BODIES.with(|r| {
+            r.borrow_mut().pop();
+        });
     }
 }
 
-/// Mark the parse position as inside a role body until the guard drops: a
-/// variable trait there keeps its owner (`Sub`) for the prologue.
-// Cost: O(1).
-pub(in crate::parser) fn enter_role_body() -> RoleBodyGuard {
-    ROLE_BODY_DEPTH.with(|d| d.set(d.get() + 1));
+/// Mark the parse position as inside the body of the role `full_name` until
+/// the guard drops: a variable trait there keeps its owner (`Sub`) for the
+/// prologue, and a parse-time `BEGIN` there names the role as `$?PACKAGE`.
+// Cost: O(|full_name|).
+pub(in crate::parser) fn enter_role_body(full_name: String, package_depth: usize) -> RoleBodyGuard {
+    ROLE_BODIES.with(|r| r.borrow_mut().push((full_name, package_depth)));
     RoleBodyGuard(())
 }
