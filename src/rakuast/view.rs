@@ -594,6 +594,10 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                             // The operator-precedence record the parser derives
                             // from `is assoc` / `is tighter`; lowering rebuilds it.
                             && t != OP_PREC_TRAIT
+                            // The scope depth the parse stamps on a nested
+                            // `multi` (#20983): a lowered one counts as a
+                            // top-level candidate, as an `EVAL`'s does.
+                            && t != crate::compile_time_loader::PARSE_SCOPE_DEPTH_TRAIT
                     }),
                     "sub with an internal trait",
                 ),
