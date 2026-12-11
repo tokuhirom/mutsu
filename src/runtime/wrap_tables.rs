@@ -138,10 +138,10 @@ impl Interpreter {
     /// declaration of `cand`, whichever registration of it this is.
     // Cost: O(1).
     pub(crate) fn family_cell_of(&self, cand: &FunctionDef) -> crate::value::RoutineCell {
-        if let Some(code) = &cand.dispatchee {
-            if let ValueView::Sub(data) = code.view() {
-                return data.routine_cell.family_cell(Default::default);
-            }
+        if let Some(code) = &cand.dispatchee
+            && let ValueView::Sub(data) = code.view()
+        {
+            return data.routine_cell.family_cell(Default::default);
         }
         cand.routine_cell.family_cell(|| {
             let Some(body) = cand.compiled.as_ref().map(|body| body.source()) else {
