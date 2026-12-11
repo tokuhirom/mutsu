@@ -83,6 +83,7 @@ impl<'ast> Visit<'ast> for Finder {
             } => {
                 (constant.is_some()
                     && !matches!(expr, Expr::Literal(_))
+                    && !matches!(expr, Expr::BareWord(word) if names_type(word))
                     && !matches!(expr, Expr::PhaserExpr { kind: PhaserKind::Begin, body } if is_replay(body)))
                     // An `is default(...)` of a literal on a scalar is the
                     // static state of its pad container (ADR-20414 B1).
@@ -233,4 +234,18 @@ fn is_inert_pragma(module: &str) -> bool {
                 | "oo"
                 | "class"
         )
+}
+
+/// Whether the bareword `word` names a type the parse knows: a core type, a
+/// type the unit declared, or a package whose body is being parsed. A
+/// constant initialized with one (`constant S = C`) is a type alias, which
+/// the compiler resolves; the prologue runs nothing for it (#20617). Any
+/// other bareword may be a call, which may have effects.
+// Cost: O(k + d²), k = length of `word`, d = enclosing package depth.
+fn names_type(word: &str) -> bool {
+    crate::known_types::is_known_type_constraint(word)
+        || super::is_user_declared_type(word)
+        || super::parsing_packages()
+            .iter()
+            .any(|(short, full)| short == word || full == word)
 }
