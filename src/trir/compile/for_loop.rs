@@ -77,12 +77,32 @@ impl TrirCompiler<'_> {
             self.note_decline(|| "a `for` loop over this iterable form".to_string());
             return None;
         }
-        let it = self.compile_expr(iterable)?;
+        // `for X.list`: the `.list` is called by `ForInit`, which reads a
+        // gather `Seq`'s list lazily as the bytecode `CallMethod` does. The
+        // receiver is read for its value, as a method receiver is.
+        let list_receiver = match iterable {
+            crate::ast::Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                ..
+            } if args.is_empty() && name.as_str() == "list" => Some(target.as_ref()),
+            _ => None,
+        };
+        let it = match list_receiver {
+            Some(target) => self.compile_nqp_operand(target)?,
+            None => self.compile_expr(iterable)?,
+        };
         self.coerce(it, TrKind::Obj)?;
         let n = self.n_obj;
         let iter = self.alloc(&format!("\u{0}for-iter-{n}"), TrKind::Obj);
         let pos = self.alloc(&format!("\u{0}for-pos-{n}"), TrKind::Int);
-        self.ops.push(TrOp::ForInit { iter, pos });
+        self.ops.push(TrOp::ForInit {
+            iter,
+            pos,
+            via_list: list_receiver.is_some(),
+        });
         // The body is its own scope: a `my` in it, and the topic, are gone
         // once the loop is left.
         let saved = self.locals.clone();

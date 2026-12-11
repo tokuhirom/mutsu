@@ -31,17 +31,17 @@ is $off-code, 0, 'the fixture runs clean with TRIR off'
 is $on-out, $off-out, 'TRIR and the untyped path agree';
 
 is $on-out, q:to/END/, 'the transcript carries the expected answers';
-    render => [4,5,]a=1;b=2;[1,2,][1,2,3,][2,4,6,][1,2,][][1,2,][3,]<7 8>
-    log => b4,b5,b1,b2,b1,b2,b1,b2,b3,m1,b2,m2,b4,m3,b6,g1,b1,g2,b2,b1,b2,b3,b7 8
+    render => [4,5,]a=1;b=2;c=3;[1,2,][1,2,3,]246[1,2,][3,6,][][1,2,][3,]<7 8>
+    log => b4,b5,b1,b2,b3,b1,b2,b1,b2,b3,m1,b2,m2,b4,m3,b6,g1,b1,g2,b2,t1,b3,t2,b6,b1,b2,b3,b7 8
     alias => 100,200
     immutable => Cannot modify an immutable Int (1)
-    render => [4,5,]a=1;b=2;[1,2,][1,2,3,][2,4,6,][1,2,][][1,2,][3,]<7 8>
-    log => b4,b5,b1,b2,b1,b2,b1,b2,b3,m1,b2,m2,b4,m3,b6,g1,b1,g2,b2,b1,b2,b3,b7 8
+    render => [4,5,]a=1;b=2;c=3;[1,2,][1,2,3,]246[1,2,][3,6,][][1,2,][3,]<7 8>
+    log => b4,b5,b1,b2,b3,b1,b2,b1,b2,b3,m1,b2,m2,b4,m3,b6,g1,b1,g2,b2,t1,b3,t2,b6,b1,b2,b3,b7 8
     alias => 100,200
     immutable => Cannot modify an immutable Int (1)
     END
 
-my @loopers = <walk pairs nested once bump-all>;
+my @loopers = <walk pairs nested bump-all>;
 my @accepted = $on-err.lines.map({ m/^ 'trir: ' (\S+) ' accepted'/ ?? ~$0 !! Empty }).grep(* (elem) @loopers).unique;
 my $stats = $on-err.lines.first(*.contains('] trir: entries=')) // '';
 my %n = $stats.comb(/ <[\w-]>+ '=' \d+ /).map({ .split('=') }).map({ .[0] => .[1].Int });

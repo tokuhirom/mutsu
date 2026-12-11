@@ -6,9 +6,12 @@ use nqp;
 # least twice.
 
 # A list walker over the enclosing activation's `str` array: a `List`, an
-# `Array`, a `Hash`'s pairs, a `Range`, a lazy `.map` (whose callback and
-# the body interleave), a gather, an empty list and an itemized value.
+# `Array`, a list of pairs, a `Hash`, a `Range`, a lazy `.map` and a gather
+# (whose side effects and the body interleave), an empty list and an
+# itemized value.
 my @log;
+# A class whose `.list` is a lazy Seq: iterated through its `.iterator`.
+class Trip { method list { (1..2).map({ @log.push("t$_"); $_ * 3 }) } }
 sub render(\x) {
     my str @out;
     # Logs each element, so a lazy source's interleaving with the loop
@@ -23,11 +26,16 @@ sub render(\x) {
         nqp::push_s(@out, ']');
     }
     sub pairs(\associative --> Nil) {
-        for associative.sort {
+        for associative.list {
             nqp::push_s(@out, .key.Str);
             nqp::push_s(@out, '=');
             one(.value);
             nqp::push_s(@out, ';');
+        }
+    }
+    sub walk-seq(\seq --> Nil) {
+        for seq {
+            one($_);
         }
     }
     sub nested(\rows --> Nil) {
@@ -43,11 +51,13 @@ sub render(\x) {
         }
     }
     walk(x);
-    pairs(%(a => 1, b => 2));
+    pairs((a => 1, b => 2));
+    pairs(%(c => 3));
     walk((1, 2).List);
     walk(1..3);
-    walk((1..3).map({ @log.push("m$_"); $_ * 2 }));
+    walk-seq((1..3).map({ @log.push("m$_"); $_ * 2 }));
     walk(gather { for 1..2 { @log.push("g$_"); take $_ } });
+    walk(Trip.new);
     walk(());
     nested([[1, 2], [3]]);
     once($(7, 8));

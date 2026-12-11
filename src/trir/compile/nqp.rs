@@ -222,7 +222,15 @@ impl TrirCompiler<'_> {
         {
             for (a, k) in args.iter().zip(want) {
                 let got = self.compile_nqp_operand(a)?;
-                self.coerce(got, *k)?;
+                // A boxed operand of an `_i` form is read by `nqp`'s own
+                // `iarg` coercion (`to_int`), wherever it came from -- a free
+                // `int` variable (`nqp::sub_i(..., $spacing)`) included -- so
+                // `UnboxI`, which is that coercion, is exact here.
+                if got == TrKind::Obj && *k == TrKind::Int {
+                    self.ops.push(TrOp::UnboxI);
+                } else {
+                    self.coerce(got, *k)?;
+                }
             }
             self.ops.extend_from_slice(emit);
             self.nqp_sourced = true;

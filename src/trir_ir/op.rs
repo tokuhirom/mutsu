@@ -612,12 +612,15 @@ pub(crate) enum TrOp {
     MethodGen(u32),
 
     // ---- `for` with the implicit topic (ADR-20992 B.2, `compile/for_loop.rs`) ----
-    /// Pop the iterable and start iterating it: a plain `List` / `Array` is
-    /// kept in boxed slot `iter` and read in place from native slot `pos` =
-    /// 0; anything else stores its `.iterator` in `iter` and -1 in `pos`.
+    /// Pop the iterable and start iterating it: a plain `List` / `Array` or a
+    /// lazy list is kept in boxed slot `iter` and read from index `pos` = 0
+    /// (native slot); anything else stores its `.iterator` in `iter` and -1
+    /// in `pos`. `via_list`: the iterable is the receiver of `.list`
+    /// (`for X.list`), called here (`exec_for.rs`).
     ForInit {
         iter: u16,
         pos: u16,
+        via_list: bool,
     },
     /// Bind the next element to boxed slot `topic` -- the element's
     /// container when `alias` and the source is an aliasable `Array` -- or
