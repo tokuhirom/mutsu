@@ -44,7 +44,7 @@ multi r(Int $x) { "r-int" }
     }
 }
 is r(1), 'r-int', 'the outer family was never wrapped';
-multi r(Num $x) { "r-num-outer" }
+multi r(Bool $x) { "r-bool-outer" }
 
 # The scope family is one object per declaration, not per entry of the scope.
 sub s() {
