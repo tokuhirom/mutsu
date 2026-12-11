@@ -272,6 +272,18 @@ impl Interpreter {
                     None => Ok(None),
                 }
             }
+            // A Range with a `Real`-object endpoint joins its elements, which
+            // the pure `join_flat` cannot list (#20942).
+            ValueView::GenericRange { .. } if Self::is_object_endpoint_range(value) => {
+                let expanded = self.object_endpoint_range_for_str(value.clone())?;
+                if Self::is_object_endpoint_range(&expanded) {
+                    return Ok(None);
+                }
+                Ok(Some(
+                    self.join_prerender_user_stringifier(&expanded)?
+                        .unwrap_or(expanded),
+                ))
+            }
             // A user `^find_method` answers `.Str` (`find_method_intercept`).
             ValueView::Instance { .. } | ValueView::Package(_)
                 if let Some(r) = self.user_find_method_stringify(value, "Str") =>
@@ -287,7 +299,9 @@ impl Interpreter {
             }
             ValueView::Instance { class_name, .. } => {
                 let cn = class_name.resolve();
-                if self.has_user_method(&cn, "Str") {
+                // A user class doing `Real` stringifies through `Real.Str`
+                // (`self.Bridge.Str`), which the pure renderer cannot call.
+                if self.has_user_method(&cn, "Str") || self.is_real_object(value) {
                     let r = self.call_method_with_values(value.clone(), "Str", vec![])?;
                     return Ok(Some(Value::str(crate::runtime::unbox_str_answer(&r)?)));
                 }

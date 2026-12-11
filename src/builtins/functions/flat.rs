@@ -38,6 +38,12 @@ pub(crate) fn join_needs_interpreter(v: &Value) -> bool {
         // interpreter can, and `to_str_context` would render it as "".
         ValueView::LazyList(_) | ValueView::LazyThunk(_) => true,
         ValueView::Seq(items) if items.awaits_vm_reify() => true,
+        // A Range with an object endpoint lists its elements through the
+        // object's `.Bridge`, which only the interpreter can call (#20942).
+        ValueView::GenericRange { start, end, .. } => {
+            matches!(start.view(), ValueView::Instance { .. })
+                || matches!(end.view(), ValueView::Instance { .. })
+        }
         // Exactly one level, no recursion past the cell: the bind puts the
         // Proxy directly behind it, whereas a cell holding a structure may be a
         // self-reference and following it walks the cycle forever.

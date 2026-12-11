@@ -387,6 +387,13 @@ impl Interpreter {
         v: &Value,
         lines: &mut Vec<String>,
     ) -> Result<(), RuntimeError> {
+        // A Range with a `Real`-object endpoint renders its elements.
+        if Self::is_object_endpoint_range(v) {
+            let expanded = self.object_endpoint_range_for_str(v.clone())?;
+            if !Self::is_object_endpoint_range(&expanded) {
+                return self.collect_put_lines(&expanded, lines);
+            }
+        }
         match v.view() {
             ValueView::Junction { values, .. } => {
                 for elem in values.iter() {
@@ -405,6 +412,13 @@ impl Interpreter {
 
     /// Recursively collect .Str output from a value, threading through Junctions.
     fn collect_str_threaded(&mut self, v: &Value, out: &mut String) -> Result<(), RuntimeError> {
+        // A Range with a `Real`-object endpoint renders its elements.
+        if Self::is_object_endpoint_range(v) {
+            let expanded = self.object_endpoint_range_for_str(v.clone())?;
+            if !Self::is_object_endpoint_range(&expanded) {
+                return self.collect_str_threaded(&expanded, out);
+            }
+        }
         match v.view() {
             ValueView::Nil => {
                 // `print Nil` stringifies via `.Str`, which warns ("Use of Nil
