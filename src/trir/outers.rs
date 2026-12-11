@@ -209,22 +209,20 @@ impl Interpreter {
                 chunk.outers[i].name.as_str()
             )));
         };
-        if !binding.is_container_ref() {
+        // The seed admitted the call only for a cell: an internal invariant,
+        // so reported rather than a panic (#8186).
+        let crate::value::ValueView::ContainerRef(cell) = binding.view() else {
             return Err(crate::value::RuntimeError::new(format!(
                 "internal error: a written TRIR free variable {} is not a cell",
                 chunk.outers[i].name.as_str()
             )));
-        }
-        // What the variable is bound to decides where the write goes, as for
-        // the untyped store: an alias to another variable's container
-        // (`$x := $y`) writes that container, and a Proxy runs its STORE (user
-        // code, so the deferred routine-stack entries are pushed first).
-        let mut holder = binding;
-        let mut current = super::entry::deref_cell(&holder);
-        while current.is_container_ref() {
-            holder = current;
-            current = super::entry::deref_cell(&holder);
-        }
+        };
+        // A variable bound to a Proxy runs its STORE, as the untyped store
+        // does: user code, so the deferred routine-stack entries are pushed
+        // first. (A container the cell holds is the value assigned to it --
+        // `$alias = %state` holds the hash's container -- and is replaced,
+        // not written through.)
+        let current = cell.load();
         if current.is_proxy_value() {
             self.trir_observe();
             self.store_proxy_lvalue(&current, val)?;
@@ -232,13 +230,6 @@ impl Interpreter {
             return Ok(());
         }
         drop(current);
-        let crate::value::ValueView::ContainerRef(cell) = holder.view() else {
-            // The loop above ends on a container: an internal invariant, so
-            // reported rather than a panic (#8186).
-            return Err(crate::value::RuntimeError::new(
-                "internal error: a TRIR free-variable store lost its container".to_string(),
-            ));
-        };
         // A constraint check can run code (a `where`, a subset's predicate),
         // which may read the routine stack: push the deferred entries first
         // (ADR-8673 D1), as any observing op does.
@@ -246,8 +237,9 @@ impl Interpreter {
             self.trir_observe();
         }
         let stored = self.coerce_container_cell_store(&cell, val)?;
+        // The frame's copy is what a seed would load: the cell's content.
         drop(cell.store(stored.clone()));
-        self.trir.outers[base + i] = Some(super::entry::deref_cell(&stored));
+        self.trir.outers[base + i] = Some(stored);
         Ok(())
     }
 
