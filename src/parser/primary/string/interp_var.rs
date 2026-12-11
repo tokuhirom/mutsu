@@ -230,6 +230,11 @@ pub(crate) fn try_interpolate_var<'a>(
                     if !current.is_empty() {
                         parts.push(Expr::Literal(literal_str(std::mem::take(current))));
                     }
+                    // A postfix chain continues the interpolation, as after
+                    // a `$name`: `"$(1, 2)[0]"`, `"$(@a).elems()"`.
+                    let (expr, remainder) = parse_postcircumfix_index(remainder, expr);
+                    let (expr, remainder) = try_parse_interp_call(remainder, expr);
+                    let (expr, remainder) = try_parse_interp_method_call(remainder, expr);
                     parts.push(expr);
                     return Some(remainder);
                 }
@@ -390,6 +395,16 @@ pub(crate) fn try_interpolate_var<'a>(
                 after_brace
             });
         }
+        if next == '('
+            && let Some(result) = super::interp_contextualizer::try_contextualizer_interp(
+                rest,
+                parts,
+                current,
+                parse_postcircumfix_index,
+            )
+        {
+            return Some(result);
+        }
         if let Some((name, after_name)) = split_interp_var_name(&rest[1..]) {
             let expr = Expr::source_identifier(Expr::ArrayVar(name.to_string()), rest);
             let mut remainder = after_name;
@@ -425,6 +440,16 @@ pub(crate) fn try_interpolate_var<'a>(
         if matches!(next, '$' | '@' | '%' | '&')
             && let Some(result) =
                 try_double_sigil_interp(rest, parts, current, parse_postcircumfix_index)
+        {
+            return Some(result);
+        }
+        if next == '('
+            && let Some(result) = super::interp_contextualizer::try_contextualizer_interp(
+                rest,
+                parts,
+                current,
+                parse_postcircumfix_index,
+            )
         {
             return Some(result);
         }
@@ -479,6 +504,16 @@ pub(crate) fn try_interpolate_var<'a>(
         if matches!(next, '$' | '@' | '%')
             && let Some(result) =
                 try_double_sigil_interp(rest, parts, current, parse_postcircumfix_index)
+        {
+            return Some(result);
+        }
+        if next == '('
+            && let Some(result) = super::interp_contextualizer::try_contextualizer_interp(
+                rest,
+                parts,
+                current,
+                parse_postcircumfix_index,
+            )
         {
             return Some(result);
         }
