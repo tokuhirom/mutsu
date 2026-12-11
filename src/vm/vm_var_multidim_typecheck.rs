@@ -1,0 +1,86 @@
+//! The element type checks of a multi-dimensional store (`@a[i;j] = v`).
+//!
+//! rakudo stores `@a[1;0] = v` as `@a.AT-POS(1).ASSIGN-POS(0, v)`: a missing
+//! `@a[1]` autovivifies an Array that is itself stored into `@a`, so it is
+//! checked against `@a`'s element type first (`my Int @a; @a[1;0] = 1` dies
+//! with "Type check failed for an element of @a[1]; expected Int but got
+//! Array ([])"), and the leaf value is checked against the element type of
+//! the container that receives it. Both checks run before anything is
+//! written, so a failed store leaves the variable untouched (#21033).
+use super::*;
+
+impl Interpreter {
+    /// Check a multi-dim store of `value` at `dims` under `root` (the
+    /// variable's current value, named `var_name` in messages). `value` is
+    /// `None` for a slice store, whose leaves each take a different value:
+    /// only the autovivified levels are checked then.
+    // Cost: O(d + E), d = dimensions, E = selected slice leaves.
+    pub(super) fn multi_dim_store_type_check(
+        &mut self,
+        root: &Value,
+        var_name: &str,
+        dims: &[Value],
+        value: Option<&Value>,
+        is_positional: bool,
+    ) -> Result<(), RuntimeError> {
+        if dims.is_empty() {
+            return Ok(());
+        }
+        let level = root.deref_container().descalarize().clone();
+        let (ty, positional) = match level.view() {
+            ValueView::Array(arr, _) => (arr.value_type.clone(), true),
+            ValueView::Hash(map) => (map.value_type.clone(), false),
+            _ => return Ok(()),
+        };
+        let ty = ty.filter(|t| !matches!(t.as_str(), "Any" | "Mu"));
+        let rest = &dims[1..];
+        for key in self.resolve_assign_dim(&level, &dims[0])? {
+            let (existing, path) = if positional {
+                let Some(i) = Self::index_to_usize(&key) else {
+                    continue;
+                };
+                let existing = match level.view() {
+                    ValueView::Array(arr, _) => arr.items().get(i).cloned(),
+                    _ => None,
+                };
+                (existing, format!("{var_name}[{i}]"))
+            } else {
+                let k = Value::hash_key_encode(&key);
+                let existing = match level.view() {
+                    ValueView::Hash(map) => map.get(k.as_str()).cloned(),
+                    _ => None,
+                };
+                (existing, format!("{var_name}{{'{k}'}}"))
+            };
+            if rest.is_empty() {
+                if let (Some(ty), Some(value)) = (&ty, value)
+                    && !self.type_matches_value_checked(ty, value)?
+                {
+                    return Err(self.typecheck_assignment_failure(ty, value, None));
+                }
+                continue;
+            }
+            let existing = existing.map(|e| e.deref_container());
+            match existing {
+                Some(e) if !matches!(e.view(), ValueView::Nil | ValueView::Package(..)) => {
+                    self.multi_dim_store_type_check(&e, &path, rest, value, is_positional)?;
+                }
+                _ => {
+                    // The level autovivifies here; the fresh container is
+                    // untyped, so nothing below it is checked.
+                    if let Some(ty) = &ty {
+                        let probe = if is_positional {
+                            Value::real_array(Vec::new())
+                        } else {
+                            Value::hash(crate::value::ValueMap::default())
+                        };
+                        if !self.type_matches_value_checked(ty, &probe)? {
+                            return Err(self.type_check_element_failure(&path, ty, &probe));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
