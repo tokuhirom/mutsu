@@ -533,6 +533,7 @@ pub(super) fn parse_prefix_unary_op(input: &str) -> Option<(PrefixUnaryOp, usize
             || c == '<'
             || c == '"'
             || c == '\''
+            || c == '/'
             || c == '*'
             || c.is_ascii_digit()
             || crate::ucd::numeric::unicode_decimal_digit_value(c).is_some()
