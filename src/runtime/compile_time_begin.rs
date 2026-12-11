@@ -317,6 +317,9 @@ impl Interpreter {
         } else {
             Vec::new()
         };
+        // The innermost package or role whose body the parse is reading,
+        // which the fragment's `$?PACKAGE` names (#20998).
+        let package_scope = crate::parser::parsing_package_scope();
         let require_stubs = if (!nested || program_nested) && is_program_parse() {
             crate::parser::unit_require_stubs()
         } else {
@@ -738,13 +741,12 @@ impl Interpreter {
         fragment_lexicals.extend(closed.caller.iter().cloned());
         // A `BEGIN` in a package body is compiled in that package, as the
         // package's own compile does: `$?PACKAGE` names the innermost one.
-        let package_scope = parsing_packages.first().map(|(_, full)| full.as_str());
         let (code, compiled_fns) = self.compile_program_fragment(
             &program,
             caller_unit || program_nested || unit.wants_value,
             &fragment_lexicals,
             &compose_code_vars,
-            package_scope,
+            package_scope.as_deref(),
         );
         // The unit's variables it reaches are its free variables, which the
         // run resolves by name: bind each to its parse-time copy, starting

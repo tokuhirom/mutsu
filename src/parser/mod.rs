@@ -332,6 +332,12 @@ pub(crate) fn parsing_packages() -> Vec<(String, String)> {
     stmt::simple::parsing_packages()
 }
 
+/// See `stmt::simple::parsing_package_scope`.
+// Cost: O(d), d = enclosing package depth.
+pub(crate) fn parsing_package_scope() -> Option<String> {
+    stmt::simple::parsing_package_scope()
+}
+
 /// Whether a package the unit being parsed finished at its top level declares
 /// `name` (the compiler's qualified name) as an `our` variable whose static
 /// state is modelled: the first segment of the package's name (ADR-20414 B1).
