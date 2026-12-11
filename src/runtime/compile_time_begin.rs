@@ -736,11 +736,15 @@ impl Interpreter {
         // its own parse-time imports do (ADR-17558 §7.19).
         let mut fragment_lexicals = pad_vars.clone();
         fragment_lexicals.extend(closed.caller.iter().cloned());
+        // A `BEGIN` in a package body is compiled in that package, as the
+        // package's own compile does: `$?PACKAGE` names the innermost one.
+        let package_scope = parsing_packages.first().map(|(_, full)| full.as_str());
         let (code, compiled_fns) = self.compile_program_fragment(
             &program,
             caller_unit || program_nested || unit.wants_value,
             &fragment_lexicals,
             &compose_code_vars,
+            package_scope,
         );
         // The unit's variables it reaches are its free variables, which the
         // run resolves by name: bind each to its parse-time copy, starting
