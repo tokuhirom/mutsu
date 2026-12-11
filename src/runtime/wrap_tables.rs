@@ -5,7 +5,7 @@
 
 use super::*;
 /// The routine `.wrap` state of the program (ADR-17216: world, shared by
-/// every thread through [`DispatchState::wraps`]). A routine's chain lives in
+/// every thread through [`super::dispatch_state::DispatchState::wraps`]). A routine's chain lives in
 /// its own `RoutineCell` (ADR-20889 W1); these tables only index the cells.
 #[derive(Clone, Default)]
 pub(crate) struct WrapTables {
