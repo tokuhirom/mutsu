@@ -57,6 +57,7 @@ pub(crate) use crate::nqp_op_ids;
 pub(crate) mod nqp_ops;
 mod nqp_ops_bigint;
 mod nqp_ops_builtin;
+pub(crate) mod nqp_positional_read;
 mod nqp_ops_coerce;
 mod nqp_ops_compare;
 mod nqp_ops_decoder;

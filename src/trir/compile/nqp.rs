@@ -276,6 +276,9 @@ impl TrirCompiler<'_> {
         // implementation with boxed operands. That is not a fallback arm: an
         // `nqp::` op is a primitive either way, and boxing its operands is
         // not what the untyped path's ~211 ns per opcode was spent on.
+        if let Some(kind) = self.try_typed_encoder_op(op, args) {
+            return kind;
+        }
         let Some(id) = crate::runtime::nqp_op_ids::nqp_op_id(op) else {
             let o = op.to_string();
             self.note_decline(|| format!("unknown nqp op {o}"));
