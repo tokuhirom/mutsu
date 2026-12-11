@@ -203,7 +203,19 @@ impl EntryTerminal {
     /// Store `val` at this slot, growing an array to reach the index. Goes
     /// through the element write chokepoints, so an existing `ContainerRef`
     /// cell at the slot (a live `:=` binding) is written through, not replaced.
+    ///
+    /// A real Array/Hash element is a Scalar, which cannot hold `Nil`: storing
+    /// one restores the container's default (`is default(...)`, else the
+    /// element type object, else `Any`; ADR-0049), the value a hole reads as.
+    /// A slot bound to a cell keeps the write-through, whose own container
+    /// decides (#20946).
+    // Cost: O(1) amortized for a hash; O(g) for an array, g = slots grown.
     pub(crate) fn insert(&self, val: Value) {
+        let val = if val.is_nil() && !self.peek().is_some_and(|v| v.is_container_ref()) {
+            self.unwritten_read()
+        } else {
+            val
+        };
         match self {
             EntryTerminal::Hash(arc, key) => {
                 // SAFETY: aliased in-place mutation of a shared hash; see

@@ -23,6 +23,7 @@ mod methods_lvalue_pair;
 mod methods_lvalue_rows;
 mod methods_mut_method_lvalue;
 mod methods_mut_proxy;
+mod element_nil_reset;
 mod methods_mut_rw_attr;
 mod methods_mut_substr_buf;
 mod methods_buf_op;
