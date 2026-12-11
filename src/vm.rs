@@ -698,6 +698,7 @@ mod vm_var_index_ops;
 mod vm_var_index_tracking;
 mod vm_var_multidim_helpers;
 mod vm_var_multidim_ops;
+mod vm_var_multidim_typecheck;
 pub(crate) use vm_closure_light_def_bind::LightDefParam;
 pub(crate) use vm_scalar_incdec::IncDec;
 pub(crate) use vm_scalar_param_bind::ScalarParamBind;

@@ -1322,6 +1322,16 @@ impl Interpreter {
         let assign_value = value.clone();
         let is_slice_assignment = (Self::assoc_multislice(is_positional) && dims.len() >= 2)
             || dims.iter().any(Self::dim_is_multi);
+        if !is_shaped {
+            let leaf_value = (!is_slice_assignment).then_some(&value);
+            self.multi_dim_store_type_check(
+                &target_val,
+                &var_name,
+                &dims,
+                leaf_value,
+                is_positional,
+            )?;
+        }
         let mut assigned_values = Vec::new();
         let assigned_values_ref = &mut assigned_values;
         self.mutate_named_container(code, &var_name, !is_shaped, move |slf, container| {
@@ -1779,7 +1789,7 @@ impl Interpreter {
     /// existing indices/keys of `target`; an explicit list resolves any
     /// `WhateverCode` elements; a bare `WhateverCode` resolves against the
     /// length of `target`; a scalar passes through unchanged.
-    fn resolve_assign_dim(
+    pub(super) fn resolve_assign_dim(
         &mut self,
         target: &Value,
         dim: &Value,
@@ -2262,7 +2272,11 @@ impl Interpreter {
                 if items.len() < min_size {
                     let old_len = items.len();
                     let items = crate::value::gc_data_mut(items);
-                    items.resize(min_size, Value::package(crate::symbol::wk::any()));
+                    // A gap reads as the array's hole value -- its element
+                    // type object (`my Array @a; @a[1;0] = 1` leaves
+                    // `@a[0]` as `Array`), as the single-subscript store pads.
+                    let fill = items.array_hole_value();
+                    items.resize(min_size, fill);
                     // The newly appended slots are unassigned gaps
                     // (`ArrayData::hole_at`, ADR-0049 §1.6/§4 slice 5). An
                     // array that never tracked gaps (`initialized: None`,
@@ -2282,7 +2296,10 @@ impl Interpreter {
             // A brand-new autovivified array/row: every slot is an
             // unassigned gap until a later multidim leaf write marks its
             // index (see `multi_dim_assign_scalar`'s `initialized.insert`).
-            *target = Value::real_array_unassigned(items);
+            // The level lives in a Scalar element slot, so it itemizes like
+            // the chained `@a[1][0]` autoviv (`fresh_autoviv_container`) and
+            // the associative `fresh_assoc_level`.
+            *target = Value::real_array_unassigned(items).itemize_for_element_store();
         }
     }
 }
