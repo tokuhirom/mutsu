@@ -23,6 +23,7 @@ mod regex_code_writes;
 mod state_slot_flags;
 use reflective_names::{names_package_member_prefix, pseudo_stash_names_enclosing_scope};
 mod role_body_outer_refs;
+mod sigilless_given_tag;
 mod stmt_pool_closures;
 mod upvalue_index_fuse;
 
@@ -10999,7 +11000,7 @@ impl CompiledCode {
         // shared `ContainerRef` cell by `box_captured_lexicals`, so the closure and
         // parent share one cell.) Only a local genuinely read/written *by name* in
         // this frame (below) still needs the slot mirrored into env.
-        for op in &self.ops {
+        for (op_idx, op) in self.ops.iter().enumerate() {
             let name_idx = match op {
                 OpCode::GetGlobal(idx)
                 | OpCode::GetLexFree { name_idx: idx, .. }
@@ -11027,6 +11028,14 @@ impl CompiledCode {
                 // write-back resolves it by name.
                 OpCode::TagElementSource { container_idx, .. }
                 | OpCode::TagElementSourcePath { container_idx, .. } => Some(*container_idx),
+                // A sigilless term's tag that carries its slot and feeds the
+                // `given`/`with` right after it is resolved through that slot
+                // (`given_topic_alias_cell`), so it reads nothing by name.
+                OpCode::TagContainerRef(_, Some(_))
+                    if self.slotted_sigilless_given_tag(op_idx) =>
+                {
+                    None
+                }
                 OpCode::TagContainerRef(idx, _) | OpCode::TagContainerRefReversed(idx, _) => {
                     Some(*idx)
                 }
