@@ -1440,7 +1440,7 @@ impl Interpreter {
             self.type_name_binding(head.as_str())
         };
         let pkg = match binding {
-            Some(value) => match value.view() {
+            Some(value) => match value.deref_container().view() {
                 ValueView::Package(pkg) => pkg,
                 _ => return None,
             },
