@@ -255,10 +255,24 @@ fn a_named_sub_capture_ignores_its_callers() {
     let (out40, c40) = run(&named_sub_depth(40));
     assert_eq!(out5, "5\n");
     assert_eq!(out40, "5\n");
+    // The deeper run creates more closures (one per recursion level), so
+    // compare layers per capture: each capture shares at most the program
+    // scope's layer, however deep the calls that led to it (#7565).
     assert!(
-        c40.capture_layers <= c5.capture_layers,
-        "capture layers followed the dynamic nesting: {} at depth 5, {} at depth 40",
+        c40.capture_layers * c5.captures <= c5.capture_layers * c40.captures,
+        "capture layers followed the dynamic nesting: {}/{} at depth 5, {}/{} at depth 40",
         c5.capture_layers,
-        c40.capture_layers
+        c5.captures,
+        c40.capture_layers,
+        c40.captures
+    );
+    // The closures the deeper run adds each take at most the program
+    // scope's one layer, never one per calling frame.
+    assert!(
+        c40.capture_layers - c5.capture_layers <= c40.captures - c5.captures,
+        "the deeper run's extra captures took more than one layer each: \
+         {} more layers for {} more captures",
+        c40.capture_layers - c5.capture_layers,
+        c40.captures - c5.captures
     );
 }
