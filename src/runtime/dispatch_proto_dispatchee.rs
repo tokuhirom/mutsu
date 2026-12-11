@@ -6,6 +6,16 @@ use crate::symbol::Symbol;
 use crate::value::ValueView;
 
 impl Interpreter {
+    /// Whether one of a dispatcher's captured `candidates` has a `.wrap`
+    /// chain on its declaration's cell (`&name.candidates[0].wrap`, #21058).
+    // Cost: O(c), c = candidates; O(1) when nothing was wrapped.
+    pub(crate) fn captured_candidate_wrapped(candidates: &[Value]) -> bool {
+        crate::value::RoutineCell::any_wrapped()
+            && candidates.iter().any(|cand| {
+                matches!(cand.view(), ValueView::Sub(cand) if cand.routine_cell.has_wrappers())
+            })
+    }
+
     /// The candidates a dispatcher code value dispatches over: the family it
     /// captured (`__mutsu_multi_dispatch_candidates`) plus those
     /// `add_dispatchee` added to it since. `None` when `data` is not such a

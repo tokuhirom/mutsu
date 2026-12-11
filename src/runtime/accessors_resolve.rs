@@ -516,7 +516,7 @@ impl Interpreter {
                         Value::str(return_type.clone()),
                     );
                 }
-                self.with_captured_fixtures(Value::make_sub_for_routine(
+                let sub = Value::make_sub_for_routine(
                     cand.package,
                     cand.name,
                     cand.params.clone(),
@@ -525,7 +525,11 @@ impl Interpreter {
                     cand.is_rw,
                     env,
                     cand.compiled_fn().cloned(),
-                ))
+                );
+                // The candidate is its declaration's routine: its `.wrap`
+                // chain (one `&name.candidates[i].wrap` made) lives on the
+                // declaration's cell (ADR-20889 W1, #21058).
+                self.with_captured_fixtures(Self::with_routine_cell(sub, &cand.routine_cell))
             })
             .collect();
         let mut dispatcher_env = base_env;
@@ -581,6 +585,18 @@ impl Interpreter {
         // exports over): `callable_declared_in_unit_of` needs a `source_file`.
         let unit_file = candidates.first().and_then(|c| c.source_file.as_deref());
         self.with_captured_fixtures(Self::sub_with_source_file(dispatcher, unit_file))
+    }
+
+    /// `value`, a `Sub` built here from a declaration, as that declaration's
+    /// routine: carrying the declaration's `RoutineCell`.
+    // Cost: O(1) (one record clone).
+    fn with_routine_cell(value: Value, cell: &crate::value::RoutineCell) -> Value {
+        let ValueView::Sub(data) = value.view() else {
+            return value;
+        };
+        let mut next: crate::value::SubData = (**data).clone();
+        next.routine_cell = cell.clone();
+        Value::sub_value(crate::gc::Gc::new(next))
     }
 
     /// `value` (a code object built here from a declaration) closes over the

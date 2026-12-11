@@ -1087,8 +1087,13 @@ impl Interpreter {
                 // is safe when its candidate identities are exactly the captured
                 // set; this keeps nextsame/callsame working for a same-scope code
                 // value while avoiding a same-named imported dispatcher.
-                if let Some(ValueView::Str(name)) =
-                    data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
+                // A wrapped candidate (`&name.candidates[0].wrap`) runs its
+                // chain from its own cell, which only the captured winner's
+                // call reads (#21058): the by-name call would find the
+                // dispatcher again.
+                if !Self::captured_candidate_wrapped(&candidates)
+                    && let Some(ValueView::Str(name)) =
+                        data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
                 {
                     let exactly_live = self.captured_candidates_are_live_memo(&name, &candidates);
                     // The family grew since the capture (#15925); not again
