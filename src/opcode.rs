@@ -3472,10 +3472,16 @@ pub(crate) enum OpCode {
     /// the Array's Scalars, so a write through `$_` reaches the Array (#17401).
     /// A slipped slice argument (`f(|@a[0,])`) uses the same producer to pass
     /// those cells to `is rw` parameters after `MakeSlip` spreads them.
+    ///
+    /// `cell` is set when the method replaces its receiver's value
+    /// (`subst-mutate`, `method_table::writes_receiver_value`): an existing
+    /// element is then handed out as its cell with no raw-invocant callee
+    /// needed, so the row stores the new value through it.
     IndexInvocantRef {
         is_positional: bool,
         vivify: bool,
         slice_cells: bool,
+        cell: bool,
     },
     /// ADR-0067's subscript-ARGUMENT producer: the twin of
     /// [`Self::IndexInvocantRef`] one position over. `$b(@a[0])`,

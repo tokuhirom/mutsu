@@ -1497,6 +1497,7 @@ impl Compiler {
         target: &Expr,
         vivify: bool,
         slice_cells: bool,
+        cell: bool,
     ) {
         if !matches!(target, Expr::Index { .. }) {
             return;
@@ -1508,6 +1509,7 @@ impl Compiler {
                 is_positional,
                 vivify,
                 slice_cells,
+                cell,
             };
         }
     }

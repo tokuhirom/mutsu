@@ -973,7 +973,12 @@ impl Compiler {
         // (`$o.attr.push(1)`) needs the attribute's container to store the
         // fresh Array into; the marker asks the accessor read for it (ADR-13823).
         // Inert for every other zero-argument call, which ignores the flag.
-        if crate::builtins::method_table::vivifies_undefined_receiver(name.resolve().as_str())
+        // A method that replaces its receiver's value (`$o.s.subst-mutate`)
+        // needs the attribute's container to store the new value into.
+        let writes_value =
+            crate::builtins::method_table::writes_receiver_value(name.resolve().as_str());
+        if (writes_value
+            || crate::builtins::method_table::vivifies_undefined_receiver(name.resolve().as_str()))
             && matches!(
                 target,
                 Expr::MethodCall { args, modifier: None, quoted: false, .. } if args.is_empty()
@@ -992,6 +997,7 @@ impl Compiler {
             target,
             crate::builtins::method_table::vivifies_undefined_receiver(name.resolve().as_str()),
             Self::method_iterates_receiver_elements(name.resolve().as_str()),
+            writes_value,
         );
         let arity = args.len() as u32;
         let arg_sources_idx = self.add_arg_sources_constant(args);
@@ -1174,7 +1180,7 @@ impl Compiler {
         // The subscript-receiver producer applies to the dynamic spelling too:
         // the method name is a runtime value, so rawness is even less knowable
         // here than for a literal name.
-        self.mark_trailing_index_as_invocant_ref(target, true, false);
+        self.mark_trailing_index_as_invocant_ref(target, true, false, false);
         self.compile_expr(name_expr);
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
