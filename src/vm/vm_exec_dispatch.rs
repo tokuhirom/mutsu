@@ -4164,62 +4164,7 @@ impl Interpreter {
             // it recorded (O(1) when none); a Proxy operand adds its FETCH.
             OpCode::CallDefined => {
                 self.sync_source_line(code, *ip);
-                // A `Proxy` is asked through its FETCH, as rakudo decontainerizes
-                // the invocant of `.defined`: a `with` temp keeps the Proxy raw
-                // (so `with lv() { $_ = 'a' }` reaches its STORE), and a NULL
-                // `CArray[Str]` slot is a Proxy whose FETCH gives `(Str)`.
-                self.fetch_proxy_on_top()?;
-                // `.defined` on a Failure marks it handled (`Failure.defined`),
-                // whichever construct asks: `with`, `andthen`, `orelse`.
-                Self::mark_failure_handled_on_stack(&mut self.stack);
-                let val = self.stack.pop().unwrap();
-                // A role-composed mixin (`but role { method defined {...} }`)
-                // keeps its `.defined` override in a role, not a class MRO, so
-                // the Instance/Package `has_user_method` path below can't see
-                // it. Route it through the shared dispatch helper (Mixin +
-                // caller reconciliation) exactly as `//` (`JumpIfNotNil`) does,
-                // so `orelse`/`andthen`/`notandthen` agree on the override.
-                if matches!(val.view(), ValueView::Mixin(..))
-                    && self.mixin_role_has_method(&val, "defined")
-                {
-                    let defined = self.value_is_defined_dispatch(&val);
-                    self.stack.push(Value::truth(defined));
-                    *ip += 1;
-                    return Ok(());
-                }
-                // Check if the value has a user-defined .defined method
-                let class_name = match val.view() {
-                    ValueView::Package(name) => Some(name),
-                    ValueView::Instance { class_name, .. } => Some(class_name),
-                    _ => None,
-                };
-                let has_user_defined = class_name
-                    .as_ref()
-                    .is_some_and(|cn| self.has_user_method(&cn.resolve(), "defined"));
-                let defined = if has_user_defined {
-                    // Call user method directly, bypassing native method dispatch
-                    let cn = class_name.unwrap();
-                    let attrs = match val.view() {
-                        ValueView::Instance { attributes, .. } => attributes.to_map(),
-                        _ => AttrMap::new(),
-                    };
-                    match self.vm_run_instance_method(
-                        &cn.resolve(),
-                        attrs,
-                        "defined",
-                        Vec::new(),
-                        Some(val.clone()),
-                    ) {
-                        Ok((result, _)) => result,
-                        // An exception the method throws is the program's,
-                        // as for any other method call: answering the
-                        // built-in definedness instead swallowed it, and the
-                        // enclosing CATCH resumed after the call (EEL).
-                        Err(e) => return Err(e),
-                    }
-                } else {
-                    Value::truth(runtime::types::value_is_defined(&val))
-                };
+                let (defined, user_defined) = self.call_defined_on_stack()?;
                 // Stage 3: a user-defined `.defined` (dispatched above for
                 // `andthen`/`notandthen`) runs interpreter code that can mutate a
                 // captured-outer caller lexical (`my $calls; method defined {
@@ -4228,7 +4173,7 @@ impl Interpreter {
                 // merge recorded for this frame is drained exactly as an ordinary
                 // method call drains it -- O(1) when there is none, where the
                 // old whole-frame snapshot + diff cost O(L) per `andthen` (#9169).
-                if has_user_defined {
+                if user_defined {
                     self.apply_pending_caller_var_writeback(code);
                 }
                 self.stack.push(defined);

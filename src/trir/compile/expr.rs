@@ -139,6 +139,17 @@ impl TrirCompiler<'_> {
                 quoted: false,
                 ..
             } => self.compile_method_call(target, &name.resolve(), args),
+            // `.^name`: the general method dispatch's `^name`, which is what
+            // the VM's `CallMethod` with a `^` modifier calls once its
+            // plain-value lane does not apply (`rewrite_method_name`).
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: Some('^'),
+                quoted: false,
+                ..
+            } => self.compile_method_call(target, &format!("^{}", name.resolve()), args),
             Expr::AssignExpr {
                 name,
                 expr,
@@ -339,7 +350,9 @@ impl TrirCompiler<'_> {
 
     /// `a ?? b !! c`, and the shared lowering behind `&&`/`||`.
     fn compile_ternary(&mut self, c: &Expr, t: &Expr, e: &Expr) -> Option<TrKind> {
-        let ck = self.compile_expr(c)?;
+        // A condition is read for its truth, which a sigilless parameter's
+        // value answers as its container would (`obj ?? "true" !! "false"`).
+        let ck = self.compile_nqp_operand(c)?;
         self.truthy(ck)?;
         let branch_at = self.ops.len();
         self.ops.push(TrOp::JumpIfFalseI(0));

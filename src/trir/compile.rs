@@ -416,6 +416,22 @@ impl<'a> TrirCompiler<'a> {
                 {
                     self.declare_inline_sub(stmt)?;
                 }
+                // A `given` block's value is its last statement's (or a
+                // `succeed`'s), which TRIR does not track: sink position only.
+                Stmt::Given {
+                    topic,
+                    body,
+                    is_statement_modifier,
+                    ..
+                } => {
+                    if !sink_all && Some(i) == final_idx {
+                        self.note_decline(|| {
+                            "a trailing `given` statement, whose value is the routine's".to_string()
+                        });
+                        return None;
+                    }
+                    self.compile_given(topic, body, *is_statement_modifier)?;
+                }
                 // A `for` yields the list of its iterations' values, which
                 // TRIR does not build, so only in sink position.
                 Stmt::For { .. } => {
@@ -451,8 +467,13 @@ impl<'a> TrirCompiler<'a> {
         then_branch: &[Stmt],
         else_branch: &[Stmt],
     ) -> Option<()> {
-        let ck = self.compile_expr(cond)?;
-        self.truthy(ck)?;
+        match self.try_compile_with_cond(cond) {
+            Some(compiled) => compiled?,
+            None => {
+                let ck = self.compile_nqp_operand(cond)?;
+                self.truthy(ck)?;
+            }
+        }
         let branch_at = self.ops.len();
         self.ops.push(TrOp::JumpIfFalseI(0));
         self.compile_body(then_branch, true)?;
@@ -560,6 +581,7 @@ mod params;
 mod ret;
 mod sigilless;
 mod slots;
+mod topic;
 mod unary;
 
 /// Compile a routine to TRIR at declaration time, or answer `None`.
