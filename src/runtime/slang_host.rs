@@ -263,11 +263,12 @@ impl Interpreter {
             .and_then(Value::as_int)
             .unwrap_or(0)
             .max(0) as usize;
+        // The subject is shared, not copied: it is the unit's whole text.
         let orig = attributes
             .as_map()
             .get("orig")
-            .map(Value::to_string_value)
-            .unwrap_or_default();
+            .cloned()
+            .unwrap_or_else(|| Value::str(String::new()));
         let dynamics = crate::slang_link::BackCallDynamics {
             in_regex_assertion: self
                 .get_dynamic_var("*IN_REGEX_ASSERTION")
@@ -277,21 +278,21 @@ impl Interpreter {
         let class = class_name.resolve();
         match answer.map_err(RuntimeError::new)? {
             Some((end, node)) => {
-                let cursor = Self::make_cursor_value(&class, &orig, pos as i64, end as i64, false);
+                // The matched text, sliced from the subject's chars (the regex
+                // engine's cached target for this payload) rather than by
+                // walking the unit from its start.
+                let subject = crate::runtime::MatchTarget::primed_subject(&orig);
+                let matched = crate::runtime::MatchTarget::new(subject.as_str()).span_str(pos, end);
+                let cursor = Self::make_cursor_value_of(&class, orig, pos as i64, end as i64, false);
                 if let ValueView::Instance { attributes, .. } = cursor.view() {
-                    let matched = orig
-                        .chars()
-                        .skip(pos)
-                        .take(end.saturating_sub(pos))
-                        .collect::<String>();
                     attributes.insert("str", Value::str(matched));
                     // The match's own nodes: an action may edit them in place.
                     attributes.insert("ast", crate::rakuast::fresh_copy::fresh_copy(&node));
                 }
                 Ok(cursor)
             }
-            None => Ok(Self::make_cursor_value(
-                &class, &orig, pos as i64, -1, true,
+            None => Ok(Self::make_cursor_value_of(
+                &class, orig, pos as i64, -1, true,
             )),
         }
     }
