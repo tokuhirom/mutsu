@@ -64,6 +64,15 @@ pub(crate) enum MemoCheck {
     CoreAnyTypeObject,
 }
 
+/// `caches.class_straight_front`'s key: class, method, whether the receiver
+/// is defined, and the arguments' type keys.
+pub(crate) type ClassStraightKey = (Symbol, Symbol, bool, Vec<Symbol>);
+
+/// `caches.class_straight_front`'s value: the registry write generation the
+/// verdict was decided under, and the winner the lane runs (`None`: the
+/// general funnel takes the call).
+pub(crate) type ClassStraightVerdict = (u64, Option<std::sync::Arc<crate::runtime::MethodDef>>);
+
 #[derive(Default)]
 pub(crate) struct ResolutionCaches {
     /// The compiled `Sub` of each setting routine a program took as `&NAME`
@@ -705,10 +714,7 @@ pub(crate) struct ResolutionCaches {
     /// `(class, method, receiver is defined, argument type keys)`, tagged
     /// with the registry write generation it was decided under
     /// (`Interpreter::try_class_straight_line_method`).
-    pub(crate) class_straight_front: rustc_hash::FxHashMap<
-        (Symbol, Symbol, bool, Vec<Symbol>),
-        (u64, Option<std::sync::Arc<crate::runtime::MethodDef>>),
-    >,
+    pub(crate) class_straight_front: rustc_hash::FxHashMap<ClassStraightKey, ClassStraightVerdict>,
     pub(crate) mixin_straight_front: rustc_hash::FxHashMap<
         crate::runtime::MixinFrontKey,
         crate::runtime::MixinFrontEntry,
