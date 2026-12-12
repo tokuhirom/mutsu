@@ -802,6 +802,33 @@ The routine stays, with its own tests. It has no method form.
 - Refs: [ADR-11276](adr/11276-built-in-methods-are-handler-rows.md),
   `t/oo/method/zprintf-no-method.t`.
 
+### D7. `nqp::p6staticouter`'s chain stops at the program's `<unit>`
+
+`nqp::p6staticouter` walks each chunk's static descriptor chain
+([ADR-21159](adr/21159-p6staticouter-static-code-descriptor-chain.md)). Above the
+program's `<unit>` rakudo continues into its setting's units; mutsu has none, so
+the chain ends there. A bare block mutsu compiles inline into its enclosing code
+has no chunk, so it does not appear in the chain either. And an anonymous
+block or closure's `$!do` is a code object mutsu answers for, where rakudo's is
+not a code ref (`p6staticouter requires a CodeRef`).
+
+```raku
+use nqp;
+sub f {}
+my $s := nqp::getattr(&f, Code, q|$!do|);
+while !nqp::isnull($s) { say nqp::getcodename($s); $s := nqp::p6staticouter($s) }
+{ sub z {}; say "[", nqp::getcodename(nqp::p6staticouter(nqp::getattr(&z, Code, q|$!do|))), "]" }
+```
+
+- raku: `f`, `<unit>`, `<unit>`, `<unit>`, then `[]` (the block).
+- mutsu: `f`, `<unit>`, then `[<unit>]`.
+- Reason: rakudo artefact. The setting units and the blocks that keep their own
+  frame follow from rakudo's setting and its optimizer, which neither roast nor
+  raku-doc specifies; ADR-21159 §3 records the chain length.
+- Refs: [ADR-21159](adr/21159-p6staticouter-static-code-descriptor-chain.md),
+  [#11505](https://github.com/tokuhirom/mutsu/issues/11505),
+  `t/vm/nqp-p6staticouter.t`.
+
 ## E. Ecosystem test files graded `accepted`
 
 Each of these files fails on mutsu only because of a divergence above, or
