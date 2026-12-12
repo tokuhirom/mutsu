@@ -367,7 +367,10 @@ impl Interpreter {
             // Not in the hoist pass: a `constant` it would read is declared but
             // not yet assigned (it reads `Any`), so only the in-sequence
             // registration can tell what the alias names.
-            let hoisting = pass.hoisted;
+            // A replayed deferred declaration was deferred only because its
+            // signature names no alias (ADR-21203); the declaring frame the
+            // alias pass reads is gone by then.
+            let hoisting = pass.hoisted || self.module.registration_materializing != 0;
             let frame_aliases = if hoisting {
                 Vec::new()
             } else {

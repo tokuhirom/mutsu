@@ -238,7 +238,14 @@ impl Interpreter {
             return Vec::new();
         }
         let local = self.routines();
-        let unseen = |key: &Symbol| !local.functions.contains_key(key);
+        // A deferred registration counts as seen: it registers here on the
+        // first lookup of its name (ADR-21203).
+        let unseen = |key: &Symbol| {
+            !local.functions.materialized_contains(*key)
+                && !local.functions.has_pending_base(
+                    crate::runtime::function_table_pending::pending_base_of(*key),
+                )
+        };
         match candidates {
             Some(names) => names
                 .iter()

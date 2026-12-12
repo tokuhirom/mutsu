@@ -297,7 +297,9 @@ impl Interpreter {
                 }
                 Some((*key, Symbol::intern(name)))
             })
-            .filter(|(key, _)| self.routines().functions.contains_key(key))
+            // Only package-less `GLOBAL::` keys, which never defer
+            // (ADR-21203 §2.2): the materialized entries are all of them.
+            .filter(|(key, _)| self.routines().functions.materialized_contains(*key))
             .collect();
         if candidates.is_empty() {
             return;
@@ -330,7 +332,7 @@ impl Interpreter {
             // other scope the load happened to run inside) left the importer's
             // bodies with "Unknown function" (#10232).
             let def = if self.module.world.module_registered_functions.read().contains(&key) {
-                let Some(def) = self.routines().functions.get(&key).cloned() else {
+                let Some(def) = self.routines().functions.get_materialized(key).cloned() else {
                     continue;
                 };
                 def
