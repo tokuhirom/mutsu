@@ -335,6 +335,13 @@ pub(crate) struct ModuleState {
     /// preseed the parser when EVAL is called so that imported operators
     /// remain visible, but non-exported operators from loaded modules do not.
     pub(crate) imported_operator_names: std::sync::Arc<HashSet<String>>,
+    /// ADR-21203 prototype: the cache-served unit mainline whose plain
+    /// routine registrations are being deferred, while it runs.
+    pub(crate) registration_deferral:
+        Option<crate::runtime::function_table_pending::RegistrationDeferral>,
+    /// Nesting depth of deferred-registration materializations in progress;
+    /// nothing defers while it is non-zero.
+    pub(crate) registration_materializing: u32,
     /// The compilation units that imported an operator candidate family,
     /// keyed by operator name and then by the candidates' declaring unit. An
     /// operator candidate that a `use` imported is visible only to its
@@ -849,6 +856,8 @@ impl ModuleState {
         Self {
             world: ModuleWorld::default(),
             imported_operator_names: Default::default(),
+            registration_deferral: None,
+            registration_materializing: 0,
             operator_import_units: Default::default(),
             unscoped_import_units: Default::default(),
             operator_import_gen: 0,
@@ -940,6 +949,8 @@ impl ModuleState {
         Self {
             world: self.world.share(),
             imported_operator_names: self.imported_operator_names.clone(),
+            registration_deferral: None,
+            registration_materializing: 0,
             operator_import_units: self.operator_import_units.clone(),
             unscoped_import_units: self.unscoped_import_units.clone(),
             operator_import_gen: self.operator_import_gen,

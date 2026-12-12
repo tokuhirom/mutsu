@@ -320,8 +320,18 @@ impl RoutineTables {
                     .is_none_or(|def| def.declarator != crate::ast::RoutineDeclarator::Method)
             })
         };
-        let full_scan = || self.functions.keys_all().any(|k| matches(k.as_str()));
+        // Only keys of `name`'s base name can match. With `base_keys` the
+        // caller came through `fn_keys_for_base`, which materialized that base
+        // name's deferred registrations (ADR-21203), so the materialized keys
+        // are all of them.
+        let full_scan = || self.functions.keys_materialized().any(|k| matches(k.as_str()));
         let Some(base_keys) = base_keys else {
+            debug_assert!(
+                !self.functions.has_pending_base(Symbol::intern(
+                    crate::runtime::dispatch_resolve::function_key_base_name(name)
+                )),
+                "a `&self` candidate probe of {name:?} while its registration is deferred"
+            );
             return full_scan();
         };
         let narrowed = base_keys.iter().any(|k| matches(k.as_str()));

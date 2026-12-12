@@ -95,7 +95,7 @@ impl Interpreter {
         // routine keys so the restore below can remove only newly introduced
         // GLOBAL::MAIN candidates.
         let eval_function_keys: std::collections::HashSet<Symbol> =
-            routine_snapshot.0.keys_all().copied().collect();
+            routine_snapshot.0.keys_materialized().copied().collect();
         let roles_snapshot = self.registry().roles.clone();
         let user_declared_roles_snapshot =
             std::mem::take(&mut self.registry_mut().user_declared_roles);
