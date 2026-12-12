@@ -1,21 +1,22 @@
-//! Method `.wrap` chains (ADR-0019 E10, ADR-21055 M1): a user method
-//! candidate's chain lives on its declaration's `RoutineCell`; a multi
-//! dispatcher's and a built-in class's method's still live in
-//! `Registry::method_wrap_chains`.
+//! Method `.wrap` chains (ADR-0019 E10, ADR-21055 M1). Every chain lives in a
+//! `RoutineCell`: a user method candidate's on its declaration's cell, a
+//! multi dispatcher's and a declaration-less method's (a built-in class's) on
+//! a cell of their `(owner, name)` method entry. The registry keeps only the
+//! names ever wrapped, as fast-path guards.
 
-use super::registry::{Registry, DISPATCHER_WRAP_IDX};
-use crate::value::Value;
+use super::registry::{DISPATCHER_WRAP_IDX, MethodEntryKey, Registry};
+use crate::symbol::Symbol;
+use crate::value::{RoutineCell, Value};
 
 impl Registry {
-    /// Whether ANY method-candidate wrap chain exists anywhere in the
-    /// program — a cheap live short-circuit for the per-candidate scans in
+    /// Whether ANY method wrap chain was ever made in the program — a cheap
+    /// short-circuit for the per-candidate scans in
     /// `class_dispatch.rs`/`ctor_phase_plan.rs`/`builtins_dispatch_next.rs`/
     /// `vm_call_method_compiled.rs`'s `check_method_wrap_chain` (ADR-0019
-    /// E10). Unlike the deleted `fast_method_cache` gate, these sites guard a
-    /// live `find_method_candidate_index` scan rather than a cache, so the
-    /// prefilter is still a correct, cheap win and stays.
+    /// E10). Never cleared, so a stale `true` only costs the general path.
+    // Cost: O(1).
     pub(crate) fn has_any_method_wrap_chains(&self) -> bool {
-        !self.method_wrap_chains.is_empty() || !self.candidate_wrapped_methods.is_empty()
+        !self.candidate_wrapped_methods.is_empty() || !self.dispatcher_wrapped_methods.is_empty()
     }
 
     /// [`Self::method_name_ever_wrapped`] for an interned name, which is
@@ -23,7 +24,7 @@ impl Registry {
     // Cost: O(1) while no method is wrapped; otherwise O(|name|) (a symbol
     // read and two set probes).
     #[inline]
-    pub(crate) fn method_sym_ever_wrapped(&self, name: crate::symbol::Symbol) -> bool {
+    pub(crate) fn method_sym_ever_wrapped(&self, name: Symbol) -> bool {
         self.has_any_method_wrap_chains() && self.method_name_ever_wrapped(name.as_str())
     }
 
@@ -63,14 +64,15 @@ impl Registry {
     /// method table of `class_name` (a class's, else a role's), when it is a
     /// method declaration's cell (ADR-21055 M1). `None` for a multi
     /// dispatcher's slot and for a method with no declaration (a built-in
-    /// class's), whose chains still live in [`Self::method_wrap_chains`].
+    /// class's), whose chains live on their method entry
+    /// ([`Self::method_entry_wrap_cell`]).
     // Cost: O(1) expected; two hash probes.
     pub(crate) fn method_candidate_cell(
         &self,
         class_name: &str,
         method_name: &str,
         candidate_idx: usize,
-    ) -> Option<crate::value::RoutineCell> {
+    ) -> Option<RoutineCell> {
         if candidate_idx == DISPATCHER_WRAP_IDX {
             return None;
         }
@@ -88,31 +90,98 @@ impl Registry {
         cell.method_owner().is_some().then_some(cell)
     }
 
-    /// The cell a `.wrap`/`.unwrap` of a method object edits: the object's
-    /// own cell `own` when it is a method declaration's (a looked-up method,
-    /// or its `.clone`), else the declaration's cell found by the object's
-    /// `(class, method, candidate)` triple. `None` when the chain lives in
-    /// [`Self::method_wrap_chains`] (a multi dispatcher, a built-in method).
-    // Cost: O(1) expected.
-    pub(crate) fn method_wrap_target(
+    /// The cell of a chain with no declaration to hold it: the multi
+    /// dispatcher's of `(class_name, method_name)` for
+    /// [`DISPATCHER_WRAP_IDX`], else its declaration-less method's. `None`
+    /// until the first wrap makes it ([`Self::method_entry_wrap_cell_mut`]).
+    // Cost: O(1) expected, one hash probe.
+    fn method_entry_wrap_cell(
         &self,
-        own: Option<&crate::value::RoutineCell>,
         class_name: &str,
         method_name: &str,
         candidate_idx: usize,
-    ) -> Option<crate::value::RoutineCell> {
+    ) -> Option<RoutineCell> {
+        let entry = self.method_entries.get(&MethodEntryKey {
+            owner: Symbol::intern(class_name),
+            name: Symbol::intern(method_name),
+        })?;
         if candidate_idx == DISPATCHER_WRAP_IDX {
-            return None;
+            entry.dispatcher_wraps.clone()
+        } else {
+            entry.builtin_wraps.clone()
         }
-        match own {
-            Some(cell) if cell.method_owner().is_some() => Some(cell.clone()),
-            _ => self.method_candidate_cell(class_name, method_name, candidate_idx),
+    }
+
+    /// [`Self::method_entry_wrap_cell`], made if it is not yet.
+    // Cost: O(1) expected, one hash probe.
+    fn method_entry_wrap_cell_mut(
+        &mut self,
+        class_name: &str,
+        method_name: &str,
+        candidate_idx: usize,
+    ) -> RoutineCell {
+        let entry = self
+            .method_entries
+            .entry(MethodEntryKey {
+                owner: Symbol::intern(class_name),
+                name: Symbol::intern(method_name),
+            })
+            .or_default();
+        let slot = if candidate_idx == DISPATCHER_WRAP_IDX {
+            &mut entry.dispatcher_wraps
+        } else {
+            &mut entry.builtin_wraps
+        };
+        slot.get_or_insert_with(RoutineCell::default).clone()
+    }
+
+    /// The cell a `.wrap`/`.unwrap` of a method object reads: the object's
+    /// own cell `own` when it is a method declaration's (a looked-up method,
+    /// or its `.clone`), else the declaration's cell found by the object's
+    /// `(class, method, candidate)` triple, else the cell its method entry
+    /// keeps (a multi dispatcher, a built-in method). `None` when there is
+    /// none yet.
+    // Cost: O(1) expected.
+    fn method_wrap_cell(
+        &self,
+        own: Option<&RoutineCell>,
+        class_name: &str,
+        method_name: &str,
+        candidate_idx: usize,
+    ) -> Option<RoutineCell> {
+        if candidate_idx != DISPATCHER_WRAP_IDX
+            && let Some(cell) = own.filter(|cell| cell.method_owner().is_some())
+        {
+            return Some(cell.clone());
+        }
+        self.method_candidate_cell(class_name, method_name, candidate_idx)
+            .or_else(|| self.method_entry_wrap_cell(class_name, method_name, candidate_idx))
+    }
+
+    /// [`Self::method_wrap_cell`] for a write: the method entry's cell is
+    /// made when the chain has nowhere else to live.
+    // Cost: O(1) expected.
+    fn method_wrap_cell_mut(
+        &mut self,
+        own: Option<&RoutineCell>,
+        class_name: &str,
+        method_name: &str,
+        candidate_idx: usize,
+    ) -> RoutineCell {
+        if candidate_idx != DISPATCHER_WRAP_IDX
+            && let Some(cell) = own.filter(|cell| cell.method_owner().is_some())
+        {
+            return cell.clone();
+        }
+        match self.method_candidate_cell(class_name, method_name, candidate_idx) {
+            Some(cell) => cell,
+            None => self.method_entry_wrap_cell_mut(class_name, method_name, candidate_idx),
         }
     }
 
     /// The wrap chain for one method candidate, if non-empty: the one on its
-    /// declaration's cell (ADR-21055 M1), or a dispatcher's or built-in
-    /// method's in [`Self::method_wrap_chains`].
+    /// declaration's cell (ADR-21055 M1), or on its method entry's for a
+    /// dispatcher or a built-in method.
     // Cost: O(1) while no method of this name is wrapped; otherwise O(c),
     // c = entries of the chain (the copy).
     pub(crate) fn method_wrap_chain(
@@ -121,59 +190,35 @@ impl Registry {
         method_name: &str,
         candidate_idx: usize,
     ) -> Option<Vec<(u64, Value)>> {
-        // Keyed by owned strings: skip building a key to miss when no method
-        // of this name was ever wrapped (the common case -- this runs on every
-        // method call, and a program that wraps one method must not pay for
-        // every other name).
+        // Skip the lookups when no method of this name was ever wrapped (the
+        // common case -- this runs on every method call, and a program that
+        // wraps one method must not pay for every other name).
         if !self.method_name_ever_wrapped(method_name) {
             return None;
         }
-        if let Some(cell) = self.method_candidate_cell(class_name, method_name, candidate_idx) {
-            return cell.wrappers();
-        }
-        self.method_object_table_chain(class_name, method_name, candidate_idx)
+        self.method_wrap_cell(None, class_name, method_name, candidate_idx)?
+            .wrappers()
     }
 
     /// The chain a method object addresses: its own cell's when it has one
-    /// (see [`Self::method_wrap_target`]), else [`Self::method_wrap_chain`].
+    /// (see [`Self::method_wrap_cell`]), else [`Self::method_wrap_chain`]'s.
     // Cost: as [`Self::method_wrap_chain`].
     pub(crate) fn method_object_wrap_chain(
         &self,
-        own: Option<&crate::value::RoutineCell>,
+        own: Option<&RoutineCell>,
         class_name: &str,
         method_name: &str,
         candidate_idx: usize,
     ) -> Option<Vec<(u64, Value)>> {
-        match self.method_wrap_target(own, class_name, method_name, candidate_idx) {
-            Some(cell) => cell.wrappers(),
-            None => self.method_object_table_chain(class_name, method_name, candidate_idx),
-        }
-    }
-
-    // Cost: O(1) expected plus the key's string clones and the chain copy.
-    fn method_object_table_chain(
-        &self,
-        class_name: &str,
-        method_name: &str,
-        candidate_idx: usize,
-    ) -> Option<Vec<(u64, Value)>> {
-        if !self.method_wrap_owners.contains(class_name) {
-            return None;
-        }
-        self.method_wrap_chains
-            .get(&(
-                class_name.to_string(),
-                method_name.to_string(),
-                candidate_idx,
-            ))
-            .filter(|c| !c.is_empty())
-            .cloned()
+        self.method_wrap_cell(own, class_name, method_name, candidate_idx)?
+            .wrappers()
     }
 
     /// Record that `method_name` has a candidate or dispatcher chain, for the
-    /// fast-path guards ([`Self::method_name_ever_wrapped`]).
-    // Cost: O(|method_name|) expected.
-    fn note_method_name_wrapped(&mut self, method_name: &str, candidate_idx: usize) {
+    /// fast-path guards ([`Self::method_name_ever_wrapped`]), and that
+    /// `class_name` owns one ([`Self::method_wrap_owners`]).
+    // Cost: O(|method_name| + |class_name|) expected.
+    fn note_method_wrapped(&mut self, class_name: &str, method_name: &str, candidate_idx: usize) {
         if candidate_idx == DISPATCHER_WRAP_IDX {
             if !self.dispatcher_wrapped_methods.contains(method_name) {
                 self.dispatcher_wrapped_methods.insert(method_name.to_string());
@@ -181,45 +226,26 @@ impl Registry {
         } else if !self.candidate_wrapped_methods.contains(method_name) {
             self.candidate_wrapped_methods.insert(method_name.to_string());
         }
-    }
-
-    /// Record `class_name` in [`Self::method_wrap_owners`] before a chain
-    /// entry of it is created.
-    // Cost: O(|class_name|) expected; one allocation the first time.
-    fn note_method_wrap_owner(&mut self, class_name: &str) {
         if !self.method_wrap_owners.contains(class_name) {
             self.method_wrap_owners.insert(class_name.to_string());
         }
     }
 
-    /// Push a new wrapper onto a method candidate's chain (ADR-0019 E10):
-    /// onto the cell [`Self::method_wrap_target`] names, else into
-    /// [`Self::method_wrap_chains`].
-    // Cost: O(1) amortized plus the key's string clones.
+    /// Push a new wrapper onto a method candidate's chain (ADR-0019 E10), on
+    /// the cell [`Self::method_wrap_cell_mut`] names.
+    // Cost: O(1) amortized.
     pub(crate) fn push_method_wrap(
         &mut self,
-        own: Option<&crate::value::RoutineCell>,
+        own: Option<&RoutineCell>,
         class_name: &str,
         method_name: &str,
         candidate_idx: usize,
         handle_id: u64,
         wrapper: Value,
     ) {
-        self.note_method_name_wrapped(method_name, candidate_idx);
-        if let Some(cell) = self.method_wrap_target(own, class_name, method_name, candidate_idx) {
-            cell.edit_wrappers(|chain| chain.push((handle_id, wrapper)));
-            self.bump_method_generation();
-            return;
-        }
-        self.note_method_wrap_owner(class_name);
-        self.method_wrap_chains
-            .entry((
-                class_name.to_string(),
-                method_name.to_string(),
-                candidate_idx,
-            ))
-            .or_default()
-            .push((handle_id, wrapper));
+        self.note_method_wrapped(class_name, method_name, candidate_idx);
+        self.method_wrap_cell_mut(own, class_name, method_name, candidate_idx)
+            .edit_wrappers(|chain| chain.push((handle_id, wrapper)));
         self.bump_method_generation();
     }
 
@@ -229,36 +255,102 @@ impl Registry {
     // Cost: O(c), c = wrappers on the candidate.
     pub(crate) fn bind_method_do_body(
         &mut self,
-        own: Option<&crate::value::RoutineCell>,
+        own: Option<&RoutineCell>,
         class_name: &str,
         method_name: &str,
         candidate_idx: usize,
         body: Value,
     ) {
         let handle = crate::runtime::code_do_attr::DO_BODY_HANDLE;
-        if candidate_idx != DISPATCHER_WRAP_IDX {
-            self.note_method_name_wrapped(method_name, candidate_idx);
-        }
-        if let Some(cell) = self.method_wrap_target(own, class_name, method_name, candidate_idx) {
-            cell.edit_wrappers(|chain| {
+        self.note_method_wrapped(class_name, method_name, candidate_idx);
+        self.method_wrap_cell_mut(own, class_name, method_name, candidate_idx)
+            .edit_wrappers(|chain| {
                 chain.retain(|(h, _)| *h != handle);
                 chain.insert(0, (handle, body));
             });
+        self.bump_method_generation();
+    }
+
+    /// Pop the outermost wrapper off a method candidate's chain, returning it
+    /// if the chain was non-empty (ADR-0019 E10's `.unwrap()`-with-no-args
+    /// leg).
+    // Cost: O(1) expected.
+    pub(crate) fn pop_method_wrap(
+        &mut self,
+        own: Option<&RoutineCell>,
+        class_name: &str,
+        method_name: &str,
+        candidate_idx: usize,
+    ) -> Option<(u64, Value)> {
+        let cell = self.method_wrap_cell(own, class_name, method_name, candidate_idx)?;
+        // A bound `$!do` body is the method's body, not a wrapper.
+        let popped = cell.edit_wrappers(|chain| {
+            if chain
+                .last()
+                .is_some_and(|(h, _)| *h != crate::runtime::code_do_attr::DO_BODY_HANDLE)
+            {
+                chain.pop()
+            } else {
+                None
+            }
+        });
+        if popped.is_some() {
             self.bump_method_generation();
+        }
+        popped
+    }
+
+    /// Remove one wrapper by handle id from a method candidate's chain
+    /// (ADR-0019 E10's `.unwrap(handle)`/`.restore()` leg). Returns whether an
+    /// entry was actually removed.
+    // Cost: O(c), c = entries of the chain.
+    pub(crate) fn remove_method_wrap(
+        &mut self,
+        own: Option<&RoutineCell>,
+        class_name: &str,
+        method_name: &str,
+        candidate_idx: usize,
+        handle_id: u64,
+    ) -> bool {
+        let Some(cell) = self.method_wrap_cell(own, class_name, method_name, candidate_idx) else {
+            return false;
+        };
+        let removed = cell.edit_wrappers(|chain| {
+            let before = chain.len();
+            chain.retain(|(hid, _)| *hid != handle_id);
+            chain.len() != before
+        });
+        if removed {
+            self.bump_method_generation();
+        }
+        removed
+    }
+
+    /// Drop the dispatcher and declaration-less chains of a class being
+    /// redeclared (its declarations' cells go with its method table). Bumps
+    /// the generation only when something was actually removed.
+    // Cost: O(e), e = method entries of the program.
+    pub(crate) fn clear_method_wrap_chains_for_class(&mut self, class_name: &str) {
+        if !self.method_wrap_owners.contains(class_name) {
             return;
         }
-        self.note_method_wrap_owner(class_name);
-        let chain = self
-            .method_wrap_chains
-            .entry((
-                class_name.to_string(),
-                method_name.to_string(),
-                candidate_idx,
-            ))
-            .or_default();
-        chain.retain(|(h, _)| *h != handle);
-        chain.insert(0, (handle, body));
-        self.bump_method_generation();
+        let owner = Symbol::intern(class_name);
+        let mut removed = false;
+        self.method_entries.retain(|key, entry| {
+            if key.owner == owner && (entry.dispatcher_wraps.is_some() || entry.builtin_wraps.is_some())
+            {
+                entry.dispatcher_wraps = None;
+                entry.builtin_wraps = None;
+                removed = true;
+                return !entry.user_candidates.is_empty()
+                    || entry.accessor.is_some()
+                    || entry.proto.is_some();
+            }
+            true
+        });
+        if removed {
+            self.bump_method_generation();
+        }
     }
 
     /// `Method.set_name`: make candidate `candidate_idx` of `class_name::method_name`
@@ -296,107 +388,5 @@ impl Registry {
                 candidate_idx,
             ))
             .cloned()
-    }
-
-    /// Pop the outermost wrapper off a method candidate's chain, returning it
-    /// if the chain was non-empty (ADR-0019 E10's `.unwrap()`-with-no-args
-    /// leg).
-    pub(crate) fn pop_method_wrap(
-        &mut self,
-        own: Option<&crate::value::RoutineCell>,
-        class_name: &str,
-        method_name: &str,
-        candidate_idx: usize,
-    ) -> Option<(u64, Value)> {
-        if let Some(cell) = self.method_wrap_target(own, class_name, method_name, candidate_idx) {
-            // A bound `$!do` body is the method's body, not a wrapper.
-            let popped = cell.edit_wrappers(|chain| {
-                if chain
-                    .last()
-                    .is_some_and(|(h, _)| *h != crate::runtime::code_do_attr::DO_BODY_HANDLE)
-                {
-                    chain.pop()
-                } else {
-                    None
-                }
-            });
-            if popped.is_some() {
-                self.bump_method_generation();
-            }
-            return popped;
-        }
-        let key = (
-            class_name.to_string(),
-            method_name.to_string(),
-            candidate_idx,
-        );
-        // A bound `$!do` body is the method's body, not a wrapper.
-        let popped = self
-            .method_wrap_chains
-            .get_mut(&key)
-            .filter(|chain| {
-                chain
-                    .last()
-                    .is_some_and(|(h, _)| *h != crate::runtime::code_do_attr::DO_BODY_HANDLE)
-            })
-            .and_then(Vec::pop);
-        if popped.is_some() {
-            self.bump_method_generation();
-        }
-        popped
-    }
-
-    /// Remove one wrapper by handle id from a method candidate's chain
-    /// (ADR-0019 E10's `.unwrap(handle)`/`.restore()` leg — fixes the
-    /// "unwrap method-wrap leak": previously nothing ever removed a
-    /// `method_wrap_chains` entry at all, so a restored/unwrapped
-    /// method-candidate handle silently kept the wrapper active forever).
-    /// Returns whether an entry was actually removed.
-    pub(crate) fn remove_method_wrap(
-        &mut self,
-        own: Option<&crate::value::RoutineCell>,
-        class_name: &str,
-        method_name: &str,
-        candidate_idx: usize,
-        handle_id: u64,
-    ) -> bool {
-        if let Some(cell) = self.method_wrap_target(own, class_name, method_name, candidate_idx) {
-            let removed = cell.edit_wrappers(|chain| {
-                let before = chain.len();
-                chain.retain(|(hid, _)| *hid != handle_id);
-                chain.len() != before
-            });
-            if removed {
-                self.bump_method_generation();
-            }
-            return removed;
-        }
-        let key = (
-            class_name.to_string(),
-            method_name.to_string(),
-            candidate_idx,
-        );
-        let Some(chain) = self.method_wrap_chains.get_mut(&key) else {
-            return false;
-        };
-        let before = chain.len();
-        chain.retain(|(hid, _)| *hid != handle_id);
-        let removed = chain.len() != before;
-        if removed {
-            self.bump_method_generation();
-        }
-        removed
-    }
-
-    /// Drop every wrap chain owned by a class being redeclared (mirrors
-    /// `sync_user_method_entries`'s per-class reset). Bumps the generation
-    /// only when something was actually removed.
-    pub(crate) fn clear_method_wrap_chains_for_class(&mut self, class_name: &str) {
-        let before = self.method_wrap_chains.len();
-        self.method_wrap_chains
-            .retain(|(cls, _, _), _| cls != class_name);
-        if self.method_wrap_chains.len() != before {
-            self.bump_method_generation();
-        }
     }
 }

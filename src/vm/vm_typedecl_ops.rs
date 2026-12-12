@@ -2033,13 +2033,14 @@ impl Interpreter {
         }
     }
 
+    // Cost: O(n + p + e), n = type name bytes, p = predicate AST size, e = export tags.
     pub(super) fn exec_register_subset_op(
         &mut self,
         code: &CompiledCode,
         idx: u32,
         predicate_closure: Option<Value>,
         refinement: Option<Value>,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<Symbol, RuntimeError> {
         let stmt = &code.stmt_pool[idx as usize];
         if let Stmt::SubsetDecl {
             spans: _,
@@ -2061,7 +2062,7 @@ impl Interpreter {
         {
             let resolved_name = name.resolve();
             let subset_package = self.current_package();
-            loan_env!(
+            let registered = loan_env!(
                 self,
                 register_subset_decl(
                     &resolved_name,
@@ -2097,7 +2098,7 @@ impl Interpreter {
                 };
                 self.register_exported_var(export_pkg, export_short, export_tags.clone());
             }
-            Ok(())
+            Ok(registered)
         } else {
             Err(RuntimeError::new("RegisterSubset expects SubsetDecl"))
         }

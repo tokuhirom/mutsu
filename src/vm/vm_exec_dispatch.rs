@@ -7379,11 +7379,12 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         match &code.ops[*ip] {
-            // Cost: O(1) (one registry insert).
+            // Cost: O(n + p + e), n = type name bytes, p = predicate AST size, e = export tags.
             OpCode::RegisterSubset {
                 idx,
                 with_closure,
                 with_refinement,
+                keep_target,
             } => {
                 self.sync_source_line(code, *ip);
                 let callable = if *with_closure || *with_refinement {
@@ -7396,7 +7397,10 @@ impl Interpreter {
                 } else {
                     None
                 };
-                self.exec_register_subset_op(code, *idx, closure, callable)?;
+                let registered = self.exec_register_subset_op(code, *idx, closure, callable)?;
+                if *keep_target {
+                    self.stack.push(Value::package(registered));
+                }
                 *ip += 1;
             }
             // Cost: O(L) env/locals reconcile, L = frame locals, plus the react body and its event loop.

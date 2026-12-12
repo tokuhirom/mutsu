@@ -5,7 +5,7 @@ use super::*;
 impl Compiler {
     pub(super) fn emit_package_traits(
         &mut self,
-        package_idx: u32,
+        package_idx: Option<u32>,
         traits: &[(String, Option<Expr>)],
     ) {
         for (name, argument) in traits {

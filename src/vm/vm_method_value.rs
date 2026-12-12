@@ -55,6 +55,7 @@ impl Interpreter {
             )
             .bindings();
             self.check_param_custom_traits(param_defs)?;
+            self.resolve_closure_parameterizations(param_defs);
             let signature = code.closure_signature(idx as usize);
             // A `method`/`submethod` literal compiles down this same routine
             // path; its declarator is what makes the closure answer

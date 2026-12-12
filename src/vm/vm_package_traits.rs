@@ -7,19 +7,25 @@ impl Interpreter {
     pub(super) fn exec_apply_package_trait_op(
         &mut self,
         code: &CompiledCode,
-        package_idx: u32,
+        package_idx: Option<u32>,
         trait_idx: u32,
         explicit_argument: bool,
     ) -> Result<(), RuntimeError> {
         let argument = self.stack.pop().unwrap_or(Value::TRUE);
-        let package = Self::const_str(code, package_idx);
+        let package = match package_idx {
+            Some(package_idx) => code.const_sym(package_idx),
+            None => match self.stack.last().map(Value::view) {
+                Some(ValueView::Package(registered)) => registered,
+                _ => return Err(RuntimeError::new("Subset trait requires a registered type")),
+            },
+        };
         let name = Self::const_str(code, trait_idx);
         let known_type = self.has_type(name)
             || self.has_class(name)
             || self.has_role(name)
             || Self::is_builtin_type(name)
             || crate::core_type_names::contains(name);
-        let target = Value::package(code.const_sym(package_idx));
+        let target = Value::package(package);
         let trait_argument = if known_type && !explicit_argument {
             Value::package(Symbol::intern(&self.canonical_class_parent_name(name)))
         } else {
@@ -40,12 +46,12 @@ impl Interpreter {
             _ => None,
         };
         if let Some(method) = method {
-            let how = match self.registry().package_kinds.get(package) {
+            let how = match self.registry().package_kinds.get(package.as_str()) {
                 Some(crate::ast::PackageKind::Module) => "Perl6::Metamodel::ModuleHOW",
                 _ => "Perl6::Metamodel::PackageHOW",
             };
             return Err(RuntimeError::meta_method_not_found(method, how));
         }
-        Err(self.unknown_parent_error(package, name))
+        Err(self.unknown_parent_error(package.as_str(), name))
     }
 }

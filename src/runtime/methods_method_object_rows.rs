@@ -236,8 +236,7 @@ impl Interpreter {
                 // `.unwrap` on a Method candidate `Instance`, mirroring the
                 // `.wrap` block above and `dispatch_sub_method`'s equivalent
                 // for the older Sub-shaped candidate (ADR-0019 E10; the same
-                // `(class, method, idx)`-keyed `Registry::method_wrap_chains`
-                // entry `.wrap` just registered).
+                // method chain `.wrap` just extended, ADR-21055).
                 if op == CodeOp::Unwrap
                     && let ValueView::Instance {
                         class_name,

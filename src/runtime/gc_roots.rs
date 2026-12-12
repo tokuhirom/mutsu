@@ -237,9 +237,19 @@ impl Interpreter {
             visit_slice(visitor, &frame.remaining);
             visit_slice(visitor, &frame.args);
         }
-        for chain in self.registry().method_wrap_chains.values() {
-            for (_, v) in chain {
-                visitor.visit_value(v);
+        // Method wrap chains live on cells (ADR-21055 M1): a declaration's,
+        // or its method entry's for a dispatcher or a built-in method.
+        for entry in self.registry().method_entries.values() {
+            let cells = entry
+                .user_candidates
+                .iter()
+                .map(|def| &def.routine_cell)
+                .chain(entry.dispatcher_wraps.iter())
+                .chain(entry.builtin_wraps.iter());
+            for cell in cells {
+                for (_, v) in cell.wrappers().unwrap_or_default() {
+                    visitor.visit_value(&v);
+                }
             }
         }
         for prototypes in self.registry().method_value_prototypes.values() {

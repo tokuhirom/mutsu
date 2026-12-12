@@ -189,13 +189,33 @@ impl Interpreter {
         // `?CLASS` and `?ROLE` are the creator's whichever method runs it
         // later (ADR-14843).
         let fixtures = self.capture_fixtures();
+        let mut param_defs = self
+            .canonical_closure_param_types(&spec.signature.param_defs)
+            .map(std::sync::Arc::new)
+            .unwrap_or(spec.signature.param_defs);
+        for index in 0..param_defs.len() {
+            if let Some(name) = param_defs[index]
+                .type_constraint
+                .as_deref()
+                .filter(|name| !crate::known_types::is_known_type_constraint(name))
+                .and_then(Symbol::lookup)
+                && let Some(value) = self
+                    .term_binding_sym(name)
+                    .map(|value| value.deref_container())
+                && let ValueView::Instance { class_name, id, .. } = value.view()
+            {
+                let key = Self::captured_value_constraint_key(class_name, id);
+                env.insert_sym(Symbol::intern(&key), value);
+                std::sync::Arc::make_mut(&mut param_defs)[index].type_constraint = Some(key);
+            }
+        }
         Value::sub_value(crate::gc::Gc::new(crate::value::SubData {
             fixtures,
             package: self.lexical_closure_package_sym(),
             name: spec.name,
             empty_sig: spec.empty_sig,
             params: spec.signature.params,
-            param_defs: spec.signature.param_defs,
+            param_defs,
             body: code.closure_body_arc(idx as usize),
             is_rw: spec.is_rw,
             is_raw: spec.is_raw,

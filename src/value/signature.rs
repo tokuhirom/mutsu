@@ -105,8 +105,32 @@ pub(crate) trait SubsetBases {
 // Cost: O(1) expected.
 fn signature_type_value(name: &str, interp: Option<&dyn SubsetBases>) -> Value {
     interp
-        .and_then(|i| i.parameterized_type(name).or_else(|| i.type_term(name)))
+        .and_then(|i| {
+            i.parameterized_type(name)
+                .map(|ty| match ty.view() {
+                    // `^parameterize` built a value, not a type: the nominal
+                    // type is its `.WHAT` and the value itself is a
+                    // post-constraint (see `parameterization_constraint`).
+                    ValueView::Instance { class_name, .. } => Value::Package(class_name),
+                    _ => ty,
+                })
+                .or_else(|| i.type_term(name))
+        })
         .unwrap_or_else(|| Value::Package(Symbol::intern(name)))
+}
+
+/// The value a `C[T]` type spelling evaluated to when `C`'s `^parameterize`
+/// returns an instance rather than a type object (JSONHound's
+/// `Either[Short, Long]`). Rakudo makes such a parameter's type the value's
+/// `.WHAT` and smartmatches the value as a post-constraint, so it is the
+/// first entry of `.constraint_list`.
+// Cost: O(1) expected, one cache probe.
+fn parameterization_constraint(name: &str, interp: Option<&dyn SubsetBases>) -> Option<Value> {
+    if !name.ends_with(']') {
+        return None;
+    }
+    let value = interp?.parameterized_type(name)?;
+    matches!(value.view(), ValueView::Instance { .. }).then_some(value)
 }
 
 /// Lightweight representation of a signature parameter for runtime use.
@@ -150,6 +174,9 @@ pub(crate) struct SigParam {
     pub(crate) where_constraint: Option<Box<Expr>>,
     pub(crate) default_expr: Option<Box<Expr>>,
     pub(crate) literal_value: Option<Value>,
+    /// A type spelling that resolved to a constant value in the declaring scope.
+    #[serde(skip)]
+    pub(crate) resolved_value_constraint: Option<Value>,
     pub(crate) named_names: Vec<String>,
 }
 
@@ -832,6 +859,7 @@ pub(crate) fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
         where_constraint: p.where_constraint.clone(),
         default_expr: p.default.as_ref().map(|e| Box::new(e.clone())),
         literal_value: p.literal_value.clone(),
+        resolved_value_constraint: None,
         named_names,
     }
 }
@@ -1120,6 +1148,12 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
         // Builtin subsets resolve unconditionally; user-declared subsets
         // resolve when `interp` is available (not the case for parse-time
         // signature literals, which leave the subset name unresolved).
+        Some(_)
+            if let Some(ValueView::Instance { class_name, .. }) =
+                p.resolved_value_constraint.as_ref().map(Value::view) =>
+        {
+            Value::Package(class_name)
+        }
         Some(t) => {
             // `.type` is the nominal type; a definedness smiley is reported
             // by `.modifier` instead (rakudo: `sub f(Mem:D $x)` has `.type`
@@ -1302,6 +1336,13 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
         && (builtin_subset_base(t).is_some() || resolve_subset_base(t, interp).is_some())
     {
         constraint_items.push(Value::Package(Symbol::intern(t)));
+    }
+    if let Some(value) = p.resolved_value_constraint.clone().or_else(|| {
+        p.type_constraint
+            .as_deref()
+            .and_then(|t| parameterization_constraint(t, interp))
+    }) {
+        constraint_items.push(value);
     }
     if let Some(ref lit) = p.literal_value {
         constraint_items.push(lit.clone());
@@ -1538,6 +1579,20 @@ pub(crate) fn parameter_to_raku(attrs: &AttrMap) -> String {
     }
     if is_copy {
         parts.push("is copy".to_string());
+    }
+
+    // Any post-constraint (a `where` clause, a subset the type was
+    // nominalized away from, a `^parameterize` value) renders as
+    // `where { ... }`, as in rakudo. A literal parameter (`sub f(1)`) is
+    // the exception: its constraint is the literal itself.
+    let is_literal = name.trim_start_matches(['$', '@', '%', '&']) == crate::ast::LITERAL_PARAM;
+    if !is_literal
+        && matches!(
+            attrs.get("constraint_list").map(Value::view),
+            Some(ValueView::Array(items, _)) if !items.is_empty()
+        )
+    {
+        parts.push("where { ... }".to_string());
     }
 
     // Default value

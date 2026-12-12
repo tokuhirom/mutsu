@@ -73,11 +73,9 @@ impl Compiler {
             _ => (false, false),
         };
         let traits = match &stmt {
-            Stmt::SubsetDecl {
-                name,
-                custom_traits,
-                ..
-            } if !custom_traits.is_empty() => Some((*name, custom_traits.clone())),
+            Stmt::SubsetDecl { custom_traits, .. } if !custom_traits.is_empty() => {
+                Some(custom_traits.clone())
+            }
             _ => None,
         };
         let idx = self.code.add_stmt(stmt);
@@ -85,15 +83,14 @@ impl Compiler {
             idx,
             with_closure,
             with_refinement,
+            keep_target: traits.is_some(),
         });
         // `subset S is foo of T`: hand the registered subset's type object to
         // a user `trait_mod:<is>` (a `$subset.HOW does Role` it performs
         // persists on the subset's metaobject).
-        if let Some((name, traits)) = traits {
-            let name_idx = self
-                .code
-                .add_constant(Value::str(name.resolve().to_string()));
-            self.emit_package_traits(name_idx, &traits);
+        if let Some(traits) = traits {
+            self.emit_package_traits(None, &traits);
+            self.code.emit(OpCode::Pop);
         }
     }
 

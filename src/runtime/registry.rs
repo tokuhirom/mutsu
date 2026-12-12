@@ -150,6 +150,15 @@ pub(crate) struct MethodEntry {
     /// left out of a `Backtrace` like any other hidden routine's.
     pub(crate) proto_hidden_from_backtrace: bool,
     pub(crate) proto: Option<Arc<FunctionDef>>,
+    /// The `.wrap` chain of this `(owner, name)`'s multi dispatcher, the
+    /// method `.^lookup` hands out for a multi family (ADR-21055 M1): a
+    /// dispatcher has no declaration of its own to hold a cell. Made on its
+    /// first wrap.
+    pub(crate) dispatcher_wraps: Option<crate::value::RoutineCell>,
+    /// The `.wrap` chain of a method this owner has with no user declaration:
+    /// a built-in class's method (`IO::Handle.print`), or a method regex
+    /// reached as a `&name` handle. Made on its first wrap.
+    pub(crate) builtin_wraps: Option<crate::value::RoutineCell>,
 }
 
 /// The grammar token/rule table's shape: name -> its registered overloads.
@@ -163,7 +172,7 @@ pub(crate) type TokenDefsMap = HashMap<Symbol, Vec<std::sync::Arc<FunctionDef>>>
 /// `pub(crate)` so registry-internal runtime code can access them directly;
 /// PR-B adds typed lookup methods for the VM to call.
 ///
-/// The `method_wrap_chains` candidate slot for a multi method's DISPATCHER
+/// The method-wrap candidate slot for a multi method's DISPATCHER
 /// (the proto `.^method_table<m>` / `.^lookup('m')` returns), as opposed to
 /// one of its candidates. A wrapper here runs before candidate selection and
 /// re-dispatches the whole multi (`runtime::dispatcher_wrap`).
@@ -344,16 +353,6 @@ pub(crate) struct Registry {
     /// [`owner_method_names`](Self::owner_method_names); read and written only
     /// through `registry_method_table.rs`.
     pub(crate) owner_accessor_names: Sharded<Symbol, Vec<Symbol>>,
-    /// Method-candidate wrap chains: `(owner class, method name, candidate
-    /// index)` -> stack of `(handle_id, wrapper_sub)`, outermost (currently
-    /// active) last. Populated by `.wrap()` on a Sub/Method obtained via
-    /// `^lookup`/`^find_method(...).candidates[N]` (ADR-0019 E10: moved from
-    /// the Interpreter so every mutation runs through [`Registry`] and can
-    /// bump `method_generation` like any other canonical dispatch state,
-    /// letting the generation-checked `fast_method_cache` stay valid instead
-    /// of a program-wide `has_any_wrap_chains()` prefilter disabling it
-    /// whenever ANY method anywhere is wrapped).
-    pub(crate) method_wrap_chains: Sharded<(String, String, usize), Vec<(u64, Value)>>,
     /// `Method.set_name` renames: `(owner class, method name, candidate
     /// index)` -> the name `.name` reports. The method table key (the dispatch
     /// name) is unchanged, as in rakudo, where `set_name` only rewrites the
@@ -370,7 +369,7 @@ pub(crate) struct Registry {
     /// candidate-index scan `Interpreter::enter_method_wrap_chain` runs before
     /// it can look a chain up (#12875).
     pub(crate) candidate_wrapped_methods: CowTable<std::collections::HashSet<String>>,
-    /// Owner classes that have ever had a chain in `method_wrap_chains`. The
+    /// Owner classes that have ever had a method wrap chain. The
     /// same kind of conservative prefilter: [`Registry::method_wrap_chain`]
     /// answers a miss for any other class without building its owned key.
     /// Without it, wrapping one class's `pick` made every `.pick` call on any
