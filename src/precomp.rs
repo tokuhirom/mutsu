@@ -199,7 +199,9 @@ pub(crate) fn interpreter_version() -> String {
     // 91: `OpCode::KeyUpvalueAt` (#21212) shifts the `OpCode` discriminants
     // after `KeyUpvalue`.
     // 92: `CompiledClassDeclPlan` gained `is_grammar` (#21410).
-    const CACHE_FORMAT_VERSION: u32 = 92;
+    // 93: `Stmt` gained `BindGroup` and `ReadonlyBindGroup` (ADR-21128
+    // slice 3), which shift the discriminants after `WillGroup`.
+    const CACHE_FORMAT_VERSION: u32 = 93;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

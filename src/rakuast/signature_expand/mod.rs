@@ -210,9 +210,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
     let predeclared = predeclare::predeclared_names(decl, init);
     stmts.extend(predeclare::predeclarations(&predeclared));
     if is_binding {
-        stmts.push(Stmt::SyntheticBlock(vec![
-            crate::ast::var_marks::with_bound_mark(tmp_decl),
-        ]));
+        stmts.push(crate::ast::var_marks::bound_decl_group(tmp_decl));
     } else {
         stmts.push(tmp_decl);
     }
@@ -444,7 +442,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
             where_constraint: effective_where,
         };
         let decl = if binds_element {
-            Stmt::SyntheticBlock(vec![crate::ast::var_marks::with_bound_mark(decl)])
+            crate::ast::var_marks::bound_decl_group(decl)
         } else {
             predeclare::assign_into_predeclared(decl, &predeclared)
         };

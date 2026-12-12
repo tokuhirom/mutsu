@@ -663,9 +663,8 @@ impl Compiler {
         // In particular, `$r := 0..2` is a bare Range slice selector; a plain
         // `=` store here would turn the temporary into a Scalar-wrapped Range
         // and misclassify the bound range as a single element.
-        let idx_decl = Stmt::SyntheticBlock(vec![crate::ast::var_marks::with_bound_mark(
-            Self::init_decl(&idx_tmp, (**index).clone()),
-        )]);
+        let idx_decl =
+            crate::ast::var_marks::bound_decl_group(Self::init_decl(&idx_tmp, (**index).clone()));
         // A literal subscript can never turn into a slice selector at
         // runtime, so the `$idx ~~ Iterable` half folds to `False` and only
         // the element-itemization check remains live.
@@ -3771,22 +3770,25 @@ impl Compiler {
                 // either bare (`is rw`) or wrapped in a `SyntheticBlock` with a
                 // trailing `MarkReadonly` (the default, readonly case).
                 let is_pointy_native_decl = |s: &Stmt| matches!(s, Stmt::VarDecl { marks, .. } if marks.pointy_native_param);
+                let param_name_of = |inner: &[Stmt]| {
+                    inner.iter().find_map(|s| match s {
+                        Stmt::VarDecl { name, .. }
+                            if !name.starts_with('!')
+                                && !name.starts_with('.')
+                                && !name.starts_with('&')
+                                && name != crate::ast::PARENS_PARAM =>
+                        {
+                            Some(name.clone())
+                        }
+                        _ => None,
+                    })
+                };
                 let pointy_param_name = match body.first() {
-                    Some(Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner))
-                        if crate::ast::var_marks::is_bind_group(inner)
+                    Some(group @ crate::ast::sequence!(inner))
+                        if matches!(group, Stmt::BindGroup(_))
                             || inner.iter().any(is_pointy_native_decl) =>
                     {
-                        inner.iter().find_map(|s| match s {
-                            Stmt::VarDecl { name, .. }
-                                if !name.starts_with('!')
-                                    && !name.starts_with('.')
-                                    && !name.starts_with('&')
-                                    && name != crate::ast::PARENS_PARAM =>
-                            {
-                                Some(name.clone())
-                            }
-                            _ => None,
-                        })
+                        param_name_of(inner)
                     }
                     Some(s @ Stmt::VarDecl { name, .. }) if is_pointy_native_decl(s) => {
                         Some(name.clone())
@@ -3815,7 +3817,7 @@ impl Compiler {
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
                 }
                 let restore_outer_topic = body.first().is_some_and(|stmt| match stmt {
-                    Stmt::SyntheticBlock(stmts) => stmts.iter().any(|stmt| {
+                    Stmt::SyntheticBlock(stmts) | Stmt::BindGroup(stmts) => stmts.iter().any(|stmt| {
                         matches!(stmt, Stmt::VarDecl { marks, .. } if marks.restore_pointy_given_topic)
                     }),
                     _ => false,

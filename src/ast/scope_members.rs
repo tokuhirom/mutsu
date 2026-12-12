@@ -23,7 +23,7 @@ pub(crate) fn scope_members(stmts: &[Stmt]) -> ScopeMembers<'_> {
         cur: stmts.iter(),
         outer: Vec::new(),
         through_unit_package: false,
-        keep_whole: None,
+        keep_bind_groups: false,
     }
 }
 
@@ -32,7 +32,7 @@ pub(crate) struct ScopeMembers<'a> {
     cur: slice::Iter<'a, Stmt>,
     outer: Vec<slice::Iter<'a, Stmt>>,
     through_unit_package: bool,
-    keep_whole: Option<fn(&[Stmt]) -> bool>,
+    keep_bind_groups: bool,
 }
 
 impl<'a> ScopeMembers<'a> {
@@ -45,11 +45,11 @@ impl<'a> ScopeMembers<'a> {
         self
     }
 
-    /// Yield a `SyntheticBlock` whose statements satisfy `keep` as one
-    /// member instead of looking through it — for a caller that must handle
-    /// such a group as a unit (a bind group compiled as one statement).
-    pub(crate) fn keep_whole(mut self, keep: fn(&[Stmt]) -> bool) -> Self {
-        self.keep_whole = Some(keep);
+    /// Yield a [`Stmt::BindGroup`] as one member instead of looking through it,
+    /// for a caller that must handle such a group as a unit (compiled as one
+    /// statement).
+    pub(crate) fn keep_bind_groups(mut self) -> Self {
+        self.keep_bind_groups = true;
         self
     }
 
@@ -65,8 +65,8 @@ impl<'a> Iterator for ScopeMembers<'a> {
     fn next(&mut self) -> Option<&'a Stmt> {
         loop {
             match self.cur.next() {
-                Some(Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner))
-                    if !self.keep_whole.is_some_and(|keep| keep(inner)) =>
+                Some(stmt @ crate::ast::sequence!(inner))
+                    if !(self.keep_bind_groups && matches!(stmt, Stmt::BindGroup(_))) =>
                 {
                     self.enter(inner)
                 }
@@ -160,18 +160,33 @@ mod tests {
     }
 
     #[test]
-    fn keep_whole_yields_the_wrapper() {
-        let stmts = vec![
-            Stmt::SyntheticBlock(vec![
-                Stmt::MarkReadonly("x".to_string(), crate::ast::ReadonlyKind::Alias),
-                lit(1),
-            ]),
-            Stmt::SyntheticBlock(vec![lit(2)]),
-        ];
-        let members: Vec<&Stmt> = scope_members(&stmts)
-            .keep_whole(|inner| inner.iter().any(|s| matches!(s, Stmt::MarkReadonly(..))))
-            .collect();
+    fn keep_bind_groups_yields_the_wrapper() {
+        let bound = crate::ast::var_marks::bound_decl_group(Stmt::VarDecl {
+            marks: Default::default(),
+            anonymous: false,
+            name: "@x".to_string(),
+            expr: crate::ast::Expr::Var("@y".to_string()),
+            type_constraint: None,
+            is_state: false,
+            is_our: false,
+            is_dynamic: false,
+            is_export: false,
+            export_tags: Vec::new(),
+            custom_traits: Vec::new(),
+            has_initializer: true,
+            constant: None,
+            bind: None,
+            where_constraint: None,
+        });
+        let stmts = vec![bound, Stmt::SyntheticBlock(vec![lit(2)])];
+        let members: Vec<&Stmt> = scope_members(&stmts).keep_bind_groups().collect();
         assert_eq!(members.len(), 2);
-        assert!(matches!(members[0], Stmt::SyntheticBlock(_)));
+        assert!(matches!(members[0], Stmt::BindGroup(_)));
+        // Without the request, the group is looked through like any sequence.
+        assert_eq!(scope_members(&stmts).count(), 2);
+        assert!(matches!(
+            scope_members(&stmts).next(),
+            Some(Stmt::VarDecl { .. })
+        ));
     }
 }
