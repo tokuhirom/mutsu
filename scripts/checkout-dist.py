@@ -8,7 +8,7 @@ distribution means running the same test file thirty times while rebuilding the
 interpreter in between. This does the same resolution and extraction, keeps the
 tree, and prints the exact commands to run each side.
 
-    .agents/skills/ecosystem-dist-fix/checkout-dist.py String::Utils
+    scripts/checkout-dist.py String::Utils
 
 Writes to tmp/ecosystem/<Dist--Name>/ (gitignored) and prints a shell snippet
 defining DIST, LIBS, MUTSU and RAKU. Re-running reuses what is already there
@@ -29,8 +29,7 @@ import os
 import shlex
 import sys
 
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__)))))
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 import ecosystem_common as eco  # noqa: E402
 

@@ -14,6 +14,11 @@ told agents to tell the environments apart with `command -v gh`, which no longer
   hand-saved `--input` dump.
 - Every skill under `.agents/skills/` is symlinked into `.claude/skills/`, so Claude Code lists
   and auto-loads them instead of only the one skill that lived there.
-- Stale references are fixed: the pipeline line in `AGENTS.md` names the RakuAST frontend, the
-  gate is the quick profile in both environments, and broken paths in the skills
-  (`src/rakuast/convert.rs` → `view.rs`, `str_scan.rs`, relative doc links) point at real files.
+- Five skills the maintainer no longer wants agents to follow are removed: `roast-triage`,
+  `rakuast-implementation`, `ecosystem-dist-fix`, `ecosystem-dist-queue` and
+  `ecosystem-cluster-filing`. Their one tool, the distribution checkout helper, moves to
+  `scripts/checkout-dist.py`, and the docs that pointed at the skills now point at the scripts.
+- Stale references are fixed: `AGENTS.md` drops the note on how Claude Code picks between
+  `CLAUDE.md` and `AGENTS.md`, its pipeline line names the RakuAST frontend, the gate is the quick
+  profile in both environments, and broken paths in the remaining skills (`str_scan.rs`, relative
+  doc links) point at real files.

@@ -1,10 +1,8 @@
 # AGENTS.md
 
-Guidance for coding agents (Claude Code, Codex, ...) working in this repository. It is the
-**single** instruction file: there is deliberately no `CLAUDE.md` — Claude Code reads `AGENTS.md`
-only when a project has no `CLAUDE.md` (since v2.1.277), so adding one back would hide this file
-from it. Tool names below (`run_in_background`, `Agent`, `subscribe_pr_activity`, the GitHub MCP
-tools) are Claude Code's; another harness uses its own equivalent.
+Guidance for coding agents (Claude Code, Codex, ...) working in this repository. Tool names below
+(`run_in_background`, `Agent`, `subscribe_pr_activity`) are Claude Code's; another harness uses its
+own equivalent.
 
 This file holds the rules that apply to **every** session. Procedures used only by some tasks live
 in skills, and reference material lives in `docs/`; both are indexed below — read the matching
@@ -33,13 +31,8 @@ skill gets both: the directory under `.agents/skills/` and the symlink
 | [`mutsu-ticket-flow`](.agents/skills/mutsu-ticket-flow/SKILL.md) | Working `todo:ticket` issues end-to-end through merge |
 | [`issue-backlog-pipeline`](.agents/skills/issue-backlog-pipeline/SKILL.md) | Orchestrating several issues at once with parallel worktree sub-agents |
 | [`lane-session-fanout`](.agents/skills/lane-session-fanout/SKILL.md) | Starting one remote session per free issue lane (`create_session`), keeping each on several tickets, relaunching finished lanes |
-| [`roast-triage`](.agents/skills/roast-triage/SKILL.md) | Investigating one failing `roast/*.t` (a whitelist regression, or a non-whitelisted file) |
 | [`debugging`](.agents/skills/debugging/SKILL.md) | Before adding any `eprintln!`: AST dumps, `MUTSU_TRACE`, scripted `rust-gdb` |
 | [`perf-tuning`](.agents/skills/perf-tuning/SKILL.md) | Profiling, A/B-measuring and landing a perf change — a `todo:perf` issue, or before quoting any performance number |
-| [`rakuast-implementation`](.agents/skills/rakuast-implementation/SKILL.md) | A RakuAST compatibility slice (`src/rakuast/`, `t/rakuast/`) |
-| [`ecosystem-dist-fix`](.agents/skills/ecosystem-dist-fix/SKILL.md) | Making one zef distribution's own test suite pass, or working a red/`blocked_load` `ecosystem/` record |
-| [`ecosystem-dist-queue`](.agents/skills/ecosystem-dist-queue/SKILL.md) | Taking the next distribution off the ordered failing-dist queue, locking it on the board so parallel agents do not collide, and fixing or filing it |
-| [`ecosystem-cluster-filing`](.agents/skills/ecosystem-cluster-filing/SKILL.md) | Filing issues for the ecosystem ledger's new root-cause failure clusters, by hand or when the post-sweep routine fires |
 | [`clippy-clone-sweep`](.agents/skills/clippy-clone-sweep/SKILL.md) | A "clone sweep" / `clippy::nursery` pass for wasted `.clone()` calls |
 | [`cut-release`](.agents/skills/cut-release/SKILL.md) | Releasing: picking the version, the bump PR, pushing the `vX.Y.Z` tag, verifying tarballs/npm/Release |
 | [`install-raku`](.agents/skills/install-raku/SKILL.md) | `raku` is missing and the Rakudo oracle needs installing |
@@ -428,7 +421,7 @@ their own fix, saturating the Actions runners and re-creating the duplicate). Wh
   each remaining one is a non-goal, has no oracle or cannot pass; the table in
   [docs/roast-compatibility.md](docs/roast-compatibility.md#non-whitelisted-roast-files-and-why)
   says why for each. Work comes from the issue queue and the ecosystem (*Agents and queue
-  requests*). Investigating one failing roast file follows the `roast-triage` skill.
+  requests*). For one failing roast file, run it under `raku` first, then compare mutsu's output.
 - A file that leaves the whitelist for a reason that is not a mutsu bug (an upstream roast change
   that rakudo fails too) gets a row in that table; remove the row when the file reaches the
   whitelist.
@@ -544,8 +537,9 @@ release targets (Linux/macOS × x64/arm64) are required; do not weaken one to pa
   findings you could fix later yourself; a finding that lives only in a session transcript is lost.
 - **An `ecosystem` ticket is verified on the real module** (user decision, 2026-10-11): after the
   fix, run the distribution the issue names against your build next to `raku`, say in the PR body
-  whether it now matches, and file each additional problem that run exposes as its own issue. The
-  procedure is the `ecosystem-dist-fix` skill's "Closing an `ecosystem` ticket" section.
+  whether it now matches, and file each additional problem that run exposes as its own issue.
+  `scripts/checkout-dist.py <Dist::Name>` lays the distribution and its dependency closure out
+  under `tmp/ecosystem/` and prints the commands to run each side.
 - **The ecosystem oracle is rakudo's RakuAST frontend** (user decision, 2026-10-21): a
   distribution that does not work on rakudo under RakuAST, its default frontend, does not have to
   work on mutsu. That covers modules written for the pre-RakuAST legacy frontend (`$*W`,
@@ -569,8 +563,8 @@ release targets (Linux/macOS × x64/arm64) are required; do not weaken one to pa
   ~4-core remote container, where inline work usually beats a worktree. Details and rationale: the
   `issue-backlog-pipeline` skill. Clean up agent worktrees at least hourly (`reclaim-disk`).
 - **Task selection order:** PLAN.md priorities → the issue queue **by lane**
-  ([docs/lanes.md](docs/lanes.md)) → the ecosystem's failing-dist queue (`ecosystem-dist-queue`
-  skill). Roast is not on this list: it is a regression guard (*Roast* above). For the issue queue,
+  ([docs/lanes.md](docs/lanes.md)) → the ecosystem's failing-dist queue
+  (`scripts/ecosystem-tickets.py --queue`, [docs/ecosystem-parity.md](docs/ecosystem-parity.md)). Roast is not on this list: it is a regression guard (*Roast* above). For the issue queue,
   `scripts/next-issue` names each free lane's next issue, highest-ranked lane first. One agent per
   lane (its `Slots`), so parallel agents take different lanes and do not conflict. Campaign lanes
   (currently the env and RakuAST campaigns, ranked first) follow their carrier

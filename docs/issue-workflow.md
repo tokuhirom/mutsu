@@ -84,7 +84,7 @@ the blocking file changes.
 Like `ecosystem`, an **independent** label added on top of the kind/tier labels: put `roast` on
 every issue whose fix makes a `roast/*.t` file pass more subtests or stop aborting — a file
 in the non-whitelisted table of `docs/roast-compatibility.md`, a regression found by re-measuring
-that table, a finding filed while running the `roast-triage` skill (user decision, 2026-10-14). The test is "would
+that table, a finding filed while triaging a failing roast file (user decision, 2026-10-14). The test is "would
 closing this move a roast file?", and the issue body names the file. It is how the roast work is
 listed (`label:roast`); it never replaces `todo:*`. The filer sets it; anyone may add it later to
 an older issue that turns out to qualify.
@@ -318,9 +318,7 @@ something else — an `ecosystem/` distribution picked off
 issue whose body carries an `eco-dist: <Dist::Name>` marker line) and claimed
 there like any other. A dedicated lock-board issue (`Locking:` / `Unlocking:`
 lines, last #17702) served this until 2026-11-23; it was retired with the
-ecosystem dashboard (#15488) once the queue had shrunk to sweep fallout. The
-procedure is
-[`.agents/skills/ecosystem-dist-queue/SKILL.md`](../.agents/skills/ecosystem-dist-queue/SKILL.md).
+ecosystem dashboard (#15488) once the queue had shrunk to sweep fallout.
 
 ### Losing a claim late
 
