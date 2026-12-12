@@ -180,7 +180,7 @@ arrays, just as rakudo does not without a lock.
 
 ## Amendment (2026-12-12, [#20098](https://github.com/tokuhirom/mutsu/issues/20098)): no cell is escaped
 
-*Proposed. It awaits the maintainer.*
+*Accepted (2026-12-12, by the maintainer: [decision](https://github.com/tokuhirom/mutsu/pull/21230#issuecomment-7646900431)).*
 
 Since #18667, `descend_container_ref` no longer escapes a cell once a second mutator thread
 exists. A store from then on edits a held reference and writes the slot back under the mutex
