@@ -386,6 +386,10 @@ pub(crate) struct ModuleState {
     /// before the mainline parse so their exports are lexically in scope
     /// (`set_compiling_options`, `run`).
     pub(crate) preload_modules: Vec<String>,
+    /// How many `use` statements the command line wrote at the front of the
+    /// program for `-M` (`set_cli_use_count`): the program's `$*CU` leaves
+    /// them out, as rakudo's does (#21119). Taken by the program's `run`.
+    pub(crate) cli_use_count: usize,
     pub(crate) pending_dist_selectors: Vec<(String, String)>,
     /// Arguments passed to the `use` currently being loaded (`use Foo "a", "b"`
     /// / `use Foo <a b c>`), evaluated by the caller and pushed for the
@@ -857,6 +861,7 @@ impl ModuleState {
             bundled_lib_paths: std::sync::OnceLock::new(),
             require_propagates_missing_module: false,
             preload_modules: Vec::new(),
+            cli_use_count: 0,
             pending_dist_selectors: Vec::new(),
             pending_use_export_args: None,
             pending_inner_export_subs: ValueMap::default(),
@@ -948,6 +953,7 @@ impl ModuleState {
             bundled_lib_paths: self.bundled_lib_paths.clone(),
             require_propagates_missing_module: false,
             preload_modules: Vec::new(),
+            cli_use_count: 0,
             pending_dist_selectors: Vec::new(),
             pending_use_export_args: None,
             pending_inner_export_subs: ValueMap::default(),

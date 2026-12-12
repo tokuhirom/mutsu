@@ -879,6 +879,14 @@ impl Interpreter {
         self.rebind_argfiles();
     }
 
+    /// The program text begins with `count` `use` statements the command line
+    /// wrote for `-M` (after a leading version pragma): they load and import
+    /// as written, but the program's `$*CU` does not list them (#21119).
+    // Cost: O(1).
+    pub fn set_cli_use_count(&mut self, count: usize) {
+        self.module.cli_use_count = count;
+    }
+
     /// Seed `%*COMPILING<%?OPTIONS>` with mutsu's own subset of the CLI
     /// options this compilation was invoked with (issue #8572). Called once
     /// from `main.rs`, between `Interpreter::new()` and `run()`, the same way

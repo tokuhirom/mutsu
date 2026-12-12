@@ -180,7 +180,7 @@ pub(crate) fn refresh_cu_resolution(
     };
     if let Some(cu) = cu {
         // The pending `$*CU` a parse-time `BEGIN` kept is the one rebuilt.
-        let cu = fill(old, cu);
+        let cu = fill(old, super::strip_cli_uses(cu));
         let fingerprint = tree_fingerprint(&cu);
         UNITS.with(|units| {
             let mut units = units.borrow_mut();

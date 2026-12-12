@@ -438,6 +438,7 @@ fn run_main() {
     }
     let e_source = (program_name == "-e").then_some(input.as_str());
     interpreter.set_compiling_options(e_source, &lib_paths[..cli_include_count], &preload_modules);
+    interpreter.set_cli_use_count(with_args.len());
     // `-I` and `MUTSULIB` repositories head `$*REPO`'s chain in search order,
     // as Rakudo's `-I` and `RAKULIB` do, so `$*REPO.repo-chain` reports them
     // (a test forwards `$*REPO.repo-chain.map(*.path-spec)` to a child `-I`).
