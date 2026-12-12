@@ -22,6 +22,10 @@ pub(crate) struct HookRule {
     /// The literal the token must start with, read from its source, so that the
     /// host is asked only where the production can match.
     prefix: Option<String>,
+    /// The characters the token can start with, when its source is an
+    /// alternation of quoted literals (`'->' | 'λ'`): a coarser prefilter for
+    /// a token with no single leading literal. `None`: any character may.
+    first_chars: Option<Vec<char>>,
 }
 
 #[derive(Clone, Default)]
@@ -33,10 +37,6 @@ pub(in crate::parser) struct SlangHooks {
     /// The module whose `use` activated the slang: the overrides apply to what
     /// follows that statement.
     activator: Option<String>,
-    /// Extra lexemes a slang's `pointy-block-starter` token accepts besides
-    /// `->` / `<->` (Slang::Lambda's `λ`), with whether each is the `<->`
-    /// (read-write) form.
-    pointy_starters: Vec<(String, bool)>,
     /// Core productions a slang's grammar role wraps with a method of the same
     /// name (`statementlist`, ADR-16888).
     wrappers: Vec<String>,
@@ -113,8 +113,10 @@ pub(crate) fn slang_hook_rule(name: &str) -> Option<&'static str> {
     // A lexeme token the core grammar consults with no candidates of its own
     // (rakudo's `sigilless-variable` never matches): only the end of its match
     // matters, no action builds a node.
-    if slang_lexeme_rule(name) {
-        return Some("sigilless-variable");
+    match name {
+        "sigilless-variable" => return Some("sigilless-variable"),
+        "pointy-block-starter" => return Some("pointy-block-starter"),
+        _ => {}
     }
     let (category, rest) = name.split_once(":sym<")?;
     rest.strip_suffix('>')?;
@@ -139,66 +141,71 @@ pub(crate) fn slang_hook_rule(name: &str) -> Option<&'static str> {
 /// Whether `name` is a lexeme token a slang may override whose match alone
 /// matters to the parser: `sigilless-variable`, which rakudo's
 /// `variable-declarator` tries for a name with no sigil (Slang::Nogil,
-/// Slang::Emoji). The host answers where it ends, not a node.
+/// Slang::Emoji), and `pointy-block-starter`, which opens a pointy block
+/// (Slang::Lambda's `λ`). The host answers where it ends, not a node.
 // Cost: O(1).
 pub(crate) fn slang_lexeme_rule(name: &str) -> bool {
-    name == "sigilless-variable"
+    matches!(name, "sigilless-variable" | "pointy-block-starter")
 }
 
-/// The alternatives of a `pointy-block-starter` token body written as a plain
-/// alternation of quoted literals (`'->' | '→' | 'λ'`), or `None` when it is
-/// anything else, which the caller reports as unsupported. Only `<->` is the
-/// read-write form, as in rakudo; every other literal (`↔` included) is an
-/// ordinary pointy starter.
+/// How `input` starts a pointy block: whether it is the read-write form and
+/// the byte length of the starter. Beyond the built-in `<->` and `->`, a
+/// slang's `pointy-block-starter` token (Slang::Lambda's `λ`) runs on the slang
+/// host, which answers where its match ends. As in rakudo, only `<->` is the
+/// read-write form.
+// Cost: O(1) for the built-ins and with no slang token; otherwise O(r), r =
+// registered hook rules, plus the host's run where the token's first
+// characters admit `input`.
+pub(crate) fn pointy_starter(input: &str) -> Result<Option<(bool, usize)>, PError> {
+    if input.starts_with("<->") {
+        return Ok(Some((true, 3)));
+    }
+    if input.starts_with("->") {
+        return Ok(Some((false, 2)));
+    }
+    // Every term position asks: with no slang token, answer at once, ahead of
+    // the memo table.
+    let any = HOOKS.with(|h| {
+        h.borrow()
+            .rules
+            .iter()
+            .any(|r| r.rule == "pointy-block-starter")
+    });
+    if !any {
+        return Ok(None);
+    }
+    match run_category(&["pointy-block-starter"], input) {
+        None => Ok(None),
+        Some(Ok((rest, _))) => {
+            let len = input.len() - rest.len();
+            Ok((len > 0).then(|| (&input[..len] == "<->", len)))
+        }
+        Some(Err(e)) => Err(e),
+    }
+}
+
+/// The characters a token body written as an alternation of quoted literals
+/// (`:ratchet '->' | '→' | 'λ'`) can start with, or `None` when it is anything
+/// else. Only a prefilter: the token itself still decides on the host.
 // Cost: O(n), n = body length.
-pub(crate) fn parse_pointy_starters(body: &str) -> Option<Vec<(String, bool)>> {
+fn alternation_first_chars(body: &str) -> Option<Vec<char>> {
     // The regex source carries its adverbs (`:ratchet` for a token).
     let body = body.trim();
     let body = body.strip_prefix(":ratchet").unwrap_or(body);
-    let mut starters = Vec::new();
+    let mut chars = Vec::new();
     for alt in body.split('|') {
         let alt = alt.trim();
         let quote = alt.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
         let inner = alt.strip_prefix(quote)?.strip_suffix(quote)?;
-        if inner.is_empty() || inner.contains(quote) || inner.contains('\\') {
+        if inner.contains(quote) || inner.contains('\\') {
             return None;
         }
-        starters.push((inner.to_string(), inner == "<->"));
-    }
-    (!starters.is_empty()).then_some(starters)
-}
-
-/// Add the lexemes a slang's `pointy-block-starter` accepts.
-// Cost: O(k), k = registered starters.
-pub(in crate::parser) fn register_pointy_starters(starters: Vec<(String, bool)>) {
-    HOOKS.with(|h| {
-        let mut hooks = h.borrow_mut();
-        for starter in starters {
-            if !hooks.pointy_starters.contains(&starter) {
-                hooks.pointy_starters.push(starter);
-            }
+        let first = inner.chars().next()?;
+        if !chars.contains(&first) {
+            chars.push(first);
         }
-    });
-}
-
-/// How `input` starts a pointy block: whether it is the read-write form and
-/// the byte length of the starter. Beyond the built-in `<->` and `->`, only
-/// the lexemes a slang registered count.
-// Cost: O(1) for the built-ins; O(k) for k registered starters otherwise.
-pub(crate) fn pointy_starter(input: &str) -> Option<(bool, usize)> {
-    if input.starts_with("<->") {
-        return Some((true, 3));
     }
-    if input.starts_with("->") {
-        return Some((false, 2));
-    }
-    HOOKS.with(|h| {
-        h.borrow()
-            .pointy_starters
-            .iter()
-            .find(|(lexeme, _)| input.starts_with(lexeme.as_str()))
-            .map(|(lexeme, rw)| (*rw, lexeme.len()))
-    })
+    (!chars.is_empty()).then_some(chars)
 }
 
 /// Whether `name` is a core action a slang may override (ADR-15762 slice 3).
@@ -356,6 +363,7 @@ pub(in crate::parser) fn register_hook(name: &str, body: Option<&str>) {
         hooks.rules.push(HookRule {
             rule: name.to_string(),
             prefix: body.and_then(|body| leading_literal(body, hook_symbol(name))),
+            first_chars: body.and_then(alternation_first_chars),
         });
     });
 }
@@ -554,6 +562,9 @@ fn run_category_uncached<'a>(
             .filter(|r| {
                 slang_hook_rule(&r.rule).is_some_and(|c| category.contains(&c))
                     && r.prefix.as_deref().is_none_or(|p| input.starts_with(p))
+                    && r.first_chars.as_deref().is_none_or(|first| {
+                        input.chars().next().is_some_and(|c| first.contains(&c))
+                    })
             })
             .cloned()
             .collect();

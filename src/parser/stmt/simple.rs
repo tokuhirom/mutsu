@@ -188,12 +188,12 @@ pub(in crate::parser) use registry::{
 };
 pub(in crate::parser) use slang_hooks::{
     hooks_snapshot, note_slang_activation, numish_hook, register_action, register_hook,
-    register_pointy_starters, register_wrapper, restore_hooks, set_activator,
+    register_wrapper, restore_hooks, set_activator,
     set_host as set_slang_host, sigilless_variable_len, statement_control_hook,
     statementlist_wrapper, take_wrapper_back_call, term_hook, trait_mod_hook,
 };
 pub(crate) use slang_hooks::{
-    parse_pointy_starters, parse_slang_arglist, parse_slang_for_expr, parse_slang_pointy_block,
+    parse_slang_arglist, parse_slang_for_expr, parse_slang_pointy_block,
     parse_slang_shim_production, parse_slang_signature, parse_slang_statementlist,
     parse_slang_trait, parse_slang_variable, pointy_starter, run_slang_action, run_slang_action_at,
     slang_action_activator, slang_action_rule, slang_hook_rule, slang_host_wrapped_rule,
