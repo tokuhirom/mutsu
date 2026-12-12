@@ -317,28 +317,28 @@ try {
          'with no trend column and the losing ratios flagged');
 
   // The controls are the page's whole state, so a link has to carry them --
-  // otherwise "look at the instruction counts over the last 50 commits" cannot
+  // otherwise "look at the instruction counts over the last 1000 commits" cannot
   // be sent to anyone, and a reload silently discards it.
   console.log('Test: benchmark dashboard state lands in the URL');
   assert(new URL(page.url()).hash === '#view=table',
          'switching to the table view records it in the hash');
-  await page.click('#window button[data-v="50"]');
-  assert(new URL(page.url()).hash === '#window=50&view=table',
+  await page.click('#window button[data-v="1000"]');
+  assert(new URL(page.url()).hash === '#window=1000&view=table',
          'and so does the commit window');
   await page.click('#view button[data-v="charts"]');
-  assert(new URL(page.url()).hash === '#window=50',
+  assert(new URL(page.url()).hash === '#window=1000',
          'a control back at its default drops out of the hash again');
   await page.click('#yaxis button[data-v="zero"]');
-  assert(new URL(page.url()).hash === '#window=50&y=zero',
+  assert(new URL(page.url()).hash === '#window=1000&y=zero',
          'the y-axis origin is recorded too');
   assert(await page.evaluate(() =>
     [...document.querySelectorAll('.bench-card svg')].every(svg =>
       svg.querySelectorAll('text.axis')[1].textContent.startsWith('0'))),
     'and every chart\'s axis then starts at zero');
-  await page.click('#window button[data-v="150"]');
+  await page.click('#window button[data-v="300"]');
   await page.click('#yaxis button[data-v="fit"]');
   assert(new URL(page.url()).hash === '',
-         'the 150-commit window and the fitted axis are the defaults');
+         'the 300-commit window and the fitted axis are the defaults');
 
   await page.goto(`${BASE}/bench-trend.html?lang=en#metric=ratio&view=table&sort=jit&dir=desc`,
                   { waitUntil: 'networkidle' });
@@ -365,7 +365,7 @@ try {
   assert(new URL(page.url()).hash === '#view=table',
          'an old link sorted by the retired single-commit delta falls back to the name');
 
-  await page.goto(`${BASE}/bench-trend.html?lang=en#metric=ratio&window=50`,
+  await page.goto(`${BASE}/bench-trend.html?lang=en#metric=ratio&window=1000`,
                   { waitUntil: 'networkidle' });
   assert(await page.locator('.bench-card line.refchange').count() === 3,
          'a reopened link to the rakudo ratio marks the rakudo change on every chart');

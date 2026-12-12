@@ -696,8 +696,8 @@ __CHROME_NAV__
     </div>
     <span class="ctl-label">Window</span>
     <div class="seg" id="window" role="group" aria-label="Commit window">
-      <button data-v="50" aria-pressed="false">50</button>
-      <button data-v="150" aria-pressed="true">150</button>
+      <button data-v="300" aria-pressed="true">300</button>
+      <button data-v="1000" aria-pressed="false">1000</button>
       <button data-v="0" aria-pressed="false">all</button>
     </div>
     <span class="ctl-label" id="yaxisLabel">Y axis</span>
@@ -731,7 +731,7 @@ __CHROME_FOOTER__
 const DATA = JSON.parse(document.getElementById('data').textContent);
 const commits = DATA.commits, benches = DATA.benches;
 const N = commits.length;
-let metric = 'seconds', windowN = 150, view = 'charts', yaxis = 'fit';
+let metric = 'seconds', windowN = 300, view = 'charts', yaxis = 'fit';
 let sortKey = 'name', sortDir = 1;
 
 // A point is [commitIdx, seconds, ratio, instructions, allocations,
@@ -827,7 +827,7 @@ function sinceIdx() { const ch = refSeries(); return ch.length ? ch[ch.length - 
 
 // The newest RECENT points of a series, as values. Deliberately not limited to
 // the commit window: the window shapes the charts, but a median has to read
-// the same points whatever is zoomed in -- and a 50- or 150-commit window can
+// the same points whatever is zoomed in -- and a 300- or 1000-commit window can
 // hold only a handful of wall-clock points, since the deterministic series
 // records more commits than the wall-clock one. A ratio's points stop at its
 // reference's latest version change (see `sinceIdx`).
@@ -1095,13 +1095,13 @@ function render() {
 
 /* ---- URL state ----------------------------------------------------------
    The controls above are the page's entire state, so they belong in the URL:
-   a link to "instructions, last 150 commits, as a table" has to reopen exactly
+   a link to "instructions, last 1000 commits, as a table" has to reopen exactly
    that, and a reload must not silently throw the reader's selection away.
-   `#metric=instr&window=50&y=zero` or `#view=table&sort=jit&dir=desc`, with defaults left
+   `#metric=instr&window=1000&y=zero` or `#view=table&sort=jit&dir=desc`, with defaults left
    out so an untouched page keeps a bare URL. `replaceState` rather than
    assigning to `location.hash`: clicking through four metrics is one page, not
    four history entries to back out of. */
-const DEFAULTS = { metric: 'seconds', window: '150', view: 'charts', y: 'fit', sort: 'name', dir: 'asc' };
+const DEFAULTS = { metric: 'seconds', window: '300', view: 'charts', y: 'fit', sort: 'name', dir: 'asc' };
 const VALID = {
   // `instr` and `allocs` are only offered when the series behind them exists, so
   // a stale link to one must fall back rather than render an empty page. Keep
@@ -1113,7 +1113,7 @@ const VALID = {
     || (v === 'instr' && DATA.hasDet) || (v === 'allocs' && DATA.hasAllocs)
     || ((v === 'instrnet' || v === 'allocsnet') && DATA.hasNet)
     || (v === 'ratiopp' && DATA.hasRakupp),
-  window: (v) => v === '0' || v === '50' || v === '150',
+  window: (v) => v === '0' || v === '300' || v === '1000',
   view: (v) => v === 'charts' || v === 'table',
   y: (v) => v === 'fit' || v === 'zero',
   // Keep in step with the table's `th(...)` keys; asserted like the metrics.
