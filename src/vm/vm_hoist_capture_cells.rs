@@ -125,6 +125,16 @@ impl Interpreter {
             .then(|| cur.clone())
     }
 
+    /// Whether `cell` is one a hoisted sub seeded for a declaration that has
+    /// not run yet.
+    // Cost: O(p), p = pending hoist cells.
+    pub(super) fn is_hoist_pending_cell(&self, cell: &Gc<ContainerCell>) -> bool {
+        self.lexicals
+            .hoist_pending_cells
+            .iter()
+            .any(|p| Gc::ptr_eq(&p.cell, cell))
+    }
+
     /// Before a declaration's store into `slot`: take the pending hoist cell
     /// the slot still holds, if any.
     // Cost: O(p), p = pending hoist cells (sub calls that precede a free

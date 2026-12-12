@@ -1053,8 +1053,7 @@ impl Interpreter {
                 // existing container and is visible after the block exits,
                 // only a fresh `my $*x` redeclaration is block-scoped.
                 //
-                // A name-derived metadata key (`__mutsu_type::o`,
-                // `__mutsu_hash_key_type::o`) is not itself in `block_declared`
+                // A name-derived metadata key (`__mutsu_type::o`) is not itself in `block_declared`
                 // — that set only records the bare variable name a `my`
                 // declared, e.g. "o" — so a block-local typed `my Int $o`
                 // shadowing an outer typed `my Str $o` would otherwise look
@@ -1077,11 +1076,9 @@ impl Interpreter {
                 // redeclaration are treated identically.
                 let owned_by_block_declared_name = block_declared.contains(&k)
                     || k.with_str(|s| {
-                        s.strip_prefix("__mutsu_type::")
-                            .or_else(|| s.strip_prefix("__mutsu_hash_key_type::"))
-                            .is_some_and(|base| {
-                                block_declared.contains(&crate::symbol::Symbol::intern(base))
-                            })
+                        s.strip_prefix("__mutsu_type::").is_some_and(|base| {
+                            block_declared.contains(&crate::symbol::Symbol::intern(base))
+                        })
                     })
                     || k.with_str(|s| {
                         crate::runtime::utils::twigil_dynamic_alias(s).is_some_and(|alias| {
