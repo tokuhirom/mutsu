@@ -886,7 +886,14 @@ impl Interpreter {
         if method == "elems" && self.seq_unpulled_count_only(&target).is_some() {
             return Ok(target);
         }
-        if !body.needs_touch() || crate::value::seq_method_never_touches(method) {
+        // A row that answers from the type, the identity or a flag
+        // (`RowFlags::LAZY_OK`: `is-lazy`, `cache`, `Seq`, `WHICH`, `isa`, ...)
+        // gets the Seq untouched. `WHAT`, `HOW` and `VAR` are macros, not
+        // methods, so no row names them.
+        if !body.needs_touch()
+            || matches!(method, "WHAT" | "HOW" | "VAR")
+            || crate::builtins::method_table::seq_lazy_ok(method)
+        {
             return Ok(target);
         }
         // A lazy, not-yet-pulled iterator Seq gists as `(...)` without being
@@ -925,9 +932,6 @@ impl Interpreter {
         }
         if method == "sink" {
             self.sink_seq_body_explicit(&body)?;
-            return Ok(target);
-        }
-        if method == "cache" {
             return Ok(target);
         }
         // `.kv` on a not-yet-touched `IO::Handle.lines`/`.words` Seq still
@@ -1015,11 +1019,6 @@ impl Interpreter {
             // different notions of "first touch" between this layer and the
             // authoritative one for no benefit, since this layer's own
             // result is discarded once the chain reaches the real one.
-            return Ok(target);
-        }
-        // `Seq.Seq` is the receiver itself: converting a Seq to a Seq runs and
-        // consumes nothing, so an unpulled map/grep/gather stays unpulled.
-        if method == "Seq" {
             return Ok(target);
         }
         if method == "iterator" {

@@ -1452,31 +1452,6 @@ fn pull_source(
     }
 }
 
-/// True iff this method answers purely from type/identity information and
-/// must NEVER pull the source — not even to serve-and-retain. Measured
-/// against `raku` with a side-effecting `Iterator` (docs/adr/0034 §1.4's
-/// oracle, extended): calling any of these on a still-untouched deferred Seq
-/// leaves the side effect log empty, unlike `.Str`/`.elems`/... which DO
-/// pull (and belong in the "reify" default, not here). `.cache` is also
-/// never-touch (it only sets a flag — see `SeqBody::mark_cache_requested`'s
-/// doc comment) but is handled by its own dispatch arm, not this table.
-pub(crate) fn seq_method_never_touches(method: &str) -> bool {
-    matches!(
-        method,
-        "WHAT"
-            | "WHICH"
-            | "WHERE"
-            | "HOW"
-            | "VAR"
-            | "defined"
-            | "DEFINITE"
-            | "isa"
-            | "does"
-            | "^name"
-            | "is-lazy"
-    )
-}
-
 /// Whether rakudo's `Seq.<method>` walks the Seq's iterator with `pull-one`
 /// rather than reifying it as a List (`List.from-iterator`, which calls a
 /// user iterator's own `push-all`). Both produce the same values from an

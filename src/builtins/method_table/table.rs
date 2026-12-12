@@ -15,7 +15,7 @@ use super::{collections, ctors_mop, instances, io_concurrency, mutating, scalars
 mod preemptive;
 mod seq_consumes;
 pub(crate) use preemptive::{invoke_preemptive_any_row, preemptive_any_row, preemptive_mu_row};
-pub(crate) use seq_consumes::seq_consumes;
+pub(crate) use seq_consumes::{seq_consumes, seq_lazy_ok};
 
 /// Every group's families. A group is one slice of ADR-11276 §10 and owns a
 /// directory of its own, so a slice adds its rows to its group's
