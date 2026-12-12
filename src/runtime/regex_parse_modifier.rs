@@ -461,6 +461,16 @@ impl Interpreter {
                         ) {
                             return Err(err);
                         }
+                        // Braces holding anything but a bare identifier are no
+                        // variable at all: Raku has no `${...}`, so the `$` is the
+                        // end-of-string anchor and the `{ ... }` a code block
+                        // (`... ${ $LEAF-IDX = 1 }`, Router::Boost; #21408).
+                        // Reading it as a variable named " 1 " spliced `<!>`.
+                        if !quotes.inside_double(&chars, i) {
+                            out.push('$');
+                            i += 1;
+                            continue;
+                        }
                         // A `:my`-declared regex-local var: leave `${name}`
                         // verbatim for the parser's match-time `VarInterp` lowering.
                         if is_regex_local(&name, &declared_my_vars) {

@@ -65,4 +65,8 @@ sub stat($err, $key) {
 }
 ok stat($on-err, 'inlined') > 0, 'callees were inlined (' ~ stat($on-err, 'inlined') ~ ' regions)';
 is stat($no-err, 'inlined'), 0, 'MUTSU_TRIR_INLINE=0 inlines nothing';
-is stat($on-err, 'bails'), 0, 'no inlined region bailed';
+# The only bails are the two `after-wrap` calls: `use-small` still enters
+# TRIR, meets its inlined `small` wrapped, and bails to the untyped path,
+# which runs the wrapper (`InlineEnter`'s contract). Before #21074's TRIR
+# door fix any wrap kept every routine out of TRIR, which hid them.
+is stat($on-err, 'bails'), 2, 'only the inlined regions of the wrapped callee bailed';

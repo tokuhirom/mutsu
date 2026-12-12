@@ -717,7 +717,7 @@ impl Interpreter {
                         // is still applied below.
                         let val = val.clone();
                         self.type_matches_value(name_sym.as_str(), &val)
-                    } else if kind == crate::opcode::FastParamType::UInt
+                    } else if kind.interp_assisted()
                         || matches!(val.view(), ValueView::Instance { .. })
                     {
                         // The type matcher needs `&mut self`; only a `UInt`
@@ -1685,9 +1685,9 @@ impl Interpreter {
         // This form has no interpreter to consult, so a `UInt` shape it cannot
         // answer inline is refused -- the safe direction for its one caller
         // without one (the const-fill precompute keeps such a routine off the
-        // light paths). The bind sites go through `light_uint_check`.
-        if kind == T::UInt {
-            return Self::uint_inline_answer(val) == Some(true);
+        // light paths). The bind sites go through `light_assisted_check`.
+        if kind.interp_assisted() {
+            return Self::assisted_inline_answer(val, kind) == Some(true);
         }
         match val.view() {
             // Allomorphs and other mixins go through the full `isa_check`, as

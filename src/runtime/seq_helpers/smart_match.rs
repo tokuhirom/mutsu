@@ -1914,6 +1914,11 @@ impl Interpreter {
                 }
             }
             (ValueView::Int(a), ValueView::Int(b)) => a == b,
+            // A `Bool` is an `Int` (0/1), and `Numeric.ACCEPTS` compares
+            // numerically: `True ~~ 1`, `False ~~ 0.0` (#21468).
+            (ValueView::Bool(a), ValueView::Int(b)) => i64::from(a) == b,
+            (ValueView::Bool(a), ValueView::Num(b)) => f64::from(u8::from(a)) == b,
+            (ValueView::Bool(a), ValueView::Rat(n, d)) => i64::from(a) * d == n,
             (ValueView::Num(a), ValueView::Num(b)) => a == b,
             (ValueView::Int(a), ValueView::Num(b)) => (a as f64) == b,
             (ValueView::Num(a), ValueView::Int(b)) => a == (b as f64),

@@ -107,7 +107,7 @@ pub(crate) use registry::{
 pub(crate) use registry::{record_unit_sub_source, unit_sub_source};
 pub(crate) use slang_modes::{
     RECOGNIZED_PRODUCTION_OVERRIDES, SlangModes, apply_slang_rule_override, set_slang_modes,
-    slang_modes, slang_spaced_call, slang_spaced_methodop, slang_use_if_adverb,
+    slang_modes, slang_spaced_call, slang_use_if_adverb,
 };
 
 // `pub(super)` re-exports.
@@ -128,8 +128,9 @@ pub(in crate::parser) use compile_consts::{
     prepend_anon_state_decls, push_scope, push_scope_without_params, quoted_newline,
     record_anon_state_name, register_compile_time_constant, register_enum_value_text,
     register_export_tag_constant, register_loaded_use_exports, register_use_exports,
-    restore_worries, self_available, set_quoted_newline, set_trace_pragma, suppress_worries,
-    trace_pragma_active, truncate_current_scope_anon_states, worries_suppressed,
+    register_use_exports_deferring_routines, restore_worries, self_available, set_quoted_newline,
+    set_trace_pragma, suppress_worries, trace_pragma_active, truncate_current_scope_anon_states,
+    worries_suppressed,
 };
 pub(in crate::parser) use control_stmts::is_known_call;
 pub(in crate::parser) use l10n::{l10n_vocabulary_snapshot, restore_l10n_vocabulary};
@@ -190,8 +191,8 @@ pub(crate) use slang_hooks::{
     parse_slang_pointy_block, parse_slang_shim_production, parse_slang_signature,
     parse_slang_statementlist, parse_slang_trait, parse_slang_variable, pointy_starter,
     run_slang_action, run_slang_action_at, slang_action_activator, slang_action_rule,
-    slang_hook_rule, slang_host_wrapped_rule, slang_lexeme_rule, slang_overrides_action,
-    slang_wrapper_rule, statement_action_keyword,
+    slang_hook_rule, slang_host_wrapped_rule, slang_lexeme_rule, slang_methodop_takes_spaced_args,
+    slang_overrides_action, slang_wrapper_rule, statement_action_keyword,
 };
 pub(in crate::parser) use slang_hooks::{
     hooks_snapshot, note_slang_activation, numish_hook, register_action, register_hook,

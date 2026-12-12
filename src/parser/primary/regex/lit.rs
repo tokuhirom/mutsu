@@ -1515,6 +1515,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
     // Parse the method name with the proper Raku hyphen rule: a `-` is part of
     // the identifier only when followed by another identifier char, so `.value--`
     // is `.value` followed by postfix `--`, not a method named `value--`.
+    let name_start = r;
     let (rest, name) = crate::parser::primary::var::parse_ident_with_hyphens(r)?;
     let name = Symbol::intern(name);
     // Detect illegal space between method name and parens: .method (args) is Confused
@@ -1529,9 +1530,10 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
         let is_set_infix_op =
             crate::parser::expr::precedence_meta_ops::starts_with_set_infix_op(after_ws);
         if after_ws.starts_with('(') && !is_set_infix_op {
-            // Slang spaced-methodop mode (ADR-0026 §2.3): `.method (args)`
-            // is a method call with the parenthesized arguments.
-            if crate::parser::stmt::simple::slang_spaced_methodop() {
+            // A slang's `methodop` token (Slang::Tuxic's) may take `.method
+            // (args)` as a call with the parenthesized arguments.
+            if crate::parser::stmt::simple::slang_methodop_takes_spaced_args(name_start, after_ws)?
+            {
                 rest = after_ws;
             } else {
                 return Err(PError::expected_at(

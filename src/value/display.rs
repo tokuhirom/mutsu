@@ -1156,7 +1156,7 @@ impl Value {
             }
             ValueView::Regex(pattern) => self.regex_display_source(pattern.as_str()),
             ValueView::RegexWithAdverbs(a) => {
-                let mut pattern = a.pattern.as_str();
+                let mut pattern = a.display_pattern.as_deref().unwrap_or(a.pattern.as_str());
                 // Adverbs are prepended to the execution spelling so the
                 // legacy regex matcher can see them. They are metadata, not
                 // part of the source shown by Regex.gist.

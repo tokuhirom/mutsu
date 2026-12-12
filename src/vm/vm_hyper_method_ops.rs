@@ -688,7 +688,7 @@ impl Interpreter {
             // mixin over a `CArray`) is `Positional`: hyper over the elements
             // its `.list` reads, not over the CArray as one item.
             // Cost: O(n) to materialize the elements, n = elements.
-            let list = self.call_method_with_values(target.clone(), "list", vec![])?;
+            let list = self.try_compiled_method_or_interpret(target.clone(), "list", vec![])?;
             hyper_source_items(&list)
         } else if let Some(elems) = if matches!(
             target.view(),

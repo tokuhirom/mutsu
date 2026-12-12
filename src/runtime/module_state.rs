@@ -693,6 +693,13 @@ pub(crate) struct ModuleState {
     /// running the hook a second time (`rerun_module_export`).
     pub(crate) parse_time_hook_results:
         HashMap<String, std::collections::VecDeque<(u32, Value, Vec<GeneratedLexical>)>>,
+    /// Every map a `sub EXPORT` hook returned for a parse-time load, keyed as
+    /// `parse_time_hook_results`, for the loaded facts the parse reads
+    /// (`loaded_facts`) only: kept also when the import in position runs the
+    /// hook again and `parse_time_hook_results` keeps nothing (a `Str.AST`
+    /// parse, a hook that reached its importer). Cleared for a key when its
+    /// load starts.
+    pub(crate) parse_time_hook_fact_maps: HashMap<String, Vec<Value>>,
     /// While a parse-time load runs for a `use`: that statement's parse site
     /// (`Stmt::Use::site`), recorded with the hook's map so every run of the
     /// statement installs it (`0`: none).
@@ -944,6 +951,7 @@ impl ModuleState {
             eval_hook_results: HashMap::new(),
             eval_hook_recording: false,
             parse_time_hook_results: HashMap::new(),
+            parse_time_hook_fact_maps: HashMap::new(),
             parse_time_hook_site: 0,
             pending_use_site: 0,
             export_hook_run_for_parse: false,
@@ -1042,6 +1050,7 @@ impl ModuleState {
             eval_hook_results: self.eval_hook_results.clone(),
             eval_hook_recording: false,
             parse_time_hook_results: HashMap::new(),
+            parse_time_hook_fact_maps: HashMap::new(),
             parse_time_hook_site: 0,
             pending_use_site: 0,
             export_hook_run_for_parse: false,

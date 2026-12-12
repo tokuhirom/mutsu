@@ -112,10 +112,8 @@ pub(super) static ROLL_ROWS: &[MethodRow] = rows!("roll" => sampling::roll, roll
 /// type object answers too (`Int.pick` is `Int`). Every closed shape reaches
 /// them (`ANY_LIST_FOR_CLOSED_SHAPES`), and every receiver with no shape
 /// through `method_table::answer_shapeless`.
-pub(super) static ANY_PICK_ROWS: &[MethodRow] =
-    rows!("pick" => sampling::pick, pick_counted, RowFlags::TYPE_OBJECT_OK; "Any");
-pub(super) static ANY_ROLL_ROWS: &[MethodRow] =
-    rows!("roll" => sampling::roll, roll_counted, RowFlags::TYPE_OBJECT_OK; "Any");
+pub(super) static ANY_PICK_ROWS: &[MethodRow] = rows!("pick" => sampling::pick, pick_counted, RowFlags::TYPE_OBJECT_OK.or(RowFlags::CONSUMES); "Any");
+pub(super) static ANY_ROLL_ROWS: &[MethodRow] = rows!("roll" => sampling::roll, roll_counted, RowFlags::TYPE_OBJECT_OK.or(RowFlags::CONSUMES); "Any");
 pub(super) static PICKPAIRS_ROWS: &[MethodRow] = rows!("pickpairs" => sampling::pickpairs, pickpairs_counted:
     "Set", "SetHash", "Bag", "BagHash", "Mix", "MixHash");
 

@@ -6,25 +6,25 @@ use crate::value::{RuntimeError, Value, ValueView, const_str_eq};
 use num_bigint::BigInt as NumBigInt;
 
 macro_rules! rows {
-    ($owner:literal: $($name:literal => $handler:ident),* $(,)?) => {
+    ($owner:literal: $($name:literal => $handler:ident $([$flags:expr])?),* $(,)?) => {
         &[$(MethodRow {
             owner: $owner,
             name: $name,
             arity: 0,
             handler: Handler::Narrow($handler),
-            flags: RowFlags::NONE,
+            flags: RowFlags::NONE$(.or($flags))?,
             named: &[],
         }),*]
     };
 }
 
 pub(super) static ANY_ROWS: &[MethodRow] = rows!["Any":
-    "min" => min,
-    "max" => max,
+    "min" => min [RowFlags::CONSUMES],
+    "max" => max [RowFlags::CONSUMES],
     "minpairs" => minpairs,
     "maxpairs" => maxpairs,
-    "minmax" => minmax,
-    "sum" => sum,
+    "minmax" => minmax [RowFlags::CONSUMES],
+    "sum" => sum [RowFlags::CONSUMES],
 ];
 
 pub(super) static LIST_ROWS: &[MethodRow] = rows!["List":
@@ -47,7 +47,9 @@ const fn combinations_of_row(owner: &'static str) -> MethodRow {
         handler: Handler::Narrow(combinations_of),
         // `Any`'s candidate takes a type object too (`Str.combinations(1)`).
         flags: if const_str_eq(owner, "Any") {
-            RowFlags::ANY_ARGS.or(RowFlags::TYPE_OBJECT_OK)
+            RowFlags::ANY_ARGS
+                .or(RowFlags::TYPE_OBJECT_OK)
+                .or(RowFlags::CONSUMES)
         } else {
             RowFlags::ANY_ARGS
         },

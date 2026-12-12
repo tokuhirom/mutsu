@@ -1385,6 +1385,14 @@ impl Interpreter {
                     }
                 });
             self.assign_store_nil_default(decl, &var_name, &container)
+                .map_err(|native| {
+                    // A native element refuses the `Nil` (#21189).
+                    let i = match idx.view() {
+                        ValueView::Int(i) => i,
+                        _ => crate::value::numeric_coerce::to_int(&idx),
+                    };
+                    native.into_error(crate::value::NativeNilStoreOp::Element(i))
+                })?
         } else {
             val
         };
@@ -2216,7 +2224,10 @@ impl Interpreter {
                     vals.into_iter()
                         .map(|v| {
                             if v.is_nil() {
+                                // A native element takes its zero here, as a
+                                // rakudo slice store does.
                                 self.assign_store_nil_default(decl, &var_name, &container)
+                                    .unwrap_or_else(|native| native.zero())
                             } else {
                                 v
                             }

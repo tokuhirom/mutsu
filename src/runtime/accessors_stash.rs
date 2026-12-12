@@ -510,6 +510,14 @@ impl Interpreter {
         Self::caller_stash_depth(prefix)
     }
 
+    /// Parse `CALLER::...::UNIT::`, the outermost lexical scope of a caller
+    /// frame's compilation unit, into its `CALLER` depth.
+    // Cost: O(n), n = bytes in the pseudo-stash name.
+    pub(crate) fn caller_unit_stash_depth(name: &str) -> Option<usize> {
+        let prefix = name.strip_suffix("UNIT::")?;
+        Self::caller_stash_depth(prefix)
+    }
+
     /// Build a `Stash` view that retains the address of one caller frame for
     /// container operations without exposing the hidden pad through iteration.
     pub(crate) fn caller_stash_value(&self, name: &str, depth: usize) -> Value {

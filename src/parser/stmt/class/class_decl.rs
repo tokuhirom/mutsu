@@ -161,6 +161,30 @@ pub(crate) fn trait_argument(input: &str) -> (&str, Result<Option<TraitArgument>
 }
 
 /// Record a custom `is` trait in both its source and executable forms.
+/// A built-in `is` trait of a package declaration (`is rw`, `is export`,
+/// `is repr(...)`, ...): never a parent. Any other `is NAME` without an
+/// argument may name a parent, which registration resolves or hands to a
+/// user `trait_mod:<is>` (`validate_class_parents`). Shared by the class and
+/// the grammar declarators, so `grammar G is _Parent` keeps its parent as
+/// `class C is _Parent` does (#21410).
+// Cost: O(1).
+pub(super) fn is_builtin_is_trait(name: &str) -> bool {
+    matches!(
+        name,
+        "rw" | "hidden"
+            | "export"
+            | "DEPRECATED"
+            | "default"
+            | "nodal"
+            | "raw"
+            | "required"
+            | "built"
+            | "cached"
+            | "repr"
+            | "open"
+    )
+}
+
 pub(super) fn parse_custom_is_trait<'a>(
     input: &'a str,
     name: &str,
@@ -704,20 +728,7 @@ pub(crate) fn class_decl_body_opt(
             // Unrecognized `is` trait with lowercase name — check for custom
             // trait_mod:<is> dispatch with optional parenthesized argument, or
             // treat as a potential parent class.
-            if !matches!(
-                parent.as_str(),
-                "rw" | "hidden"
-                    | "export"
-                    | "DEPRECATED"
-                    | "default"
-                    | "nodal"
-                    | "raw"
-                    | "required"
-                    | "built"
-                    | "cached"
-                    | "repr"
-                    | "open"
-            ) {
+            if !is_builtin_is_trait(&parent) {
                 if r2.starts_with(['<', '(']) {
                     let (r3, ()) =
                         parse_custom_is_trait(r2, &parent, &mut written, &mut custom_traits)?;

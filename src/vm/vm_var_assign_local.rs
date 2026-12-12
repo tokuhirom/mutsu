@@ -139,12 +139,25 @@ impl Interpreter {
         // `SetLocal` path; without this the expression-context assignment
         // (`(target = v)`) replaces the token and the hash never sees the write.
         if matches!(self.locals[idx].view(), ValueView::HashEntryRef { .. }) {
-            let val = self.stack.pop().unwrap_or(Value::NIL);
+            let raw = self.stack.pop().unwrap_or(Value::NIL);
+            // The entry becomes a Scalar container, so the value is stored
+            // itemized, as the statement form stores it: `($p = {})` left a
+            // bare Hash in the entry, and the bound `$p` then passed as an
+            // aggregate with no container to an `is rw` parameter (#21441).
+            let name = &code.locals[idx];
+            let val = if name.starts_with(['@', '%']) {
+                raw.clone()
+            } else {
+                Self::itemize_scalar_store(
+                    name,
+                    Self::normalize_scalar_assignment_value(raw.clone()),
+                )
+            };
             if self.materialize_bound_slot_to_cell(code, idx, val.clone())? {
                 self.stack.push(val);
                 return Ok(());
             }
-            self.stack.push(val);
+            self.stack.push(raw);
         }
 
         let raw_val = self.stack.pop().unwrap_or(Value::NIL);
@@ -208,7 +221,7 @@ impl Interpreter {
             // sibling in `vm_var_assign_set_local.rs` for the full rationale).
             // This AssignExpr form is never a bind, so no `!is_bind` guard is
             // needed here.
-            assigned = self.decay_nil_elements_for_var_assign(name, assigned);
+            assigned = self.decay_nil_elements_for_var_assign(name, assigned)?;
             // ADR-0040 slice 2: see the SetLocal sibling — covers the arms
             // that bypass `coerce_to_array` (here, the reified-LazyList
             // gather).

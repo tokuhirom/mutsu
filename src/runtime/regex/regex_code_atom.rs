@@ -168,6 +168,21 @@ impl Interpreter {
         self.regex_var_decl_run(code, chars, pos, current_caps)
     }
 
+    /// The value an `@`/`%` `:my` declaration stores from its initializer
+    /// `v`: a Seq is reified, then the value is shaped like the variable (an
+    /// Array or a Hash), as `my @a = ...` stores it.
+    // Cost: O(e), e = the elements, plus a Seq's pull.
+    fn regex_decl_aggregate_value(&mut self, name: &str, v: Value) -> Value {
+        let v = match v.view() {
+            ValueView::Seq(body) => match self.reify_seq_body(&body) {
+                Ok(items) => Value::array(items),
+                Err(_) => v,
+            },
+            _ => v,
+        };
+        crate::runtime::utils::shape_value_for_sigiled_target(name, &v)
+    }
+
     fn regex_var_decl_run(
         &mut self,
         code: &str,
@@ -315,8 +330,19 @@ impl Interpreter {
                     let _ = self.eval_block_value(std::slice::from_ref(stmt));
                     self.env.get(name).cloned().unwrap_or(Value::NIL)
                 } else {
-                    self.eval_block_value(&[Stmt::Expr(expr.clone())])
-                        .unwrap_or(Value::NIL)
+                    let v = self
+                        .eval_block_value(&[Stmt::Expr(expr.clone())])
+                        .unwrap_or(Value::NIL);
+                    // `:my @segs = LIST` is an Array assignment: a List that
+                    // reifies as it is read (`.map(...).list`, #21063) is read
+                    // whole and copied into a fresh Array whose elements the
+                    // regex's code blocks may assign (`.=Int with @segs[3]`,
+                    // Cro's route matcher).
+                    if *has_initializer && name.starts_with(['@', '%']) {
+                        self.regex_decl_aggregate_value(name, v)
+                    } else {
+                        v
+                    }
                 };
                 for (k, orig) in saved {
                     match orig {

@@ -1125,6 +1125,11 @@ impl Interpreter {
             {
                 continue;
             }
+            // ADR-21203: the import reads the exported family's candidates,
+            // so a deferred registration of it registers now.
+            self.materialize_pending_base(Symbol::intern(
+                crate::runtime::dispatch_resolve::function_key_base_name(&name),
+            ));
             let is_operator = matches!(
                 name.split_once(":<").map(|(category, _)| category),
                 Some("prefix" | "postfix" | "infix" | "circumfix" | "postcircumfix")
@@ -1555,17 +1560,21 @@ impl Interpreter {
             // under the importing package is what makes `&name` (a lazy
             // by-name Routine) and `<name>` inside the importer's own regexes
             // both resolve.
-            if let Some(defs) = self
+            let exported_token = self
                 .module
                 .world
                 .exported_token_defs
                 .read()
                 .get(module)
                 .and_then(|m| m.get(&name))
-                .cloned()
-            {
-                std::sync::Arc::make_mut(&mut self.routines_mut().token_defs)
-                    .insert(Symbol::intern(&target_single), defs);
+                .cloned();
+            if let Some(defs) = exported_token {
+                let key = Symbol::intern(&target_single);
+                let prior = std::sync::Arc::make_mut(&mut self.routines_mut().token_defs)
+                    .insert(key, defs);
+                // A `use` in a block imports the token for that block only
+                // (#21409): its scope's pop restores what this replaced.
+                self.log_import_write(crate::runtime::ImportWrite::TokenDefs(key, prior));
                 crate::runtime::regex_parse::TOKEN_DEFS_GEN
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }

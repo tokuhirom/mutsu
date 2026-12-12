@@ -196,6 +196,21 @@ impl Interpreter {
             }
             return Ok(Some(Value::junction(kind, results)));
         }
+        // `.map`'s `&code` does not bind a junction of Callables, and only a
+        // junction receiver threads it (`Junction.map`, #20716): a built-in
+        // `map` on any other receiver refuses it with `X::Cannot::Map`, as
+        // rakudo does, instead of autothreading it (#21223). A user class's
+        // own `map` keeps the ordinary dispatch, and the sub form
+        // `map(any(...), ...)` still autothreads, as in rakudo.
+        if method == "map"
+            && !target.is_junction_value()
+            && args.first().is_some_and(Value::is_junction_value)
+        {
+            let owner = self.dispatch_owner_name(target).to_string();
+            if !self.has_user_method(&owner, "map") {
+                Self::validate_map_callable(args.first(), target)?;
+            }
+        }
         if let Some(result) = self.maybe_autothread_method_args(target, method, args)? {
             crate::vm::vm_stats::record_dispatch_entry_intercept(
                 label,

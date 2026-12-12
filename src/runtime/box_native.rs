@@ -35,7 +35,45 @@ pub(crate) fn unbox_type_object_error(v: &Value, what: &str) -> Option<RuntimeEr
     )))
 }
 
+/// What rakudo's unbox refusal names for a native scalar type: `int` for a
+/// signed integer type, `an unsigned int` for an unsigned one, `a num`,
+/// `a str`. `None` for a non-native type.
+// Cost: O(1).
+fn native_unbox_target(constraint: &str) -> Option<&'static str> {
+    if crate::runtime::native_types::is_native_int_type(constraint) {
+        let unsigned = constraint.starts_with('u') || matches!(constraint, "byte" | "size_t");
+        Some(if unsigned { "an unsigned int" } else { "int" })
+    } else if matches!(constraint, "num" | "num32" | "num64") {
+        Some("a num")
+    } else if constraint == "str" {
+        Some("a str")
+    } else {
+        None
+    }
+}
+
 impl Interpreter {
+    /// The refusal a store of `val` into a native scalar of `constraint` gets
+    /// when `val` is `Nil` or a type object, which a native slot cannot hold
+    /// (`my int $x = 1; $x = Nil` dies "Cannot unbox a type object (Nil) to
+    /// int."). `None` for any other value, or a constraint that is no native
+    /// type or that a user subset of the same name shadows (#12359, #21396).
+    // Cost: O(1), plus one subset probe for a native constraint.
+    pub(crate) fn native_store_unbox_refusal(
+        &mut self,
+        constraint: &str,
+        val: &Value,
+    ) -> Option<RuntimeError> {
+        if !matches!(val.view(), ValueView::Nil | ValueView::Package(_)) {
+            return None;
+        }
+        let what = native_unbox_target(constraint)?;
+        if self.constraint_is_user_subset(constraint) {
+            return None;
+        }
+        unbox_type_object_error(val, what)
+    }
+
     /// `nqp::box_{i,n,s,u}($value, $type)` when `$type` is a class that boxes
     /// into its own storage. `None` leaves the op to its plain-value answer.
     /// A declared box target (`is box_target`, `CStr`) wins over the payload

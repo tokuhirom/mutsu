@@ -1968,6 +1968,19 @@ impl Interpreter {
                     {
                         return matches;
                     }
+                    // The `Callable[T]` type object itself, which a typed
+                    // `&` variable holds by default (`my Int &cb`).
+                    if base == "Callable"
+                        && let ValueView::ParametricRole {
+                            base_name,
+                            type_args,
+                        } = value.view()
+                        && base_name.as_str() == "Callable"
+                        && type_args.len() == 1
+                    {
+                        let expected = self.type_arg_value_from_name(inner);
+                        return self.parametric_arg_subtypes(&type_args[0], &expected);
+                    }
                     // Callable[ReturnType] — check if value is callable and has a matching return type
                     if value.as_sub().is_some()
                         || matches!(
@@ -2852,8 +2865,8 @@ impl Interpreter {
 pub(crate) fn is_core_scalar_check_name(name: &str) -> bool {
     matches!(
         name,
-        "Int" | "Num" | "Str" | "Bool" | "Numeric" | "Real" | "Cool" | "Any" | "Mu" | "int" | "num"
-            | "Callable" | "Pair"
+        "Int" | "UInt" | "Num" | "Str" | "Bool" | "Numeric" | "Real" | "Cool" | "Any" | "Mu" | "int"
+            | "num" | "Callable" | "Pair"
     )
 }
 
@@ -2862,10 +2875,14 @@ fn core_scalar_satisfies(constraint: &str, value: &Value) -> bool {
     match value.view() {
         // `int` / `num` are the 64-bit native types: every `Int` view is an
         // `i64`, and a `Num` is a double.
-        ValueView::Int(_) => matches!(
-            name,
-            "Int" | "Numeric" | "Real" | "Cool" | "Any" | "Mu" | "int"
-        ),
+        // Core's `UInt` is `subset UInt of Int where { not .DEFINITE or $_ >= 0 }`:
+        // a non-negative `Int` satisfies it without running the `where`.
+        ValueView::Int(i) => {
+            matches!(
+                name,
+                "Int" | "Numeric" | "Real" | "Cool" | "Any" | "Mu" | "int"
+            ) || (i >= 0 && name == "UInt")
+        }
         ValueView::Num(_) => matches!(
             name,
             "Num" | "Numeric" | "Real" | "Cool" | "Any" | "Mu" | "num"
@@ -2876,7 +2893,7 @@ fn core_scalar_satisfies(constraint: &str, value: &Value) -> bool {
         // both), so those take the full check.
         ValueView::Bool(_) => matches!(
             name,
-            "Bool" | "Int" | "Numeric" | "Real" | "Cool" | "Any" | "Mu"
+            "Bool" | "Int" | "UInt" | "Numeric" | "Real" | "Cool" | "Any" | "Mu"
         ),
         // A built-in aggregate, pair or code value is a concrete `Any` (never a
         // `Junction`, which has its own view); a code value is `Callable`.

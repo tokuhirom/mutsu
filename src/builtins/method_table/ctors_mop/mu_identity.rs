@@ -20,13 +20,13 @@ use crate::runtime::Interpreter;
 use crate::value::{JunctionKind, RuntimeError, Value, ValueView};
 
 macro_rules! row {
-    ($name:literal, $handler:expr) => {
+    ($name:literal, $handler:expr $(, $extra:expr)?) => {
         MethodRow {
             owner: "Mu",
             name: $name,
             arity: 0,
             handler: $handler,
-            flags: RowFlags::TYPE_OBJECT_OK,
+            flags: RowFlags::TYPE_OBJECT_OK$(.or($extra))?,
             named: &[],
         }
     };
@@ -34,11 +34,11 @@ macro_rules! row {
 
 pub(super) static ROWS: &[MethodRow] = &[
     row!("self", Handler::Pure(self_)),
-    row!("defined", Handler::Pure(defined)),
-    row!("DEFINITE", Handler::Pure(definite)),
+    row!("defined", Handler::Pure(defined), RowFlags::LAZY_OK),
+    row!("DEFINITE", Handler::Pure(definite), RowFlags::LAZY_OK),
     row!("Bool", Handler::Narrow(bool_)),
-    row!("WHICH", Handler::Pure(which)),
-    row!("WHERE", Handler::Interp(where_in)),
+    row!("WHICH", Handler::Pure(which), RowFlags::LAZY_OK),
+    row!("WHERE", Handler::Interp(where_in), RowFlags::LAZY_OK),
     row!("WHY", Handler::Interp(why)),
     row!("clone", Handler::Narrow(clone)),
 ];

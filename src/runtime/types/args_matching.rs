@@ -1175,7 +1175,7 @@ impl Interpreter {
                                 // by either spelling.
                                 pd.named_external_keys().iter().any(|k| k == key)
                             } else {
-                                pd.name == format!(":{}", key)
+                                pd.name.strip_prefix(':').is_some_and(|n| n == key.as_str())
                             }
                         });
                         if !consumed {

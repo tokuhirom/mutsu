@@ -73,6 +73,7 @@ mod decl_regex;
 mod decls;
 mod mentions;
 mod own_terms;
+mod params_frame;
 mod phasers;
 mod pragmas;
 mod routine_copy;
@@ -218,7 +219,8 @@ struct Binding {
 }
 
 enum BindingKind {
-    Param,
+    /// A parameter, with the nominal type it was declared with.
+    Param(Option<String>),
     /// An `our` declaration. Re-declaring it binds the same package variable.
     Our(Box<Stmt>),
     Local {
@@ -399,7 +401,7 @@ impl Walker<'_> {
         // A blockless `BEGIN my %h = ...` declares into the enclosing scope,
         // which the lifted body's block would hide. Its body is that one
         // declaration; `BEGIN { my $x ... }` keeps its `my` to itself.
-        let declares = matches!(body, [Stmt::VarDecl { .. } | Stmt::SyntheticBlock(_) | Stmt::WillGroup(_)]);
+        let declares = matches!(body, [Stmt::VarDecl { .. } | crate::ast::sequence!(_)]);
         // The replay of one that ran at parse time declares the variable
         // holding a literal (`Stmt::ran_begin_replay`): it stays in its scope
         // and has no effect a later `BEGIN` must wait for (#20166).

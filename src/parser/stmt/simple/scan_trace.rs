@@ -52,4 +52,30 @@ pub(in crate::parser) fn trace_scan_gap(
     {
         crate::trace::trace_log!("scan", "load-only type of {module}: {name}");
     }
+    // The variables and constants, in both directions too.
+    let requested = import_tags.unwrap_or(&[]);
+    let scanned_vars: Vec<String> =
+        super::module_exports::exported_vars::scanned_exported_vars(module)
+            .map(|vars| {
+                vars.iter()
+                    .filter(|var| import_tags.is_none() || var.imported_by(requested))
+                    .map(|var| var.export_key())
+                    // A constant's term key (`\K`) is the constant `K`.
+                    .map(|key| key.strip_prefix('\\').map(str::to_string).unwrap_or(key))
+                    .collect()
+            })
+            .unwrap_or_default();
+    for name in scanned_vars
+        .iter()
+        .filter(|name| !facts.vars.contains(*name))
+    {
+        crate::trace::trace_log!("scan", "scan-only var of {module}: {name}");
+    }
+    for name in facts
+        .vars
+        .iter()
+        .filter(|name| !scanned_vars.contains(*name))
+    {
+        crate::trace::trace_log!("scan", "load-only var of {module}: {name}");
+    }
 }

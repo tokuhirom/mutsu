@@ -1114,6 +1114,8 @@ impl Interpreter {
         } else {
             Value::TRUE
         };
+        // The handler's `$v.var` is the scalar's container (#21391).
+        self.cell_scalar_for_user_trait(code, slot, name);
         // Gather the declaration's own initializer value BEFORE any trait
         // dispatch below can replace it (the compiler always emits the
         // initializer's `SetLocal` before this trait op runs — see

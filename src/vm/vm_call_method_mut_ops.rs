@@ -676,13 +676,14 @@ impl Interpreter {
         // still allocate. Together with `target_name` below this was 2.0 of the
         // ~12.6 allocations `benchmarks/bench-ctor.raku` spends per method call
         // outside the fast-path scopes (#7561).
-        let method_cow = Self::rewrite_method_name_cow(method_raw, modifier);
-        let method: &str = &method_cow;
-        // Interned once per call: the unrewritten name comes from the per-chunk
-        // constant-symbol table, so the hot path pays no re-intern.
-        let method_sym = match modifier {
-            Some("^") | Some("!") => crate::symbol::Symbol::intern(method),
-            _ => name.sym,
+        // The unrewritten name comes from the per-chunk constant-symbol table;
+        // a `.!`/`.^` spelling is remembered per name, so no call pays a
+        // `format!` or a re-intern.
+        let method_sym = Self::modified_method_sym(modifier, name.sym);
+        let method: &str = if modifier.is_some() {
+            method_sym.as_str()
+        } else {
+            method_raw
         };
         crate::alloc_scope_end!(_sc_cmm_names);
         crate::alloc_scope_named!(_sc_cmm_args, "cmm:args");
@@ -1144,10 +1145,6 @@ impl Interpreter {
             self.stack.push(answer?);
             return Ok(());
         }
-        if let Some(answer) = self.lazy_pipe_truth_answer(&target, method, &args)? {
-            self.stack.push(answer);
-            return Ok(());
-        }
         // A streaming method (`skip`, `rotor`, `pairs`, ...) on a receiver
         // that may not end: a lazy stage over it instead of forcing the
         // (possibly infinite) source (ADR-13891 §4).
@@ -1232,14 +1229,6 @@ impl Interpreter {
             && let Some(result) = self.try_wrapped_accessor_container(&target, method)
         {
             self.stack.push(result?);
-            return Ok(());
-        }
-        if let Some(result) = self.try_gather_seq_bool_method(&target, method, &args) {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethodmut",
-                "gather-seq-bool",
-            );
-            self.stack.push(result);
             return Ok(());
         }
         // Two more dispatch shapes that touch no env -- a pure native method on
@@ -1520,7 +1509,7 @@ impl Interpreter {
         }
         // .hyper/.race with named arguments (batch, degree): validated and
         // remembered for `.configuration` (ADR-11276 §9.137).
-        if matches!(method, "hyper" | "race") && !args.is_empty() {
+        if !skip_native && matches!(method, "hyper" | "race") && !args.is_empty() {
             crate::vm::vm_stats::record_dispatch_entry_intercept(
                 "callmethodmut",
                 "hyper-race-config",
@@ -1726,7 +1715,7 @@ impl Interpreter {
                         if let Some(source) =
                             self.positional_subclass_iteration_source(&target, method)
                         {
-                            let r = self.call_method_with_values(source?, method, args);
+                            let r = self.try_compiled_method_or_interpret(source?, method, args);
                             crate::vm::vm_stats::record_dispatch_entry_outcome(
                                 "callmethodmut",
                                 "user",

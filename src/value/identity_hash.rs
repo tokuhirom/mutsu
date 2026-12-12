@@ -211,6 +211,7 @@ mod tests {
             samecase: false,
             samespace: false,
             source_adverbs: None,
+            display_pattern: None,
             captured: None,
             topic: None,
             source_tree: None,

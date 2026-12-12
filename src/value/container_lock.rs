@@ -428,7 +428,7 @@ impl crate::value::ContainerCell {
     /// reload (a clone plus a release of the copy it replaces) when the cell
     /// still holds the value it already has.
     ///
-    /// The cell's `bound` word answers most asks without a lock
+    /// The cell's `published` word answers most asks without a lock
     /// (`cell_bound`); only a cell whose word it cannot vouch for takes the
     /// locks.
     // Cost: O(1).

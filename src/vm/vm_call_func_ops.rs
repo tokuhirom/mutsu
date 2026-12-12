@@ -904,10 +904,12 @@ impl Interpreter {
                             // A parameterless routine runs TRIR only when
                             // `zero_param_trir_ok` says so (#18080).
                             && (!cf.param_defs.is_empty() || Self::zero_param_trir_ok(cf))
-                            // ADR-0110 §3.3's run-time guard, as on the
-                            // statically linked door: a wrapped routine must
-                            // reach its wrapper.
-                            && !self.any_routine_wrapped()
+                            // ADR-0110 §3.3's run-time guard: a wrapped
+                            // routine must reach its wrapper. This cache never
+                            // holds one (its fill skips a wrapped name and a
+                            // wrap retires it), so only a pending scope
+                            // prototype keeps the chunk out.
+                            && !self.any_scope_routine_prototype()
                             && !has_junction
                             && !call_has_slip
                             && !call_has_named

@@ -2,7 +2,21 @@ use super::builtins_collection::format_first_result;
 use super::*;
 
 impl Interpreter {
+    // Cost: O(n) to collect the list, n = elements; a junction of Callables
+    // multiplies it by the junction's values.
     pub(super) fn builtin_map(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        // `map(&code, +values)`: a junction of Callables does not bind `&code`,
+        // so the sub call autothreads over it (`map(any(*+1, *+2), 1, 2)` is
+        // `any((2 3), (3 4))`). The method form refuses it instead (#21223).
+        if let Some(ValueView::Junction { kind, values }) = args.first().map(Value::view) {
+            let mut threaded = Vec::with_capacity(values.len());
+            for code in values.iter() {
+                let mut call_args = args.to_vec();
+                call_args[0] = code.clone();
+                threaded.push(self.builtin_map(&call_args)?);
+            }
+            return Ok(Value::junction(kind, threaded));
+        }
         let func = self.loop_callback(args.iter().take(1).cloned().collect()).pop();
         let arg_sources = self.pending_call_arg_sources.clone().unwrap_or_default();
         // Check if the source is a single named array variable for rw writeback

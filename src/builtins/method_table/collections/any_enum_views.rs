@@ -26,24 +26,24 @@ type Answer = Option<Result<Value, RuntimeError>>;
 const VIEW: RowFlags = RowFlags::OWNER_ONLY.or(RowFlags::TYPE_OBJECT_OK);
 
 macro_rules! view_row {
-    ($name:literal, $handler:ident) => {
+    ($name:literal, $handler:ident $(, $extra:expr)?) => {
         MethodRow {
             owner: "Any",
             name: $name,
             arity: 0,
             handler: Handler::Interp($handler),
-            flags: VIEW,
+            flags: VIEW$(.or($extra))?,
             named: &[],
         }
     };
 }
 
 pub(super) static ROWS: &[MethodRow] = &[
-    view_row!("pairs", pairs),
-    view_row!("keys", keys),
-    view_row!("values", values),
-    view_row!("kv", kv),
-    view_row!("antipairs", antipairs),
+    view_row!("pairs", pairs, RowFlags::CONSUMES),
+    view_row!("keys", keys, RowFlags::CONSUMES),
+    view_row!("values", values, RowFlags::CONSUMES),
+    view_row!("kv", kv, RowFlags::CONSUMES),
+    view_row!("antipairs", antipairs, RowFlags::CONSUMES),
     view_row!("invert", invert),
 ];
 

@@ -111,7 +111,10 @@ impl Interpreter {
         let inherited_activation = self.trir.pending_activation.take();
         // A routine a parkable frame's call site armed runs as bytecode, whose
         // body loop can join the chain of parkable frames (ADR-19820 §5).
-        if self.any_routine_wrapped() || self.task_routine_call_armed() {
+        // Every caller resolved `cf` past its wrap chain already (see
+        // `any_scope_routine_prototype`), so only a pending scope prototype
+        // keeps the chunk out here.
+        if self.any_scope_routine_prototype() || self.task_routine_call_armed() {
             return None;
         }
         let chunk = cf.trir.as_ref()?.clone();

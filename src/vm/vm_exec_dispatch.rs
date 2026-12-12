@@ -1416,6 +1416,7 @@ impl Interpreter {
                         // as `my @a = |(1..*)` does (`SetLocal`).
                         self.lazy_array_value(&list, &name)
                     } else {
+                        self.refuse_native_nil_list_assign(&name, &raw_val)?;
                         runtime::coerce_to_array(raw_val)
                     }
                 } else if !is_bind_ctx
@@ -1565,7 +1566,7 @@ impl Interpreter {
                 };
                 val = match &attr_site {
                     Some(at) if at.has_prefetched_type() => {
-                        self.keep_attr_container_default(&name, val, is_bind_ctx || is_rebind)
+                        self.keep_attr_container_default(&name, val, is_bind_ctx || is_rebind)?
                     }
                     _ => val,
                 };
@@ -1716,6 +1717,16 @@ impl Interpreter {
                     )
                 };
                 if let Some(constraint) = scalar_constraint {
+                    // A native scalar holds no type object: a `Nil` or type
+                    // object stored from a closure fails the unbox, as the
+                    // SetLocal store does (#21396).
+                    if !is_bind_ctx
+                        && !is_rebind
+                        && !self.vardecl_context().get()
+                        && let Some(err) = self.native_store_unbox_refusal(&constraint, &val)
+                    {
+                        return Err(err);
+                    }
                     // A Nil ASSIGNED to a typed scalar resets it to its type
                     // object (`my Str $x = "a"; $x = Nil` leaves `$x === Str`),
                     // mirroring `exec_set_local_op`'s STORE-time reset. This
@@ -2285,7 +2296,7 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
-                if self.unit_scope_lexical_write(&name, Some(name_sym), &val) {
+                if self.unit_scope_lexical_checked_write(&name, name_sym, &val, is_rebind)? {
                     *ip += 1;
                     return Ok(());
                 }
@@ -6882,7 +6893,7 @@ impl Interpreter {
                     let val = self.fetch_proxy_for_store(val)?;
                     self.stack.push(val);
                 }
-                self.exec_state_var_init_op(code, *slot, *key_idx);
+                self.exec_state_var_init_op(code, *slot, *key_idx)?;
                 *ip += 1;
             }
             _ => unreachable!("opcode routed to the wrong exec_ops group"),

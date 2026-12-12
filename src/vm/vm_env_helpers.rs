@@ -115,7 +115,10 @@ impl Interpreter {
 
     /// [`Interpreter::push_caller_env`] for a call that has already opened its
     /// call frame: the calling frame is the one that frame recorded.
-    pub(super) fn push_caller_env_in_call_frame(&mut self) {
+    ///
+    /// `callee_reads_caller` is the callee chunk's `uses_callframe` (see
+    /// [`Interpreter::push_caller_env_of_frame`]).
+    pub(super) fn push_caller_env_in_call_frame(&mut self, callee_reads_caller: bool) {
         let caller = self.call_frames.last().and_then(|frame| {
             frame
                 .saved_locals_base
@@ -123,8 +126,8 @@ impl Interpreter {
                 .map(|base| (frame.caller_code, base.base()))
         });
         match caller {
-            Some((code, base)) => self.push_caller_env_of_frame(code, base),
-            None => self.push_caller_env(),
+            Some((code, base)) => self.push_caller_env_of_frame(code, base, callee_reads_caller),
+            None => self.push_caller_env_for_callee(callee_reads_caller),
         }
     }
 

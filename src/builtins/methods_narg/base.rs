@@ -26,8 +26,6 @@ pub(crate) fn parse_radix_checked(arg: &Value) -> Option<Result<u32, RuntimeErro
 pub(crate) enum BaseDigits {
     /// Auto-detect: scale to denominator size, minimum 6 (default for 1-arg .base)
     Auto,
-    /// Round at this precision, stopping early when the fraction terminates.
-    AutoLimit(u32),
     /// Exact number of digits (from explicit integer argument)
     Fixed(u32),
     /// Whatever: produce digits until remainder is 0 (no rounding)
@@ -99,7 +97,7 @@ pub(crate) fn rat_to_base_wide(n: i128, d: i128, radix: u32, digits_mode: BaseDi
     }
 
     let limit = match digits_mode {
-        BaseDigits::Fixed(d) | BaseDigits::AutoLimit(d) => d,
+        BaseDigits::Fixed(d) => d,
         BaseDigits::Auto => {
             // For Rat without explicit digits, scale to denominator size with minimum of 6
             let log_den = (den as f64).log(radix as f64).ceil() as u32;
@@ -126,7 +124,7 @@ pub(crate) fn rat_to_base_wide(n: i128, d: i128, radix: u32, digits_mode: BaseDi
     result.push('.');
     let digit_chars = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     let mut frac_digits = Vec::new();
-    let is_auto = matches!(digits_mode, BaseDigits::Auto | BaseDigits::AutoLimit(_));
+    let is_auto = matches!(digits_mode, BaseDigits::Auto);
     for _ in 0..limit {
         num *= radix;
         let digit = num / den;
@@ -225,6 +223,13 @@ pub(crate) fn native_base_with_options(
     let (n, d, rational) = match target.view() {
         ValueView::Rat(n, d) | ValueView::FatRat(n, d) => (n, d, true),
         ValueView::Int(i) => (i, 1, false),
+        ValueView::Num(f) if f.is_finite() => {
+            let digits = match digits_mode {
+                BaseDigits::Fixed(d) => Some(d),
+                BaseDigits::Auto | BaseDigits::Whatever => None,
+            };
+            return Some(Ok(Value::str(num_to_base(f, radix, digits))));
+        }
         ValueView::Num(f) => {
             let (n, d) = f64_to_rat(f);
             (n, d, false)
@@ -264,6 +269,65 @@ fn int_to_base(mut n: u64, radix: u32) -> String {
     }
     buf.reverse();
     String::from_utf8(buf).unwrap()
+}
+
+/// `Num.base($radix, $digits)`: the digits of a finite `f64`, the way rakudo's
+/// `Real.base` produces them for a `Num`. The fraction is read digit by digit
+/// in floating point (`$frac * $radix`), so a power-of-two radix renders the
+/// exact binary value (`log(2).base(16, 14)` is `0.B17217F7D1CF78`) and a
+/// decimal one stops where the double's decimal reading does
+/// (`0.1e0.base(10, 20)` is `0.1` padded). With no digit count (or `*`) at
+/// most `1e8.log($radix)` digits are produced, stopping early when the
+/// fraction runs out. The last digit is rounded half up, carrying into the
+/// integer part; like rakudo, a carry out of a negative number with no
+/// integer part leaves it without its sign (`(-0.5e0).base(10, 0)` is `1`).
+// Cost: O(k + b^2), k = fraction digits produced, b = size of the integer
+// part in bits.
+pub(crate) fn num_to_base(f: f64, radix: u32, digits: Option<u32>) -> String {
+    use num_traits::FromPrimitive;
+    debug_assert!(f.is_finite() && (2..=36).contains(&radix));
+    let prec = digits.unwrap_or_else(|| 100_000_000u32.ilog(radix));
+    let base = f64::from(radix);
+    let mut int_part = num_bigint::BigInt::from_f64(f.trunc()).unwrap_or_default();
+    let mut frac = (f - f.trunc()).abs();
+    let mut frac_digits: Vec<u32> = Vec::new();
+    for _ in 0..prec {
+        if digits.is_none() && frac == 0.0 {
+            break;
+        }
+        frac *= base;
+        let digit = frac.trunc();
+        frac_digits.push(digit as u32);
+        frac -= digit;
+    }
+    if 2.0 * frac >= 1.0 {
+        let mut carried_out = true;
+        for digit in frac_digits.iter_mut().rev() {
+            *digit += 1;
+            if *digit < radix {
+                carried_out = false;
+                break;
+            }
+            *digit = 0;
+        }
+        if carried_out {
+            int_part += 1;
+        }
+    }
+    let mut text = String::new();
+    if f < 0.0 && num_traits::Zero::is_zero(&int_part) {
+        text.push('-');
+    }
+    text.push_str(&crate::builtins::int_to_base(
+        &Value::from_bigint(int_part),
+        radix,
+    ));
+    if !frac_digits.is_empty() {
+        const DIGITS: &[u8; 36] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        text.push('.');
+        text.extend(frac_digits.iter().map(|&d| DIGITS[d as usize] as char));
+    }
+    text
 }
 
 /// Convert f64 to a rational approximation (numerator, denominator).

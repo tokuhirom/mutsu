@@ -50,6 +50,7 @@ fn an_adverbed_regex_keeps_its_source_tree() {
         samecase: false,
         samespace: false,
         source_adverbs: None,
+        display_pattern: None,
         captured: None,
         topic: None,
         source_tree: None,

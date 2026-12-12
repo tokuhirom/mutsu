@@ -46,7 +46,7 @@ impl Interpreter {
         // `=`/AssignExpr forms already.
         let tc = self.self_attr_type_constraint(name);
         let val = self.apply_attr_container_element_type_with(name, val, is_bind, tc)?;
-        Ok(self.keep_attr_container_default(name, val, is_bind))
+        self.keep_attr_container_default(name, val, is_bind)
     }
 
     /// Carry an `@`/`%` attribute's declared `is default(...)` element default
@@ -61,18 +61,18 @@ impl Interpreter {
         name: &str,
         val: Value,
         is_bind: bool,
-    ) -> Value {
+    ) -> Result<Value, RuntimeError> {
         if is_bind
             || !matches!(val.view(), ValueView::Array(..) | ValueView::Hash(_))
             || !(name.starts_with('@') || name.starts_with('%'))
         {
-            return val;
+            return Ok(val);
         }
         let Some((bare, _)) = crate::value::attr_twigil_base(name) else {
-            return val;
+            return Ok(val);
         };
         let Some(class) = self.self_instance_class() else {
-            return val;
+            return Ok(val);
         };
         // The default is registered under the class that declares the
         // attribute, which may be a base of the invocant's class.

@@ -586,6 +586,25 @@ impl Interpreter {
     /// lexically takes the value alone (`require_scoped_symbols`).
     // Cost: O(|symbol|) plus a few table probes; a routine's code object is
     // resolved by name.
+    fn required_symbol_materialized(
+        &mut self,
+        module: &str,
+        symbol: &str,
+    ) -> Option<(Value, RequiredKey)> {
+        // A listed routine is read by name: register what the module deferred
+        // under it first (ADR-21203).
+        if let Some(name) = symbol.strip_prefix('&') {
+            self.materialize_pending_base(Symbol::intern(
+                crate::runtime::dispatch_resolve::function_key_base_name(name),
+            ));
+        }
+        self.required_symbol(module, symbol)
+    }
+
+    /// See [`Self::required_symbol_materialized`], which registers a listed
+    /// routine's deferred registrations before this `&self` read.
+    // Cost: O(|symbol|) plus a few table probes; a routine's code object is
+    // resolved by name.
     fn required_symbol(&self, module: &str, symbol: &str) -> Option<(Value, RequiredKey)> {
         if symbol.is_empty() {
             return Some((Value::NIL, RequiredKey::None));
@@ -719,7 +738,7 @@ impl Interpreter {
     // for a `require` whose module the compiler cannot name either; this
     // run-time alias is rolled back only by the enclosing import scope.
     fn import_single_require_symbol(&mut self, module: &str, symbol: &str) -> Option<Value> {
-        let (value, key) = self.required_symbol(module, symbol)?;
+        let (value, key) = self.required_symbol_materialized(module, symbol)?;
         match key {
             RequiredKey::None => {}
             RequiredKey::Routine => self.install_required_routine(module, &symbol[1..]),
@@ -810,7 +829,7 @@ impl Interpreter {
         let mut values = HashMap::new();
         let mut missing = Vec::new();
         for symbol in imports {
-            match self.required_symbol(module, symbol) {
+            match self.required_symbol_materialized(module, symbol) {
                 Some((value, key)) => {
                     // A bare type or term name a module provides is visible
                     // only where it is imported (`bare_name_visible_here`):

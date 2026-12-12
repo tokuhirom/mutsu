@@ -152,3 +152,34 @@ Implementation notes, within option C as written:
   `SyntheticBlock`, with an explicit `| Stmt::WillGroup(..)` where a `will` group can pass the
   guard, so the ratchet still counts it. `Stmt::sequence_mut()` rewrites a sequence in place
   without changing its variant.
+
+### 6.3 Slice 3: the bound and readonly declaration groups
+
+A declaration that binds now lowers to one of two typed variants, both stored like `WillGroup`
+and both alternatives of `ast::sequence!`:
+
+- `Stmt::BindGroup(Vec<Stmt>)`: a `VarDecl` marked `VarMarks::bound`, with the statements that go
+  with it (a trailing re-read of `my @a := ...`, the alias mark of a pointy parameter). Built only
+  by `ast::var_marks::bind_group` (and `bound_decl_group` for the one-declaration form). Every
+  producer that wrapped a bound declaration in a `SyntheticBlock` calls it: `bind_decl::expand`,
+  the pointy, `with` and destructuring binds in `src/rakuast`, `param_destructure`, and the
+  compiler's own expansions (imported terms, type captures, the loop index, `block_imported_vars`).
+- `Stmt::ReadonlyBindGroup(Vec<Stmt>)`: `my $x := LITERAL`, `[MarkReadonly, VarDecl { bind:
+  Scalar }]`. Built only by `bind_decl::expand`.
+
+The reader `var_marks::is_bind_group` (any bound `VarDecl` in a sequence) and
+`bind_decl::is_readonly_scalar_bind_group` are gone. Their consumers match the variant instead:
+the class/role body plans (`ScopeMembers::keep_bind_groups`, replacing `keep_whole` and its
+predicate), `body_bind_source_slots`, the given/with pointy-parameter lookup, the expression
+arms of `compile_block_stmt_value`, the phaser flattening in `runtime/phasers.rs`,
+`bind_decl::declared`, and the statement-modifier rebind in `decl_modifier_split` (its
+`[bound VarDecl]` arm). Sites that read a sequence's contents for another reason, and that a bind
+group used to reach as a `SyntheticBlock`, name `Stmt::BindGroup` beside it, so nothing they
+saw changed: the destructure-temp test, the restored pointy topic, the sigilless-wrapper scan,
+`pointy_topic_bind`'s in-place mark, and `split_compound_decl` (`my @a := @b for ...`).
+
+Before the readers were removed, a temporary check in the compiler's sequence arm panicked on any
+`SyntheticBlock` that still held a bound declaration or the readonly-literal layout. Every `t/`
+file and every whitelisted roast file ran with it. This found the producers the first pass had
+missed (the pointy `given` parameter, imported terms, type captures), and they now build the
+variants too. `synthetic-block-consumers` is 53.

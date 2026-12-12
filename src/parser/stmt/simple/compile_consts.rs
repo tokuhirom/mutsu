@@ -456,6 +456,55 @@ pub(in crate::parser) fn register_use_exports(
     capture_imported_functions(|| super::register_module_exports_with_tags(module, import_tags))
 }
 
+/// The routines the scan of a `use`d module's source found, held back by
+/// [`register_use_exports_deferring_routines`] until the parse knows whether
+/// the module's loaded unit answers for them (ADR-17558 plan A.3).
+pub(in crate::parser) struct DeferredScanRoutines(Option<Vec<super::InlineModuleExport>>);
+
+impl DeferredScanRoutines {
+    /// The routine names the scan found.
+    // Cost: O(e), e = the routines.
+    pub(in crate::parser) fn names(&self) -> Vec<String> {
+        self.0
+            .iter()
+            .flatten()
+            .map(|export| export.name.clone())
+            .collect()
+    }
+
+    /// Register the routines in the current scope, as
+    /// [`register_use_exports`] would have, and return the function names
+    /// imported into it.
+    // Cost: O(k + e * n), k = names imported into the scope so far,
+    // e = the routines, n = built-in operator count.
+    pub(in crate::parser) fn register(self) -> Vec<String> {
+        match self.0 {
+            Some(exports) => {
+                capture_imported_functions(|| super::module_exports::apply_module_exports(&exports))
+            }
+            None => Vec::new(),
+        }
+    }
+}
+
+/// [`register_use_exports`] that holds back the routines the scan found:
+/// returns the function names the rest of the registration imported and the
+/// routines, which the caller registers with
+/// [`DeferredScanRoutines::register`] unless the module's loaded unit
+/// supplies them (ADR-17558 plan A.3).
+// Cost: as [`register_use_exports`].
+pub(in crate::parser) fn register_use_exports_deferring_routines(
+    module: &str,
+    import_tags: Option<&[String]>,
+) -> (Vec<String>, DeferredScanRoutines) {
+    let mut deferred = None;
+    let names = capture_imported_functions(|| {
+        deferred =
+            super::module_exports::register_module_exports_deferring_routines(module, import_tags);
+    });
+    (names, DeferredScanRoutines(deferred))
+}
+
 /// Register what the unit a `use` of `module` loaded at parse time provides
 /// (ADR-17558 §2.2), and return the function names it imported into the
 /// current scope, as [`register_use_exports`] does for the scan.

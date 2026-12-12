@@ -225,7 +225,7 @@ impl Interpreter {
             return None;
         };
         if !matches!(inner.view(), ValueView::LazyList(_) | ValueView::Seq(_))
-            || !(crate::value::seq_method_consumes(method)
+            || !(crate::builtins::method_table::seq_consumes(method)
                 || matches!(method, "elems" | "list" | "Seq" | "end" | "Numeric" | "Int"))
             || self.mixin_composes_method(target, method)
         {

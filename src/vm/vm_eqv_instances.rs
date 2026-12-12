@@ -81,7 +81,7 @@ impl<'a> RakudoInstanceEqv<'a> {
     fn render_raku(&mut self, value: &Value) -> Option<String> {
         match self
             .interp
-            .call_method_with_values(value.clone(), "raku", vec![])
+            .try_compiled_method_or_interpret(value.clone(), "raku", vec![])
         {
             Ok(rendered) => Some(rendered.to_string_value()),
             Err(err) => {

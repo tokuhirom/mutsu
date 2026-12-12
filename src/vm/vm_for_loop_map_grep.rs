@@ -21,6 +21,10 @@ pub(super) struct MapGrepStream {
     buf: Vec<Value>,
     /// What is left to pull; `Reified` once the source ran dry.
     source: SeqSource,
+    /// A cached `.map`/`.grep` List (`$seq.list`, #21063): the source stays
+    /// in this body, which a non-consuming prefix pull extends, so the List
+    /// keeps every element the loop pulled. `source` is unused then.
+    cached: Option<std::sync::Arc<crate::value::SeqBody>>,
 }
 
 impl MapGrepStream {
@@ -31,11 +35,25 @@ impl MapGrepStream {
         let ValueView::Seq(body) = iterable.view() else {
             return None;
         };
+        if body.is_cached_map_grep_source() {
+            return Some(Self {
+                buf: Vec::new(),
+                source: SeqSource::Taken,
+                cached: Some(std::sync::Arc::clone(&body)),
+            });
+        }
         let (buf, source) = body.claim_map_grep_for_streaming()?;
-        Some(Self { buf, source })
+        Some(Self {
+            buf,
+            source,
+            cached: None,
+        })
     }
 
     fn exhausted(&self) -> bool {
+        if let Some(body) = &self.cached {
+            return !body.is_map_grep_source() && self.buf.len() >= body.len();
+        }
         !matches!(
             self.source,
             SeqSource::MapGrep { .. } | SeqSource::Iterator(_)
@@ -68,6 +86,17 @@ impl Interpreter {
         stream: &mut MapGrepStream,
         want: usize,
     ) -> Result<(), RuntimeError> {
+        if let Some(body) = stream.cached.clone() {
+            self.reify_seq_body_prefix(&body, want)?;
+            let have = body.len().min(want);
+            if stream.buf.len() < have {
+                let from = stream.buf.len();
+                stream
+                    .buf
+                    .extend(body.live_generation()[from..have].iter().cloned());
+            }
+            return Ok(());
+        }
         while stream.buf.len() < want && !stream.exhausted() {
             let needed = want - stream.buf.len();
             let pulled = match &stream.source {
@@ -108,6 +137,12 @@ impl Interpreter {
         &mut self,
         stream: &mut MapGrepStream,
     ) -> Result<Vec<Value>, RuntimeError> {
+        if let Some(body) = stream.cached.clone() {
+            let items = self.reify_seq_body(&body)?;
+            let from = stream.buf.len().min(items.len());
+            stream.buf.extend(items[from..].iter().cloned());
+            return Ok(stream.buf.clone());
+        }
         if !stream.exhausted() {
             let rest = match &stream.source {
                 SeqSource::Iterator(iterator) => {

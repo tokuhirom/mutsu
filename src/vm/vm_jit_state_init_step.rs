@@ -5,8 +5,8 @@
 //! execution of every `state` declaration (#7573: `sub foo () {$ = 42}; for
 //! ^N { $ = foo }` pays it twice per iteration). This shim calls the op's body
 //! (`Interpreter::exec_state_var_init_op`, which the interpreter arm runs too)
-//! directly. The one fallible part of the arm, a Proxy initializer's FETCH,
-//! is left to `step`. Same safety contract as every shim in `vm_jit_helpers`.
+//! directly. A Proxy initializer's FETCH is left to `step`; the body's own
+//! error (a refused `Nil` element) is parked as `step` parks it. Same safety contract as every shim in `vm_jit_helpers`.
 
 use super::vm_jit::{JIT_STATUS_HALT, JIT_STATUS_OK};
 use super::*;
@@ -32,9 +32,12 @@ pub(super) unsafe extern "C" fn state_var_init_step(
         {
             let (slot, key) = (*slot, *key);
             return super::vm_jit_helpers::panic_boundary(|| {
-                vm.exec_state_var_init_op(chunk, slot, key);
+                let r = vm.exec_state_var_init_op(chunk, slot, key);
                 vm.current_code = chunk as *const CompiledCode as usize;
-                if vm.is_halted() {
+                if let Err(e) = r {
+                    // A native array's `Nil` initializer element (#21189).
+                    super::vm_jit_helpers::park_err(vm, e)
+                } else if vm.is_halted() {
                     JIT_STATUS_HALT
                 } else {
                     JIT_STATUS_OK

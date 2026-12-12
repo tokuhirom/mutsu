@@ -376,13 +376,17 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     } else {
         super::super::simple::scope_own_routine_names()
     };
-    let mut imports = if empty_import {
+    // Register what the module's scan found. Its routines wait: the module
+    // loads below, and when it does, the loaded unit names the routines it
+    // exports (ADR-17558 plan A.3); the scan's are registered only when no
+    // load answers for them.
+    let (mut imports, mut scan_routines) = if empty_import {
         super::super::simple::register_module_type_names(&module);
-        Vec::new()
+        (Vec::new(), None)
     } else {
-        // Register exported function names so they are recognized as calls
-        // without parens.
-        super::super::simple::register_use_exports(&module, import_tags)
+        let (names, routines) =
+            super::super::simple::register_use_exports_deferring_routines(&module, import_tags);
+        (names, Some(routines))
     };
     // The module loads now, in the interpreter compiling this unit, as rakudo
     // loads it at BEGIN time (ADR-17558), and the parse reads what the loaded
@@ -432,7 +436,8 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
             }
             crate::compile_time_loader::LoadOutcome::Loaded if !empty_import => {
                 site = candidate_site;
-                super::super::simple::trace_scan_gap(&module, import_tags, site, &imports);
+                let scanned = scan_routines.take().map(|r| r.names()).unwrap_or_default();
+                super::super::simple::trace_scan_gap(&module, import_tags, site, &scanned);
                 for name in super::super::simple::register_loaded_use_exports(
                     &module,
                     import_tags,
@@ -445,6 +450,14 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
             }
             crate::compile_time_loader::LoadOutcome::Loaded => site = candidate_site,
             _ => {}
+        }
+    }
+    // No load answered for the module's routines: the scan's stand.
+    if let Some(routines) = scan_routines {
+        for name in routines.register() {
+            if !imports.contains(&name) {
+                imports.push(name);
+            }
         }
     }
     // A slang-activating module (its source `use`s Slangify) executes at
