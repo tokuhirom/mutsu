@@ -1,6 +1,6 @@
 # ADR-21203: Deferred routine registrations are visible by name to the module-load epilogue and to import
 
-- **Status**: Proposed (2026-12-12)
+- **Status**: Accepted (2026-12-12; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21205#issuecomment-7647388317)
 - **Date**: 2026-12-12
 - **Carrier issue**: [#21203](https://github.com/tokuhirom/mutsu/issues/21203) (sub-issue of
   #19845)
@@ -66,7 +66,7 @@ main at `68612aaf`:
 | `import_module` | 1.10M |
 | epilogue passes listed above, together | ~0.6M |
 
-## 2. Decision (proposed)
+## 2. Decision
 
 ### 2.1 Where materialization happens: `&mut` choke points, with debug assertions in the accessors
 
