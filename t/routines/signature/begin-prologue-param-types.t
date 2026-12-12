@@ -1,13 +1,13 @@
 use Test;
 
-plan 9;
+plan 10;
 
 # A nested BEGIN the loader keeps in the BEGIN-time prologue (here: the
 # `keep` routine's symbolic EVAL lookup holds every later nested BEGIN of
 # the unit there) sees a parameter as its declared type does at BEGIN time,
 # as a parse-time one does (#20808). The values are rakudo's.
 
-my ($typed, $code, $code-d, $array, $hash, $named, $mu, $coerce, $class);
+my ($typed, $code, $code-d, $array, $hash, $named, $mu, $coerce, $class, $obj);
 
 sub keep { BEGIN { $typed = 1 if EVAL q[1] eq "never" } }
 
@@ -41,3 +41,8 @@ is $coerce, 'Int', 'a coercion parameter holds its target type object';
     sub local(L $l) { BEGIN $class = $l.raku; $l }
     is $class, 'L', 'a parameter typed with a class of an inner scope';
 }
+
+# The BEGIN that copies the parameter's value out (not its `.raku`) stores
+# the `Callable[Str:D]` type object into the typed code variable.
+sub code-obj(Str:D &cb) { BEGIN $obj = &cb; 1 }
+is $obj.raku, 'Callable[Str:D]', 'the parameterized Callable type object itself';

@@ -76,6 +76,13 @@ pub(super) fn unbound_decl(name: &str, type_constraint: Option<&str>) -> Stmt {
                 }
             });
     }
+    // A code variable stays a plain declaration: its static half would hold
+    // the constraint's name as a type object, which a `:D` parameterization
+    // (`Callable[Str:D]`) then rejects. The plain declaration already holds
+    // the parameterized `Callable`.
+    if sigil_of(name) == "&" {
+        return decl;
+    }
     crate::runtime::phasers::split_var_decl(&decl)
         .map(|(static_decl, _)| static_decl)
         .unwrap_or(decl)
