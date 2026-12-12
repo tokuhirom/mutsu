@@ -193,7 +193,14 @@ impl Interpreter {
         let (entries, aliases) = {
             let mut routines = self.routines_mut();
             let table = crate::runtime::cow_table_mut(&mut routines.functions);
-            (table.take_pending_under(package), table.take_aliases_under(package))
+            let entries = table.take_pending_under(package);
+            let mut aliases = table.take_aliases_under(package);
+            // A taken family's imports leave with it: run inside its replay,
+            // they would see the family half registered.
+            for entry in &entries {
+                aliases.extend(table.take_aliases_base(pending_base_of(entry.key)));
+            }
+            (entries, aliases)
         };
         for entry in entries {
             self.replay_pending_registration(entry);
