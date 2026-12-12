@@ -792,6 +792,25 @@ impl Interpreter {
         }
     }
 
+    /// The verdict of a `grep` callable's result `pred` for the element `item`:
+    /// a `Regex` result is matched against the element (rakudo's grep does
+    /// `$result.ACCEPTS($value)`), so `.grep({ /b/ })` and
+    /// `.grep(-> $x { /b/ })` keep the elements that match whatever `$_` the
+    /// block sees, under every language version (#21431). Any other result is
+    /// [`Self::eval_predicate_truthy`]. Only `grep` does this: `first` and the
+    /// other predicate takers boolify a Regex result.
+    // Cost: O(1) for a plain scalar; a regex match against `item` otherwise.
+    pub(crate) fn grep_predicate_verdict(
+        &mut self,
+        pred: &Value,
+        item: &Value,
+    ) -> Result<bool, RuntimeError> {
+        if Self::is_regex_like_value(pred) {
+            return self.try_smart_match(item, pred);
+        }
+        Ok(self.eval_predicate_truthy(pred))
+    }
+
     /// Evaluate Raku definedness, honoring a user-defined `.defined` method on
     /// role-composed (`but role {...}`) mixins and on class instances. Used by
     /// `//` (`JumpIfNotNil`) so it agrees with `.defined` and `orelse`

@@ -1,0 +1,163 @@
+//! A `my token` / `my rule` / `my regex` declared in a class, grammar or role
+//! body (#21416).
+//!
+//! rakudo binds such a declaration as the lexical `&name` of the body: it is
+//! no method of the package, so `.^methods`, `G.name`, `G.parse(:rule<name>)`
+//! and `<G::name>` do not see it, and it does not shadow a rule of the same
+//! name that the package inherits or composes. An unqualified `<name>` (or
+//! `<.name>`) in a rule of the body calls it, because rakudo's regex compiler
+//! checks the lexical scope for a `&name` regex before it falls back to a
+//! method call.
+//!
+//! mutsu re-parses a rule's pattern text at match time and resolves its
+//! subrules through the `token_defs` registry, so the lexical lives there too,
+//! under the key `Package::&name` — a spelling no method lookup produces. Only
+//! the unqualified subrule resolutions consult it
+//! ([`Interpreter::collect_lexical_token_defs`],
+//! [`Interpreter::collect_lexical_token_patterns`]), ahead of the package's
+//! own rules in each scope of the MRO walk.
+//!
+//! TODO: the registry entry is keyed by the declaring package, not by the
+//! lexical scope of the referencing rule, so an inherited rule of a parent
+//! that names `<name>` unqualified also reaches a subclass's lexical `name`
+//! (rakudo would call the method). Resolving by the referencing rule's owner
+//! package needs the owner threaded through every subrule resolution.
+
+use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Set the first time a body-lexical rule is registered, so every other
+/// program skips the extra registry probe behind one relaxed load.
+static ANY_LEXICAL_TOKEN: AtomicBool = AtomicBool::new(false);
+
+/// The registry key of `scope`'s lexical rule `name`, when one may exist.
+// Cost: O(|name|) when any lexical rule was ever registered (one format and
+// one interner probe), else one relaxed load.
+fn lexical_token_key(scope: &str, name: &str) -> Option<Symbol> {
+    if !ANY_LEXICAL_TOKEN.load(Ordering::Relaxed) {
+        return None;
+    }
+    let lexical = Symbol::lookup(&format!("&{name}"))?;
+    Some(crate::qualified::qualified(Symbol::intern(scope), lexical))
+}
+
+impl Interpreter {
+    /// Register a class/grammar/role body's `my token name` as the body's
+    /// lexical rule: under `Package::&name`, never as the method `name`.
+    pub(crate) fn register_lexical_token_decl(
+        &mut self,
+        name: &str,
+        params: &[String],
+        param_defs: &[ParamDef],
+        body: &[Stmt],
+        multi: bool,
+        source_line: Option<i64>,
+    ) -> Result<(), RuntimeError> {
+        let package = self.current_package();
+        let resolved = self.resolve_deferred_decl_name(name)?;
+        let name = resolved.as_deref().unwrap_or(name);
+        let def = self.token_function_def(&package, name, params, param_defs, body, source_line);
+        let lexical_name = format!("&{name}");
+        Symbol::intern(&lexical_name);
+        ANY_LEXICAL_TOKEN.store(true, Ordering::Relaxed);
+        self.insert_token_def_in(&package, &lexical_name, def, multi);
+        Ok(())
+    }
+
+    /// The `FunctionDef` a `token`/`rule`/`regex` declaration registers.
+    pub(crate) fn token_function_def(
+        &self,
+        package: &str,
+        name: &str,
+        params: &[String],
+        param_defs: &[ParamDef],
+        body: &[Stmt],
+        source_line: Option<i64>,
+    ) -> FunctionDef {
+        FunctionDef {
+            is_cached: false,
+            package: Symbol::intern(package),
+            name: Symbol::intern(name),
+            params: params.to_vec().into(),
+            param_defs: param_defs.to_vec().into(),
+            body: body.to_vec(),
+            is_test_assertion: false,
+            is_hidden_from_backtrace: false,
+            is_implementation_detail: false,
+            is_rw: false,
+            is_raw: false,
+            declarator: crate::ast::RoutineDeclarator::Sub,
+            empty_sig: false,
+            is_stub: Self::is_stub_routine_body(body),
+            return_type: None,
+            is_default: false,
+            deprecated_message: None,
+            op_prec: None,
+            source_file: self.current_source_file(),
+            source_line,
+            decl_order: crate::runtime::resolution::next_decl_order(),
+            scope_depth: 0,
+            parse_order: None,
+            compiled: None,
+            dispatchee: None,
+            body_fp_cache: std::sync::OnceLock::new(),
+            captured_readonly: None,
+            body_facts_cache: std::sync::OnceLock::new(),
+            routine_cell: Default::default(),
+        }
+    }
+
+    /// Append `scope`'s lexical rule `name` to `defs` unless a nearer scope
+    /// already supplied `name`, recording it in `seen` so the scope's own
+    /// method `name` (and every ancestor's) is skipped after it.
+    // Cost: O(|name|) plus one registry probe; one relaxed load when no
+    // lexical rule exists.
+    pub(crate) fn collect_lexical_token_defs(
+        &self,
+        scope: &str,
+        name: &str,
+        defs: &mut Vec<std::sync::Arc<FunctionDef>>,
+        seen: &mut std::collections::HashSet<String>,
+    ) {
+        if seen.contains(name) {
+            return;
+        }
+        let Some(key) = lexical_token_key(scope, name) else {
+            return;
+        };
+        if let Some(found) = self.routines().token_defs.get(&key).cloned() {
+            defs.extend(found);
+            seen.insert(name.to_string());
+        }
+    }
+
+    /// [`Self::collect_lexical_token_defs`] for the pattern-text resolution:
+    /// (pattern, dispatch package, declaration package, no `:sym<..>` key).
+    // Cost: as `collect_lexical_token_defs`.
+    pub(crate) fn collect_lexical_token_patterns(
+        &self,
+        scope: &str,
+        name: &str,
+        out: &mut Vec<(String, Symbol, Symbol, Option<String>)>,
+        seen: &mut std::collections::HashSet<Option<String>>,
+    ) {
+        if seen.contains(&None) {
+            return;
+        }
+        let Some(key) = lexical_token_key(scope, name) else {
+            return;
+        };
+        let Some(found) = self.routines().token_defs.get(&key).cloned() else {
+            return;
+        };
+        let before = out.len();
+        for def in found.iter() {
+            if let Some(p) = Self::token_pattern_from_def(def) {
+                out.push((p, def.package, def.package, None));
+            }
+        }
+        if out.len() > before {
+            seen.insert(None);
+        }
+    }
+}
