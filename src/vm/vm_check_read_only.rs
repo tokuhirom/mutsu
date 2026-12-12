@@ -269,7 +269,11 @@ impl Interpreter {
     // Cost: O(1) unless `sym` is the topic; then one env probe and one
     // readonly-set probe.
     #[inline]
-    pub(super) fn env_topic_is_readonly_value(&self, slot: u32, sym: crate::symbol::Symbol) -> bool {
+    pub(super) fn env_topic_is_readonly_value(
+        &self,
+        slot: u32,
+        sym: crate::symbol::Symbol,
+    ) -> bool {
         slot == u32::MAX
             && sym == crate::symbol::wk::topic()
             && self.is_readonly("_")
