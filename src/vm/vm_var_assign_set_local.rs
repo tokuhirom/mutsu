@@ -925,6 +925,8 @@ impl Interpreter {
         // plain Hash/Array. Gated on `!vardecl_context` so a fresh declaration
         // (`my %h = ...`) is untouched.
         if !self.vardecl_context().get()
+            && !self.bind_context().get()
+            && !self.rebind_context().get()
             && let Some(()) = self.maybe_tied_store_reassign(code, idx as usize)?
         {
             return Ok(());
@@ -1986,6 +1988,11 @@ impl Interpreter {
                 let decl = self.local_store_decl(code, idx);
                 self.coerce_hash_var_value(decl, name, raw_popped, None)?
             }
+        } else if is_bind
+            && !is_vardecl
+            && let Some(expected) = self.array_quanthash_constraint(name, &self.locals[idx])
+        {
+            self.bind_declared_container_value(&expected, &raw_popped)?
         } else if name.starts_with('@') {
             if is_bind {
                 // `:=` binding preserves the RHS container directly, but a

@@ -1251,7 +1251,17 @@ impl Interpreter {
                     // `EXPORT::<tag>` stash). A non-`OUR::` name is ignored.
                     self.publish_our_pseudo_stash_symbol(name_str, &raw_val);
                 }
-                let mut val = if raw_mode && name.starts_with('@') {
+                let explicit_attr_bind = if !raw_mode && (is_bind_ctx || is_rebind) {
+                    attr_site
+                        .as_ref()
+                        .and_then(|at| self.bind_explicit_container_attr(at, &name, &raw_val))
+                        .transpose()?
+                } else {
+                    None
+                };
+                let mut val = if let Some(bound) = explicit_attr_bind {
+                    bound
+                } else if raw_mode && name.starts_with('@') {
                     // Constants with @ sigil coerce to List (not Array).
                     // `constant @x = 42` gives `(42,)`, not `[42]`.
                     // Explicit Arrays ([1,2,3]) are preserved.
@@ -1364,7 +1374,16 @@ impl Interpreter {
                         // `:=` bind (e.g. `@!attr := @x.List`, `our @a := ...`)
                         // preserves the container type instead of copying into
                         // a fresh Array — same semantics as the SetLocal path.
-                        self.bind_positional_value(&name, &raw_val)?
+                        let container = self.get_env_with_main_alias(&name);
+                        if !self.vardecl_context().get()
+                            && let Some(expected) = container
+                                .as_ref()
+                                .and_then(|v| self.array_quanthash_constraint(&name, v))
+                        {
+                            self.bind_declared_container_value(&expected, &raw_val)?
+                        } else {
+                            self.bind_positional_value(&name, &raw_val)?
+                        }
                     } else if raw_val.is_nil() {
                         // `@!attr = Nil` (a private attribute twigil reaches
                         // the store by name, not by slot) resets to the
