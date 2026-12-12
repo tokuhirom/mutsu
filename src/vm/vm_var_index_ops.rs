@@ -965,6 +965,10 @@ impl Interpreter {
         let ValueView::Array(items, kind) = target.view() else {
             return None;
         };
+        // A role `does` put on the node may supply `AT-POS` (ADR-20967).
+        if items.composition.is_composed() {
+            return None;
+        }
         // Another thread's `push`/`shift` can be restructuring the node; read
         // under its stripe (ADR-0068, #13016). One relaxed load until a second
         // mutator thread exists.
@@ -984,6 +988,10 @@ impl Interpreter {
         let ValueView::Hash(items) = target.view() else {
             return None;
         };
+        // A role `does` put on the node may supply `AT-KEY` (ADR-20967).
+        if items.composition.is_composed() {
+            return None;
+        }
         super::vm_decimal_key::with_plain_key_text(index, |key| {
             // Another thread can be inserting into (and rehashing) the table
             // or refilling it in place, which rewrites every field of the
@@ -1027,6 +1035,7 @@ impl Interpreter {
         // any early return, so the suppression covers exactly this dispatch and
         // never leaks onto a later, unrelated subscript.
         let core_subscript_call = std::mem::take(&mut self.dispatch.skip_postcircumfix_overload);
+        self.view_composed_subscript_target();
         let mut index = self.stack.pop().unwrap();
         // Aggregate parameters bind their elements through shared scalar cells.
         // A cell can therefore reach a later subscript as the index itself

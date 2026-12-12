@@ -160,9 +160,14 @@ impl Interpreter {
             layers[0] = Gc::new(layers[0].rebased_on(earlier));
         }
         node.store(&composed_inner, layers);
-        // `does` returns the object itself (ADR-20967 §3.2): every reader
-        // views it through the node.
-        Some(Ok((*composed_inner).clone()))
+        // The result is the node's current view, which the variable `does`
+        // went through is still rebound to: the subscript, assignment and
+        // mutator paths keyed on that variable read a Mixin there. Every other
+        // holder sees the role through the node.
+        // TODO: return the aggregate itself and replace no binding (ADR-20967
+        // §3.2) once those variable-keyed paths view a composed node too; the
+        // rebind is what keeps the by-name writeback drains of #19693 alive.
+        Some(Ok(node.view((*composed_inner).clone()).unwrap_or(composed)))
     }
 
     /// `.clone` of a view of a composed aggregate: the aggregate's own
@@ -179,5 +184,19 @@ impl Interpreter {
             return None;
         }
         crate::builtins::method_table::collection_clone::container_clone(&inner)
+    }
+
+    /// A subscript whose target (one below the index on the stack) is an
+    /// Array/Hash a `does` composed onto subscripts the composed view, so the
+    /// role's `AT-KEY`/`AT-POS`/`EXISTS-KEY`/... answer, as they do for the
+    /// variable `does` went through (ADR-20967).
+    // Cost: O(1) for a plain node; O(l) otherwise, l = layers.
+    pub(crate) fn view_composed_subscript_target(&mut self) {
+        let Some(at) = self.stack.len().checked_sub(2) else {
+            return;
+        };
+        if let Some(view) = Self::aggregate_current_view(&self.stack[at]) {
+            self.stack[at] = view;
+        }
     }
 }
