@@ -676,13 +676,14 @@ impl Interpreter {
         // still allocate. Together with `target_name` below this was 2.0 of the
         // ~12.6 allocations `benchmarks/bench-ctor.raku` spends per method call
         // outside the fast-path scopes (#7561).
-        let method_cow = Self::rewrite_method_name_cow(method_raw, modifier);
-        let method: &str = &method_cow;
-        // Interned once per call: the unrewritten name comes from the per-chunk
-        // constant-symbol table, so the hot path pays no re-intern.
-        let method_sym = match modifier {
-            Some("^") | Some("!") => crate::symbol::Symbol::intern(method),
-            _ => name.sym,
+        // The unrewritten name comes from the per-chunk constant-symbol table;
+        // a `.!`/`.^` spelling is remembered per name, so no call pays a
+        // `format!` or a re-intern.
+        let method_sym = Self::modified_method_sym(modifier, name.sym);
+        let method: &str = if modifier.is_some() {
+            method_sym.as_str()
+        } else {
+            method_raw
         };
         crate::alloc_scope_end!(_sc_cmm_names);
         crate::alloc_scope_named!(_sc_cmm_args, "cmm:args");

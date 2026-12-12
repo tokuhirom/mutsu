@@ -1153,13 +1153,14 @@ impl Interpreter {
         let decoded_sources = self.decode_arg_sources(code, arg_sources_idx);
         let method_raw = name.raw;
         let modifier = modifier_idx.map(|idx| Self::const_str(code, idx));
-        let method_cow = Self::rewrite_method_name_cow(method_raw, modifier);
-        let method = &*method_cow;
-        // Interned once per call: the unmodified (borrowed) name comes from the
-        // per-chunk constant-symbol table, so the hot path pays no re-intern.
-        let method_sym = match &method_cow {
-            std::borrow::Cow::Borrowed(_) => name.sym,
-            std::borrow::Cow::Owned(m) => crate::symbol::Symbol::intern(m),
+        // The unmodified name comes from the per-chunk constant-symbol table;
+        // a `.!`/`.^` spelling is remembered per name, so no call pays a
+        // `format!` or a re-intern.
+        let method_sym = Self::modified_method_sym(modifier, name.sym);
+        let method: &str = if modifier.is_some() {
+            method_sym.as_str()
+        } else {
+            method_raw
         };
         let arity = arity as usize;
         if self.stack.len() < arity + 1 {
