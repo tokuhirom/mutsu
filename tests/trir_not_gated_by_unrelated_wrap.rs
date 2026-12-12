@@ -27,7 +27,10 @@ fn run(code: &str) -> (String, u64) {
         })
         .and_then(|value| value.parse().ok())
         .unwrap_or_else(|| panic!("no trir counter in stderr: {stderr}"));
-    (String::from_utf8_lossy(&output.stdout).into_owned(), completed)
+    (
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        completed,
+    )
 }
 
 const DECODE: &str = r#"use JSON::Fast; say from-json('[1,2,{"a":3}]').raku;"#;
@@ -35,7 +38,10 @@ const DECODE: &str = r#"use JSON::Fast; say from-json('[1,2,{"a":3}]').raku;"#;
 #[test]
 fn unrelated_wrap_keeps_trir() {
     let (plain_out, plain) = run(DECODE);
-    assert!(plain > 0, "JSON::Fast's decoder no longer reaches TRIR at all");
+    assert!(
+        plain > 0,
+        "JSON::Fast's decoder no longer reaches TRIR at all"
+    );
     let (out, completed) = run(&format!(
         "sub f($x) {{ $x * 2 }}; &f.wrap(-> $x {{ callsame() + 1 }}); \
          die 'wrapper skipped' unless f(5) == 11; {DECODE}"
