@@ -675,7 +675,7 @@ impl Interpreter {
             };
             // SAFETY: as below — no other borrow of the `Gc`'s contents is
             // live; the chunk's elements were cloned out before the map ran.
-            let slots = unsafe { crate::value::gc_contents_mut(&data) }.items_mut();
+            let slots = unsafe { crate::value::gc_contents_mut(&data) }.items_raw_mut();
             for (i, v) in items.into_iter().enumerate() {
                 if let Some(slot) = slots.get_mut(start + i) {
                     *slot = v;
@@ -714,9 +714,9 @@ impl Interpreter {
             // keep the elements after it.
             let mut all = new_items;
             all.extend(slots.iter().skip(all.len()).cloned());
-            *slots.items_mut() = all;
+            slots.replace_items_raw(all);
         } else {
-            *slots.items_mut() = new_items;
+            slots.replace_items_raw(new_items);
         }
     }
 }

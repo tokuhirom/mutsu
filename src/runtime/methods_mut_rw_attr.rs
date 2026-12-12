@@ -543,7 +543,7 @@ impl Interpreter {
             }
             let idx = idx as usize;
             if idx >= data.items().len() {
-                data.items_mut().resize(idx + 1, Value::NIL);
+                data.resize(idx + 1, Value::NIL);
             }
             let value = self.element_nil_reset(&container, data.get(idx), value);
             data.live_mut()[idx] = value.clone();

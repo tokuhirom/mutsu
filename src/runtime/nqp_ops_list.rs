@@ -89,7 +89,7 @@ impl Interpreter {
                 // record what a tail edit changed, so an appended slot reads
                 // as present and a dropped one is forgotten.
                 let before = data.len();
-                let out = f.take().map(|f| f(data.items_mut()));
+                let out = f.take().map(|f| f(data.items_raw_mut()));
                 let after = data.len();
                 if let Some(initialized) = data.initialized.as_mut() {
                     if after > before {
@@ -330,7 +330,7 @@ impl Interpreter {
                 // value::aliased_mut) — a plain element replacement with no
                 // other borrow into the node live across it.
                 let data = unsafe { crate::value::gc_contents_mut(&items) };
-                *data.items_mut() = elems;
+                data.replace_items_raw(elems);
                 // The node is now the storage that was bound: it reads as that
                 // storage's type, whatever wraps it (ADR-12700 §3.2).
                 if let Some(kind) = Self::bound_storage_reified_kind(storage) {
