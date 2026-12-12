@@ -212,27 +212,27 @@ pub(super) fn is_replay(body: &[Stmt]) -> bool {
 // Cost: O(1).
 fn is_inert_pragma(module: &str) -> bool {
     matches!(
-            module,
-            "Test"
-                | "strict"
-                | "experimental"
-                | "isms"
-                | "worries"
-                | "precompilation"
-                | "trace"
-                | "MONKEY"
-                | "MONKEY-SEE-NO-EVAL"
-                | "MONKEY-TYPING"
-                | "MONKEY-GUTS"
-                | "MONKEY-BARS"
-                | "MONKEY-SHINE"
-                | "MONKEY-BRAINS"
-                | "nqp"
-                | "soft"
-                | "customtrait"
-                | "oo"
-                | "class"
-        )
+        module,
+        "Test"
+            | "strict"
+            | "experimental"
+            | "isms"
+            | "worries"
+            | "precompilation"
+            | "trace"
+            | "MONKEY"
+            | "MONKEY-SEE-NO-EVAL"
+            | "MONKEY-TYPING"
+            | "MONKEY-GUTS"
+            | "MONKEY-BARS"
+            | "MONKEY-SHINE"
+            | "MONKEY-BRAINS"
+            | "nqp"
+            | "soft"
+            | "customtrait"
+            | "oo"
+            | "class"
+    )
 }
 
 /// Whether the bareword `word` names a type the parse knows: a core type, a

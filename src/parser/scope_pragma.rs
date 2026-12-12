@@ -32,8 +32,8 @@ pub(crate) fn repeat_of(stmt: &Stmt) -> Option<Repeat> {
             condition: None,
             ..
         } if arg.as_ref().is_none_or(is_literal_arg) => match module.as_str() {
-            "strict" | "newline" | "soft" | "nqp" | "isms" | "oo" | "class"
-            | "experimental" | "customtrait" | "warnings" => Some(Repeat::Anywhere),
+            "strict" | "newline" | "soft" | "nqp" | "isms" | "oo" | "class" | "experimental"
+            | "customtrait" | "warnings" => Some(Repeat::Anywhere),
             // The parser has already put its `Stmt::Trace` hooks into the lifted
             // body; the pragma statement itself does nothing at run time.
             "trace" => Some(Repeat::Anywhere),

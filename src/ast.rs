@@ -2869,7 +2869,9 @@ pub(crate) enum Stmt {
     /// after the `v` (`6`, `6.e.PREVIEW`). The parser has already put the
     /// normalized revision in effect; the statement does nothing at run time
     /// (#21127: it is not a `Use` of a pseudo-module).
-    LanguageVersion { version: String },
+    LanguageVersion {
+        version: String,
+    },
     Use {
         module: String,
         arg: Option<Expr>,

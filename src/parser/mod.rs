@@ -629,7 +629,9 @@ pub(crate) fn language_version_of_use(stmt: &Stmt) -> Option<String> {
     let Stmt::LanguageVersion { version } = stmt else {
         return None;
     };
-    Some(stmt::decl::normalize_language_version(&format!("v{version}")))
+    Some(stmt::decl::normalize_language_version(&format!(
+        "v{version}"
+    )))
 }
 
 pub(crate) fn set_current_language_version(version: &str) {
