@@ -1,6 +1,6 @@
 # ADR-21132: The end state of ADR-11276 — frame-bound built-ins, dispatch protocol and the `Seq` shape
 
-- **Status**: Proposed (2026-12-12)
+- **Status**: Accepted (2026-12-12, G1 option A; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21133#issuecomment-7644522858)
 - **Relates to**: ADR-11276 (built-in methods are handler rows; this ADR decides what its slice 5
   deletes and what stays), ADR-12529 (frames and the static link), ADR-14032 (the oracle snapshot)
 
