@@ -60,7 +60,7 @@ impl Interpreter {
         if direct.exists() {
             return Some(direct);
         }
-        for base in self.module.lib_paths.iter() {
+        for base in self.repo_chain_specs().iter() {
             let candidate = Path::new(base).join(file);
             if candidate.exists() {
                 return Some(candidate);
@@ -139,7 +139,7 @@ impl Interpreter {
 
         // Try loading from precompilation cache. A hit skips the parse, so replay
         // the parser state it would have produced (see `precomp::ParseEffects`).
-        let stmts = if self.module.precomp_enabled {
+        let mut stmts = if self.module.precomp_enabled {
             if let Some(unit) = crate::precomp::load_cached_unit(&path, None) {
                 crate::parser::set_current_language_version(&unit.effects.language_version);
                 crate::parser::replay_cached_type_names(
@@ -160,6 +160,10 @@ impl Interpreter {
         } else {
             self.parse_require_source(file, &path)?.0
         };
+        // Each module `BEGIN` that ran at the parse with an effect the cache
+        // cannot record: its replay after this parse, its body as written
+        // from the cached tree (ADR-21056 A2).
+        super::module_begin_effects::settle_begins_ran_at_parse(&mut stmts);
         // A required file is its own compilation unit: rakudo rejects a call
         // to a routine declared nowhere in it at CHECK time
         // (X::Undeclared::Symbols), before the module body runs -- the same
@@ -169,7 +173,7 @@ impl Interpreter {
         self.check_undeclared_routines_mainline(&stmts)?;
         let saved_package = self.current_package();
         let before_function_keys: std::collections::HashSet<Symbol> =
-            self.routines().functions.keys().copied().collect();
+            self.routines().functions.keys_all().copied().collect();
         let before_env_keys: std::collections::HashSet<Symbol> = self.env.keys().copied().collect();
         let before_class_keys: std::collections::HashSet<String> =
             self.registry().classes.keys().cloned().collect();
@@ -260,7 +264,7 @@ impl Interpreter {
         {
             let pkg_sym = Symbol::intern(pkg);
             let mut fn_aliases: Vec<(Symbol, std::sync::Arc<FunctionDef>)> = Vec::new();
-            for (name, def) in self.routines().functions.iter() {
+            for (name, def) in self.routines().functions.iter_all() {
                 if before_function_keys.contains(name) {
                     continue;
                 }
@@ -366,7 +370,7 @@ impl Interpreter {
             let to_promote: Vec<(String, std::sync::Arc<FunctionDef>)> = self
                 .routines()
                 .functions
-                .iter()
+                .iter_all()
                 .filter(|(k, _)| {
                     let ks = k.resolve();
                     (ks == prefix || ks.starts_with(&format!("{prefix}/")))
@@ -447,7 +451,7 @@ impl Interpreter {
         let keys: Vec<Symbol> = self
             .routines()
             .functions
-            .keys()
+            .keys_all()
             .filter(|k| {
                 Self::is_toplevel_global_routine_key(&k.resolve())
                     // A nested module must continue to see the package-less
@@ -609,7 +613,7 @@ impl Interpreter {
             if self
                 .routines()
                 .functions
-                .keys()
+                .keys_all()
                 .any(|k| k.resolve().starts_with(&candidate_prefix))
             {
                 // The listed name denotes the whole family: bind a dispatcher
@@ -617,7 +621,7 @@ impl Interpreter {
                 let candidates: Vec<_> = self
                     .routines()
                     .functions
-                    .iter()
+                    .iter_all()
                     .filter(|(k, _)| k.resolve().starts_with(&candidate_prefix))
                     .map(|(_, def)| def.clone())
                     .collect();
@@ -751,7 +755,7 @@ impl Interpreter {
         let function_entries: Vec<(Symbol, std::sync::Arc<FunctionDef>)> = self
             .routines()
             .functions
-            .iter()
+            .iter_all()
             .filter_map(|(k, v)| {
                 let ks = k.resolve();
                 if ks == source_single {

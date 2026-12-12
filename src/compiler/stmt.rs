@@ -971,7 +971,11 @@ impl Compiler {
         if self.fatalize_active() {
             self.note_fatalize_exempt_condition(stmt);
         }
+        // A statement that opens a block takes what it contains out of the
+        // routine's own block (#20539).
+        let top = self.enter_inner_block_if(Self::opens_inner_block(stmt));
         self.compile_stmt_body(stmt);
+        self.routine_top_stmt = top;
         if let Stmt::VarDecl { name, .. } = stmt {
             self.publish_requested_outer_var(name);
         }
@@ -3482,7 +3486,18 @@ impl Compiler {
                 {
                     self.emit_readonly_param_cell_for(name);
                 }
-                if self.return_is_routine() {
+                if self.return_is_routine()
+                    && self.definite_return_marks_nested
+                    && !self.routine_top_stmt
+                {
+                    // A `return` nested in an inner block of a routine with a
+                    // definite return value is the `return` sub: it returns
+                    // its own argument, `Nil` included, never the definite
+                    // value (#20539). The non-local form stamps the signal
+                    // `ReturnOrigin::Nested`; the routine boundary catches it
+                    // just the same.
+                    self.code.emit(OpCode::ReturnFromNonRoutine(true, false));
+                } else if self.return_is_routine() {
                     // ADR-20111: `return f(...)` forwards what `f` owes; the
                     // Return settles it (`Interpreter::settle_owed_return`).
                     if matches!(expr, Expr::Call { .. } | Expr::LvalueCall { .. })
@@ -4454,6 +4469,21 @@ impl Compiler {
             Stmt::BeginRan { begin, left, value } => {
                 self.compile_stmt(&Stmt::ran_begin_replay(begin, left, value.as_ref()));
             }
+            // A module `BEGIN` that ran at the module's parse with an effect
+            // the precompilation entry cannot record (ADR-21056 A2), when no
+            // load path settled it first (`settle_begins_ran_at_parse`): the
+            // replay in the process that ran it, which no cache may keep;
+            // the body as written otherwise.
+            Stmt::BeginRanAtParse { body, replay } => {
+                if replay.is_some() {
+                    crate::compiler::compile_inputs::mark_uncacheable(
+                        "a module BEGIN ran at its parse with an effect the entry cannot record",
+                    );
+                }
+                for s in replay.as_ref().unwrap_or(body) {
+                    self.compile_stmt(s);
+                }
+            }
             Stmt::Phaser { body, .. } if self.emit_block_placeholder_die(body) => {}
             // --- Phaser (BEGIN/CHECK/INIT) ---
             // These are extracted before compilation by extract_check_init_phasers()
@@ -5088,9 +5118,10 @@ impl Compiler {
                     site: 0,
                 });
             }
+            // The parser put the language version in effect; nothing runs.
+            Stmt::LanguageVersion { .. } => {}
             Stmt::Use { module, .. }
-                if module == "v6"
-                    || module == "customtrait"
+                if module == "customtrait"
                     || module == "isms"
                     || module == "nqp"
                     || module == "soft"

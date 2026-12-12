@@ -236,7 +236,7 @@ impl Interpreter {
                 _ => self
                     .routines()
                     .functions
-                    .keys()
+                    .keys_all()
                     .copied()
                     .collect::<Vec<_>>()
                     .into(),

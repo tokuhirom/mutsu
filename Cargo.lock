@@ -729,7 +729,6 @@ name = "mutsu"
 version = "1.0.0"
 dependencies = [
  "bincode",
- "console_error_panic_hook",
  "cranelift-codegen",
  "cranelift-frontend",
  "cranelift-jit",
@@ -779,6 +778,16 @@ dependencies = [
  "mutsu",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "mutsu-wasm"
+version = "1.0.0"
+dependencies = [
+ "console_error_panic_hook",
+ "mutsu",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

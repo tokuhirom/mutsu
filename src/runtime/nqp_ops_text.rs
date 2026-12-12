@@ -271,9 +271,12 @@ fn nqp_native_str_operand(val: &Value) -> Result<Value, RuntimeError> {
     {
         return Ok(Value::str(val.to_string_value()));
     }
+    if let Some(e) = crate::runtime::box_native::unbox_type_object_error(val, "a str") {
+        return Err(e);
+    }
     Err(RuntimeError::new(format!(
         "This type cannot unbox to a native string: P6opaque, {}",
-        crate::value::type_name::value_type_name(val)
+        crate::value::type_name::unbox_debug_name(val)
     )))
 }
 

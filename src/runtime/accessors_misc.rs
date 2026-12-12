@@ -237,12 +237,12 @@ impl Interpreter {
             touched_keys = keys;
         } else {
             let registry = self.routines();
-            for key in registry.functions.keys() {
+            for key in registry.functions.keys_all() {
                 if !functions.contains_key(key) {
                     touched_keys.push(*key);
                 }
             }
-            for key in functions.keys() {
+            for key in functions.keys_all() {
                 if !registry.functions.contains_key(key) {
                     touched_keys.push(*key);
                 }

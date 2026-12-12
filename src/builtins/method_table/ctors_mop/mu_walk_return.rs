@@ -55,6 +55,6 @@ fn return_(
 ) -> Option<Result<Value, RuntimeError>> {
     let mut err = RuntimeError::new("return");
     err.return_value = Some(target.clone());
-    err.set_from_method_return();
+    err.set_return_origin(crate::value::ReturnOrigin::Method);
     Some(Err(err))
 }

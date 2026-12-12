@@ -32,7 +32,16 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("Exception", "message", message),
     row!("Exception", "gist", gist),
     row!("Exception", "Str", str_row),
-    row!("Exception", "backtrace", backtrace),
+    // `method backtrace(Exception:D:)`: a type object is refused
+    // ([`type_object_refusal`]).
+    MethodRow {
+        owner: "Exception",
+        name: "backtrace",
+        arity: 0,
+        handler: Handler::Narrow(backtrace),
+        flags: RowFlags::OWNER_ONLY.or(RowFlags::DEFINITE),
+        named: &[],
+    },
     row!("X::AdHoc", "message", message),
     row!("X::AdHoc", "payload", payload),
     row!("CX::Warn", "message", message),
@@ -127,6 +136,22 @@ pub(crate) fn answer(target: &Value, method: &str) -> Option<Result<Value, Runti
 pub(crate) fn exception_declares(method: &str) -> bool {
     ROWS.iter()
         .any(|row| row.owner == "Exception" && row.name == method)
+}
+
+/// The refusal the exception type object `type_name` gets for `method` when
+/// `Exception`'s row for it has a `:D` invocant (`Exception.backtrace`); `None`
+/// when no row declares the name or the row admits a type object. The caller
+/// has checked that `type_name` is an exception type with no `method` of its
+/// own.
+// Cost: O(1) to find the row (a hash lookup), plus the message's.
+pub(crate) fn type_object_refusal(type_name: &str, method: &str) -> Option<RuntimeError> {
+    use crate::symbol::Symbol;
+    let id = crate::builtins::method_table::owner_row(
+        Symbol::intern("Exception"),
+        Symbol::intern(method),
+        0,
+    )?;
+    crate::builtins::method_table::row(id).type_object_refusal(type_name)
 }
 
 /// The answer of `Exception`'s own row for `method` on an instance of a user

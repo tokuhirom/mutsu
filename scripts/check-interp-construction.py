@@ -12,8 +12,8 @@ the wrong runtime: not the caller's env, registry, pragmas, or IO handles.
 Construction is banned outside two files (#20184):
 
   * `src/runtime/entry_builder.rs`: the one builder of a process entry's
-    interpreter (`Interpreter::for_entry`: `main.rs`, `lib.rs`, the REPL,
-    `--doc`);
+    interpreter (`Interpreter::for_entry`: `main.rs`, the wasm crate, the
+    REPL and its host-driven session, `--doc`);
   * `src/runtime/worker_cue.rs`: the one place that forks the interpreter
     (`spawn_clone`) for work another thread runs, a `$*SCHEDULER` pool
     worker's cue or a callback's fork, since each thread owns its interpreter.

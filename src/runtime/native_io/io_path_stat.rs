@@ -151,13 +151,13 @@ impl Interpreter {
     }
 
     /// `IO::Path.raku`: the `.new` call that rebuilds the path, with its `:CWD`.
-    /// A plain `IO::Path` renders its `:SPEC` explicitly (`IO::Spec::Unix` on
-    /// POSIX); a SPEC-variant subclass (`IO::Path::Win32`) omits it, as its
-    /// class already implies the spec, matching Rakudo. The instance's actual
+    /// It renders the instance's `:SPEC` explicitly unless the class implies
+    /// it (a SPEC-variant class such as `IO::Path::Win32`, or a subclass of
+    /// one), matching Rakudo. The instance's actual
     /// class names the call, not one derived from the `SPEC` attribute, so
     /// `is-deeply $p.raku.EVAL, $p` round-trips (the class is part of an
     /// instance's equality).
-    // Cost: O(p), p = chars of the path.
+    // Cost: O(p + m), p = chars of the path, m = length of the class's MRO.
     pub(crate) fn io_path_raku(&self, class_name: &str, attributes: &AttrMap) -> String {
         let escape = |s: &str| {
             s.replace('\\', "\\\\")
@@ -171,13 +171,20 @@ impl Interpreter {
             .get("path")
             .map(|v| v.to_string_value())
             .unwrap_or_default();
-        // A path with a role mixed in (`IO::Path+{R}`) is still an
-        // `IO::Path` carrying its `$.SPEC`; its type shows as `.^name` does.
+        // The type shows as `.^name` does (a mixin is `IO::Path+{R}`).
         let display = crate::value::user_facing_type_name(class_name);
-        let spec = if display == "IO::Path" || display.starts_with("IO::Path+{") {
-            ":SPEC(IO::Spec::Unix), "
+        // Rakudo omits `:SPEC` only when the class implies it: a SPEC-variant
+        // class (`IO::Path::Win32`) or a subclass of one. Any other class, a
+        // user subclass of `IO::Path` included, shows the instance's own SPEC.
+        let implies_spec = Self::is_io_path_spec_variant(&display)
+            || self
+                .class_mro(class_name)
+                .iter()
+                .any(|c| Self::is_io_path_spec_variant(&c.resolve()));
+        let spec = if implies_spec {
+            String::new()
         } else {
-            ""
+            format!(":SPEC({}), ", Self::io_path_spec_name(attributes))
         };
         format!(
             "{}.new(\"{}\", {}:CWD(\"{}\"))",
@@ -186,6 +193,27 @@ impl Interpreter {
             spec,
             escape(&self.io_path_cwd_of(attributes))
         )
+    }
+
+    /// Whether `name` is one of the `IO::Path` subclasses whose class implies
+    /// its SPEC (`IO::Path::Unix`, `::Win32`, `::Cygwin`, `::QNX`).
+    // Cost: O(1).
+    fn is_io_path_spec_variant(name: &str) -> bool {
+        matches!(
+            name,
+            "IO::Path::Unix" | "IO::Path::Win32" | "IO::Path::Cygwin" | "IO::Path::QNX"
+        )
+    }
+
+    /// The type name of an `IO::Path`'s `SPEC` attribute, `IO::Spec::Unix`
+    /// when it has none (the POSIX default).
+    // Cost: O(1).
+    fn io_path_spec_name(attributes: &AttrMap) -> String {
+        match attributes.get("SPEC").map(|v| v.view()) {
+            Some(ValueView::Package(n)) => n.resolve().to_string(),
+            Some(ValueView::Instance { class_name, .. }) => class_name.resolve().to_string(),
+            _ => "IO::Spec::Unix".to_string(),
+        }
     }
 
     /// Lexically compute the path of `target` relative to `base`, the core of

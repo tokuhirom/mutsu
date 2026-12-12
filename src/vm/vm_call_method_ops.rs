@@ -1932,12 +1932,6 @@ impl Interpreter {
                 _ => target,
             }
         };
-        // Regex.Bool / Regex.so: smartmatch against $_ (needs runtime context)
-        if let Some(result) = self.try_regex_bool_method(&target, method, &args) {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "regex-bool-topic");
-            self.stack.push(result);
-            return Ok(());
-        }
         // .WHO on pseudo-package Package values: build the stash in the Interpreter
         // where we have access to locals (which the interpreter doesn't have).
         if method == "WHO"

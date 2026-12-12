@@ -187,7 +187,7 @@ impl Interpreter {
             let registry = self.routines();
             registry
                 .functions
-                .values()
+                .values_all()
                 .filter_map(|def| def.dispatchee.as_ref().and_then(dispatchee_id))
                 .filter(|id| dispatchees.iter().any(|d| dispatchee_id(&d.code) == Some(*id)))
                 .collect()
@@ -305,7 +305,7 @@ impl Interpreter {
         let mut added: Vec<(u64, Value)> = self
             .routines()
             .functions
-            .iter()
+            .iter_all()
             .filter(|(key, def)| {
                 key.with_str(|key| {
                     key.strip_prefix(family)

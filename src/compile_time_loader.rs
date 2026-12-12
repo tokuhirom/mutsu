@@ -95,9 +95,13 @@ pub(crate) enum BeginOutcome {
     /// position (ADR-17558 §7.17).
     /// For a nested `BEGIN` of the program, also the value it gave, which a
     /// `BEGIN` ending its block is the value of (ADR-20166).
+    /// The flag says it is a module's `BEGIN` with an effect a cache hit
+    /// would not replay, whose body the tree keeps beside the replay
+    /// (ADR-21056 A2).
     Ran(
         Vec<(String, crate::value::Value)>,
         Option<crate::value::Value>,
+        bool,
     ),
     /// The phaser of a `Str.AST` unit ran now (ADR-18342 D1). The tree keeps
     /// it, marked as run with what it left (D3): its DEPARSE shows the
@@ -136,6 +140,10 @@ pub(crate) struct UnitAtParse<'a> {
     /// value its body ends with, which the parse puts in its place
     /// (ADR-20414).
     pub(crate) wants_value: bool,
+    /// The `BEGIN` is a statement-form phaser, which can keep its body
+    /// beside its replay: a module's with an effect a cache hit would not
+    /// replay runs at the parse only then (ADR-21056 A2).
+    pub(crate) both_forms: bool,
     /// For a nested `BEGIN`: how each variable of the enclosing scopes is
     /// reached at its position, innermost declaration first (ADR-18342
     /// amendment 1). Empty at the top level.
@@ -242,8 +250,15 @@ pub(crate) trait CompileTimeLoader {
 
     /// The facts of `module`, which this loader has loaded, that a `use` of
     /// it with `import_tags` imports (`None`: the `use`'s arguments go to a
-    /// `sub EXPORT`, so every tag counts).
-    fn loaded_facts(&mut self, module: &str, import_tags: Option<&[String]>) -> LoadedFacts;
+    /// `sub EXPORT`, so every tag counts). `site` is the `use`'s parse site
+    /// (`0`: none): the map a `sub EXPORT` returned for that site adds the
+    /// routines it binds, whatever names it computed.
+    fn loaded_facts(
+        &mut self,
+        module: &str,
+        import_tags: Option<&[String]>,
+        site: u32,
+    ) -> LoadedFacts;
 
     /// The slang `module` activated when this loader loaded it for a `use`
     /// with the literal arguments `args` (ADR-17558 slice 4): what its
@@ -437,10 +452,15 @@ pub(crate) fn load_use(request: &UseRequest<'_>) -> LoadOutcome {
 }
 
 /// The facts of `module`, which this thread's current loader loaded for the
-/// `use` being parsed; `None` when no loader is reachable.
+/// `use` being parsed at parse site `site` (`0`: none); `None` when no loader
+/// is reachable.
 // Cost: O(1) when there is no loader; the loader's fact read otherwise.
-pub(crate) fn loaded_facts(module: &str, import_tags: Option<&[String]>) -> Option<LoadedFacts> {
-    with_loader(|loader| loader.loaded_facts(module, import_tags))
+pub(crate) fn loaded_facts(
+    module: &str,
+    import_tags: Option<&[String]>,
+    site: u32,
+) -> Option<LoadedFacts> {
+    with_loader(|loader| loader.loaded_facts(module, import_tags, site))
 }
 
 /// The slang this thread's current loader activated for a `use` of `module`

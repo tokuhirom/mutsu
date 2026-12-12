@@ -54,7 +54,7 @@ embedder depends on it by git revision. The package description says so.
 | `mutsu-cli` | the `mutsu` and `mzef` binaries, `build.rs` (startup text layout, DT_RELR), the integration tests under `tests/` | this decision |
 | `mutsu-lsp` | the language server | exists (ADR-0065 D7) |
 | a C-ABI crate (`cdylib`) | the C entry points and header for in-process hosts such as Wolfram | when #20336 defines the ABI |
-| `mutsu-wasm` | the `wasm_bindgen` entry points now in `src/lib.rs`, and with them the `cdylib` crate type | a later slice |
+| `mutsu-wasm` | the `wasm_bindgen` entry points, and with them the `cdylib` crate type | landed (§6) |
 
 Each outer crate is a thin layer: it chooses features, owns process-level concerns (the global
 allocator, linker arguments, exported symbols) and adapts the library's API to its host. Logic
@@ -123,4 +123,18 @@ ones, which such a split needs.
 
 - Whether the library gets its own `0.x` version, separate from the release, to signal an
   unstable API.
-- When the wasm slice lands, whether the library still needs `cdylib` (only wasm-pack does).
+- ~~When the wasm slice lands, whether the library still needs `cdylib` (only wasm-pack does).~~
+  It does not: §6.
+
+## 6. Implementation note: the wasm slice (2026-12-12)
+
+`crates/mutsu-wasm` holds `evaluate` and `Repl`, the `wasm_bindgen` exports that were in
+`src/lib.rs`, and the `cdylib` crate type; the library is an `rlib` only. Following D2, the
+session logic `Repl` needs (an interpreter kept across lines, the line buffer, collecting a
+block's output) moved into the library as `mutsu::repl_session::ReplSession`, so the wasm crate
+only converts to JavaScript (a JSON string per step) and a C-ABI crate can wrap the same session.
+The library's `wasm` feature keeps only `wasm-bindgen`, for the JS clock bridge in
+`thread_compat`; `console_error_panic_hook` moved to the wasm crate.
+`scripts/build-npm-package.sh` builds it with `wasm-pack build crates/mutsu-wasm --out-name mutsu`,
+so the package's file names (`mutsu.js`, `mutsu_bg.wasm`) do not change, and the wasm32 clippy
+pass lints `-p mutsu-wasm`.

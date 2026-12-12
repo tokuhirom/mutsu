@@ -28,6 +28,14 @@ impl Interpreter {
                 .clone();
             return Err(Self::readonly_binding_error(kind, &bound));
         }
+        // A mutable QuantHash's `.values` weight cell: the store is a weight
+        // change of the QuantHash it came from (a zero weight removes the
+        // key), whichever assignment path reached the cell (#20890).
+        if cell.may_have_side_edges()
+            && let Some(weight) = crate::value::quanthash_weight_ref(cell)
+        {
+            Self::quanthash_set_weight_in_cell(&weight.source, &weight.key, &val)?;
+        }
         // The constraint is shared out of the lock (a reference-count bump),
         // not copied: its two `String`s cost an allocation pair per store. A
         // constraint that checks nothing (`of Any`, no `where`) is decided

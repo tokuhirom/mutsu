@@ -223,15 +223,15 @@ impl Interpreter {
         Value::array(chain)
     }
     /// Implement CompUnit::RepositoryRegistry.run-script($name).
-    /// Searches lib_paths for an installed script by name (in bin/ or resources/bin/),
+    /// Searches `$*REPO`'s repositories for an installed script by name (in bin/ or resources/bin/),
     /// then loads and executes it.
     pub(crate) fn run_script_from_repos(
         &mut self,
         script_name: &str,
     ) -> Result<Value, RuntimeError> {
         let bin_key = format!("bin/{script_name}");
-        // Collect candidate script paths from the known lib_paths
-        let lib_paths_snapshot: Vec<String> = (*self.module.lib_paths).clone();
+        // Collect candidate script paths from the chain's repositories
+        let lib_paths_snapshot: Vec<String> = self.repo_chain_specs();
         for p in &lib_paths_snapshot {
             if let Some(prefix) = p.strip_prefix("inst#") {
                 // Installation repo: scripts are stored as {prefix}/bin/{hash_id}
@@ -259,13 +259,9 @@ impl Interpreter {
                             let hash_id = hash_id_val.to_string_value();
                             let script_path = bin_dir.join(&hash_id);
                             if script_path.exists() {
-                                // Also add sources dir to lib_paths so 'use Module' works
-                                let sources_dir =
-                                    prefix_path.join("sources").to_string_lossy().to_string();
-                                if !self.module.lib_paths.contains(&sources_dir) {
-                                    crate::runtime::cow_table_mut(&mut self.module.lib_paths)
-                                        .push(format!("inst#{prefix}"));
-                                }
+                                // The repository is a link of `$*REPO`'s chain
+                                // already, so the script's own `use` finds its
+                                // modules.
                                 return self.load_and_run_script(&script_path);
                             }
                         }
@@ -300,15 +296,8 @@ impl Interpreter {
             RuntimeError::new(format!("Cannot read script {}: {e}", script_path.display()))
         })?;
         let path_str = script_path.to_string_lossy().to_string();
-        // Add the inst# prefix to lib_paths so 'use Module' works from within the script.
-        // The bin script's parent is {prefix}/bin, so parent.parent() = {prefix}.
-        // We keep the inst# prefix so resolve_module_path can find installed sources.
-        if let Some(bin_parent) = script_path.parent().and_then(|p| p.parent()) {
-            let inst_path = format!("inst#{}", bin_parent.to_string_lossy());
-            if !self.module.lib_paths.contains(&inst_path) {
-                crate::runtime::cow_table_mut(&mut self.module.lib_paths).push(inst_path);
-            }
-        }
+        // The script came from a repository of `$*REPO`'s chain, which its own
+        // `use` statements search like any other.
         // Parse the script
         let (stmts, _) = crate::parser::parse_program(&code).map_err(|e| {
             RuntimeError::new(format!("Parse error in script {path_str}: {}", e.message))

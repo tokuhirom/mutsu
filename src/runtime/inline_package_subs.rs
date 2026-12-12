@@ -367,7 +367,7 @@ impl Interpreter {
         let entries: Vec<(Option<String>, Arc<FunctionDef>)> = self
             .routines()
             .functions
-            .iter()
+            .iter_all()
             .filter_map(|(key, def)| {
                 if *key == single {
                     return Some((None, def.clone()));

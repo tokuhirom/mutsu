@@ -301,6 +301,12 @@ impl<'ast> Visit<'ast> for Scan {
                     }
                 }
             }
+            // A language version brings in routines of its revision
+            // (`use v6.e.PREVIEW` has `nano`), which the check does not know.
+            Stmt::LanguageVersion { .. } if !self.eval => match self.current {
+                Some(frame) => self.frames[frame].opaque_imports = true,
+                None => self.bail = true,
+            },
             Stmt::No { .. } | Stmt::Need { .. } | Stmt::Import { .. } if !self.eval => self.bail = true,
             Stmt::Import { .. } => {
                 // An EVAL import may bind routines unknown to the parser.

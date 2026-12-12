@@ -7,6 +7,8 @@
 #   (link layout) and the integration tests that run the binary. It picks the
 #   features a shipped binary wants (`native`, `jit`, `jemalloc`), so the
 #   library's own defaults can stay empty for an embedder.
+# - `crates/mutsu-wasm`: the browser build's `wasm_bindgen` entry points and
+#   the `cdylib` wasm-pack links (`scripts/build-npm-package.sh`).
 # - `crates/mutsu-lsp`: the language server (ADR-0065 D7). It tracks mutsu's
 #   parser in lock-step, so it lives in this repository, but in its own crate,
 #   so its JSON-RPC dependencies stay out of the interpreter's tree.
@@ -15,8 +17,9 @@
 # build what it built before the split: the library (and its unit tests) and
 # the two binaries (and the integration tests), with the binary's features,
 # which cargo unifies onto the library in that one invocation. The server is
-# built and tested explicitly (`-p mutsu-lsp`), which is what CI does.
-members = ["crates/mutsu-cli", "crates/mutsu-lsp"]
+# built and tested explicitly (`-p mutsu-lsp`), which is what CI does, and so
+# is the browser build (`-p mutsu-wasm`, for wasm32).
+members = ["crates/mutsu-cli", "crates/mutsu-lsp", "crates/mutsu-wasm"]
 # The loom model of ADR-18637 is its own workspace, so loom stays out of this one.
 exclude = ["crates/loom-cell-snapshot"]
 default-members = [".", "crates/mutsu-cli"]
@@ -40,16 +43,14 @@ license.workspace = true
 # declares them by path: they run the `mutsu` binary. This package has none.
 autotests = false
 
-[lib]
-# `cdylib` is the wasm build's (wasm-pack builds this package).
-crate-type = ["cdylib", "rlib"]
-
 [features]
 # Empty: an embedder opts in to what it needs. The `mutsu` binary's features
 # are chosen by `crates/mutsu-cli` (native, jit, jemalloc).
 default = []
-native = ["rustyline", "libc", "libloading", "libffi", "stacker"]
-wasm = ["wasm-bindgen", "console_error_panic_hook"]
+native = ["rustyline", "libloading", "libffi", "stacker"]
+# The JS clock bridge of a wasm32 build (`thread_compat::js_epoch_secs`). The
+# `wasm_bindgen` entry points themselves live in `crates/mutsu-wasm`.
+wasm = ["wasm-bindgen"]
 # NativeCall (C FFI) support — gated under `native`; wasm builds cannot do FFI.
 libloading = ["dep:libloading"]
 libffi = ["dep:libffi"]
@@ -118,9 +119,6 @@ num-integer = "0.1"
 unicode-normalization = "0.1"
 # KEEP (b): REPL line editing (native only).
 rustyline = { version = "19", optional = true }
-# KEEP (b): POSIX calls: signals, processes, file locks, localtime, user/group
-# lookup, uname (native only).
-libc = { version = "0.2", optional = true }
 # KEEP (b): runs a call on a freshly mapped stack segment, so a user thread
 # starts on a small stack and grows only as deep as it recurses (ADR-17392).
 # rust-lang's own crate (rustc uses it); pulls in `psm` (a build script and a
@@ -129,9 +127,9 @@ stacker = { version = "0.1", optional = true }
 # KEEP (a): WHATWG legacy encodings for `encode`/`decode` (the tables are the
 # bulk of it).
 encoding_rs = "0.8"
-# KEEP (b): the wasm build's JS bridge and panic reporting (wasm only).
+# KEEP (b): the wasm build's JS bridge (wasm only). The panic hook and the
+# exported entry points are `crates/mutsu-wasm`'s.
 wasm-bindgen = { version = "0.2", optional = true }
-console_error_panic_hook = { version = "0.1", optional = true }
 # KEEP (a)/(c): vectorized byte and substring search with run-time CPU
 # dispatch (SSE2/AVX2/NEON), for the regex prefilter's scan of a long ASCII
 # subject (#19793). Owning that would mean our own `unsafe` target-feature
@@ -177,6 +175,14 @@ cranelift-module = { version = "0.138", optional = true }
 cranelift-native = { version = "0.138", optional = true }
 
 # jemalloc (ADR-19198) is the binary's allocator: `crates/mutsu-cli` depends on it.
+
+# KEEP (b): POSIX calls: signals, processes, file locks, sockets, localtime,
+# user/group lookup, uname. Not behind `native`: the code that calls it is
+# gated on `cfg(unix)` (a target, not a feature), so the library with no
+# features -- what an embedder gets (ADR-20842 D3) -- needs it too (#21131).
+# Every target but wasm32, so a non-unix native build keeps it as before.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 # Used only by `builtins::unicode_name_gen` to (re)generate and verify the

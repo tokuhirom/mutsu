@@ -287,7 +287,12 @@ pub(crate) fn contains_whatever(expr: &Expr) -> bool {
             fn endpoint_has_compound_whatever(e: &Expr) -> bool {
                 contains_whatever(e) && !is_whatever(e)
             }
-            endpoint_has_compound_whatever(left) || endpoint_has_compound_whatever(right)
+            // A parenthesized WhateverCode endpoint composes too:
+            // `^(*-1)` / `1..(*-1)` are WhateverCodes, as in rakudo.
+            endpoint_has_compound_whatever(left)
+                || endpoint_has_compound_whatever(right)
+                || is_wrapped_whatevercode(left)
+                || is_wrapped_whatevercode(right)
         }
         Expr::Binary {
             op: TokenKind::DotDotDot | TokenKind::DotDotDotCaret,

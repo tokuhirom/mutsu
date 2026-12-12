@@ -162,4 +162,22 @@ impl Interpreter {
         }
         Ok(())
     }
+
+    /// The `.values` weight cell at `index` of the list `container`, if that
+    /// element is one: `my @c := $bag.values.List; @c[0]++` steps the weight.
+    // Cost: O(1).
+    pub(super) fn quanthash_weight_element(
+        container: Option<&Value>,
+        index: &Value,
+    ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+        let ValueView::Array(items, _) = container?.view() else {
+            return None;
+        };
+        let item = items.get(Self::index_to_usize(index)?)?.clone();
+        let ValueView::ContainerRef(cell) = item.view() else {
+            return None;
+        };
+        (cell.may_have_side_edges() && crate::value::quanthash_weight_ref(&cell).is_some())
+            .then(|| cell.clone())
+    }
 }

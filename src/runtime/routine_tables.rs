@@ -52,9 +52,9 @@ pub(crate) struct RoutineTables {
     ///
     /// The *map itself* is behind an `Arc` as well, making it one of the
     /// copy-on-write program tables described on [`Interpreter`](super::Interpreter):
-    /// reads go through `Deref` unchanged, while every write goes through
-    /// [`RoutineTables::functions_mut`], which copies only while a snapshot still
-    /// shares the map. That is what makes the scope snapshots taken *around*
+    /// reads go through `FunctionTable`'s named accessors (`get`, `iter_all`,
+    /// ...), while every write goes through [`RoutineTables::functions_mut`],
+    /// which copies only while a snapshot still shares the map. That is what makes the scope snapshots taken *around*
     /// routine and block bodies — `snapshot_routine_registry` (every routine
     /// declaring inner `my sub`s) and `eval_block_value_inner` (every carrier
     /// block, #7887) — a refcount bump instead of an O(registered routines)
@@ -320,7 +320,7 @@ impl RoutineTables {
                     .is_none_or(|def| def.declarator != crate::ast::RoutineDeclarator::Method)
             })
         };
-        let full_scan = || self.functions.keys().any(|k| matches(k.as_str()));
+        let full_scan = || self.functions.keys_all().any(|k| matches(k.as_str()));
         let Some(base_keys) = base_keys else {
             return full_scan();
         };
