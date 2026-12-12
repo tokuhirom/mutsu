@@ -155,6 +155,13 @@ fn package(target: &Value, _args: &[Value]) -> Answer {
     })
 }
 
+/// The type object [`package`] answers for an attribute metaobject: the class
+/// that declares it (`Attribute.new(:package(Foo))` records `Foo` itself).
+// Cost: O(1).
+pub(crate) fn attribute_package(target: &Value) -> Option<Value> {
+    package(target, &[]).and_then(Result::ok)
+}
+
 /// `Attribute.gist`: the type and the name (`Int $!x`).
 // Cost: O(1).
 fn gist(target: &Value, _args: &[Value]) -> Answer {
