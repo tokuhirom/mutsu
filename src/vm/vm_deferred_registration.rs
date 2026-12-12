@@ -44,7 +44,8 @@ impl Interpreter {
             return false;
         }
         let name = plan.name.resolve();
-        let exports = (plan.is_export || !plan.export_tags.is_empty()) && !self.module.suppress_exports;
+        let exports =
+            (plan.is_export || !plan.export_tags.is_empty()) && !self.module.suppress_exports;
         if name == "MAIN"
             || name == "EXPORT"
             || name.contains(':')
@@ -233,7 +234,8 @@ impl Interpreter {
             &mut self.module.unit_module_loading_stack,
             entry.unit_module.iter().cloned().collect(),
         );
-        let saved_suppress = std::mem::replace(&mut self.module.suppress_exports, entry.suppress_exports);
+        let saved_suppress =
+            std::mem::replace(&mut self.module.suppress_exports, entry.suppress_exports);
         // The declaration was deferred at its unit's top level; the first
         // lookup may come from anywhere (a routine, a block, an `EVAL`).
         let saved_context = self.enter_replay_context();
