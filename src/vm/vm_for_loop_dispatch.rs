@@ -272,7 +272,7 @@ impl Interpreter {
             && matches!(inner.view(), ValueView::LazyList(_) | ValueView::Seq(_))
             && !self.mixin_composes_method(&iterable, "iterator")
         {
-            iterable = inner.clone();
+            iterable = Value::clone(&inner);
         }
         // A plain gather (a `Seq` over `SeqSource::Gather`, ADR-11678 §2.4):
         // pull one iteration's `take`s at a time through its coroutine, so the

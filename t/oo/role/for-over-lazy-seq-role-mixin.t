@@ -4,7 +4,7 @@ use Test;
 # From Seq::Bounded: `gather for self { last if .&cond; .take }` in a role
 # method on `(squares but Seq::Bounded)`.
 
-plan 5;
+plan 7;
 
 role R {
     method go { my @o; for self { @o.push: $_ }; @o }
@@ -25,3 +25,8 @@ role I { method iterator { (7, 8).iterator } }
 my @own;
 for ((1, 2).map(* + 0) but I) { @own.push: $_ }
 is-deeply @own, [7, 8], 'a mixin with its own iterator still uses it';
+
+my $g = (gather { take 5; take 6 }) but R;
+is $g[1], 6, 'an Int subscript on a mixed-in gather Seq';
+my $h = (gather { take 5; take 6 }) but R;
+is-deeply $h[0..1], (5, 6), 'a Range subscript on a mixed-in gather Seq';
