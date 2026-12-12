@@ -619,6 +619,17 @@ impl ParamDef {
         self.target == ParamTarget::Literal
     }
 
+    /// Turn this parameter into a literal-value parameter matching `value`
+    /// (a role parameter whose bare type names a constant, `role R[Foo]`):
+    /// it executes under the literal placeholder and has no type of its own.
+    // Cost: O(1).
+    pub(crate) fn make_literal(&mut self, value: crate::value::Value) {
+        self.target = ParamTarget::Literal;
+        self.name = LITERAL_PARAM.to_string();
+        self.type_constraint = None;
+        self.literal_value = Some(value);
+    }
+
     /// True for an anonymous `(…)` destructuring parameter.
     // Cost: O(1).
     pub(crate) fn is_parens(&self) -> bool {
