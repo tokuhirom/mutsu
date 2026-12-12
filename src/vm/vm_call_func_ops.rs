@@ -2188,9 +2188,15 @@ impl Interpreter {
         };
         // An imported routine a trait composed a CALL-ME role into is called
         // through that role, as its code object is (ADR-11827).
+        // A wrapped one runs its wrap chain, which lives on the routine's cell
+        // (ADR-20889 W1): it is called as its code object, which carries the
+        // cell (Terminal::ANSIColor's `&color.wrap`, #21437).
         let binding = match binding {
             CodeVarBinding::Routine(def) => match self.call_me_view_of_def(&def) {
                 Some(current) => CodeVarBinding::Bound(current),
+                None if def.routine_cell.has_wrappers() => {
+                    CodeVarBinding::Bound(self.sub_value_from_function_def((*def).clone()))
+                }
                 None => CodeVarBinding::Routine(def),
             },
             other => other,
