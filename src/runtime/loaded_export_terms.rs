@@ -119,9 +119,9 @@ impl Interpreter {
         }
         let key = Self::parse_time_hook_key(module, &[], site);
         let mut keys = Vec::new();
-        for (_, map, _) in self
+        for map in self
             .module
-            .parse_time_hook_results
+            .parse_time_hook_fact_maps
             .get(&key)
             .into_iter()
             .flatten()
@@ -129,6 +129,57 @@ impl Interpreter {
             Self::raw_hook_map_keys(map, &mut keys);
         }
         keys
+    }
+
+    /// The `Routine.prec` hash of the routine the maps a `sub EXPORT` hook of
+    /// `module` returned for the `use` at parse site `site` bind under
+    /// `&name`: the hook's own routine, which a lexical `sub` inside the hook
+    /// is and no registry lookup finds. `None` when no map binds a routine
+    /// with a declared precedence there.
+    // Cost: O(r + k), r = the recorded maps, k = their keys.
+    pub(crate) fn parse_time_hook_op_prec(
+        &mut self,
+        module: &str,
+        site: u32,
+        name: &str,
+    ) -> Option<crate::op_prec::OpPrec> {
+        if site == 0 {
+            return None;
+        }
+        let key = Self::parse_time_hook_key(module, &[], site);
+        let wanted = format!("&{name}");
+        let value = self
+            .module
+            .parse_time_hook_fact_maps
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .find_map(|map| Self::hook_map_value(map, &wanted))?;
+        let ValueView::Sub(data) = value.view() else {
+            return None;
+        };
+        self.declared_op_prec(data.package, data.name, Some(&data.routine_cell))
+    }
+
+    /// The value a hook's returned map binds under `key`, walking the shapes
+    /// [`Self::raw_hook_map_keys`] walks.
+    // Cost: O(m), m = the maps nested in `map`.
+    fn hook_map_value(map: &Value, key: &str) -> Option<Value> {
+        match map.view() {
+            ValueView::Hash(gc) => gc.map.get(key).cloned(),
+            ValueView::Array(items, ..) => items
+                .iter()
+                .find_map(|item| Self::hook_map_value(item, key)),
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } if crate::value::types::is_stash_class_name(&class_name.resolve()) => attributes
+                .as_map()
+                .get("symbols")
+                .and_then(|symbols| Self::hook_map_value(symbols, key)),
+            _ => None,
+        }
     }
 
     /// The sigil-stripped keys of a hook's returned map (see

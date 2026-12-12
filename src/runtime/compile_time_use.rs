@@ -124,6 +124,10 @@ impl Interpreter {
         let saved_hook_site =
             std::mem::replace(&mut self.module.parse_time_hook_site, request.site);
         take_hook_reached_importer();
+        if request.site != 0 {
+            let key = Self::parse_time_hook_key(bare, &[], request.site);
+            self.module.parse_time_hook_fact_maps.remove(&key);
+        }
         let nested = request.nested;
         let empty_import = request.empty_import;
         let load = move |interp: &mut Self| {
@@ -232,7 +236,11 @@ impl CompileTimeLoader for Interpreter {
         let exports = names
             .into_iter()
             .map(|name| {
-                let op_prec = self.declared_op_prec_of_name(&name);
+                // The routine a `sub EXPORT` bound is the one imported; a
+                // registry lookup by name is for a trait-exported one.
+                let op_prec = self
+                    .parse_time_hook_op_prec(bare, site, &name)
+                    .or_else(|| self.declared_op_prec_of_name(&name));
                 LoadedExport { name, op_prec }
             })
             .collect();
