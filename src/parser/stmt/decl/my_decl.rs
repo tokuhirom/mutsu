@@ -67,6 +67,20 @@ pub(in crate::parser::stmt) fn my_decl(input: &str) -> PResult<'_, Stmt> {
             "statement (postfix operator on declarator requires expression context)",
         ));
     }
+    // A declaration with no initializer is a term, so an infix after it
+    // applies to the declared variable: `my $*dyn //* 42` (Operator::DynvarOr),
+    // `my $x // 5`, `my $s ?? 1 !! 2`. Leave the statement to the expression
+    // parser, which reads the declarator as a term, as it does inside parens.
+    let after = rest.trim_start_matches([' ', '\t']);
+    if matches!(&stmt, Stmt::VarDecl { has_initializer: false, .. })
+        && after.starts_with(['/', '?', '|', '&', '+', '-', '*', '~', '<', '>', '!', '^', '%'])
+        // A leftward feed into the declaration stays a declaration statement.
+        && !after.starts_with("<==")
+    {
+        return Err(PError::expected(
+            "statement (infix operator on declarator requires expression context)",
+        ));
+    }
     Ok((rest, stmt))
 }
 
