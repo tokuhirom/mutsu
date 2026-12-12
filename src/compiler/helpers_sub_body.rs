@@ -19,6 +19,8 @@ struct BodyKind<'a> {
     /// `compile_sub_body` does for a `sub`. Set for a method body, which is
     /// compiled once at its declaration and never recompiled from its AST.
     frame_lexicals: bool,
+    /// See `Compiler::definite_return_marks_nested`.
+    definite_return_marks_nested: bool,
 }
 
 impl Compiler {
@@ -311,6 +313,8 @@ impl Compiler {
         sub_compiler.user_listop_shadows = self.user_listop_shadows.clone();
         sub_compiler.is_routine = true;
         sub_compiler.lexically_in_routine = true;
+        sub_compiler.routine_top_stmt = true;
+        sub_compiler.definite_return_marks_nested = Self::definite_return_marks_nested(return_type);
         // ADR-0059 Slice 2: the bare tail of an `is rw`/`is raw` routine is
         // compiled as the container it denotes (see `rw_tail`).
         sub_compiler.rw_tail = is_rw || is_raw;
@@ -1480,11 +1484,13 @@ impl Compiler {
         param_defs: &[crate::ast::ParamDef],
         body: &[Stmt],
         is_rw: bool,
+        return_type: Option<&String>,
     ) -> CompiledCode {
         let kind = BodyKind {
             is_routine: true,
             rw_tail: is_rw,
             frame_lexicals: true,
+            definite_return_marks_nested: Self::definite_return_marks_nested(return_type),
             ..BodyKind::default()
         };
         self.compile_closure_body_of_kind(params, param_defs, body, kind)
@@ -1517,6 +1523,7 @@ impl Compiler {
             promoted_decls,
             term_param,
             frame_lexicals,
+            definite_return_marks_nested,
         } = kind;
         self.attach_param_chunks(param_defs, "<anon>");
         let hoisted_enter_body = Self::hoist_enter_phaser_exprs(body);
@@ -1557,6 +1564,8 @@ impl Compiler {
             .any(|pd| pd.name == "@_" && pd.block_param);
         sub_compiler.user_listop_shadows = self.user_listop_shadows.clone();
         sub_compiler.is_routine = is_routine;
+        sub_compiler.routine_top_stmt = is_routine;
+        sub_compiler.definite_return_marks_nested = definite_return_marks_nested;
         // Make the names of all constants visible at this closure's definition
         // point known to the child compiler, so a `constant X` inside the body
         // that shadows an outer constant is recognised as shadowing (and thus

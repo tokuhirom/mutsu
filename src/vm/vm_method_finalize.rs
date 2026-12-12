@@ -15,12 +15,21 @@ impl Interpreter {
         &mut self,
         result: Result<(), RuntimeError>,
         explicit_return: Option<Value>,
+        explicit_origin: crate::value::ReturnOrigin,
         ret_val: Value,
         method_def: &crate::runtime::MethodDef,
         has_return_check: bool,
     ) -> Result<Value, RuntimeError> {
         result?;
         if let Some(value) = explicit_return {
+            // A nested `return` or a `.return` stays a return signal, so the
+            // return-spec check reads how it was spelled (#20539).
+            if has_return_check && explicit_origin != crate::value::ReturnOrigin::Routine {
+                let mut e = RuntimeError::new("return");
+                e.return_value = Some(value);
+                e.set_return_origin(explicit_origin);
+                return Err(e);
+            }
             return Ok(value);
         }
         if has_return_check && ret_val.is_proxy_value() {

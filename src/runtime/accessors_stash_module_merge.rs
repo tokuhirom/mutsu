@@ -159,7 +159,7 @@ impl Interpreter {
         let registry = self.routines();
         subs.keys().any(|name| {
             let name = Symbol::intern(name);
-            !registry.functions.values().any(|def| {
+            !registry.functions.values_all().any(|def| {
                 def.package == global
                     && def.name == name
                     && self.routine_declared_in_units(def, &units)

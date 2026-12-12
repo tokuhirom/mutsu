@@ -179,7 +179,7 @@ impl Interpreter {
                     .collect(),
                 None => registry
                     .functions
-                    .iter()
+                    .iter_all()
                     .filter(|(k, _)| dispatch_key::key_is_candidate_of(k.as_str(), pkg, name))
                     .map(|(k, def)| (k.resolve(), def.clone()))
                     .collect(),

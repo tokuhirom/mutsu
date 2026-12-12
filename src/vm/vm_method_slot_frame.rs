@@ -385,6 +385,8 @@ impl Interpreter {
         let super::vm_method_body_run::MethodBodyOutcome {
             result,
             explicit_return,
+            // A slot frame has no return spec to read it (finalized with none).
+            explicit_origin: _,
             fail_bypass,
         } = self.run_compiled_method_body(
             // The slot frame's own copy of the body (`slot_frame_body_code`).

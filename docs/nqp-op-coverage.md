@@ -8,7 +8,7 @@ The campaign replaces the 2026-07 "add `nqp::` ops on demand only" rule
 op set is a threshold function, so the whole documented set is closed category
 by category instead of one op per failing dist.
 
-**Measured 2026-12-07** with
+**Measured 2026-12-12** with
 
 ```sh
 scripts/nqp-op-coverage.py --mutsu target/debug/mutsu > table.md
@@ -56,7 +56,7 @@ recorded under "Not applicable" with its reason, never stubbed.
 | Numeric | 17 / 17 | 0 | #11490 |
 | Objects | 31 / 31 | 0 | #11499 |
 | Parametric Extensions | 5 / 5 | 0 | #11499 |
-| Profiling | 1 / 3 | 2 | #11504 |
+| Profiling | 1 / 1 | 0 | #11504 |
 | Serialization context | 15 / 16 | 1 | #11504 |
 | Stream Decoding | 10 / 10 | 0 | #11503 |
 | String | 48 / 48 | 0 | #11495 |
@@ -67,16 +67,15 @@ recorded under "Not applicable" with its reason, never stubbed.
 | Type / Conversion | 53 / 53 | 0 | #11553 |
 | Unicode Properties | 8 / 8 | 0 | #11495 |
 | Miscellaneous | 4 / 4 | 0 | #11499 |
-| Rakudo p6* (HLL) | 25 / 26 | 1 | #11505 |
-| **Total** | **571 / 575** | **4** | |
+| Rakudo p6* (HLL) | 25 / 27 | 2 | #11505 |
+| **Total** | **571 / 574** | **3** | |
 
 ## Missing ops by category
 
-- **Profiling** (#11504): `mvmendprofile`, `mvmstartprofile`
 - **Serialization context** (#11504): `forceouterctx`
-- **Rakudo p6* (HLL)** (#11505): `p6staticouter`
+- **Rakudo p6* (HLL)** (#11505): `p6capturelexwhere`, `p6staticouter`
 
-Out of scope (JS/JVM-only, `const` as a call, or rejected by Rakudo itself): `add_i64`, `sub_i64`, `atposref`, `push_o`, `shift_o`, `captureamedshash`, `coerce_sn`, `stringify`, `bindkey_o`, `falsey`, `iseq_snfg`, `isne_snfg`, `heap`, `instrumented`, `charsnfg`, `iscclassnfg`, `rindexfromend`, `substr2`, `substr3`, `substrnfg`, `RUSAGE_MSGRCVA`, `jvmclasspaths`, `jvmgetproperties`, `jvmgetunicodeversion`, `const`, `debugnoop`, `js`, `p6capturelexwhere`, `p6invokehandler`
+Out of scope (JS/JVM-only, `const` as a call, or rejected by Rakudo itself): `push_o`, `shift_o`, `captureamedshash`, `coerce_sn`, `stringify`, `bindkey_o`, `falsey`, `heap`, `instrumented`, `rindexfromend`, `substr2`, `substr3`, `RUSAGE_MSGRCVA`, `jvmclasspaths`, `jvmgetproperties`, `jvmgetunicodeversion`, `const`, `debugnoop`, `p6invokehandler`
 
 ## Not applicable
 
@@ -90,4 +89,6 @@ Out of scope (JS/JVM-only, `const` as a call, or rejected by Rakudo itself): `ad
 - `deserialize`: Writes / reads MoarVM's binary precompilation format (its REPR and bytecode layouts); mutsu does not precompile to a serialized object graph. No ecosystem distribution calls it at run time (ledger 2026-10-04).
 - `for`: Rakudo rejects every Raku call at compile time ("The 'for' op expects a block as its second operand, got QAST::Op"): a Raku block literal compiles to a closure op, never the bare QAST::Block the op requires (NQP's own `nqp::for` fails the same way).
 - `list_b`: Rakudo rejects every Raku call at compile time ("The 'list_b' op needs a list of blocks, got QAST::Op"): a Raku block literal never compiles to the bare QAST::Block the op requires.
+- `mvmendprofile`: Starts / ends MoarVM's own profiler and returns its call-graph and allocation records, a format keyed by MoarVM static frames and REPRs that mutsu has no equivalent of; mutsu's profiler is `--profile` (ADR-0106). No ecosystem distribution calls it (ADR-11504 §2.2).
+- `mvmstartprofile`: Starts / ends MoarVM's own profiler and returns its call-graph and allocation records, a format keyed by MoarVM static frames and REPRs that mutsu has no equivalent of; mutsu's profiler is `--profile` (ADR-0106). No ecosystem distribution calls it (ADR-11504 §2.2).
 - `serialize`: Writes / reads MoarVM's binary precompilation format (its REPR and bytecode layouts); mutsu does not precompile to a serialized object graph. No ecosystem distribution calls it at run time (ledger 2026-10-04).

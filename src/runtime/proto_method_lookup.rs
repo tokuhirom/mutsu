@@ -47,11 +47,21 @@ impl Interpreter {
         let mro = self.class_mro(class_name);
         let found = {
             let registry = self.registry();
-            mro.iter().find_map(|owner| {
-                registry
-                    .method_entry_proto_sym(*owner, method_sym)
-                    .map(|f| (*owner, f))
-            })
+            let mut found = None;
+            for owner in mro.iter() {
+                if let Some(f) = registry.method_entry_proto_sym(*owner, method_sym) {
+                    found = Some((*owner, f));
+                    break;
+                }
+                // A plain (non-multi) method nearer in the MRO overrides any
+                // proto further up: `class A is P { method type { ... } }`
+                // answers with A's method even when P declares
+                // `proto method type() { ... }`.
+                if registry.has_only_method_sym(*owner, method_sym) {
+                    break;
+                }
+            }
+            found
         };
         let memo = &mut self.caches.proto_method_lookup;
         if memo.len() >= PROTO_METHOD_LOOKUP_CAP {

@@ -95,7 +95,7 @@ impl Interpreter {
         // routine keys so the restore below can remove only newly introduced
         // GLOBAL::MAIN candidates.
         let eval_function_keys: std::collections::HashSet<Symbol> =
-            routine_snapshot.0.keys().copied().collect();
+            routine_snapshot.0.keys_all().copied().collect();
         let roles_snapshot = self.registry().roles.clone();
         let user_declared_roles_snapshot =
             std::mem::take(&mut self.registry_mut().user_declared_roles);
@@ -212,7 +212,7 @@ impl Interpreter {
         // checks against `functions` consult. Interned `Symbol`s, so no strings
         // are allocated to take it.
         crate::runtime::registration_sub::push_eval_outer_routine_keys(
-            self.routines().functions.keys().copied(),
+            self.routines().functions.keys_all().copied(),
         );
         crate::runtime::registration_sub::push_eval_routine_depth(self.routine_stack.len());
         self.env.insert("__mutsu_in_eval".to_string(), Value::TRUE);
@@ -263,7 +263,7 @@ impl Interpreter {
         let eval_main_keys: Vec<Symbol> = self
             .routines()
             .functions
-            .keys()
+            .keys_all()
             .filter(|key| {
                 let name = key.resolve();
                 (name == "GLOBAL::MAIN" || name.starts_with("GLOBAL::MAIN/"))

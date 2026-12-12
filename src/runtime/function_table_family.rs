@@ -36,7 +36,7 @@ impl FunctionTable {
             keys.retain(|key| in_family(key) && self.contains_key(key));
             keys
         } else {
-            self.keys().filter(|key| in_family(key)).copied().collect()
+            self.keys_all().filter(|key| in_family(key)).copied().collect()
         }
     }
 }

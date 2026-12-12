@@ -31,6 +31,8 @@ pub(super) struct MethodBodyOutcome {
     pub(super) result: Result<(), RuntimeError>,
     /// The value of an explicit `return` / `leave` that targeted this frame.
     pub(super) explicit_return: Option<Value>,
+    /// How that explicit `return` was spelled (see `ReturnOrigin`).
+    pub(super) explicit_origin: crate::value::ReturnOrigin,
     /// A `fail` was turned into this frame's Failure result, which the
     /// return-type check must not see.
     pub(super) fail_bypass: bool,
@@ -64,6 +66,7 @@ impl Interpreter {
         let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
+        let mut explicit_origin = crate::value::ReturnOrigin::Routine;
         let mut fail_bypass = false;
         let polls = crate::vm::vm_poll::DispatchPolls::enter(cc);
         let frame_caller_code = self.current_code;
@@ -119,6 +122,7 @@ impl Interpreter {
                         result = Err(e);
                         break;
                     }
+                    explicit_origin = e.return_origin();
                     let ret_val = e.return_value.unwrap();
                     explicit_return = Some(ret_val.clone());
                     self.stack.truncate(saved_stack_depth);
@@ -161,6 +165,7 @@ impl Interpreter {
         MethodBodyOutcome {
             result,
             explicit_return,
+            explicit_origin,
             fail_bypass,
         }
     }

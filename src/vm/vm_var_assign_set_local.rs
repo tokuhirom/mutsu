@@ -2762,8 +2762,18 @@ impl Interpreter {
                         && matches!(val.view(), ValueView::Int(_))
                         && crate::runtime::native_types::is_native_int_type(constraint)
                         && self.registry().subsets.is_empty();
+                // A sigilless alias of a typed `@`/`%` variable carries the
+                // variable's *element* type (`alias_param_declared_type`), so
+                // its element stores are checked through the alias; storing
+                // the Array/Hash itself back into the name after
+                // `SigillessAggregateStore` filled it (which checked each
+                // element) is not a scalar store of that type (#20802).
+                let sigilless_aggregate_restore = !binding
+                    && name.starts_with('\\')
+                    && Self::is_sigilless_assignable_aggregate(check_val);
                 if !native_int_store
                     && !decl_typechecked
+                    && !sigilless_aggregate_restore
                     && (!check_val.is_nil() || binding)
                     // A subset's `where` that throws raises its exception.
                     && !self.type_matches_value_checked(constraint, check_val)?
