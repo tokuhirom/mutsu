@@ -1313,7 +1313,11 @@ impl Interpreter {
         // plain value is what lands. Every bind flavour is exempt — `:=`
         // installs the Proxy itself, which is what makes `$p = 1` fire `STORE`.
         // See `Interpreter::fetch_proxy_for_store`.
-        if !is_bind && !is_rebind && !scalar_bind && !param_raw_bind {
+        // A sigilless name (`my \x = $p`, a method's raw `\SELF:` invocant)
+        // binds whatever it is given: it has no container to store into, so a
+        // Proxy is not FETCHed here (#21467) -- a later read of the name does.
+        let sigilless = local_name.starts_with('\\');
+        if !is_bind && !is_rebind && !scalar_bind && !param_raw_bind && !sigilless {
             // `my $v = $q.VAR` keeps the Proxy object as a value (#15893).
             raw_popped = self.fetch_proxy_for_scalar_store(raw_popped)?;
         }
@@ -3751,7 +3755,14 @@ impl Interpreter {
         }
         // When binding a Proxy to a variable, update FETCH/STORE closures' captured envs
         // so they can reference the Proxy by its binding variable name (simulating capture-by-ref).
-        let val = Self::update_proxy_closure_envs(val, name);
+        // A sigilless name keeps the Proxy exactly as it was handed over: a
+        // FETCH/STORE method's raw `\SELF:` invocant is the decontainerized
+        // Proxy object, whose `.WHAT`/`.^name` must not FETCH again (#21467).
+        let val = if name.starts_with('\\') {
+            val
+        } else {
+            Self::update_proxy_closure_envs(val, name)
+        };
         // Moved, not cloned: a second holder would make every later
         // copy-on-write test on the stored container (`into_list_assignment_container`
         // below) see it as shared and copy it element by element. A bind reads

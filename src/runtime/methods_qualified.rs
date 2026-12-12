@@ -1662,7 +1662,16 @@ impl Interpreter {
         ) {
             return None;
         }
-        let fetched = match self.call_sub_value(fetcher.clone(), vec![target.clone()]) {
+        // FETCH receives the Proxy object (decontainerized), as
+        // `auto_fetch_proxy` hands it over: a method call on its raw `\SELF:`
+        // invocant must not FETCH again (#21467).
+        let invocant = match target.clone().into_proxy_parts() {
+            Some((fetcher, storer, subclass, _)) => {
+                Value::proxy_parts(fetcher, storer, subclass, true)
+            }
+            None => target.clone(),
+        };
+        let fetched = match self.call_sub_value(fetcher.clone(), vec![invocant]) {
             Ok(v) => v,
             Err(e) => return Some(Err(e)),
         };
