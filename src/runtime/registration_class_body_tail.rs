@@ -41,7 +41,7 @@ impl Interpreter {
             let multi_prefix = format!("{fq}/");
             let registered = {
                 let registry = self.routines();
-                registry.functions.keys().any(|k| {
+                registry.functions.keys_all().any(|k| {
                     let ks = k.resolve();
                     (ks == fq || ks.starts_with(&multi_prefix))
                         && !saved_functions_keys.contains(&ks)
@@ -79,7 +79,7 @@ impl Interpreter {
                 let registry = self.routines();
                 registry
                     .functions
-                    .keys()
+                    .keys_all()
                     .filter_map(|k| {
                         let ks = k.resolve();
                         (ks.starts_with(&prefix) && !saved_functions_keys.contains(&ks))

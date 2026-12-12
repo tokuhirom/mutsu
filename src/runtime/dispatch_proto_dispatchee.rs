@@ -151,7 +151,7 @@ impl Interpreter {
         let defs: Vec<_> = self
             .routines()
             .functions
-            .iter()
+            .iter_all()
             .filter(|(k, _)| {
                 let k = k.resolve();
                 k == single || k.starts_with(&multi_prefix)
