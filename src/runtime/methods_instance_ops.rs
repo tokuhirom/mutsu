@@ -686,12 +686,6 @@ impl Interpreter {
             // first parameter. Reuse the callable's normal `.assuming`
             // implementation so a looked-up method can be curried before it
             // is called (`$type.^lookup('method').assuming($obj)(...)`).
-            if method == "message"
-                && args.is_empty()
-                && let Some(msg) = attributes.as_map().get("__mutsu_thrown_message")
-            {
-                return Ok(msg.clone());
-            }
             // A per-attribute container descriptor produced by `Attribute.container`
             // (tagged with `__mutsu_attr_container_owner`). `.VAR` returns the
             // descriptor itself so a subsequent `does Role(...)` can be recorded
@@ -987,11 +981,6 @@ impl Interpreter {
                             .iter()
                             .any(|p| *p == crate::sym!("Exception") || *p == crate::sym!("Failure")));
                 if is_exception {
-                    if method == "message"
-                        && let Some(msg) = attributes.as_map().get("__mutsu_thrown_message")
-                    {
-                        return Ok(msg.clone());
-                    }
                     // This arm is only the DEFAULT implementation of
                     // `Exception.message`/`.gist`/`.Str`. A class that defines
                     // the method itself must win, so fall through to the normal

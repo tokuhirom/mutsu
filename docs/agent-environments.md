@@ -2,11 +2,11 @@
 
 `AGENTS.md` is written as a set of shell recipes, and most of them were first written on the
 maintainer's own machine. Sessions actually run in **two different kinds of environment**, and a
-recipe that is exactly right in one is impossible in the other — `gh pr create` does not exist in a
-remote container, and `.claude/worktrees/` sub-agent batches sized for a 12-core box wedge a 4-core
-one. This file is the single place where those differences are recorded. When a recipe elsewhere in
-the repo assumes the wrong environment, translate it with the tables below rather than concluding
-that the task cannot be done.
+recipe that is exactly right in one can be refused in the other — `gh pr create` works locally but
+is refused in a remote container, and `.claude/worktrees/` sub-agent batches sized for a 12-core box
+wedge a 4-core one. This file is the single place where those differences are recorded. When a
+recipe elsewhere in the repo assumes the wrong environment, translate it with the tables below
+rather than concluding that the task cannot be done.
 
 ## Which one am I in?
 
@@ -14,67 +14,83 @@ Check, do not assume — the same repo, the same branch and the same `AGENTS.md`
 
 | Signal | Local dev box | Remote container |
 | --- | --- | --- |
-| `command -v gh` | a path | nothing |
+| `$CLAUDE_CODE_REMOTE` | unset | `true` |
 | `/root/.ccr/` | absent | present (agent proxy CA bundle, `README.md`) |
 | `SessionStart` output | hook is a no-op | `session-start: environment ready` (see below) |
 | `nproc` | 12 | typically 4 |
-| GitHub MCP tools (`mcp__github__*`) | usually absent | present |
+| `gh api graphql …` | works | refused with HTTP 403 ("GitHub GraphQL is not available from Claude Code sessions") |
 
-One command that settles it: `command -v gh || echo remote`.
+One command that settles it: `[ -n "$CLAUDE_CODE_REMOTE" ] && echo remote || echo local`.
+(`command -v gh` no longer tells them apart: remote containers ship `gh` too.)
 
 **Local dev box** — the dedicated mutsu LXC container the maintainer develops in. `gh` is
 authenticated via `~/.config/gh/hosts.yml`, rustup and rakudo are already installed, `.mise.toml`
 pins the toolchain, and `target/` is warm across sessions.
 
 **Remote container** — a fresh, ephemeral container created for a session started from the Claude
-app or Claude Code on the web. The repo is cloned at session start, there is no `gh`, outbound
-HTTPS goes through a session proxy, and the container is reclaimed when the session ends.
+app or Claude Code on the web. The repo is cloned at session start, outbound HTTPS goes through a
+session proxy, `gh` is installed and authenticated **for the REST API only**, and the container is
+reclaimed when the session ends.
 
 ## GitHub operations
 
-On the local box use `gh`. In a remote container `gh` is absent **and direct `api.github.com` calls
-are rejected by the session proxy**, so the GitHub MCP tools are the only path. `GH_TOKEN` /
-`GITHUB_TOKEN` may be set in the environment there — they do not help, do not try to use them with
-`curl`. Note also that on the local box `gh` must never be wrapped in `dotenvx run --`: the
-`GH_TOKEN` in `.env` is stale and would override the working token.
+On the local box use `gh` as usual. In a remote container `gh` is present and authenticated, but
+the session proxy refuses every **GraphQL** request, and `gh pr …`, `gh issue …`, `gh label …` and
+`gh repo view` are built on GraphQL, so they fail with HTTP 403. What works there:
 
-All MCP calls take `owner: tokuhirom`, `repo: mutsu`.
+- **`gh api <REST path>`** — every operation below has a REST form;
+- `gh run list|view` (including `--log-failed`) and `gh workflow list|run`, which use REST;
+- the PR operations GitHub only offers through GraphQL (auto-merge, ready-for-review,
+  review-thread resolution) via the proxy's `…/pulls/{n}/ccr/…` REST routes;
+- a GitHub MCP server, when one is configured for the session (`mcp__github__*`; most sessions
+  have none) — its tools work too.
 
-| Operation | Local (`gh`) | Remote (MCP tool) |
+Do not try to work around the 403 with `curl` and `GH_TOKEN`/`GITHUB_TOKEN`; use `gh api`. On the
+local box `gh` must never be wrapped in `dotenvx run --`: the `GH_TOKEN` in `.env` is stale and
+would override the working token.
+
+`R` below is `repos/tokuhirom/mutsu`.
+
+| Operation | Local (`gh`) | Remote (`gh api` REST) |
 | --- | --- | --- |
-| Open a PR | `gh pr create` | `create_pull_request` |
-| Read a PR | `gh pr view <n> --json ...` | `pull_request_read` method `get` |
-| PR diff | `gh pr diff <n>` | `pull_request_read` method `get_diff` |
-| CI status of a PR | `gh pr checks <n>` | `pull_request_read` method `get_check_runs` (or `get_status`) |
-| Failing job logs | `gh run view --log-failed` | `get_job_logs` with `run_id`, `failed_only: true`, `return_content: true` |
-| Enable auto-merge | `gh pr merge --auto --merge <n>` | `enable_pr_auto_merge` with `mergeMethod: "MERGE"` |
-| List workflow runs | `gh run list --branch <b>` | `actions_list` method `list_workflow_runs`, `workflow_runs_filter: {branch: <b>}` |
-| Dispatch a workflow | `gh workflow run ecosystem-sweep.yml -f scope=stale` | `actions_run_trigger` method `run_workflow` (`workflow_id`, `ref`, `inputs`) |
-| File / update an issue | `gh issue create` / `gh issue edit` | `issue_write` method `create` / `update` (labels go in `labels`) |
-| Update the branch from base | `git fetch origin main && git rebase origin/main` | same, or `update_pull_request_branch` |
-| Comment on an issue | `gh issue comment` | `add_issue_comment` |
-| Read issues | `gh issue list --label todo:ticket` | `list_issues` / `issue_read` |
+| Open a PR | `gh pr create` | `gh api R/pulls -f title=… -f head=<branch> -f base=main -f body=…` |
+| Read a PR / merge state | `gh pr view <n> --json state,mergeStateStatus` | `gh api R/pulls/<n> --jq '{state,merged,mergeable_state}'` (`dirty` = conflict) |
+| PR diff | `gh pr diff <n>` | `gh api R/pulls/<n> -H 'Accept: application/vnd.github.diff'` |
+| PR changed files | `gh pr diff <n> --name-only` | `gh api 'R/pulls/<n>/files?per_page=100' --jq '.[].filename'` |
+| CI status of a PR | `gh pr checks <n>` | `gh api R/commits/<sha>/check-runs --jq '.check_runs[] \| {name,status,conclusion}'` |
+| Failing job logs | `gh run view <id> --log-failed` | the same (`gh run` works), or `gh api R/actions/jobs/<job>/logs` |
+| Enable auto-merge | `gh pr merge --auto --merge <n>` | `gh api -X PUT R/pulls/<n>/ccr/auto_merge -f merge_method=merge` |
+| List workflow runs | `gh run list --branch <b>` | the same, or `gh api 'R/actions/runs?branch=<b>'` |
+| Dispatch a workflow | `gh workflow run ecosystem-sweep.yml -f scope=stale` | the same, or `gh api -X POST R/actions/workflows/ecosystem-sweep.yml/dispatches -f ref=main -f 'inputs[scope]=stale'` |
+| File an issue | `gh issue create --label …` | `gh api R/issues -f title=… -F body=@tmp/issue.md -f 'labels[]=todo:ticket' -f 'labels[]=lane:core'` |
+| Add / remove a label | `gh issue edit --add-label …` | `gh api R/issues/<n>/labels -f 'labels[]=…'` / `gh api -X DELETE R/issues/<n>/labels/<name>` |
+| Comment on an issue | `gh issue comment` | `gh api R/issues/<n>/comments -f body='Claiming: <branch>'` |
+| Read an issue + comments | `gh issue view <n> --comments` | `gh api R/issues/<n>` and `gh api 'R/issues/<n>/comments?per_page=100'` |
+| List issues | `gh issue list --label todo:ticket` | `gh api 'R/issues?state=open&labels=todo:ticket&per_page=100&page=N'` (also lists PRs: drop entries with a `pull_request` key) |
+| Search issues / PRs | `gh pr list --search '<n> in:body'` | `gh api -X GET search/issues -f q='repo:tokuhirom/mutsu is:pr <n> in:body'` |
+| Parent / sub-issues | `gh api graphql` (`parent`) | the issue's `parent_issue_url`; `gh api R/issues/<n>/sub_issues` |
+| Update the branch from base | `git fetch origin main && git rebase origin/main` | the same |
 
 `git` itself works identically in both (the remote container pushes through a git proxy), so
 `git checkout -b`, `git commit`, `git push -u origin <branch>`, `git fetch`, and rebases need no
-translation. **Only the GitHub API layer differs.**
+translation. `scripts/next-issue` works in both: it falls back to the REST endpoint when GraphQL
+is refused.
 
-Two consequences worth spelling out:
+Consequences worth spelling out:
 
-- **`--merge`, never `--squash`.** Squash merging is disabled on this repository. In MCP terms that
-  is `mergeMethod: "MERGE"` (`"REBASE"` is also allowed); `"SQUASH"` fails and silently leaves
-  auto-merge off.
-- **`issue_write` with `method: "update"` replaces the whole label set.** To add `working` you must
-  pass the issue's existing labels alongside it — read them first, or you silently drop its kind and
-  tier labels. `gh issue edit --add-label` / `--remove-label` have no such hazard. The rest of the
-  issue conventions are in [issue-workflow.md](issue-workflow.md).
+- **`--merge`, never `--squash`.** Squash merging is disabled on this repository. In REST terms
+  that is `merge_method=merge` (`rebase` is also allowed); `squash` fails and leaves auto-merge off.
+- **Page explicitly.** `gh api --paginate` can stop after the first page in a remote container;
+  loop over `per_page=100&page=N` until a page comes back short.
+- **Adding a label with `POST …/labels` keeps the others.** The hazard is the other forms:
+  `PATCH R/issues/<n>` with `labels`, `PUT …/labels` and the MCP `issue_write` `update` all
+  *replace* the whole label set, silently dropping an issue's kind and tier. The rest of the issue
+  conventions are in [issue-workflow.md](issue-workflow.md).
 - **Wait to be woken by CI; do not poll it.** Locally, ONE `run_in_background` command that blocks
   until `gh pr checks` reports nothing pending and then exits — the harness notifies you when it
-  does. Remotely there is no shell command to block on, so use `subscribe_pr_activity` and let CI
-  results and review comments wake the session. Re-reading `pull_request_read`/`get_check_runs` on a
-  run that is still going buys nothing and is subject to the 30-minute polling floor in
-  [AGENTS.md](../AGENTS.md#waiting-for-long-jobs--the-30-minute-polling-floor); the same floor
-  governs `cargo build`, `make test` and `make roast`, which is where the cost actually is.
+  does. Remotely, call `subscribe_pr_activity` and let CI results and review comments wake the
+  session. Re-reading check runs on a run that is still going buys nothing; long local jobs follow
+  the same rule through `scripts/dev wait` ([AGENTS.md](../AGENTS.md#long-jobs--scriptsdev-run-and-scriptsdev-wait-never-a-hand-written-wait)).
 
 ## Provisioning: rust, raku, the native C libraries and the sandbox
 
@@ -134,12 +150,11 @@ boxes.
 
 The same ratio applies to timings quoted anywhere in the repo: `make lint` at "about 5 minutes" and
 the roast suite's wall-clock are 12-core numbers, so budget more on a smaller container. Run only
-the specific tests your change touches while you iterate. The pre-publication gate differs: on the
-local box `scripts/dev gate` runs the full profile (`make lint`, `make test` and `make roast` on
-the release binary), while in a remote container it defaults to the **quick profile**
-(ADR-0126, amendment 2026-10-02). That profile runs the static checks, the default clippy
-and the debug `cargo test`, then `prove` on the debug binary over the `t/`/`roast/` files the
-branch touches and any `--focus PATH...`. It compiles the crate twice instead of about seven
+the specific tests your change touches while you iterate. The pre-publication gate is the same in
+both environments: `scripts/dev gate` defaults to the **quick profile** everywhere
+(ADR-0126, amendments 2026-10-02 and 2026-10-19). That profile runs the static checks, the default
+clippy and the debug `cargo test`, then `prove` on the debug binary over the `t/`/`roast/` files
+the branch touches and any `--focus PATH...`. It compiles the crate twice instead of about seven
 times and builds no release binary; CI covers the other lint configurations and the full suites.
 `scripts/dev gate --full` still runs everything when a change warrants it.
 

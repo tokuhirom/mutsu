@@ -1199,6 +1199,15 @@ pub(crate) fn dump() {
     eprintln!(
         "[mutsu vm-stats] regex-captures: cap_makemut={cap_makemut_total} shared_deep_copies={cap_makemut_shared} leaf_searches={leaf_searches} leaf_spans={leaf_spans} match_materializations={match_materializations} match_targets={match_targets}"
     );
+    // ADR-18637 S3 snapshot reads (#20098): locked-path reads, the rebuilds
+    // they paid for and what those cost.
+    let (snap_array, snap_hash) = crate::value::cell_snapshot_stats::snapshot();
+    for (label, c) in [("array", snap_array), ("hash", snap_hash)] {
+        eprintln!(
+            "[mutsu vm-stats] cell-snapshot-{label}: slow_reads={} rebuilds={} copied={} rebuild_ns={}",
+            c.slow_reads, c.rebuilds, c.copied, c.rebuild_ns
+        );
+    }
     let code_parse_hits = REGEX_CODE_PARSE_HITS.load(Ordering::Relaxed);
     let code_parse_misses = REGEX_CODE_PARSE_MISSES.load(Ordering::Relaxed);
     eprintln!(

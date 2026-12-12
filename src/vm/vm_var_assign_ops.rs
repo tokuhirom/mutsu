@@ -66,14 +66,32 @@ impl Interpreter {
         fill: Value,
     ) -> Result<(), RuntimeError> {
         if new_len > items.len() {
-            items.try_reserve(new_len - items.len()).map_err(|_| {
-                RuntimeError::new(format!(
-                    "Cannot autovivify array to {new_len} elements: memory allocation failed"
-                ))
-            })?;
+            items
+                .try_reserve(new_len - items.len())
+                .map_err(|_| Self::autoviv_alloc_error(new_len))?;
             items.resize(new_len, fill);
         }
         Ok(())
+    }
+
+    /// [`Self::autoviv_resize`] on an array node: grow it with `fill` hole
+    /// markers through its named raw writer (ADR-19506), so no caller needs
+    /// the node's element vector.
+    // Cost: O(new_len - e), e = elements.
+    pub(crate) fn autoviv_grow(
+        items: &mut crate::value::ArrayData,
+        new_len: usize,
+        fill: Value,
+    ) -> Result<(), RuntimeError> {
+        items
+            .try_grow_with(new_len, fill)
+            .map_err(|_| Self::autoviv_alloc_error(new_len))
+    }
+
+    fn autoviv_alloc_error(new_len: usize) -> RuntimeError {
+        RuntimeError::new(format!(
+            "Cannot autovivify array to {new_len} elements: memory allocation failed"
+        ))
     }
 
     /// The items a whole-array assignment gives a one-dimensional shaped array
@@ -248,7 +266,7 @@ impl Interpreter {
                 } else {
                     idx.clone()
                 };
-                self.call_method_with_values(
+                self.try_compiled_method_or_interpret(
                     target.clone(),
                     "ASSIGN-KEY",
                     vec![key, Self::itemize_value(val.clone())],
@@ -425,8 +443,8 @@ impl Interpreter {
                     if let Some(max_idx) = slice_indices.last().copied()
                         && max_idx >= updated.len()
                     {
-                        Self::autoviv_resize(
-                            updated.items_mut(),
+                        Self::autoviv_grow(
+                            &mut updated,
                             max_idx + 1,
                             Value::package(crate::symbol::wk::any()),
                         )?;
@@ -435,8 +453,8 @@ impl Interpreter {
                         updated[*i] = vals.get(offset).cloned().unwrap_or(Value::NIL);
                     }
                 } else if let Some(i) = Self::index_to_usize(idx) {
-                    Self::autoviv_resize(
-                        updated.items_mut(),
+                    Self::autoviv_grow(
+                        &mut updated,
                         i + 1,
                         Value::package(crate::symbol::wk::any()),
                     )?;
@@ -593,7 +611,7 @@ impl Interpreter {
                 if let Some(res) = container.with_array_mut(|items, _| {
                     let arr = crate::value::gc_data_mut(items);
                     let fill = arr.gap_fill(Value::package(crate::symbol::wk::any()));
-                    Self::autoviv_resize(arr.items_mut(), i + 1, fill)?;
+                    Self::autoviv_grow(arr, i + 1, fill)?;
                     arr[i] = value.take().unwrap_or(Value::NIL);
                     Ok(())
                 }) {
@@ -624,7 +642,7 @@ impl Interpreter {
             let Some(res) = container.with_array_mut(|items, _| {
                 let arr = crate::value::gc_data_mut(items);
                 let fill = arr.gap_fill(Value::package(crate::symbol::wk::any()));
-                Self::autoviv_resize(arr.items_mut(), i + 1, fill)?;
+                Self::autoviv_grow(arr, i + 1, fill)?;
                 arr[i] = value;
                 Ok(())
             }) else {

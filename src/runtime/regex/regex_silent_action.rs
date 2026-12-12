@@ -34,9 +34,7 @@ impl Interpreter {
             _ => return true,
         };
         let class_name = class_sym.as_str();
-        if self.has_user_method_sym(class_name, spec.lookup_sym)
-            || self.has_user_method(class_name, "FALLBACK")
-        {
+        if self.actions_answer_method_of(class_sym, spec.lookup_sym) {
             return true;
         }
         let Some(sym) = sym else {
@@ -58,7 +56,6 @@ impl Interpreter {
             ValueView::Package(name) => name,
             _ => return true,
         };
-        let class_name = class_sym.as_str();
-        self.has_user_method_sym(class_name, rule) || self.has_user_method(class_name, "FALLBACK")
+        self.actions_answer_method_of(class_sym, rule)
     }
 }

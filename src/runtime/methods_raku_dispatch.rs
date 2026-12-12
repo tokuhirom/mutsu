@@ -253,17 +253,19 @@ impl Interpreter {
                 // a hash's `$` (`raku_value_as_element`); a typed hash leaf
                 // is rendered here, so it is handed over de-itemized.
                 let real = kind.is_real_array();
-                *rebuilt.items_mut() = items
-                    .iter()
-                    .map(|item| {
-                        let item = if real {
-                            Self::typed_hash_as_element(item)
-                        } else {
-                            item.clone()
-                        };
-                        self.expand_raku_leaves(&item, active, depth + 1)
-                    })
-                    .collect();
+                rebuilt.replace_items_raw(
+                    items
+                        .iter()
+                        .map(|item| {
+                            let item = if real {
+                                Self::typed_hash_as_element(item)
+                            } else {
+                                item.clone()
+                            };
+                            self.expand_raku_leaves(&item, active, depth + 1)
+                        })
+                        .collect(),
+                );
                 Value::array_with_kind(crate::gc::Gc::new(rebuilt), kind)
             }
             ValueView::Hash(map) => {

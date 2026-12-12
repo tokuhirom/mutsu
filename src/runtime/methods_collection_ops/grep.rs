@@ -565,7 +565,7 @@ impl Interpreter {
             // matched elements were cloned out before the callback ran), and
             // `promotion_guard` excludes another thread's structural write.
             let data = unsafe { crate::value::gc_contents_mut(&items) };
-            let slots = data.items_mut();
+            let slots = data.items_raw_mut();
             for (i, v) in promoted.into_iter().enumerate() {
                 if start + i < slots.len() {
                     slots[start + i] = v;
@@ -595,7 +595,7 @@ impl Interpreter {
                 Value::array_with_kind(filtered_items.clone(), fkind)
             } else {
                 let mut data = (**filtered_items).clone();
-                *data.items_mut() = shared_cells;
+                data.replace_items_raw(shared_cells);
                 Value::array_with_kind(crate::gc::Gc::new(data), fkind)
             }
         } else {

@@ -845,6 +845,35 @@ while !nqp::isnull($s) { say nqp::getcodename($s); $s := nqp::p6staticouter($s) 
   [#11505](https://github.com/tokuhirom/mutsu/issues/11505),
   `t/vm/nqp-p6staticouter.t`.
 
+### D8. `nqp::forceouterctx` refuses a context outside the code's static outer
+
+`nqp::forceouterctx($do, $ctx)` re-points a routine's outer at a frame. Rakudo
+does not check that the frame belongs to the routine's static outer, and the
+next call then fails MoarVM's bytecode validation. mutsu compares the
+context's code with the routine's static outer
+([ADR-21159](adr/21159-p6staticouter-static-code-descriptor-chain.md)) and
+raises a catchable error at the op.
+
+```raku
+use nqp;
+sub mk($v) { my $x = $v; my &f = sub () { $x }; my $c := nqp::ctx(); [&f, $c] }
+my $a := mk(1);
+sub other() { my $x = 5; nqp::ctx() }
+nqp::forceouterctx(nqp::getattr(nqp::decont($a[0]), Code, q|$!do|), other());
+say nqp::decont($a[0])();
+```
+
+- raku: `Bytecode validation error at offset 12, instruction 3: lexical operand
+  index 3 out of range 0.. 0` (on the call).
+- mutsu: `nqp::forceouterctx: the context is not a frame of the code's static
+  outer` (on the op).
+- Reason: safety. A validation crash is not behaviour worth copying (maintainer
+  decision on ADR-11504 §2.1, option A).
+- Refs: [ADR-11504](adr/11504-the-last-four-nqp-ops.md) §2.1,
+  [decision](https://github.com/tokuhirom/mutsu/pull/21116#issuecomment-7644524005),
+  [#11504](https://github.com/tokuhirom/mutsu/issues/11504),
+  `t/vm/nqp-forceouterctx.t`.
+
 ## E. Ecosystem test files graded `accepted`
 
 Each of these files fails on mutsu only because of a divergence above, or

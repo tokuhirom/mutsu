@@ -21,7 +21,7 @@ fn published(cell: &ContainerCell) -> bool {
 fn a_hash_earns_a_snapshot_and_serves_present_keys() {
     crate::value::container_lock::note_mutator_thread_spawned();
     let cell = ContainerCell::new(hash_value(4));
-    cell.note_slow_indexed_read();
+    cell.note_slow_indexed_read(crate::value::cell_snapshot_stats::Kind::Hash);
     assert!(published(&cell));
     assert!(matches!(cell.snapshot_key("k2"), Some(v) if v == Value::Int(2)));
     // A miss is the locked path's to answer (the hash's default).
@@ -34,7 +34,7 @@ fn a_hash_earns_a_snapshot_and_serves_present_keys() {
 fn a_write_to_the_hash_invalidates_the_snapshot() {
     crate::value::container_lock::note_mutator_thread_spawned();
     let cell = ContainerCell::new(hash_value(4));
-    cell.note_slow_indexed_read();
+    cell.note_slow_indexed_read(crate::value::cell_snapshot_stats::Kind::Hash);
     assert!(cell.snapshot_key("k1").is_some());
     {
         let slot = cell.lock().unwrap();
@@ -52,7 +52,7 @@ fn a_write_to_the_hash_invalidates_the_snapshot() {
 fn a_copy_of_the_hash_does_not_share_its_version() {
     crate::value::container_lock::note_mutator_thread_spawned();
     let cell = ContainerCell::new(hash_value(4));
-    cell.note_slow_indexed_read();
+    cell.note_slow_indexed_read(crate::value::cell_snapshot_stats::Kind::Hash);
     let slot = cell.lock().unwrap();
     let ValueView::Hash(node) = slot.view() else {
         unreachable!()
@@ -70,7 +70,7 @@ fn an_object_hash_publishes_nothing() {
     let mut data = HashData::new(ValueMap::default());
     data.key_type = Some("Any".to_string());
     let cell = ContainerCell::new(Value::Hash(Gc::new(data), false));
-    cell.note_slow_indexed_read();
+    cell.note_slow_indexed_read(crate::value::cell_snapshot_stats::Kind::Hash);
     assert!(!published(&cell));
 }
 
@@ -78,7 +78,7 @@ fn an_object_hash_publishes_nothing() {
 fn replacing_the_slot_with_another_hash_unlinks_the_snapshot() {
     crate::value::container_lock::note_mutator_thread_spawned();
     let cell = ContainerCell::new(hash_value(2));
-    cell.note_slow_indexed_read();
+    cell.note_slow_indexed_read(crate::value::cell_snapshot_stats::Kind::Hash);
     assert!(published(&cell));
     *cell.lock().unwrap() = hash_value(3);
     assert!(!published(&cell));
@@ -103,7 +103,7 @@ fn threaded_key_readers_race_writes_and_republishes() {
                     if let Some(v) = cell.snapshot_key(&key) {
                         assert!(matches!(v.view(), ValueView::Int(_)));
                     } else {
-                        cell.note_slow_indexed_read();
+                        cell.note_slow_indexed_read(crate::value::cell_snapshot_stats::Kind::Hash);
                     }
                 }
             });

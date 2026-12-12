@@ -69,6 +69,15 @@ impl Interpreter {
                     }
                 }
             }
+            // `open ~ close inner` is a non-capturing sequence of both.
+            RegexAtom::GoalMatch { goal, inner, .. } => {
+                for tok in inner.tokens.iter().chain(goal.tokens.iter()) {
+                    if let Some(name) = tok.named_capture.as_ref() {
+                        out.insert(name.clone());
+                    }
+                    Self::collect_named_captures_in_atom(&tok.atom, out);
+                }
+            }
             _ => {}
         }
     }
@@ -107,6 +116,11 @@ impl Interpreter {
                     for tok in &alt.tokens {
                         visit_tok(tok, out);
                     }
+                }
+            }
+            RegexAtom::GoalMatch { goal, inner, .. } => {
+                for tok in inner.tokens.iter().chain(goal.tokens.iter()) {
+                    visit_tok(tok, out);
                 }
             }
             _ => {}

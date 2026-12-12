@@ -53,9 +53,6 @@ inside RakuAST conversion. Preserve the distinction upstream or turn it into a
 design/deep slice first. Do not add an alternate interpreter or a VM/runtime
 slow path for RakuAST.
 
-The reusable agent procedure for this work is in
-`.agents/skills/rakuast-implementation/SKILL.md`.
-
 ## Measuring `.AST` text parity
 
 `scripts/ast-text-corpus.sh` measures how close mutsu's `.AST` text is to

@@ -257,7 +257,7 @@ impl Interpreter {
             if let Some(()) = arr.with_array_mut(|gc, _| {
                 let data = crate::value::gc_data_mut(gc);
                 Self::autoviv_resize_tracking(data, idx, Value::package(Symbol::intern("Any")))
-                    .map(|()| data.items_mut()[idx] = value.clone())
+                    .map(|()| data.items_raw_mut()[idx] = value.clone())
                     .ok()
             }).flatten() {
                 self.env.insert_through(var_name.to_string(), arr);
@@ -720,7 +720,7 @@ impl Interpreter {
         // cell, so a bare `Sub` value (a method's or an attribute's answer, a
         // slang's `$method.meta-object`) is assigned through as the Mixin it
         // currently is (#17415).
-        if let Some(current) = Self::routine_current_view(&target) {
+        if let Some(current) = Self::composed_current_view(&target) {
             return self.assign_method_lvalue_with_values(
                 target_var,
                 current,

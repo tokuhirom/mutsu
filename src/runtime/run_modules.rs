@@ -1,8 +1,13 @@
 use super::*;
 use crate::value::ValueMap;
 
+/// A resolved module: its source file, the dist JSON of the Installation
+/// that holds it, and the distribution root of the FileSystem repository
+/// that found it (`Interpreter::resolve_module_source`).
+pub(crate) type ResolvedModule = (std::path::PathBuf, Option<String>, Option<std::path::PathBuf>);
+
 impl Interpreter {
-    /// Resolve a module name to a file path by searching lib paths and standard locations.
+    /// Resolve a module name to a file path by searching `$*REPO`'s chain.
     /// Returns (source_path, optional_dist_json) where optional_dist_json is Some for
     /// modules found in a CompUnit::Repository::Installation (inst# paths).
     // Cost: O(l * e), l = links of `$*REPO`'s chain, e = extension/probe
@@ -11,70 +16,100 @@ impl Interpreter {
         &self,
         module: &str,
     ) -> Option<(std::path::PathBuf, Option<String>)> {
-        let base_name = module.replace("::", "/");
-        let extensions = [".rakumod", ".pm6", ".pm"];
+        self.resolve_module_source(module)
+            .map(|(path, dist_json, _)| (path, dist_json))
+    }
 
-        let probe_dir = |base_path: &Path| -> Option<std::path::PathBuf> {
-            for ext in &extensions {
-                let filename = format!("{}{}", base_name, ext);
-                for candidate in [
-                    base_path.join(&filename),
-                    base_path.join("lib").join(&filename),
-                ] {
-                    if candidate.exists() {
-                        return Some(candidate);
-                    }
-                }
-            }
-            Self::resolve_module_from_meta6(base_path, module)
-        };
-
+    /// [`Self::resolve_module_path`], with the distribution root of the
+    /// FileSystem repository that found the file: its prefix (a bundled
+    /// battery's is the distribution directory above its `lib/`). `None` for
+    /// an Installation, whose dist JSON describes the distribution.
+    // Cost: as `resolve_module_path`.
+    pub(crate) fn resolve_module_source(&self, module: &str) -> Option<ResolvedModule> {
         // Walk `$*REPO`'s chain ONCE, from the head (ADR-20604). `use lib`,
         // `-I`, `MUTSULIB`, `RAKULIB`, the installed repositories and any link
         // the program bound itself share that single precedence chain, exactly
         // like Raku's. Resolving every Installation up front -- as this once
         // did -- inverted it, so an installed module shadowed an explicit `-I`
-        // path, which is the one thing the flag exists to prevent.
+        // path, which is the one thing the flag exists to prevent. A user
+        // link was asked through its own `need` before the load came here
+        // (`consult_repo_chain`); this native walk passes over it.
         for link in self.repo_chain_links() {
-            match link {
-                super::repo_chain::RepoLink::FileSystem(prefix) => {
-                    if let Some(candidate) = probe_dir(Path::new(&prefix)) {
-                        return Some((candidate, None));
+            if let Some((path, dist_json)) = self.probe_repo_link(&link, module) {
+                let prefix = match &link {
+                    super::repo_chain::RepoLink::FileSystem(prefix) => {
+                        Some(std::path::absolute(prefix).unwrap_or_else(|_| prefix.into()))
                     }
-                }
-                super::repo_chain::RepoLink::Installation(prefix) => {
-                    if let Some(found) = self.resolve_in_inst_repo(&prefix, module) {
-                        return Some(found);
-                    }
-                }
-                // TODO(#20604): ask a user link through its own `need`
-                // (ADR-20604 slice 3); until then it is passed over.
-                super::repo_chain::RepoLink::User => {}
+                    _ => None,
+                };
+                return Some((path, dist_json, prefix));
             }
         }
+        let path = self.probe_bundled(module)?;
+        // A battery is a source distribution whose `META6.json` sits one level
+        // above the `lib/` it is searched under: it carries its declared
+        // resources as an installed distribution would (BATTERIES.md).
+        let root = path
+            .ancestors()
+            .find(|dir| dir.file_name().is_some_and(|n| n == "lib"))
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        Some((path, None, root))
+    }
 
+    /// Whether the built-in `link` holds `module`: its source file and, for
+    /// an Installation, the dist JSON it came from. `None` for a user link.
+    // Cost: O(e) path probes, e = extension candidates; an Installation reads
+    // its `dist/` directory.
+    pub(super) fn probe_repo_link(
+        &self,
+        link: &super::repo_chain::RepoLink,
+        module: &str,
+    ) -> Option<(std::path::PathBuf, Option<String>)> {
+        match link {
+            super::repo_chain::RepoLink::FileSystem(prefix) => {
+                let base_path = Path::new(prefix);
+                let base_name = module.replace("::", "/");
+                for ext in [".rakumod", ".pm6", ".pm"] {
+                    let filename = format!("{}{}", base_name, ext);
+                    for candidate in [
+                        base_path.join(&filename),
+                        base_path.join("lib").join(&filename),
+                    ] {
+                        if candidate.exists() {
+                            return Some((candidate, None));
+                        }
+                    }
+                }
+                Self::resolve_module_from_meta6(base_path, module).map(|p| (p, None))
+            }
+            super::repo_chain::RepoLink::Installation(prefix) => {
+                self.resolve_in_inst_repo(prefix, module)
+            }
+            super::repo_chain::RepoLink::User(_) => None,
+        }
+    }
+
+    /// The bundled batteries, the implicit tail behind the visible chain.
+    // Cost: O(d * e), d = bundled distributions, e = extension candidates.
+    pub(super) fn probe_bundled(&self, module: &str) -> Option<std::path::PathBuf> {
         // Nothing implicit sits between the explicit chain and the bundled
         // batteries: like Rakudo, neither the script's own directory nor a
         // `packages/` tree above it is searched (#11213). Either would let a
         // stray file next to — or anywhere above — a script silently shadow a
         // bundled module. Roast's `Test::Util` is reached through the test
         // files' own `use lib $?FILE.IO.parent(2).add('packages/Test-Helpers')`.
-        let mut candidates: Vec<std::path::PathBuf> = Vec::new();
-        // Bundled batteries are the lowest-priority source: append their
-        // candidates last so an explicit `use lib`/`-I`/`MUTSULIB` module or
-        // an `mzef`-installed (site-repo) version always shadows the bundled copy
-        // (BATTERIES.md §3/§6).
-        for base in self.bundled_lib_paths().iter() {
+        // Bundled batteries are the lowest-priority source, so an explicit
+        // `use lib`/`-I`/`MUTSULIB` module or an `mzef`-installed (site-repo)
+        // version always shadows the bundled copy (BATTERIES.md §3/§6).
+        let base_name = module.replace("::", "/");
+        self.bundled_lib_paths().iter().find_map(|base| {
             let base_path = Path::new(base.as_str());
-            for ext in &extensions {
-                let filename = format!("{}{}", base_name, ext);
-                candidates.push(base_path.join(&filename));
-            }
-        }
-        candidates
-            .into_iter()
-            .find(|path| path.exists())
-            .map(|p| (p, None))
+            [".rakumod", ".pm6", ".pm"]
+                .iter()
+                .map(|ext| base_path.join(format!("{base_name}{ext}")))
+                .find(|path| path.exists())
+        })
     }
 
     /// Resolve a module through a filesystem repository's META6.json.
@@ -602,6 +637,7 @@ impl Interpreter {
         Self::inject_iosocket_prelude(&code, &mut stmts);
         Self::inject_repository_spec_prelude(&code, &mut stmts);
         Self::inject_distribution_locally_prelude(&code, &mut stmts);
+        Self::inject_repository_role_prelude(&code, &mut stmts);
         Self::inject_trait_mod_does_prelude(&code, &mut stmts);
         Self::inject_trait_mod_of_prelude(&code, &mut stmts);
         Self::inject_trait_mod_is_default_prelude(&code, &mut stmts);
@@ -845,6 +881,18 @@ impl Interpreter {
         module: &str,
         source_path: std::path::PathBuf,
     ) -> Result<bool, RuntimeError> {
+        self.load_module_from_repo(module, source_path, None)
+    }
+
+    /// [`Self::load_module_from_path`] for a file a FileSystem repository
+    /// rooted at `repo_root` found: the module belongs to that repository's
+    /// distribution (#20658).
+    pub(crate) fn load_module_from_repo(
+        &mut self,
+        module: &str,
+        source_path: std::path::PathBuf,
+        repo_root: Option<std::path::PathBuf>,
+    ) -> Result<bool, RuntimeError> {
         // `need` of a unit a `use` (or an earlier `need`) already loaded
         // hands back the same compunit: running its body again redeclares
         // its routines (#14539, CompUnit::Util `load('NativeCall')`).
@@ -870,7 +918,7 @@ impl Interpreter {
         let saved_no_import = std::mem::replace(&mut self.module.loading_without_import, true);
         let func_keys_before: HashSet<Symbol> = self.routines().functions.keys_all().copied().collect();
         let proto_keys_before = std::sync::Arc::clone(&self.routines().proto_functions);
-        let result = self.load_module_inner(module, Some((source_path, None)));
+        let result = self.load_module_inner(module, Some((source_path, None, repo_root)));
         self.module.suppress_exports = saved_suppress;
         self.module.loading_without_import = saved_no_import;
         if result.is_ok() {
@@ -902,7 +950,7 @@ impl Interpreter {
     fn load_module_inner(
         &mut self,
         module: &str,
-        resolved: Option<(std::path::PathBuf, Option<String>)>,
+        resolved: Option<ResolvedModule>,
     ) -> Result<bool, RuntimeError> {
         // Whoever's `use`/`need` triggered this load, so newly-declared
         // classes/roles can also be made resolvable bare from the
@@ -932,10 +980,10 @@ impl Interpreter {
         // the module body: a transitive `use` inside the body would otherwise
         // overwrite the field. Handed to the module's `sub EXPORT`, if any.
         let export_args = self.module.pending_use_export_args.take();
-        let (source_path, inst_dist_json) = match resolved {
+        let (source_path, inst_dist_json, repo_root) = match resolved {
             Some(found) => found,
             None => self
-                .resolve_module_path(module)
+                .resolve_module_source(module)
                 .ok_or_else(|| RuntimeError::unsatisfied_dependency(module))?,
         };
         crate::runtime::bump_unit_scope_epoch();
@@ -972,7 +1020,22 @@ impl Interpreter {
         // The same set is what the module's imported type aliases are recorded
         // against (`package_type_aliases`), so snapshot the pre-load names
         // unconditionally.
-        let module_dist = inst_dist.or_else(|| Self::detect_distribution(&source_path));
+        // A file the repository loaded belongs to the distribution that
+        // repository describes (#20658): the one rooted at its prefix, never a
+        // `META6.json` found by walking up from the file. A file loaded by
+        // path, with no repository, belongs to the one its directory roots.
+        let module_dist = inst_dist.or_else(|| {
+            let root = repo_root.or_else(|| {
+                source_path
+                    .parent()
+                    .map(|dir| std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf()))
+            })?;
+            Some(Self::distribution_at_repo_root(&root))
+        });
+        if let Some(dist) = &module_dist {
+            crate::runtime::cow_table_mut(&mut self.module.world.source_distributions.write_guard())
+                .insert(source_path.to_string_lossy().to_string(), dist.clone());
+        }
         // Copies of the type tables (reference-count bumps), not of their
         // ~1,000 names: `ClassTable::keys_added_since` diffs against them.
         let (before_class_names, before_role_names) = (

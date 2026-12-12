@@ -99,11 +99,11 @@ scripts/next-issue --lane env   # one lane's whole ordered queue
 scripts/next-issue --input issues.json   # read issues from a file instead of `gh`
 ```
 
-On the local box it reads the open issues through `gh`, including each issue's parent. In a
-remote container (no `gh`), save the open issues with the GitHub MCP `list_issues` tool
-(`state: OPEN`, `fields: [number, title, labels, created_at]`, every page) to one JSON file
-and pass it with `--input`. That listing has no parent information, so the script then cannot
-skip sub-issues; check `has_parent` with `issue_read` on the issue it names before claiming.
+It reads the open issues through `gh`, including each issue's parent: `gh api graphql` on the
+local box, and the REST `issues` endpoint (`parent_issue_url`) in a remote container, where the
+session proxy refuses GraphQL. Both sub-issue skipping and the busy/free report therefore work
+in either environment. `--input` still takes a saved JSON dump (REST pages or MCP
+`list_issues` pages) for offline use.
 
 A lane is busy when one of its issues carries `working`; `Slots` above says how many may.
 Claiming is unchanged: the `Claiming:` comment protocol in

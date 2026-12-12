@@ -16,7 +16,8 @@
 //!   smartmatch `topic ~~ junction`, so the two cannot disagree;
 //! - `map` takes the junction as one item instead of threading over its
 //!   values (Rakudo's `map(Junction $:: |c)` is `(self,).map(|c)`), so
-//!   `(1|2).map(*+1)` is a one-element `Seq` holding `any(2, 3)`.
+//!   `(1|2).map(*+1)` is a one-element `Seq` holding `any(2, 3)`; a junction
+//!   of Callables autothreads the call over both junctions.
 
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
@@ -61,7 +62,8 @@ pub(super) static ROWS: &[MethodRow] = &[
         handler: Handler::Interp(map),
         flags: RowFlags::OWNER_ONLY
             .or(RowFlags::ANY_ARGS)
-            .or(RowFlags::OBJECT_ARGS),
+            .or(RowFlags::OBJECT_ARGS)
+            .or(RowFlags::JUNCTION_ARGS),
         named: &[],
     },
 ];
@@ -142,10 +144,36 @@ fn accepts(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answ
 }
 
 /// `Junction.map(&code)`: the junction mapped as one item.
-// Cost: O(1) to build the `Seq`, plus one call of the code when it is pulled.
+///
+/// A junction of Callables does not bind `&code`, so rakudo autothreads the
+/// whole call: over the receiver's values first, then over the code junction,
+/// each value mapped by each Callable (`(1|2).map(any(*+1, *+2))` is
+/// `any(any((2), (3)), any((3), (4)))`).
+// Cost: O(1) to build the `Seq`, plus one call of the code when it is pulled;
+// for a code junction, O(v * c) `Seq`s, v = receiver values, c = Callables.
 fn map(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    if !matches!(t.view(), ValueView::Junction { .. }) {
+    let ValueView::Junction { kind, values } = t.view() else {
         return None;
+    };
+    let Some(ValueView::Junction {
+        kind: code_kind,
+        values: codes,
+    }) = args.first().map(Value::view)
+    else {
+        return Some(i.dispatch_map_method(t.clone(), args.to_vec()));
+    };
+    let mut threaded = Vec::with_capacity(values.len());
+    for value in values.iter() {
+        let mut per_code = Vec::with_capacity(codes.len());
+        for code in codes.iter() {
+            let mut call_args = args.to_vec();
+            call_args[0] = code.clone();
+            match i.dispatch_map_method(value.clone(), call_args) {
+                Ok(mapped) => per_code.push(mapped),
+                Err(e) => return Some(Err(e)),
+            }
+        }
+        threaded.push(Value::junction(code_kind, per_code));
     }
-    Some(i.dispatch_map_method(t.clone(), args.to_vec()))
+    Some(Ok(Value::junction(kind, threaded)))
 }

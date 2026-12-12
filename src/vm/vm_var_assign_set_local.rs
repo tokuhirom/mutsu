@@ -47,6 +47,12 @@ impl Interpreter {
     /// ([`Value::is_bound_slice`]) and it still holds at least one cell.
     // Cost: O(n), n = the slice's elements (stops at the first cell).
     pub(crate) fn is_bound_array_slice_holder(holder: &Value) -> bool {
+        // A slot another `@` variable was bound to (`my @t := @s`) holds the
+        // shared cell, not the slice itself (#20699).
+        if holder.is_container_ref() {
+            return holder.is_bound_slice()
+                && Self::is_bound_array_slice_holder(&holder.deref_container());
+        }
         holder.is_bound_slice()
             && matches!(holder.view(), ValueView::Array(items, ..)
                 if items.iter().any(|v| v.is_container_ref() || v.is_hash_entry_ref_value()))
@@ -67,6 +73,15 @@ impl Interpreter {
         holder: &Value,
         rhs: &Value,
     ) -> Result<Value, RuntimeError> {
+        // Through a shared cell (`my @t := @s`) to the slice it holds; the
+        // slice's array is shared, so an in-place promotion below lands in it.
+        let derefed;
+        let holder = if holder.is_container_ref() {
+            derefed = holder.deref_container();
+            &derefed
+        } else {
+            holder
+        };
         let cells: Vec<Value> = match holder.view() {
             ValueView::Array(items, ..) => items.iter().cloned().collect(),
             _ => Vec::new(),

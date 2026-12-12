@@ -1737,6 +1737,9 @@ impl Interpreter {
     }
 
     fn need_module_inner(&mut self, module: &str) -> Result<(), RuntimeError> {
+        // `$*REPO`'s chain is asked first, even for a module loaded already
+        // (ADR-20604).
+        self.consult_repo_chain_once(module)?;
         let is_nested_need = !self.module.module_load_stack.is_empty();
         // Another thread loading the same module finishes first (ADR-17216).
         let _claim = self.claim_module_load(module);

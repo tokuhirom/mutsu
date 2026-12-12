@@ -540,7 +540,13 @@ impl Walker<'_> {
                     || matches!(&**static_decl, Stmt::VarDecl { custom_traits, .. }
                         if custom_traits.iter().any(|(t, _)| !t.starts_with("__")))
         );
+        // The scope's head binds an `@`/`%` cell (#10333) and copies a
+        // scalar one: each entry's Scalar is fresh, holding the static value.
+        // The lifted body binds a scalar too, since the cell is the static
+        // pad's own container, which a closure the body makes captures
+        // (ADR-20690 option A).
         let bind = !untyped && !has_trait && matches!(sigil_of(&name), "@" | "%");
+        let body_bind = !untyped && !has_trait && matches!(sigil_of(&name), "@" | "%" | "");
         let BindingKind::Local {
             index,
             static_decl,
@@ -586,15 +592,23 @@ impl Walker<'_> {
         else {
             unreachable!()
         };
-        let copy_in = decl_from_cell(static_decl, &cell_name, bind);
+        let copy_in = decl_from_cell(static_decl, &cell_name, body_bind);
         // A bound container still copies back: the body may have rebound the
         // name (a variable trait's `$v.var = …`), and then only an assignment
         // carries the new content into the cell. While the name is still
         // bound, the assignment is a no-op self-assignment.
+        // A scalar binds back instead: a body that rebound the name (a
+        // parse-time `BEGIN`'s replay, `$w := <container>`) hands the cell
+        // that container, the static pad's (ADR-20690 option A).
+        let scalar = body_bind && sigil_of(&name).is_empty();
         let copy_out = Stmt::Assign {
             name: cell_name,
             expr: read_var(&name),
-            op: crate::ast::AssignOp::Assign,
+            op: if scalar {
+                crate::ast::AssignOp::Bind
+            } else {
+                crate::ast::AssignOp::Assign
+            },
             target_is_sigilless: false,
         };
         (copy_in, copy_out)

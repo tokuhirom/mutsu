@@ -408,6 +408,12 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
     // one names the role with it (`Set+{R}.new("a")`, `Set+{R}(a)`); only the
     // wrapper knows the mixed name.
     if matches!(method, "raku" | "gist") && crate::value::role_mixin_suffix(mixins).is_some() {
+        // An object element renders through its own `gist`, which only the
+        // interpreter can call (`dispatch_mixin_method_call`).
+        if method == "gist" && crate::runtime::Interpreter::quanthash_needs_element_dispatch(inner)
+        {
+            return Some(MixinStep::Decline);
+        }
         let type_name = crate::value::what_type_name(target);
         let rendered = if method == "gist" {
             crate::runtime::utils::setbagmix_gist_named(inner, Some(&type_name))

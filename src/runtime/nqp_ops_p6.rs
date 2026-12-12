@@ -127,6 +127,11 @@ impl Interpreter {
             // fresh code object (ADR-21159).
             // Cost: O(1).
             "p6staticouter" => self.nqp_p6staticouter(args),
+            // nqp::forceouterctx($do, $ctx): re-point the routine's outer at
+            // the frame `$ctx` captured, in place (ADR-11504 §2.1).
+            // Cost: O(f + u + w), f = free names of the body, u = its
+            // upvalues, w = entries of the routine's wrap chain.
+            "forceouterctx" => self.nqp_forceouterctx(args),
             // nqp::p6setautothreader($callable): Rakudo's `Binder.set_autothreader`,
             // which records the callable and returns it. Rakudo's binder has
             // no reader of that slot any more (Junction autothreading runs in

@@ -198,7 +198,7 @@ impl Interpreter {
     /// Whether `name` is one of the `IO::Path` subclasses whose class implies
     /// its SPEC (`IO::Path::Unix`, `::Win32`, `::Cygwin`, `::QNX`).
     // Cost: O(1).
-    fn is_io_path_spec_variant(name: &str) -> bool {
+    pub(crate) fn is_io_path_spec_variant(name: &str) -> bool {
         matches!(
             name,
             "IO::Path::Unix" | "IO::Path::Win32" | "IO::Path::Cygwin" | "IO::Path::QNX"

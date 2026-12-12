@@ -12,6 +12,14 @@
 use super::var_marks::{TermMark, VarMarks};
 use super::{Expr, Stmt};
 
+/// Whether `inner`, a `SyntheticBlock`'s statements, is the one-statement
+/// wrapper a sigilless declaration's expansion may come in (no scope of its
+/// own: the declaration belongs to the enclosing block).
+// Cost: O(1).
+pub(crate) fn is_single_statement_wrapper(inner: &[Stmt]) -> bool {
+    inner.len() == 1
+}
+
 /// What a sigilless declaration says.
 pub(crate) struct SigillessDecl<'a> {
     pub name: &'a str,

@@ -14,10 +14,10 @@ own section below — it is worked one named remainder at a time, not deferred.
 
 Never file, label, comment on or close an issue in any repository other than `tokuhirom/mutsu`.
 
-The `gh` commands below are the local-dev-box form. A remote container has no `gh` — translate them
-with the mapping table in [docs/agent-environments.md](../../../docs/agent-environments.md) and use
-the GitHub MCP tools instead. Every step of the flow is available in both; only the command surface
-differs.
+The `gh` commands below are the local-dev-box form. A remote container's `gh` serves the REST API only: `gh pr`/`gh issue`/`gh label` are refused there
+(GraphQL), while `gh api`, `gh run` and `gh workflow` work. Translate them with the mapping
+table in [docs/agent-environments.md](../../../docs/agent-environments.md). Every step of the flow
+is available in both; only the command surface differs.
 
 ## The request is already complete — do not ask what this file settles
 
@@ -309,7 +309,8 @@ again. Quote `scripts/dev status <id>` in the PR body.
 ## Publish, monitor, and verify merge
 
 **Before you open the PR, re-read the issue's comments one last time** and check whether a PR
-already closes it (`issue_read` `get` reports `closed_by_pull_requests`; an agent that skipped the
+already closes it (search `repo:tokuhirom/mutsu is:pr <n> in:body` with `gh api -X GET search/issues`
+or `gh pr list --search`; an agent that skipped the
 claim protocol leaves no comment but does leave a PR). One tool call, and it is the checkpoint that
 saves a wasted PR — the claim you posted hours ago has not been looked at since.
 

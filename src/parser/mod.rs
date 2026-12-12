@@ -265,7 +265,7 @@ pub(crate) fn binds_term_name(name: &str) -> bool {
     stmt::simple::binds_term_name(name)
 }
 
-pub(crate) use stmt::simple::begin_scope_vars::ScopeVarReach;
+pub(crate) use stmt::simple::begin_scope_vars::{ScopeVarReach, package_body_scope_var};
 
 /// The name and type of the typed variable a bare `BEGIN my T $x = EXPR`
 /// declares, when the declaration is plain but for its type (ADR-20414).

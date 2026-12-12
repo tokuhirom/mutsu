@@ -66,6 +66,34 @@ impl Interpreter {
         Ok(self.make_sub_rw_proxy("substr", "substr-rw", cell, start, end - start, true))
     }
 
+    /// Refuse a `Callable` `subbuf-rw` start: rakudo coerces `$from` (the
+    /// method with `.Numeric`, the routine with `.Int`), which has no
+    /// candidate for one, unlike `subbuf`'s `&From` (#20726).
+    // Cost: O(1).
+    pub(crate) fn check_subbuf_rw_from(
+        from: Option<&Value>,
+        from_coercion: &str,
+    ) -> Result<(), RuntimeError> {
+        let Some(from) = from else {
+            return Ok(());
+        };
+        let from = from.deref_container();
+        if matches!(
+            from.view(),
+            ValueView::Whatever
+                | ValueView::HyperWhatever
+                | ValueView::Sub(_)
+                | ValueView::WeakSub(_)
+                | ValueView::Routine { .. }
+        ) {
+            return Err(crate::runtime::mu_coercion_no_match_error(
+                from_coercion,
+                crate::runtime::value_type_name(&from),
+            ));
+        }
+        Ok(())
+    }
+
     /// Create a Proxy for `subbuf-rw` binding (`my $r := $b.subbuf-rw(1, 2)`,
     /// `my $r := subbuf-rw($b, 1, 2)`). The Proxy closes over the buffer
     /// object itself, as rakudo's does over `self`: `subbuf-rw`'s STORE
@@ -73,10 +101,13 @@ impl Interpreter {
     /// buffer sees it. Unlike `substr-rw`, rakudo's `subbuf-rw` Proxy keeps its
     /// original window after a STORE, and so does this one.
     // Cost: O(1) beyond resolving the window against the buffer's length.
+    /// `from_coercion` is the coercion rakudo applies to `$from`: `Numeric`
+    /// for the method, `Int` for the routine.
     pub(crate) fn make_subbuf_rw_proxy(
         &mut self,
         buf: Value,
         args: &[Value],
+        from_coercion: &str,
     ) -> Result<Value, RuntimeError> {
         let elems = match buf.view() {
             ValueView::Instance { attributes, .. } => {
@@ -84,6 +115,7 @@ impl Interpreter {
             }
             _ => 0,
         };
+        Self::check_subbuf_rw_from(args.first(), from_coercion)?;
         // A `Callable` end is an index into the buffer (`subbuf`'s `&End`),
         // not `substr`'s length.
         let resolved = self.resolve_subbuf_callable_args(&buf, args);

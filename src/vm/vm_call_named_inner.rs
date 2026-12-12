@@ -76,6 +76,7 @@ impl Interpreter {
         // A routine gets a fresh, writable `$_` — clear any readonly mark leaked
         // from the caller's topic (see vm_call_light.rs for the full rationale);
         // param binding below re-marks `_` for an explicit `$_` parameter.
+        let caller_topic_readonly = self.is_readonly("_");
         if cf.code.is_routine {
             self.unmark_readonly_topic();
         }
@@ -266,6 +267,7 @@ impl Interpreter {
                         crate::runtime::types::CalleeArgsUsage {
                             reads: Some((true, cf.code.reads_args_hash)),
                             is_block: false,
+                            caller_topic_readonly,
                         },
                         &cf.param_name_syms,
                         &[]

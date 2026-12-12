@@ -240,6 +240,21 @@ impl Interpreter {
     /// instruction count, almost entirely `String` alloc/free churn, even
     /// though the benchmark never uses a package-scoped nested type).
     pub(crate) fn try_resolved_type_capture_name(&self, constraint: &str) -> Option<String> {
+        self.try_resolved_type_capture_name_known(constraint, false)
+    }
+
+    /// [`Self::try_resolved_type_capture_name`] for a caller that already
+    /// knows whether `has_type_direct(constraint)` holds for its smiley-free
+    /// `constraint` (`known_direct`): the type-check memo's admission table
+    /// records it per registry generation, and the resolution's final probe
+    /// for a package-qualified name is exactly that question.
+    // Cost: as `try_resolved_type_capture_name`, less one registry probe of a
+    // qualified name when `known_direct`.
+    pub(crate) fn try_resolved_type_capture_name_known(
+        &self,
+        constraint: &str,
+        known_direct: bool,
+    ) -> Option<String> {
         // A `CORE::`-pinned spelling already names the outer type, and inside
         // the pinned check a registered name must not be re-aliased.
         if constraint.starts_with("CORE::") || self.types.core_pin_depth > 0 {
@@ -400,6 +415,11 @@ impl Interpreter {
                     return Some(format!("{}{}", storage.as_str(), smiley.unwrap_or("")));
                 }
             }
+            // A registered class or role is never an alias target's name
+            // (`type_alias_target` refuses it first).
+            if known_direct {
+                return None;
+            }
             return self.type_alias_target(constraint);
         }
         // A compound name relative to the running package: `module Core {
@@ -415,13 +435,16 @@ impl Interpreter {
             // name is `has_type_direct`. The walk below only ever answered
             // `None` for it, ~10k instructions per check, 267 times per
             // `RakuAST::Deparse` dispatch.
+            // `known_direct` speaks for a smiley-free `constraint`, which is
+            // then `base` itself.
+            let direct = (known_direct && smiley.is_none()) || self.has_type_direct(base);
             if base.starts_with("RakuAST::")
                 && crate::rakuast::hierarchy::entry(base).is_some()
-                && !self.has_type_direct(base)
+                && !direct
             {
                 return None;
             }
-            if !self.has_type_direct(base)
+            if !direct
                 && let Some(resolved) = self
                     .resolve_type_alias_chain(base)
                     .or_else(|| self.resolve_relative_compound_type(base).map(str::to_string))
@@ -830,7 +853,7 @@ impl Interpreter {
         }
         // A routine does the roles composed into it, through every alias
         // (ADR-11827).
-        match Self::routine_current_view(value) {
+        match Self::composed_current_view(value) {
             Some(current) => self.type_matches_value_unviewed_why(constraint, &current, why),
             None => self.type_matches_value_unviewed_why(constraint, value, why),
         }

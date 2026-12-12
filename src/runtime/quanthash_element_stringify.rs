@@ -13,12 +13,23 @@
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// Whether a store key's element object has a user-definable stringifier: an
-/// object, or a `Pair` holding one (`Pair.Str` calls its key's and value's
-/// own `Str`, #21221).
+/// object, or a `Pair` holding one (`mix(E.new => 0.5)` keeps the pair as its
+/// element, and `Pair.gist` renders the key and value through their own;
+/// `Pair.Str` calls its key's and value's own `Str`, #21221, which also
+/// reaches an object inside a list value or further down a Pair chain).
 fn is_object_element(v: &Value) -> bool {
-    matches!(v.view(), ValueView::Instance { .. } | ValueView::Mixin(..))
-        || (matches!(v.view(), ValueView::Pair(..) | ValueView::ValuePair(..))
-            && crate::Interpreter::list_str_needs_interpreter(v))
+    match v.view() {
+        ValueView::Instance { .. } | ValueView::Mixin(..) => true,
+        ValueView::Pair(_, value) => {
+            is_object_element(value) || crate::Interpreter::list_str_needs_interpreter(v)
+        }
+        ValueView::ValuePair(key, value) => {
+            is_object_element(key)
+                || is_object_element(value)
+                || crate::Interpreter::list_str_needs_interpreter(v)
+        }
+        _ => false,
+    }
 }
 
 impl crate::Interpreter {
@@ -60,6 +71,19 @@ impl crate::Interpreter {
         value: &Value,
         method: &str,
     ) -> Result<Value, RuntimeError> {
+        self.resolve_quanthash_element_stringifiers_named(value, method, None)
+    }
+
+    /// [`Self::resolve_quanthash_element_stringifiers`] with the `gist` naming
+    /// `type_override` instead of the quant hash's own type: a `but`-mixed one
+    /// names its composed type (`Set+{R}(e-gist)`).
+    // Cost: as `resolve_quanthash_element_stringifiers`.
+    pub(crate) fn resolve_quanthash_element_stringifiers_named(
+        &mut self,
+        value: &Value,
+        method: &str,
+        type_override: Option<&str>,
+    ) -> Result<Value, RuntimeError> {
         if !Self::quanthash_needs_element_dispatch(value) {
             return Ok(value.clone());
         }
@@ -79,7 +103,7 @@ impl crate::Interpreter {
             }
         }
         let text = if method == "gist" {
-            crate::value::quanthash_render::quanthash_gist_with(value, None, &mut |k, v| {
+            crate::value::quanthash_render::quanthash_gist_with(value, type_override, &mut |k, v| {
                 rendered
                     .get(k)
                     .cloned()

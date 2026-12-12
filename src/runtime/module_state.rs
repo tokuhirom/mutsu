@@ -183,6 +183,11 @@ pub(crate) struct ModuleWorld {
     /// Maps package names to their distribution context.
     /// Populated during module loading so OTF compilation can resolve $?DISTRIBUTION.
     pub(crate) package_distributions: WorldTable<ValueMap>,
+    /// Each loaded module source file's distribution, keyed by the file's
+    /// path: the one the repository that loaded it describes (#20658).
+    /// `%?RESOURCES` in a routine reads it by the routine's own file; a file
+    /// no repository loaded (the program, `-e`, an `EVAL`) has none.
+    pub(crate) source_distributions: WorldTable<ValueMap>,
     /// The module's other file-scope bare names — `constant`s and sigilless
     /// declarations its own routines close over — keyed the same way as
     /// `package_type_aliases`, and lost for the same reason. Consulted by
@@ -299,6 +304,7 @@ impl ModuleWorld {
             cur_repo: self.cur_repo.share(),
             module_packages: self.module_packages.share(),
             package_distributions: self.package_distributions.share(),
+            source_distributions: self.source_distributions.share(),
             module_scope_lexicals: self.module_scope_lexicals.share(),
             module_source_packages: self.module_source_packages.share(),
             unit_module_packages: self.unit_module_packages.share(),
@@ -357,11 +363,19 @@ pub(crate) struct ModuleState {
     /// they would lose a family they had a perfectly good import of.
     pub(crate) unscoped_import_units:
         std::sync::Arc<HashMap<Symbol, HashMap<Symbol, HashSet<Symbol>>>>,
-    /// The repository specs `CompUnit::RepositoryRegistry.use-repository`
-    /// added, in order. Unlike a `use lib`, which is lexical to the unit that
+    /// The links `CompUnit::RepositoryRegistry.use-repository` put at the
+    /// head of `$*REPO`'s chain, in order. Unlike a `use lib`, which is lexical to the unit that
     /// says it, the registry changes `$*REPO` for good: a parse-time load
     /// that restores `$*REPO` afterwards re-applies the ones its load added.
-    pub(crate) used_repository_specs: Vec<String>,
+    pub(crate) used_repositories: Vec<Value>,
+    /// The module `$*REPO`'s chain is being consulted for (ADR-20604): a
+    /// built-in link's `need` reached meanwhile only continues the walk
+    /// (`Interpreter::consulting_repo_need`). `None` outside a consultation.
+    pub(crate) repo_consultation: Option<String>,
+    /// Modules the compile-time loader consulted the chain for, each once:
+    /// the `use`'s own run in position takes its token instead of asking the
+    /// chain a second time for the same statement.
+    pub(crate) parse_time_repo_consulted: Vec<String>,
     /// Bundled-battery module search paths (`modules/<Dist>/lib` shipped
     /// alongside the binary). Searched *after* every link of `$*REPO`'s chain so the
     /// bundle is the lowest-priority source — an explicit `-I`/`MUTSULIB` path,
@@ -855,7 +869,9 @@ impl ModuleState {
             operator_import_units: Default::default(),
             unscoped_import_units: Default::default(),
             operator_import_gen: 0,
-            used_repository_specs: Vec::new(),
+            used_repositories: Vec::new(),
+            repo_consultation: None,
+            parse_time_repo_consulted: Vec::new(),
             bundled_lib_paths: std::sync::OnceLock::new(),
             require_propagates_missing_module: false,
             preload_modules: Vec::new(),
@@ -946,7 +962,9 @@ impl ModuleState {
             operator_import_units: self.operator_import_units.clone(),
             unscoped_import_units: self.unscoped_import_units.clone(),
             operator_import_gen: self.operator_import_gen,
-            used_repository_specs: self.used_repository_specs.clone(),
+            used_repositories: self.used_repositories.clone(),
+            repo_consultation: None,
+            parse_time_repo_consulted: Vec::new(),
             bundled_lib_paths: self.bundled_lib_paths.clone(),
             require_propagates_missing_module: false,
             preload_modules: Vec::new(),

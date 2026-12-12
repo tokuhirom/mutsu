@@ -95,7 +95,21 @@ pub(crate) fn push_package_path(name: &str) -> PackagePathGuard {
     PACKAGE_PATH.with(|p| {
         p.borrow_mut().push(strip_global_prefix(name).to_string());
     });
+    PACKAGE_BODY_NEXT.with(|next| next.set(true));
     PackagePathGuard
+}
+
+thread_local! {
+    /// A package-like declarator's path was just pushed: the next scope
+    /// [`super::push_scope`] opens is its body.
+    static PACKAGE_BODY_NEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the scope being opened is the body of the package-like
+/// declarator whose path was pushed last, clearing the mark.
+// Cost: O(1).
+pub(in crate::parser) fn take_package_body_next() -> bool {
+    PACKAGE_BODY_NEXT.with(|next| next.replace(false))
 }
 
 pub(crate) struct PackagePathGuard;
@@ -105,6 +119,7 @@ impl Drop for PackagePathGuard {
         PACKAGE_PATH.with(|p| {
             p.borrow_mut().pop();
         });
+        PACKAGE_BODY_NEXT.with(|next| next.set(false));
     }
 }
 

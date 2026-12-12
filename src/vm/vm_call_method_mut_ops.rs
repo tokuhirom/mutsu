@@ -268,6 +268,10 @@ impl Interpreter {
         {
             self.pun_memoized_parametric_receiver(receiver_idx, name.sym);
             self.current_routine_receiver(receiver_idx);
+        } else if Self::is_meta_modifier(code, modifier_idx)
+            && let Some(receiver_idx) = self.stack.len().checked_sub(arity as usize + 1)
+        {
+            self.current_aggregate_receiver(receiver_idx);
         }
         // A raw `VMArray`/`VMHash` receiver has no methods (ADR-12666).
         if let Some(target_idx) = self.stack.len().checked_sub(arity as usize + 1)
@@ -939,14 +943,6 @@ impl Interpreter {
         if let Some(result) = self.try_sequence_role_delegate(&target, method_sym, &args) {
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "native");
             self.stack.push(result?);
-            return Ok(());
-        }
-        if method == "message"
-            && args.is_empty()
-            && let ValueView::Instance { attributes, .. } = target.view()
-            && let Some(msg) = attributes.as_map().get("__mutsu_thrown_message")
-        {
-            self.stack.push(msg.clone());
             return Ok(());
         }
         // ADR-0070 at the mutable OPCODE entry. The push/append/unshift/prepend

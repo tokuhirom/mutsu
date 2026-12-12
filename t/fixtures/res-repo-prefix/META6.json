@@ -1,0 +1,1 @@
+{"name":"ResRepoPrefix","version":"0.1","auth":"zef:mutsu","resources":["here","nope"],"provides":{"ResRepoPrefix":"lib/ResRepoPrefix.rakumod"}}
