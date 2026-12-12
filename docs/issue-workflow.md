@@ -211,7 +211,7 @@ branch name you will push — unique, and it turns up again on the eventual PR.
 #### You do not add the label — the claim comment does
 
 `.github/workflows/claim-label.yml` derives the label from the log: it replays
-an issue's comments on every new one and makes the label agree — any live claim
+an issue's comments whenever a comment starting with `Claiming:` or `Releasing:` is posted, edited or deleted (and every three hours) and makes the label agree — any live claim
 and the issue carries `working`, none and it does not. Adding or removing it by
 hand is harmless (the run is idempotent) but unnecessary, and forgetting it no
 longer costs anything.
