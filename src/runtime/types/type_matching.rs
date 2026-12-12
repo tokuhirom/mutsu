@@ -2850,7 +2850,8 @@ impl Interpreter {
     }
 }
 
-/// Whether `value`, a plain `Int` / `Num` / `Str` / `Bool` (or a built-in
+/// Whether `value`, a plain `Int` / `Num` / `Str` / `Bool` / `Rat` / `FatRat` /
+/// `Complex` (or a built-in
 /// aggregate, pair or code value, for the few names those always are),
 /// trivially satisfies
 /// `constraint` because the constraint names one of the value's own core types
@@ -2865,8 +2866,8 @@ impl Interpreter {
 pub(crate) fn is_core_scalar_check_name(name: &str) -> bool {
     matches!(
         name,
-        "Int" | "UInt" | "Num" | "Str" | "Bool" | "Numeric" | "Real" | "Cool" | "Any" | "Mu" | "int"
-            | "num" | "Callable" | "Pair"
+        "Int" | "UInt" | "Num" | "Str" | "Bool" | "Rat" | "FatRat" | "Rational" | "Complex"
+            | "Numeric" | "Real" | "Cool" | "Any" | "Mu" | "int" | "num" | "Callable" | "Pair"
     )
 }
 
@@ -2895,6 +2896,17 @@ fn core_scalar_satisfies(constraint: &str, value: &Value) -> bool {
             name,
             "Bool" | "Int" | "UInt" | "Numeric" | "Real" | "Cool" | "Any" | "Mu"
         ),
+        // A `Rat` / `FatRat` does `Rational`, hence `Real` and `Numeric`; a
+        // `Complex` is `Numeric` but not `Real`.
+        ValueView::Rat(..) => matches!(
+            name,
+            "Rat" | "Rational" | "Numeric" | "Real" | "Cool" | "Any" | "Mu"
+        ),
+        ValueView::FatRat(..) => matches!(
+            name,
+            "FatRat" | "Rational" | "Numeric" | "Real" | "Cool" | "Any" | "Mu"
+        ),
+        ValueView::Complex(..) => matches!(name, "Complex" | "Numeric" | "Cool" | "Any" | "Mu"),
         // A built-in aggregate, pair or code value is a concrete `Any` (never a
         // `Junction`, which has its own view); a code value is `Callable`.
         // These are what a binder asks of an untyped or `&`-sigil parameter.
