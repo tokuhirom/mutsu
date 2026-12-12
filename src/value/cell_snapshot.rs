@@ -43,7 +43,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use super::cell_publish::PUB_EMPTY;
 use super::container_lock::{ContainerStructGuard, multi_mutator_threads_live};
 use super::{ArrayData, ArrayKind, ContainerCell, HashData, Value, ValueView};
 
@@ -368,7 +367,6 @@ impl ContainerCell {
         if is_snapshot_word(current) && !snapshot_is_stale(current) {
             return;
         }
-        debug_assert!(current == PUB_EMPTY || is_snapshot_word(current));
         // Each arm checks eligibility and the threshold before copying.
         // `seen` is read before the copy is taken: the stripes held above
         // exclude every writer of the node anyway, but a bump that raced in
@@ -482,7 +480,7 @@ mod tests {
 
     #[test]
     fn snapshot_words_are_not_values_or_sentinels() {
-        assert!(!is_snapshot_word(PUB_EMPTY));
+        assert!(!is_snapshot_word(super::super::cell_publish::PUB_EMPTY));
         assert!(!is_snapshot_word(Value::Int(7).nanbox_bits()));
         assert!(is_snapshot_word(0x1000 | ARRAY_TAG));
         assert!(is_snapshot_word(0x1000 | HASH_TAG));

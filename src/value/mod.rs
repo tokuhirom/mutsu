@@ -1227,13 +1227,13 @@ pub struct ContainerCell {
     /// [`ContainerCell::lock`] / [`ContainerCell::get_mut`], which keep
     /// `published` in step with it (ADR-8069, `cell_publish`).
     slot: Mutex<Value>,
-    /// A lock-free copy of `slot` for cross-thread readers, when the value is
-    /// a payload-free word (ADR-8069 slice 1, `cell_publish`).
+    /// The bits of `slot`'s word, a snapshot word or a sentinel (ADR-8069
+    /// and its `bound` amendment, folded into one word by #21146;
+    /// `cell_publish`). A payload-free word is read back as the cell's value
+    /// once a second mutator thread exists; any other value's bits are only
+    /// compared, so a holder of a value can ask "does the cell still hold
+    /// this?" without the mutex (`cell_bound`).
     published: std::sync::atomic::AtomicU64,
-    /// The bits of `slot`'s word, whatever it holds, so a holder of a value
-    /// can ask "does the cell still hold this?" without the mutex
-    /// (`cell_bound`). Only ever compared, never turned back into a value.
-    bound: std::sync::atomic::AtomicU64,
     /// The cell's name, readonly code and flags, and the side box holding
     /// the fields almost no cell gives a value: the `of`-constraint, the
     /// QuantHash weight, the `is default` value and the snapshot counters
@@ -1321,11 +1321,10 @@ pub struct CellWhere {
 
 impl ContainerCell {
     pub fn new(value: Value) -> Self {
-        let bound = std::sync::atomic::AtomicU64::new(value.nanbox_bits());
+        let published = std::sync::atomic::AtomicU64::new(value.nanbox_bits());
         Self {
             slot: Mutex::new(value),
-            published: std::sync::atomic::AtomicU64::new(cell_publish::PUB_EMPTY),
-            bound,
+            published,
             meta: cell_meta::CellMeta::new(),
         }
     }

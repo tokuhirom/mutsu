@@ -246,13 +246,13 @@ impl Drop for CellMeta {
 mod tests {
     use super::*;
 
-    /// #21146: `slot` (16 B), `published`, `bound` and this word. Folding
-    /// `bound` into `published` (the ADR-8069 amendment) takes it to 32 B.
+    /// #21146: `slot` (16 B), `published` (with `bound` folded in, the
+    /// ADR-8069 amendment) and this word.
     #[test]
     fn container_cell_size() {
         assert_eq!(std::mem::size_of::<CellMeta>(), 8);
         assert!(
-            std::mem::size_of::<super::super::ContainerCell>() <= 40,
+            std::mem::size_of::<super::super::ContainerCell>() <= 32,
             "ContainerCell is {} B",
             std::mem::size_of::<super::super::ContainerCell>()
         );
