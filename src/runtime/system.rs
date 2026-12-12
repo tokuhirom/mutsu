@@ -370,17 +370,21 @@ impl Interpreter {
         crate::parser::set_parser_program_path(self.io.program_path.clone());
         // An EVAL'd `use` loads as the EVAL's parse reaches it (ADR-17558).
         // While the parse runs, a `BEGIN` it runs reads the EVAL unit's
-        // pending `$*CU` (#20242); no source syntax is captured for it.
-        let unit_parse = crate::unit_source_text::UnitParseGuard::enter(false);
+        // pending `$*CU` (#20242). The EVAL's own parse retains its source
+        // syntax for `$*CU` (ADR-17558 §7.24): a re-parse of the source would
+        // not know the caller's operators and routines.
+        let unit_parse = crate::unit_source_text::UnitParseGuard::enter(true);
         let (parse_result, already_run_begins) = self.parse_with_loader(|| {
-            crate::parser::parse_program_with_operators_and_user_subs(
-                src,
-                op_names,
-                op_assoc,
-                &user_sub_names,
-                &user_type_names,
-                &user_value_term_names,
-            )
+            crate::parse_dispatch::parse_retaining_unit_syntax(src, || {
+                crate::parser::parse_program_with_operators_and_user_subs(
+                    src,
+                    op_names,
+                    op_assoc,
+                    &user_sub_names,
+                    &user_type_names,
+                    &user_value_term_names,
+                )
+            })
         });
         drop(unit_parse);
         crate::parser::clear_parser_lib_paths();
