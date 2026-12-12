@@ -167,6 +167,8 @@ pub(in crate::value) enum Kind {
     ContainerRef,
     ContainerRefItemized,
     ContainerRefBoundItemized,
+    /// A `:=` binding of a `$` name to a non-Scalar container (ADR-0097 §18).
+    ContainerRefBoundDecont,
     ContainerView,
     Promise,
     Channel,
@@ -496,6 +498,7 @@ unsafe fn payload_op(kind: Kind, bits: u64, op: PayloadOp) {
             Kind::ContainerRef
             | Kind::ContainerRefItemized
             | Kind::ContainerRefBoundItemized
+            | Kind::ContainerRefBoundDecont
             | Kind::ContainerView => gc_op::<crate::value::ContainerCell>(bits, op),
             Kind::Promise => gc_op::<(Mutex<PromiseState>, Condvar)>(bits, op),
             Kind::Channel => gc_op::<(Mutex<ChannelState>, Condvar)>(bits, op),

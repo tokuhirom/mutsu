@@ -1161,6 +1161,14 @@ impl Interpreter {
             && let Some(target) = target_slot
                 .and_then(|slot| self.locals.get(slot as usize).cloned())
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
+                // A `:=`-bound Seq sits in its binding's holder (ADR-0097 §19).
+                .map(|t| {
+                    if t.is_bound_decont_holder() {
+                        t.deref_container()
+                    } else {
+                        t
+                    }
+                })
         {
             if matches!(target.view(), ValueView::Seq(body)
                 if body.has_element_containers() || !body.has_deferred_source())
