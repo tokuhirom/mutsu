@@ -260,8 +260,7 @@ pub(crate) mod flags {
     /// treat it on their own terms.
     pub(crate) const ROUTINE_OWNED: u32 = 1 << 1;
     /// A *shadow metadata* key: `__mutsu_type::<name>` (a typed lexical's
-    /// constraint) or `__mutsu_hash_key_type::<name>` (an object hash's key
-    /// type). Nothing can observe one except
+    /// constraint). Nothing can observe one except
     /// through `<name>` itself, so every consumer decides it by that subject
     /// ([`super::Symbol::shadow_meta_subject`]).
     pub(crate) const SHADOW_META: u32 = 1 << 2;

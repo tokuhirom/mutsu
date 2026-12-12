@@ -2,8 +2,8 @@
 //!
 //! A `unit module`'s body runs in its loader's env. Its file-scope lexicals
 //! move out of that env into `unit_lexicals` when the load ends, but their
-//! declared element and key types live in env metadata lanes
-//! (`__mutsu_type::%seen`, `__mutsu_hash_key_type::%seen`) under qualified
+//! declared element types live in env metadata lanes
+//! (`__mutsu_type::%seen`; a key type now travels on the hash) under qualified
 //! names, which nothing took out. They stayed in the importer's env, so the
 //! next module declaring a same-named typed hash overwrote them, and the first
 //! module's routines checked their stores against the second module's types:

@@ -169,9 +169,9 @@ pub(crate) struct TypeState {
     // Array/Hash element defaults are embedded in `ArrayData.default` /
     // `HashData.default`.
     // An object hash's key type (`%h{Str}`) is carried by `HashData::key_type`
-    // on the value and, for the name-keyed lane, by the env-scoped
-    // `__mutsu_hash_key_type::<name>` entry — the process-global side table
-    // that used to mirror it was retired with ADR-0042 slice 3.
+    // on the value alone (#21148) — the process-global side table that used
+    // to mirror it was retired with ADR-0042 slice 3, and its env-scoped
+    // name-keyed lane with ADR-0097 slice 2.
     // Array/Hash/Set/Bag/Mix type metadata and object-hash original keys are
     // embedded in their backing data structs (ArrayData/HashData/SetData/
     // BagData/MixData) — no side tables.

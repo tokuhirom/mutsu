@@ -1126,3 +1126,19 @@ Range, iterable instances, captured bindings and package-scope names still
 need a binding-owned runtime descriptor or a value tag. Those are the next
 remaining cases. The same dynamic-value caveat applies to `bound` in §13.3
 and should be checked before folding it into a compile-time flag.
+
+## 19. `hash_key_type` needed no descriptor: the key type is the hash's (#21148, 2026-12-13)
+
+§10 grouped `hash_key_type` with `type` as a namespace whose by-name readers
+would keep it alive. It is a different shape. An object hash already carries
+its key type (`HashData::key_type`, or a shaped hash's dimensions in its
+`declared_type`), every assignment re-tags the new contents from the
+variable's constraint, and a bind cannot change it, because binding a hash
+of another key type fails the type check. So the record only ever repeated a
+fact of the value. Every reader now asks the hash: the slot's for a slot the
+code declares, the one the name resolves to otherwise, the class registry for
+an attribute. The typed declaration tags its slot's hash before its own
+store, which reads the key type back from it. `MetaNs::HashKeyType`, its
+lane saves and restores, its call-local key and its shadow-meta prefix are
+deleted. `type` and `constant_var` keep their records; §10's analysis of
+them stands.

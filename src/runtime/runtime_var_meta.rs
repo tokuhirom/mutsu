@@ -362,9 +362,8 @@ impl Interpreter {
     /// Re-attach the key type of an object hash that is being bound to a `%`
     /// parameter whose own declaration says nothing about keys.
     ///
-    /// Object-hash-ness lives in two places: `HashData::key_type` on the value,
-    /// and the env-scoped `__mutsu_hash_key_type::` metadata every subscript
-    /// path consults by name. Binding `my %o{Mu}` to a plain
+    /// Object-hash-ness lives on the value (`HashData::key_type`), which every
+    /// subscript path reads (#21148). Binding `my %o{Mu}` to a plain
     /// `sub f(%h)` parameter registered `%h` with the implicit value type `Any`
     /// and NO key type — which both hid the object-hash keying from `%h`'s
     /// subscripts (they stringified the key object, warning
@@ -671,8 +670,8 @@ impl Interpreter {
     }
 
     /// Latch [`Self::env_type_constraint_seen`] and record `name_sym` in
-    /// [`ENV_TYPE_CONSTRAINT_NAMES`]. Called at every `__mutsu_type::*` /
-    /// `__mutsu_hash_key_type::*` env-insert site, which is why a gate may
+    /// [`ENV_TYPE_CONSTRAINT_NAMES`]. Called at every `__mutsu_type::*`
+    /// env-insert site, which is why a gate may
     /// trust a clear bit: no insert can have happened without passing here.
     #[inline(always)]
     pub(crate) fn mark_env_type_constraint_seen_for(name_sym: Symbol) {
@@ -919,7 +918,7 @@ impl Interpreter {
 
     /// The key type of an object-hash *attribute* (`has Callable %!Conv{Mu:U}`)
     /// referenced as `%!Conv` / `%.Conv` inside a method. The lexical
-    /// `__mutsu_hash_key_type::` lane cannot carry this — an attribute is not
+    /// variable's own hash cannot carry this — an attribute is not
     /// a lexical and its declared type lives in the class registry — so
     /// resolve it against the current `self`'s class, exactly as
     /// `scalar_attr_type_constraint` does for typed scalar attributes. The
