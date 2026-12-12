@@ -5,7 +5,7 @@ use Test;
 # `RakuAST::Statement::LanguageVersion`, a hand-built one evaluates, and the
 # revision it names is in effect for the code after it.
 
-plan 6;
+plan 7;
 
 {
     my $ast = Q[use v6.e.PREVIEW; 42].AST;
@@ -24,5 +24,6 @@ plan 6;
 
 is EVAL('use v6.e.PREVIEW; nano ~~ Int'), True,
     'a 6.e routine is there after use v6.e.PREVIEW';
+is EVAL('nano ~~ Int'), True, 'an EVAL in a 6.e unit knows nano as a routine';
 lives-ok { EVAL 'use v6.d' }, 'a unit holding only the version statement runs';
 is EVAL('use v6; 1 + 1'), 2, 'use v6 alone is no module load';
