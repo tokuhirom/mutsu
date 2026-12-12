@@ -4,7 +4,8 @@ use super::*;
 use crate::ast::var_marks::TermMark;
 
 impl Compiler {
-    pub(super) fn compile_synthetic_stmt(&mut self, stmts: &[Stmt]) {
+    /// `destructure`: `stmts` are a [`Stmt::DestructureGroup`]'s.
+    pub(super) fn compile_synthetic_stmt(&mut self, stmts: &[Stmt], destructure: bool) {
         // Detect `:=` bind context via a bound declaration: the parser wraps `my @a :=
         // expr` (and the `%`/`$` forms) in a SyntheticBlock that starts with
         // it. The VarDecl compilation reads the mark and emits
@@ -37,7 +38,7 @@ impl Compiler {
             }
             // The sunk result list of `my ($a, $b) = ...` (see
             // `destructure_lane.rs`): building and sinking it observes nothing.
-            if Self::destructure_result_is_unobservable(stmts, s) {
+            if destructure && Self::destructure_result_is_unobservable(stmts, s) {
                 continue;
             }
             self.compile_stmt_discarding_value(s);

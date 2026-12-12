@@ -145,25 +145,12 @@ pub(crate) fn scope_statements(stmts: &[Stmt]) -> Vec<&Stmt> {
     collector.0
 }
 
-/// Whether `body` is the desugaring of a `my (...) = RHS` / `my (...) := RHS`
-/// destructuring declaration: it opens with the staging-temp declaration,
-/// wrapped in a bound block in binding mode.
-// Cost: O(s), s = statements of `body` before the staging temporary.
-pub(crate) fn is_destructure_block(body: &[Stmt]) -> bool {
-    fn is_tmp_decl(stmt: &Stmt) -> bool {
-        matches!(stmt, Stmt::VarDecl { name, .. }
-            if name == "@__destructure_tmp__" || name == "%__destructure_tmp__")
-    }
-    // Plain targets are predeclared (default-initialized) ahead of the temp so
-    // the RHS sees them; skip those leading declarations.
-    let is_predecl =
-        |s: &Stmt| matches!(s, Stmt::VarDecl { name, .. } if !name.contains("__destructure_tmp__"));
-    match body.iter().find(|s| !is_predecl(s)) {
-        // The temp of a `:=` declarator list is a bind group.
-        Some(Stmt::SyntheticBlock(inner) | Stmt::BindGroup(inner)) => {
-            matches!(inner.as_slice(), [decl] if is_tmp_decl(decl))
-        }
-        Some(first) => is_tmp_decl(first),
-        None => false,
-    }
+/// The destructuring declaration whose expansion is `stmts`
+/// ([`Stmt::DestructureGroup`]): the predeclared targets, the staging
+/// temporary (`@__destructure_tmp__` / `%__destructure_tmp__`, wrapped in a
+/// bind group in binding mode), the per-target steps and the result list. The
+/// one producer of the variant.
+// Cost: O(1).
+pub(crate) fn destructure_group(stmts: Vec<Stmt>) -> Stmt {
+    Stmt::DestructureGroup(stmts)
 }
