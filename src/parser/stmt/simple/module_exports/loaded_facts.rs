@@ -25,6 +25,10 @@ pub(crate) fn register_loaded_unit_facts(module: &str, import_tags: Option<&[Str
         return;
     };
     apply_loaded_exports(facts.exports);
+    // The types the loaded unit made visible (ADR-17558 plan A.3).
+    for name in &facts.types {
+        super::register_imported_type(name);
+    }
     for declarator in &facts.declarators {
         let keyword = declarator.keyword.as_str();
         match declarator.directive.as_str() {

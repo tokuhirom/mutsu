@@ -15,6 +15,6 @@ pub(crate) fn register_import_tags(module: &str, tags: &[String]) {
         return;
     }
     if let Some(scan) = find_and_scan_module(module) {
-        apply_scan_types(&scan, Some(tags));
+        apply_scan_types(&scan, Some(tags), true);
     }
 }

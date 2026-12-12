@@ -350,13 +350,32 @@ pub(crate) fn register_module_exports(module: &str) {
 /// [`register_module_exports`] for a `use` whose tag list is known to select
 /// the module's `is export` traits; see [`apply_scan_types`].
 pub(crate) fn register_module_exports_with_tags(module: &str, import_tags: Option<&[String]>) {
-    if let Some(exports) = register_module_exports_deferring_routines(module, import_tags) {
-        apply_module_exports(&exports);
+    if let Some(deferred) = register_module_exports_deferring_routines(module, import_tags) {
+        apply_deferred_scan(&deferred);
+    }
+}
+
+/// What [`register_module_exports_deferring_routines`] holds back: the
+/// routines and the type names the scan of a module's source found, which a
+/// `use` the parse loaded takes from the loaded unit instead (ADR-17558 plan
+/// A.3).
+pub(super) struct DeferredScan {
+    pub(super) exports: Vec<InlineModuleExport>,
+    pub(super) types: Vec<String>,
+}
+
+/// Register what [`register_module_exports_deferring_routines`] held back.
+// Cost: O(e * n + t), e = the routines, n = built-in operator count, t = the
+// types.
+pub(super) fn apply_deferred_scan(deferred: &DeferredScan) {
+    apply_module_exports(&deferred.exports);
+    for name in &deferred.types {
+        register_imported_type(name);
     }
 }
 
 /// [`register_module_exports_with_tags`] without registering the routines
-/// the scan of `module`'s source found: they are returned, for the caller to
+/// and type names the scan of `module`'s source found: they are returned, for the caller to
 /// register only if the module's loaded unit does not answer for them
 /// (ADR-17558 plan A.3). `None` when there is nothing left to register (no
 /// scan, or a module whose routines were registered from a fixed list).
@@ -364,7 +383,7 @@ pub(crate) fn register_module_exports_with_tags(module: &str, import_tags: Optio
 pub(super) fn register_module_exports_deferring_routines(
     module: &str,
     import_tags: Option<&[String]>,
-) -> Option<Vec<InlineModuleExport>> {
+) -> Option<DeferredScan> {
     record_use_scan_outcome(module, false);
     // Unknown until a scan below says otherwise.
     exported_vars::record(module, None);
@@ -409,13 +428,16 @@ pub(super) fn register_module_exports_deferring_routines(
         // EXPORT with no arguments and fail every Slangify-based module.
         record_use_scan_outcome(module, module != "Slangify" && scan.uses_slangify);
         record_scanned_exports(module, &scan);
-        apply_scan_types(&scan, import_tags);
+        apply_scan_types(&scan, import_tags, false);
         MODULE_DECLARED_TYPES.with(|m| {
             m.borrow_mut()
                 .insert(module.to_string(), Rc::new(scan.type_names.clone()));
         });
         nested_imports::record(&scan);
-        let exports = scan.exports.clone();
+        let deferred = DeferredScan {
+            exports: scan.exports.clone(),
+            types: scan.type_names.clone(),
+        };
         // The scan sees only the HOW's name, so a declarator is taken to build
         // a class until the loaded unit's facts say what its HOW builds
         // (`loaded_facts::register_loaded_unit_facts`).
@@ -425,7 +447,7 @@ pub(super) fn register_module_exports_deferring_routines(
         for keyword in &scan.supersede_keywords {
             register_scoped_supersede_keyword(module, keyword);
         }
-        Some(exports)
+        Some(deferred)
     } else if module == "JSON::Fast" {
         // Nothing on the module ladder supplies `JSON::Fast`, so the native
         // provider (runtime/json.rs) will answer it at runtime — there is no
@@ -463,7 +485,13 @@ pub(super) fn register_module_exports_deferring_routines(
 /// `Some(["Time"])`), and `None` when it is not (`need`, `require`, or a `use`
 /// whose positional arguments go to a `sub EXPORT`), in which case every
 /// tagged enum value is admitted as before.
-fn apply_scan_types(scan: &ModuleScanResult, import_tags: Option<&[String]>) {
+/// `register_types` is false when the caller holds the scan's type names back
+/// ([`DeferredScan`]).
+fn apply_scan_types(
+    scan: &ModuleScanResult,
+    import_tags: Option<&[String]>,
+    register_types: bool,
+) {
     // Replay the scanned module's inline `module Foo { ... is export }` tables
     // so a later `import Foo;` resolves them on a cache hit exactly as it does
     // after a fresh scan.
@@ -481,10 +509,12 @@ fn apply_scan_types(scan: &ModuleScanResult, import_tags: Option<&[String]>) {
     if scan.type_index_incomplete {
         note_type_index_incomplete();
     }
-    for name in &scan.type_names {
-        // The names are already fully composed; a `use` that appears inside
-        // a package block must not compose them a second time.
-        register_imported_type(name);
+    if register_types {
+        for name in &scan.type_names {
+            // The names are already fully composed; a `use` that appears
+            // inside a package block must not compose them a second time.
+            register_imported_type(name);
+        }
     }
     for name in &scan.enum_type_names {
         register_imported_enum_type(name);
@@ -701,7 +731,7 @@ pub(crate) fn register_module_type_names(module: &str) {
         m.borrow_mut().remove(module);
     });
     if let Some(scan) = scan {
-        apply_scan_types(&scan, None);
+        apply_scan_types(&scan, None, true);
         nested_imports::record(&scan);
     } else if !import_is_pragma_like(module) {
         note_type_index_incomplete();
