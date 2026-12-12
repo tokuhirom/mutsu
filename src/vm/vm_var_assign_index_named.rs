@@ -4954,6 +4954,14 @@ impl Interpreter {
                         *inner_val = val.clone();
                         return Ok(());
                     }
+                    // A QuantHash entry takes the store as its own element
+                    // store (#21240).
+                    if !outer_positional
+                        && let Some(done) =
+                            Self::store_into_nested_quanthash(inner_val, &outer_idx, &val)
+                    {
+                        return done;
+                    }
                     if let Some(err) = Self::subscript_descent_refusal_at(
                         inner_val,
                         outer_positional,
