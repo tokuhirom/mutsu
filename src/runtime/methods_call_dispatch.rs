@@ -796,67 +796,20 @@ impl Interpreter {
         if let Some(result) = self.exception_rows_by_owner(&target, method, &args) {
             return result;
         }
-        // A `Failure`'s own methods, and the throw of an unhandled one
-        // (`failure_calls.rs`).
-        if let Some(result) = self.failure_own_method(&target, method, &args) {
-            return result;
-        }
-        // A junction's own methods are `Junction`'s rows (ADR-11276 §9.151).
-        if let Some(result) = self.junction_own_method(&target, method, &args) {
-            return result;
-        }
-        // Junction auto-threading
-        if Self::junction_invocant_autothreads(method)
-            && let ValueView::Junction { kind, values } = target.view()
-        {
-            let mut results = Vec::with_capacity(values.len());
-            for value in values.iter() {
-                results.push(self.call_method_with_values(value.clone(), method, args.clone())?);
-            }
-            return Ok(Value::junction(kind, results));
-        }
-        // A metamethod the type declared (`method ^kind(Mu \\K)`) binds a
-        // Junction by its own parameters, which `maybe_autothread_method_args`
-        // already applied: threading it here again would split `Kind[A | B]`.
-        let junction_indices: Vec<usize> = args
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| a.is_junction_value())
-            .map(|(i, _)| i)
-            .collect();
-        let metamethod_takes_junction = !junction_indices.is_empty()
-            && self
-                .how_metamethod_autothread_indices(&target, method, &args, &junction_indices)?
-                .is_some_and(|threaded| threaded.is_empty());
-        if Self::should_autothread_method(method)
-            && !metamethod_takes_junction
-            && !Self::is_metamodel_primitives(&target)
-            // A built-in metaobject's methods take their arguments as `Mu`.
-            && !matches!(target.view(), ValueView::Instance { class_name, .. }
-                if Self::is_metamodel_how(&class_name))
-            && let Some((idx, kind, values)) = args.iter().enumerate().find_map(|(idx, arg)| {
-                // Tag probe first: a `view()` on a lazy Match would
-                // materialize it just to see it is not a Junction.
-                if !arg.is_junction_value() {
-                    return None;
-                }
-                match arg.view() {
-                    ValueView::Junction { kind, values } => Some((idx, kind, values.clone())),
-                    _ => None,
-                }
-            })
-        {
-            let mut results = Vec::with_capacity(values.len());
-            for value in values.iter() {
-                let mut threaded_args = args.clone();
-                threaded_args[idx] = value.clone();
-                results.push(self.call_method_with_values(
-                    target.clone(),
-                    method,
-                    threaded_args,
-                )?);
-            }
-            return Ok(Value::junction(kind, results));
+        // The dispatch protocol steps (`Failure`, junction autothreading) run
+        // before any method is chosen, as on the opcode entries (ADR-21132 D2).
+        if let Some(answer) = self.dispatch_protocol_steps(
+            crate::vm::vm_dispatch_protocol::ProtocolEntry::Runtime,
+            &crate::vm::vm_dispatch_protocol::ProtocolCall {
+                target: &target,
+                method,
+                method_sym: crate::symbol::Symbol::intern(method),
+                args: &args,
+                modifier: None,
+                quoted: false,
+            },
+        )? {
+            return Ok(answer);
         }
         // A type object's key/value views are `Any`'s `Any(Enumeration)` and
         // `Any:U` rows (ADR-11276 §9.145).
