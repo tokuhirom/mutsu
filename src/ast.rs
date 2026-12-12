@@ -2868,7 +2868,7 @@ pub(crate) enum Stmt {
     /// `use v6`, `use v6.e.PREVIEW`: the unit's language version, as written
     /// after the `v` (`6`, `6.e.PREVIEW`). The parser has already put the
     /// normalized revision in effect; the statement does nothing at run time
-    /// (ADR-15761 family 3: it is not a `Use` of a pseudo-module).
+    /// (#21127: it is not a `Use` of a pseudo-module).
     LanguageVersion { version: String },
     Use {
         module: String,

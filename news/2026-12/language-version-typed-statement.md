@@ -7,5 +7,4 @@ check counted it as a module load. It is now a typed `Stmt::LanguageVersion`
 holding the version as written. The compiler emits nothing for it, and the
 `.AST` view maps it straight to `RakuAST::Statement::LanguageVersion`. Each
 place that used to see it as a `use` was audited, and behaviour is unchanged.
-This is family 3 of the reading (A) work (#15761), recorded in the Proposed
-ADR-21160.
+This is family 4 of the reading (A) work (#15761, ADR-15761's principle).

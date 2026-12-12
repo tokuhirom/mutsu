@@ -1,7 +1,7 @@
 use v6.e.PREVIEW;
 use Test;
 
-# `use v6.X` is a statement of its own (ADR-21160): the `.AST` view gives
+# `use v6.X` is a statement of its own (#21127): the `.AST` view gives
 # `RakuAST::Statement::LanguageVersion`, a hand-built one evaluates, and the
 # revision it names is in effect for the code after it.
 
