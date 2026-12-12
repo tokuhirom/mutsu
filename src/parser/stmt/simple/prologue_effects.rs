@@ -205,35 +205,34 @@ pub(super) fn is_replay(body: &[Stmt]) -> bool {
 }
 
 /// A `use` whose prologue effect no `BEGIN` that may run at parse time can
-/// observe: a language version, a pragma that only steers the parse or the
+/// observe: a pragma that only steers the parse or the
 /// compiler (the ones the compiler compiles to nothing: `nqp`, `soft`,
 /// `customtrait`, `oo`, `class`), and `Test`, whose load defines routines
 /// and prints nothing.
 // Cost: O(1).
 fn is_inert_pragma(module: &str) -> bool {
-    module.starts_with("v6")
-        || matches!(
-            module,
-            "Test"
-                | "strict"
-                | "experimental"
-                | "isms"
-                | "worries"
-                | "precompilation"
-                | "trace"
-                | "MONKEY"
-                | "MONKEY-SEE-NO-EVAL"
-                | "MONKEY-TYPING"
-                | "MONKEY-GUTS"
-                | "MONKEY-BARS"
-                | "MONKEY-SHINE"
-                | "MONKEY-BRAINS"
-                | "nqp"
-                | "soft"
-                | "customtrait"
-                | "oo"
-                | "class"
-        )
+    matches!(
+        module,
+        "Test"
+            | "strict"
+            | "experimental"
+            | "isms"
+            | "worries"
+            | "precompilation"
+            | "trace"
+            | "MONKEY"
+            | "MONKEY-SEE-NO-EVAL"
+            | "MONKEY-TYPING"
+            | "MONKEY-GUTS"
+            | "MONKEY-BARS"
+            | "MONKEY-SHINE"
+            | "MONKEY-BRAINS"
+            | "nqp"
+            | "soft"
+            | "customtrait"
+            | "oo"
+            | "class"
+    )
 }
 
 /// Whether the bareword `word` names a type the parse knows: a core type, a

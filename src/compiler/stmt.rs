@@ -5103,9 +5103,10 @@ impl Compiler {
                     site: 0,
                 });
             }
+            // The parser put the language version in effect; nothing runs.
+            Stmt::LanguageVersion { .. } => {}
             Stmt::Use { module, .. }
-                if module == "v6"
-                    || module == "customtrait"
+                if module == "customtrait"
                     || module == "isms"
                     || module == "nqp"
                     || module == "soft"

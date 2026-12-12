@@ -2865,6 +2865,13 @@ pub(crate) enum Stmt {
         /// Written as a listop, without parentheses; see [`Expr::Call`].
         listop: bool,
     },
+    /// `use v6`, `use v6.e.PREVIEW`: the unit's language version, as written
+    /// after the `v` (`6`, `6.e.PREVIEW`). The parser has already put the
+    /// normalized revision in effect; the statement does nothing at run time
+    /// (#21127: it is not a `Use` of a pseudo-module).
+    LanguageVersion {
+        version: String,
+    },
     Use {
         module: String,
         arg: Option<Expr>,

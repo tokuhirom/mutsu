@@ -336,7 +336,7 @@ mod tests {
 
     #[test]
     fn pragmas_and_test_are_not_preloaded() {
-        for name in ["v6", "lib", "strict", "MONKEY-TYPING", "Test"] {
+        for name in ["lib", "strict", "MONKEY-TYPING", "Test"] {
             assert!(
                 preloadable_module(&use_stmt(name)).is_none(),
                 "{name} should not be preloaded"
