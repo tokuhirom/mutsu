@@ -69,7 +69,7 @@ pub(in crate::parser) use begin_at_parse::{
     restore_unit_effects_seen, restore_unit_state_keeping_begin_values, run_unit_begin_value,
     run_unit_will_begins, take_parse_time_uses, take_unit_effects_seen, unit_constant,
     unit_declares_nothing, unit_declares_var, unit_our_var, unit_pad_models_declarations,
-    unit_parse_time_uses, unit_require_stubs,
+    unit_parse_time_uses, unit_require_stubs, unit_var_value_at_parse,
 };
 pub(in crate::parser) use begin_package_ours::unit_package_our_var;
 pub(in crate::parser) use begin_trace::trace_effect_reason;

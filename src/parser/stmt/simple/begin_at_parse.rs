@@ -266,6 +266,21 @@ impl<'ast> crate::ast_visit::Visit<'ast> for ScopeDeclaredVars<'_> {
     }
 }
 
+/// The value a parse-time `BEGIN` left in the unit's plain top-level
+/// variable `name` (the compiler's name), if the unit pad holds one
+/// (`UNIT_VARS`): `BEGIN my $t = &infix:<*>` leaves the routine there, which
+/// a later precedence trait names (`is tighter($t)`, #21262).
+// Cost: O(v), v = the unit's variables.
+pub(in crate::parser) fn unit_var_value_at_parse(name: &str) -> Option<crate::value::Value> {
+    UNIT_VARS.with(|vars| {
+        vars.borrow()
+            .iter()
+            .rev()
+            .find(|(var, _)| var == name)
+            .and_then(|(_, value)| value.clone())
+    })
+}
+
 /// Whether the unit's top-level statements finished so far declare the
 /// variable `name` (the compiler's name), at any depth.
 // Cost: O(1).
