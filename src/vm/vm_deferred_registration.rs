@@ -167,12 +167,19 @@ impl Interpreter {
         if !self.routines().functions.has_pending_base(base) {
             return;
         }
-        let entries = {
+        // The imports of the family run after it registered (ADR-21203
+        // §2.4); both leave the table first, so the registration code sees
+        // nothing pending under the base.
+        let (entries, aliases) = {
             let mut routines = self.routines_mut();
-            crate::runtime::cow_table_mut(&mut routines.functions).take_pending_base(base)
+            let table = crate::runtime::cow_table_mut(&mut routines.functions);
+            (table.take_pending_base(base), table.take_aliases_base(base))
         };
         for entry in entries {
             self.replay_pending_registration(entry);
+        }
+        for alias in aliases {
+            self.replay_import_alias(alias);
         }
     }
 
@@ -183,12 +190,16 @@ impl Interpreter {
         if !self.routines().functions.has_pending() {
             return;
         }
-        let entries = {
+        let (entries, aliases) = {
             let mut routines = self.routines_mut();
-            crate::runtime::cow_table_mut(&mut routines.functions).take_pending_under(package)
+            let table = crate::runtime::cow_table_mut(&mut routines.functions);
+            (table.take_pending_under(package), table.take_aliases_under(package))
         };
         for entry in entries {
             self.replay_pending_registration(entry);
+        }
+        for alias in aliases {
+            self.replay_import_alias(alias);
         }
     }
 
@@ -221,12 +232,16 @@ impl Interpreter {
         if !self.routines().functions.has_pending() {
             return;
         }
-        let entries = {
+        let (entries, aliases) = {
             let mut routines = self.routines_mut();
-            crate::runtime::cow_table_mut(&mut routines.functions).take_all_pending()
+            let table = crate::runtime::cow_table_mut(&mut routines.functions);
+            (table.take_all_pending(), table.take_all_aliases())
         };
         for entry in entries {
             self.replay_pending_registration(entry);
+        }
+        for alias in aliases {
+            self.replay_import_alias(alias);
         }
     }
 

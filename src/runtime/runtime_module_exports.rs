@@ -1117,6 +1117,7 @@ impl Interpreter {
         }
 
         let mut monkey_see_no_eval_def: Option<Arc<FunctionDef>> = None;
+        let mut deferred_import = None;
         for (name, symbol_tags) in merged_subs {
             // MANDATORY exports are always imported regardless of requested tags
             let is_mandatory = symbol_tags.contains("MANDATORY");
@@ -1126,11 +1127,6 @@ impl Interpreter {
             {
                 continue;
             }
-            // ADR-21203: the import reads the exported family's candidates,
-            // so a deferred registration of it registers now.
-            self.materialize_pending_base(Symbol::intern(
-                crate::runtime::dispatch_resolve::function_key_base_name(&name),
-            ));
             let is_operator = matches!(
                 name.split_once(":<").map(|(category, _)| category),
                 Some("prefix" | "postfix" | "infix" | "circumfix" | "postcircumfix")
@@ -1169,6 +1165,22 @@ impl Interpreter {
                 unit_global_subs: &unit_global_subs,
                 bare_file_module,
             };
+            // ADR-21203 §2.4: a deferred family's import waits for its first
+            // lookup where a replay reproduces it; otherwise the import reads
+            // the family's candidates, so it registers now.
+            if self.try_defer_import_alias(
+                &ctx,
+                &name,
+                &symbol_tags,
+                is_operator,
+                target_pkg,
+                &mut deferred_import,
+            ) {
+                continue;
+            }
+            self.materialize_pending_base(Symbol::intern(
+                crate::runtime::dispatch_resolve::function_key_base_name(&name),
+            ));
             if let Some(def) =
                 self.import_routine_family(&ctx, &name, &symbol_tags, is_operator, target_pkg)
             {

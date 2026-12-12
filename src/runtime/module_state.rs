@@ -354,6 +354,9 @@ pub(crate) struct ModuleState {
     /// documents with declarator docs; consumed by that mainline's
     /// registration deferral (ADR-21203).
     pub(crate) next_mainline_doc_names: rustc_hash::FxHashSet<String>,
+    /// The importer keys each materialized pending import alias installed,
+    /// by base name: a scope restore keeps them (ADR-21203 §2.4).
+    pub(crate) materialized_alias_keys: rustc_hash::FxHashMap<crate::symbol::Symbol, Vec<crate::symbol::Symbol>>,
     /// The compilation units that imported an operator candidate family,
     /// keyed by operator name and then by the candidates' declaring unit. An
     /// operator candidate that a `use` imported is visible only to its
@@ -889,6 +892,7 @@ impl ModuleState {
             registration_deferral: None,
             registration_materializing: 0,
             next_mainline_doc_names: Default::default(),
+            materialized_alias_keys: Default::default(),
             operator_import_units: Default::default(),
             unscoped_import_units: Default::default(),
             operator_import_gen: 0,
@@ -986,6 +990,7 @@ impl ModuleState {
             registration_deferral: None,
             registration_materializing: 0,
             next_mainline_doc_names: Default::default(),
+            materialized_alias_keys: Default::default(),
             operator_import_units: self.operator_import_units.clone(),
             unscoped_import_units: self.unscoped_import_units.clone(),
             operator_import_gen: self.operator_import_gen,

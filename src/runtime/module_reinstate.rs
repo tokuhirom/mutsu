@@ -67,6 +67,7 @@ impl Interpreter {
         if current.has_pending() && functions.would_carry_pending_from(&current) {
             crate::runtime::cow_table_mut(functions).carry_pending_from(&current);
         }
+        self.reinstate_materialized_aliases(functions, &current);
         if self.module.world.module_registered_functions.read().is_empty() {
             return;
         }
@@ -102,8 +103,8 @@ impl Interpreter {
             }
             if functions.has_pending() {
                 let base = crate::runtime::function_table_pending::pending_base_of(*key);
-                if functions.has_pending_base(base) {
-                    if registry.functions.has_pending_base(base)
+                if functions.has_pending_registration_base(base) {
+                    if registry.functions.has_pending_registration_base(base)
                         || !registry.functions.materialized_contains(*key)
                     {
                         continue;
@@ -140,6 +141,41 @@ impl Interpreter {
                 table.take_pending_base(base);
             }
             table.map_mut().extend(missing);
+        }
+    }
+
+    /// Keep the imports a pending alias installed while the scope being left
+    /// ran (ADR-21203 §2.4): they are the importing program's. The
+    /// snapshot's still-pending alias for such a base name goes, and the keys
+    /// the replay installed come back from `current`.
+    // Cost: O(1) when the snapshot has no pending alias; otherwise O(b + k),
+    // b = its aliased base names, k = the keys their replays installed.
+    fn reinstate_materialized_aliases(
+        &mut self,
+        functions: &mut std::sync::Arc<crate::runtime::function_table::FunctionTable>,
+        current: &crate::runtime::function_table::FunctionTable,
+    ) {
+        if !functions.has_pending() || self.module.materialized_alias_keys.is_empty() {
+            return;
+        }
+        let revived: Vec<Symbol> = self
+            .module
+            .materialized_alias_keys
+            .keys()
+            .copied()
+            .filter(|base| functions.has_pending_alias_base(*base) && !current.has_pending_alias_base(*base))
+            .collect();
+        if revived.is_empty() {
+            return;
+        }
+        let table = crate::runtime::cow_table_mut(functions);
+        for base in revived {
+            table.take_aliases_base(base);
+            for key in &self.module.materialized_alias_keys[&base] {
+                if let Some(def) = current.get_materialized(*key) {
+                    table.map_mut().insert(*key, def.clone());
+                }
+            }
         }
     }
 

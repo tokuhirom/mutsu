@@ -111,7 +111,7 @@ impl FunctionTable {
     // Cost: O(1).
     #[inline]
     pub(crate) fn has_pending(&self) -> bool {
-        self.pending.is_some()
+        self.pending.is_some() || self.aliases.is_some()
     }
 
     /// Whether a registration is pending under `base`.
@@ -119,17 +119,25 @@ impl FunctionTable {
     #[inline]
     pub(crate) fn has_pending_base(&self, base: Symbol) -> bool {
         self.pending.as_ref().is_some_and(|p| p.contains_key(&base))
+            || self.has_pending_alias_base(base)
+    }
+
+    /// Whether a registration (not an import alias) is pending under `base`.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn has_pending_registration_base(&self, base: Symbol) -> bool {
+        self.pending.as_ref().is_some_and(|p| p.contains_key(&base))
     }
 
     /// Whether `other` holds the very same pending registrations (both none,
     /// or one shared map).
     // Cost: O(1).
     pub(crate) fn same_pending(&self, other: &FunctionTable) -> bool {
-        match (&self.pending, &other.pending) {
+        (match (&self.pending, &other.pending) {
             (None, None) => true,
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
             _ => false,
-        }
+        }) && self.same_aliases(other)
     }
 
     /// Whether `key` is registered, looking at materialized entries only.
@@ -149,6 +157,9 @@ impl FunctionTable {
     /// probe, so a restore that carries nothing never copies a shared table.
     // Cost: O(1) when the pending maps are shared; otherwise O(p).
     pub(crate) fn would_carry_pending_from(&self, other: &FunctionTable) -> bool {
+        if other.aliases.is_some() && !self.same_aliases(other) {
+            return true;
+        }
         let Some(theirs) = other.pending.as_ref() else {
             return false;
         };
@@ -173,15 +184,16 @@ impl FunctionTable {
     // Cost: O(1) when `other` has nothing pending; otherwise O(p), p = its
     // pending entries.
     pub(crate) fn carry_pending_from(&mut self, other: &FunctionTable) -> bool {
+        let carried_aliases = self.carry_aliases_from(other);
         let Some(theirs) = other.pending.as_ref() else {
-            return false;
+            return carried_aliases;
         };
         if self
             .pending
             .as_ref()
             .is_some_and(|ours| Arc::ptr_eq(ours, theirs))
         {
-            return false;
+            return carried_aliases;
         }
         let mut carried = false;
         for (base, entries) in theirs.iter() {
@@ -197,7 +209,7 @@ impl FunctionTable {
         if carried {
             self.renew_version();
         }
-        carried
+        carried || carried_aliases
     }
 
     /// Whether this table already has `entry`'s declaration, registered or
@@ -225,6 +237,7 @@ impl FunctionTable {
             .iter()
             .flat_map(|p| p.values().flatten())
             .any(|e| e.installs_under(package))
+            || self.has_alias_under(package)
     }
 
     /// Take the pending registrations that install a key directly under
@@ -262,6 +275,7 @@ impl FunctionTable {
                 p.get(&pending_base_of(key))
                     .is_some_and(|entries| entries.iter().any(|e| e.installs_exact(key)))
             })
+            || self.alias_installs_exact(key)
     }
 
     /// Record `idx` as a deferred op of the declaration installing `key`,
@@ -288,6 +302,17 @@ impl FunctionTable {
         }
         entries.push(entry);
         true
+    }
+
+    /// The `multi` flags of the registrations pending under `base` that
+    /// install `key` (a plain routine's key, or a `multi`'s family).
+    // Cost: O(e), e = entries pending under `base`.
+    pub(crate) fn pending_registrations_for(&self, base: Symbol, key: Symbol) -> Vec<bool> {
+        self.pending
+            .as_ref()
+            .and_then(|p| p.get(&base))
+            .map(|entries| entries.iter().filter(|e| e.key == key).map(|e| e.multi).collect())
+            .unwrap_or_default()
     }
 
     /// Take every registration pending under `base`.
@@ -334,6 +359,7 @@ impl FunctionTable {
                 .iter()
                 .flat_map(|p| p.values().flatten().flat_map(PendingRegistration::keys)),
         )
+        .chain(self.alias_keys())
     }
 
     /// The keys (a `multi`'s family) the pending registrations will install,
@@ -343,6 +369,7 @@ impl FunctionTable {
         self.pending
             .iter()
             .flat_map(|p| p.values().flatten().flat_map(|e| e.keys().copied()))
+            .chain(self.alias_keys().copied())
     }
 
     /// The number of materialized entries; see [`Self::keys_materialized`].
@@ -361,10 +388,10 @@ impl FunctionTable {
 
     #[cfg(debug_assertions)]
     pub(super) fn debug_assert_key_materialized(&self, key: &Symbol) {
-        if let Some(pending) = &self.pending {
+        if self.has_pending() {
             let base = pending_base_of(*key);
             assert!(
-                !pending.contains_key(&base),
+                !self.has_pending_base(base),
                 "function table read of `{key}` while a registration under base `{base}` \
                  is pending (ADR-21203: materialize at the choke point first)"
             );
@@ -378,7 +405,7 @@ impl FunctionTable {
     #[cfg(debug_assertions)]
     pub(super) fn debug_assert_all_materialized(&self) {
         assert!(
-            self.pending.is_none(),
+            !self.has_pending(),
             "whole function table read while registrations are pending (ADR-21203)"
         );
     }
