@@ -178,6 +178,6 @@ impl Interpreter {
         if AggregateNode::of(&inner)?.layers().is_empty() {
             return None;
         }
-        crate::builtins::method_table::collections::clone::container_clone(&inner)
+        crate::builtins::method_table::collection_clone::container_clone(&inner)
     }
 }
