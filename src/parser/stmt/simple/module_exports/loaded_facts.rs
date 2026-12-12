@@ -20,11 +20,7 @@ use super::InlineModuleExport;
 /// site `site`. Does nothing when no loader is reachable.
 // Cost: O(e * n + d), e = exported routines, n = built-in operator count,
 // d = declarators.
-pub(crate) fn register_loaded_unit_facts(
-    module: &str,
-    import_tags: Option<&[String]>,
-    site: u32,
-) {
+pub(crate) fn register_loaded_unit_facts(module: &str, import_tags: Option<&[String]>, site: u32) {
     let Some(facts) = crate::compile_time_loader::loaded_facts(module, import_tags, site) else {
         return;
     };
