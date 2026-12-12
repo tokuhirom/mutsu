@@ -194,14 +194,10 @@ impl Interpreter {
             .map(std::sync::Arc::new)
             .unwrap_or(spec.signature.param_defs);
         for index in 0..param_defs.len() {
-            if let Some(name) = param_defs[index]
+            if let Some(value) = param_defs[index]
                 .type_constraint
                 .as_deref()
-                .filter(|name| !crate::known_types::is_known_type_constraint(name))
-                .and_then(Symbol::lookup)
-                && let Some(value) = self
-                    .term_binding_sym(name)
-                    .map(|value| value.deref_container())
+                .and_then(|name| self.param_value_constraint(name))
                 && let ValueView::Instance { class_name, id, .. } = value.view()
             {
                 let key = Self::captured_value_constraint_key(class_name, id);

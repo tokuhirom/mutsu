@@ -78,6 +78,11 @@ struct Inner {
     /// from elsewhere -- upstream NativeCall's `$routine.returns` -- answers
     /// the same type.
     return_type: RwLock<Option<super::Value>>,
+    /// Parameter type spellings that name a constant *value* in the
+    /// declaring scope (`my constant P = C[Int]; sub f(P $x)`), with that
+    /// value: rakudo makes it the parameter's post-constraint. Recorded by
+    /// the in-sequence registration, where the constant is assigned (#21092).
+    value_constraints: RwLock<Vec<(Symbol, super::Value)>>,
     /// The name `Code.set_name` / `nqp::setcodename` gave the routine. Every
     /// `&foo` read of a named routine builds a fresh `SubData` from its
     /// registry entry, so a rename written into one of those would be lost on
@@ -315,6 +320,25 @@ impl RoutineCell {
         }
     }
 
+    /// The constant value the parameter type spelling `spelling` named in the
+    /// declaring scope, if one was recorded.
+    // Cost: O(v), v = value-constrained parameters (almost always 0 or 1).
+    pub(crate) fn value_constraint(&self, spelling: &str) -> Option<super::Value> {
+        let constraints = self.0.value_constraints.read().ok()?;
+        constraints
+            .iter()
+            .find(|(name, _)| name.as_str() == spelling)
+            .map(|(_, value)| value.clone())
+    }
+
+    /// Record the routine's value-constrained parameter spellings.
+    // Cost: O(v), v = `constraints`.
+    pub(crate) fn note_value_constraints(&self, constraints: Vec<(Symbol, super::Value)>) {
+        if let Ok(mut slot) = self.0.value_constraints.write() {
+            *slot = constraints;
+        }
+    }
+
     /// The declared operator precedence recorded for the routine, if any.
     // Cost: O(1).
     pub(crate) fn op_prec(&self) -> Option<&crate::op_prec::OpPrec> {
@@ -496,6 +520,11 @@ impl RoutineCell {
         }
         if let Some(prec) = self.op_prec() {
             fresh.note_op_prec(prec.clone());
+        }
+        if let Ok(constraints) = self.0.value_constraints.read()
+            && !constraints.is_empty()
+        {
+            fresh.note_value_constraints(constraints.clone());
         }
         // A cloned dispatcher (`.clone.derive_dispatcher`) starts with the
         // original's candidates and grows on its own from there.

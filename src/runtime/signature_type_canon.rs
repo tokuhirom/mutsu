@@ -31,6 +31,44 @@ impl Interpreter {
         format!("{}{VALUE_CONSTRAINT_SUFFIX}{id}", class.as_str())
     }
 
+    /// The constant value a parameter's type spelling names in the current
+    /// (declaring) scope: `C[Int]` for `P` under `my constant P = C[Int]`,
+    /// where `C.^parameterize` returns an instance. `None` for a spelling
+    /// that names a type, or nothing.
+    // Cost: O(1) expected, one known-type probe and one term lookup.
+    pub(crate) fn param_value_constraint(&self, spelling: &str) -> Option<Value> {
+        if crate::known_types::is_known_type_constraint(spelling) {
+            return None;
+        }
+        let value = self
+            .term_binding_sym(crate::symbol::Symbol::lookup(spelling)?)?
+            .deref_container();
+        matches!(value.view(), ValueView::Instance { .. }).then_some(value)
+    }
+
+    /// Record on a named routine's cell the constant values its parameter
+    /// type spellings name in the declaring scope, for `.signature` asked
+    /// from any scope (#21092). Run by the in-sequence registration: the
+    /// hoist pass precedes the `constant`'s assignment.
+    // Cost: O(p), p = `param_defs`, each as `param_value_constraint`.
+    pub(crate) fn note_routine_value_constraints(&self, name: &str, param_defs: &[ParamDef]) {
+        let constraints: Vec<(crate::symbol::Symbol, Value)> = param_defs
+            .iter()
+            .filter_map(|param| {
+                let spelling = param.type_constraint.as_deref()?;
+                let value = self.param_value_constraint(spelling)?;
+                Some((crate::symbol::Symbol::intern(spelling), value))
+            })
+            .collect();
+        if constraints.is_empty() {
+            return;
+        }
+        let key = crate::symbol::Symbol::intern(self.current_package_qualified(name));
+        if let Some(def) = self.routines().functions.get(&key) {
+            def.routine_cell.note_value_constraints(constraints);
+        }
+    }
+
     pub(crate) fn captured_value_constraint(env: &crate::env::Env, key: &str) -> Option<Value> {
         if !key.contains(VALUE_CONSTRAINT_SUFFIX) {
             return None;
