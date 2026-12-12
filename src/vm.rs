@@ -505,6 +505,7 @@ pub(crate) mod vm_method_kernel;
 mod vm_method_kernel_num;
 mod vm_method_kernel_run;
 mod vm_method_kernel_value;
+mod vm_method_attr_defaults;
 pub(crate) mod vm_method_lean_frame;
 mod vm_method_named_slurpy;
 mod vm_method_return_spec;
