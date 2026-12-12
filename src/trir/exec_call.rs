@@ -287,7 +287,9 @@ impl Interpreter {
                 }
             };
         }
-        let name = call.name.resolve();
+        // Borrowed from the interner: `resolve()` would allocate a `String`
+        // per call.
+        let name = call.name.as_str();
         // Mirror `exec_call_func_op`'s save/restore of the multi-candidate
         // provenance mask. Native variables must retain their source type
         // when this call boxes them for ordinary multi dispatch.
@@ -375,7 +377,9 @@ impl Interpreter {
         let base = self.trir.os.len().saturating_sub(n);
         let args: Vec<Value> = self.trir.os.drain(base..).collect();
         let target = self.opop();
-        let name = m.name.resolve();
+        // Borrowed from the interner, not `resolve()`d: that allocated a
+        // `String` on every method call out of TRIR.
+        let name = m.name.as_str();
         // `CallMethod`'s own rendering of an itemized receiver (`$[1, 2]`),
         // which the by-value dispatch does not know about.
         if name == "raku"
@@ -391,7 +395,7 @@ impl Interpreter {
         // element's Scalar from `nqp::atpos` on a `$!reified` view) is read
         // through, as the VM's `CallMethod` reads it (#20991). `raku` and
         // `gist` render a container's itemization, so they see it as it is.
-        let target = if !matches!(name.as_str(), "raku" | "gist")
+        let target = if !matches!(name, "raku" | "gist")
             && (target.as_container_ref().is_some() || target.as_varref().is_some())
         {
             super::entry::deref_cell(target.unwrap_varref())

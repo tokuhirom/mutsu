@@ -48,7 +48,7 @@ impl Interpreter {
             return true;
         }
         if frame.frame_lexical {
-            return self.trir_seed_frame_lexical_outers(chunk);
+            return self.trir_seed_frame_lexical_outers(chunk, frame.activation);
         }
         let key = chunk.id;
         let cache_gen = self.trir_outer_cache_gen();
@@ -288,9 +288,24 @@ impl Interpreter {
     /// name, and nothing is cached.
     // Cost: O(f * d), f = free variables, d = the env chain depth an alias
     // lookup walks.
+    ///
+    /// Within one declaring activation ([`TrFrame::activation`]) the answer
+    /// does not change: the activation is suspended in the call that runs
+    /// this frame, so nothing rebinds its aliases, and a rebind elsewhere
+    /// stores the new cell through the old one. So bindings that are all
+    /// cells are memoized per activation, and a sibling called by bare name
+    /// again (`jsonify` from each `pretty-*` helper, per element) seeds from
+    /// the memo instead of walking the env once per free variable.
+    // Cost: O(m) on a memo hit, m = memo entries of live activations;
+    // otherwise as `trir_frame_lexical_bindings`.
     #[inline(never)]
-    fn trir_seed_frame_lexical_outers(&mut self, chunk: &TrChunk) -> bool {
-        let Some((bindings, _)) = self.trir_frame_lexical_bindings(chunk) else {
+    fn trir_seed_frame_lexical_outers(&mut self, chunk: &TrChunk, activation: u32) -> bool {
+        let generation = self.trir_outer_cache_gen();
+        if let Some(bindings) = self.trir.lex_memo_get(activation, chunk.id, generation) {
+            self.trir.seed_lazy(&bindings);
+            return true;
+        }
+        let Some((bindings, all_cells)) = self.trir_frame_lexical_bindings(chunk) else {
             return false;
         };
         // The region keeps the bindings (`outer_src_at`), so a reseed after a
@@ -298,7 +313,18 @@ impl Interpreter {
         // anything again -- what the per-chunk cache's reseed does for a
         // program-scope routine. A written free variable is always a cell
         // (`trir_frame_lexical_bindings` refuses one that is not).
-        self.trir.seed_lazy(&bindings.into());
+        let bindings: std::sync::Arc<[Value]> = bindings.into();
+        // A plain value is the binding's value when it was read; only a cell
+        // is the binding itself, current whenever it is read.
+        if all_cells && activation != 0 {
+            self.trir.lex_memo.push(super::frame::LexMemo {
+                activation,
+                chunk: chunk.id,
+                generation,
+                bindings: bindings.clone(),
+            });
+        }
+        self.trir.seed_lazy(&bindings);
         true
     }
 

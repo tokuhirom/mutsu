@@ -154,7 +154,11 @@ impl Interpreter {
         }
         let spills = chunk.params.iter().filter(|p| p.is_rw).count() as u16;
         let mut frame = self.trir.push_frame(chunk.n_native + spills, chunk.n_obj);
-        frame.frame_lexical = frame_lexical;
+        // Entered from outside TRIR: whichever activation this is, it is not
+        // one a live TRIR frame already names.
+        if frame_lexical {
+            self.trir.enter_activation(&mut frame, None);
+        }
         // A parameter check that threw (a subset's `where`) ends the call
         // with that exception; the general binder must not run it again.
         let mut bind_err = None;

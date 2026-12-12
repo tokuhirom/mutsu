@@ -62,6 +62,11 @@ pub(crate) struct TrStacks {
     pub(crate) lazy: super::lazy_frames::LazyFrames,
     /// The inlined callees running now (ADR-8673 D2, `inline_exec.rs`).
     pub(crate) inline: super::inline_exec::InlineRegions,
+    /// Frame-lexical routines' free-variable bindings, per declaring
+    /// activation, innermost activation last ([`TrFrame::activation`]).
+    pub(crate) lex_memo: Vec<LexMemo>,
+    /// The last activation id handed out.
+    pub(crate) next_activation: u32,
 }
 
 /// See [`TrStacks::outer_srcs`].
@@ -96,9 +101,66 @@ pub(crate) struct TrFrame {
     /// they are seeded from that activation's aliases instead
     /// (`trir::outers`).
     pub(crate) frame_lexical: bool,
+    /// The declaring activation a frame-lexical frame runs in, as an id
+    /// that names it for the life of the frame that first entered it (0: no
+    /// activation). A frame-lexical sibling called from this frame by bare
+    /// name runs in the same activation, so it inherits the id, and the
+    /// bindings its free variables resolve to are memoized under it
+    /// ([`TrStacks::lex_memo`]).
+    pub(crate) activation: u32,
+    /// `lex_memo`'s length when this frame opened [`Self::activation`], or
+    /// `u32::MAX` when it inherited it: closing the frame drops the
+    /// activation's memo entries.
+    pub(crate) lex_memo_mark: u32,
+}
+
+/// One frame-lexical routine's free-variable bindings, resolved in one
+/// declaring activation (see [`TrFrame::activation`]).
+#[derive(Debug)]
+pub(crate) struct LexMemo {
+    pub(crate) activation: u32,
+    pub(crate) chunk: u64,
+    /// `Interpreter::trir_outer_cache_gen` when resolved: a compunit or
+    /// package lexical added since may change what a name resolves to.
+    pub(crate) generation: u64,
+    pub(crate) bindings: std::sync::Arc<[Value]>,
 }
 
 impl TrStacks {
+    /// Make `frame` a frame-lexical frame: in `inherited`'s activation when
+    /// the caller is a frame-lexical frame of it, else in a fresh one this
+    /// frame owns.
+    // Cost: O(1).
+    pub(crate) fn enter_activation(&mut self, frame: &mut TrFrame, inherited: Option<u32>) {
+        frame.frame_lexical = true;
+        match inherited.filter(|a| *a != 0) {
+            Some(a) => frame.activation = a,
+            None => {
+                self.next_activation = self.next_activation.wrapping_add(1).max(1);
+                frame.activation = self.next_activation;
+                frame.lex_memo_mark = self.lex_memo.len() as u32;
+            }
+        }
+    }
+
+    /// The memoized bindings of `chunk`'s free variables in `activation`.
+    // Cost: O(m), m = memo entries (a handful of routines per activation).
+    pub(crate) fn lex_memo_get(
+        &self,
+        activation: u32,
+        chunk: u64,
+        generation: u64,
+    ) -> Option<std::sync::Arc<[Value]>> {
+        if activation == 0 {
+            return None;
+        }
+        self.lex_memo
+            .iter()
+            .rev()
+            .find(|m| m.activation == activation && m.chunk == chunk && m.generation == generation)
+            .map(|m| m.bindings.clone())
+    }
+
     /// Open a frame of `n_native` zeroed native slots and `n_obj` `Nil` boxed
     /// slots on top of the stacks.
     pub(crate) fn push_frame(&mut self, n_native: u16, n_obj: u16) -> TrFrame {
@@ -109,6 +171,8 @@ impl TrStacks {
             ns_mark: self.ns.len() as u32,
             os_mark: self.os.len() as u32,
             frame_lexical: false,
+            activation: 0,
+            lex_memo_mark: u32::MAX,
         };
         self.nl.resize(self.nl.len() + n_native as usize, 0);
         if n_obj > 0 {
@@ -129,6 +193,9 @@ impl TrStacks {
         self.truncate_outers(frame.outer_base as usize);
         self.ns.truncate(frame.ns_mark as usize);
         drop_above(&mut self.os, frame.os_mark as usize);
+        if frame.lex_memo_mark != u32::MAX {
+            self.lex_memo.truncate(frame.lex_memo_mark as usize);
+        }
         if frame.nbase == 0 && frame.obase == 0 {
             // The outermost frame is gone: do not keep its text alive.
             self.str_memo = None;
