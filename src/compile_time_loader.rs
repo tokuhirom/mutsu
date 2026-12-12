@@ -370,6 +370,11 @@ pub(crate) trait CompileTimeLoader {
     /// later `use` loads goes: the same units [`Self::reserve_decl_order`]
     /// stamps for.
     fn installs_at_parse(&mut self) -> bool;
+
+    /// Whether a value-position `BEGIN` (`my $x = BEGIN EXPR`) the parser
+    /// finishes runs now: in the program's own parse and in a module's
+    /// (ADR-21056 M1).
+    fn runs_value_begins_at_parse(&mut self) -> bool;
 }
 
 /// The internal routine trait that carries a stamp [`reserve_decl_order`]
@@ -580,6 +585,12 @@ pub(crate) fn reserve_decl_order() -> Option<u64> {
 // Cost: O(1).
 pub(crate) fn installs_at_parse() -> bool {
     with_loader(|loader| loader.installs_at_parse()).unwrap_or(false)
+}
+
+/// See [`CompileTimeLoader::runs_value_begins_at_parse`].
+// Cost: O(1).
+pub(crate) fn runs_value_begins_at_parse() -> bool {
+    with_loader(|loader| loader.runs_value_begins_at_parse()).unwrap_or(false)
 }
 
 /// Whether this thread has a loader reachable for the parse in progress (see

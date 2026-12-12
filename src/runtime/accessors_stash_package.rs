@@ -889,10 +889,12 @@ impl Interpreter {
         let is_exact = exact.is_some();
         let mut candidates: Vec<(Symbol, Arc<FunctionDef>)> = match exact {
             Some(def) => vec![(qualified(pkg, name_sym), def)],
+            // Only keys of `name`'s base name match, which the stash read
+            // materialized (ADR-21203).
             None => self
                 .routines()
                 .functions
-                .iter_all()
+                .iter_materialized()
                 .filter(|(key, _)| {
                     super::dispatch_key::key_is_candidate_of(key.as_str(), pkg_str, name)
                 })

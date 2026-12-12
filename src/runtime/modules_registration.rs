@@ -60,6 +60,7 @@ mod repl_compiler_prelude;
 mod require_stub;
 pub(crate) mod proto_variant_index;
 pub(crate) mod resolution;
+mod lexical_tokens;
 pub(crate) mod resolution_caches;
 mod resolution_call_by_name;
 mod resolution_call_sub;

@@ -267,6 +267,7 @@ impl NanBox {
                         ContainerRefFlavor::Plain => Kind::ContainerRef,
                         ContainerRefFlavor::SharedItemized => Kind::ContainerRefItemized,
                         ContainerRefFlavor::BoundItemized => Kind::ContainerRefBoundItemized,
+                        ContainerRefFlavor::BoundDecont => Kind::ContainerRefBoundDecont,
                     },
                     cell,
                 )

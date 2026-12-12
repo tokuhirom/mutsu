@@ -420,8 +420,11 @@ impl Interpreter {
             // Walk the MRO of pkg, merging proto candidates from every class:
             // a derived grammar adding `rule statement:sym<repeat>` keeps the
             // base grammar's candidates (advent2009-day24).
+            // A scope's body-lexical rule (`my token name`) comes before its
+            // own rules of that name (`crate::runtime::lexical_tokens`).
             let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
             for scope in self.mro_readonly(pkg.as_str()) {
+                self.collect_lexical_token_defs(&scope, name, &mut out, &mut seen);
                 self.collect_token_defs_for_scope_dedup(&scope, name, &mut out, &mut seen);
             }
             if !out.is_empty() {
@@ -431,6 +434,7 @@ impl Interpreter {
             // represented in a role/class MRO. A method in `X::RR` must be
             // able to resolve the `my regex nr` registered under `X`.
             for scope in crate::qualified::package_ancestors(pkg).skip(1) {
+                self.collect_lexical_token_defs(scope.as_str(), name, &mut out, &mut seen);
                 self.collect_token_defs_for_scope_dedup(scope.as_str(), name, &mut out, &mut seen);
                 if !out.is_empty() {
                     return out;

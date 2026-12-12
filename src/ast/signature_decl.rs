@@ -159,7 +159,8 @@ pub(crate) fn is_destructure_block(body: &[Stmt]) -> bool {
     let is_predecl =
         |s: &Stmt| matches!(s, Stmt::VarDecl { name, .. } if !name.contains("__destructure_tmp__"));
     match body.iter().find(|s| !is_predecl(s)) {
-        Some(Stmt::SyntheticBlock(inner)) => {
+        // The temp of a `:=` declarator list is a bind group.
+        Some(Stmt::SyntheticBlock(inner) | Stmt::BindGroup(inner)) => {
             matches!(inner.as_slice(), [decl] if is_tmp_decl(decl))
         }
         Some(first) => is_tmp_decl(first),

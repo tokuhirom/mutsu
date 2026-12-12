@@ -260,8 +260,20 @@ impl Interpreter {
                     if self.try_resolved_type_capture_name(tc).is_some() {
                         return None;
                     }
-                    if self.constraint_is_subset(tc) {
-                        match self.int_compare_subset_check(idx, tc, &arg) {
+                    // A smiley'd subset (`UInt:D`) is still a subset: its
+                    // value half reads the argument, so it must not be answered
+                    // once per key as a nominal type. The definedness half is
+                    // key-decided (the key tells a type object from an
+                    // instance), and answered here.
+                    let (base, smiley) = crate::runtime::types::strip_type_smiley(tc);
+                    if self.constraint_is_subset(base) {
+                        let concrete = crate::runtime::types::value_is_concrete(&arg);
+                        nominal_ok &= match smiley {
+                            Some(":D") => concrete,
+                            Some(":U") => !concrete,
+                            _ => true,
+                        };
+                        match self.int_compare_subset_check(idx, base, tc, &arg) {
                             Some((base_ok, check)) => {
                                 nominal_ok &= base_ok;
                                 checks.push(check);
@@ -295,7 +307,8 @@ impl Interpreter {
     }
 
     /// The [`ValueCheck::IntCompare`] for an argument `arg` constrained by
-    /// the subset `tc`, with whether the key admits the subset's base type,
+    /// the subset `tc` (spelled `constraint` with its smiley, which the
+    /// fallback check keeps), with whether the key admits the subset's base type,
     /// or `None` when the subset's check is not that shape: its predicate is
     /// not one integer comparison of the value or closes over lexicals, its
     /// base is not a plain nominal type, or the name resolves through a
@@ -305,12 +318,13 @@ impl Interpreter {
         &mut self,
         idx: usize,
         tc: &str,
+        constraint: &str,
         arg: &Value,
     ) -> Option<(bool, ValueCheck)> {
         let check = |cmp| ValueCheck::IntCompare {
             arg: idx,
             cmp,
-            constraint: tc.to_string(),
+            constraint: constraint.to_string(),
         };
         if tc == "UInt" {
             // `subset UInt of Int where * >= 0`, matched natively.

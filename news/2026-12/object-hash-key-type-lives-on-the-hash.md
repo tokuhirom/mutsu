@@ -8,7 +8,7 @@ restored around blocks, loop bodies, package blocks, class bodies and unit
 modules, and kept out of closure captures, so that it followed the variable
 it described.
 
-The key type now has one home, the hash (#21148, ADR-0097 §19). A reader
+The key type now has one home, the hash (#21148, ADR-0097 §20). A reader
 asks the hash the slot holds, or the one the name resolves to, and the
 declaration tags its slot's hash before its first store. The namespace,
 its save and restore sites and its shadow-meta prefix are gone.

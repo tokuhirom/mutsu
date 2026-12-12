@@ -361,13 +361,41 @@ impl Interpreter {
         if arg_keys != key.2 {
             return;
         }
-        let plan = self.method_call_plan_for(method_sym, owner, def, target, args);
+        // A private method is not inherited: an unqualified `self!m` names
+        // the calling class's own `!m` (#18831), so with two `!m`s in the
+        // receiver's MRO the winner depends on the caller, which the lane key
+        // does not hold.
+        let caller_dependent = method_sym
+            .as_str()
+            .strip_prefix('!')
+            .is_some_and(|private| self.private_method_declarers(class_sym.as_str(), private) > 1);
+        let plan = if caller_dependent {
+            None
+        } else {
+            self.method_call_plan_for(method_sym, owner, def, target, args)
+        };
         let generation = self.registry_write_generation();
         if self.caches.method_call_plans_generation != generation {
             self.caches.method_call_plans_generation = generation;
             self.caches.method_call_plans.clear();
         }
         self.caches.method_call_plans.insert(key, plan);
+    }
+
+    /// How many classes of `class`'s MRO declare a private method `name`
+    /// (counting at most two).
+    // Cost: O(m), m = the class's MRO length.
+    fn private_method_declarers(&mut self, class: &str, name: &str) -> usize {
+        let mro = self.class_mro(class);
+        let registry = self.registry();
+        mro.iter()
+            .filter(|cn| {
+                registry
+                    .get_method_overloads_with_role_fallback(cn.as_str(), name)
+                    .is_some_and(|defs| defs.iter().any(|d| d.is_private))
+            })
+            .take(2)
+            .count()
     }
 
     /// The plan for this resolved call, or `None` when its shape is outside

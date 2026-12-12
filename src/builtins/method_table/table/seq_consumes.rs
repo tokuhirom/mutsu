@@ -39,18 +39,48 @@ pub(super) const SEQ_OWNERS: &[&str] = &[
 /// [`RowFlags::CONSUMES`]. A name no such owner declares does not consume.
 // Cost: O(log N) to find the name, N = distinct row names, then a memo read.
 pub(crate) fn seq_consumes(method: &str) -> bool {
-    NAMES
-        .binary_search(method)
-        .is_ok_and(|name| consuming_names()[name])
+    seq_flags(method).contains(RowFlags::CONSUMES)
 }
 
-/// Per entry of [`NAMES`], whether a `Seq` receiver's row of it consumes.
-/// Built on the first lookup (the table is static).
-// Cost: O(1) after the first call; that call is O(r), r = rows.
-fn consuming_names() -> &'static [bool] {
-    static CONSUMING: std::sync::OnceLock<Box<[bool]>> = std::sync::OnceLock::new();
-    CONSUMING.get_or_init(|| (0..NAMES.len()).map(resolves_consuming).collect())
+/// Whether `method` answers a `Seq` without reifying it (ADR-21132 D3): the
+/// rows a `Seq` resolves it to carry [`RowFlags::LAZY_OK`] (`is-lazy`,
+/// `cache`, the identity methods `WHICH`, `defined`, `isa`, ...).
+// Cost: O(log N) to find the name, N = distinct row names, then a memo read.
+pub(crate) fn seq_lazy_ok(method: &str) -> bool {
+    seq_flags(method).contains(RowFlags::LAZY_OK)
 }
+
+/// The flags the rows a `Seq` resolves `method` to agree on (the tests pin
+/// that they agree on [`RowFlags::CONSUMES`] and [`RowFlags::LAZY_OK`]).
+// Cost: O(log N), N = distinct row names, then a memo read.
+fn seq_flags(method: &str) -> RowFlags {
+    NAMES
+        .binary_search(method)
+        .map_or(RowFlags::NONE, |name| resolved_flags()[name])
+}
+
+/// Per entry of [`NAMES`], the union of the [`SEQ_FLAGS`] bits on the rows a
+/// `Seq` receiver resolves it to. Built on the first lookup (the table is
+/// static).
+// Cost: O(1) after the first call; that call is O(r), r = rows.
+fn resolved_flags() -> &'static [RowFlags] {
+    static RESOLVED: std::sync::OnceLock<Box<[RowFlags]>> = std::sync::OnceLock::new();
+    RESOLVED.get_or_init(|| {
+        (0..NAMES.len())
+            .map(|name| {
+                seq_rows(name).fold(RowFlags::NONE, |acc, row| {
+                    SEQ_FLAGS
+                        .iter()
+                        .filter(|&&flag| row.flags.contains(flag))
+                        .fold(acc, |acc, &flag| acc.or(flag))
+                })
+            })
+            .collect()
+    })
+}
+
+/// The flags that describe what a method does to a `Seq` receiver.
+const SEQ_FLAGS: &[RowFlags] = &[RowFlags::CONSUMES, RowFlags::LAZY_OK];
 
 /// The rows of `NAMES[name]` that a `Seq` receiver resolves to: those of the
 /// first owner in [`SEQ_OWNERS`] declaring it, leaving out deferral bases.
@@ -74,38 +104,34 @@ pub(super) fn seq_rows(name: usize) -> impl Iterator<Item = &'static super::Pack
         .flat_map(move |owner| declared(name, owner))
 }
 
-// Cost: O(o * k), as `seq_rows`.
-fn resolves_consuming(name: usize) -> bool {
-    seq_rows(name).any(|row| row.flags.contains(RowFlags::CONSUMES))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// Every row of a name on the owner a `Seq` resolves it to agrees on
-    /// [`RowFlags::CONSUMES`]: the flag is the method's, not one arity's or
-    /// one handler kind's (a pure row and its interpreter twin).
+    /// [`RowFlags::CONSUMES`] and [`RowFlags::LAZY_OK`]: the flag is the
+    /// method's, not one arity's or one handler kind's (a pure row and its
+    /// interpreter twin).
     #[test]
-    fn consumes_is_set_on_every_row_of_the_resolved_owner() {
-        for (name, method) in NAMES.iter().enumerate() {
-            let flags: Vec<bool> = seq_rows(name)
-                .map(|row| row.flags.contains(RowFlags::CONSUMES))
-                .collect();
-            assert!(
-                flags.iter().all(|&f| f == flags[0]),
-                "`{method}`: the rows a Seq resolves it to disagree on CONSUMES"
-            );
+    fn seq_flags_are_set_on_every_row_of_the_resolved_owner() {
+        for &flag in SEQ_FLAGS {
+            for (name, method) in NAMES.iter().enumerate() {
+                let flags: Vec<bool> = seq_rows(name).map(|row| row.flags.contains(flag)).collect();
+                assert!(
+                    flags.iter().all(|&f| f == flags[0]),
+                    "`{method}`: the rows a Seq resolves it to disagree on {flag:?}"
+                );
+            }
         }
     }
 
-    /// A [`RowFlags::CONSUMES`] row is one a `Seq` receiver resolves to: the
-    /// flag on a row an earlier owner shadows, or on an owner outside the
-    /// `Seq` MRO, would never be read.
+    /// A [`RowFlags::CONSUMES`] or [`RowFlags::LAZY_OK`] row is one a `Seq`
+    /// receiver resolves to: the flag on a row an earlier owner shadows, or
+    /// on an owner outside the `Seq` MRO, would never be read.
     #[test]
-    fn consumes_rows_are_reached_by_a_seq() {
+    fn seq_flag_rows_are_reached_by_a_seq() {
         for row in ALL.iter() {
-            if !row.flags.contains(RowFlags::CONSUMES) {
+            if !SEQ_FLAGS.iter().any(|&flag| row.flags.contains(flag)) {
                 continue;
             }
             let name = NAMES
@@ -113,7 +139,7 @@ mod tests {
                 .expect("a row's name is listed");
             assert!(
                 seq_rows(name).any(|r| std::ptr::eq(r, row)),
-                "{}.{} carries CONSUMES but a Seq does not resolve to it",
+                "{}.{} carries a Seq flag but a Seq does not resolve to it",
                 row.owner(),
                 row.name()
             );
@@ -180,6 +206,20 @@ mod tests {
             "elems", "gist", "raku", "cache", "is-lazy", "WHAT", "Seq", "no-such",
         ] {
             assert!(!seq_consumes(method), "Seq.{method} does not consume");
+        }
+    }
+
+    /// The methods that answer a `Seq` from its type or identity, or only set
+    /// a flag on it, and so never pull it (the list the rows replaced).
+    #[test]
+    fn seq_lazy_ok_matrix() {
+        for method in [
+            "WHICH", "WHERE", "defined", "DEFINITE", "isa", "does", "is-lazy", "cache", "Seq",
+        ] {
+            assert!(seq_lazy_ok(method), "Seq.{method} leaves the Seq unreified");
+        }
+        for method in ["elems", "gist", "List", "map", "Str", "no-such"] {
+            assert!(!seq_lazy_ok(method), "Seq.{method} reifies or consumes");
         }
     }
 }

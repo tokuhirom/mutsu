@@ -990,6 +990,19 @@ pub(in crate::runtime) fn collect_nested_named_alias_keys(sub_params: &[ParamDef
     keys
 }
 
+/// Whether `key` is one of [`collect_nested_named_alias_keys`]`(sub_params)`,
+/// without building the list.
+// Cost: O(a), a = parameters in the nested alias chain.
+pub(in crate::runtime) fn nested_named_alias_has_key(sub_params: &[ParamDef], key: &str) -> bool {
+    sub_params.iter().any(|sp| {
+        (sp.named && crate::ast::named_param_external_key(&sp.name) == key)
+            || sp
+                .sub_signature
+                .as_deref()
+                .is_some_and(|nested| nested_named_alias_has_key(nested, key))
+    })
+}
+
 /// Whether a named parameter uses the direct rename form (`:name($value)` or
 /// `:name(:$value)`). An alias may also wrap a positional sub-signature, such
 /// as `:value((:key($k), :value($v)))`; that outer value is an alias, but its

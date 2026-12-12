@@ -27,6 +27,13 @@ impl Interpreter {
             trait_args,
             site,
         } = &code.proto_decl_plans[idx as usize];
+        // A proto joins the family deferred candidates of its name belong to:
+        // they register first, as in source order (ADR-21203).
+        if self.routines().functions.has_pending() {
+            self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
+                *name,
+            ));
+        }
         let name_str = name.resolve();
         // The plan-compiled bytecode for the `{*}`-rewritten body (ADR-0019
         // C8), `None` for a trivial proto or a method proto — see

@@ -115,6 +115,13 @@ impl Interpreter {
                         .insert("__mutsu_is_multi_candidate".to_string(), Value::TRUE);
                 }
             }
+            // `sub ($a, $b) is equiv(&infix:<~>) { }` answers its `.prec`
+            // from the closure's own routine cell (#21405).
+            if let Some(prec) = crate::op_prec::declared_in(custom_traits)
+                && let ValueView::Sub(data) = val.view()
+            {
+                data.routine_cell.note_op_prec(prec);
+            }
             // Anonymous routine literals carry their custom `is` traits in the
             // pooled declaration just like named subs do. Apply them after the
             // closure value exists so traits such as `Sub::Memoized` can wrap

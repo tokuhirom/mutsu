@@ -447,8 +447,15 @@ impl Interpreter {
         if defs.is_empty()
             && let Some(frame) = self.routine_stack_top()
         {
+            let mut seen = std::collections::HashSet::new();
             for scope in crate::qualified::package_ancestors(frame.package) {
-                self.collect_token_defs_for_scope(scope.as_str(), name, &mut defs);
+                // The body's lexical rules (a class body's `my token`,
+                // `crate::runtime::lexical_tokens`) are in scope where its
+                // methods were written.
+                self.collect_lexical_token_defs(scope.as_str(), name, &mut defs, &mut seen);
+                if defs.is_empty() {
+                    self.collect_token_defs_for_scope(scope.as_str(), name, &mut defs);
+                }
                 if !defs.is_empty() {
                     break;
                 }

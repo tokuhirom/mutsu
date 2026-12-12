@@ -1127,7 +1127,39 @@ need a binding-owned runtime descriptor or a value tag. Those are the next
 remaining cases. The same dynamic-value caveat applies to `bound` in §13.3
 and should be checked before folding it into a compile-time flag.
 
-## 19. `hash_key_type` needed no descriptor: the key type is the hash's (#21148, 2026-12-13)
+## 19. `BoundDecont` is retired onto the binding's holder word (#21147, 2026-12-12)
+
+§18's remaining cases are now answered by the binding itself. A `$` name
+`:=`-bound to a container that is not a Scalar (an unitemized Array, List or
+Hash, a `Seq`/`Slip`/lazy list, a Range, a Set/Bag/Mix, or an instance that
+decomposes on array assignment) holds a fourth `ContainerRef` flavour,
+`BoundDecont`. The bind decides it from the bound value, as the env marker's
+writer did, and then seats the slot's word under that flavour: the same cell
+when the bind already shares one (`:= @a`, or the binding cell an immutable
+value was seated in), else a fresh cell around the value. A bare unitemized
+Array, List or Hash keeps its bare word: its own itemization tag already says
+there is no Scalar (`=` stores it itemized), and a fresh cell around it would
+be a container that a class-body frame reads instead of the store a method's
+rebind replaces. A plain store, a rebind and a redeclaration all store a word
+of their own, so nothing is left to clear.
+
+The flavour is a value tag in the sense of §18: it travels with every
+snapshot, capture and env mirror of the word. A captured lexical that is
+rebound later sits behind a binding cell (§14), whose *content* is the
+binding; the rebind re-seats that content, so readers look through binding
+cells to the holder, and at the end of the chain an unitemized aggregate (bare
+or in a plain alias cell) answers by its tag. `ItemizeVar` reads the
+variable's slot when it has one (an env entry under the same name may be a
+shadowed outer binding) and the env entry of a free variable. `.VAR`, the
+scalar-share promotion and a `Seq` element store read the same holder.
+
+The `__mutsu_bound_decont::` namespace, its `MetaNs` variant, the sticky
+`BOUND_DECONT_ACTIVE` mark-context gate and the per-name bitset that guarded
+the store path's marker clearing are removed. A rebind made inside a named
+sub (`my $x = 1..3; sub g { $x := 1..5 }; g(); my @a = $x`) now flattens in
+the declaring frame as in rakudo; the env marker never reached that frame.
+
+## 20. `hash_key_type` needed no descriptor: the key type is the hash's (#21148, 2026-12-13)
 
 §10 grouped `hash_key_type` with `type` as a namespace whose by-name readers
 would keep it alive. It is a different shape. An object hash already carries

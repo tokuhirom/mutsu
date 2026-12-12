@@ -203,6 +203,10 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         let (rest, _) = ws(rest)?;
         let expr_input = rest;
         let (rest, expr) = parse_comma_or_expr(rest)?;
+        // `constant TAGS = |(:a, :b)`: the tags an `is export(TAGS)` names,
+        // read from the colon pairs as written, before a parse-time run puts
+        // their value in the expression's place.
+        let tag_keys = colon_pair_keys(&expr);
         let expr = constant_value_at_parse(expr_input, &name, constant, anonymous, expr)?;
         // Track compile-time string constants for operator name resolution
         if let crate::ast::Expr::Literal(v) = &expr
@@ -210,8 +214,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         {
             super::super::simple::register_compile_time_constant(&name, s.to_string());
         }
-        // `constant TAGS = |(:a, :b)`: the tags an `is export(TAGS)` names.
-        if let Some(keys) = colon_pair_keys(&expr) {
+        if let Some(keys) = tag_keys {
             super::super::simple::register_export_tag_constant(&name, keys);
         }
         let (rest, _) = ws(rest)?;

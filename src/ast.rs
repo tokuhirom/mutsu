@@ -7,13 +7,17 @@ use std::hash::{Hash, Hasher};
 
 /// The pattern for a statement that runs its statements in order in the
 /// enclosing scope: a plain [`Stmt::SyntheticBlock`] or a typed desugaring
-/// stored the same way ([`Stmt::WillGroup`]), binding the statements. Code that
+/// stored the same way ([`Stmt::WillGroup`], [`Stmt::BindGroup`],
+/// [`Stmt::ReadonlyBindGroup`]), binding the statements. Code that
 /// only flattens or walks a sequence matches with this, so a desugaring that
 /// gets a typed variant (ADR-21128) is seen by every such site at once; code
 /// that needs to know *which* desugaring a block is matches its variant.
 macro_rules! sequence {
     ($stmts:pat) => {
-        $crate::ast::Stmt::SyntheticBlock($stmts) | $crate::ast::Stmt::WillGroup($stmts)
+        $crate::ast::Stmt::SyntheticBlock($stmts)
+            | $crate::ast::Stmt::WillGroup($stmts)
+            | $crate::ast::Stmt::BindGroup($stmts)
+            | $crate::ast::Stmt::ReadonlyBindGroup($stmts)
     };
 }
 pub(crate) use sequence;
@@ -2960,6 +2964,17 @@ pub(crate) enum Stmt {
     /// [`Stmt::SyntheticBlock`]. Built only by [`var_will::group`], which
     /// fixes the layout its readers rely on (ADR-21128).
     WillGroup(Vec<Stmt>),
+    /// A declaration that binds, lowered with its bookkeeping: a `VarDecl`
+    /// marked [`var_marks::VarMarks::bound`] (`my @a := ...`, a pointy or
+    /// destructured parameter that aliases its source), with the statements
+    /// around it (a trailing re-read, an alias mark), run in order in the
+    /// enclosing scope like a [`Stmt::SyntheticBlock`]. Built only by
+    /// [`var_marks::bind_group`] (ADR-21128).
+    BindGroup(Vec<Stmt>),
+    /// A scalar bound to a literal, `my $x := 5`: the readonly mark, then the
+    /// declaration (`[MarkReadonly, VarDecl { bind: Scalar }]`), run in order in
+    /// the enclosing scope. Built only by [`bind_decl::expand`] (ADR-21128).
+    ReadonlyBindGroup(Vec<Stmt>),
     /// Opens the region of a loop iteration whose early exit runs the loop's
     /// exit phasers; closed by the matching [`Stmt::LoopExitGuardEnd`] later in
     /// the same statement list. Emitted only by `expand_loop_phasers`.
