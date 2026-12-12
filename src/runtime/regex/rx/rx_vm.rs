@@ -797,46 +797,10 @@ impl Interpreter {
                                             call_args.as_deref().unwrap_or(&[]),
                                             cursor,
                                         ) {
-                                            Some((end, ast)) => {
-                                                // The method's answer is filed under
-                                                // the subrule's name (`<foo>` ->
-                                                // `$<foo>`) like a token's own match;
-                                                // `<.foo>` files nothing.
-                                                // (A Match it built carries its `.ast`.)
-                                                let mut inner = RegexCaptures {
-                                                    ast,
-                                                    ..RegexCaptures::default()
-                                                };
-                                                // A method that delegates to a rule
-                                                // returns that rule's Match, so the
-                                                // rule's action fires on it (#17179).
-                                                if let Some(rule) =
-                                                    super::super::regex_token_method::last_token_delegate_for(
-                                                        pos, end,
-                                                    )
-                                                {
-                                                    // Its sub-captures travel with it.
-                                                    if let Some(mut caps) =
-                                                        super::super::regex_token_method::take_delegate_caps(
-                                                            &rule, pos, end,
-                                                        )
-                                                    {
-                                                        if inner.ast.is_some() {
-                                                            caps.ast = inner.ast.take();
-                                                        }
-                                                        inner = caps;
-                                                    }
-                                                    inner.set_action_name(Some(Symbol::intern(&rule)));
-                                                } else {
-                                                    // No cursor reduces under the
-                                                    // method's own name: rakudo fires
-                                                    // only what the method reduced
-                                                    // itself (`$cur."!reduce"("x")`),
-                                                    // which already set the `.ast`.
-                                                    // The empty name keeps the walk
-                                                    // from calling `method <name>`.
-                                                    inner.set_action_name(Some(Symbol::intern("")));
-                                                }
+                                            Some((end, returned_match)) => {
+                                                let inner = Self::grammar_method_captures(
+                                                    pos, end, returned_match,
+                                                );
                                                 let (end, delta) = self
                                                     .build_named_candidate_from_inner(
                                                         end,
