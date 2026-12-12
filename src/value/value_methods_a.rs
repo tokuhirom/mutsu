@@ -1077,6 +1077,21 @@ impl Value {
         }
     }
 
+    /// The value a read-only binding cell holds, for a store that COPIES the
+    /// value into a fresh element container (a `{...}` / `%(...)` / `[...]`
+    /// literal, `.Hash` of Pairs). A routine's read-only parameter handed out
+    /// as its result (`sub id($v) { $v }`, `OpCode::ReadonlyParamCell`) is
+    /// such a cell: kept as the element, it made the new element refuse
+    /// assignment (`{a => id("w")}<a> = 1`, #21444). Any other value,
+    /// including a writable cell, is returned unchanged.
+    // Cost: O(1).
+    pub fn without_readonly_cell(self) -> Value {
+        match self.view() {
+            ValueView::ContainerRef(cell) if cell.is_readonly() => cell.load(),
+            _ => self,
+        }
+    }
+
     /// Itemize a value at a real Hash element store.
     ///
     /// Hash elements need a per-entry marker for the Boolean rendering case:
