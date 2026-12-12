@@ -18,7 +18,7 @@ pub(super) fn parse_loop(input: &str, is_until: bool, label: Option<String>) -> 
     let (rest, _) = ws(rest)?;
     let start = rest;
     let (rest, params) = if rest.starts_with("->") || rest.starts_with("<->") {
-        let (rest, (name, def, params, _, _, _)) = parse_for_params(rest)?;
+        let (rest, (name, def, params, _, rw_block, _)) = parse_for_params(rest)?;
         if !params.is_empty() {
             return Err(PError::expected_at(
                 "single while/until pointy parameter",
@@ -28,7 +28,7 @@ pub(super) fn parse_loop(input: &str, is_until: bool, label: Option<String>) -> 
         let (rest, _) = ws(rest)?;
         let params = crate::ast::parsed::BlockParams::Topic {
             name,
-            def: def.map(Box::new),
+            def: def.map(|pd| Box::new(super::conditionals::rw_block_param(pd, rw_block))),
         };
         (rest, params)
     } else {
