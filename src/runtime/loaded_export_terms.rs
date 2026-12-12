@@ -119,9 +119,9 @@ impl Interpreter {
         }
         let key = Self::parse_time_hook_key(module, &[], site);
         let mut keys = Vec::new();
-        for (_, map, _) in self
+        for map in self
             .module
-            .parse_time_hook_results
+            .parse_time_hook_fact_maps
             .get(&key)
             .into_iter()
             .flatten()
@@ -150,11 +150,11 @@ impl Interpreter {
         let wanted = format!("&{name}");
         let value = self
             .module
-            .parse_time_hook_results
+            .parse_time_hook_fact_maps
             .get(&key)
             .into_iter()
             .flatten()
-            .find_map(|(_, map, _)| Self::hook_map_value(map, &wanted))?;
+            .find_map(|map| Self::hook_map_value(map, &wanted))?;
         let ValueView::Sub(data) = value.view() else {
             return None;
         };

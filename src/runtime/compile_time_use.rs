@@ -124,6 +124,10 @@ impl Interpreter {
         let saved_hook_site =
             std::mem::replace(&mut self.module.parse_time_hook_site, request.site);
         take_hook_reached_importer();
+        if request.site != 0 {
+            let key = Self::parse_time_hook_key(bare, &[], request.site);
+            self.module.parse_time_hook_fact_maps.remove(&key);
+        }
         let nested = request.nested;
         let empty_import = request.empty_import;
         let load = move |interp: &mut Self| {
