@@ -191,7 +191,7 @@ impl Interpreter {
     }
 
     /// `@a.first(matcher) = $v`: re-run the match and write the element it
-    /// finds (none found: nothing is written).
+    /// finds. No match leaves `Nil`, which is immutable (`X::Assignment::RO`).
     // Cost: O(n) to find the element, n = elements, plus the matcher's calls.
     pub(crate) fn lvalue_first(&mut self, call: &LvalueCall<'_>) -> Answer {
         let ValueView::Array(items, kind) = call.target.view() else {
@@ -199,17 +199,13 @@ impl Interpreter {
         };
         let func = call.args.first().cloned();
         Some((|| {
-            if let Some((idx, _)) =
+            let Some((idx, _)) =
                 self.find_first_match_over_items(func, &items.to_vec(), false)?
-            {
-                self.write_array_slot_lvalue(
-                    call.target_var,
-                    call.target,
-                    kind,
-                    idx,
-                    call.value.clone(),
-                );
-            }
+            else {
+                return Err(RuntimeError::assignment_ro_value(Value::NIL));
+            };
+            Self::check_list_slot_writable(kind, &items[idx])?;
+            self.write_array_slot_lvalue(call.target_var, call.target, kind, idx, call.value.clone());
             Ok(call.value.clone())
         })())
     }
@@ -235,8 +231,26 @@ impl Interpreter {
             return None;
         }
         let idx = index(items.len());
+        if let Err(err) = Self::check_list_slot_writable(kind, &items[idx]) {
+            return Some(Err(err));
+        }
         self.write_array_slot_lvalue(call.target_var, call.target, kind, idx, call.value.clone());
         Some(Ok(call.value.clone()))
+    }
+
+    /// An element of an immutable `List` is writable only when it is a
+    /// container (`(1, my $x)`); a bare value refuses the store, as rakudo's
+    /// `Cannot modify an immutable Int (1)`. An `Array` element always is one.
+    // Cost: O(1), plus the refused value's gist.
+    fn check_list_slot_writable(
+        kind: crate::value::ArrayKind,
+        slot: &Value,
+    ) -> Result<(), RuntimeError> {
+        if Self::array_kind_is_mutable(kind) || matches!(slot.view(), ValueView::ContainerRef(_)) {
+            Ok(())
+        } else {
+            Err(RuntimeError::assignment_ro_value(slot.clone()))
+        }
     }
 
     /// `$s.substr-rw(...) = $v`.
