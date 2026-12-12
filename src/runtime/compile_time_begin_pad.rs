@@ -61,7 +61,10 @@ impl Interpreter {
         values: &[(String, String)],
         restore: &mut Vec<(String, Option<Value>)>,
     ) {
-        for (variant, key) in values {
+        for (name, key) in values {
+            // A qualified name (`G::q`) names its last part's value.
+            let variant = crate::qualified::unqualified_part(crate::symbol::Symbol::intern(name)).resolve();
+            let variant = variant.as_str();
             let Some((index, value)) = self.registry().enum_types.get(key).and_then(|variants| {
                 variants
                     .iter()
@@ -77,7 +80,13 @@ impl Interpreter {
                 value,
                 index,
             );
-            let bare = crate::runtime::enum_bare_names::enum_bare_key_for_insert(variant);
+            // The short name goes in the enum-key namespace; a qualified one
+            // is a plain env entry, as the declaration's run binds it.
+            let bare = if variant.len() == name.len() {
+                crate::runtime::enum_bare_names::enum_bare_key_for_insert(name)
+            } else {
+                name.clone()
+            };
             let previous = self.env.insert(bare.clone(), value);
             restore.push((bare, previous));
         }
