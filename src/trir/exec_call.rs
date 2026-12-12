@@ -300,7 +300,13 @@ impl Interpreter {
         let kept = (rw_mask != 0).then(|| args.clone());
         let result = match &lexical {
             Some(target) => {
-                self.call_frame_lexical_target(None, target, args, None, false, compiled_fns)
+                // The sibling runs in this frame's declaring activation when
+                // this frame is a frame-lexical one (`TrFrame::activation`).
+                self.trir.pending_activation = frame.frame_lexical.then_some(frame.activation);
+                let r =
+                    self.call_frame_lexical_target(None, target, args, None, false, compiled_fns);
+                self.trir.pending_activation = None;
+                r
             }
             None => {
                 let armed = self.trir_gen_arm(call.name);

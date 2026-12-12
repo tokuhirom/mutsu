@@ -67,6 +67,10 @@ pub(crate) struct TrStacks {
     pub(crate) lex_memo: Vec<LexMemo>,
     /// The last activation id handed out.
     pub(crate) next_activation: u32,
+    /// A frame-lexical TRIR frame's activation, handed to the sibling it
+    /// calls through the frame-lexical door (`call_frame_lexical_target`);
+    /// taken by that door at once.
+    pub(crate) pending_activation: Option<u32>,
 }
 
 /// See [`TrStacks::outer_srcs`].

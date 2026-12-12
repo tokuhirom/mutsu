@@ -76,7 +76,7 @@ impl Interpreter {
             return None;
         }
         let pkg = site.link.pkg;
-        self.run_trir_from_outside(&chunk, pkg, false, compiled_fns, |me, frame, err| {
+        self.run_trir_from_outside(&chunk, pkg, None, compiled_fns, |me, frame, err| {
             me.trir_bind_from_slots(&chunk, frame, site, caller_code, err)
         })
     }
@@ -106,6 +106,9 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         frame_lexical: bool,
     ) -> Option<Result<Value, RuntimeError>> {
+        // The caller's declaring activation, when a frame-lexical TRIR frame
+        // calls this sibling (`TrFrame::activation`); taken on every path.
+        let inherited_activation = self.trir.pending_activation.take();
         // A routine a parkable frame's call site armed runs as bytecode, whose
         // body loop can join the chain of parkable frames (ADR-19820 §5).
         if self.any_routine_wrapped() || self.task_routine_call_armed() {
@@ -120,7 +123,7 @@ impl Interpreter {
         let out = self.run_trir_from_outside(
             &chunk,
             pkg,
-            frame_lexical,
+            frame_lexical.then_some(inherited_activation),
             compiled_fns,
             |me, frame, err| me.trir_bind_from_stack(&chunk, frame, args_base, caller_code, err),
         )?;
@@ -136,7 +139,7 @@ impl Interpreter {
         &mut self,
         chunk: &TrChunk,
         pkg: Option<Symbol>,
-        frame_lexical: bool,
+        frame_lexical: Option<Option<u32>>,
         compiled_fns: &CompiledFns,
         bind: impl FnOnce(&mut Self, TrFrame, &mut Option<RuntimeError>) -> Option<RwPlan>,
     ) -> Option<Result<Value, RuntimeError>> {
@@ -154,10 +157,12 @@ impl Interpreter {
         }
         let spills = chunk.params.iter().filter(|p| p.is_rw).count() as u16;
         let mut frame = self.trir.push_frame(chunk.n_native + spills, chunk.n_obj);
-        // Entered from outside TRIR: whichever activation this is, it is not
-        // one a live TRIR frame already names.
-        if frame_lexical {
-            self.trir.enter_activation(&mut frame, None);
+        // `Some(inherited)` for a frame-lexical routine: in its TRIR caller's
+        // declaring activation when one handed it over, else in a fresh one
+        // (entered from outside TRIR, it is no activation a live TRIR frame
+        // names).
+        if let Some(inherited) = frame_lexical {
+            self.trir.enter_activation(&mut frame, inherited);
         }
         // A parameter check that threw (a subset's `where`) ends the call
         // with that exception; the general binder must not run it again.
