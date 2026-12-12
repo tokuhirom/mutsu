@@ -1293,6 +1293,16 @@ impl Interpreter {
             self.stack.push(hash);
             return Ok(());
         }
+        // A `Buf`/`Blob` keeps its type when every result is storable (#21517).
+        if !method_is_nodal
+            && pending_warn.is_none()
+            && let ValueView::Instance { class_name, .. } = target.view()
+            && crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+            && let Some(buf) = crate::value::value_buf::buf_from_hyper_results(class_name, &results)
+        {
+            self.stack.push(buf);
+            return Ok(());
+        }
         // Preserve the container type of the target: Array->Array, List->List.
         // Nodal methods (applied at the node level) always yield a List, even
         // when hypered over an Array (e.g. `[[2,3],[4,5]]>>.reverse` is a List).
@@ -1824,6 +1834,15 @@ impl Interpreter {
                 None => return Err(RuntimeError::new("Hash hyper source disappeared")),
             };
             self.stack.push(hash);
+            return Ok(());
+        }
+        // A `Buf`/`Blob` keeps its type when every result is storable (#21517).
+        if !is_nodal_list_method(&callable_name)
+            && let ValueView::Instance { class_name, .. } = target.view()
+            && crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+            && let Some(buf) = crate::value::value_buf::buf_from_hyper_results(class_name, &results)
+        {
+            self.stack.push(buf);
             return Ok(());
         }
         // Preserve the container type of the target: Array->Array, List->List

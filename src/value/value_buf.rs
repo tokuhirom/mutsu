@@ -50,6 +50,7 @@ use super::{AttrMap, BufBytes, BufData, ElemKind, InstanceAttrs, Value, ValueRep
 use crate::gc::Gc;
 use crate::symbol::Symbol;
 
+mod hyper;
 mod inplace;
 mod raw;
 mod slice;
@@ -57,6 +58,7 @@ pub(crate) use inplace::{
     buf_storage_as, buf_target, install_empty_storage, pop_buf_elem, set_buf_elem, shift_buf_elem,
     with_buf_storage_mut,
 };
+pub(crate) use hyper::buf_from_hyper_results;
 pub(crate) use raw::{read_raw_elem, write_raw_elem};
 pub(crate) use slice::buf_slice;
 
