@@ -37,7 +37,7 @@ mod destructure;
 mod expr_type_decls;
 mod nested;
 pub(crate) use nested::{
-    ClosedBegin, UnitReach, begin_body_core_names, closed_scope_token, closure_captures_any,
+    ClosedBegin, UnitReach, begin_body_core_names, closed_scope_token,
 };
 mod nested_exports;
 mod package_body;

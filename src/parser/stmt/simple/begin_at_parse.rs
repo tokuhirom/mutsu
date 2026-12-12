@@ -1171,6 +1171,16 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
                 super::begin_scope_vars::note_scope_left_values(&inner);
                 note_left_values(&unit_left);
                 unit_reached = unit_left;
+                // A scope variable it reached is bound to its static pad
+                // container ahead of the declaration too: a closure the
+                // declaration holds captured it, and a later entry of the
+                // scope starts from it (ADR-20690 option A). A `:D` one is
+                // not (its initializer overwrites it).
+                unit_reached.extend(
+                    inner
+                        .into_iter()
+                        .filter(|(name, _)| !super::begin_scope_vars::definite_scope_var(name)),
+                );
             } else {
                 note_left_values(&left);
             }

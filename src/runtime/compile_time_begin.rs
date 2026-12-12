@@ -772,8 +772,10 @@ impl Interpreter {
         // run resolves by name: bind each to its parse-time copy, starting
         // from what an earlier parse-time `BEGIN` left in it.
         // The inner-scope variables a program's nested one reaches are
-        // parse-time copies: a closure that captured one would keep the copy,
-        // not the variable.
+        // bound to their scope's static pad containers, which a later
+        // `BEGIN` of the scope starts from and the replay binds as the
+        // variables' static cells: a closure that captures one holds the
+        // static container, as on rakudo (ADR-20690 option A).
         // So is a variable a nested one declares into its own scope.
         let scope_copy = |name: &str| {
             program_nested
@@ -784,22 +786,6 @@ impl Interpreter {
         // the containers it ran against, ahead of its declaration, so a
         // closure it leaves may capture one.)
         let copies: Vec<String> = pad_vars.iter().filter(|name| scope_copy(name)).cloned().collect();
-        // Read from the lowered fragment: the analysis compiles each closure
-        // on its own, and the parser's tree still holds `Expr::Ast` nodes
-        // only the lowering resolves (#21117).
-        if !copies.is_empty()
-            && crate::runtime::begin_prologue::closure_captures_any(&program, &copies)
-        {
-            drop(suspended);
-            return not_taken("a closure keeps a parse-time copy of a block variable");
-        }
-        // What it stores in a stash entry outlives the run, and could keep a
-        // parse-time copy (`@l = [\($p)]`), not the variable the scope's
-        // run binds.
-        if !copies.is_empty() && !(closed.scope_ours.is_empty() && closed.package_ours.is_empty()) {
-            drop(suspended);
-            return not_taken("a stash entry may keep a parse-time copy of a block variable");
-        }
         // A pragma that changes the declarations compiled after it (`use
         // fatal`, `use variables :D`) would apply to the run's copies of the
         // scope's routines, tokens and variables only where their originals
@@ -1282,7 +1268,15 @@ impl Interpreter {
                 None => self.env.remove(&name),
             };
             let value = value.unwrap_or(Value::NIL);
-            let value = if (name.starts_with(['@', '%']) || wrapped.contains(&name)) && value.is_container_ref() {
+            // A scalar of a scope around it keeps its container: that is the
+            // scope's static pad container, which a closure the run made
+            // captured, and which the replay binds as the variable's static
+            // cell (ADR-20690 option A).
+            let static_scalar = !name.starts_with(['@', '%']) && scope_copy(&name) && !declares_run.contains(&name);
+            let value = if (name.starts_with(['@', '%']) || wrapped.contains(&name))
+                && !static_scalar
+                && value.is_container_ref()
+            {
                 value.deref_container()
             } else {
                 value
