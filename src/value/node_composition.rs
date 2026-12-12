@@ -31,20 +31,19 @@
 //! The collector traces the slot as an ordinary edge of the node
 //! (`impl Trace for ArrayData` / `HashData`).
 
-use std::sync::Arc;
-
 use crate::gc::Gc;
-use crate::value::{MixinOverrides, Value};
+use crate::value::MixinOverrides;
 
 /// See the module docs. One pointer-sized word: the layers live behind a box
 /// that only a composed node allocates.
 #[derive(Debug, Default)]
-pub(crate) struct NodeComposition(Option<Box<Vec<Gc<MixinOverrides>>>>);
+pub(crate) struct NodeComposition(Option<Box<Layers>>);
 
-// TODO: drop the allow when ADR-20967 slice 2 lands: `does` writes the slot
-// (`set`) and the dispatch readers view it (`view`, `is_composed`). Slice 1
-// adds the field alone, with no behaviour change.
-#[allow(dead_code)]
+/// The layers of a composed node, innermost first. Boxed behind the slot so a
+/// plain node pays one null word.
+#[derive(Debug)]
+struct Layers(Vec<Gc<MixinOverrides>>);
+
 impl NodeComposition {
     /// The compositions on this node, innermost first (the layout of
     /// [`super::peel_mixins`]); empty for a plain node. More than one only
@@ -53,21 +52,7 @@ impl NodeComposition {
     // Cost: O(1).
     #[inline]
     pub(crate) fn layers(&self) -> &[Gc<MixinOverrides>] {
-        self.0.as_deref().map_or(&[], Vec::as_slice)
-    }
-
-    /// Whether `does` composed anything onto this node.
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn is_composed(&self) -> bool {
-        self.0.is_some()
-    }
-
-    /// Store the node's compositions, innermost first (ADR-20967 §3.2). An
-    /// empty list clears the slot.
-    // Cost: O(1).
-    pub(crate) fn set(&mut self, layers: Vec<Gc<MixinOverrides>>) {
-        self.0 = (!layers.is_empty()).then(|| Box::new(layers));
+        self.0.as_deref().map_or(&[], |layers| layers.0.as_slice())
     }
 
     /// Drop the composition: the collector breaking the edges, or a node
@@ -76,19 +61,6 @@ impl NodeComposition {
     #[inline]
     pub(crate) fn clear(&mut self) {
         self.0 = None;
-    }
-
-    /// `inner` (a value holding this node) viewed with the node's
-    /// compositions around it, the way ADR-11827 §2.2 views a composed
-    /// routine; `None` for a plain node.
-    // Cost: O(l), l = layers (almost always 1).
-    pub(crate) fn view(&self, inner: Value) -> Option<Value> {
-        let layers = self.0.as_deref()?;
-        let mut view = inner;
-        for layer in layers {
-            view = Value::mixin_parts(Arc::new(view), layer.clone());
-        }
-        Some(view)
     }
 }
 
@@ -106,11 +78,9 @@ mod tests {
     use crate::value::{ArrayData, HashData, MixinOverrides, ValueMap};
 
     fn composed() -> NodeComposition {
-        let mut slot = NodeComposition::default();
-        slot.set(vec![crate::gc::Gc::new(MixinOverrides::new(
-            ValueMap::default(),
-        ))]);
-        slot
+        NodeComposition(Some(Box::new(super::Layers(vec![crate::gc::Gc::new(
+            MixinOverrides::new(ValueMap::default()),
+        )]))))
     }
 
     #[test]
@@ -122,12 +92,12 @@ mod tests {
     fn a_clone_of_the_node_is_a_new_plain_object() {
         let mut array = ArrayData::new(Vec::new());
         array.composition = composed();
-        assert!(array.composition.is_composed());
-        assert!(!array.clone().composition.is_composed());
+        assert!(!array.composition.layers().is_empty());
+        assert!(array.clone().composition.layers().is_empty());
 
         let mut hash = HashData::default();
         hash.composition = composed();
-        assert!(!hash.clone().composition.is_composed());
+        assert!(hash.clone().composition.layers().is_empty());
     }
 
     #[test]
@@ -135,18 +105,18 @@ mod tests {
         let mut dst = ArrayData::new(Vec::new());
         dst.composition = composed();
         dst.adopt_state_from(&ArrayData::new(vec![crate::value::Value::int(1)]));
-        assert!(dst.composition.is_composed());
+        assert!(!dst.composition.layers().is_empty());
         assert_eq!(dst.len(), 1);
 
         let mut plain = ArrayData::new(Vec::new());
         let mut src = ArrayData::new(Vec::new());
         src.composition = composed();
         plain.adopt_state_from(&src);
-        assert!(!plain.composition.is_composed());
+        assert!(plain.composition.layers().is_empty());
 
         let mut hdst = HashData::default();
         hdst.composition = composed();
         hdst.adopt_state_from(&HashData::default());
-        assert!(hdst.composition.is_composed());
+        assert!(!hdst.composition.layers().is_empty());
     }
 }
