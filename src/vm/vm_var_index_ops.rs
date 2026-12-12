@@ -2945,6 +2945,10 @@ impl Interpreter {
             (ValueView::Instance { .. }, ValueView::Array(keys, ..)) => {
                 let mut results = Vec::with_capacity(keys.len());
                 for k in keys.iter() {
+                    // An index element that arrives in its variable's
+                    // container (`$o[($p,)]`) is classified by the value it
+                    // holds, or an `Int` index read as a key (#21478).
+                    let k = &k.deref_container();
                     let value = match k.view() {
                         // A Whatever among a slice's indices (`$o[*, 1]`, `$o[(*,)]`)
                         // reads every element of an object with its own `AT-POS`,
