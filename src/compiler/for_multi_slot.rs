@@ -133,7 +133,7 @@ impl<'ast> Visit<'ast> for SlotBindScan<'_> {
             | Stmt::Fail(..)
             | Stmt::MarkReadonly(..)
             | Stmt::LoopExitGuard { .. }
-            | Stmt::LoopExitGuardEnd { .. }
+            | Stmt::LoopExitGuardEnd
             | Stmt::SetLine(..) => walk_stmt(self, stmt),
             _ => self.ok = false,
         }
