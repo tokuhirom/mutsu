@@ -196,12 +196,20 @@ impl Interpreter {
                 // (#20512).
                 // Arguments are compared through the base role: their spelling
                 // differs between the two lists (`R[Int, :cmp(...)]`).
+                // A `does` spelled through a constant (`does WC` where
+                // `constant WC = K::WC`) names the role its value is: the
+                // header's `parents` carry the value's name (Wheel's
+                // `WheelConvertible`, #21442).
                 let is_punned = !does_parents.contains(parent)
                     && !does_parents.iter().any(|d| {
                         let resolved = self.resolve_class_header_parent_name(cx.name, d, does_parents);
                         resolved == resolved_parent_name
                             || resolved.split_once('[').map_or(resolved.as_str(), |(b, _)| b)
                                 == base_role_name
+                            || self.type_name_binding(d).is_some_and(|bound| {
+                                matches!(bound.view(), ValueView::Package(name)
+                                    if name.with_str(|n| n == resolved_parent_name))
+                            })
                     });
                 // `class C is R` with a plain role puns `R` and inherits from
                 // the pun, as rakudo does: the pun and `C` each own their
