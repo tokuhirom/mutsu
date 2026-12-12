@@ -345,6 +345,23 @@ pub(crate) fn is_in_native_range(type_name: &str, value: &NumBigInt) -> bool {
     }
 }
 
+/// The default ("zero") value for a native array element type.
+/// Native integer types default to 0, native floats (num/num32/num64) to 0e0,
+/// and native `str` to the empty string. Returns `None` for non-native types
+/// (e.g. `Int`, `Str`), which keep their type-object default.
+// Cost: O(1).
+pub(crate) fn native_element_default(value_type: &str) -> Option<crate::value::Value> {
+    if is_native_int_type(value_type) {
+        Some(crate::value::Value::int(0))
+    } else if matches!(value_type, "num" | "num32" | "num64") {
+        Some(crate::value::Value::num(0.0))
+    } else if value_type == "str" {
+        Some(crate::value::Value::str_from(""))
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

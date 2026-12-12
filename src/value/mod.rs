@@ -604,6 +604,7 @@ pub(crate) mod ancestor_stack;
 pub(crate) mod array_coerce;
 mod array_data_ops;
 mod array_holes;
+mod array_nil_store;
 mod array_plain_read;
 pub(crate) mod array_shared_store;
 /// The instance-attribute map (`Symbol -> Value`); see [`AttrMap`].
