@@ -6,7 +6,7 @@ use Test;
 # `BEGIN` is no longer held in the module's prologue behind them.
 # (One whose effect the entry cannot record still waits for the prologue.)
 
-plan 5;
+plan 4;
 
 my $cache = $*TMPDIR.add("mutsu-module-begin-value-{$*PID}-{now.Int}");
 END { run 'rm', '-rf', ~$cache if $cache.e }
