@@ -622,7 +622,6 @@ pub(crate) mod cell_bound;
 pub(crate) mod cell_descriptor_hook;
 mod cell_meta;
 pub(crate) mod cell_edit;
-mod cell_meta;
 pub(crate) use cell_edit::PlaceMut;
 pub(crate) mod cell_publish;
 pub(crate) mod cell_snapshot;
