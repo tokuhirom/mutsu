@@ -1038,6 +1038,7 @@ impl Interpreter {
             .collect::<Vec<_>>()];
         let parent_pre_args = [Some(parent_args[0].as_slice())];
         let modifiers = super::registration_class::ClassDeclModifiers {
+            is_grammar: false,
             class_is_rw: false,
             is_hidden: false,
             is_lexical: false,
