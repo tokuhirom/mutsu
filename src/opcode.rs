@@ -15749,9 +15749,9 @@ impl TypeSmiley {
     /// Whether a parameter of `kind` may carry a smiley on the light paths:
     /// the boxed concrete kinds, whose every admitted value is either a type
     /// object (`:U`) or a defined object (`:D`) by its shape alone, and the
-    /// `Numeric`/`Real` roles, whose admitted values are built-in numbers,
-    /// type objects and objects, each as plainly one or the other. `Any`/`Mu`
-    /// (any value at all), `UInt` (a subset) and the native kinds (no type
+    /// interpreter-assisted `UInt`/`Numeric`/`Real`, whose admitted values are
+    /// built-in numbers, type objects and objects, each as plainly one or the
+    /// other. `Any`/`Mu` (any value at all) and the native kinds (no type
     /// objects) keep the general binder.
     // Cost: O(1).
     pub(crate) fn param_kind_admits(kind: FastParamType) -> bool {
@@ -15764,6 +15764,7 @@ impl TypeSmiley {
                 | FastParamType::Rat
                 | FastParamType::Numeric
                 | FastParamType::Real
+                | FastParamType::UInt
         )
     }
 
