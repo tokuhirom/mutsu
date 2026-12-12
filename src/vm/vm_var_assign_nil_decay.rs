@@ -46,7 +46,7 @@ impl Interpreter {
             return def;
         }
         if let Some(info) = self.container_type_metadata(container) {
-            if let Some(def) = super::vm_var_ops::native_element_default(&info.value_type) {
+            if let Some(def) = crate::native_types::native_element_default(&info.value_type) {
                 return def;
             }
             return if info.value_type.is_empty() {
@@ -59,7 +59,7 @@ impl Interpreter {
             return def.clone();
         }
         if let Some(constraint) = self.decl_type_constraint(decl, name) {
-            if let Some(def) = super::vm_var_ops::native_element_default(&constraint) {
+            if let Some(def) = crate::native_types::native_element_default(&constraint) {
                 return def;
             }
             let base = crate::runtime::types::strip_type_smiley(&constraint).0;
@@ -198,11 +198,7 @@ impl Interpreter {
         // Clone the ArrayData so shape/default/type metadata survive; only
         // the items are rewritten.
         let mut data = (**items).clone();
-        for item in data.live_mut() {
-            if item.is_nil() {
-                *item = default.clone();
-            }
-        }
+        data.decay_nil_elems_to(&default);
         Value::array_with_kind(crate::gc::Gc::new(data), kind)
     }
 
@@ -213,18 +209,14 @@ impl Interpreter {
     /// (`vm_helpers_lazy.rs`) and the untyped-only `push`/`append`/`unshift`
     /// fast path (`vm_call_method_mut_ops.rs`, which bails to the slow path
     /// for any typed/metadata-tagged target before reaching this call, so
-    /// the result is always the untyped `Any` default here). Reuses
-    /// [`Self::decay_nil_container_elements`] (the Slice 2 construction-time
-    /// hook) via a throwaway untyped-array wrapper instead of re-deriving
-    /// the same "untyped real Array defaults to `Any`" rule a second time.
+    /// the result is always the untyped `Any` default here). The rule is the
+    /// store primitive's, on an untyped node (ADR-19506).
     pub(crate) fn decay_nil_vec_elements(&mut self, items: Vec<Value>) -> Vec<Value> {
         if !items.iter().any(Value::is_nil) {
             return items;
         }
-        let wrapped = self.decay_nil_container_elements(Value::real_array(items));
-        match wrapped.view() {
-            ValueView::Array(items, _) => items.iter().cloned().collect(),
-            _ => unreachable!("decay_nil_container_elements preserves the Array shape"),
-        }
+        let mut node = crate::value::ArrayData::new(items);
+        node.decay_nil_elems(ArrayKind::Array, |t| self.nominal_element_type_object(t));
+        node.into_items()
     }
 }
