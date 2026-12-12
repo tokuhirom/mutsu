@@ -848,7 +848,7 @@ impl Interpreter {
             || self
                 .routines()
                 .functions
-                .keys_all()
+                .keys_including_pending()
                 .any(|k| k.as_str().starts_with(&prefix))
             || Symbol::lookup(module).is_some_and(|module| {
                 self.module
@@ -916,7 +916,7 @@ impl Interpreter {
         // imported into the caller's scope.
         let saved_suppress = std::mem::replace(&mut self.module.suppress_exports, false);
         let saved_no_import = std::mem::replace(&mut self.module.loading_without_import, true);
-        let func_keys_before: HashSet<Symbol> = self.routines().functions.keys_all().copied().collect();
+        let func_keys_before: HashSet<Symbol> = self.routines().functions.keys_materialized().copied().collect();
         let proto_keys_before = std::sync::Arc::clone(&self.routines().proto_functions);
         let result = self.load_module_inner(module, Some((source_path, None, repo_root)));
         self.module.suppress_exports = saved_suppress;
@@ -932,7 +932,7 @@ impl Interpreter {
             let module_funcs: Vec<Symbol> = self
                 .routines()
                 .functions
-                .keys_all()
+                .keys_materialized()
                 .filter(|k| !func_keys_before.contains(k))
                 .filter(|k| crate::qualified::is_qualified_str(k.as_str()))
                 .copied()
@@ -1415,7 +1415,7 @@ impl Interpreter {
             // leaks these the same way. See `collect_module_own_dynamic_names`.
             let module_own_dynamic_names = facts.own_dynamic_names.clone();
             let before_function_keys: std::collections::HashSet<crate::symbol::Symbol> =
-                self.routines().functions.keys_all().copied().collect();
+                self.routines().functions.keys_materialized().copied().collect();
             // Capture the module's compiled sub bodies (keyed by fingerprint) so a
             // caller can dispatch a `state`-bearing module sub through one shared
             // body across threads instead of re-OTF-compiling it per thread (which
@@ -1524,6 +1524,11 @@ impl Interpreter {
             // `parse_module_source` left the module's declarator docs behind
             // (from its parse, or replayed from the precompilation cache).
             let module_docs = crate::parser::decl_doc::take_unit_docs();
+            self.module.next_mainline_doc_names = module_docs
+                .iter()
+                .filter(|doc| doc.wherefore_name.starts_with('&'))
+                .map(|doc| doc.wherefore_name.clone())
+                .collect();
             // `$=finish` is the module's own data section, not the importer's:
             // an absent one reads as undefined, never as the caller's.
             let importer_had_finish = self.env.contains_key("=finish");

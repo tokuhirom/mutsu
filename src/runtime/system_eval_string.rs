@@ -53,6 +53,9 @@ impl Interpreter {
         &mut self,
         body: impl FnOnce(&mut Self) -> Result<Value, RuntimeError>,
     ) -> Result<Value, RuntimeError> {
+        // An `EVAL` unit's setup enumerates the routine table (operator names,
+        // redeclaration keys): register what is deferred first (ADR-21203).
+        self.materialize_all_pending();
         // The sets lexically around the `EVAL` call, taken before the unit's
         // own frames exist; the unit's by-name lookups read them.
         let eval_chain = self.eval_lexical_import_chain();
@@ -95,7 +98,7 @@ impl Interpreter {
         // routine keys so the restore below can remove only newly introduced
         // GLOBAL::MAIN candidates.
         let eval_function_keys: std::collections::HashSet<Symbol> =
-            routine_snapshot.0.keys_all().copied().collect();
+            routine_snapshot.0.keys_materialized().copied().collect();
         let roles_snapshot = self.registry().roles.clone();
         let user_declared_roles_snapshot =
             std::mem::take(&mut self.registry_mut().user_declared_roles);
@@ -212,7 +215,7 @@ impl Interpreter {
         // checks against `functions` consult. Interned `Symbol`s, so no strings
         // are allocated to take it.
         crate::runtime::registration_sub::push_eval_outer_routine_keys(
-            self.routines().functions.keys_all().copied(),
+            self.routines().functions.keys_including_pending().copied(),
         );
         crate::runtime::registration_sub::push_eval_routine_depth(self.routine_stack.len());
         self.env.insert("__mutsu_in_eval".to_string(), Value::TRUE);
@@ -263,7 +266,7 @@ impl Interpreter {
         let eval_main_keys: Vec<Symbol> = self
             .routines()
             .functions
-            .keys_all()
+            .keys_materialized()
             .filter(|key| {
                 let name = key.resolve();
                 (name == "GLOBAL::MAIN" || name.starts_with("GLOBAL::MAIN/"))

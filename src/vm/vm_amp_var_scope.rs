@@ -106,6 +106,10 @@ impl Interpreter {
         // `LexImportCall` prefix, which is emitted only for code that follows
         // the `use`: the by-name reader must not find them for code before it
         // (`do { use Test; &ok }` above a later `use` of another `ok`).
+        // A `&name` read is a lookup of `name` (ADR-21203).
+        self.materialize_pending_base(Symbol::intern(
+            crate::runtime::dispatch_resolve::function_key_base_name(name),
+        ));
         self.module.unit_sets_hidden = true;
         let value = loan_env!(self, resolve_code_var(name));
         self.module.unit_sets_hidden = false;

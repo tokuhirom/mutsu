@@ -274,7 +274,7 @@ impl Interpreter {
         for part in parts {
             current = match current.view() {
                 ValueView::Package(package) => {
-                    let stash = self.package_stash_value(&package.resolve());
+                    let stash = self.package_stash_value_ref(&package.resolve());
                     if let Some(value) = Self::stash_lookup_symbol(&stash, part) {
                         value
                     } else {

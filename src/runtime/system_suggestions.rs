@@ -141,7 +141,7 @@ impl Interpreter {
         let mut registered: Vec<String> = self
             .routines()
             .functions
-            .keys_all()
+            .keys_including_pending()
             .map(|s| format!("&{}", s.resolve()))
             .collect();
         registered.sort();

@@ -186,7 +186,7 @@ impl Interpreter {
     /// The functions map's keys now, for [`Self::invalidate_fn_resolution_since`].
     // Cost: O(r), r = registered functions.
     pub(crate) fn fn_key_snapshot(&self) -> std::collections::HashSet<Symbol> {
-        self.routines().functions.keys_all().copied().collect()
+        self.routines().functions.keys_materialized().copied().collect()
     }
 
     /// [`Self::invalidate_fn_resolution`] for a span of registry edits whose
@@ -205,9 +205,9 @@ impl Interpreter {
             let registry = self.routines();
             let functions = &registry.functions;
             functions
-                .keys_all()
+                .keys_materialized()
                 .filter(|key| !before.contains(*key))
-                .chain(before.iter().filter(|key| !functions.contains_key(key)))
+                .chain(before.iter().filter(|key| !functions.materialized_contains(**key)))
                 .copied()
                 .collect()
         };
@@ -317,7 +317,7 @@ impl Interpreter {
         // which costs more than the one registry pass the caller falls back
         // to; a module load is usually that first reader (#12026).
         if crate::qualified_tail_index::tail_index_cold()
-            && crate::symbol::interned_count() > registry.functions.len_all()
+            && crate::symbol::interned_count() > registry.functions.len_materialized()
         {
             return None;
         }
@@ -354,8 +354,8 @@ impl Interpreter {
         }
         {
             let registry = self.routines();
-            crate::vm::vm_stats::record_fn_keys_base_scan(registry.functions.len_all());
-            for key in registry.functions.keys_all() {
+            crate::vm::vm_stats::record_fn_keys_base_scan(registry.functions.len_materialized());
+            for key in registry.functions.keys_materialized() {
                 let base_sym = function_key_base_sym(*key);
                 let base = base_sym.as_str();
                 if !crate::qualified::is_qualified(*key) {

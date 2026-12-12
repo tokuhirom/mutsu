@@ -173,7 +173,7 @@ impl Interpreter {
         self.check_undeclared_routines_mainline(&stmts)?;
         let saved_package = self.current_package();
         let before_function_keys: std::collections::HashSet<Symbol> =
-            self.routines().functions.keys_all().copied().collect();
+            self.routines().functions.keys_materialized().copied().collect();
         let before_env_keys: std::collections::HashSet<Symbol> = self.env.keys().copied().collect();
         let before_class_keys: std::collections::HashSet<String> =
             self.registry().classes.keys().cloned().collect();
@@ -264,7 +264,7 @@ impl Interpreter {
         {
             let pkg_sym = Symbol::intern(pkg);
             let mut fn_aliases: Vec<(Symbol, std::sync::Arc<FunctionDef>)> = Vec::new();
-            for (name, def) in self.routines().functions.iter_all() {
+            for (name, def) in self.routines().functions.iter_materialized() {
                 if before_function_keys.contains(name) {
                     continue;
                 }
@@ -370,7 +370,7 @@ impl Interpreter {
             let to_promote: Vec<(String, std::sync::Arc<FunctionDef>)> = self
                 .routines()
                 .functions
-                .iter_all()
+                .iter_materialized()
                 .filter(|(k, _)| {
                     let ks = k.resolve();
                     (ks == prefix || ks.starts_with(&format!("{prefix}/")))
@@ -451,7 +451,7 @@ impl Interpreter {
         let keys: Vec<Symbol> = self
             .routines()
             .functions
-            .keys_all()
+            .keys_materialized()
             .filter(|k| {
                 Self::is_toplevel_global_routine_key(&k.resolve())
                     // A nested module must continue to see the package-less
@@ -613,7 +613,7 @@ impl Interpreter {
             if self
                 .routines()
                 .functions
-                .keys_all()
+                .keys_materialized()
                 .any(|k| k.resolve().starts_with(&candidate_prefix))
             {
                 // The listed name denotes the whole family: bind a dispatcher
@@ -621,7 +621,7 @@ impl Interpreter {
                 let candidates: Vec<_> = self
                     .routines()
                     .functions
-                    .iter_all()
+                    .iter_materialized()
                     .filter(|(k, _)| k.resolve().starts_with(&candidate_prefix))
                     .map(|(_, def)| def.clone())
                     .collect();
@@ -755,7 +755,7 @@ impl Interpreter {
         let function_entries: Vec<(Symbol, std::sync::Arc<FunctionDef>)> = self
             .routines()
             .functions
-            .iter_all()
+            .iter_materialized()
             .filter_map(|(k, v)| {
                 let ks = k.resolve();
                 if ks == source_single {

@@ -29,7 +29,15 @@ impl Interpreter {
         let prefix_global = format!("GLOBAL::{name}/");
         let mut candidates = Vec::new();
         let registry = self.routines();
-        for (key, def) in registry.functions.iter_all() {
+        // Every key scanned has `name`'s base name; the caller materialized
+        // its deferred registrations (ADR-21203).
+        debug_assert!(
+            !registry.functions.has_pending_base(Symbol::intern(
+                crate::runtime::dispatch_resolve::function_key_base_name(name)
+            )),
+            "routine_candidate_defs({name:?}) while its registration is deferred"
+        );
+        for (key, def) in registry.functions.iter_materialized() {
             let key_s = key.resolve();
             // A plain (non-multi) sub is registered only under the exact
             // `pkg::name` key; a `multi sub`'s candidates -- even a single

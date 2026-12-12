@@ -56,7 +56,7 @@ impl Interpreter {
             || self
                 .routines()
                 .functions
-                .keys_all()
+                .keys_including_pending()
                 .any(|k| k.as_str().starts_with(&prefix))
     }
 
@@ -717,7 +717,7 @@ impl Interpreter {
             || self
                 .routines()
                 .functions
-                .keys_all()
+                .keys_including_pending()
                 .any(|k| k.as_str().starts_with(&prefix))
             || self
                 .registry()
