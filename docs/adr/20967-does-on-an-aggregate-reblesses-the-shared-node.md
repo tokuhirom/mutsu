@@ -1,6 +1,6 @@
 # ADR-20967: `does` on an Array or Hash reblesses the shared node
 
-- **Status**: Proposed (2026-12-12)
+- **Status**: Accepted (2026-12-12, option A; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21113#issuecomment-7644523289)
 
 ## 1. Context
 
