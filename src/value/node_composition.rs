@@ -95,8 +95,10 @@ mod tests {
         assert!(!array.composition.layers().is_empty());
         assert!(array.clone().composition.layers().is_empty());
 
-        let mut hash = HashData::default();
-        hash.composition = composed();
+        let hash = HashData {
+            composition: composed(),
+            ..Default::default()
+        };
         assert!(hash.clone().composition.layers().is_empty());
     }
 
@@ -114,8 +116,10 @@ mod tests {
         plain.adopt_state_from(&src);
         assert!(plain.composition.layers().is_empty());
 
-        let mut hdst = HashData::default();
-        hdst.composition = composed();
+        let mut hdst = HashData {
+            composition: composed(),
+            ..Default::default()
+        };
         hdst.adopt_state_from(&HashData::default());
         assert!(!hdst.composition.layers().is_empty());
     }
