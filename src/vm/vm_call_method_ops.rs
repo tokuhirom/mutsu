@@ -1271,14 +1271,6 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
-        if method == "message"
-            && args.is_empty()
-            && let ValueView::Instance { attributes, .. } = target.view()
-            && let Some(msg) = attributes.as_map().get("__mutsu_thrown_message")
-        {
-            self.stack.push(msg.clone());
-            return Ok(());
-        }
         Self::metarole_render_failure(method, &target)?;
         if method == "raku"
             && crate::builtins::methods_0arg::raku_repr::raku_scalar_itemized(&target)

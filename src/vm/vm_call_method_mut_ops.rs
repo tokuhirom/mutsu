@@ -945,14 +945,6 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
-        if method == "message"
-            && args.is_empty()
-            && let ValueView::Instance { attributes, .. } = target.view()
-            && let Some(msg) = attributes.as_map().get("__mutsu_thrown_message")
-        {
-            self.stack.push(msg.clone());
-            return Ok(());
-        }
         // ADR-0070 at the mutable OPCODE entry. The push/append/unshift/prepend
         // branches below (and the `call_method_mut_with_values` arms they lead
         // to) read `args` positionally, so an adverb none of them declares was
