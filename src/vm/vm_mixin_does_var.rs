@@ -35,6 +35,13 @@ impl Interpreter {
         // BUILD submethods may have modified closure variables.
         self.apply_pending_caller_var_writeback(code);
         let name = Self::const_str(code, name_idx).to_string();
+        // An Array/Hash's composition went onto its shared node, which the
+        // variable already holds (ADR-20967): no binding is replaced, so
+        // nothing is written back to a caller either.
+        if Self::reblessed_aggregate(&updated) {
+            self.stack.push(updated);
+            return Ok(());
+        }
         // `Apple does R` on an ENUM KEY mutates the key's own binding, which lives
         // in the enum-key namespace, not under the plain `env` key (#7914 — that
         // key belongs to `$Apple`). Only a bareword target can name an enum key;
@@ -93,5 +100,16 @@ impl Interpreter {
         }
         self.stack.push(updated);
         Ok(())
+    }
+
+    /// Whether `value` is an Array/Hash whose node carries a composition:
+    /// what `does` on an aggregate returns (ADR-20967).
+    // Cost: O(1).
+    fn reblessed_aggregate(value: &Value) -> bool {
+        match value.view() {
+            ValueView::Array(node, _) => node.composition.is_composed(),
+            ValueView::Hash(node) => node.composition.is_composed(),
+            _ => false,
+        }
     }
 }

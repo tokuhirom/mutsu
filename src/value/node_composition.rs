@@ -31,8 +31,10 @@
 //! The collector traces the slot as an ordinary edge of the node
 //! (`impl Trace for ArrayData` / `HashData`).
 
+use std::sync::Arc;
+
 use crate::gc::Gc;
-use crate::value::MixinOverrides;
+use crate::value::{MixinOverrides, Value};
 
 /// See the module docs. One pointer-sized word: the layers live behind a box
 /// that only a composed node allocates.
@@ -53,6 +55,46 @@ impl NodeComposition {
     #[inline]
     pub(crate) fn layers(&self) -> &[Gc<MixinOverrides>] {
         self.0.as_deref().map_or(&[], |layers| layers.0.as_slice())
+    }
+
+    /// Whether `does` composed anything onto this node.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn is_composed(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// Store the node's compositions, innermost first (ADR-20967 §3.2). An
+    /// empty list clears the slot.
+    // Cost: O(1).
+    pub(crate) fn set(&mut self, layers: Vec<Gc<MixinOverrides>>) {
+        self.0 = (!layers.is_empty()).then(|| Box::new(Layers(layers)));
+    }
+
+    /// `inner` (a value holding this node) viewed with the node's
+    /// compositions around it, the way ADR-11827 §2.2 views a composed
+    /// routine; `None` for a plain node.
+    // Cost: O(l), l = layers (almost always 1).
+    pub(crate) fn view(&self, inner: Value) -> Option<Value> {
+        let layers = self.0.as_deref()?;
+        let mut view = inner;
+        for layer in &layers.0 {
+            view = Value::mixin_parts(Arc::new(view), layer.clone());
+        }
+        Some(view)
+    }
+
+    /// The composition a Raku `.clone` of the node carries: the same layers,
+    /// each a fresh copy (`MixinOverrides::clone` deep-copies the role
+    /// cell), so the clone's role attributes are its own (ADR-20967 §3.1).
+    // Cost: O(l * (m + a)), l = layers, m = markers, a = role attributes.
+    pub(crate) fn copy_for_clone(&self) -> Self {
+        let Some(layers) = self.0.as_deref() else {
+            return Self(None);
+        };
+        Self(Some(Box::new(Layers(
+            layers.0.iter().map(|l| Gc::new((**l).clone())).collect(),
+        ))))
     }
 
     /// Drop the composition: the collector breaking the edges, or a node

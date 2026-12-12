@@ -92,7 +92,8 @@ impl Interpreter {
                 };
             let cloned = Value::mixin_with_state(inner_clone, new_mixins);
             // A cloned routine's own cell holds the copied composition
-            // (ADR-11827 §2.3).
+            // (ADR-11827 §2.3); a cloned aggregate's new node does (ADR-20967).
+            Self::note_aggregate_composition(&cloned);
             return Some(Ok(Self::note_routine_composition(cloned, None)));
         }
         None
