@@ -42,7 +42,7 @@ impl<'ast> Visit<'ast> for AllowList {
             | Stmt::Note(..) => walk_stmt(self, stmt),
             // An assignment or binding to a plain variable: the replay
             // carries what it left.
-            Stmt::Assign { name, expr, .. } if plain_name(name) => self.visit_expr(expr),
+            Stmt::Assign { name, .. } if plain_name(name) => walk_stmt(self, stmt),
             _ => self.ok = false,
         }
     }
@@ -78,7 +78,7 @@ impl<'ast> Visit<'ast> for AllowList {
                             if plain_name(name)
                     ) =>
                 {
-                    self.visit_expr(&assign.source)
+                    walk_expr(self, expr)
                 }
                 _ => self.ok = false,
             },
