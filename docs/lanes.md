@@ -30,7 +30,7 @@ lane's next item is chosen (below). *Slots* is how many agents may work the lane
 | 8 | `lane:core` | queue | | 2 | Self-contained core-semantics bugs (values, containers, Seq/List, formatting, IO); the remainder of the built-in method-table work (#11276; `lane:method-table` was retired on 2026-10-22, the bulk being done); `nqp::` representation fidelity (`lane:nqp` was retired on 2026-12-12 when its campaign #11488 closed with every `nqp::` op implemented; an `nqp::` issue now takes the lane of the code it touches); and multi dispatch (candidate ranking, `callsame`/`nextsame`, `X::Multi::*`; `lane:multi` was retired on 2026-12-12 with no open issue left) |
 | 9 | `lane:arch` | campaign | #10779 | 1 | Interpreter decomposition, slow-path ratchets, compiler carriers |
 | 10 | `lane:tooling` | queue | | 1 | LSP, profiler, REPL, precompilation store, crash reporting, NativeCall storage |
-| — | `lane:perf` | perf | | 1 | Every `todo:perf` issue not absorbed by a campaign. Always exactly one solo agent (`perf-tuning` skill), independent of rank |
+| — | `lane:perf` | perf | | 1 | Every `todo:perf` issue not absorbed by a campaign. Always exactly one solo agent (`perf-tuning` skill), independent of rank. Its work items are the `perf:bottleneck` issues; `perf:structural` waits for its carrier and `perf:record` is re-measured, not worked (`docs/issue-workflow.md`, "`perf:*`") |
 
 ## How a lane's next item is chosen
 
