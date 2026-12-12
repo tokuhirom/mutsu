@@ -171,7 +171,9 @@ fn ensure_last_clause_binding_var(clauses: &mut [IfChainClause]) -> Option<Strin
     Some(if let Some(existing) = &last_clause.binding_var {
         existing.clone()
     } else {
-        let generated = next_if_bind_tmp_name();
+        // Bound to the condition like the then-branch's own argument, so an
+        // `else -> $y is rw` writes the condition's container (#20643).
+        let generated = next_if_bind_arg_name();
         last_clause.binding_var = Some(generated.clone());
         generated
     })
