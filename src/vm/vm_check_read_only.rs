@@ -78,11 +78,29 @@ impl Interpreter {
         code: &CompiledCode,
         sym: crate::symbol::Symbol,
     ) -> bool {
-        !crate::value::readonly_binding_cells_possible()
+        (!crate::value::readonly_binding_cells_possible() || self.local_slot_holds_no_cell(code, sym))
             && !crate::env::sigilless_readonly_key_possible_for(sym)
             && !Self::lean_readonly_term_named(code, sym)
             && !self.is_readonly_sym(sym)
             && !self.light_sigilless_readonly_live()
+    }
+
+    /// Whether `sym` names exactly one local slot of `code` and that slot holds
+    /// no cell: the gated path's readonly-binding-cell question
+    /// ([`Self::slot_rebind_decision`]) then has no answer, so a readonly
+    /// binding cell existing elsewhere in the program does not send this
+    /// check down that path. Upstream `Test` makes such cells, so every
+    /// `$x += ...` of a file that loads it took the full check (#7565).
+    // Cost: O(1) expected (one probe of the chunk's slot index).
+    #[inline]
+    fn local_slot_holds_no_cell(&self, code: &CompiledCode, sym: crate::symbol::Symbol) -> bool {
+        match code.local_slots_of(sym) {
+            [slot] => self
+                .locals
+                .get(*slot as usize)
+                .is_some_and(|value| !value.is_container_ref()),
+            _ => false,
+        }
     }
 
     /// [`Self::exec_check_read_only_op`] once its gates did not all clear.
