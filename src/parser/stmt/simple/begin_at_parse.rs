@@ -985,9 +985,16 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
         && tail_var
             .as_ref()
             .is_some_and(|name| super::begin_scope_vars::scope_static_container_var(name));
+    // A `unit module` / `unit package` body is the unit's top level: its own
+    // top-level variables are in `UNIT_VARS` (`note_unit_var`), whose pad
+    // container the replay binds, as for a unit without `unit` (#21466).
+    // Only a scope or a package block around the `BEGIN` makes a variable
+    // one the pad does not model.
+    let var_nested = super::in_nested_scope()
+        || (super::statement_package().is_some() && !super::in_unit_module_body());
     let hands_out_var = !scope_container
         && tail_var.as_ref().is_some_and(|name| {
-            nested || !UNIT_VARS.with(|vars| vars.borrow().iter().any(|(var, _)| var == name))
+            var_nested || !UNIT_VARS.with(|vars| vars.borrow().iter().any(|(var, _)| var == name))
         });
     let declares = bare && body.iter().any(|stmt| matches!(stmt, Stmt::VarDecl { .. }));
     if !crate::compile_time_loader::runs_value_begins_at_parse() || hands_out_var || declares {
