@@ -2468,37 +2468,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let resolved = self.resolve_deferred_decl_name(name)?;
         let name = resolved.as_deref().unwrap_or(name);
-        let def = FunctionDef {
-            is_cached: false,
-            package: Symbol::intern(package),
-            name: Symbol::intern(name),
-            params: params.to_vec().into(),
-            param_defs: param_defs.to_vec().into(),
-            body: body.to_vec(),
-            is_test_assertion: false,
-            is_hidden_from_backtrace: false,
-            is_implementation_detail: false,
-            is_rw: false,
-            is_raw: false,
-            declarator: crate::ast::RoutineDeclarator::Sub,
-            empty_sig: false,
-            is_stub: Self::is_stub_routine_body(body),
-            return_type: None,
-            is_default: false,
-            deprecated_message: None,
-            op_prec: None,
-            source_file: self.current_source_file(),
-            source_line,
-            decl_order: crate::runtime::resolution::next_decl_order(),
-            scope_depth: 0,
-            parse_order: None,
-            compiled: None,
-            dispatchee: None,
-            body_fp_cache: std::sync::OnceLock::new(),
-            captured_readonly: None,
-            body_facts_cache: std::sync::OnceLock::new(),
-            routine_cell: Default::default(),
-        };
+        let def = self.token_function_def(package, name, params, param_defs, body, source_line);
         self.insert_token_def_in(package, name, def, multi);
         Ok(())
     }
@@ -2528,13 +2498,14 @@ impl Interpreter {
         source_line: Option<i64>,
         qq_thunk_chunks: &[(Symbol, crate::opcode::CompiledDeclExpr)],
     ) -> Result<(), RuntimeError> {
-        let (name, params, param_defs, body, multi) = match stmt {
+        let (name, params, param_defs, body, multi, is_my) = match stmt {
             Stmt::TokenDecl {
                 name,
                 params,
                 param_defs,
                 body,
                 multi,
+                is_my,
                 ..
             }
             | Stmt::RuleDecl {
@@ -2543,12 +2514,20 @@ impl Interpreter {
                 param_defs,
                 body,
                 multi,
+                is_my,
                 ..
-            } => (name, params, param_defs, body, *multi),
+            } => (name, params, param_defs, body, *multi, *is_my),
             _ => unreachable!("register_token_decl_from_stmt expects TokenDecl/RuleDecl"),
         };
         let captured_body = self.token_body_with_qq_thunks(body, qq_thunk_chunks)?;
-        self.register_token_decl(
+        // A role body's `my token` is the body's lexical, not a method.
+        let register = if is_my {
+            Self::register_lexical_token_decl
+        } else {
+            Self::register_token_decl
+        };
+        register(
+            self,
             &name.resolve(),
             params,
             param_defs,
