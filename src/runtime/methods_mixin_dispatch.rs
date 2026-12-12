@@ -1068,6 +1068,21 @@ impl Interpreter {
                     .map(|name| Value::str(format!("({})", name.to_string_value()))),
             );
         }
+        // A `but`-mixed Set/Bag/Mix holding an object element: each element
+        // renders through its own `gist`, under the composed type's name
+        // (`Set+{R}(e-gist)`).
+        if method == "gist"
+            && args.is_empty()
+            && crate::value::role_mixin_suffix(mixins).is_some()
+            && Self::quanthash_needs_element_dispatch(inner.as_ref())
+        {
+            let type_name = crate::value::what_type_name(target);
+            return Some(self.resolve_quanthash_element_stringifiers_named(
+                inner.as_ref(),
+                "gist",
+                Some(&type_name),
+            ));
+        }
         if method == "gist"
             && args.is_empty()
             && let ValueView::Package(base) = inner.view()
