@@ -141,12 +141,12 @@ impl Interpreter {
                 // The n-th positional parameter takes the n-th argument.
                 let mut arg = 0usize;
                 let mut found = Value::NIL;
-                for (pd, n) in method_def.param_defs.iter().zip(names.iter()) {
+                for (idx, (pd, n)) in method_def.param_defs.iter().zip(names.iter()).enumerate() {
                     if pd.is_invocant || pd.slurpy {
                         continue;
                     }
                     if n.as_str() == name {
-                        found = self.itemize_fast_method_arg(Some(pd), args[arg].clone());
+                        found = self.itemize_method_param(method_def, idx, args[arg].clone());
                         break;
                     }
                     arg += 1;

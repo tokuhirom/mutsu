@@ -131,12 +131,12 @@ fn nominal_type_skips_item_wrap_uncached(tc: &str) -> Option<bool> {
     let base = nominal_base(tc);
     // A sized buffer alias (`buf8`, `blob16`, ...) names its parameterized
     // type (`Buf[uint8]`), which is the catalog's key (#20199).
-    let canonical;
-    let base = if crate::builtin_types::catalog::builtin_type_info(base).is_none() {
-        canonical = crate::known_types::normalize_buf_type_name(base);
-        canonical.as_str()
-    } else {
-        base
+    // `utf8`/`utf16` are catalog rows of their own, so the catalog answers first.
+    let base = match crate::known_types::buf_type_alias(base) {
+        Some(canonical) if crate::builtin_types::catalog::builtin_type_info(base).is_none() => {
+            canonical
+        }
+        _ => base,
     };
     match base {
         "Mu" | "Any" | "Cool" | "Iterable" => Some(false),

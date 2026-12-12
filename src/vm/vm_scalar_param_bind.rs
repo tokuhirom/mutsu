@@ -63,20 +63,27 @@ impl Interpreter {
         )
     }
 
-    /// [`Self::itemize_plain_scalar_param`] for a positional argument the
-    /// compiled method fast binder takes: a plain `$` parameter holds a List
-    /// argument as one item (`method m($k) { %h{$k} }` stores one key, not a
-    /// slice), as the sub binders' parameters do. A parameter the binder has
-    /// no declaration for binds the argument as passed.
-    // Cost: O(1), as `itemize_plain_scalar_param`.
+    /// [`Self::itemize_plain_scalar_param`] for an argument the compiled
+    /// method fast binders bind to parameter `idx` of `method_def`: a plain
+    /// `$` parameter holds a List argument as one item (`method m($k) {
+    /// %h{$k} }` stores one key, not a slice), as the sub binders' parameters
+    /// do. The bind mode comes from the method's memoized
+    /// [`crate::runtime::MethodDef::param_binds`], so the declaration-only
+    /// derivation runs once per method, not per call (#20298). A parameter the
+    /// binder has no declaration for binds the argument as passed.
+    // Cost: O(1) after the method's first bind.
     #[inline]
-    pub(super) fn itemize_fast_method_arg(
+    pub(super) fn itemize_method_param(
         &self,
-        pd: Option<&crate::ast::ParamDef>,
+        method_def: &crate::runtime::MethodDef,
+        idx: usize,
         val: Value,
     ) -> Value {
-        match pd {
-            Some(pd) => self.itemize_plain_scalar_param(pd, val),
+        match method_def.param_defs.get(idx) {
+            Some(pd) => {
+                let mode = method_def.param_binds()[idx];
+                Self::apply_scalar_param_bind(self.resolve_param_bind(mode, pd), val)
+            }
             None => val,
         }
     }
