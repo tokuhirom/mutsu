@@ -430,7 +430,9 @@ def record_path(name):
     # The filename mapping lives in ecosystem_common (with its own self-test):
     # a name that reaches the filesystem unescaped can fail an artifact upload
     # and take a whole shard's measurements with it.
-    root = getattr(_active_args, "output_dir", DISTS_DIR)
+    # `--output-dir` is always defined on the parsed args (default None), so a
+    # getattr default never applies: a canonical run must fall back on None.
+    root = getattr(_active_args, "output_dir", None) or DISTS_DIR
     return os.path.join(root, shard_of(name), eco.record_filename(name))
 
 
