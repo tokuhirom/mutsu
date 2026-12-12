@@ -1163,7 +1163,7 @@ impl Interpreter {
                             return Err(RuntimeError::new(format!(
                                 "This type cannot unbox to {}: P6opaque, {}",
                                 native_name,
-                                super::utils::value_type_name(item),
+                                crate::value::type_name::unbox_debug_name(item),
                             )));
                         }
                     }

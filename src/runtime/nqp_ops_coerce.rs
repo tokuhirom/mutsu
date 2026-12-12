@@ -51,7 +51,7 @@ fn int_value(n: NumBigInt) -> Value {
 fn cannot_unbox(kind: &str, v: &Value) -> RuntimeError {
     RuntimeError::new(format!(
         "This type cannot unbox to a native {kind}: P6opaque, {}",
-        crate::value::type_name::value_type_name(v)
+        crate::value::type_name::unbox_debug_name(v)
     ))
 }
 

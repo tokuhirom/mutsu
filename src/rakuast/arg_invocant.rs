@@ -135,7 +135,7 @@ pub(crate) fn set_arg_at_pos(
     let ValueView::Int(pos) = pos.view() else {
         return Err(RuntimeError::new(format!(
             "This type cannot unbox to a native integer: P6opaque, {}",
-            crate::value::type_name::value_type_name(pos)
+            crate::value::type_name::unbox_debug_name(pos)
         )));
     };
     if !matches!(arg.view(), ValueView::RakuAst(_)) {
