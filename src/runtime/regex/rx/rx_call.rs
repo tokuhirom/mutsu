@@ -379,7 +379,11 @@ impl Interpreter {
             return hit;
         }
         let target = self.resolve_call_target(name, pkg);
-        if Self::parsed_candidates_are_memoized(spec.lookup_sym, pkg) {
+        // A target from the executing method's lexical rule (#21432) is this
+        // call site's, not the name's in `pkg`.
+        if Self::parsed_candidates_are_memoized(spec.lookup_sym, pkg)
+            && self.frame_lexical_spec(spec).is_none()
+        {
             TARGETS.with(|c| {
                 c.borrow_mut().insert(key, (generation, target.clone()));
             });
@@ -393,6 +397,11 @@ impl Interpreter {
     // Cost: O(1) expected.
     fn rx_call_target_checked(&mut self, name: &NamedAtom, pkg: Symbol) -> CallTarget {
         let target = self.rx_call_target(name, pkg);
+        // A cached "no rule" verdict does not see the executing method's
+        // lexical rules (#21432).
+        if matches!(target, CallTarget::Single) && self.frame_lexical_spec(name.spec()).is_some() {
+            return self.resolve_call_target(name, pkg);
+        }
         if matches!(target, CallTarget::Single) && self.subrule_names_user_method(name.spec(), pkg)
         {
             return CallTarget::Method;
