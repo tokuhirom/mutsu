@@ -1614,7 +1614,9 @@ impl Interpreter {
         {
             return true;
         }
-        if constraint == "UInt" {
+        // A subset this unit declared under the core name (`subset UInt of
+        // Int where * > 5`) decides by its own `where` (#21450).
+        if constraint == "UInt" && !self.core_name_subset_applies(constraint) {
             return match value.view() {
                 ValueView::Int(i) => i >= 0,
                 ValueView::BigInt(n) => n.sign() != num_bigint::Sign::Minus,
