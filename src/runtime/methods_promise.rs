@@ -356,8 +356,8 @@ impl Interpreter {
     // Cost: O(1) after the wait.
     pub(crate) fn channel_receive(ch: &SharedChannel) -> Result<Value, RuntimeError> {
         match ch.receive_result() {
-            Ok(v) if v.is_nil() => Err(Self::channel_receive_closed_error()),
-            Ok(value) => Ok(value),
+            Ok(None) => Err(Self::channel_receive_closed_error()),
+            Ok(Some(value)) => Ok(value),
             Err(cause) => {
                 let ex = Self::as_exception_value(cause);
                 let mut err = RuntimeError::new(ex.to_string_value());
@@ -414,8 +414,8 @@ impl Interpreter {
         let mut items = Vec::new();
         loop {
             match ch.receive_result() {
-                Ok(v) if v.is_nil() => break,
-                Ok(value) => items.push(value),
+                Ok(None) => break,
+                Ok(Some(value)) => items.push(value),
                 Err(cause) => {
                     let ex = Self::as_exception_value(cause);
                     let mut err = RuntimeError::new(ex.to_string_value());
@@ -425,7 +425,9 @@ impl Interpreter {
             }
         }
         Ok(if method == "Array" {
-            Value::real_array(items)
+            Value::real_array(crate::builtins::method_table::nil_to_any_items(
+                items,
+            ))
         } else {
             Value::array(items)
         })

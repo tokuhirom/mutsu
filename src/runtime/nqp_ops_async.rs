@@ -215,6 +215,7 @@ impl Interpreter {
             // Cost: O(1) once an item is there; blocks quiescently until then.
             "shift" => queue
                 .receive_result()
+                .map(|v| v.unwrap_or(Value::NIL))
                 .map_err(|e| RuntimeError::new(e.to_string_value())),
             // nqp::elems($q): the items waiting.
             // Cost: O(1).

@@ -376,8 +376,8 @@ impl Interpreter {
                 // returns it, or throws X::Channel::ReceiveOnClosed when the
                 // channel is drained and closed, or the failure cause when failed.
                 ValueView::Channel(ch) => match ch.receive_result() {
-                    Ok(value) if value.is_nil() => return Err(Self::channel_receive_closed_error()),
-                    Ok(value) => results.push(value),
+                    Ok(None) => return Err(Self::channel_receive_closed_error()),
+                    Ok(Some(value)) => results.push(value),
                     Err(cause) => {
                         let ex = Self::as_exception_value(cause);
                         let mut err = RuntimeError::new(ex.to_string_value());

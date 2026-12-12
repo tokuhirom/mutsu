@@ -418,8 +418,8 @@ impl Interpreter {
             let mut items = Vec::new();
             loop {
                 match ch.receive_result() {
-                    Ok(v) if v.is_nil() => break,
-                    Ok(v) => items.push(v),
+                    Ok(None) => break,
+                    Ok(Some(v)) => items.push(v),
                     Err(cause) => {
                         let ex = crate::runtime::Interpreter::as_exception_value(cause);
                         let mut err = RuntimeError::new(ex.to_string_value());

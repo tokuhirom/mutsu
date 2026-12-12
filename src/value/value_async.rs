@@ -294,7 +294,10 @@ impl SharedChannel {
         }
     }
 
-    pub(crate) fn receive_result(&self) -> Result<Value, Value> {
+    /// The next queued value, blocking until one arrives. `Ok(None)` once the
+    /// channel is closed and drained (or the waiting thread is interrupted),
+    /// so a sent `Nil` is an element like any other value.
+    pub(crate) fn receive_result(&self) -> Result<Option<Value>, Value> {
         // GC safepoint (§9.2a `await`): the blocking-receive entry, before the
         // channel lock is taken — see `SharedPromise::wait`.
         crate::scheduler_host::poll_await();
@@ -312,20 +315,20 @@ impl SharedChannel {
                     || crate::exit_handover::interrupts_current_thread()
             }) {
                 Some(state) if state.queue.is_empty() && !state.drained_closed => {
-                    return Ok(Value::NIL);
+                    return Ok(None);
                 }
                 Some(state) => state,
                 None => return Err(Value::str(crate::gc::DEADLOCK_MESSAGE.to_string())),
             };
             if let Some(val) = state.queue.pop_front() {
                 Self::finish_if_drained(&mut state);
-                return Ok(val);
+                return Ok(Some(val));
             }
             if state.drained_closed {
                 if let Some(err) = state.failure.clone() {
                     return Err(err);
                 }
-                return Ok(Value::Nil);
+                return Ok(None);
             }
         }
     }
