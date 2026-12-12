@@ -242,6 +242,12 @@ fn method_value_callable_name(v: &Value) -> Option<String> {
 /// list-shaped routines `is nodal`. They used to be listed here, which is why
 /// `@a>>.Str` returned a `List` where raku returns an `Array`.
 ///
+/// Rakudo decides it by the method the receiver's own type finds
+/// (`@a.can($name)[0].?nodal`). Every method that is nodal on `Array`,
+/// `List`, `Seq`, `Hash` and `Range` alike in rakudo 2026.11 is listed
+/// (`invert` was missing, so `@pairs».invert` was an `Array`, #21272);
+/// `eager` is not, as it is nodal only on `Seq`, `Hash` and `Range`.
+///
 /// The metaobject introspectors (`.WHAT`/`.WHO`/`.HOW`/`.DEFINITE`/`.WHERE`)
 /// are not nodal either — they are not hyper-dispatched *at all*; see
 /// [`Interpreter::is_target_level_introspector`].
@@ -284,6 +290,9 @@ fn is_nodal_list_method(name: &str) -> bool {
             | "tree"
             | "pairs"
             | "antipairs"
+            | "invert"
+            | "serial"
+            | "slice"
             | "classify"
             | "categorize"
             | "map"
