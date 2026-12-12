@@ -45,6 +45,23 @@ pub(crate) type GatherCompiled = (
 
 pub(crate) type SharedParams =std::sync::Arc<Vec<crate::ast::ParamDef>>;
 
+/// How the registry and core tables classify a type name for the memo.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum NominalAdmission {
+    /// The memo does not apply to the name.
+    Refused,
+    /// A class or role the registry holds under exactly this name, so
+    /// `has_type_direct` is true for it.
+    Registered,
+    /// A core role, catalog class or metamodel name the registry does not
+    /// hold.
+    Core,
+}
+
+/// The memo's entry for one spelling: its admission and the symbol of the
+/// name with any admitted `:D` removed.
+pub(crate) type NominalAdmissionEntry = (NominalAdmission, Symbol);
+
 /// Which check a memo entry answers: `~~` (`type_object_accepts`) or a
 /// declared-type check (`type_matches_value`), which differ on the edges
 /// (smileys, enums, `Any`).
@@ -731,6 +748,14 @@ pub(crate) struct ResolutionCaches {
     /// with the registry write generation it was decided under
     /// (`Interpreter::proto_method_is_transparent`).
     pub(crate) proto_method_transparent: rustc_hash::FxHashMap<(Symbol, Symbol), (u64, bool)>,
+    /// The registry-and-core-tables half of the instance type-check memo's
+    /// admission, by `(type spelling, :D admitted)`, valid for the registry
+    /// write generation in the first field
+    /// (`Interpreter::nominal_type_admission`).
+    pub(crate) nominal_type_admission: (
+        u64,
+        rustc_hash::FxHashMap<(Symbol, bool), NominalAdmissionEntry>,
+    ),
     pub(crate) mixin_straight_front: rustc_hash::FxHashMap<
         crate::runtime::MixinFrontKey,
         crate::runtime::MixinFrontEntry,

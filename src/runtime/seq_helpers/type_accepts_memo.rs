@@ -83,8 +83,7 @@ impl Interpreter {
         {
             return self.scalar_type_object_accepts(left, kind, type_name, operand);
         }
-        let Some((class, _)) = self.instance_nominal_memo_key(left, type_name.as_str(), false)
-        else {
+        let Some(class) = self.instance_nominal_memo_key(left, type_name, false) else {
             return self.type_object_accepts_uncached(left, type_name);
         };
         self.memoized_instance_type_check((class, type_name, MemoCheck::Accepts), |vm| {
@@ -150,12 +149,14 @@ impl Interpreter {
     /// admitted: an instance is always definite.
     // Cost: as [`Self::instance_nominal_memo_key`], plus one intern.
     pub(crate) fn type_matches_memo_key(
-        &self,
+        &mut self,
         value: &Value,
         constraint: &str,
     ) -> Option<(Symbol, Symbol, MemoCheck)> {
-        let (class, _) = self.instance_nominal_memo_key(value, constraint, true)?;
-        Some((class, Symbol::intern(constraint), MemoCheck::Matches))
+        let class = self.memo_receiver_key(value)?;
+        let ty = Symbol::intern(constraint);
+        self.nominal_memo_type_admitted(ty, true)
+            .then_some((class, ty, MemoCheck::Matches))
     }
 
     /// Whether `value` is an instance of a user class, or a type object,
@@ -213,50 +214,38 @@ impl Interpreter {
         answer
     }
 
-    /// The instance's class and the type's name when `left` checked against
-    /// the nominal type `ty` can be memoized (see the module docs), else
-    /// `None`. With `allow_definite`, a `:D` smiley is admitted (the type
-    /// returned is the name without it).
-    // Cost: O(n) in the type name's length plus three registry probes and
+    /// The instance's class when `left` checked against the nominal type
+    /// `ty` can be memoized (see the module docs), else `None`. With
+    /// `allow_definite`, a `:D` smiley is admitted.
+    // Cost: O(1) expected: the receiver key, one admission-table probe and
     // one scope lookup of the name.
-    fn instance_nominal_memo_key<'t>(
-        &self,
+    fn instance_nominal_memo_key(
+        &mut self,
         left: &Value,
-        ty: &'t str,
+        ty: Symbol,
         allow_definite: bool,
-    ) -> Option<(Symbol, &'t str)> {
+    ) -> Option<Symbol> {
         let class_name = self.memo_receiver_key(left)?;
-        let ty = match ty.strip_suffix(":D") {
-            Some(base) if allow_definite => base,
-            _ => ty,
-        };
-        // A smiley (`R:D`) keeps the full check.
-        if ty.is_empty() || ty.ends_with(":D") || ty.ends_with(":U") || ty.ends_with(":_") {
-            return None;
+        self.nominal_memo_type_admitted(ty, allow_definite)
+            .then_some(class_name)
+    }
+
+    /// Whether the type spelled `ty` may key the memo here: its
+    /// registry-and-core-tables half from the admission table
+    /// (`nominal_memo_admission.rs`), then whether the name means its own
+    /// type in the running scope.
+    // Cost: O(1) expected: one admission-table probe and one scope lookup.
+    fn nominal_memo_type_admitted(&mut self, ty: Symbol, allow_definite: bool) -> bool {
+        use super::nominal_memo_admission::NominalAdmission;
+        let (admission, base_sym) = self.nominal_type_admission(ty, allow_definite);
+        if admission == NominalAdmission::Refused {
+            return false;
         }
-        {
-            let registry = self.registry();
-            // A parameterization (`R[Int]`) keeps the full check, unless the
-            // name is itself a registered class: the class a parameterized
-            // role puns into (`R\0default[Any]`, what `::?CLASS` names in
-            // its methods), which is as nominal as any other class.
-            if ty.contains('[') && !registry.classes.contains_key(ty) {
-                return None;
-            }
-            if registry.subsets.contains_key(ty) || registry.enum_types.contains_key(ty) {
-                return None;
-            }
-            if !(registry.classes.contains_key(ty)
-                || registry.roles.contains_key(ty)
-                || Self::memo_core_nominal_type(ty))
-            {
-                return None;
-            }
-        }
-        if !self.type_name_names_itself(ty) {
-            return None;
-        }
-        Some((class_name, ty))
+        self.admitted_type_names_itself(
+            base_sym.as_str(),
+            base_sym,
+            admission == NominalAdmission::Registered,
+        )
     }
 
     /// The memo's receiver key for `left`: the class of an instance whose
@@ -321,18 +310,40 @@ impl Interpreter {
     /// `Attribute` whose identity is in its attributes) keep the full check.
     // Cost: O(1) expected: a few hash probes and one attribute-map probe.
     fn memo_receiver_class(&self, left: &Value, class: Symbol) -> bool {
-        if left.is_match_instance()
-            || left.is_iteration_buffer_view()
+        if left.is_iteration_buffer_view()
             || crate::runtime::boot_collection::is_boot_collection_invocant(left)
         {
             return false;
         }
+        // A Match (by class or by its cursor marker) and a `BOOTSTRAPATTR`
+        // are told apart by the attributes: one read of the map answers both.
+        match left.view() {
+            ValueView::Instance { class_name, attributes, .. } => {
+                if class_name == crate::sym!("Match") {
+                    return false;
+                }
+                let map = attributes.as_map();
+                if map.contains_key(crate::value::match_view::cursor_match_marker())
+                    || map
+                        .get(crate::symbol::wk::bootstrapattr_marker())
+                        .is_some_and(Value::truthy)
+                {
+                    return false;
+                }
+            }
+            _ => {
+                if left.is_match_instance()
+                    || crate::runtime::attribute_identity::is_bootstrapattr(left)
+                {
+                    return false;
+                }
+            }
+        }
         let name = class.as_str();
-        let known = self.types.user_declared_classes.contains(name)
+        self.types.user_declared_classes.contains(name)
             || self.registry().classes.contains_key(name)
             || crate::builtin_types::catalog::builtin_type_info(name).is_some()
-            || Self::is_core_meta_object_class(name);
-        known && !crate::runtime::attribute_identity::is_bootstrapattr(left)
+            || Self::is_core_meta_object_class(name)
     }
 
     /// Whether `name` is the class of a core meta-object (`.HOW`):
@@ -351,7 +362,7 @@ impl Interpreter {
     /// type, `UInt`/`NativeInt` (value-dependent subsets) or a spelling with
     /// a smiley, parameterization or lexical-site suffix.
     // Cost: O(n) in the name's length plus a few table lookups.
-    fn memo_core_nominal_type(ty: &str) -> bool {
+    pub(super) fn memo_core_nominal_type(ty: &str) -> bool {
         if !ty.starts_with(|c: char| c.is_ascii_uppercase())
             || matches!(ty, "UInt" | "NativeInt")
             || ty.contains(['[', '(', '\0', ' '])
