@@ -197,7 +197,7 @@ impl Interpreter {
             invocant,
             inv_value,
             owner_class,
-            method_def,
+            &method_def,
             None,
         )
     }
@@ -374,7 +374,7 @@ impl Interpreter {
         invocant: Option<Value>,
         inv_value: Value,
         owner_class: Symbol,
-        method_def: MethodDef,
+        method_def: &MethodDef,
         boundary_owner: Option<Symbol>,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         // Ambiguous multi dispatch: two or more candidates were equally

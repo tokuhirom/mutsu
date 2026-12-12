@@ -73,6 +73,13 @@ pub(crate) type ClassStraightKey = (Symbol, Symbol, bool, Vec<Symbol>);
 /// general funnel takes the call).
 pub(crate) type ClassStraightVerdict = (u64, Option<std::sync::Arc<crate::runtime::MethodDef>>);
 
+/// `caches.proto_method_lookup`'s value: the registry write generation, and
+/// the owner and body of the proto found (`None`: no proto of the name).
+pub(crate) type ProtoMethodFound = (
+    u64,
+    Option<(Symbol, std::sync::Arc<crate::runtime::FunctionDef>)>,
+);
+
 #[derive(Default)]
 pub(crate) struct ResolutionCaches {
     /// The compiled `Sub` of each setting routine a program took as `&NAME`
@@ -715,6 +722,15 @@ pub(crate) struct ResolutionCaches {
     /// with the registry write generation it was decided under
     /// (`Interpreter::try_class_straight_line_method`).
     pub(crate) class_straight_front: rustc_hash::FxHashMap<ClassStraightKey, ClassStraightVerdict>,
+    /// The nearest `proto method` of a name in a class's MRO, by `(class,
+    /// method)`, tagged with the registry write generation it was found under
+    /// (`Interpreter::lookup_proto_method`).
+    pub(crate) proto_method_lookup: rustc_hash::FxHashMap<(Symbol, Symbol), ProtoMethodFound>,
+    /// Whether a call of a method through the `proto` a class's MRO finds
+    /// may take the ordinary multi dispatch, by `(class, method)`, tagged
+    /// with the registry write generation it was decided under
+    /// (`Interpreter::proto_method_is_transparent`).
+    pub(crate) proto_method_transparent: rustc_hash::FxHashMap<(Symbol, Symbol), (u64, bool)>,
     pub(crate) mixin_straight_front: rustc_hash::FxHashMap<
         crate::runtime::MixinFrontKey,
         crate::runtime::MixinFrontEntry,

@@ -336,37 +336,6 @@ impl Interpreter {
         }
     }
 
-    /// Look up a `proto method` body for `method_name` in `class_name`'s MRO.
-    /// Returns the nearest (owner_class, proto `FunctionDef`). Cheap no-op when
-    /// no proto methods are declared anywhere (ADR-0019 E8c: reads
-    /// `MethodEntry.proto` via `Registry::method_entry_proto`, one probe per
-    /// MRO level, guarded by the whole-program `Registry::has_proto_methods`
-    /// flag).
-    pub(crate) fn lookup_proto_method(
-        &mut self,
-        class_name: &str,
-        method_name: &str,
-    ) -> Option<(String, Arc<FunctionDef>)> {
-        if !self.registry().has_proto_methods {
-            return None;
-        }
-        let method_sym = Symbol::intern(method_name);
-        if !self.registry().has_proto_method_named(method_sym) {
-            return None;
-        }
-        // Resolve the MRO before taking the read guard the lookup below holds:
-        // `class_mro` writes the registry to cache an uncached MRO, and a write
-        // acquired under a held read guard is a read -> write upgrade (a
-        // deadlock; Log::Dispatch hung on its first `$logger.add: ...`).
-        let mro = self.class_mro(class_name);
-        let registry = self.registry();
-        mro.iter().find_map(|owner| {
-            registry
-                .method_entry_proto_sym(*owner, method_sym)
-                .map(|f| (owner.resolve(), f))
-        })
-    }
-
     /// Run a `proto method` body, with `{*}` dispatching to the matching multi
     /// candidate on `invocant`. Reuses the normal resolved-method runner so the
     /// proto body gets `self`, attributes, and parameter binding like any method.
@@ -580,6 +549,9 @@ impl Interpreter {
         // A `.wrap` on the proto's dispatcher runs before the proto body (#11701).
         if let Some(chain) = self.dispatcher_wrap_chain(&cn, method) {
             return Some(self.run_dispatcher_wrap_chain(&cn, method, args, target, &chain));
+        }
+        if self.proto_method_is_transparent(&cn, &owner, method, &proto) {
+            return None;
         }
         // env_dirty substrate (docs/captured-outer-cell-sharing.md §10): a multi
         // candidate dispatched through the proto body's `{*}` runs via the slow
