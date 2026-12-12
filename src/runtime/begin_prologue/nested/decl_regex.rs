@@ -126,12 +126,14 @@ impl Walker<'_> {
     pub(super) fn lift_declaration_begins(&mut self, stmt: &mut Stmt) {
         let (Stmt::TokenDecl {
             params,
+            param_defs,
             body,
             source_regex,
             ..
         }
         | Stmt::RuleDecl {
             params,
+            param_defs,
             body,
             source_regex,
             ..
@@ -154,7 +156,7 @@ impl Walker<'_> {
         };
 
         let mut lifted = tree.clone();
-        self.frames.push(Self::params_frame(params.iter().cloned()));
+        self.frames.push(Self::params_frame(params.iter().cloned(), param_defs));
         self.visit_regex_node_mut(&mut lifted.body);
         self.frames.pop();
 

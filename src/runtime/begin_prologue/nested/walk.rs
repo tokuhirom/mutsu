@@ -9,7 +9,7 @@
 //! grouped declarations of a `SyntheticBlock`.
 
 use super::cell_ast::slot_read;
-use super::{Binding, BindingKind, Edit, Frame, Walker, next_slot};
+use super::{Edit, Frame, Walker, next_slot};
 use crate::ast::{Expr, ParamDef, PhaserKind, Stmt};
 use crate::ast_visit::{VisitMut, walk_expr_mut, walk_stmt_mut};
 
@@ -127,19 +127,6 @@ impl Walker<'_> {
             None => Edit::Remove,
         };
         self.current_frame().edits.push((index, edit));
-    }
-
-    pub(super) fn params_frame(names: impl IntoIterator<Item = String>) -> Frame {
-        Frame {
-            bindings: names
-                .into_iter()
-                .map(|name| Binding {
-                    name,
-                    kind: BindingKind::Param,
-                })
-                .collect(),
-            ..Frame::default()
-        }
     }
 
     /// `loc` is the statement's index in the list being walked and whether it
@@ -307,7 +294,9 @@ impl Walker<'_> {
             } => {
                 self.visit_expr_mut(iterable);
                 let names = param.iter().chain(params.iter()).cloned();
-                self.walk_list(body, Self::params_frame(names), |w| {
+                let defs: Vec<ParamDef> =
+                    param_def.iter().chain(params_def.iter()).cloned().collect();
+                self.walk_list(body, Self::params_frame(names, &defs), |w| {
                     if let Some(p) = param_def.as_mut() {
                         w.visit_param_mut(p);
                     }
@@ -323,7 +312,7 @@ impl Walker<'_> {
                 body,
                 ..
             } => {
-                let mut frame = Self::params_frame(params.iter().cloned());
+                let mut frame = Self::params_frame(params.iter().cloned(), param_defs);
                 frame.owner = "Sub";
                 self.walk_list(body, frame, |w| {
                     if let Some(e) = name_expr {
@@ -356,7 +345,7 @@ impl Walker<'_> {
                 is_submethod,
                 ..
             } if self.directly_in_package() => {
-                let mut frame = Self::params_frame(params.iter().cloned());
+                let mut frame = Self::params_frame(params.iter().cloned(), param_defs);
                 frame.owner = if *is_submethod { "Submethod" } else { "Method" };
                 self.walk_list(body, frame, |w| {
                     if let Some(e) = name_expr {
@@ -508,7 +497,7 @@ impl Walker<'_> {
                 body,
                 ..
             } => {
-                let mut frame = Self::params_frame(params.iter().cloned());
+                let mut frame = Self::params_frame(params.iter().cloned(), param_defs);
                 frame.owner = "Sub";
                 self.walk_list(body, frame, |w| {
                     w.visit_params(param_defs);
@@ -526,7 +515,7 @@ impl Walker<'_> {
             // twice.
             Expr::CompoundAssign { expanded, .. } => self.visit_expr_mut(expanded),
             Expr::Lambda { param, body, .. } => {
-                self.walk_list(body, Self::params_frame([param.clone()]), |_| {})
+                self.walk_list(body, Self::params_frame([param.clone()], &[]), |_| {})
             }
             _ => walk_expr_mut(self, expr),
         }

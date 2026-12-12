@@ -42,8 +42,40 @@ pub(super) fn static_scalar(name: &str) -> Stmt {
 }
 
 /// A fresh declaration of `name` as an unbound parameter looks at BEGIN time.
-pub(super) fn unbound_decl(name: &str) -> Stmt {
-    let decl = static_scalar(name);
+/// One declared with `type_constraint` repeats its nominal type, so it holds
+/// what the parse-time path gives it (`Interpreter::param_begin_time_value`):
+/// `Int` for `Int $p`, `Callable[Int]` for `Int &cb`, `Array[Int].new()` for
+/// `Int @a` (#20808).
+pub(super) fn unbound_decl(name: &str, type_constraint: Option<&str>) -> Stmt {
+    let mut decl = static_scalar(name);
+    if let Stmt::VarDecl {
+        type_constraint: decl_type,
+        ..
+    } = &mut decl
+    {
+        *decl_type = type_constraint
+            .map(|tc| tc.split(['(', '[']).next().unwrap_or(tc))
+            // A scalar's static value is the type object, which a `:D`
+            // constraint would reject; a container's constraint is its
+            // element type, which an empty one leaves unchecked.
+            .map(|tc| {
+                if sigil_of(name).is_empty() {
+                    crate::type_smiley::strip_type_smiley(tc)
+                } else {
+                    tc
+                }
+            })
+            .filter(|tc| !tc.is_empty())
+            // A code variable's constraint is the parameterized `Callable`,
+            // as the parser spells `my Int &cb`.
+            .map(|tc| {
+                if sigil_of(name) == "&" {
+                    format!("Callable[{tc}]")
+                } else {
+                    tc.to_string()
+                }
+            });
+    }
     crate::runtime::phasers::split_var_decl(&decl)
         .map(|(static_decl, _)| static_decl)
         .unwrap_or(decl)
