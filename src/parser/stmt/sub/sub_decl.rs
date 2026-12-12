@@ -241,7 +241,12 @@ pub(crate) fn register_parse_affecting_traits(
 /// The `Routine.prec` hash `traits` declare for the operator `name`.
 fn declared_op_prec(name: &str, traits: &SubTraits) -> Option<crate::op_prec::OpPrec> {
     use crate::op_prec::{OpPrec, category_default, for_name, trait_target_name};
-    let (category, _) = crate::op_prec::split_op_name(name)?;
+    let Some((category, _)) = crate::op_prec::split_op_name(name) else {
+        return super::plain_prec::plain_routine_prec(
+            traits.associativity.as_deref(),
+            traits.precedence_trait.as_ref(),
+        );
+    };
     // Without an `is assoc`, `associativity` holds the precedence trait's own
     // name (`traits.rs`), which is not an associativity.
     let assoc = traits

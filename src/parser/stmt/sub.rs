@@ -18,6 +18,7 @@ mod op_name;
 mod outer_slurpy;
 mod param_list;
 mod param_validate;
+mod plain_prec;
 mod return_type;
 mod routine_spans;
 mod sub_decl;
@@ -58,6 +59,7 @@ pub(super) use sub_decl::{
     sub_decl_body, sub_decl_with_semicolon_mode, top_level_main_semicolon_decl,
 };
 
+pub(crate) use plain_prec::anon_routine_prec_trait;
 pub(crate) use sub_decl::{INDIRECT_DECL_NAME, op_prec_trait};
 
 // Trait parsing (traits.rs).
