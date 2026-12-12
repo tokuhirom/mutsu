@@ -277,7 +277,7 @@ impl Interpreter {
                         }
                         Err(e) => return Err(e),
                     };
-                    if self.eval_predicate_truthy(&pred) {
+                    if self.grep_predicate_verdict(&pred, item)? {
                         result.push(item.clone());
                         matched.push(i);
                     }
@@ -315,7 +315,12 @@ impl Interpreter {
                     *consumed = consumed_base + i + arity;
                     let pred =
                         self.call_sub_value(Value::sub_value(data.clone()), chunk.clone())?;
-                    if self.eval_predicate_truthy(&pred) {
+                    let keep = if arity == 1 {
+                        self.grep_predicate_verdict(&pred, &chunk[0])?
+                    } else {
+                        self.eval_predicate_truthy(&pred)
+                    };
+                    if keep {
                         if arity == 1 {
                             result.push(chunk[0].clone());
                         } else {
@@ -583,7 +588,12 @@ impl Interpreter {
                                 if arity == 1 && !topic_unobservable {
                                     list_items[i] = updated_item.clone();
                                 }
-                                if vm.eval_predicate_truthy(&pred) {
+                                let keep = if arity == 1 {
+                                    vm.grep_predicate_verdict(&pred, &updated_item)?
+                                } else {
+                                    vm.eval_predicate_truthy(&pred)
+                                };
+                                if keep {
                                     if arity == 1 {
                                         result.push(updated_item);
                                     } else {
@@ -632,7 +642,12 @@ impl Interpreter {
                                 if arity == 1 && !topic_unobservable {
                                     list_items[i] = updated_item.clone();
                                 }
-                                if vm.eval_predicate_truthy(&pred) {
+                                let keep = if arity == 1 {
+                                    vm.grep_predicate_verdict(&pred, &updated_item)?
+                                } else {
+                                    vm.eval_predicate_truthy(&pred)
+                                };
+                                if keep {
                                     if arity == 1 {
                                         result.push(updated_item);
                                     } else {
@@ -694,7 +709,7 @@ impl Interpreter {
             for (i, item) in list_items.iter().enumerate() {
                 *consumed = consumed_base + i + 1;
                 let pred = self.call_sub_value(func.clone(), vec![item.clone()])?;
-                if self.eval_predicate_truthy(&pred) {
+                if self.grep_predicate_verdict(&pred, item)? {
                     result.push(item.clone());
                     matched.push(i);
                 }
