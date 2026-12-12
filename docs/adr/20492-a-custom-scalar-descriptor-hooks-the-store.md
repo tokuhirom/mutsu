@@ -1,6 +1,6 @@
 # ADR-20492: A custom Scalar descriptor hooks the store through the cell's write-mode byte
 
-- **Status**: Proposed (2026-12-12)
+- **Status**: Accepted (2026-12-12, option A; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21130#issuecomment-7644523074)
 
 ## 1. Context
 
