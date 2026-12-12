@@ -1655,26 +1655,13 @@ impl Interpreter {
             // `Str+{Type}`) is not a pun: its base type is not one of its
             // roles. A value matches it when it is a `Str` that also does
             // every mixed-in role -- a plain `"x"` is not a `Str+{Type}`.
-            (_, ValueView::Mixin(base, mixins))
-                if matches!(base.view(), ValueView::Package(name)
-                    if mixins.keys().any(|k| k.strip_prefix("__mutsu_role__")
-                        .is_some_and(|role| role != name.resolve().as_str()))) =>
-            {
+            (_, ValueView::Mixin(..)) if Self::mixin_type_object_parts(right).is_some() => {
                 // A parameterized role is matched with its arguments:
                 // `C.^mixin(R[Str]).new` is not a `C.^mixin(R[Int])`.
-                let roles: Vec<Value> = Self::mixin_role_applications(mixins)
-                    .into_iter()
-                    .map(|(role, args)| match args {
-                        Some(args) if !args.is_empty() => {
-                            Value::parametric_role(Symbol::intern(&role), args)
-                        }
-                        _ => Value::package(Symbol::intern(&role)),
-                    })
-                    .collect();
-                self.smart_match_inner(left, base.as_ref(), err)
-                    && roles
-                        .iter()
-                        .all(|role| self.smart_match_inner(left, role, err))
+                let parts = Self::mixin_type_object_parts(right).unwrap_or_default();
+                parts
+                    .iter()
+                    .all(|part| self.smart_match_inner(left, part, err))
             }
             (_, ValueView::Mixin(pun_inner, pun_mixins))
                 if pun_mixins.keys().any(|k| k.starts_with("__mutsu_role__"))
