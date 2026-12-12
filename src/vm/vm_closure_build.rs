@@ -189,13 +189,17 @@ impl Interpreter {
         // `?CLASS` and `?ROLE` are the creator's whichever method runs it
         // later (ADR-14843).
         let fixtures = self.capture_fixtures();
+        let param_defs = self
+            .canonical_closure_param_types(&spec.signature.param_defs)
+            .map(std::sync::Arc::new)
+            .unwrap_or(spec.signature.param_defs);
         Value::sub_value(crate::gc::Gc::new(crate::value::SubData {
             fixtures,
             package: self.lexical_closure_package_sym(),
             name: spec.name,
             empty_sig: spec.empty_sig,
             params: spec.signature.params,
-            param_defs: spec.signature.param_defs,
+            param_defs,
             body: code.closure_body_arc(idx as usize),
             is_rw: spec.is_rw,
             is_raw: spec.is_raw,

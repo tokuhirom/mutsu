@@ -4307,7 +4307,7 @@ impl Compiler {
                         kind: *kind,
                         declare_ancestors: true,
                     });
-                    self.emit_package_traits(name_idx, custom_traits);
+                    self.emit_package_traits(Some(name_idx), custom_traits);
                     // Keep the runtime package in step with the compiler's, so
                     // routines declared after this point register under
                     // `Foo::name` instead of leaking into `GLOBAL::` (PLAN 8.22).
@@ -4321,7 +4321,7 @@ impl Compiler {
                         kind: *kind,
                         declare_ancestors: true,
                     });
-                    self.emit_package_traits(name_idx, custom_traits);
+                    self.emit_package_traits(Some(name_idx), custom_traits);
                     self.code.emit(OpCode::RegisterPackageStub { name_idx });
                 } else {
                     // A `my package` is stored under its declaration's own name
@@ -4352,7 +4352,7 @@ impl Compiler {
                         kind: *kind,
                         declare_ancestors: !*is_my,
                     });
-                    self.emit_package_traits(name_idx, custom_traits);
+                    self.emit_package_traits(Some(name_idx), custom_traits);
                     // Clear any previous stub status for this package
                     self.code.emit(OpCode::ClearPackageStub { name_idx });
                     let pkg_idx = self.code.emit(OpCode::PackageScope {
