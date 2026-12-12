@@ -220,7 +220,11 @@ pub(crate) fn arith_pow(left: Value, right: Value) -> Value {
                     make_big_rat_arith(d.pow(p), n.pow(p))
                 }
             }
-            (ValueView::Num(a), ValueView::Int(b)) => Value::num(a.powi(b as i32)),
+            // `pow` as rakudo's `nqp::pow_n` computes it: correctly rounded,
+            // and a subnormal result stays one (`powi`'s repeated squaring
+            // overflows `2e0 ** -1074` to `1 / Inf`). An exponent past `i32`
+            // is no longer truncated either.
+            (ValueView::Num(a), ValueView::Int(b)) => Value::num(a.powf(b as f64)),
             (ValueView::BigInt(a), ValueView::Int(b)) if b >= 0 => {
                 if let Ok(exp_u) = u32::try_from(b) {
                     Value::bigint((**a).clone().pow(exp_u))
@@ -258,7 +262,7 @@ pub(crate) fn arith_pow(left: Value, right: Value) -> Value {
                         if let Some(base) = a.checked_pow(pos) {
                             make_rat(1, base)
                         } else {
-                            Value::num(1.0 / (a as f64).powi(pos as i32))
+                            Value::num((a as f64).powf(-f64::from(pos)))
                         }
                     }
                 } else {
