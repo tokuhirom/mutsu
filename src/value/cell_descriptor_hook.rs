@@ -72,6 +72,13 @@ pub(crate) fn descriptor_hook(cell: &crate::gc::Gc<ContainerCell>) -> Option<Val
         .and_then(|c| c.hook.clone())
 }
 
+/// Whether `cell` carries a custom descriptor; one relaxed load for a cell
+/// with no side edge, which is almost every cell.
+// Cost: O(1).
+pub(crate) fn is_hooked(cell: &crate::gc::Gc<ContainerCell>) -> bool {
+    cell.may_have_side_edges() && descriptor_hook(cell).is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

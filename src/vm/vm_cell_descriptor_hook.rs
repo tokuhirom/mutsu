@@ -70,4 +70,63 @@ impl Interpreter {
         }
         Ok(val)
     }
+
+    /// `VarTraitCtl::CloneDescriptor`: the variable `name`, just declared from
+    /// its static cell `from`, takes that cell's custom descriptor, if it has
+    /// one (ADR-20492 §5.4). Its container becomes a cell of its own, holding
+    /// the value the declaration gave it, so each entry of the scope hooks a
+    /// fresh container, as rakudo's per-entry clone of the static Scalar does.
+    // Cost: O(1): two slot reads, plus one cell allocation for a hooked one.
+    pub(super) fn clone_static_descriptor(
+        &mut self,
+        code: &CompiledCode,
+        from: &str,
+        from_slot: Option<u32>,
+        name: &str,
+        slot: Option<u32>,
+    ) {
+        let Some(static_cell) = self
+            .read_local_slot_or_name(code, from_slot, from)
+            .filter(Value::is_container_ref)
+            .or_else(|| self.get_env_with_main_alias(from))
+        else {
+            return;
+        };
+        let ValueView::ContainerRef(source) = static_cell.view() else {
+            return;
+        };
+        if !source.may_have_side_edges() {
+            return;
+        }
+        let Some(hook) = crate::value::cell_descriptor_hook::descriptor_hook(&source) else {
+            return;
+        };
+        // The variable's own cell: the slot's, or the one its env binding
+        // already holds (a closure's capture reads that one); never the
+        // static cell it was copied from.
+        let own_cell = |v: Option<Value>| {
+            v.filter(|v| v.is_container_ref() && !v.same_binding(&static_cell))
+        };
+        let current = self.read_local_slot_or_name(code, slot, name);
+        let celled = match own_cell(current.clone())
+            .or_else(|| own_cell(self.env().get(name).cloned()))
+        {
+            Some(cell) => cell,
+            None => {
+                let value = current
+                    .or_else(|| self.get_env_with_main_alias(name))
+                    .unwrap_or(Value::NIL)
+                    .deref_container();
+                Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(value)))
+            }
+        };
+        let ValueView::ContainerRef(container) = celled.view() else {
+            return;
+        };
+        let container = container.clone();
+        // Slot and env share the one cell from here on.
+        self.write_local_slot_or_name(code, slot, name, celled.clone());
+        self.env_mut().insert(name.to_string(), celled);
+        crate::value::cell_descriptor_hook::set_descriptor_hook(&container, hook);
+    }
 }

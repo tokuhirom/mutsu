@@ -186,6 +186,10 @@ impl Compiler {
             },
             VarTraitOp::SeedStash => VarTraitCtl::SeedStash,
             VarTraitOp::SeedRestore => VarTraitCtl::SeedRestore,
+            VarTraitOp::CloneDescriptor { from } => VarTraitCtl::CloneDescriptor {
+                from_idx: constant(self, from),
+                from_slot: self.local_map.get(from.as_str()).copied(),
+            },
         };
         self.code.emit(OpCode::VarTraitCtl {
             name_idx,

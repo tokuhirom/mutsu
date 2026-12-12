@@ -773,7 +773,12 @@ impl Compiler {
         // Only with the class `Scalar`: another class's `$!descriptor` is an
         // attribute of the object the variable holds.
         if name.as_str() == "$!descriptor"
-            && matches!(&args[1], Expr::BareWord(class) if class == "Scalar")
+            && match &args[1] {
+                Expr::BareWord(class) => class == "Scalar",
+                Expr::Literal(class) => matches!(class.view(),
+                    crate::value::ValueView::Package(c) if c == crate::sym!("Scalar")),
+                _ => false,
+            }
             && let Expr::Var(var) = &args[0]
             && let Some(&slot) = self.local_map.get(var.as_str())
         {
