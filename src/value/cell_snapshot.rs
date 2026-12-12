@@ -312,10 +312,11 @@ impl ContainerCell {
     /// the locked path, and publish a snapshot once enough of them have paid
     /// for its copy.
     // Cost: O(1), or O(n) on the read that rebuilds, n = the node's length.
-    pub(crate) fn note_slow_indexed_read(&self) {
+    pub(crate) fn note_slow_indexed_read(&self, kind: super::cell_snapshot_stats::Kind) {
         if !multi_mutator_threads_live() {
             return;
         }
+        super::cell_snapshot_stats::record_slow_read(kind);
         let counters = &self.snapshot_counters;
         let reads = counters.slow_reads.fetch_add(1, Ordering::Relaxed) + 1;
         if reads < counters.next_attempt.load(Ordering::Relaxed) {
@@ -362,7 +363,13 @@ impl ContainerCell {
                         .get_or_init(|| Arc::new(AtomicU64::new(0))),
                 );
                 let seen = version.load(Ordering::Acquire);
+                let started = super::cell_snapshot_stats::rebuild_started();
                 self.publish(ArrayNode(ArrayData::clone(&node), kind), version, seen);
+                super::cell_snapshot_stats::record_rebuild(
+                    super::cell_snapshot_stats::Kind::Array,
+                    node.len(),
+                    started,
+                );
             }
             // An object hash's or typed-key hash's read is `.WHICH`-keyed,
             // which `plain_key_read` never answers: no snapshot would serve it.
@@ -375,7 +382,13 @@ impl ContainerCell {
                 }
                 let version = Arc::clone(node.snapshot_version.get_or_init());
                 let seen = version.load(Ordering::Acquire);
+                let started = super::cell_snapshot_stats::rebuild_started();
                 self.publish(HashData::clone(&node), version, seen);
+                super::cell_snapshot_stats::record_rebuild(
+                    super::cell_snapshot_stats::Kind::Hash,
+                    node.len(),
+                    started,
+                );
             }
             _ => return,
         }
@@ -461,7 +474,7 @@ mod tests {
         crate::value::container_lock::note_mutator_thread_spawned();
         let cell = ContainerCell::new(array_value(4));
         for _ in 0..2 {
-            cell.note_slow_indexed_read();
+            cell.note_slow_indexed_read(super::cell_snapshot_stats::Kind::Array);
         }
         assert!(is_snapshot_word(cell.published.load(Ordering::Relaxed)));
         assert!(matches!(cell.snapshot_element(2), Some(v) if v == Value::Int(2)));
@@ -481,7 +494,7 @@ mod tests {
     fn replacing_the_slot_unlinks_the_snapshot() {
         crate::value::container_lock::note_mutator_thread_spawned();
         let cell = ContainerCell::new(array_value(2));
-        cell.note_slow_indexed_read();
+        cell.note_slow_indexed_read(super::cell_snapshot_stats::Kind::Array);
         assert!(is_snapshot_word(cell.published.load(Ordering::Relaxed)));
         *cell.lock().unwrap() = array_value(3);
         assert!(!is_snapshot_word(cell.published.load(Ordering::Relaxed)));
@@ -504,7 +517,7 @@ mod tests {
                         if let Some(v) = cell.snapshot_element((i % 8) as i64) {
                             assert!(matches!(v.view(), ValueView::Int(_)));
                         } else {
-                            cell.note_slow_indexed_read();
+                            cell.note_slow_indexed_read(super::cell_snapshot_stats::Kind::Array);
                         }
                     }
                 });

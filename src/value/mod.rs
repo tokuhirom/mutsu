@@ -622,6 +622,7 @@ pub(crate) mod cell_edit;
 pub(crate) use cell_edit::PlaceMut;
 pub(crate) mod cell_publish;
 pub(crate) mod cell_snapshot;
+pub(crate) mod cell_snapshot_stats;
 pub(crate) mod compare;
 pub(crate) mod container_lock;
 pub(crate) mod container_read;
