@@ -383,6 +383,7 @@ impl Registry {
             hidden_defer_parents,
             class_trusts,
             class_how_values,
+            role_user_puns,
             // In-flight declaration state of the creating thread.
             roles_in_trait_dispatch: _,
             declared_native_how,
@@ -534,6 +535,7 @@ impl Registry {
         copy(hidden_defer_parents, &mut dst.hidden_defer_parents, names);
         copy(class_trusts, &mut dst.class_trusts, names);
         copy(class_how_values, &mut dst.class_how_values, names);
+        copy(role_user_puns, &mut dst.role_user_puns, names);
         copy(declared_native_how, &mut dst.declared_native_how, names);
         copy(grammar_custom_how, &mut dst.grammar_custom_how, names);
         copy(class_find_method_how, &mut dst.class_find_method_how, names);

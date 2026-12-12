@@ -558,6 +558,9 @@ pub(crate) struct Registry {
     pub(crate) class_trusts: Sharded<String, Vec<String>>,
     /// Per-class metaclass (`HOW`) value override.
     pub(crate) class_how_values: Sharded<String, Value>,
+    /// Role -> storage name of the class its HOW's user `make_pun` returned
+    /// (`role_plain_pun.rs`). Rakudo keeps that pun in the role's HOW.
+    pub(crate) role_user_puns: Sharded<String, String>,
     /// Roles whose declaration is running a method's `trait_mod:<is>` right
     /// now. The role is not in `roles` yet, so `.HOW` on its `Package` would
     /// fall through to `ClassHOW`; rakudo reports `ParametricRoleHOW`.

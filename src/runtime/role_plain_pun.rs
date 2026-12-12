@@ -45,6 +45,35 @@ impl Interpreter {
             .then(|| &class_name[..at])
     }
 
+    /// Call the user hook `hook` of `role_name`'s HOW (looked up by `key`, the
+    /// role's own name, or its program-visible name) with the role's type
+    /// object followed by `extra`, if the HOW carries one. `None` when no HOW
+    /// of the role overrides `hook`.
+    // Cost: O(1) plus the hook's own cost.
+    pub(crate) fn call_role_how_hook(
+        &mut self,
+        key: &str,
+        role_name: &str,
+        hook: &str,
+        extra: Vec<Value>,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let visible = role_name.split('\u{0}').next().unwrap_or(role_name);
+        let how = [key, role_name, visible]
+            .into_iter()
+            .filter_map(|k| self.registry().class_how_values.get(k).cloned())
+            .find(|how| self.mixin_has_hook(how, hook));
+        let Some(how) = how else {
+            return Ok(None);
+        };
+        let mut args = Vec::with_capacity(extra.len() + 1);
+        args.push(Value::package(Symbol::intern(role_name)));
+        args.extend(extra);
+        // The `specialize` hook's call, shared (it was the one site of this
+        // call before `make_pun` joined it): a user method on a HOW mixin,
+        // which the runtime reaches through the by-name dispatcher.
+        self.call_method_with_values(how, hook, args).map(Some)
+    }
+
     /// The pun class of the plain role `role_name`, composed on the first call
     /// and found by name afterwards. `None` when `role_name` is not a role, is
     /// a stub, or is a role group without a zero-parameter candidate (those
@@ -57,6 +86,9 @@ impl Interpreter {
         &mut self,
         role_name: &str,
     ) -> Result<Option<String>, RuntimeError> {
+        if let Some(pun) = self.user_make_pun(role_name)? {
+            return Ok(Some(pun));
+        }
         let role_id = self
             .registry()
             .roles
@@ -130,6 +162,38 @@ impl Interpreter {
             },
         );
         Ok(Some(pun_name))
+    }
+
+    /// The pun a user `make_pun` on `role_name`'s HOW builds (`R.HOW does
+    /// role { method make_pun($obj) { ... } }`), made on the first call and
+    /// kept for the role afterwards, as rakudo's `Metamodel::RolePunning.pun`
+    /// caches what `make_pun` returned. `None` when no HOW of the role
+    /// overrides `make_pun`, so the role puns natively.
+    // Cost: O(n) once made, n = bytes of the role name; the first call runs
+    // the hook.
+    fn user_make_pun(&mut self, role_name: &str) -> Result<Option<String>, RuntimeError> {
+        if let Some(pun) = self.registry().role_user_puns.get(role_name) {
+            return Ok(Some(pun.clone()));
+        }
+        if self.registry().class_how_values.is_empty() {
+            return Ok(None);
+        }
+        let Some(pun) = self.call_role_how_hook(role_name, role_name, "make_pun", Vec::new())?
+        else {
+            return Ok(None);
+        };
+        let ValueView::Package(name) = pun.view() else {
+            return Err(RuntimeError::new(format!(
+                "make_pun of role {} must return a type object, got {}",
+                crate::value::user_facing_type_name(role_name),
+                crate::runtime::utils::value_type_name(&pun)
+            )));
+        };
+        let name = name.resolve();
+        self.registry_mut()
+            .role_user_puns
+            .insert(role_name.to_string(), name.clone());
+        Ok(Some(name))
     }
 
     /// Make the class under construction inherit from `pun_name`, the pun of
