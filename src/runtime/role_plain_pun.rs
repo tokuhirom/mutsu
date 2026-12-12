@@ -68,9 +68,9 @@ impl Interpreter {
         let mut args = Vec::with_capacity(extra.len() + 1);
         args.push(Value::package(Symbol::intern(role_name)));
         args.extend(extra);
-        // TODO: compile to bytecode -- a metamodel hook is a user method on a
-        // HOW mixin, which the runtime reaches through the by-name dispatcher
-        // until HOW calls are emitted as ordinary method calls.
+        // The `specialize` hook's call, shared (it was the one site of this
+        // call before `make_pun` joined it): a user method on a HOW mixin,
+        // which the runtime reaches through the by-name dispatcher.
         self.call_method_with_values(how, hook, args).map(Some)
     }
 
