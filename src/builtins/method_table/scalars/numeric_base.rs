@@ -15,7 +15,7 @@
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::methods_narg::allomorph::out_of_range_failure;
 use crate::builtins::methods_narg::base::{
-    BaseDigits, f64_to_rat, rat_base_repeating, rat_to_base, rat_to_base_wide,
+    BaseDigits, num_to_base, rat_base_repeating, rat_to_base, rat_to_base_wide,
 };
 use crate::value::{ArrayKind, RuntimeError, Value, ValueView};
 
@@ -382,7 +382,17 @@ pub(crate) fn base_of(
                 },
             ))));
         }
-        ValueView::Num(f) => f64_to_rat(f),
+        ValueView::Num(f) => {
+            let radix = match radix_arg(radix) {
+                Ok(radix) => radix,
+                Err(failure) => return Some(Ok(failure)),
+            };
+            let digits = match mode {
+                Some(BaseDigits::Fixed(d)) => Some(d),
+                _ => None,
+            };
+            return Some(Ok(Value::str(num_to_base(f, radix, digits))));
+        }
         _ => return None,
     };
     let radix = match radix_arg(radix) {

@@ -150,9 +150,16 @@ impl Interpreter {
         // the current Match. The same applies to Routine values such as a
         // builtin reference; the manual environment setup below is only for
         // anonymous replacement blocks.
+        // A `proto`/`multi` family passed as `&name` is its dispatcher Sub,
+        // which binds the Match to whichever candidate accepts it.
         let is_declared_callable = match replacement_val.as_ref().map(Value::view) {
             Some(ValueView::Routine { .. }) => true,
-            Some(ValueView::Sub(data)) => data.compiled_routine.is_some(),
+            Some(ValueView::Sub(data)) => {
+                data.compiled_routine.is_some()
+                    || data
+                        .env
+                        .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
+            }
             Some(ValueView::WeakSub(weak)) => weak
                 .upgrade()
                 .is_some_and(|data| data.compiled_routine.is_some()),
