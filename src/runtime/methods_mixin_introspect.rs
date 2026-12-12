@@ -8,6 +8,40 @@ use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 
 impl Interpreter {
+    /// A mixin TYPE OBJECT (`Str but R`, the composed type `Str+{R}`) taken
+    /// apart into what a value must be to be one: its base type object, then
+    /// each role mixed in (a parameterized one with its arguments). `None`
+    /// for anything else, a role's pun (whose base is one of its own roles)
+    /// included. Shared by smartmatch and `Mu.does` (#21438).
+    // Cost: O(k log k), k = keys of the mixin map.
+    pub(crate) fn mixin_type_object_parts(value: &Value) -> Option<Vec<Value>> {
+        let ValueView::Mixin(base, mixins) = value.view() else {
+            return None;
+        };
+        let ValueView::Package(name) = base.view() else {
+            return None;
+        };
+        let name = name.resolve();
+        if !mixins.keys().any(|k| {
+            k.strip_prefix("__mutsu_role__")
+                .is_some_and(|role| role != name.as_str())
+        }) {
+            return None;
+        }
+        let mut parts = vec![base.as_ref().clone()];
+        parts.extend(
+            Self::mixin_role_applications(&mixins)
+                .into_iter()
+                .map(|(role, args)| match args {
+                    Some(args) if !args.is_empty() => {
+                        Value::parametric_role(Symbol::intern(&role), args)
+                    }
+                    _ => Value::package(Symbol::intern(&role)),
+                }),
+        );
+        Some(parts)
+    }
+
     /// `Mu.can($name)` of a mixin: the methods the inner value's type
     /// declares, a method only the mixin carries, then the methods of every
     /// role mixed in. `None` when `target` is not a mixin.
