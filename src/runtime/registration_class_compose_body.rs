@@ -491,9 +491,17 @@ impl Interpreter {
         // by the time Rakudo composes; run them on the published stand-ins so
         // the body sees their effect. The real class body runs them again, so
         // the stand-in meta-objects are dropped afterwards.
+        // Only a body that names the class (`::?CLASS`) can observe them: for
+        // any other body the pass would only run user trait code twice, the
+        // first time with arguments naming class-body declarations not
+        // reached yet (#21473).
         let mut trait_keys: Vec<(String, String)> = Vec::new();
         let mut trait_err = None;
-        if !peeked.is_empty() {
+        if !peeked.is_empty()
+            && super::role_body_class_scan::role_body_names_class(
+                role.deferred_body.iter().map(|op| &op.raw),
+            )
+        {
             let saved_package = self.current_package();
             self.set_current_package(cx.name.to_string());
             for (_, decl) in cx.pending_attrs {
