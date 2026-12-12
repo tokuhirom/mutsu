@@ -99,7 +99,17 @@ impl Interpreter {
         // its routines keep their lexicals in the package store, and two
         // blocks of one unit may each declare the same name (#17944).
         let saved_unit_capture_key = self.module.eval_unit_capture_key.take();
+        // A body that declares its own lexicals (not the run-time part of a
+        // split body, which re-binds them) is a readonly scope of its own: a
+        // name it marks readonly is unmarked when it ends. The replay of a
+        // parse-time `BEGIN` that read one of the body's scalars binds it to
+        // the bare value the `BEGIN` saw, which marks it immutable; the
+        // body's run gets a fresh container (ADR-19885), so the run-time part
+        // must not inherit the mark (#20022).
+        let readonly_scope = (lexicals_idx == crate::opcode::NO_PACKAGE_LEXICALS)
+            .then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
         let result = self.run_range(code, *ip + 1, body_end, compiled_fns);
+        drop(readonly_scope);
         self.module.eval_unit_capture_key = saved_unit_capture_key;
         // What the body declared, recorded per package: its routines read the
         // record whatever way they are entered (`declared_meta_lane` asks the
