@@ -182,7 +182,7 @@ profile ever shows the pin itself on top.
 
 ## Amendment (Proposed, 2026-12-12): a compare-only `bound` word
 
-- **Status**: Proposed (2026-12-12, #20992). Sent to the maintainer with the PR that implements it.
+- **Status**: Accepted (2026-12-12, by tokuhirom, delegated to the orchestrator's judgment, on the condition that this text states how the word fits #21146. [Decision](https://github.com/tokuhirom/mutsu/pull/21264#issuecomment-7647596809))
 
 **Context.** A holder of a loaded copy of a cell's value sometimes only needs to know whether
 the cell *still holds that value*. TRIR re-checks every loaded free variable after each call out
@@ -214,3 +214,25 @@ before the write: a read ordered before it, which ADR-12814 allows, as for `publ
 2,698,470 → 2,615,873 Ir (-3.1%). Every guard that writes pays one relaxed load, one compare and
 (when the word changed) one store; a loop of captured-variable writes measured +0.25% Ir. The
 cell grows by 8 bytes. No `unsafe` code is added.
+
+**How it fits #21146 (ADR-19505 option C, `ContainerCell` ≤ 32 B).** The word stays inline; it
+cannot move into #21146's side box. The side box is allocated lazily, only for a cell that uses
+one of its rare fields. `bound` is read on the hot path of every cell a TRIR frame has loaded,
+and written by every guard that writes the slot. Behind the box, every ask would chase a pointer,
+and every first write would allocate the box. That would undo the point of both changes.
+
+Inline, it is 8 bytes the ≤ 32 B layout has no room for next to `published`. #21146's hot cell is
+`slot` (16 B), `published` (8 B) and the side pointer (8 B), so a separate `bound` would take the
+cell to 40 B. So when #21146 slims the cell, it **folds `bound` and `published` into one word**:
+
+- The word holds the slot's bits whenever it holds value bits, payload-free or not.
+- A reader that wants the value loads it only when the bits are payload-free, under
+  `published`'s rule: after the second-mutator latch, under the same Acquire.
+- A reader that only asks "same value?" compares the bits, as `bound_holds` does now.
+- A snapshot word (ADR-18637), `PUB_EMPTY` or an escape sentinel sends both readers to the locked
+  read.
+
+The folded word keeps `published`'s size, so this amendment costs the ≤ 32 B target nothing once
+#21146 lands. The fold needs two changes to `published`'s protocol: the guard re-syncs the word
+before the latch too, and it publishes heap bits as compare-only. That makes it #21146's slice,
+not this one. Until then the two words stay separate, and `published`'s protocol is unchanged.
