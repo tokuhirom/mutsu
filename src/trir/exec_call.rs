@@ -398,6 +398,15 @@ impl Interpreter {
         } else {
             target
         };
+        // `.key` / `.value` of a plain Pair (JSON::Fast's `pretty-associative`
+        // reads both of every pair): the built-in row, as the VM's
+        // pair-accessor lane answers it, without the general dispatch.
+        if n == 0
+            && let Some(result) = self.pair_accessor_by_value(&target, m.name)
+        {
+            self.trir.os.push(Self::hllize_value(result?));
+            return Ok(());
+        }
         // `.NFC` / `.NFD` / `.NFKC` / `.NFKD` on a `Str` (JSON::Fast's
         // `str-escape` takes `.NFD` of every key and string value it
         // encodes): the handler the method table's `Str` row names, past the

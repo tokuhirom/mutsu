@@ -443,6 +443,19 @@ impl<'a> TrirCompiler<'a> {
                     }
                     self.compile_for(stmt)?;
                 }
+                // `my \x := EXPR`, which the parser wraps in a non-lexical
+                // statement sequence.
+                Stmt::SyntheticBlock(stmts) if Self::is_sigilless_local_decl(stmts) => {
+                    self.compile_sigilless_local(&stmts[0])?;
+                    if !sink_all && Some(i) == final_idx {
+                        self.note_decline(|| {
+                            "a trailing sigilless declaration, whose value is the routine's"
+                                .to_string()
+                        });
+                        return None;
+                    }
+                    last = None;
+                }
                 Stmt::Return(e) => {
                     self.compile_return(std::slice::from_ref(e))?;
                     // A `return` ends this statement list's value flow; a
@@ -580,6 +593,7 @@ mod nqp_typed;
 mod params;
 mod ret;
 mod sigilless;
+mod sigilless_local;
 mod slots;
 mod topic;
 mod unary;
