@@ -2,7 +2,8 @@
 //!
 //! Rakudo's Scalar keeps its type, default and name on a `ContainerDescriptor`
 //! the container owns, and a store through the container consults it. mutsu
-//! keeps those facts on the cell itself (`CellConstraint`, `default`, `name`),
+//! keeps those facts on the cell itself (`CellConstraint`, `default`, `name`,
+//! in its side box and meta word: `cell_meta`),
 //! so a standard descriptor needs no object at all. A descriptor of any other
 //! class (Trait::Traced's tracing descriptor, say) is kept here, as the hook
 //! of the cell's constraint record.
@@ -26,7 +27,11 @@ pub(crate) fn set_descriptor_hook(cell: &crate::gc::Gc<ContainerCell>, hook: Val
     // The hook is a `Gc` edge the cycle collector must see (see
     // `<ContainerCell as Trace>`), traced only once a side edge is noted.
     cell.note_side_edge();
-    let mut guard = cell.constraint.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = cell
+        .extras_or_init()
+        .constraint
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let next = match guard.as_deref() {
         Some(c) => CellConstraint {
             hook: Some(hook),
@@ -46,7 +51,10 @@ pub(crate) fn set_descriptor_hook(cell: &crate::gc::Gc<ContainerCell>, hook: Val
 /// Drop `cell`'s custom descriptor: its stores are plain again.
 // Cost: O(1).
 pub(crate) fn clear_descriptor_hook(cell: &crate::gc::Gc<ContainerCell>) {
-    let mut guard = cell.constraint.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(extras) = cell.extras() else {
+        return;
+    };
+    let mut guard = extras.constraint.lock().unwrap_or_else(|e| e.into_inner());
     let Some(c) = guard.as_deref() else {
         return;
     };
@@ -65,7 +73,8 @@ pub(crate) fn descriptor_hook(cell: &crate::gc::Gc<ContainerCell>) -> Option<Val
     if !super::cell_metadata_possible() {
         return None;
     }
-    cell.constraint
+    cell.extras()?
+        .constraint
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()

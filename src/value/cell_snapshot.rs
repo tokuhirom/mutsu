@@ -338,7 +338,7 @@ impl ContainerCell {
             return;
         }
         super::cell_snapshot_stats::record_slow_read(kind);
-        let counters = &self.snapshot_counters;
+        let counters = &self.extras_or_init().snapshot_counters;
         let reads = counters.slow_reads.fetch_add(1, Ordering::Relaxed) + 1;
         if reads < counters.next_attempt.load(Ordering::Relaxed) {
             return;
@@ -443,12 +443,9 @@ impl ContainerCell {
         }
         let unlinked = self.published.swap(addr | N::TAG, Ordering::AcqRel);
         retire_word(unlinked);
-        self.snapshot_counters
-            .slow_reads
-            .store(0, Ordering::Relaxed);
-        self.snapshot_counters
-            .next_attempt
-            .store(0, Ordering::Relaxed);
+        let counters = &self.extras_or_init().snapshot_counters;
+        counters.slow_reads.store(0, Ordering::Relaxed);
+        counters.next_attempt.store(0, Ordering::Relaxed);
     }
 
     /// Whether `reads` slow reads pay for copying a node of `len` entries;
@@ -457,7 +454,8 @@ impl ContainerCell {
     fn threshold_met(&self, reads: u32, len: usize) -> bool {
         let threshold = rebuild_threshold(len);
         if reads < threshold {
-            self.snapshot_counters
+            self.extras_or_init()
+                .snapshot_counters
                 .next_attempt
                 .store(threshold, Ordering::Relaxed);
             return false;
