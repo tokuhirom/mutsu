@@ -195,11 +195,18 @@ impl Interpreter {
         if depth > MAX_DEPTH {
             return value.clone();
         }
-        // A typed container inside the one being rendered keeps its type.
-        if depth > 0
-            && let Some(text) = self.typed_aggregate_raku(value)
-        {
-            return raku_raw_iterable(text);
+        // A typed container inside the one being rendered keeps its type. Its
+        // element `Scalar` adds no `$`: a typed array never shows one, and a
+        // typed hash shows one only when itemized, which its own rendering
+        // reads from the hash.
+        if depth > 0 {
+            let inner = match value.view() {
+                ValueView::Scalar(inner) => inner.clone(),
+                _ => value.clone(),
+            };
+            if let Some(text) = self.typed_aggregate_raku(&inner) {
+                return raku_raw_iterable(text);
+            }
         }
         // A subtree with nothing to dispatch is shared as-is.
         if !contains_dispatch_leaf(value) {
@@ -242,9 +249,20 @@ impl Interpreter {
             ValueView::Array(data, kind) => {
                 let mut rebuilt = ArrayData::clone(&data);
                 let items = rebuilt.take_items();
+                // A real array's element is rendered as an element, without
+                // a hash's `$` (`raku_value_as_element`); a typed hash leaf
+                // is rendered here, so it is handed over de-itemized.
+                let real = kind.is_real_array();
                 *rebuilt.items_mut() = items
                     .iter()
-                    .map(|item| self.expand_raku_leaves(item, active, depth + 1))
+                    .map(|item| {
+                        let item = if real {
+                            Self::typed_hash_as_element(item)
+                        } else {
+                            item.clone()
+                        };
+                        self.expand_raku_leaves(&item, active, depth + 1)
+                    })
                     .collect();
                 Value::array_with_kind(crate::gc::Gc::new(rebuilt), kind)
             }
@@ -471,6 +489,24 @@ impl Interpreter {
         }
         let expanded = self.expand_raku_leaves(value, &mut Vec::new(), 0);
         crate::builtins::methods_0arg::raku_repr::raku_value(&expanded)
+    }
+
+    /// A typed hash element of a real array (or its element `Scalar`),
+    /// de-itemized: an array element renders without a hash's `$`, as
+    /// `raku_value_as_element` renders an untyped one. Any other item as is.
+    // Cost: O(1).
+    fn typed_hash_as_element(item: &Value) -> Value {
+        let inner = match item.view() {
+            ValueView::Scalar(inner) => inner.clone(),
+            _ => item.clone(),
+        };
+        if matches!(inner.view(), ValueView::Hash(_))
+            && is_typed_aggregate(&inner)
+            && inner.hash_is_itemized()
+        {
+            return inner.with_hash_itemized(false);
+        }
+        item.clone()
     }
 
     /// The `.raku` of a typed `Array`/`Hash` ([`is_typed_aggregate`]), or
