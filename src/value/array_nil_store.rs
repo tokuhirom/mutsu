@@ -27,6 +27,20 @@ use super::{ArrayData, ArrayKind, RuntimeError, Value};
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct NativeNilStore {
     pub(crate) native_type: String,
+    /// The refused value: `Nil`, or a type object (`@a.push(Int)`, `@a = 1,
+    /// Any`), which a native element cannot hold either (#21395).
+    pub(crate) got: Value,
+}
+
+/// Whether a native element (`my int @a`) refuses `v` outright: `Nil` and a
+/// type object box no native value (#21189, #21395). Any other value goes on
+/// to the element's ordinary type check or coercion.
+// Cost: O(1).
+pub(crate) fn native_store_refuses(v: &Value) -> bool {
+    matches!(
+        v.view(),
+        super::ValueView::Nil | super::ValueView::Package(_)
+    )
 }
 
 /// Which store a [`NativeNilStore`] refusal came from: rakudo words each one
@@ -53,7 +67,38 @@ impl NativeNilStore {
     pub(crate) fn for_type(value_type: &str) -> Option<Self> {
         crate::native_types::native_element_default(value_type).map(|_| Self {
             native_type: value_type.to_string(),
+            got: Value::NIL,
         })
+    }
+
+    /// This refusal, naming `got` as the refused value.
+    // Cost: O(1).
+    pub(crate) fn with_got(self, got: Value) -> Self {
+        Self { got, ..self }
+    }
+
+    /// This refusal, naming the first value of `values` a native element
+    /// refuses (see [`native_store_refuses`]).
+    // Cost: O(k), k = values before the first refused one.
+    pub(crate) fn with_first_refused<'a>(
+        self,
+        values: impl IntoIterator<Item = &'a Value>,
+    ) -> Self {
+        match values.into_iter().find(|v| native_store_refuses(v)) {
+            Some(v) => self.with_got(v.clone()),
+            None => self,
+        }
+    }
+
+    /// The refused value's type name as rakudo shows it.
+    // Cost: O(1).
+    fn got_name(&self) -> String {
+        match self.got.view() {
+            super::ValueView::Package(name) => {
+                crate::value::user_facing_type_name(name.as_str()).into_owned()
+            }
+            _ => "Nil".to_string(),
+        }
     }
 
     /// The native element's zero: what a *read* of a missing element answers,
@@ -97,11 +142,15 @@ impl NativeNilStore {
                     ("int" | "uint", _) => "an int".to_string(),
                     (other, _) => format!("a {other}"),
                 };
-                return RuntimeError::new(format!("Cannot unbox a type object (Nil) to {target}."));
+                let got = self.got_name();
+                return RuntimeError::new(format!(
+                    "Cannot unbox a type object ({got}) to {target}."
+                ));
             }
         };
+        let got = self.got_name();
         let message = format!(
-            "Type check failed in {operation}; expected {} but got Nil (Nil)",
+            "Type check failed in {operation}; expected {} but got {got} ({got})",
             self.native_type
         );
         let mut attrs = crate::value::ValueMap::default();
@@ -110,7 +159,7 @@ impl NativeNilStore {
             "expected".to_string(),
             Value::package(crate::symbol::Symbol::intern(&self.native_type)),
         );
-        attrs.insert("got".to_string(), Value::NIL);
+        attrs.insert("got".to_string(), self.got.clone());
         attrs.insert("message".to_string(), Value::str(message));
         RuntimeError::typed("X::TypeCheck", attrs)
     }
@@ -181,8 +230,22 @@ impl ArrayData {
         } else {
             value
         };
+        if native_store_refuses(&value)
+            && let Some(native) = self.native_element_refusal()
+        {
+            return Err(native.with_got(value));
+        }
         self.store_element(i, value);
         Ok(())
+    }
+
+    /// The refusal a native element type makes, `None` for any other node.
+    // Cost: O(1).
+    pub(crate) fn native_element_refusal(&self) -> Option<NativeNilStore> {
+        if !self.has_type_meta() {
+            return None;
+        }
+        NativeNilStore::for_type(self.value_type.as_deref().unwrap_or(""))
     }
 
     /// Decay every live `Nil` element in place, after a bulk build put the

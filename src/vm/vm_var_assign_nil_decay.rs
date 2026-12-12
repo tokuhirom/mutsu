@@ -199,14 +199,21 @@ impl Interpreter {
         let has_nil_elements = matches!(
             value.view(),
             ValueView::Array(items, kind)
-                if kind.is_real_array() && items.iter().any(Value::is_nil)
+                if kind.is_real_array() && items.iter().any(crate::value::native_store_refuses)
         );
         if !has_nil_elements {
             return Ok(value);
         }
+        // ... as does a type object element (#21395).
         let default = self
             .assign_store_nil_default(None, name, &value)
-            .map_err(|native| native.into_error(crate::value::NativeNilStoreOp::List))?;
+            .map_err(|native| {
+                let refused = match value.view() {
+                    ValueView::Array(items, _) => native.with_first_refused(items.iter()),
+                    _ => native,
+                };
+                refused.into_error(crate::value::NativeNilStoreOp::List)
+            })?;
         let ValueView::Array(items, kind) = value.view() else {
             unreachable!("has_nil_elements only true for ValueView::Array");
         };
@@ -231,7 +238,7 @@ impl Interpreter {
         assigned: &Value,
     ) -> Result<(), RuntimeError> {
         let has_nil = match assigned.view() {
-            ValueView::Array(items, _) => items.iter().any(Value::is_nil),
+            ValueView::Array(items, _) => items.iter().any(crate::value::native_store_refuses),
             _ => false,
         };
         if !has_nil {
@@ -242,7 +249,13 @@ impl Interpreter {
         };
         self.assign_store_nil_default(None, name, &current)
             .map(|_| ())
-            .map_err(|native| native.into_error(crate::value::NativeNilStoreOp::List))
+            .map_err(|native| {
+                let refused = match assigned.view() {
+                    ValueView::Array(items, _) => native.with_first_refused(items.iter()),
+                    _ => native,
+                };
+                refused.into_error(crate::value::NativeNilStoreOp::List)
+            })
     }
 
     /// ADR-0049 slice 3: the `Vec<Value>`-based counterpart of
