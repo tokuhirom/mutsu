@@ -52,6 +52,27 @@ impl Interpreter {
     /// hoist pass precedes the `constant`'s assignment.
     // Cost: O(p), p = `param_defs`, each as `param_value_constraint`.
     pub(crate) fn note_routine_value_constraints(&self, name: &str, param_defs: &[ParamDef]) {
+        let key = crate::symbol::Symbol::intern(self.current_package_qualified(name));
+        if let Some(def) = self.routines().functions.get(&key) {
+            self.note_value_constraints_on(&def.routine_cell, param_defs, true);
+        }
+    }
+
+    /// Record `param_defs`' value constraints, as this scope resolves them, on
+    /// `cell`. A routine mentioned (`&name`) before its in-sequence
+    /// registration ran only has its hoisted twin, so the mentioning scope
+    /// fills the cell then, as it does the return type; `replace` is false
+    /// there, so a value the declaring scope recorded is kept.
+    // Cost: O(p), p = `param_defs`, each as `param_value_constraint`.
+    pub(crate) fn note_value_constraints_on(
+        &self,
+        cell: &crate::value::RoutineCell,
+        param_defs: &[ParamDef],
+        replace: bool,
+    ) {
+        if !replace && cell.has_value_constraints() {
+            return;
+        }
         let constraints: Vec<(crate::symbol::Symbol, Value)> = param_defs
             .iter()
             .filter_map(|param| {
@@ -60,12 +81,8 @@ impl Interpreter {
                 Some((crate::symbol::Symbol::intern(spelling), value))
             })
             .collect();
-        if constraints.is_empty() {
-            return;
-        }
-        let key = crate::symbol::Symbol::intern(self.current_package_qualified(name));
-        if let Some(def) = self.routines().functions.get(&key) {
-            def.routine_cell.note_value_constraints(constraints);
+        if !constraints.is_empty() {
+            cell.note_value_constraints(constraints);
         }
     }
 

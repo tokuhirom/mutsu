@@ -339,6 +339,15 @@ impl RoutineCell {
         }
     }
 
+    /// Whether any value-constrained parameter spelling was recorded.
+    // Cost: O(1).
+    pub(crate) fn has_value_constraints(&self) -> bool {
+        self.0
+            .value_constraints
+            .read()
+            .is_ok_and(|constraints| !constraints.is_empty())
+    }
+
     /// The declared operator precedence recorded for the routine, if any.
     // Cost: O(1).
     pub(crate) fn op_prec(&self) -> Option<&crate::op_prec::OpPrec> {
