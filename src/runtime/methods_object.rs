@@ -67,6 +67,12 @@ impl Interpreter {
         if !self.registry().classes.contains_key(cn_resolved) {
             return false;
         }
+        // A CArray-REPR class (a CArray mixin such as upstream NativeCall's
+        // `CArray[Str]` included) gets its element storage from
+        // `dispatch_new`'s REPR step (`install_carray_storage`).
+        if self.is_carray_repr_class(cn_resolved) {
+            return false;
+        }
         // A grammar's built-in ancestors (`Grammar is Match is Capture`) are
         // not registered classes and declare nothing the default constructor
         // builds: a grammar instance is a plain instance of its class, which

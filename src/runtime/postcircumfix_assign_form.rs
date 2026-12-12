@@ -5,9 +5,8 @@ use super::*;
 
 impl Interpreter {
     /// Whether any registered candidate of `op_name` (`postcircumfix:<[ ]>`
-    /// or `postcircumfix:<{ }>`), in any package, takes the assigned value in
-    /// a positional parameter of its own: at least three positional, neither
-    /// named nor slurpy, parameters. Only such a candidate intercepts an
+    /// or `postcircumfix:<{ }>`), in any package, takes the assigned value
+    /// (`is_assign_form_candidate`). Only such a candidate intercepts an
     /// assignment, so without one the per-store resolution of the
     /// three-argument call can be skipped. Upstream NativeCall's
     /// `postcircumfix:<[ ]>` candidates all take two arguments or a slurpy,
@@ -39,13 +38,23 @@ impl Interpreter {
     }
 
     /// Whether `def` takes the assigned value of a subscript assignment
-    /// positionally (see [`Self::has_assign_form_postcircumfix`]).
+    /// positionally (see [`Self::has_assign_form_postcircumfix`]): a third
+    /// positional parameter, or a `|c` capture after the invocant and the
+    /// index, which forwards the assigned value on (`old SELF, idx, |c`, the
+    /// Array::Rounded idiom, #20310). A slurpy array (`*@pos`) is a slice
+    /// reader, not an assignment form.
     // Cost: O(p), p = parameters of `def`.
     pub(crate) fn is_assign_form_candidate(def: &FunctionDef) -> bool {
-        def.param_defs
+        let positional = def
+            .param_defs
             .iter()
             .filter(|p| !p.named && !p.is_variadic())
-            .count()
-            >= 3
+            .count();
+        positional >= 3
+            || (positional == 2
+                && def
+                    .param_defs
+                    .iter()
+                    .any(|p| p.name == "_capture" || (p.slurpy && p.sigilless)))
     }
 }

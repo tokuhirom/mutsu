@@ -156,6 +156,12 @@ impl Interpreter {
                 .lookup(&name)
                 .is_none_or(|recipe| recipe.role_ids == role_ids)
         {
+            // The type may have been composed before its base was declared
+            // `is repr('CArray')` (a parse-time `CA[Str]` inside the class
+            // body), so the REPR is carried on every request.
+            if self.is_carray_repr_class(base_class) && !self.is_carray_repr_class(&name) {
+                self.register_carray_class(&name);
+            }
             return Ok(name);
         }
         // `register_class_decl` walks a single `parents` list and uses
@@ -204,6 +210,12 @@ impl Interpreter {
             traits_ran_in_shell: false,
         };
         self.register_class_decl(&name, &parents, modifiers)?;
+        // A mixin keeps its base's representation (rakudo: `CArray[Str].REPR`
+        // is `CArray`), while a plain subclass does not, so the CArray REPR
+        // is carried here rather than through inheritance.
+        if self.is_carray_repr_class(base_class) {
+            self.register_carray_class(&name);
+        }
         self.compose_mixin_role_submethods(&name, &fresh);
         self.compose_mixin_class_how(&name)?;
         // A mixin type is synthesized, not written by the user: it must inherit

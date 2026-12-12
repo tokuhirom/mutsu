@@ -132,29 +132,74 @@ impl Interpreter {
     // Cost: O(r), r = roles mixed in, each resolving its candidate and evaluating its trait.
     pub(crate) fn type_array_type(&mut self, ty: &Value) -> Result<Option<Value>, RuntimeError> {
         if let ValueView::Mixin(inner, mixins) = ty.view() {
-            // The last role composed wins, as each application re-sets it.
-            for (role_name, args) in Self::mixin_role_applications(mixins).into_iter().rev() {
-                if !self
-                    .registry()
-                    .role_array_type_args
-                    .contains_key(role_name.as_str())
-                {
-                    continue;
-                }
-                let args = args.unwrap_or_default();
-                let (param_names, arg_values) =
-                    match self.resolve_role_candidate_with_args(&role_name, Some(&args))? {
-                        Some((_, names, values)) => (names, values),
-                        None => (Vec::new(), Vec::new()),
-                    };
-                if let Some(value) = self.role_array_type(&role_name, &param_names, &arg_values)? {
-                    return Ok(Some(value));
-                }
+            let applications: Vec<(String, Vec<Value>)> = Self::mixin_role_applications(mixins)
+                .into_iter()
+                .map(|(role, args)| (role, args.unwrap_or_default()))
+                .collect();
+            if let Some(value) = self.role_applications_array_type(&applications)? {
+                return Ok(Some(value));
             }
             return self.type_array_type(inner);
         }
+        // A composed mixin class records its array type under its registered
+        // name, which a `^set_name` display rename does not change.
+        if let ValueView::Package(name) = ty.view()
+            && let Some(value) = self.recorded_array_type(name.as_str())
+        {
+            return Ok(Some(value));
+        }
         let owner = self.mop_receiver_owner(ty);
         Ok(self.recorded_array_type(&owner))
+    }
+
+    /// The `.^array_type` that composing `applications` (role name and
+    /// arguments, in composition order) sets, if any of the roles carries an
+    /// `is array_type(..)` trait. The last role composed wins, as each
+    /// application re-sets it.
+    // Cost: O(r), r = the roles, plus one candidate resolution per role with
+    // the trait.
+    pub(crate) fn role_applications_array_type(
+        &mut self,
+        applications: &[(String, Vec<Value>)],
+    ) -> Result<Option<Value>, RuntimeError> {
+        for (role_name, args) in applications.iter().rev() {
+            if !self
+                .registry()
+                .role_array_type_args
+                .contains_key(role_name.as_str())
+            {
+                continue;
+            }
+            let (param_names, arg_values) =
+                match self.resolve_role_candidate_with_args(role_name, Some(args))? {
+                    Some((_, names, values)) => (names, values),
+                    None => (Vec::new(), Vec::new()),
+                };
+            if let Some(value) = self.role_array_type(role_name, &param_names, &arg_values)? {
+                return Ok(Some(value));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Record on the CArray mixin class `mixin_class` the `.^array_type` its
+    /// roles set: a CArray instance allocates its element storage by it
+    /// (upstream NativeCall's `TypedCArray[::TValue] is array_type(TValue)`).
+    /// Nothing for any other class, or one that already has its own.
+    // Cost: O(1) for a class that is not a CArray mixin; otherwise
+    // `role_applications_array_type`.
+    pub(crate) fn record_carray_mixin_array_type(
+        &mut self,
+        mixin_class: &str,
+        applications: &[(String, Vec<Value>)],
+    ) -> Result<(), RuntimeError> {
+        if self.is_carray_repr_class(mixin_class)
+            && self.recorded_array_type(mixin_class).is_none()
+            && let Some(elem) = self.role_applications_array_type(applications)?
+        {
+            self.set_array_type(mixin_class, elem);
+        }
+        Ok(())
     }
 
     /// `.^set_array_type(T)`.

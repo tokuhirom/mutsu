@@ -69,10 +69,22 @@ impl Interpreter {
                 }
             }
         }
+        // The arguments go to the composition as values, never re-read from
+        // the spelled name (see `ensure_type_object_mixin_class`).
         let mut class = base.to_string();
-        for role in names {
-            class = self.ensure_mixin_class(&class, std::slice::from_ref(&role))?;
+        for (role, (_, args)) in names.into_iter().zip(&roles) {
+            let args = args.clone().filter(|args| !args.is_empty());
+            class = self.ensure_mixin_class_with_args(
+                &class,
+                std::slice::from_ref(&role),
+                std::slice::from_ref(&args),
+            )?;
         }
+        let applications: Vec<(String, Vec<Value>)> = roles
+            .into_iter()
+            .map(|(role, args)| (role, args.unwrap_or_default()))
+            .collect();
+        self.record_carray_mixin_array_type(&class, &applications)?;
         Ok(Some(class))
     }
 }
