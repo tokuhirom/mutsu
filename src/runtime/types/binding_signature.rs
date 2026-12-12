@@ -2798,7 +2798,7 @@ impl Interpreter {
                         // container-sharing/rw promotion below.
                         if enforce_named_constraints {
                             bound_value = self.check_and_coerce_param_type(
-                                pd,
+                                &named_alias_type_check_param(pd),
                                 bound_value,
                                 None,
                                 None,
@@ -3159,7 +3159,7 @@ impl Interpreter {
                                 // rejects `level => "foo"` as it does `l => "foo"`.
                                 let inner_val = if enforce_named_constraints {
                                     self.check_and_coerce_param_type(
-                                        pd,
+                                        &named_alias_type_check_param(pd),
                                         inner_val.clone(),
                                         None,
                                         None,
@@ -4989,4 +4989,20 @@ fn named_param_consumes_key(pd: &ParamDef, key: &str) -> bool {
             && ["*", "@", "%", "&"]
                 .iter()
                 .any(|prefix| name.strip_prefix(prefix) == Some(key)))
+}
+
+/// The parameter a named argument's declared type is checked as. A named
+/// alias `Int :f(:@foo)` is named for its sigil-less key (`f`) while its
+/// sigil lives on the alias, so its type is checked as the `@foo` the body
+/// binds (the element type of a Positional), not against the whole value
+/// (#21287). Every other parameter is checked as itself.
+// Cost: O(1), plus one ParamDef clone for an aliased `@`/`%` named parameter.
+fn named_alias_type_check_param(pd: &ParamDef) -> std::borrow::Cow<'_, ParamDef> {
+    let alias = pd.sigil_carrying_name();
+    if alias != pd.name && alias.starts_with(['@', '%']) {
+        let mut checked = pd.clone();
+        checked.name = alias.to_string();
+        return std::borrow::Cow::Owned(checked);
+    }
+    std::borrow::Cow::Borrowed(pd)
 }
