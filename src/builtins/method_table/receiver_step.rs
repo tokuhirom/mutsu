@@ -410,7 +410,8 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
     if matches!(method, "raku" | "gist") && crate::value::role_mixin_suffix(mixins).is_some() {
         // An object element renders through its own `gist`, which only the
         // interpreter can call (`dispatch_mixin_method_call`).
-        if method == "gist" && crate::runtime::Interpreter::quanthash_needs_element_dispatch(inner) {
+        if method == "gist" && crate::runtime::Interpreter::quanthash_needs_element_dispatch(inner)
+        {
             return Some(MixinStep::Decline);
         }
         let type_name = crate::value::what_type_name(target);
