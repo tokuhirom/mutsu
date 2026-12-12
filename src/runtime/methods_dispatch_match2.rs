@@ -355,13 +355,17 @@ impl Interpreter {
         let using = func.map_or_else(|| "''".to_string(), |func| {
             format!("'{}'", crate::value::raku_repr::raku_value(func))
         });
+        // Rakudo's `map` fallback always adds this suggestion.
+        const SUGGESTION: &str = "Did a * (Whatever) get absorbed by a list?";
         let mut attrs = HashMap::new();
         let what = super::value_type_name(target);
+        let message = format!("Cannot map a {what} using {using}\n{SUGGESTION}");
         attrs.insert("what".to_string(), Value::str(what.to_string()));
         attrs.insert("using".to_string(), Value::str(using.clone()));
-        attrs.insert("message".to_string(), Value::str(format!("Cannot map a {what} using {using}")));
+        attrs.insert("suggestion".to_string(), Value::str(SUGGESTION.to_string()));
+        attrs.insert("message".to_string(), Value::str(message.clone()));
         let ex = Value::make_instance(crate::symbol::Symbol::intern("X::Cannot::Map"), attrs);
-        let mut err = RuntimeError::new(format!("X::Cannot::Map: Cannot map a {what} using {using}"));
+        let mut err = RuntimeError::new(format!("X::Cannot::Map: {message}"));
         err.exception = Some(Box::new(ex));
         Err(err)
     }
