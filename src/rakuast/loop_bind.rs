@@ -77,7 +77,13 @@ fn expand_loop(
                 .or_else(|| sigilless_tmp.clone())
                 .unwrap_or_else(|| param.clone()),
             expr: Box::new(cond),
-            is_bind: aggregate_tmp.is_some(),
+            // An `is rw` (or `<->`) parameter binds the condition's container,
+            // so writing it writes the source (#20643).
+            is_bind: aggregate_tmp.is_some()
+                || (sigilless_tmp.is_none()
+                    && param_def
+                        .as_ref()
+                        .is_some_and(|def| def.traits.iter().any(|t| t == "rw"))),
         }
     } else {
         cond

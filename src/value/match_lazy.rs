@@ -638,6 +638,13 @@ impl Value {
     /// (#11404, where that made a wrapped recursion quadratic).
     // Cost: O(1).
     pub(crate) fn lazy_match(cap: Arc<CapNode>, target: MatchTarget) -> Value {
+        if let Some(returned) = cap
+            .children
+            .as_deref()
+            .and_then(|kids| kids.returned_match.as_ref())
+        {
+            return returned.clone();
+        }
         let node = cap.match_memo.get_or_make(
             |live| live.target.same_run(&target) && live.is_current(),
             || crate::gc::Gc::new(MatchNode::new(Arc::clone(&cap), target.clone())),

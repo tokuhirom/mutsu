@@ -19,18 +19,30 @@
 use super::*;
 
 impl Interpreter {
-    /// The storage name of the pun class of the plain role `role_name`.
+    /// The storage name of the pun class of the plain role `role_name`
+    /// declared with id `role_id`: `R\0pun<id>`, or `R\0pun` for a role
+    /// without a minted id. The id keeps two declarations of one role name
+    /// (`{ role R { has $.a } }; { role R { has $.b } }`) from sharing a pun,
+    /// while a declaration run repeatedly keeps one (#20789).
     // Cost: O(n), n = bytes of the role name.
-    fn plain_role_pun_name(role_name: &str) -> String {
+    fn plain_role_pun_name(role_name: &str, role_id: u64) -> String {
         // The inverse of `plain_role_pun_source`.
-        format!("{role_name}\u{0}pun")
+        if role_id == 0 {
+            format!("{role_name}\u{0}pun")
+        } else {
+            format!("{role_name}\u{0}pun{role_id}")
+        }
     }
 
-    /// The role whose pun class is named `class_name` (`R` for `R\0pun`), or
-    /// `None` for any other name.
+    /// The role whose pun class is named `class_name` (`R` for `R\0pun` or
+    /// `R\0pun<id>`), or `None` for any other name.
     // Cost: O(n), n = bytes of the name.
     pub(crate) fn plain_role_pun_source(class_name: &str) -> Option<&str> {
-        class_name.strip_suffix("\u{0}pun")
+        let at = class_name.rfind("\u{0}pun")?;
+        let id = &class_name[at + "\u{0}pun".len()..];
+        id.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| &class_name[..at])
     }
 
     /// The pun class of the plain role `role_name`, composed on the first call
@@ -45,7 +57,12 @@ impl Interpreter {
         &mut self,
         role_name: &str,
     ) -> Result<Option<String>, RuntimeError> {
-        let pun_name = Self::plain_role_pun_name(role_name);
+        let role_id = self
+            .registry()
+            .roles
+            .get(role_name)
+            .map_or(0, |role| role.role_id);
+        let pun_name = Self::plain_role_pun_name(role_name, role_id);
         if self.registry().classes.contains_key(&pun_name)
             && !super::pun_compose::composed_elsewhere(&pun_name)
         {

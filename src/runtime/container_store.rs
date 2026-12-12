@@ -57,15 +57,14 @@ impl Interpreter {
         Ok(target.clone())
     }
 
-    /// Store `values` into the array node `gc`, keeping its kind and declared
-    /// element metadata.
+    /// Store `items` (already listed and `Nil`-decayed) into the array node
+    /// `gc`, keeping its kind and declared element metadata.
     // Cost: O(n), n = number of values stored.
     pub(crate) fn store_into_array(
         gc: &crate::gc::Gc<crate::value::ArrayData>,
         kind: crate::value::ArrayKind,
-        values: &Value,
+        items: Vec<Value>,
     ) -> Value {
-        let items = crate::runtime::utils::value_to_list(values);
         let new_gc = crate::gc::Gc::new(crate::value::ArrayData::new(items));
         Self::array_inplace_reassign_inheriting_meta(gc, &new_gc, kind)
     }

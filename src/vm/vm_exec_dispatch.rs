@@ -6156,7 +6156,11 @@ impl Interpreter {
                     // the lexical target routine is no longer on the dynamic
                     // call stack, so it will surface as
                     // `X::ControlFlow::Return` with `out-of-dynamic-scope`.
-                    return Err(RuntimeError::return_signal(val));
+                    // A nested `return` hands back its own value, `Nil`
+                    // included, even under a definite return value (#20539).
+                    let mut err = RuntimeError::return_signal(val);
+                    err.set_return_origin(crate::value::ReturnOrigin::Nested);
+                    return Err(err);
                 }
                 // No lexical routine at all (e.g. top-level `return`), or
                 // (ADR-0037 §2.3) an `EVAL ..., context => $ctx` whose `$ctx`

@@ -107,6 +107,14 @@ fn known_from_the_unit_alone(name: &str, declared: &HashSet<String>, mode: ScanM
         || super::system_eval_names::EVAL_KNOWN_ROUTINE_NAMES.contains(&name)
         || NATIVE_TYPE_NAMES.contains(&name)
         || COMPILER_SPECIAL_CALL_NAMES.contains(&name)
+        || is_revision_routine(name)
+}
+
+/// A core routine of the language revision in force: `nano` is a 6.e term
+/// (the parser builds its call only under 6.e).
+// Cost: O(1).
+fn is_revision_routine(name: &str) -> bool {
+    name == "nano" && crate::parser::current_language_version_starts_with("6.e")
 }
 
 /// The part of [`known_without_an_interpreter`] that asks the parser's

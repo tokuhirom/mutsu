@@ -166,6 +166,9 @@ impl Compiler {
         if self.fatalize_active() {
             self.exempt_from_fatalize(cond);
         }
+        // A tail `if` reaches here without `compile_stmt`: its blocks are the
+        // routine's inner blocks all the same (#20539).
+        let top = self.enter_inner_block_if(!is_statement_modifier);
         self.compile_if_value_body(
             cond,
             then_branch,
@@ -173,6 +176,7 @@ impl Compiler {
             binding_var,
             is_statement_modifier,
         );
+        self.routine_top_stmt = top;
         self.fatalize_exempt.truncate(exempt_mark);
     }
 }

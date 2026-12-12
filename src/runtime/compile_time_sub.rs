@@ -720,6 +720,7 @@ fn closed_anon_names(
         package_sub: &no_import,
         scope_our: &|_: &str| None,
         scope_declares_var: &no_import,
+        scope_constant: &no_import,
         scope_token: &no_import,
         global_scope_sub: &no_import,
         compile_dynamics: false,

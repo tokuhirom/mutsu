@@ -42,7 +42,9 @@ throws-like 'use nqp; nqp::forceouterctx($_, 1)', X::AdHoc,
 # (#11502) did, then `nqp::signal`, `nqp::watchfile`, `nqp::spawnprocasync`
 # and `nqp::asyncconnect` until the async slices (#11502) did, then
 # `nqp::nativecallinvoke` until the NativeCall slice (#11504) did. This
-# example must remain a real nqp op that mutsu does not provide.)
+# example must remain a real nqp op that mutsu does not provide;
+# `nqp::mvmendprofile` is recorded as not applicable (ADR-11504 §2.2), so it
+# stays unsupported for good.)
 throws-like 'use nqp; nqp::mvmendprofile()', X::AdHoc,
     message => /'nqp::mvmendprofile'/,
     'including an unsupported profiling op';

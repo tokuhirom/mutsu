@@ -718,6 +718,11 @@ pub(in crate::parser) enum UnitBegin {
     /// the prologue runs at its position: they write the values it left into
     /// the unit's variables (§7.17).
     Ran(Vec<Stmt>),
+    /// A module's `BEGIN` with an effect a cache hit would not replay ran
+    /// now: the parse keeps these statements as for [`Self::Ran`], beside
+    /// the body as written, which a compile from the cached tree runs again
+    /// (ADR-21056 A2).
+    RanReplayUnsafe(Vec<Stmt>),
     /// A bare `BEGIN my $x = EXPR` ran now: the parse keeps this declaration
     /// of `$x`, a bare `BEGIN` holding the value `EXPR` gave, which the
     /// prologue runs at its position (ADR-18342 D5).
@@ -761,7 +766,8 @@ pub(in crate::parser) fn compose_with_role_bodies(decl: &Stmt, runs: &[Stmt]) ->
     let outcome = run_unit_begin(runs, false);
     COMPOSE_WITH_ROLE_BODIES.with(|compose| compose.borrow_mut().take());
     let replay = match outcome {
-        UnitBegin::Ran(replay) => replay,
+        // (The loader keeps both forms only for a statement-form one.)
+        UnitBegin::Ran(replay) | UnitBegin::RanReplayUnsafe(replay) => replay,
         UnitBegin::Failed(message) => {
             crate::trace::trace_log!(
                 "begin",
@@ -796,7 +802,14 @@ pub(in crate::parser) fn compose_with_role_bodies(decl: &Stmt, runs: &[Stmt]) ->
 /// unit) one nested in a block, a routine or a package body.
 // Cost: O(n) besides the loader's run, n = size of `body`.
 pub(in crate::parser) fn run_unit_begin(body: &[Stmt], bare: bool) -> UnitBegin {
-    run_unit_begin_as(body, bare, false)
+    run_unit_begin_as(body, bare, false, false)
+}
+
+/// [`run_unit_begin`] for a statement-form `BEGIN`, whose phaser can keep
+/// its body beside its replay (ADR-21056 A2).
+// Cost: as [`run_unit_begin`].
+fn run_unit_statement_begin(body: &[Stmt], bare: bool) -> UnitBegin {
+    run_unit_begin_as(body, bare, false, true)
 }
 
 /// [`run_unit_begin`] for a statement-form `BEGIN` whose body starts at unit
@@ -812,7 +825,7 @@ pub(in crate::parser) fn run_unit_begin_at(
     at: Option<usize>,
 ) -> UnitBegin {
     if !crate::parser::in_block_fragment_parse() {
-        return run_unit_begin(body, bare);
+        return run_unit_statement_begin(body, bare);
     }
     let Some(at) = at else {
         trace_kept(body, true, "a nested block at an unknown place");
@@ -833,7 +846,7 @@ pub(in crate::parser) fn run_unit_begin_at(
         return outcome;
     }
     let before = NESTED_REPLAY_RETURNED.with(|flag| flag.replace(false));
-    let outcome = run_unit_begin(body, bare);
+    let outcome = run_unit_statement_begin(body, bare);
     let replay_returned = NESTED_REPLAY_RETURNED.with(|flag| {
         let set = flag.get();
         flag.set(before || set);
@@ -902,7 +915,8 @@ pub(in crate::parser) fn run_unit_will_begins(
         let outcome = run_unit_begin(&given, false);
         NESTED_REPLAY_RETURNED.with(|flag| flag.set(nested_returned));
         match outcome {
-            UnitBegin::Ran(mut replay) => {
+            // (The loader keeps both forms only for a statement-form one.)
+            UnitBegin::Ran(mut replay) | UnitBegin::RanReplayUnsafe(mut replay) => {
                 REPLAY_RETURNED.with(|flag| flag.set(false));
                 // A nested one's replay ends with the value its block gave,
                 // which the phaser's caller does not use.
@@ -979,8 +993,9 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
         super::note_unit_compile_time_effect();
         return UnitBeginValue::Kept;
     }
-    match run_unit_begin_as(body, bare, true) {
-        UnitBegin::Ran(mut replay) => {
+    match run_unit_begin_as(body, bare, true, false) {
+        // (The loader keeps both forms only for a statement-form one.)
+        UnitBegin::Ran(mut replay) | UnitBegin::RanReplayUnsafe(mut replay) => {
             // The unit variable it ends with: its pad container, which the
             // replay binds, is the value.
             if let Some(name) = &tail_var
@@ -1056,7 +1071,7 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
 }
 
 // Cost: O(n) besides the loader's run, n = size of `body`.
-fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
+fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool) -> UnitBegin {
     if DOC_PHASER_PARSE.with(std::cell::Cell::get) {
         return UnitBegin::Kept;
     }
@@ -1134,6 +1149,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         vars: &vars,
         nested,
         wants_value: as_value,
+        both_forms,
         scope_vars: &scope_vars,
         subs: &subs,
         inner_names: &inner_names,
@@ -1150,7 +1166,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         compose: compose.as_ref(),
     };
     match crate::compile_time_loader::run_begin(&begin, &unit) {
-        crate::compile_time_loader::BeginOutcome::Ran(left, value) => {
+        crate::compile_time_loader::BeginOutcome::Ran(left, value, replay_unsafe) => {
             // A nested one wrote into copies of the variables of the scopes
             // around it, which a later `BEGIN` there starts from; the rest
             // are the unit's.
@@ -1199,6 +1215,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
                 ));
             }
             if !as_value
+                && !replay_unsafe
                 && nested
                 && !declared.is_empty()
                 && super::begin_declares::note_scope_declared_var(body, &left)
@@ -1210,7 +1227,11 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
                     &unit_reached,
                 )));
             }
-            if !as_value && !nested && super::begin_declares::note_declared_var(body, bare, &left) {
+            if !as_value
+                && !replay_unsafe
+                && !nested
+                && super::begin_declares::note_declared_var(body, bare, &left)
+            {
                 REPLAY_RETURNED.with(|flag| flag.set(true));
                 let declared = super::begin_declares::declared_var_names(body);
                 let reached: Vec<_> = left
@@ -1245,13 +1266,16 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
             if let Some(value) = value {
                 replay.push(Stmt::Expr(crate::ast::Expr::Literal(value)));
             }
-            if !replay.is_empty() && !as_value {
+            if (!replay.is_empty() || replay_unsafe) && !as_value {
                 if nested {
                     NESTED_REPLAY_RETURNED.with(|flag| flag.set(true));
-                } else if !Stmt::is_begin_bind_replay(&replay) {
+                } else if replay_unsafe || !Stmt::is_begin_bind_replay(&replay) {
                     // (One of bindings alone says it is a replay itself.)
                     REPLAY_RETURNED.with(|flag| flag.set(true));
                 }
+            }
+            if replay_unsafe {
+                return UnitBegin::RanReplayUnsafe(replay);
             }
             UnitBegin::Ran(replay)
         }

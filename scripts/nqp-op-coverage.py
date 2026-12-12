@@ -75,6 +75,18 @@ _PRECOMP = ("Writes / reads MoarVM's binary precompilation format (its REPR and 
             "2026-10-04).")
 for _op in ("serialize", "deserialize"):
     NOT_APPLICABLE[_op] = _PRECOMP
+# MoarVM's profiler pair (ADR-11504 §2.2, option A). The configuration keys
+# and the returned call-graph / allocation records are MoarVM's own profiler
+# format, keyed by its static frames and REPRs; mutsu has no equivalent, and
+# its profiler is `--profile` (ADR-0106), configured once per process. No
+# vendored module or ecosystem distribution calls either op.
+_PROFILER = ("Starts / ends MoarVM's own profiler and returns its call-graph and "
+             "allocation records, a format keyed by MoarVM static frames and "
+             "REPRs that mutsu has no equivalent of; mutsu's profiler is "
+             "`--profile` (ADR-0106). No ecosystem distribution calls it "
+             "(ADR-11504 §2.2).")
+for _op in ("mvmstartprofile", "mvmendprofile"):
+    NOT_APPLICABLE[_op] = _PROFILER
 
 # Tracking issue per category (the campaign's sub-issues). Several small
 # categories share one issue.
