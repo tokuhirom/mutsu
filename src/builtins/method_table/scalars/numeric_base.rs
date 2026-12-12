@@ -310,10 +310,9 @@ fn digits_arg(arg: &Value) -> Option<Result<BaseDigits, Value>> {
 }
 
 /// `.base($radix)` / `.base($radix, $digits)` of a number: its digits in that
-/// radix. With no `$digits` an integer has none after the point and a
-/// fraction gets as many as its denominator needs (at least six). `None` for a
-/// receiver the rows do not cover (an instance), whose
-/// call takes the cascades.
+/// radix. With no `$digits` an integer has none after the point, a `Num` uses
+/// the radix's default precision, and a rational scales to its denominator
+/// (at least six). Return `None` for a receiver the rows do not cover.
 // Cost: O(d * r) for a fraction, d = digits produced, r = the radix digits'
 // size; O(b^2) for a big Int, b = size in bits.
 pub(crate) fn base_of(
@@ -323,6 +322,12 @@ pub(crate) fn base_of(
 ) -> Option<Result<Value, RuntimeError>> {
     let mode = match digits {
         None => None,
+        Some(arg)
+            if matches!(target.view(), ValueView::Num(_))
+                && matches!(arg.view(), ValueView::Nil | ValueView::Package(_)) =>
+        {
+            None
+        }
         Some(arg) => match digits_arg(arg)? {
             Ok(mode) => Some(mode),
             Err(failure) => return Some(Ok(failure)),
@@ -389,6 +394,12 @@ pub(crate) fn base_of(
         (None, ValueView::Int(_) | ValueView::Bool(_)) => {
             crate::builtins::int_to_base(&Value::int(n), radix)
         }
+        (None | Some(BaseDigits::Whatever), ValueView::Num(_)) => rat_to_base(
+            n,
+            d,
+            radix,
+            BaseDigits::AutoLimit(100_000_000u32.ilog(radix)),
+        ),
         (mode, _) => rat_to_base(n, d, radix, mode.unwrap_or(BaseDigits::Auto)),
     };
     Some(Ok(Value::str(text)))
