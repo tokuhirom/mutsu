@@ -51,20 +51,28 @@ impl Interpreter {
             }
             iterable = list;
         }
-        let (source, start) = if iterable.is_container_ref() || iterable.as_varref().is_some() {
-            (Value::array(vec![iterable]), 0)
-        } else if matches!(iterable.view(), crate::value::ValueView::LazyList(_))
-            || (Self::for_source_reads_in_place(&iterable) && !Self::has_lazy_tail(&iterable))
-        {
-            (iterable, 0)
-        } else {
-            self.trir_observe();
-            let it = self.call_method_with_values(iterable, "iterator", Vec::new())?;
-            if !self.trir_reseed_outers(chunk, frame) {
-                return Ok(None);
-            }
-            (it, PULLED)
+        // An itemized aggregate (`$[1, 2]`, a `$`-wrapped hash) is one item,
+        // as `value_to_list` lists it for the bytecode loop.
+        let itemized = match iterable.view() {
+            crate::value::ValueView::Array(_, kind) => kind.is_itemized(),
+            crate::value::ValueView::Hash(_) => iterable.hash_is_itemized(),
+            _ => false,
         };
+        let (source, start) =
+            if itemized || iterable.is_container_ref() || iterable.as_varref().is_some() {
+                (Value::array(vec![iterable]), 0)
+            } else if matches!(iterable.view(), crate::value::ValueView::LazyList(_))
+                || (Self::for_source_reads_in_place(&iterable) && !Self::has_lazy_tail(&iterable))
+            {
+                (iterable, 0)
+            } else {
+                self.trir_observe();
+                let it = self.call_method_with_values(iterable, "iterator", Vec::new())?;
+                if !self.trir_reseed_outers(chunk, frame) {
+                    return Ok(None);
+                }
+                (it, PULLED)
+            };
         self.trir.ol[frame.obase as usize + iter as usize] = source;
         self.trir.nl[frame.nbase as usize + pos as usize] = start;
         Ok(Some(()))
