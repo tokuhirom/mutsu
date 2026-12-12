@@ -80,6 +80,11 @@ struct CodeMetadata {
     /// damaged afterwards fails it at load, so the entry is a miss (and is
     /// removed) instead of a routine body that cannot be decoded on first use.
     payload_checksum: u64,
+    /// The unit's retained source-syntax tree
+    /// ([`crate::unit_source_text::encoded_parsed_unit`]), from which a hit
+    /// builds `$*CU` without parsing the source (#17558 plan B.5). A damaged
+    /// one fails to decode, and `$*CU` falls back to the source conversion.
+    cu_tree: Option<Vec<u8>>,
 }
 
 /// A cached module entry, not yet decoded beyond its metadata.
@@ -96,6 +101,8 @@ pub(crate) struct CodeEntry {
     /// The entry's checksum: what its BEGIN effect log ([`super::begin_log`])
     /// is bound to.
     pub(crate) checksum: u64,
+    /// The unit's retained source-syntax tree, still encoded.
+    pub(crate) cu_tree: Option<Vec<u8>>,
 }
 
 /// What [`save_code_entry`] stores.
@@ -107,6 +114,7 @@ pub(crate) struct NewCodeEntry<'a> {
     pub(crate) facts: &'a ModuleLoadFacts,
     pub(crate) ast: &'a [u8],
     pub(crate) payload: &'a [u8],
+    pub(crate) cu_tree: Option<Vec<u8>>,
 }
 
 // Cost: O(1).
@@ -152,6 +160,7 @@ pub(crate) fn load_code_entry(source_path: &Path, source: &str) -> Option<CodeEn
         ast: ast.to_vec(),
         payload: payload.to_vec(),
         checksum: meta.payload_checksum,
+        cu_tree: meta.cu_tree,
     })
 }
 
@@ -199,6 +208,7 @@ pub(crate) fn save_code_entry(
         effects: entry.effects.clone(),
         facts: entry.facts.clone(),
         payload_checksum: checksum,
+        cu_tree: entry.cu_tree,
     };
     let meta_bytes = bincode::serde::encode_to_vec(&meta, bincode::config::standard()).ok()?;
     let mut data =

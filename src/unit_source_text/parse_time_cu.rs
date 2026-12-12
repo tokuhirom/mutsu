@@ -142,19 +142,18 @@ pub(crate) fn refresh_cu_resolution(
         }
         match &unit.tree {
             Some(tree) => Some(Source::Tree(tree.clone())),
-            None if unit.parsed.is_some() => {
-                let (stmts, docs) = unit.parsed.as_ref().expect("checked above");
-                Some(Source::Parsed(
+            None => match super::parsed::unit_parsed(unit) {
+                Some((stmts, docs)) => Some(Source::Parsed(
                     unit.source.clone(),
-                    stmts.clone(),
-                    docs.clone(),
+                    stmts,
+                    docs,
                     unit.slang_records.clone(),
-                ))
-            }
-            None => Some(Source::Replay(
-                unit.source.clone(),
-                unit.slang_records.clone(),
-            )),
+                )),
+                None => Some(Source::Replay(
+                    unit.source.clone(),
+                    unit.slang_records.clone(),
+                )),
+            },
         }
     });
     let cu = match source {

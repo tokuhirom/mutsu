@@ -1104,6 +1104,14 @@ impl Interpreter {
                 // deferral builtin is noted (`parser::parse_program`).
                 crate::opcode::note_dispatcher_mention(&source_text);
                 crate::parser::static_outer_latch::note_mention(&source_text);
+                // The tree the compile retained builds this unit's `$*CU`,
+                // as the parse's own tree would have (#17558 plan B.5).
+                if let Some(tree) = &entry.cu_tree {
+                    crate::unit_source_text::publish_encoded_unit(
+                        &source_text,
+                        std::rc::Rc::from(tree.as_slice()),
+                    );
+                }
                 self.replay_parse_effects(&source_path, &entry.effects);
                 let ast = super::module_load_facts::ModuleAst::encoded(
                     entry.ast.clone(),

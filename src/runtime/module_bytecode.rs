@@ -438,6 +438,7 @@ impl Interpreter {
                             facts: &slot.facts,
                             ast: &slot.ast,
                             payload: &payload,
+                            cu_tree: crate::unit_source_text::encoded_parsed_unit(&unit.source),
                         },
                     );
                     if let Some(checksum) = saved {
