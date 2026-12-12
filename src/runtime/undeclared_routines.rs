@@ -12,7 +12,9 @@
 //! scoping would not), with one exception: a routine declared inside another
 //! routine's body is visible only to the calls inside that body (#13111; see
 //! [`scan`]). The check bails out entirely when the unit imports
-//! names it cannot see through (`use`/`need`/`import`/`require`). A missed
+//! names it cannot see through (`use`/`need`/`import`/`require`); a top-level
+//! `use` the parse loaded is not one of them, as the interpreter that loaded
+//! it names what it imports (#21406). A missed
 //! construct can only produce a false *negative* (the call is then caught at
 //! runtime as before), never a false positive, as long as every construct the
 //! call-walker descends into also has its declarations collected — both are
