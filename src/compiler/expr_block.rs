@@ -1399,7 +1399,9 @@ impl Compiler {
             // regardless of expression nesting. Scope-isolating it (the generic
             // arm below) would confine the binding to the synthetic block,
             // leaving the outer `@x` undeclared (read as Nil).
-            Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner) if crate::ast::var_marks::is_bind_group(inner) => {
+            Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner)
+                if crate::ast::var_marks::is_bind_group(inner) =>
+            {
                 self.compile_synthetic_block_inline(inner);
             }
             // A scalar bind to a readonly RHS used in expression position

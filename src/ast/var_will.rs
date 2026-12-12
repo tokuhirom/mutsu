@@ -141,8 +141,14 @@ mod tests {
             decl.clone(),
             vec![phaser(PhaserKind::Leave), phaser(PhaserKind::Begin)]
         )));
-        assert!(!begins(group(decl.clone(), vec![phaser(PhaserKind::Leave)])));
+        assert!(!begins(group(
+            decl.clone(),
+            vec![phaser(PhaserKind::Leave)]
+        )));
         // An attribute's `will` traits are not a BEGIN-time effect.
-        assert!(!begins(group(Stmt::Block(Vec::new()), vec![phaser(PhaserKind::Begin)])));
+        assert!(!begins(group(
+            Stmt::Block(Vec::new()),
+            vec![phaser(PhaserKind::Begin)]
+        )));
     }
 }
