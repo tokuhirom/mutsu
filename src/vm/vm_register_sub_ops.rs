@@ -1239,15 +1239,23 @@ impl Interpreter {
                     // O(enclosing entries) per run of the block (#9170).
                     let cc = def.compiled_fn().map(|cf| cf.code.clone());
                     let env = self.capture_closure_env(code, &cc);
-                    Value::make_sub_for_routine(
-                        self.lexical_closure_package_sym(),
-                        Symbol::intern(&resolved_name),
-                        def.params.clone(),
-                        def.param_defs.clone(),
-                        def.body.clone(),
-                        def.is_rw,
-                        env,
-                        def.compiled_fn().cloned(),
+                    // The same routine as the registration, so it carries the
+                    // registration's cell: a `.wrap` through this copy
+                    // (`CALLER::LEXICAL::<&name>.wrap`, Memoize's by-name
+                    // `memoize('a')`) is the routine's wrap (ADR-20889 W1,
+                    // #21436).
+                    Self::with_routine_cell(
+                        Value::make_sub_for_routine(
+                            self.lexical_closure_package_sym(),
+                            Symbol::intern(&resolved_name),
+                            def.params.clone(),
+                            def.param_defs.clone(),
+                            def.body.clone(),
+                            def.is_rw,
+                            env,
+                            def.compiled_fn().cloned(),
+                        ),
+                        &def.routine_cell,
                     )
                 } else {
                     Value::make_sub(
