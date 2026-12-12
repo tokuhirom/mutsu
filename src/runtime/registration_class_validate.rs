@@ -20,7 +20,7 @@ pub(crate) struct ClassRegSnapshot {
     /// through the mutator API, forward-looking for F4c-9b -- once
     /// `ClassDef::methods` is deleted, `prev_class.clone()` alone can no
     /// longer capture them. Deliberately does NOT capture `MethodEntry::
-    /// proto` or `method_wrap_chains` -- see `restore`'s own comment for
+    /// proto` or the method entries' wrap cells -- see `restore`'s own comment for
     /// why both gaps are preserved on purpose, not silently inherited.
     prev_method_rows: Vec<(crate::symbol::Symbol, Vec<MethodDef>)>,
 }

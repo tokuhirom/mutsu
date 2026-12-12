@@ -24,7 +24,7 @@ pub(super) fn routine_unwrap_error(message: &str) -> RuntimeError {
 /// instance path in `methods_instance_ops.rs`) — as opposed to a plain sub
 /// wrap, which is keyed by `sub-id` instead. Carrying the owning class,
 /// method name, and candidate index lets `.unwrap()`/`.restore()` find and
-/// remove the right `Registry::method_wrap_chains` entry later (ADR-0019
+/// remove the wrapper from the right method chain later (ADR-0019
 /// E10's "unwrap method-wrap leak" fix — previously these attrs carried no
 /// way to locate the entry at all, so it was never removed).
 pub(super) fn method_wrap_handle_attrs(

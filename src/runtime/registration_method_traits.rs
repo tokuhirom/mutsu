@@ -228,8 +228,8 @@ impl Interpreter {
         // composes onto, and binds `$!do` on, the same Method (ADR-11827
         // §2.4), as the named-sub trait loop threads one `$r`.
         let mut trait_env = self.env.clone();
-        // Add method lookup markers so .wrap stores in
-        // method_wrap_chains (keyed by class+method).
+        // Add method lookup markers so .wrap finds the method's chain
+        // (ADR-21055).
         trait_env.insert(
             "__mutsu_lookup_class".to_string(),
             Value::str(pkg.to_string()),

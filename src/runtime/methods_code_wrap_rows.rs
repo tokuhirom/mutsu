@@ -127,7 +127,7 @@ impl Interpreter {
             };
             let handle_id = crate::runtime::dispatch_state::next_wrap_handle_id();
             // Method candidate wrap: if this Sub came from ^lookup().candidates[N],
-            // store the wrap chain in method_wrap_chains instead.
+            // the chain lives on the method's cell (ADR-21055).
             if let Some(ValueView::Str(cls)) = data.env.get("__mutsu_lookup_class").map(Value::view)
                 && let Some(ValueView::Str(meth)) =
                     data.env.get("__mutsu_lookup_method").map(Value::view)
@@ -162,7 +162,7 @@ impl Interpreter {
         if op == CodeOp::Unwrap {
             // Method candidate unwrap: mirrors the `.wrap()` branch above —
             // if this Sub came from `^lookup(...).candidates[N]`, remove from
-            // `Registry::method_wrap_chains` instead of the sub-level
+            // the method's chain (ADR-21055) instead of the sub-level
             // `wrap_chains` (ADR-0019 E10; previously this branch was never
             // reached for a candidate Sub, so `.unwrap()` fell through to the
             // sub-level logic below, found nothing under `data.id`, and

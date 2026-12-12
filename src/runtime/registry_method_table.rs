@@ -42,6 +42,8 @@ fn entry_is_live(entry: &MethodEntry) -> bool {
     !entry.user_candidates.is_empty()
         || entry.accessor.is_some()
         || entry.proto.is_some()
+        || entry.dispatcher_wraps.is_some()
+        || entry.builtin_wraps.is_some()
 }
 
 /// The positional parameters of a method, in call order — the invocant is

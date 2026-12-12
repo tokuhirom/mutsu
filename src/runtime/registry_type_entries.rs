@@ -339,7 +339,6 @@ impl Registry {
             any_container_binding_method_param,
             owner_method_names,
             owner_accessor_names,
-            method_wrap_chains,
             method_renames,
             dispatcher_wrapped_methods,
             candidate_wrapped_methods,
@@ -498,7 +497,6 @@ impl Registry {
 
         copy(who_overrides, &mut dst.who_overrides, names);
         copy(frozen_dispatchers, &mut dst.frozen_dispatchers, names);
-        copy(method_wrap_chains, &mut dst.method_wrap_chains, names);
         copy(method_renames, &mut dst.method_renames, names);
         copy(enum_types, &mut dst.enum_types, names);
         copy(how_enums, &mut dst.how_enums, names);

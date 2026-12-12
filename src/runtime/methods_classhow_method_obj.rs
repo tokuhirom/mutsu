@@ -437,8 +437,8 @@ impl Interpreter {
 
     /// Records the owning class/role so a `.wrap` on the returned Method
     /// object (e.g. from `.^methods(:local)` in a custom metaclass `compose`,
-    /// `advent2011-day14`) can register into the class-keyed
-    /// `method_wrap_chains` and take effect for later dispatch.
+    /// `advent2011-day14`) can wrap the method's cell (ADR-21055)
+    /// and take effect for later dispatch.
     pub(super) fn make_method_object_with_owner(
         &self,
         name: &str,

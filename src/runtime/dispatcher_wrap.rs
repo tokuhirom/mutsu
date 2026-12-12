@@ -3,8 +3,8 @@
 //!
 //! A candidate wrap (ADR-0019 E10) runs after candidate selection, around the
 //! one chosen candidate. A dispatcher wrap runs BEFORE selection, once per
-//! call: its chain lives in `Registry::method_wrap_chains` under the sentinel
-//! slot [`DISPATCHER_WRAP_IDX`] of the class that owns the multi family, and
+//! call: its chain lives on a cell of the method entry of the class that owns
+//! the multi family (ADR-21055 M1), addressed by [`DISPATCHER_WRAP_IDX`], and
 //! the method-wrap entry sites (`class_dispatch.rs`,
 //! `Interpreter::check_method_wrap_chain`) consult it first. The frame they
 //! push (ADR-0019 E9b-2's single `MethodDispatchFrame`) ends in a
@@ -21,7 +21,7 @@ use crate::runtime::registry::DISPATCHER_WRAP_IDX;
 use crate::symbol::Symbol;
 use crate::value::AttrMap;
 
-/// The `method_wrap_chains` slot a `.wrap`/`.unwrap` on a `Method` object
+/// The wrap slot a `.wrap`/`.unwrap` on a `Method` object
 /// addresses: its own candidate index, or [`DISPATCHER_WRAP_IDX`] when the
 /// object is a multi dispatcher (which carries no candidate index).
 pub(crate) fn method_object_wrap_slot(attrs: &AttrMap) -> Option<usize> {
@@ -43,7 +43,7 @@ pub(crate) fn method_object_cell(attrs: &AttrMap) -> Option<crate::value::Routin
 }
 
 impl Interpreter {
-    /// The `method_wrap_chains` slot a `.wrap`/`.unwrap` on a method Sub with
+    /// The wrap slot a `.wrap`/`.unwrap` on a method Sub with
     /// `__mutsu_lookup_*` markers addresses: its candidate index, or
     /// [`DISPATCHER_WRAP_IDX`] when it carries none -- a `proto method` seen
     /// from its own `trait_mod:<is>` (`apply_method_is_traits_inner`).

@@ -39,12 +39,8 @@ impl Interpreter {
     fn user_perl_in_reach(&mut self, target: &Value) -> bool {
         let perl = wk::perl();
         // A `.wrap` of a `perl` method (`Mu.perl`'s included) runs before it.
-        if self
-            .registry()
-            .method_wrap_chains
-            .iter()
-            .any(|((_, name, _), chain)| name == "perl" && !chain.is_empty())
-        {
+        // A stale `true` after an unwrap only costs the general path.
+        if self.registry().method_name_ever_wrapped("perl") {
             return true;
         }
         let target = target.descalarize();
