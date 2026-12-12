@@ -19,7 +19,7 @@ pub(crate) use cu_build::compile_time_cu;
 pub(crate) use parse_time_cu::{
     UnitParseGuard, fill_pending_cu, parse_time_cu, refresh_cu_resolution,
 };
-pub(crate) use parsed::{capturing_program_syntax, publish_parsed_unit};
+pub(crate) use parsed::{capturing_unit_syntax, publish_parsed_unit};
 
 pub(crate) struct Unit {
     pub(crate) source: Rc<str>,

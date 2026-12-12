@@ -65,10 +65,10 @@ fn syntax_unchanged_by_parse_time_effects(stmts: &[Stmt]) -> bool {
     !effects.0
 }
 
-/// Whether this is the main program's own parse, with a CU guard that will
-/// retain the source syntax before frontend lowering.
-// Cost: O(1).
-pub(crate) fn capturing_program_syntax(source: &str) -> bool {
+/// Whether this is the main program's or a module file's own parse, with a
+/// CU guard that will retain the source syntax before frontend lowering.
+// Cost: O(n), n = source length (one comparison).
+pub(crate) fn capturing_unit_syntax(source: &str) -> bool {
     UNITS.with(|units| {
         units.borrow().last().is_some_and(|unit| {
             unit.parsing && unit.capture_allowed && unit.source.as_ref() == source

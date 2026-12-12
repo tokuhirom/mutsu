@@ -67,7 +67,7 @@ pub(crate) fn parse_compilation_unit_of(
     // stays in the parser tree; the typed AST check in `publish_parsed_unit`
     // is the final gate.
     let capture =
-        crate::unit_source_text::capturing_program_syntax(input) && !input.contains("BEGIN");
+        crate::unit_source_text::capturing_unit_syntax(input) && !input.contains("BEGIN");
     let _spellings = capture.then(crate::parser::term_origins::Wanted::enter);
     let (mut stmts, finish) = parser::parse_program_unfinalized(input)?;
     if capture {
