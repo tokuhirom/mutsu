@@ -684,6 +684,31 @@ say $rx.socket-port;
 - Decision: keep it, per the maintainer decision of 2026-12-09
   ([#20571 comment](https://github.com/tokuhirom/mutsu/issues/20571#issuecomment-7534989234)).
 
+### C21. A multi candidate's wrap is seen after its wrapped dispatcher has run
+
+```raku
+class M { multi method f(Int) { "i" }; multi method f(Str) { "s" } }
+M.^lookup('f').wrap(-> |c { "D(" ~ callsame() ~ ")" });
+say M.f(1);
+M.^lookup('f').candidates[0].wrap(-> |c { "C(" ~ callsame() ~ ")" });
+say M.f(1);
+```
+
+- raku (rakudo 2026.11, MoarVM): `D(i)` twice. Once the wrapped dispatcher has
+  been called, a wrap of one of its candidates is never seen.
+- mutsu: `D(i)`, then `D(C(i))`.
+
+The same holds for a `multi sub` (`&g.wrap`, a call, then `&g.candidates[0].wrap`).
+
+- Reason: rakudo artefact. Without the first call rakudo prints `D(C(i))`, and a
+  candidate wrap with no dispatcher wrap is seen after earlier calls. So rakudo's
+  result depends on whether the wrapped dispatcher has already run, which looks
+  like its dispatch cache, not a language rule. In mutsu a wrap always takes
+  effect on the next call.
+- Decision: [ADR-21055](adr/21055-method-wrap-chain-lives-on-the-method.md) §3.2,
+  option D1 (maintainer decision of 2026-12-11,
+  [comment on #21061](https://github.com/tokuhirom/mutsu/pull/21061#issuecomment-7636143780)).
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself

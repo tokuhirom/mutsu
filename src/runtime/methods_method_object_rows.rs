@@ -192,8 +192,9 @@ impl Interpreter {
                     ) {
                         let handle_id = crate::runtime::dispatch_state::next_wrap_handle_id();
                         let (cls, meth) = (cls.to_string(), meth.to_string());
+                        let own = super::dispatcher_wrap::method_object_cell(&am);
                         self.registry_mut()
-                            .push_method_wrap(&cls, &meth, idx, handle_id, wrapper);
+                            .push_method_wrap(own.as_ref(), &cls, &meth, idx, handle_id, wrapper);
                         let wh = super::methods_sub::method_wrap_handle_attrs(
                             &cls, &meth, idx, handle_id, &target,
                         );
@@ -221,7 +222,12 @@ impl Interpreter {
                     ) {
                         (Some(ValueView::Str(cls)), Some(ValueView::Str(meth)), Some(idx)) => self
                             .registry()
-                            .method_wrap_chain(&cls, &meth, idx)
+                            .method_object_wrap_chain(
+                                super::dispatcher_wrap::method_object_cell(&am).as_ref(),
+                                &cls,
+                                &meth,
+                                idx,
+                            )
                             .is_some_and(|chain| !chain.is_empty()),
                         _ => false,
                     };
@@ -247,8 +253,9 @@ impl Interpreter {
                     )
                 {
                     let (cls, meth) = (cls.to_string(), meth.to_string());
+                    let own = super::dispatcher_wrap::method_object_cell(&am);
                     if args.is_empty() {
-                        return Some(match self.registry_mut().pop_method_wrap(&cls, &meth, idx) {
+                        return Some(match self.registry_mut().pop_method_wrap(own.as_ref(), &cls, &meth, idx) {
                             Some(_) => Ok(Value::TRUE),
                             None => Err(super::methods_sub::routine_unwrap_error(
                                 "Cannot unwrap routine: not wrapped",
@@ -262,7 +269,7 @@ impl Interpreter {
                     };
                     return Some(if self
                         .registry_mut()
-                        .remove_method_wrap(&cls, &meth, idx, handle_id)
+                        .remove_method_wrap(own.as_ref(), &cls, &meth, idx, handle_id)
                     {
                         Ok(Value::TRUE)
                     } else {

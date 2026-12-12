@@ -159,10 +159,10 @@ impl Interpreter {
         if let Some((cls, meth, idx)) = method_do_slot(data) {
             return self
                 .registry()
-                .method_wrap_chain(&cls, &meth, idx)?
-                .iter()
+                .method_object_wrap_chain(Some(&data.routine_cell), &cls, &meth, idx)?
+                .into_iter()
                 .find(|(h, _)| *h == DO_BODY_HANDLE)
-                .map(|(_, body)| body.clone());
+                .map(|(_, body)| body);
         }
         self.wrap_chain_of(data)?
             .iter()
@@ -253,7 +253,7 @@ impl Interpreter {
         // invocant first, as rakudo calls a Method's `$!do`.
         if let Some((cls, meth, idx)) = method_do_slot(data) {
             self.registry_mut()
-                .bind_method_do_body(&cls, &meth, idx, body);
+                .bind_method_do_body(Some(&data.routine_cell), &cls, &meth, idx, body);
             return Ok(());
         }
         self.edit_wrap_chain(target, data, |chain| {
@@ -298,6 +298,7 @@ impl Interpreter {
             return Ok(());
         };
         self.registry_mut().bind_method_do_body(
+            None,
             class_name,
             method_name,
             candidate_idx,
@@ -326,7 +327,7 @@ impl Interpreter {
         };
         let direct = direct_code(&body_data);
         self.registry_mut()
-            .bind_method_do_body(cls, meth, idx, direct);
+            .bind_method_do_body(None, cls, meth, idx, direct);
         Ok(body.clone())
     }
 
@@ -369,8 +370,8 @@ impl Interpreter {
                 None => Ok(self
                     .registry()
                     .method_wrap_chain(&cls, &meth, idx)
-                    .and_then(|chain| chain.iter().find(|(h, _)| *h == DO_BODY_HANDLE))
-                    .map_or(Value::NIL, |(_, body)| body.clone())),
+                    .and_then(|chain| chain.into_iter().find(|(h, _)| *h == DO_BODY_HANDLE))
+                    .map_or(Value::NIL, |(_, body)| body)),
                 Some(body) => self.bind_method_object_do(&cls, &meth, idx, body),
             });
         };

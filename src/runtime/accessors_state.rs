@@ -1887,7 +1887,6 @@ impl Interpreter {
     ) -> Option<Vec<(u64, Value)>> {
         self.registry()
             .method_wrap_chain(class_name, method_name, candidate_idx)
-            .cloned()
     }
 
     /// Find the candidate index for a method definition in its class.

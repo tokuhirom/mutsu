@@ -675,18 +675,28 @@ impl Interpreter {
         if let Some(rt) = &def.return_type {
             env.insert("__mutsu_return_type".to_string(), Value::str(rt.clone()));
         }
-        if let Some(sub) = Self::method_def_compiled_callable(owner, name, def, &full_param_defs, &env) {
-            return sub;
+        let sub = match Self::method_def_compiled_callable(owner, name, def, &full_param_defs, &env) {
+            Some(sub) => sub,
+            None => Value::make_sub(
+                Symbol::intern(owner),
+                Symbol::intern(name),
+                def.params.clone(),
+                full_param_defs,
+                (*def.body).clone(),
+                def.is_rw,
+                env,
+            ),
+        };
+        // The Method object carries its declaration's cell (ADR-21055 M1):
+        // a `.wrap` of it edits that cell, and a direct call runs its chain.
+        match sub.view() {
+            crate::value::ValueView::Sub(data) => {
+                let mut data = (**data).clone();
+                data.routine_cell = def.routine_cell.clone();
+                Value::sub_value(crate::gc::Gc::new(data))
+            }
+            _ => sub,
         }
-        Value::make_sub(
-            Symbol::intern(owner),
-            Symbol::intern(name),
-            def.params.clone(),
-            full_param_defs,
-            (*def.body).clone(),
-            def.is_rw,
-            env,
-        )
     }
 
     /// The implicit `*%_` every method carries.

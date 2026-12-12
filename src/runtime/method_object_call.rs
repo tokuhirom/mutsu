@@ -48,6 +48,9 @@ impl Interpreter {
                 && self.is_method_object_class(&class_name.resolve())
             {
                 let am = attributes.as_map();
+                if let Some(result) = self.call_method_object_own_chain(&am, args) {
+                    return Some(result);
+                }
                 // The invocant is the value its variable holds: a variable
                 // spread through a capture (`sub k(|c) { $m(|c) }`) arrives
                 // as its container, which the owner-type test below would

@@ -258,7 +258,14 @@ impl Interpreter {
             role_param_bindings: None,
             nested_capture_index: None,
             captured_readonly: None,
-            routine_cell: Default::default(),
+            // A method object a lookup handed out (re-added by a metaclass's
+            // `add_method`) keeps its declaration's cell, so a wrap made on it
+            // first stays on the method (ADR-21055 M1).
+            routine_cell: if sub_data.routine_cell.method_owner().is_some() {
+                sub_data.routine_cell.clone()
+            } else {
+                Default::default()
+            },
             augment_epoch: 0,
         }
     }
