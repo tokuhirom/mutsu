@@ -239,8 +239,12 @@ impl Interpreter {
         // (rakudo's runtime pad lookup misses; only a *present* non-dynamic
         // symbol throws X::Caller::NotDynamic). Walking past the top of the
         // call stack is not an error either.
+        // Only the target frame's own pad: rakudo's `CALLER::` looks the
+        // name up in that frame, not in the frames that called it or in its
+        // lexical outers, so a dynamic of a frame further out reads Nil
+        // (#21125).
         Ok(self
-            .caller_frame_var(name, depth, caller_topic_strict, false)?
+            .caller_frame_var(name, depth, caller_topic_strict, true)?
             .unwrap_or(Value::NIL))
     }
 
