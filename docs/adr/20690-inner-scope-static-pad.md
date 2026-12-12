@@ -1,6 +1,6 @@
 # ADR-20690: An inner scope's static pad: a BEGIN-time closure captures the static container
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-12, option A; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21122#issuecomment-7644524476)
 - **Issue**: [#20690](https://github.com/tokuhirom/mutsu/issues/20690)
 - **Related**: [ADR-0134](0134-begin-time-prologue.md) (nested `BEGIN` lifted into the
   prologue with static cells), [ADR-20166](20166-parse-time-unit-pad.md) (the parse-time unit pad),
