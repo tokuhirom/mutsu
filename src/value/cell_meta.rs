@@ -8,7 +8,8 @@
 //! default or a snapshot, but most have a name (every cell bench-array and
 //! bench-hash make is named), so the state splits in two:
 //!
-//! - **Inline bits** — the name, the readonly code and the flags — live in
+//! - **Inline bits** — the name, the readonly code and the flags (the
+//!   `Pair.freeze` mark among them) — live in
 //!   [`CellMeta`]'s own word while the cell has no side box, so naming a cell
 //!   never allocates.
 //! - **The side box** ([`CellExtras`]) holds the rest. It is allocated the
@@ -49,6 +50,8 @@ pub(super) const DECLARED_UNTYPED: u64 = 1 << 5;
 const HAS_NAME: u64 = 1 << 6;
 /// The QuantHash weight or the default may hold a value (#19323).
 pub(super) const SIDE_EDGES: u64 = 1 << 7;
+/// `Pair.freeze` made the cell read-only (`mark_container_frozen`).
+pub(super) const FROZEN: u64 = 1 << 8;
 const NAME_SHIFT: u32 = 32;
 
 /// The fields a cell rarely gives a value, plus the inline bits once the box
@@ -264,7 +267,10 @@ mod tests {
         meta.update(|b| with_readonly(b, 5));
         assert!(meta.extras().is_none());
         let bits = meta.bits();
-        assert_eq!(name_of(bits).map(|s| s.as_str().to_owned()).as_deref(), Some("$a"));
+        assert_eq!(
+            name_of(bits).map(|s| s.as_str().to_owned()).as_deref(),
+            Some("$a")
+        );
         assert_eq!(readonly_of(bits), 5);
         assert!(bits & NATIVE_TYPED != 0);
     }
@@ -280,7 +286,10 @@ mod tests {
         meta.update(|b| with_readonly(b, 2));
         meta.set_flag(DECLARED_UNTYPED, false);
         let bits = meta.bits();
-        assert_eq!(name_of(bits).map(|s| s.as_str().to_owned()).as_deref(), Some("$x"));
+        assert_eq!(
+            name_of(bits).map(|s| s.as_str().to_owned()).as_deref(),
+            Some("$x")
+        );
         assert_eq!(readonly_of(bits), 2);
         assert_eq!(bits & DECLARED_UNTYPED, 0);
     }
@@ -305,6 +314,9 @@ mod tests {
         }
         let bits = meta.bits();
         assert!(meta.extras().is_some());
-        assert_eq!(bits & (NATIVE_TYPED | DECLARED_UNTYPED | SIDE_EDGES), NATIVE_TYPED | DECLARED_UNTYPED | SIDE_EDGES);
+        assert_eq!(
+            bits & (NATIVE_TYPED | DECLARED_UNTYPED | SIDE_EDGES),
+            NATIVE_TYPED | DECLARED_UNTYPED | SIDE_EDGES
+        );
     }
 }

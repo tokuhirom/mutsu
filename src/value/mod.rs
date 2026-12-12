@@ -622,6 +622,7 @@ pub(crate) mod cell_bound;
 pub(crate) mod cell_descriptor_hook;
 mod cell_meta;
 pub(crate) mod cell_edit;
+mod cell_meta;
 pub(crate) use cell_edit::PlaceMut;
 pub(crate) mod cell_publish;
 pub(crate) mod cell_snapshot;
@@ -1465,7 +1466,8 @@ impl ContainerCell {
     /// Store the readonly code (see `meta`).
     // Cost: O(1) expected.
     fn store_readonly_code(&self, code: u8) {
-        self.meta.update(|bits| cell_meta::with_readonly(bits, code));
+        self.meta
+            .update(|bits| cell_meta::with_readonly(bits, code));
     }
 
     /// The readonly code (see `meta`).
@@ -1726,26 +1728,23 @@ pub fn lookup_cell_constraint_unless_trivial(
     Some(Arc::clone(c))
 }
 
-/// Cells that have been made read-only via `Pair.freeze`. A frozen `ContainerRef`
-/// still reads its value normally but rejects any assignment with
+/// Mark a `ContainerRef` cell as frozen (read-only) — see `Pair.freeze`. A
+/// frozen cell still reads its value normally but rejects any assignment with
 /// `X::Assignment::RO`, matching `Pair.freeze`'s "removes the value from its
 /// Scalar container" semantics (the value can no longer be reassigned).
-static FROZEN_CONTAINER_CELLS: OnceLock<Mutex<HashSet<usize>>> = OnceLock::new();
-
-fn frozen_container_cells() -> &'static Mutex<HashSet<usize>> {
-    FROZEN_CONTAINER_CELLS.get_or_init(|| Mutex::new(HashSet::new()))
-}
-
-/// Mark a `ContainerRef` cell as frozen (read-only) — see `Pair.freeze`.
+///
+/// The mark lives on the cell (`meta`'s `FROZEN`). It used to be the cell's
+/// address in a process-wide set, which a later cell allocated at a freed
+/// frozen cell's address inherited (#21146).
+// Cost: O(1).
 pub fn mark_container_frozen(cell: &crate::gc::Gc<crate::value::ContainerCell>) {
-    let ptr = crate::gc::Gc::as_ptr(cell) as usize;
-    frozen_container_cells().lock().unwrap().insert(ptr);
+    cell.meta.set_flag(cell_meta::FROZEN, true);
 }
 
 /// Whether the given `ContainerRef` cell has been frozen (read-only).
+// Cost: O(1).
 pub fn is_container_frozen(cell: &crate::gc::Gc<crate::value::ContainerCell>) -> bool {
-    let ptr = crate::gc::Gc::as_ptr(cell) as usize;
-    frozen_container_cells().lock().unwrap().contains(&ptr)
+    cell.meta.bits() & cell_meta::FROZEN != 0
 }
 
 /// Build a fresh read-only (frozen) `ContainerRef` holding `value`, optionally
