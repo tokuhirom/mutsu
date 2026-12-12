@@ -223,7 +223,11 @@ impl Interpreter {
         // A buffer's elements are its own; it declares `elems`, `list` and
         // the other `self.list` methods itself.
         if let Some((class, _)) = crate::value::value_buf::buf_target(target) {
-            if self.mixin_composes_method(target, method)
+            // `deepmap` rebuilds a buffer with its own type (`Any.deepmap` on
+            // the buffer itself, #21538), so it is not redispatched on the
+            // elements.
+            if method == "deepmap"
+                || self.mixin_composes_method(target, method)
                 || self.has_user_method(&class.resolve(), method)
             {
                 return None;
