@@ -176,6 +176,11 @@ pub(crate) struct SigParam {
     pub(crate) where_constraint: Option<Box<Expr>>,
     pub(crate) default_expr: Option<Box<Expr>>,
     pub(crate) literal_value: Option<Value>,
+    /// How the parameter's target was written (ADR-15761): a literal
+    /// parameter (`sub f(1)`) is [`crate::ast::ParamTarget::Literal`], whatever name it
+    /// executes under.
+    #[serde(default)]
+    pub(crate) target: crate::ast::ParamTarget,
     /// A type spelling that resolved to a constant value in the declaring scope.
     #[serde(skip)]
     pub(crate) resolved_value_constraint: Option<Value>,
@@ -819,6 +824,7 @@ pub(crate) fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
 
     SigParam {
         name,
+        target: p.target,
         type_constraint,
         type_capture: p.type_capture.clone(),
         // The synthetic topic parameter is rendered after the top-level `;;`
@@ -1110,8 +1116,10 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     // For named params with aliases (:x($a)), resolve the inner variable name
     // A literal parameter (`sub f(1)`) binds no variable: its `.name` is
     // empty, as in rakudo, and it renders as the literal itself.
-    let display_name = if let Some(lit) = &p.literal_value {
-        attrs.insert("literal".to_string(), lit.clone());
+    let display_name = if p.target == crate::ast::ParamTarget::Literal {
+        if let Some(lit) = &p.literal_value {
+            attrs.insert("literal_value".to_string(), lit.clone());
+        }
         String::new()
     } else if !p.named_names.is_empty() {
         // Has named aliases — get innermost variable name from sub_signature
@@ -1257,6 +1265,12 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
         default_is_literal: matches!(p.default_expr.as_deref(), Some(Expr::Literal(_))),
     });
     attrs.insert("flags".to_string(), Value::int(flags));
+    // Read by `parameter_to_raku`: a literal parameter renders as its
+    // literal (`literal_value`), with no type and no `where` clause.
+    attrs.insert(
+        "literal".to_string(),
+        Value::Bool(p.target == crate::ast::ParamTarget::Literal),
+    );
 
     // invocant
     attrs.insert("invocant".to_string(), Value::Bool(p.is_invocant));
@@ -1604,7 +1618,9 @@ fn render_signature(info: &SigInfo) -> String {
 }
 
 fn render_param(p: &SigParam) -> String {
-    if let Some(lit) = &p.literal_value {
+    if p.target == crate::ast::ParamTarget::Literal
+        && let Some(lit) = &p.literal_value
+    {
         return crate::value::raku_repr::raku_value(lit);
     }
     let mut result = String::new();
@@ -1850,5 +1866,27 @@ mod registry_lifetime_tests {
         assert!(registered(id), "the copy still reads the SigInfo");
         drop(copy);
         assert!(!registered(id));
+    }
+}
+
+#[cfg(test)]
+mod literal_target_tests {
+    use super::*;
+    use crate::ast::ParamDef;
+
+    #[test]
+    fn a_literal_parameter_is_marked_by_its_target_not_its_name() {
+        let mut literal = ParamDef::blank("x".to_string());
+        literal.make_literal(Value::int(1));
+        let sp = param_def_to_sig_param(&literal);
+        assert_eq!(sp.target, crate::ast::ParamTarget::Literal);
+        // A variable that happens to execute under the placeholder name is
+        // not a literal: only the target says so.
+        let mut variable = ParamDef::blank("x".to_string());
+        variable.name = crate::ast::LITERAL_PARAM.to_string();
+        let named = param_def_to_sig_param(&variable);
+        assert_eq!(named.target, crate::ast::ParamTarget::Variable);
+        let attrs = build_parameter_attrs(&sp, None);
+        assert!(attrs.get("literal").is_some_and(Value::truthy));
     }
 }

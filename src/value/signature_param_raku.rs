@@ -8,7 +8,9 @@ use crate::value::AttrMap;
 /// Construct the `.raku` string for a Parameter instance from its attributes.
 pub(crate) fn parameter_to_raku(attrs: &AttrMap) -> String {
     // A literal parameter (`sub f(1)`) is the literal (`1`, `"a"`).
-    if let Some(lit) = attrs.get("literal") {
+    if attrs.get("literal").is_some_and(Value::truthy)
+        && let Some(lit) = attrs.get("literal_value")
+    {
         return crate::value::raku_repr::raku_value(lit);
     }
     let mut parts = Vec::new();
