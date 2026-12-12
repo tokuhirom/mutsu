@@ -182,9 +182,7 @@ impl Interpreter {
             let k = *k;
             let in_outer = env.contains_key_sym(k) && !declared.contains(&k);
             if k.contains_str("::") {
-                if in_outer || !Self::is_block_binding_shape_marker(k) {
-                    write_back.push((k, v.clone()));
-                }
+                write_back.push((k, v.clone()));
                 // A new key that only contains `::` (it is not a qualified
                 // name) is still considered as a package lexical below.
                 if in_outer {
@@ -350,20 +348,5 @@ impl Interpreter {
         *self.env_mut() = env;
         *ip = body_end;
         Ok(())
-    }
-
-    /// Whether `key` is a marker recording the shape of a bare `:=` binding
-    /// the block itself made (`my $x := (1, 2)`, `my $n := 42`). Its key
-    /// contains `::`, so the qualified-key rule above would carry it out of
-    /// the block, but it describes a binding that does not survive the block,
-    /// and it stayed behind in every frame env of the program — 20 of them
-    /// after `use JSON::Fast` (ADR-0084 §7.7, #7817).
-    // Cost: O(|key|), a prefix comparison and a scan of the subject.
-    fn is_block_binding_shape_marker(key: crate::symbol::Symbol) -> bool {
-        use crate::meta_ns::MetaNs;
-        key.with_str(|k| {
-            k.strip_prefix(MetaNs::BoundDecont.prefix())
-                .is_some_and(|subject| !crate::qualified::is_qualified_str(subject))
-        })
     }
 }

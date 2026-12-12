@@ -1,5 +1,4 @@
 use super::*;
-use crate::meta_ns::MetaNs;
 
 impl Interpreter {
     pub(super) fn mark_failure_handled_on_stack(stack: &mut [Value]) {
@@ -1591,17 +1590,21 @@ impl Interpreter {
                     self.mark_readonly_sym_with(name_sym, kind);
                     val = Self::readonly_value_binding(val, kind);
                 }
-                // Record/clear the `:=`-bound decont marker exactly as the
+                // Seat the `:=`-bound non-Scalar holder exactly as the
                 // SetLocal path does: an expression-position bind with no local
                 // slot (`(my $p := (1,2))` in the mainline) lands here, and
-                // without the marker `@a = $p` itemized it (#9262).
+                // without it `@a = $p` itemized it (#9262).
                 if !is_internal_temp {
-                    self.update_bound_decont_marker(
-                        &name,
-                        name_sym,
-                        was_scalar_bind || is_bind_ctx,
-                        &val,
-                    );
+                    let binds = was_scalar_bind || is_bind_ctx;
+                    if binds && name.starts_with('!') {
+                        self.note_bound_private_attr(&name, &val);
+                    }
+                    if binds
+                        && Self::name_takes_bound_decont_holder(&name)
+                        && self.binds_without_scalar(&val)
+                    {
+                        val = Self::bound_decont_holder(val);
+                    }
                     // `$!attr := $var` seats the variable's own container, so
                     // the attribute stays a writable one (`nqp::isrwcont`)
                     // even though the stack carries only its value.
@@ -3114,45 +3117,14 @@ impl Interpreter {
                 // unitemized. The tag travels with snapshots and cross-frame
                 // writes, so no second mutable cache can go stale. Other
                 // value kinds and names still use the env marker.
-                let is_bound_decont = (self.bound_decont_active().get() && {
-                    let slot_answer = (*slot)
-                        .filter(|slot| code.lean_bound_decont_slot(*slot as usize))
-                        .and_then(|slot| self.locals.get(slot as usize))
-                        .and_then(|holder| match holder.view() {
-                            ValueView::Array(_, kind) => Some(!kind.is_itemized()),
-                            ValueView::Hash(_) => Some(!holder.hash_is_itemized()),
-                            ValueView::ContainerRef(cell) => {
-                                let inner = cell.load();
-                                match inner.view() {
-                                    ValueView::Array(_, kind) => Some(
-                                        !holder.container_ref_is_itemized() && !kind.is_itemized(),
-                                    ),
-                                    ValueView::Hash(_) => Some(
-                                        !holder.container_ref_is_itemized()
-                                            && !inner.hash_is_itemized(),
-                                    ),
-                                    _ => None,
-                                }
-                            }
-                            _ => None,
-                        });
-                    if let Some(active) = slot_answer {
-                        active
-                    } else {
+                let is_bound_decont = self.itemize_var_reads_bound_decont(code, *name_idx, *slot)
+                    || {
+                        // A process-level dynamic bound with `PROCESS::<$X> := v`
+                        // has no container, from whichever frame it is read.
                         let var_name = code.constants[*name_idx as usize].as_str().unwrap_or("");
-                        let key = MetaNs::BoundDecont.key_for_str(var_name);
-                        matches!(
-                            self.env().get_sym(key).map(Value::view),
-                            Some(ValueView::Bool(true))
-                        )
-                    }
-                }) || {
-                    // A process-level dynamic bound with `PROCESS::<$X> := v`
-                    // has no container, from whichever frame it is read.
-                    let var_name = code.constants[*name_idx as usize].as_str().unwrap_or("");
-                    var_name.trim_start_matches('$').starts_with('*')
-                        && self.scalar_name_has_no_container(var_name)
-                };
+                        var_name.trim_start_matches('$').starts_with('*')
+                            && self.scalar_name_has_no_container(var_name)
+                    };
                 let result = if is_bound_decont {
                     val
                 } else {

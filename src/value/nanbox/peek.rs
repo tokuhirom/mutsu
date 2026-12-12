@@ -735,7 +735,10 @@ impl NanBox {
         matches!(
             classify(self.0.get()),
             Classified::Kind(
-                Kind::ContainerRef | Kind::ContainerRefItemized | Kind::ContainerRefBoundItemized
+                Kind::ContainerRef
+                    | Kind::ContainerRefItemized
+                    | Kind::ContainerRefBoundItemized
+                    | Kind::ContainerRefBoundDecont
             )
         )
     }
@@ -756,6 +759,15 @@ impl NanBox {
         matches!(
             classify(self.0.get()),
             Classified::Kind(Kind::ContainerRefBoundItemized)
+        )
+    }
+
+    /// A `$` name's `:=` holder over a non-Scalar container (ADR-0097 §18).
+    #[inline]
+    pub(in crate::value) fn is_container_ref_bound_decont(&self) -> bool {
+        matches!(
+            classify(self.0.get()),
+            Classified::Kind(Kind::ContainerRefBoundDecont)
         )
     }
 
@@ -1003,6 +1015,7 @@ impl NanBox {
                     | Kind::ContainerRef
                     | Kind::ContainerRefItemized
                     | Kind::ContainerRefBoundItemized
+                    | Kind::ContainerRefBoundDecont
                     | Kind::ContainerView
                     | Kind::HashEntryRef
                     | Kind::LazyThunk
@@ -1080,6 +1093,7 @@ impl NanBox {
                 Kind::ContainerRef
                     | Kind::ContainerRefItemized
                     | Kind::ContainerRefBoundItemized
+                    | Kind::ContainerRefBoundDecont
                     | Kind::ContainerView
                     | Kind::Proxy
                     | Kind::HashEntryRef
@@ -1102,6 +1116,7 @@ impl NanBox {
                 Kind::ContainerRef
                     | Kind::ContainerRefItemized
                     | Kind::ContainerRefBoundItemized
+                    | Kind::ContainerRefBoundDecont
                     | Kind::ContainerView
                     | Kind::Proxy
                     | Kind::HashEntryRef
@@ -1173,6 +1188,7 @@ impl NanBox {
                     | Kind::ContainerRef
                     | Kind::ContainerRefItemized
                     | Kind::ContainerRefBoundItemized
+                    | Kind::ContainerRefBoundDecont
                     | Kind::ContainerView
                     | Kind::HashEntryRef
                     | Kind::Scalar
@@ -1280,7 +1296,8 @@ impl NanBox {
                 }
                 Kind::ContainerRef
                 | Kind::ContainerRefItemized
-                | Kind::ContainerRefBoundItemized => VARIANT_KIND_BASE + Kind::ContainerRef as u8,
+                | Kind::ContainerRefBoundItemized
+                | Kind::ContainerRefBoundDecont => VARIANT_KIND_BASE + Kind::ContainerRef as u8,
                 Kind::SetImm | Kind::SetMut => VARIANT_SET,
                 Kind::BagImm | Kind::BagMut => VARIANT_BAG,
                 Kind::MixImm | Kind::MixMut => VARIANT_MIX,
@@ -1484,9 +1501,10 @@ unsafe fn view_kind<'a>(kind: Kind, bits: u64) -> ValueView<'a> {
                 ValueView::WeakSub(RefGuard::from_reconstructed(take_weak::<SubData>(bits)))
             }
             Kind::LazyList => ValueView::LazyList(gc_guard(bits)),
-            Kind::ContainerRef | Kind::ContainerRefItemized | Kind::ContainerRefBoundItemized => {
-                ValueView::ContainerRef(gc_guard(bits))
-            }
+            Kind::ContainerRef
+            | Kind::ContainerRefItemized
+            | Kind::ContainerRefBoundItemized
+            | Kind::ContainerRefBoundDecont => ValueView::ContainerRef(gc_guard(bits)),
             Kind::ContainerView => ValueView::ContainerView(gc_guard(bits)),
             Kind::Promise => ValueView::Promise(RefGuard::from_reconstructed(SharedPromise {
                 inner: take_gc(bits),

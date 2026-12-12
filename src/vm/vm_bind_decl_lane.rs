@@ -121,17 +121,6 @@ impl Interpreter {
                 self.env_mut().insert_sym(sym, Value::NIL);
             }
         }
-        // A bind to a value that is not a container clears a stale
-        // decontainerize marker of the name (`update_bound_decont_marker`),
-        // probed first so an absent key costs no env copy.
-        if self.bound_decont_active().get()
-            && let Some(sym) = sym
-        {
-            let key = crate::meta_ns::MetaNs::BoundDecont.key(sym);
-            if self.env().contains_key_sym(key) {
-                self.env_mut().remove_sym(key);
-            }
-        }
         // The bind's own verdict, as the general store applies it.
         let Some(kind) = kind else {
             self.locals[idx] = Self::update_proxy_closure_envs(v, name);

@@ -44,7 +44,8 @@ const fn word_kind_in(bits: u64, first: Kind, last: Kind) -> bool {
 
 // The ranges below rely on these kinds being declared contiguously.
 const _: () = assert!(
-    Kind::ContainerRefBoundItemized as u8 == Kind::ContainerRef as u8 + 2
+    Kind::ContainerRefBoundDecont as u8 == Kind::ContainerRef as u8 + 3
+        && Kind::ContainerRefBoundItemized as u8 == Kind::ContainerRef as u8 + 2
         && Kind::ContainerRefItemized as u8 == Kind::ContainerRef as u8 + 1
 );
 const _: () = assert!(Kind::ArrayLazy as u8 == Kind::ArrayList as u8 + 5);
@@ -76,7 +77,7 @@ impl NanBox {
     #[inline(always)]
     pub(in crate::value) fn element_store_shape(&self) -> ElementStoreShape {
         let bits = self.0.get();
-        if word_kind_in(bits, Kind::ContainerRef, Kind::ContainerRefBoundItemized)
+        if word_kind_in(bits, Kind::ContainerRef, Kind::ContainerRefBoundDecont)
             || word_is_kind(bits, Kind::Scalar)
             || word_is_kind(bits, Kind::Proxy)
             || word_is_kind(bits, Kind::VarRef)
@@ -97,7 +98,7 @@ impl NanBox {
         &self,
     ) -> Option<GcRef<'_, crate::value::ContainerCell>> {
         let bits = self.0.get();
-        if word_kind_in(bits, Kind::ContainerRef, Kind::ContainerRefBoundItemized) {
+        if word_kind_in(bits, Kind::ContainerRef, Kind::ContainerRefBoundDecont) {
             // SAFETY: the three ContainerRef kinds carry a Gc<ContainerCell>,
             // live for the &self borrow (the `view_kind` mapping).
             Some(unsafe { gc_guard(bits) })

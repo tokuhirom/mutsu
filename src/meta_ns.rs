@@ -134,9 +134,6 @@ pub(crate) enum MetaNs {
     /// `__mutsu_atomic_value::<id>` — the shared-store slot an atomic scalar's
     /// value lives in. Keyed by id, not by a variable name.
     AtomicValue,
-    /// `__mutsu_bound_decont::<name>` — a `$x := @a` scalar that must
-    /// decontainerize on read.
-    BoundDecont,
     /// `__mutsu_bound_attr::<name>` — an attribute cell of an instance whose
     /// `$!name` was bound (`:=`) to a non-container value, so it is no longer
     /// a writable container (`nqp::isrwcont`).
@@ -285,7 +282,6 @@ impl MetaNs {
         MetaNs::ArrayShare,
         MetaNs::AtomicName,
         MetaNs::AtomicValue,
-        MetaNs::BoundDecont,
         MetaNs::BoundAttr,
         MetaNs::EvalUnit,
         MetaNs::PackageLexicalPin,
@@ -342,7 +338,6 @@ impl MetaNs {
             MetaNs::ArrayShare => "__mutsu_array_share::",
             MetaNs::AtomicName => "__mutsu_atomic_name::",
             MetaNs::AtomicValue => "__mutsu_atomic_value::",
-            MetaNs::BoundDecont => "__mutsu_bound_decont::",
             MetaNs::BoundAttr => "__mutsu_bound_attr::",
             MetaNs::EvalUnit => "__mutsu_eval_unit::",
             MetaNs::PackageLexicalPin => "__mutsu_package_lexical_pin::",
@@ -621,7 +616,6 @@ mod tests {
             (MetaNs::ArrayShare, "__mutsu_array_share::@a"),
             (MetaNs::AtomicName, "__mutsu_atomic_name::@a"),
             (MetaNs::AtomicValue, "__mutsu_atomic_value::@a"),
-            (MetaNs::BoundDecont, "__mutsu_bound_decont::@a"),
             (MetaNs::BoundAttr, "__mutsu_bound_attr::@a"),
             (MetaNs::EvalUnit, "__mutsu_eval_unit::@a"),
             (MetaNs::PackageLexicalPin, "__mutsu_package_lexical_pin::@a"),

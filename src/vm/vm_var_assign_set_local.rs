@@ -510,7 +510,8 @@ impl Interpreter {
         // answers the whole block with a handful of loads:
         //   - a sigilless multi-dim slice bind to distribute through
         //     (`distribute_bound_multidim_slice`),
-        //   - a `:=`-bound decont marker to clear (`update_bound_decont_marker`),
+        //   - a `:=`-bound non-Scalar holder whose binding a store replaces
+        //     (`seat_bound_decont_slot`),
         //   - a pending alias bind to resolve, or a recorded bind pair that
         //     this slot is the SOURCE of (see `slot_is_bind_pair_source`),
         //   - an `is default(...)` value to substitute for a stored `Nil`,
@@ -539,7 +540,10 @@ impl Interpreter {
         //     (`code.readonly_sym(idx)`), so only a set marker declines;
         //   - `__mutsu_state_key::`/`__mutsu_predictive_seq_iter::` keys have
         //     no consumer on the store path at all.
-        !(self.slot_has_bound_decont_marker(code, idx)
+        !(self
+            .locals
+            .get(idx)
+            .is_some_and(Value::is_bound_decont_holder)
             || !self.pending_alias_bind_names.is_empty()
             || self.slot_is_bind_pair_source(idx)
             || self.slot_has_sigilless_readonly_marker(code, idx)
@@ -550,35 +554,6 @@ impl Interpreter {
             || self.slot_has_sigilless_meta(code, idx, desc)
             || self.module.lexical_fatal_mode
             || (!LEAN && !code.our_locals.is_empty()))
-    }
-
-    /// Whether this slot's name carries a `:=`-bound decont marker, which a
-    /// store to the name has to clear. The program-wide latch only says that
-    /// some name ever got one (any `my $codes := text.NFD` sets it, so loading
-    /// `JSON::Fast` set it for every program), so it is asked first and the
-    /// name's own marker second: the full path removes exactly that key, which
-    /// is a no-op when it is absent (#14774).
-    // Cost: O(1): one relaxed load; once the latch is set, one more for the
-    // name's own bit, and only a name that ever got a marker pays a memoized key
-    // and an env probe.
-    #[inline]
-    fn slot_has_bound_decont_marker(&self, code: &CompiledCode, idx: usize) -> bool {
-        if !self.bound_decont_active().get() {
-            return false;
-        }
-        let Some(&sym) = code.locals_sym.get(idx) else {
-            return true;
-        };
-        // No marker was ever written under this name: nothing to find or clear.
-        if !Self::bound_decont_name_possible(sym) {
-            return false;
-        }
-        matches!(
-            self.env()
-                .get_sym(crate::meta_ns::MetaNs::BoundDecont.key(sym))
-                .map(Value::view),
-            Some(ValueView::Bool(true))
-        )
     }
 
     /// Whether this slot's sigilless-readonly marker is set: the condition the
@@ -1473,15 +1448,22 @@ impl Interpreter {
         {
             raw_popped = raw_popped.deref_container();
         }
-        // Record/clear the decontainerize marker for `$` scalars. A scalar bound
-        // (`:=`) to a Positional is not a Scalar container, so `@a = $bound` must
-        // flatten (the `ItemizeVar` opcode reads this marker). Plain assignment
-        // re-containerizes, clearing any stale marker. Done before the fast/slow
-        // split so both paths are covered. `raw_popped` is only borrowed.
+        // A `$` scalar bound (`:=`) to a container that is not a Scalar keeps
+        // that fact on its binding's holder word, seated once the store below
+        // has settled the slot (`seat_bound_decont_slot`, ADR-0097 §18). A
+        // plain assignment stores its own word, which replaces the holder.
+        let seats_bound_decont = {
+            let name = &code.locals[idx];
+            let binds = scalar_bind || is_bind;
+            if binds && name.starts_with('!') {
+                self.note_bound_private_attr(name, &raw_popped);
+            }
+            binds
+                && Self::name_takes_bound_decont_holder(name)
+                && self.binds_without_scalar(&raw_popped)
+        };
         {
             let name = &code.locals[idx];
-            let name_sym = code.local_sym(idx).unwrap_or_else(|| Symbol::intern(name));
-            self.update_bound_decont_marker(name, name_sym, scalar_bind || is_bind, &raw_popped);
             // `$!attr := $var` seats the variable's own container, so the
             // attribute stays a writable one (`nqp::isrwcont`) although the
             // stack carries only its value.
@@ -1494,2032 +1476,2065 @@ impl Interpreter {
                 self.note_bound_private_attr_container(name);
             }
         }
-        // A scalar `:=` bound to a plain immutable VALUE with no named source
-        // (`my $r := $obj.ro-attr` — a non-rw accessor result) is bound to that
-        // value itself, not a container: a later `$r = v` is "Cannot assign to
-        // an immutable value" in raku. Literal binds (`my $x := 5`) get this
-        // from the parser's MarkReadonly too; this covers the runtime-only
-        // cases.
-        // Deliberately an ALLOWLIST of pure immutable scalar kinds: anything
-        // container-like or writable-through (ContainerRef, Proxy STORE,
-        // HashEntryRef deferred binds, `is raw` results, ...) must stay
-        // writable, and an overlooked kind here turns into a hard runtime
-        // error, so the conservative direction is to mark less.
-        //
-        // Only the *decision* is made here; the marking itself is applied
-        // AFTER the declaration bookkeeping below, which now unconditionally
-        // clears any stale readonly marking left by an earlier same-named
-        // binding (see the `unmark_readonly` call in the `is_vardecl` block).
-        //
-        // A `__mutsu_bind_index_ref_N` wrapper (`compile_call_arg`'s per-site
-        // tag for `my $x := <subscript>`) is NOT a named source: it denotes
-        // nothing of its own, so the value under it is the oracle — the same
-        // rule `OpCode::MarkSigillessBindSource` states for the sigilless
-        // spelling. Without this, an immutable `List` element
-        // (`my $x := (5, 6)[0]`, whose promotion `IndexAutovivifyLazyTerminal
-        // { raw_list_elem: true }` now declines) would look like a named bind.
-        let synthetic_index_source = bind_source
-            .as_deref()
-            .is_some_and(|n| n.starts_with("__mutsu_bind_index_ref_"));
-        let unnamed_bind_source = bind_source.is_none() || synthetic_index_source;
-        // An itemized aggregate (`$(%h)`, `(1, 2).item`) sits in a readonly
-        // Scalar of its own; it is none of the container-less shapes below.
-        let bind_marks_itemized_scalar = is_vardecl
-            && scalar_bind
-            && unnamed_bind_source
-            && Self::bind_source_is_itemized_aggregate(&raw_popped);
-        let bind_marks_immutable = scalar_bind
-            && unnamed_bind_source
-            && !bind_marks_itemized_scalar
-            && Self::bind_source_has_no_container(&raw_popped);
-        // The same container-less shape, but for a TYPE OBJECT source — see
-        // `bind_source_is_type_object` for why it needs its own kind rather
-        // than folding into `bind_marks_immutable`.
-        let bind_marks_type_object = scalar_bind
-            && (bind_source.is_none() || synthetic_index_source)
-            && Self::bind_source_is_type_object(&raw_popped);
-        // The other half of rakudo's rule: `$x = v` needs `$x` bound to a
-        // SCALAR container, and a `Hash`/`Map`/`Pair`/real `Array` is not one
-        // even though each is mutable through its own interface
-        // (immutable-lvalues-that-mutsu-still-lets-you-assign-to (#7556)
-        // section C). Two source shapes reach it: an unnamed container value
-        // (`my $x := [1,2,3]`, `{a=>1}`, `Map.new(...)`, `(a => 1)`), and a
-        // NAMED `@`/`%` source (`my $x := @a`), which the immutability test
-        // above excludes outright because a named bind denotes another
-        // variable. Restricted to a DECLARATION: a parameter bind reaches this
-        // same store, and an `is raw` / `\x` parameter bound to an array must
-        // stay assignable. A statement-level rebind (`$x := f(@a)`) marks it
-        // just as the declaration `my $x := f(@a)` does.
-        let bind_marks_non_scalar_container = (is_vardecl || is_rebind)
-            && scalar_bind
-            && ((unnamed_bind_source
+        let stored: Result<(), RuntimeError> = 'store: {
+            // A scalar `:=` bound to a plain immutable VALUE with no named source
+            // (`my $r := $obj.ro-attr` — a non-rw accessor result) is bound to that
+            // value itself, not a container: a later `$r = v` is "Cannot assign to
+            // an immutable value" in raku. Literal binds (`my $x := 5`) get this
+            // from the parser's MarkReadonly too; this covers the runtime-only
+            // cases.
+            // Deliberately an ALLOWLIST of pure immutable scalar kinds: anything
+            // container-like or writable-through (ContainerRef, Proxy STORE,
+            // HashEntryRef deferred binds, `is raw` results, ...) must stay
+            // writable, and an overlooked kind here turns into a hard runtime
+            // error, so the conservative direction is to mark less.
+            //
+            // Only the *decision* is made here; the marking itself is applied
+            // AFTER the declaration bookkeeping below, which now unconditionally
+            // clears any stale readonly marking left by an earlier same-named
+            // binding (see the `unmark_readonly` call in the `is_vardecl` block).
+            //
+            // A `__mutsu_bind_index_ref_N` wrapper (`compile_call_arg`'s per-site
+            // tag for `my $x := <subscript>`) is NOT a named source: it denotes
+            // nothing of its own, so the value under it is the oracle — the same
+            // rule `OpCode::MarkSigillessBindSource` states for the sigilless
+            // spelling. Without this, an immutable `List` element
+            // (`my $x := (5, 6)[0]`, whose promotion `IndexAutovivifyLazyTerminal
+            // { raw_list_elem: true }` now declines) would look like a named bind.
+            let synthetic_index_source = bind_source
+                .as_deref()
+                .is_some_and(|n| n.starts_with("__mutsu_bind_index_ref_"));
+            let unnamed_bind_source = bind_source.is_none() || synthetic_index_source;
+            // An itemized aggregate (`$(%h)`, `(1, 2).item`) sits in a readonly
+            // Scalar of its own; it is none of the container-less shapes below.
+            let bind_marks_itemized_scalar = is_vardecl
+                && scalar_bind
+                && unnamed_bind_source
+                && Self::bind_source_is_itemized_aggregate(&raw_popped);
+            let bind_marks_immutable = scalar_bind
+                && unnamed_bind_source
                 && !bind_marks_itemized_scalar
-                && Self::bind_source_is_non_scalar_container(&raw_popped))
-                || bind_source
-                    .as_deref()
-                    .is_some_and(|n| n.starts_with(['@', '%'])));
-        // The kind a binding cell carries for this bind, if it gets one (see
-        // the store below).
-        let code_var_bind = code.locals[idx].starts_with('&') && bind_marks_immutable;
-        let readonly_binding_kind = if !code.locals[idx].starts_with(['@', '%', '&'])
-            && Self::binding_cell_keeps_value_semantics(&raw_popped)
-        {
-            if bind_marks_type_object {
-                Some(crate::ast::ReadonlyKind::TypeObject)
-            } else if bind_marks_immutable {
-                Some(crate::ast::ReadonlyKind::Immutable)
+                && Self::bind_source_has_no_container(&raw_popped);
+            // The same container-less shape, but for a TYPE OBJECT source — see
+            // `bind_source_is_type_object` for why it needs its own kind rather
+            // than folding into `bind_marks_immutable`.
+            let bind_marks_type_object = scalar_bind
+                && (bind_source.is_none() || synthetic_index_source)
+                && Self::bind_source_is_type_object(&raw_popped);
+            // The other half of rakudo's rule: `$x = v` needs `$x` bound to a
+            // SCALAR container, and a `Hash`/`Map`/`Pair`/real `Array` is not one
+            // even though each is mutable through its own interface
+            // (immutable-lvalues-that-mutsu-still-lets-you-assign-to (#7556)
+            // section C). Two source shapes reach it: an unnamed container value
+            // (`my $x := [1,2,3]`, `{a=>1}`, `Map.new(...)`, `(a => 1)`), and a
+            // NAMED `@`/`%` source (`my $x := @a`), which the immutability test
+            // above excludes outright because a named bind denotes another
+            // variable. Restricted to a DECLARATION: a parameter bind reaches this
+            // same store, and an `is raw` / `\x` parameter bound to an array must
+            // stay assignable. A statement-level rebind (`$x := f(@a)`) marks it
+            // just as the declaration `my $x := f(@a)` does.
+            let bind_marks_non_scalar_container = (is_vardecl || is_rebind)
+                && scalar_bind
+                && ((unnamed_bind_source
+                    && !bind_marks_itemized_scalar
+                    && Self::bind_source_is_non_scalar_container(&raw_popped))
+                    || bind_source
+                        .as_deref()
+                        .is_some_and(|n| n.starts_with(['@', '%'])));
+            // The kind a binding cell carries for this bind, if it gets one (see
+            // the store below).
+            let code_var_bind = code.locals[idx].starts_with('&') && bind_marks_immutable;
+            let readonly_binding_kind = if !code.locals[idx].starts_with(['@', '%', '&'])
+                && Self::binding_cell_keeps_value_semantics(&raw_popped)
+            {
+                if bind_marks_type_object {
+                    Some(crate::ast::ReadonlyKind::TypeObject)
+                } else if bind_marks_immutable {
+                    Some(crate::ast::ReadonlyKind::Immutable)
+                } else {
+                    None
+                }
             } else {
                 None
-            }
-        } else {
-            None
-        };
-        // A sigilless `\target` bound to a multi-dim slice lvalue distributes a
-        // plain whole-value reassignment (`target = values`, e.g. as a sub's
-        // bare-statement return value) element-wise through its cells — the
-        // `SetLocal` counterpart of the same write-through in
-        // `exec_assign_expr_local_op_inner` / `exec_assign_expr_op_inner`.
-        // Excluded for a `:=` bind / declaration, which replaces the binding.
-        if !is_bind
+            };
+            // A sigilless `\target` bound to a multi-dim slice lvalue distributes a
+            // plain whole-value reassignment (`target = values`, e.g. as a sub's
+            // bare-statement return value) element-wise through its cells — the
+            // `SetLocal` counterpart of the same write-through in
+            // `exec_assign_expr_local_op_inner` / `exec_assign_expr_op_inner`.
+            // Excluded for a `:=` bind / declaration, which replaces the binding.
+            if !is_bind
             && !is_vardecl
             && !is_rebind
             && !scalar_bind
             // Gate before the String/holder clones: only a bound slice
             // distributes.
             && self.locals[idx].is_bound_slice()
-        {
-            let name = code.locals[idx].clone();
-            let holder = self.locals[idx].clone();
-            if let Some(res) = self.distribute_bound_multidim_slice(&name, &holder, &raw_popped) {
-                res?;
-                self.stack.push(raw_popped);
-                return Ok(());
-            }
-        }
-        // A redeclaration (`my @a` in a new scope) must not inherit the
-        // `is default(...)` trait from an earlier same-named variable,
-        // which is looked up by name in the scope. Drop any inherited entry;
-        // if the current decl has its own `is default(...)` trait, the
-        // trait op will re-set it immediately after.
-        if is_vardecl {
-            let name = &code.locals[idx];
-            self.clear_var_default(name);
-            // Clear any sigilless-readonly flag inherited from an outer
-            // scope (e.g. a for-loop `\result` shouldn't block `my $result`
-            // in a called sub). Same latch: the `__mutsu_sigilless_readonly::*`
-            // key only exists once the program creates a sigilless/`:=` alias.
-            //
-            // `env_mut()` copies the env when it is shared, and the key is
-            // almost never there: probe first (the latch keeps a never-written
-            // key at one flag-word read), so a declaration in a loop body does
-            // not copy the env once per iteration in a program that happens to
-            // have bound a sigilless name somewhere (#15981).
-            if crate::env::sigilless_readonly_keys_possible()
-                && let Some(sym) = code.readonly_sym(idx)
-                && self.env().contains_key_sym(sym)
             {
-                self.env_mut().remove_sym(sym);
-            }
-            // A fresh `my $x = ...` (or `my $x := ...`) declaration drops the
-            // FORWARD sigilless `:=` alias (`alias::x = Y`) a PRIOR same-name
-            // binding left, so `$x = v` no longer propagates to `Y`. Without
-            // this, `my $a = h; $a := h` inside a loop leaks the NEXT iteration's
-            // `my $a = ...` back into the loop variable `h` (the loop var is a
-            // sigilless alias target). Only the FORWARD alias is dropped: reverse
-            // aliases (`alias::Z = x`, another lexical bound TO `$x`) and
-            // `local_bind_pairs` are preserved because a same-scope
-            // redeclaration (`my $x = 2; my $y := $x; my $x = 3`) is the SAME
-            // variable in raku, so `$y` must still track `$x`. A `:=`
-            // declaration is no exception: one whose source is a variable
-            // re-records its own forward alias further down (the `bind_source`
-            // arm), and one bound to a VALUE (`my $r := substr-rw(...)`, a
-            // Proxy, a call result) has no alias at all -- keeping a stale
-            // `alias::r = x` from a caller's `my $r := $x` made the walk after
-            // the store write this routine's Proxy into the caller's `$x`
-            // (#9244).
-            if crate::env::closure_meta_keys_possible()
-                && let Some(sym) = code.alias_sym(idx)
-                && self.env().contains_key_sym(sym)
-            {
-                self.env_mut().remove_sym(sym);
-            }
-            // Clear any readonly flag inherited from an earlier binding of this
-            // bare name — a caller/outer-scope readonly param
-            // (`sub f(Str $x){...}` vs. a callee's own `my $x`), or a previous
-            // `my $x := <literal>` whose scope has already been left.
-            // `readonly_vars` is keyed by bare name and is NOT cleared on
-            // function entry or block exit, so without this a *fresh*
-            // declaration inherits a marking that no longer describes it.
-            //
-            // This runs for `:=` declarations too. A declaration is the point
-            // at which the name's readonly state is (re)established from
-            // scratch: the bind's own marking is applied right AFTER this block
-            // (`bind_marks_immutable` below) and by the trait/`MarkVarReadonly`
-            // ops the parser now emits after the declaration, so clearing here
-            // can no longer erase THIS declaration's own marking — only a stale
-            // one. Strip the sigil to match the bare key form used by
-            // `check_readonly_for_modify`.
-            // Nothing is readonly yet: skip the sigil-strip + `Symbol::intern` of
-            // the bare name (this runs on every declaration).
-            if !self.no_readonly_vars() {
-                let bare = name.trim_start_matches(['$', '@', '%', '&']);
-                // A scalar local is already stored sigil-less, so the strip is a
-                // no-op and the slot's pre-interned symbol IS the bare name's
-                // (equal strings intern to equal symbols) — the common case, and
-                // the one that runs per declaration (#7736).
-                match code.locals_sym.get(idx).copied() {
-                    Some(sym) if bare.len() == name.len() => self.unmark_readonly_sym(sym),
-                    _ => self.unmark_readonly(bare),
-                }
-                if name.starts_with('&') {
-                    self.unmark_readonly(name);
+                let name = code.locals[idx].clone();
+                let holder = self.locals[idx].clone();
+                if let Some(res) = self.distribute_bound_multidim_slice(&name, &holder, &raw_popped)
+                {
+                    res?;
+                    self.stack.push(raw_popped);
+                    break 'store Ok(());
                 }
             }
-            // A self-recursive closure declaration (`my $f = -> $n { $f($n-1) }`)
-            // boxed this very local into a cell while evaluating its own
-            // initializer, and the closure captured that cell. Both clears below
-            // would orphan it — leaving `$f` as `Any` inside the closure — so keep
-            // the cell and let the store below write THROUGH it. See
-            // `CompiledCode::self_capture_decl_locals`.
-            let self_captured_decl = !code.self_capture_decl_locals.is_empty()
-                && code
-                    .locals_sym
-                    .get(idx)
-                    .is_some_and(|sym| code.self_capture_decl_locals.contains(sym));
-            // Replace stale ContainerRef (or bound Proxy) in env with Nil so a
-            // new `my $var` doesn't inherit a binding from an earlier scope: a
-            // later `$var = v` lazy-syncs a Proxy from env and runs ITS STORE,
-            // so a caller's `my $r := substr-rw($t, ...)` would receive this
-            // routine's own `$r = v` (#9244). Keep the key
-            // so saved frame propagation can still find it. Probed through the
-            // pre-interned local Symbol (a by-name `get` would re-intern on every
-            // declaration).
-            if !self_captured_decl
-                && let Some(sym) = code.locals_sym.get(idx).copied()
-                && matches!(
-                    self.env().get_sym(sym).map(Value::view),
-                    Some(ValueView::ContainerRef(_) | ValueView::Proxy { .. })
-                )
-            {
-                // A package `our` scalar's cell is published under the BARE env
-                // key too (`OpCode::DeclareOurScalar`), so a consumer that
-                // loads the module and then declares its own same-named `my`
-                // lands here. That cell is not an enclosing frame's lexical —
-                // it belongs to the package, and is reachable through its
-                // qualified key and the `our` store regardless — so the key is
-                // REMOVED rather than left holding `Nil`. Leaving a `Nil`
-                // behind poisons the name: it is a live positive env hit that
-                // the env<->locals reconciliation can pull back over this
-                // fresh binding, so `my $s = 'mine'` read as `Nil` after the
-                // next call into the module. Every other cell keeps the
-                // existing `Nil` overwrite, which preserves the key for saved
-                // frame propagation.
-                if self
-                    .lexicals
-                    .our_scalar_cell_names
-                    .contains(&code.locals[idx])
+            // A redeclaration (`my @a` in a new scope) must not inherit the
+            // `is default(...)` trait from an earlier same-named variable,
+            // which is looked up by name in the scope. Drop any inherited entry;
+            // if the current decl has its own `is default(...)` trait, the
+            // trait op will re-set it immediately after.
+            if is_vardecl {
+                let name = &code.locals[idx];
+                self.clear_var_default(name);
+                // Clear any sigilless-readonly flag inherited from an outer
+                // scope (e.g. a for-loop `\result` shouldn't block `my $result`
+                // in a called sub). Same latch: the `__mutsu_sigilless_readonly::*`
+                // key only exists once the program creates a sigilless/`:=` alias.
+                //
+                // `env_mut()` copies the env when it is shared, and the key is
+                // almost never there: probe first (the latch keeps a never-written
+                // key at one flag-word read), so a declaration in a loop body does
+                // not copy the env once per iteration in a program that happens to
+                // have bound a sigilless name somewhere (#15981).
+                if crate::env::sigilless_readonly_keys_possible()
+                    && let Some(sym) = code.readonly_sym(idx)
+                    && self.env().contains_key_sym(sym)
                 {
                     self.env_mut().remove_sym(sym);
-                } else {
-                    self.env_mut().insert_sym(sym, Value::NIL);
+                }
+                // A fresh `my $x = ...` (or `my $x := ...`) declaration drops the
+                // FORWARD sigilless `:=` alias (`alias::x = Y`) a PRIOR same-name
+                // binding left, so `$x = v` no longer propagates to `Y`. Without
+                // this, `my $a = h; $a := h` inside a loop leaks the NEXT iteration's
+                // `my $a = ...` back into the loop variable `h` (the loop var is a
+                // sigilless alias target). Only the FORWARD alias is dropped: reverse
+                // aliases (`alias::Z = x`, another lexical bound TO `$x`) and
+                // `local_bind_pairs` are preserved because a same-scope
+                // redeclaration (`my $x = 2; my $y := $x; my $x = 3`) is the SAME
+                // variable in raku, so `$y` must still track `$x`. A `:=`
+                // declaration is no exception: one whose source is a variable
+                // re-records its own forward alias further down (the `bind_source`
+                // arm), and one bound to a VALUE (`my $r := substr-rw(...)`, a
+                // Proxy, a call result) has no alias at all -- keeping a stale
+                // `alias::r = x` from a caller's `my $r := $x` made the walk after
+                // the store write this routine's Proxy into the caller's `$x`
+                // (#9244).
+                if crate::env::closure_meta_keys_possible()
+                    && let Some(sym) = code.alias_sym(idx)
+                    && self.env().contains_key_sym(sym)
+                {
+                    self.env_mut().remove_sym(sym);
+                }
+                // Clear any readonly flag inherited from an earlier binding of this
+                // bare name — a caller/outer-scope readonly param
+                // (`sub f(Str $x){...}` vs. a callee's own `my $x`), or a previous
+                // `my $x := <literal>` whose scope has already been left.
+                // `readonly_vars` is keyed by bare name and is NOT cleared on
+                // function entry or block exit, so without this a *fresh*
+                // declaration inherits a marking that no longer describes it.
+                //
+                // This runs for `:=` declarations too. A declaration is the point
+                // at which the name's readonly state is (re)established from
+                // scratch: the bind's own marking is applied right AFTER this block
+                // (`bind_marks_immutable` below) and by the trait/`MarkVarReadonly`
+                // ops the parser now emits after the declaration, so clearing here
+                // can no longer erase THIS declaration's own marking — only a stale
+                // one. Strip the sigil to match the bare key form used by
+                // `check_readonly_for_modify`.
+                // Nothing is readonly yet: skip the sigil-strip + `Symbol::intern` of
+                // the bare name (this runs on every declaration).
+                if !self.no_readonly_vars() {
+                    let bare = name.trim_start_matches(['$', '@', '%', '&']);
+                    // A scalar local is already stored sigil-less, so the strip is a
+                    // no-op and the slot's pre-interned symbol IS the bare name's
+                    // (equal strings intern to equal symbols) — the common case, and
+                    // the one that runs per declaration (#7736).
+                    match code.locals_sym.get(idx).copied() {
+                        Some(sym) if bare.len() == name.len() => self.unmark_readonly_sym(sym),
+                        _ => self.unmark_readonly(bare),
+                    }
+                    if name.starts_with('&') {
+                        self.unmark_readonly(name);
+                    }
+                }
+                // A self-recursive closure declaration (`my $f = -> $n { $f($n-1) }`)
+                // boxed this very local into a cell while evaluating its own
+                // initializer, and the closure captured that cell. Both clears below
+                // would orphan it — leaving `$f` as `Any` inside the closure — so keep
+                // the cell and let the store below write THROUGH it. See
+                // `CompiledCode::self_capture_decl_locals`.
+                let self_captured_decl = !code.self_capture_decl_locals.is_empty()
+                    && code
+                        .locals_sym
+                        .get(idx)
+                        .is_some_and(|sym| code.self_capture_decl_locals.contains(sym));
+                // Replace stale ContainerRef (or bound Proxy) in env with Nil so a
+                // new `my $var` doesn't inherit a binding from an earlier scope: a
+                // later `$var = v` lazy-syncs a Proxy from env and runs ITS STORE,
+                // so a caller's `my $r := substr-rw($t, ...)` would receive this
+                // routine's own `$r = v` (#9244). Keep the key
+                // so saved frame propagation can still find it. Probed through the
+                // pre-interned local Symbol (a by-name `get` would re-intern on every
+                // declaration).
+                if !self_captured_decl
+                    && let Some(sym) = code.locals_sym.get(idx).copied()
+                    && matches!(
+                        self.env().get_sym(sym).map(Value::view),
+                        Some(ValueView::ContainerRef(_) | ValueView::Proxy { .. })
+                    )
+                {
+                    // A package `our` scalar's cell is published under the BARE env
+                    // key too (`OpCode::DeclareOurScalar`), so a consumer that
+                    // loads the module and then declares its own same-named `my`
+                    // lands here. That cell is not an enclosing frame's lexical —
+                    // it belongs to the package, and is reachable through its
+                    // qualified key and the `our` store regardless — so the key is
+                    // REMOVED rather than left holding `Nil`. Leaving a `Nil`
+                    // behind poisons the name: it is a live positive env hit that
+                    // the env<->locals reconciliation can pull back over this
+                    // fresh binding, so `my $s = 'mine'` read as `Nil` after the
+                    // next call into the module. Every other cell keeps the
+                    // existing `Nil` overwrite, which preserves the key for saved
+                    // frame propagation.
+                    if self
+                        .lexicals
+                        .our_scalar_cell_names
+                        .contains(&code.locals[idx])
+                    {
+                        self.env_mut().remove_sym(sym);
+                    } else {
+                        self.env_mut().insert_sym(sym, Value::NIL);
+                    }
+                }
+                // Per-iteration freshness for box-on-capture (lever C Slice 2): if a
+                // previous iteration's closure boxed this loop-body `my` into a
+                // ContainerRef (now sitting in the slot), the redeclaration is a
+                // *fresh binding* — clear the stale cell so the assignment below
+                // writes a new plain value instead of writing *through* the old Arc
+                // (which would corrupt the prior iteration's captured closure).
+                // ... unless another lexical OF THIS FRAME was `:=`-bound to this
+                // slot (`my $x = 2; my $y := $x; my $x = 3`). Raku treats a
+                // same-scope redeclaration as the SAME variable — it only warns
+                // "Redeclaration of symbol" — so `$y` must read 3, and clearing the
+                // cell here would strand it on the old value. `local_bind_pairs` is
+                // per-call-frame (saved and restored around every call) and records
+                // exactly the `:=` source→target slot pairs of this frame, so it
+                // does not match the capture-boxed loop local this clear exists for
+                // (whose cell is shared with a CLOSURE, not with a sibling slot).
+                //
+                // A dynamic declaration (`my $*X`) is the exception: a `:=` that read
+                // the CALLER's `$*X` (`my $h := $*X` before the block that declares
+                // `my $*X`) is not a sibling lexical of the new variable, and its pair
+                // would make the fresh `$*X`'s writes land in `$h` (#14875).
+                if code.locals[idx]
+                    .trim_start_matches(['$', '@', '%', '&'])
+                    .starts_with('*')
+                {
+                    self.local_bind_pairs.retain(|&(source, _)| source != idx);
+                }
+                let bound_by_sibling_lexical = self
+                    .local_bind_pairs
+                    .iter()
+                    .any(|&(source, _)| source == idx);
+                if !self_captured_decl
+                    && !bound_by_sibling_lexical
+                    && matches!(self.locals[idx].view(), ValueView::ContainerRef(_))
+                {
+                    self.locals[idx] = Value::NIL;
                 }
             }
-            // Per-iteration freshness for box-on-capture (lever C Slice 2): if a
-            // previous iteration's closure boxed this loop-body `my` into a
-            // ContainerRef (now sitting in the slot), the redeclaration is a
-            // *fresh binding* — clear the stale cell so the assignment below
-            // writes a new plain value instead of writing *through* the old Arc
-            // (which would corrupt the prior iteration's captured closure).
-            // ... unless another lexical OF THIS FRAME was `:=`-bound to this
-            // slot (`my $x = 2; my $y := $x; my $x = 3`). Raku treats a
-            // same-scope redeclaration as the SAME variable — it only warns
-            // "Redeclaration of symbol" — so `$y` must read 3, and clearing the
-            // cell here would strand it on the old value. `local_bind_pairs` is
-            // per-call-frame (saved and restored around every call) and records
-            // exactly the `:=` source→target slot pairs of this frame, so it
-            // does not match the capture-boxed loop local this clear exists for
-            // (whose cell is shared with a CLOSURE, not with a sibling slot).
-            //
-            // A dynamic declaration (`my $*X`) is the exception: a `:=` that read
-            // the CALLER's `$*X` (`my $h := $*X` before the block that declares
-            // `my $*X`) is not a sibling lexical of the new variable, and its pair
-            // would make the fresh `$*X`'s writes land in `$h` (#14875).
-            if code.locals[idx]
-                .trim_start_matches(['$', '@', '%', '&'])
-                .starts_with('*')
-            {
-                self.local_bind_pairs.retain(|&(source, _)| source != idx);
-            }
-            let bound_by_sibling_lexical = self
-                .local_bind_pairs
-                .iter()
-                .any(|&(source, _)| source == idx);
-            if !self_captured_decl
-                && !bound_by_sibling_lexical
-                && matches!(self.locals[idx].view(), ValueView::ContainerRef(_))
-            {
-                self.locals[idx] = Value::NIL;
-            }
-        }
 
-        // Apply the `:=`-to-immutable-literal marking decided above, now that
-        // the declaration bookkeeping has cleared any stale marking for this
-        // bare name. A `$` name bound straight to a literal has no container of
-        // its own, so rakudo's assignment error is X::AdHoc "Cannot assign to
-        // an immutable value".
-        //
-        // Only a DECLARATION re-decides the cell its slot holds: that cell is
-        // the variable's own. A rebind (`$z := 5`) replaces the binding, and
-        // the cell the slot still holds may be shared with another variable
-        // (`my $z := $y`, whose cell the bind decided writable, #11539) --
-        // re-deciding it would make `$y` readonly too. The rebind's new
-        // binding cell carries the kind itself (see `readonly_binding_kind`).
-        let record_on_own_binding = |this: &Self, bare: &str, kind| {
-            if is_vardecl {
-                this.record_readonly_on_own_binding(code, bare, kind);
-            }
-        };
-        let readonly_mark = if bind_marks_immutable || bind_marks_non_scalar_container {
-            Some(crate::ast::ReadonlyKind::Immutable)
-        } else if bind_marks_type_object {
-            Some(crate::ast::ReadonlyKind::TypeObject)
-        } else if bind_marks_itemized_scalar {
-            // A readonly Scalar holds the itemized aggregate: the name owns a
-            // container (so `.VAR` is `Scalar`), but cannot be assigned through.
-            Some(crate::ast::ReadonlyKind::Alias)
-        } else {
-            None
-        };
-        // A code variable is marked under its exact `&name` key below, never
-        // under the bare name: that is the key of a same-named `$name`, which
-        // a `my &name := ...` must not make readonly (#18414).
-        if let Some(kind) = readonly_mark.filter(|_| !code.locals[idx].starts_with('&')) {
-            // A `$` local is stored under its bare name, whose symbol the
-            // chunk already holds: no `String` and no intern per bind.
-            let local = code.locals[idx].as_str();
-            let bare = local.trim_start_matches(['$', '@', '%', '&']);
-            let bare_sym = match code.locals_sym.get(idx) {
-                Some(&sym) if bare.len() == local.len() => sym,
-                _ => Symbol::intern(bare),
+            // Apply the `:=`-to-immutable-literal marking decided above, now that
+            // the declaration bookkeeping has cleared any stale marking for this
+            // bare name. A `$` name bound straight to a literal has no container of
+            // its own, so rakudo's assignment error is X::AdHoc "Cannot assign to
+            // an immutable value".
+            //
+            // Only a DECLARATION re-decides the cell its slot holds: that cell is
+            // the variable's own. A rebind (`$z := 5`) replaces the binding, and
+            // the cell the slot still holds may be shared with another variable
+            // (`my $z := $y`, whose cell the bind decided writable, #11539) --
+            // re-deciding it would make `$y` readonly too. The rebind's new
+            // binding cell carries the kind itself (see `readonly_binding_kind`).
+            let record_on_own_binding = |this: &Self, bare: &str, kind| {
+                if is_vardecl {
+                    this.record_readonly_on_own_binding(code, bare, kind);
+                }
             };
-            self.mark_readonly_sym_with(bare_sym, kind);
-            record_on_own_binding(self, bare, kind);
-        }
-        // Code variables retain their sigil in the lexical store. Keep an
-        // exact key too, so an unrelated `$f` cannot decide whether `&f` has
-        // a writable source container during an indexed bind.
-        if code.locals[idx].starts_with('&') {
-            let kind = if code_var_bind {
-                Some(crate::ast::ReadonlyKind::ImmutableValue)
-            } else if bind_marks_immutable || bind_marks_non_scalar_container {
+            let readonly_mark = if bind_marks_immutable || bind_marks_non_scalar_container {
                 Some(crate::ast::ReadonlyKind::Immutable)
             } else if bind_marks_type_object {
                 Some(crate::ast::ReadonlyKind::TypeObject)
             } else if bind_marks_itemized_scalar {
+                // A readonly Scalar holds the itemized aggregate: the name owns a
+                // container (so `.VAR` is `Scalar`), but cannot be assigned through.
                 Some(crate::ast::ReadonlyKind::Alias)
             } else {
                 None
             };
-            if let Some(kind) = kind {
-                self.mark_readonly_with(&code.locals[idx], kind);
-                self.record_readonly_on_own_binding(code, &code.locals[idx], kind);
+            // A code variable is marked under its exact `&name` key below, never
+            // under the bare name: that is the key of a same-named `$name`, which
+            // a `my &name := ...` must not make readonly (#18414).
+            if let Some(kind) = readonly_mark.filter(|_| !code.locals[idx].starts_with('&')) {
+                // A `$` local is stored under its bare name, whose symbol the
+                // chunk already holds: no `String` and no intern per bind.
+                let local = code.locals[idx].as_str();
+                let bare = local.trim_start_matches(['$', '@', '%', '&']);
+                let bare_sym = match code.locals_sym.get(idx) {
+                    Some(&sym) if bare.len() == local.len() => sym,
+                    _ => Symbol::intern(bare),
+                };
+                self.mark_readonly_sym_with(bare_sym, kind);
+                record_on_own_binding(self, bare, kind);
             }
-        }
+            // Code variables retain their sigil in the lexical store. Keep an
+            // exact key too, so an unrelated `$f` cannot decide whether `&f` has
+            // a writable source container during an indexed bind.
+            if code.locals[idx].starts_with('&') {
+                let kind = if code_var_bind {
+                    Some(crate::ast::ReadonlyKind::ImmutableValue)
+                } else if bind_marks_immutable || bind_marks_non_scalar_container {
+                    Some(crate::ast::ReadonlyKind::Immutable)
+                } else if bind_marks_type_object {
+                    Some(crate::ast::ReadonlyKind::TypeObject)
+                } else if bind_marks_itemized_scalar {
+                    Some(crate::ast::ReadonlyKind::Alias)
+                } else {
+                    None
+                };
+                if let Some(kind) = kind {
+                    self.mark_readonly_with(&code.locals[idx], kind);
+                    self.record_readonly_on_own_binding(code, &code.locals[idx], kind);
+                }
+            }
 
-        // Lazily convert pending alias bind names into local_bind_pairs.
-        self.resolve_pending_alias_binds(code);
+            // Lazily convert pending alias bind names into local_bind_pairs.
+            self.resolve_pending_alias_binds(code);
 
-        let name = &code.locals[idx];
-        // The slot's symbol, so the typed-lexical probes below hash no string.
-        let name_sym = code.locals_sym.get(idx).copied();
-        // Bound array SLICE write-through (`@slice := @array[1,2]; @slice =
-        // ...;` as a statement): the local's OWN elements are shared
-        // `ContainerRef` cells (from the bind-time slice promotion,
-        // roast/S09-subscript/slice.t). A whole-array assignment writes through each
-        // cell instead of replacing the slot, bounded by the slice's own
-        // (fixed) arity — extra RHS values are discarded, matching raku's
-        // bound-slice semantics. See the mirror-image handling in
-        // `vm_var_assign_local.rs`'s expression-context assignment.
-        if !is_bind
-            && !is_rebind
-            && name.starts_with('@')
-            && Self::is_bound_array_slice_holder(&self.locals[idx])
-        {
-            let holder = self.locals[idx].clone();
-            self.store_through_bound_slice(&holder, &raw_popped)?;
-            return Ok(());
-        }
-        // Capture the old hash Arc before assignment for circular reference fixup.
-        let old_hash_arc = if name.starts_with('%') {
-            if let ValueView::Hash(arc) = self.locals[idx].view() {
-                Some(crate::gc::Gc::as_ptr(&arc) as usize)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        // Capture the old array Arc before assignment for circular reference fixup.
-        let old_array_arc = if name.starts_with('@') {
-            if let ValueView::Array(arc, _) = self.locals[idx].view() {
-                Some(crate::gc::Gc::as_ptr(&arc) as usize)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        // Container identity (roast/S32-array/splice.t): a plain whole-array/hash
-        // *assignment* (`@a = ...`, not `my @a = ...` and not `:=`) mutates the
-        // EXISTING container in place, so any other holder of the same backing
-        // `Gc` (e.g. `@a` captured by value into a list `(0, @a)` / a `\param`
-        // capture) observes the update — matching Raku's stable container
-        // identity. We snapshot the live backing `Gc` here and, after all the
-        // value-shaping/metadata logic has produced the final container, copy
-        // its contents back into this original `Gc` rather than swapping the
-        // slot to a fresh pointer. Only for real reassignment: a `my` decl
-        // creates a fresh container each time (a captured reference from a
-        // prior iteration must NOT see the new declaration's value).
-        // Anonymous containers (`my %`, `my @`) all compile to the single reused
-        // slot name `%__ANON_HASH__` / `@__ANON_ARRAY__`, so each successive
-        // declaration is a DISTINCT logical variable that merely shares a slot.
-        // In-place reassignment there would alias two unrelated anonymous
-        // containers (e.g. `(my % = ...), (my % = ...)` in a list), so exclude
-        // anon names and let them take the fresh-container (replace) path.
-        let is_anon_container = crate::runtime::utils::has_anon_marker(name);
-        // A private aggregate attribute (`@!x = ...` / `%!x = ...`) assigns
-        // into the container the INSTANCE holds: the attribute cell is the
-        // store of record, and the frame's slot is only a possibly stale
-        // reference to it (ADR-18356 D2). Without this, the store replaced the
-        // attribute's container, so a holder of it (`my $y = @!x`, an
-        // accessor's result, a `:=` alias) kept the old contents -- rakudo's
-        // `Array.STORE` keeps the container (#19399).
-        //
-        // After a twiddled `clone` the attribute shares its container with
-        // the other object, and this store gives it one of its own instead
-        // (`src/vm/vm_attr_detach.rs`, #19617): no in-place refill at all.
-        let attr_store_detaches = code.is_private_aggregate_attr_slot(idx)
-            && !is_bind
-            && !is_rebind
-            && !is_vardecl
-            && self.self_attr_slot_store_detaches(code, idx);
-        let attr_cell_container = if code.is_private_aggregate_attr_slot(idx)
-            && !is_bind
-            && !is_rebind
-            && !is_vardecl
-            && !attr_store_detaches
-        {
-            self.read_self_attr_cell_slot(code, idx)
-        } else {
-            None
-        };
-        let inplace_source = attr_cell_container.as_ref().unwrap_or(&self.locals[idx]);
-        let inplace_old_array: Option<crate::gc::Gc<crate::value::ArrayData>> = if name
-            .starts_with('@')
-            && !is_bind
-            && !is_rebind
-            && !is_vardecl
-            && !is_anon_container
-            && !attr_store_detaches
-        {
-            if let ValueView::Array(gc, _) = inplace_source.view() {
-                Some(gc.clone())
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        let inplace_old_hash: Option<crate::gc::Gc<crate::value::HashData>> = if name
-            .starts_with('%')
-            && !is_bind
-            && !is_rebind
-            && !is_vardecl
-            && !is_anon_container
-            && !attr_store_detaches
-        {
-            if let ValueView::Hash(gc) = inplace_source.view() {
-                Some(gc.clone())
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        let mut val = if name.starts_with('%') {
-            if has_explicit_initializer
-                && !is_constant
-                && !is_bind
-                && raw_popped.is_nil()
-                && let Some(constraint) = self.slot_type_constraint(code, idx, name, name_sym)
+            let name = &code.locals[idx];
+            // The slot's symbol, so the typed-lexical probes below hash no string.
+            let name_sym = code.locals_sym.get(idx).copied();
+            // Bound array SLICE write-through (`@slice := @array[1,2]; @slice =
+            // ...;` as a statement): the local's OWN elements are shared
+            // `ContainerRef` cells (from the bind-time slice promotion,
+            // roast/S09-subscript/slice.t). A whole-array assignment writes through each
+            // cell instead of replacing the slot, bounded by the slice's own
+            // (fixed) arity — extra RHS values are discarded, matching raku's
+            // bound-slice semantics. See the mirror-image handling in
+            // `vm_var_assign_local.rs`'s expression-context assignment.
+            if !is_bind
+                && !is_rebind
+                && name.starts_with('@')
+                && Self::is_bound_array_slice_holder(&self.locals[idx])
             {
-                return Err(runtime::utils::type_check_assignment_typed_error(
-                    name,
-                    &constraint,
-                    &Value::NIL,
-                ));
+                let holder = self.locals[idx].clone();
+                self.store_through_bound_slice(&holder, &raw_popped)?;
+                break 'store Ok(());
             }
-            // An immutable associative (Map, Set, Bag, Mix) is not reassigned.
-            if !is_vardecl
-                && !is_bind
-                && let Some(err) = Self::immutable_associative_assignment(name, &self.locals[idx])
-            {
-                return Err(err);
-            }
-            if is_bind {
-                // A `%`-sigil bind takes the Associative itself, not an
-                // itemized holder of one — and that has to happen BEFORE the
-                // implicit-Associative check, which sees a `$`-wrapped hash as
-                // a non-Associative and rejects it outright.
-                let raw_popped = raw_popped.deitemize_for_sigil_bind();
-                self.check_associative_bind_value(name, &raw_popped, marks.trait_init())?;
-                // `:=` binding preserves containers — skip coercion. But the
-                // bound container must conform to a typed-hash variable's
-                // declared value type: `my Int %h := <untyped hash>` dies
-                // because the RHS is `Hash[Any,Any]`, not `Associative[Int]`.
-                self.check_hash_bind_value_type(name, &raw_popped)?;
-                raw_popped
-            } else if is_constant {
-                // `constant %x` preserves Associative containers (Hash, Bag, Set, Mix, Pair).
-                // Non-Associative values (Lists) are coerced to Map.
-                // Non-Associative Instance objects get .Map called for coercion.
-                self.coerce_constant_hash_value(name, raw_popped)?
+            // Capture the old hash Arc before assignment for circular reference fixup.
+            let old_hash_arc = if name.starts_with('%') {
+                if let ValueView::Hash(arc) = self.locals[idx].view() {
+                    Some(crate::gc::Gc::as_ptr(&arc) as usize)
+                } else {
+                    None
+                }
             } else {
-                let decl = self.local_store_decl(code, idx);
-                self.coerce_hash_var_value(decl, name, raw_popped, None)?
-            }
-        } else if is_bind
-            && !is_vardecl
-            && let Some(expected) = self.array_quanthash_constraint(name, &self.locals[idx])
-        {
-            self.bind_declared_container_value(&expected, &raw_popped)?
-        } else if name.starts_with('@') {
-            if is_bind {
-                // `:=` binding preserves the RHS container directly, but a
-                // typed array target still requires a declared Positional[T].
-                // Do not accept an untyped Array merely because its current
-                // elements happen to match the target element type.
-                self.check_array_bind_value_type(name, &raw_popped)?;
-            }
-            if (has_explicit_initializer || !is_vardecl)
-                && !is_constant
+                None
+            };
+            // Capture the old array Arc before assignment for circular reference fixup.
+            let old_array_arc = if name.starts_with('@') {
+                if let ValueView::Array(arc, _) = self.locals[idx].view() {
+                    Some(crate::gc::Gc::as_ptr(&arc) as usize)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            // Container identity (roast/S32-array/splice.t): a plain whole-array/hash
+            // *assignment* (`@a = ...`, not `my @a = ...` and not `:=`) mutates the
+            // EXISTING container in place, so any other holder of the same backing
+            // `Gc` (e.g. `@a` captured by value into a list `(0, @a)` / a `\param`
+            // capture) observes the update — matching Raku's stable container
+            // identity. We snapshot the live backing `Gc` here and, after all the
+            // value-shaping/metadata logic has produced the final container, copy
+            // its contents back into this original `Gc` rather than swapping the
+            // slot to a fresh pointer. Only for real reassignment: a `my` decl
+            // creates a fresh container each time (a captured reference from a
+            // prior iteration must NOT see the new declaration's value).
+            // Anonymous containers (`my %`, `my @`) all compile to the single reused
+            // slot name `%__ANON_HASH__` / `@__ANON_ARRAY__`, so each successive
+            // declaration is a DISTINCT logical variable that merely shares a slot.
+            // In-place reassignment there would alias two unrelated anonymous
+            // containers (e.g. `(my % = ...), (my % = ...)` in a list), so exclude
+            // anon names and let them take the fresh-container (replace) path.
+            let is_anon_container = crate::runtime::utils::has_anon_marker(name);
+            // A private aggregate attribute (`@!x = ...` / `%!x = ...`) assigns
+            // into the container the INSTANCE holds: the attribute cell is the
+            // store of record, and the frame's slot is only a possibly stale
+            // reference to it (ADR-18356 D2). Without this, the store replaced the
+            // attribute's container, so a holder of it (`my $y = @!x`, an
+            // accessor's result, a `:=` alias) kept the old contents -- rakudo's
+            // `Array.STORE` keeps the container (#19399).
+            //
+            // After a twiddled `clone` the attribute shares its container with
+            // the other object, and this store gives it one of its own instead
+            // (`src/vm/vm_attr_detach.rs`, #19617): no in-place refill at all.
+            let attr_store_detaches = code.is_private_aggregate_attr_slot(idx)
                 && !is_bind
-                && raw_popped.is_nil()
-                && let Some(constraint) = self.slot_type_constraint(code, idx, name, name_sym)
+                && !is_rebind
+                && !is_vardecl
+                && self.self_attr_slot_store_detaches(code, idx);
+            let attr_cell_container = if code.is_private_aggregate_attr_slot(idx)
+                && !is_bind
+                && !is_rebind
+                && !is_vardecl
+                && !attr_store_detaches
             {
-                // A bare Nil assigned to a typed `@` array reverts to the element
-                // type's default. A definite (`:D`) element type has no default
-                // type object, so it dies (`my Int:D @a = Nil`); a non-definite
-                // element type produces the element type object
-                // (`my Bool @a = Nil` -> `Array[Bool].new(Bool)`). Rewrite the
-                // bare Nil into a single-element `[Nil]` so the element coercion
-                // below turns it into that type object.
-                if self.is_definite_constraint(&constraint) {
+                self.read_self_attr_cell_slot(code, idx)
+            } else {
+                None
+            };
+            let inplace_source = attr_cell_container.as_ref().unwrap_or(&self.locals[idx]);
+            let inplace_old_array: Option<crate::gc::Gc<crate::value::ArrayData>> = if name
+                .starts_with('@')
+                && !is_bind
+                && !is_rebind
+                && !is_vardecl
+                && !is_anon_container
+                && !attr_store_detaches
+            {
+                if let ValueView::Array(gc, _) = inplace_source.view() {
+                    Some(gc.clone())
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            let inplace_old_hash: Option<crate::gc::Gc<crate::value::HashData>> = if name
+                .starts_with('%')
+                && !is_bind
+                && !is_rebind
+                && !is_vardecl
+                && !is_anon_container
+                && !attr_store_detaches
+            {
+                if let ValueView::Hash(gc) = inplace_source.view() {
+                    Some(gc.clone())
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            let mut val = if name.starts_with('%') {
+                if has_explicit_initializer
+                    && !is_constant
+                    && !is_bind
+                    && raw_popped.is_nil()
+                    && let Some(constraint) = self.slot_type_constraint(code, idx, name, name_sym)
+                {
                     return Err(runtime::utils::type_check_assignment_typed_error(
                         name,
                         &constraint,
                         &Value::NIL,
                     ));
                 }
-                raw_popped = Value::real_array(vec![Value::NIL]);
-            }
-            // Native typed arrays cannot store lazy sequences — check before
-            // eager evaluation so the error is raised even if the sequence is
-            // infinite.
-            if let Some(constraint) = self.slot_type_constraint(code, idx, name, name_sym)
-                && crate::runtime::native_types::is_native_array_element_type(&constraint)
-            {
-                let is_lazy_value = match raw_popped.view() {
-                    ValueView::Array(_, kind) => kind.is_lazy(),
-                    ValueView::LazyList(_) => true,
-                    ValueView::Seq(body) => body.is_io_lines_source(),
-                    _ => false,
-                };
-                if is_lazy_value {
-                    let declared = format!("array[{}]", constraint);
-                    return Err(RuntimeError::typed(
-                        "X::Cannot::Lazy",
-                        [
-                            (
-                                "message".to_string(),
-                                Value::str(format!("Cannot store a lazy list onto a {}", declared)),
-                            ),
-                            ("action".to_string(), Value::str_from("store")),
-                        ]
-                        .into_iter()
-                        .collect(),
-                    ));
-                }
-                // An infinite Range (`-Inf..0e0`, `0e0..Inf`) cannot initialize a
-                // native typed array. Detect it on the raw value *before*
-                // materialization — `value_to_list` would otherwise expand a
-                // left-infinite range to a capped finite list, hiding the
-                // laziness. Mirrors `coerce_typed_array_elements`' per-item
-                // check (action `initialize`, `array[$t]`).
-                if raw_popped.is_range()
-                    && crate::builtins::methods_0arg::is_value_lazy(&raw_popped)
+                // An immutable associative (Map, Set, Bag, Mix) is not reassigned.
+                if !is_vardecl
+                    && !is_bind
+                    && let Some(err) =
+                        Self::immutable_associative_assignment(name, &self.locals[idx])
                 {
-                    return Err(RuntimeError::typed(
-                        "X::Cannot::Lazy",
-                        [
-                            (
-                                "message".to_string(),
-                                Value::str(format!(
-                                    "Cannot initialize an array of {} with a lazy list",
-                                    constraint
-                                )),
-                            ),
-                            ("action".to_string(), Value::str_from("initialize")),
-                            (
-                                "what".to_string(),
-                                Value::str(format!("array[{constraint}]")),
-                            ),
-                        ]
-                        .into_iter()
-                        .collect(),
-                    ));
+                    return Err(err);
                 }
-            }
-            // Read before the generic arm below moves `raw_popped` out.
-            let raw_was_nil = raw_popped.is_nil();
-            let mut assigned = if is_constant {
-                // `constant @x` stores a List, not an Array.
-                // Explicit Arrays ([1,2,3]) are preserved.
-                // Instance objects that do Positional are kept as-is.
-                // Non-Positional objects have .cache called for coercion.
-                match raw_popped.view() {
-                    ValueView::Array(items, kind) if kind.is_real_array() => {
-                        Value::array_with_kind(items.clone(), kind)
+                if is_bind {
+                    // A `%`-sigil bind takes the Associative itself, not an
+                    // itemized holder of one — and that has to happen BEFORE the
+                    // implicit-Associative check, which sees a `$`-wrapped hash as
+                    // a non-Associative and rejects it outright.
+                    let raw_popped = raw_popped.deitemize_for_sigil_bind();
+                    self.check_associative_bind_value(name, &raw_popped, marks.trait_init())?;
+                    // `:=` binding preserves containers — skip coercion. But the
+                    // bound container must conform to a typed-hash variable's
+                    // declared value type: `my Int %h := <untyped hash>` dies
+                    // because the RHS is `Hash[Any,Any]`, not `Associative[Int]`.
+                    self.check_hash_bind_value_type(name, &raw_popped)?;
+                    raw_popped
+                } else if is_constant {
+                    // `constant %x` preserves Associative containers (Hash, Bag, Set, Mix, Pair).
+                    // Non-Associative values (Lists) are coerced to Map.
+                    // Non-Associative Instance objects get .Map called for coercion.
+                    self.coerce_constant_hash_value(name, raw_popped)?
+                } else {
+                    let decl = self.local_store_decl(code, idx);
+                    self.coerce_hash_var_value(decl, name, raw_popped, None)?
+                }
+            } else if is_bind
+                && !is_vardecl
+                && let Some(expected) = self.array_quanthash_constraint(name, &self.locals[idx])
+            {
+                self.bind_declared_container_value(&expected, &raw_popped)?
+            } else if name.starts_with('@') {
+                if is_bind {
+                    // `:=` binding preserves the RHS container directly, but a
+                    // typed array target still requires a declared Positional[T].
+                    // Do not accept an untyped Array merely because its current
+                    // elements happen to match the target element type.
+                    self.check_array_bind_value_type(name, &raw_popped)?;
+                }
+                if (has_explicit_initializer || !is_vardecl)
+                    && !is_constant
+                    && !is_bind
+                    && raw_popped.is_nil()
+                    && let Some(constraint) = self.slot_type_constraint(code, idx, name, name_sym)
+                {
+                    // A bare Nil assigned to a typed `@` array reverts to the element
+                    // type's default. A definite (`:D`) element type has no default
+                    // type object, so it dies (`my Int:D @a = Nil`); a non-definite
+                    // element type produces the element type object
+                    // (`my Bool @a = Nil` -> `Array[Bool].new(Bool)`). Rewrite the
+                    // bare Nil into a single-element `[Nil]` so the element coercion
+                    // below turns it into that type object.
+                    if self.is_definite_constraint(&constraint) {
+                        return Err(runtime::utils::type_check_assignment_typed_error(
+                            name,
+                            &constraint,
+                            &Value::NIL,
+                        ));
                     }
-                    ValueView::Array(items, _) => {
-                        Value::array_with_kind(items.clone(), crate::value::ArrayKind::List)
+                    raw_popped = Value::real_array(vec![Value::NIL]);
+                }
+                // Native typed arrays cannot store lazy sequences — check before
+                // eager evaluation so the error is raised even if the sequence is
+                // infinite.
+                if let Some(constraint) = self.slot_type_constraint(code, idx, name, name_sym)
+                    && crate::runtime::native_types::is_native_array_element_type(&constraint)
+                {
+                    let is_lazy_value = match raw_popped.view() {
+                        ValueView::Array(_, kind) => kind.is_lazy(),
+                        ValueView::LazyList(_) => true,
+                        ValueView::Seq(body) => body.is_io_lines_source(),
+                        _ => false,
+                    };
+                    if is_lazy_value {
+                        let declared = format!("array[{}]", constraint);
+                        return Err(RuntimeError::typed(
+                            "X::Cannot::Lazy",
+                            [
+                                (
+                                    "message".to_string(),
+                                    Value::str(format!(
+                                        "Cannot store a lazy list onto a {}",
+                                        declared
+                                    )),
+                                ),
+                                ("action".to_string(), Value::str_from("store")),
+                            ]
+                            .into_iter()
+                            .collect(),
+                        ));
                     }
-                    ValueView::Seq(body) if body.is_io_lines_source() => {
-                        let body = std::sync::Arc::clone(&body);
-                        let items = self.reify_seq_body(&body)?;
-                        Value::array_with_kind(
-                            crate::gc::Gc::new(crate::value::ArrayData::new(items)),
+                    // An infinite Range (`-Inf..0e0`, `0e0..Inf`) cannot initialize a
+                    // native typed array. Detect it on the raw value *before*
+                    // materialization — `value_to_list` would otherwise expand a
+                    // left-infinite range to a capped finite list, hiding the
+                    // laziness. Mirrors `coerce_typed_array_elements`' per-item
+                    // check (action `initialize`, `array[$t]`).
+                    if raw_popped.is_range()
+                        && crate::builtins::methods_0arg::is_value_lazy(&raw_popped)
+                    {
+                        return Err(RuntimeError::typed(
+                            "X::Cannot::Lazy",
+                            [
+                                (
+                                    "message".to_string(),
+                                    Value::str(format!(
+                                        "Cannot initialize an array of {} with a lazy list",
+                                        constraint
+                                    )),
+                                ),
+                                ("action".to_string(), Value::str_from("initialize")),
+                                (
+                                    "what".to_string(),
+                                    Value::str(format!("array[{constraint}]")),
+                                ),
+                            ]
+                            .into_iter()
+                            .collect(),
+                        ));
+                    }
+                }
+                // Read before the generic arm below moves `raw_popped` out.
+                let raw_was_nil = raw_popped.is_nil();
+                let mut assigned = if is_constant {
+                    // `constant @x` stores a List, not an Array.
+                    // Explicit Arrays ([1,2,3]) are preserved.
+                    // Instance objects that do Positional are kept as-is.
+                    // Non-Positional objects have .cache called for coercion.
+                    match raw_popped.view() {
+                        ValueView::Array(items, kind) if kind.is_real_array() => {
+                            Value::array_with_kind(items.clone(), kind)
+                        }
+                        ValueView::Array(items, _) => {
+                            Value::array_with_kind(items.clone(), crate::value::ArrayKind::List)
+                        }
+                        ValueView::Seq(body) if body.is_io_lines_source() => {
+                            let body = std::sync::Arc::clone(&body);
+                            let items = self.reify_seq_body(&body)?;
+                            Value::array_with_kind(
+                                crate::gc::Gc::new(crate::value::ArrayData::new(items)),
+                                crate::value::ArrayKind::List,
+                            )
+                        }
+                        ValueView::Seq(items) => Value::array_with_kind(
+                            crate::gc::Gc::new(crate::value::ArrayData::new(items.to_vec())),
                             crate::value::ArrayKind::List,
-                        )
-                    }
-                    ValueView::Seq(items) => Value::array_with_kind(
-                        crate::gc::Gc::new(crate::value::ArrayData::new(items.to_vec())),
-                        crate::value::ArrayKind::List,
-                    ),
-                    // CoerceToList leaves a Range intact because a constant
-                    // @ bound to one is a lazy Positional range, not a List
-                    // containing the Range as its only element.
-                    ValueView::Range(..)
-                    | ValueView::RangeExcl(..)
-                    | ValueView::RangeExclStart(..)
-                    | ValueView::RangeExclBoth(..)
-                    | ValueView::GenericRange { .. } => raw_popped.clone(),
-                    // `CoerceToList` runs first for every `constant @x` and has
-                    // already applied the constant-@ list semantics, including the
-                    // decision to keep an unreifiable lazy list lazy (Digest::SHA2's
-                    // `constant @primes = grep *.is-prime, 2 .. *` is infinite).
-                    // Re-wrapping it here made `@primes[^8]` read `([...] Nil Nil …)`.
-                    ValueView::LazyList(_) => raw_popped.clone(),
-                    ValueView::Instance { class_name, .. } => {
-                        // Check if Instance does Positional — if so, keep as-is.
-                        let cn = class_name.resolve();
-                        let does_positional = matches!(
-                            cn.as_str(),
-                            "Array"
-                                | "List"
-                                | "Slip"
-                                | "Seq"
-                                | "Range"
-                                | "Buf"
-                                | "Blob"
-                                | "utf8"
-                                | "buf8"
-                                | "buf16"
-                                | "buf32"
-                        ) || self
-                            .class_composed_roles(&cn)
-                            .is_some_and(|roles| roles.iter().any(|r| r == "Positional"));
-                        if does_positional {
-                            raw_popped.clone()
-                        } else {
-                            // Call .cache on non-Positional to coerce.
-                            // Skip native methods so user-defined .cache is called.
-                            let cached = self.call_method_all_with_fallback(
-                                &raw_popped,
-                                "cache",
-                                &[],
-                                true,
-                            )?;
-                            let cached_val = cached.into_iter().next().unwrap_or(Value::NIL);
-                            // Check that .cache returned a Positional
-                            let is_pos = matches!(
-                                cached_val.view(),
-                                ValueView::Array(..)
-                                    | ValueView::Seq(_)
-                                    | ValueView::Slip(_)
-                                    | ValueView::LazyList(_)
-                            );
-                            if !is_pos {
-                                let got_type = crate::runtime::utils::value_type_name(&cached_val);
-                                let mut attrs = std::collections::HashMap::new();
-                                attrs.insert("got".to_string(), cached_val);
-                                attrs.insert(
-                                    "expected".to_string(),
-                                    Value::package(crate::symbol::Symbol::intern("Positional")),
+                        ),
+                        // CoerceToList leaves a Range intact because a constant
+                        // @ bound to one is a lazy Positional range, not a List
+                        // containing the Range as its only element.
+                        ValueView::Range(..)
+                        | ValueView::RangeExcl(..)
+                        | ValueView::RangeExclStart(..)
+                        | ValueView::RangeExclBoth(..)
+                        | ValueView::GenericRange { .. } => raw_popped.clone(),
+                        // `CoerceToList` runs first for every `constant @x` and has
+                        // already applied the constant-@ list semantics, including the
+                        // decision to keep an unreifiable lazy list lazy (Digest::SHA2's
+                        // `constant @primes = grep *.is-prime, 2 .. *` is infinite).
+                        // Re-wrapping it here made `@primes[^8]` read `([...] Nil Nil …)`.
+                        ValueView::LazyList(_) => raw_popped.clone(),
+                        ValueView::Instance { class_name, .. } => {
+                            // Check if Instance does Positional — if so, keep as-is.
+                            let cn = class_name.resolve();
+                            let does_positional = matches!(
+                                cn.as_str(),
+                                "Array"
+                                    | "List"
+                                    | "Slip"
+                                    | "Seq"
+                                    | "Range"
+                                    | "Buf"
+                                    | "Blob"
+                                    | "utf8"
+                                    | "buf8"
+                                    | "buf16"
+                                    | "buf32"
+                            ) || self
+                                .class_composed_roles(&cn)
+                                .is_some_and(|roles| roles.iter().any(|r| r == "Positional"));
+                            if does_positional {
+                                raw_popped.clone()
+                            } else {
+                                // Call .cache on non-Positional to coerce.
+                                // Skip native methods so user-defined .cache is called.
+                                let cached = self.call_method_all_with_fallback(
+                                    &raw_popped,
+                                    "cache",
+                                    &[],
+                                    true,
+                                )?;
+                                let cached_val = cached.into_iter().next().unwrap_or(Value::NIL);
+                                // Check that .cache returned a Positional
+                                let is_pos = matches!(
+                                    cached_val.view(),
+                                    ValueView::Array(..)
+                                        | ValueView::Seq(_)
+                                        | ValueView::Slip(_)
+                                        | ValueView::LazyList(_)
                                 );
-                                attrs.insert(
+                                if !is_pos {
+                                    let got_type =
+                                        crate::runtime::utils::value_type_name(&cached_val);
+                                    let mut attrs = std::collections::HashMap::new();
+                                    attrs.insert("got".to_string(), cached_val);
+                                    attrs.insert(
+                                        "expected".to_string(),
+                                        Value::package(crate::symbol::Symbol::intern("Positional")),
+                                    );
+                                    attrs.insert(
                                     "message".to_string(),
                                     Value::str(format!(
                                         "Type check failed in assignment to {}; expected Positional but got {}",
                                         name, got_type
                                     )),
                                 );
-                                let ex = Value::make_instance(
-                                    crate::symbol::Symbol::intern("X::TypeCheck"),
-                                    attrs,
-                                );
-                                let mut err = RuntimeError::new(format!(
-                                    "Type check failed in assignment to {}; expected Positional but got {}",
-                                    name, got_type
-                                ));
-                                err.exception = Some(Box::new(ex));
-                                return Err(err);
-                            }
-                            // Coerce cached result to List
-                            match cached_val.view() {
-                                ValueView::Array(items, _) => Value::array_with_kind(
-                                    items.clone(),
-                                    crate::value::ArrayKind::List,
-                                ),
-                                ValueView::Seq(items) => Value::array_with_kind(
-                                    crate::gc::Gc::new(crate::value::ArrayData::new(
-                                        items.to_vec(),
-                                    )),
-                                    crate::value::ArrayKind::List,
-                                ),
-                                _ => Value::array_with_kind(
-                                    crate::gc::Gc::new(crate::value::ArrayData::new(vec![
-                                        cached_val.clone(),
-                                    ])),
-                                    crate::value::ArrayKind::List,
-                                ),
+                                    let ex = Value::make_instance(
+                                        crate::symbol::Symbol::intern("X::TypeCheck"),
+                                        attrs,
+                                    );
+                                    let mut err = RuntimeError::new(format!(
+                                        "Type check failed in assignment to {}; expected Positional but got {}",
+                                        name, got_type
+                                    ));
+                                    err.exception = Some(Box::new(ex));
+                                    return Err(err);
+                                }
+                                // Coerce cached result to List
+                                match cached_val.view() {
+                                    ValueView::Array(items, _) => Value::array_with_kind(
+                                        items.clone(),
+                                        crate::value::ArrayKind::List,
+                                    ),
+                                    ValueView::Seq(items) => Value::array_with_kind(
+                                        crate::gc::Gc::new(crate::value::ArrayData::new(
+                                            items.to_vec(),
+                                        )),
+                                        crate::value::ArrayKind::List,
+                                    ),
+                                    _ => Value::array_with_kind(
+                                        crate::gc::Gc::new(crate::value::ArrayData::new(vec![
+                                            cached_val.clone(),
+                                        ])),
+                                        crate::value::ArrayKind::List,
+                                    ),
+                                }
                             }
                         }
+                        _ => Value::array_with_kind(
+                            crate::gc::Gc::new(crate::value::ArrayData::new(vec![
+                                raw_popped.clone(),
+                            ])),
+                            crate::value::ArrayKind::List,
+                        ),
                     }
-                    _ => Value::array_with_kind(
-                        crate::gc::Gc::new(crate::value::ArrayData::new(vec![raw_popped.clone()])),
-                        crate::value::ArrayKind::List,
-                    ),
-                }
-            } else if is_bind {
-                self.bind_positional_value(name, &raw_popped)?
-            } else if let Some(decomposed) = self.array_assign_decomposed_instance(&raw_popped)? {
-                // A `does Iterable` instance populates the array through its own
-                // `iterator` (raku: `my @a = $iterable` reifies `.iterator` into
-                // the array), and an `is Array`/`is List` subclass distributes
-                // its backing storage -- rakudo's `my @b = @vec` is
-                // `[3, 2, 1, 4]`, not a one-element array holding the instance.
-                decomposed
-            } else {
-                match raw_popped.view() {
-                    ValueView::LazyList(list) => {
-                        // An unreifiable lazy list (infinite spec / infinite
-                        // pipe / `lazy`-marked) survives `@`-assign as the
-                        // lazy tail of the Array (ADR-19760). A plain finite
-                        // gather (or a pipe over one) is `.is-lazy` False and
-                        // materializes eagerly.
-                        if list.preserve_lazy_on_array_assign() {
-                            if Self::is_destructure_staging_temp(name) {
-                                // The destructuring staging temp is the RHS list
-                                // itself, not a user Array.
-                                raw_popped.clone()
+                } else if is_bind {
+                    self.bind_positional_value(name, &raw_popped)?
+                } else if let Some(decomposed) =
+                    self.array_assign_decomposed_instance(&raw_popped)?
+                {
+                    // A `does Iterable` instance populates the array through its own
+                    // `iterator` (raku: `my @a = $iterable` reifies `.iterator` into
+                    // the array), and an `is Array`/`is List` subclass distributes
+                    // its backing storage -- rakudo's `my @b = @vec` is
+                    // `[3, 2, 1, 4]`, not a one-element array holding the instance.
+                    decomposed
+                } else {
+                    match raw_popped.view() {
+                        ValueView::LazyList(list) => {
+                            // An unreifiable lazy list (infinite spec / infinite
+                            // pipe / `lazy`-marked) survives `@`-assign as the
+                            // lazy tail of the Array (ADR-19760). A plain finite
+                            // gather (or a pipe over one) is `.is-lazy` False and
+                            // materializes eagerly.
+                            if list.preserve_lazy_on_array_assign() {
+                                if Self::is_destructure_staging_temp(name) {
+                                    // The destructuring staging temp is the RHS list
+                                    // itself, not a user Array.
+                                    raw_popped.clone()
+                                } else {
+                                    // The array itself, its elements still to come
+                                    // from the list (ADR-19760).
+                                    Self::named_lazy_tailed_array(raw_popped.clone(), name)
+                                }
                             } else {
-                                // The array itself, its elements still to come
-                                // from the list (ADR-19760).
-                                Self::named_lazy_tailed_array(raw_popped.clone(), name)
+                                let forced = self.force_lazy_list_vm(&list)?;
+                                Value::real_array(self.decay_nil_vec_elements(forced))
                             }
-                        } else {
-                            let forced = self.force_lazy_list_vm(&list)?;
-                            Value::real_array(self.decay_nil_vec_elements(forced))
+                        }
+                        // An `IO::Handle.lines`/`.words` Seq (ADR-0034's
+                        // `SeqSource::IoLines`, formerly the separate
+                        // `LazyIoLines` value) was already reified in place by
+                        // the `@`/`%`-target reify above (this whole match is
+                        // reached only via that same `!is_bind && !is_rebind`
+                        // path), so it needs no special case here — it falls to
+                        // the generic `_` arm below like any other Seq.
+                        // An infinite integer range (`1..*`) stays a reify LazyList
+                        // instead of being capped to a 100k `ArrayKind::Lazy` Array. (L2)
+                        // It is the array itself, its elements still to come from
+                        // the range (ADR-19760).
+                        // The destructuring staging temp (`my ($a, @r) = 1..*`) is
+                        // the RHS list, not a user Array: it keeps the lazy list the
+                        // destructure pulls from.
+                        _ if Self::is_destructure_staging_temp(name)
+                            && runtime::utils::infinite_range_to_staging_list(&raw_popped)
+                                .is_some() =>
+                        {
+                            runtime::utils::infinite_range_to_staging_list(&raw_popped).unwrap()
+                        }
+                        _ if let Some(source) =
+                            runtime::unbounded_range::lazy_list(&raw_popped) =>
+                        {
+                            Self::named_lazy_tailed_array(
+                                Value::lazy_list(crate::gc::Gc::new(source)),
+                                name,
+                            )
+                        }
+                        // `my @a = |(1..*)`: `|` rides an unreifiable lazy list in a
+                        // one-item Slip (see `exec_make_slip_op`), which the array
+                        // keeps lazy exactly as it does the bare list.
+                        ValueView::Slip(items) if Self::is_lazy_array_slip(&items) => {
+                            match items[0].view() {
+                                ValueView::LazyList(list) => self.lazy_array_value(&list, name),
+                                _ => runtime::coerce_to_array(raw_popped.clone()),
+                            }
+                        }
+                        // `my @a = $x` with a `$`-held Slip: the single item is the
+                        // Slip itself, one element, as rakudo's one-argument
+                        // assignment keeps any itemized value whole (#20025). A
+                        // bare Slip (`my @a = slip(1, 2)`) still flattens.
+                        ValueView::Slip(_)
+                            if raw_popped.slip_is_itemized()
+                                && !Self::is_destructure_staging_temp(name) =>
+                        {
+                            Value::real_array(vec![raw_popped.clone().with_slip_itemized(false)])
+                        }
+                        _ => {
+                            // Resolve bound-element sentinels before coercing to
+                            // array.  Assignment (not binding) creates new
+                            // containers, so bound refs must be snapshotted.
+                            // The popped RHS is moved, not cloned: a temporary list
+                            // (`my @a = $str.split(...)`) is then this target's only
+                            // holder, so `into_list_assignment_container` below keeps it
+                            // instead of copying it element by element. A source
+                            // another holder still has (`my @b = @a`) is copied
+                            // there as before. Its Nil-ness was read above.
+                            let other = self.resolve_bound_array_elements(std::mem::replace(
+                                &mut raw_popped,
+                                Value::NIL,
+                            ));
+                            if Self::is_destructure_staging_temp(name) {
+                                runtime::utils::coerce_to_staging_array(other)
+                            } else {
+                                runtime::coerce_to_array(other)
+                            }
                         }
                     }
-                    // An `IO::Handle.lines`/`.words` Seq (ADR-0034's
-                    // `SeqSource::IoLines`, formerly the separate
-                    // `LazyIoLines` value) was already reified in place by
-                    // the `@`/`%`-target reify above (this whole match is
-                    // reached only via that same `!is_bind && !is_rebind`
-                    // path), so it needs no special case here — it falls to
-                    // the generic `_` arm below like any other Seq.
-                    // An infinite integer range (`1..*`) stays a reify LazyList
-                    // instead of being capped to a 100k `ArrayKind::Lazy` Array. (L2)
-                    // It is the array itself, its elements still to come from
-                    // the range (ADR-19760).
-                    // The destructuring staging temp (`my ($a, @r) = 1..*`) is
-                    // the RHS list, not a user Array: it keeps the lazy list the
-                    // destructure pulls from.
-                    _ if Self::is_destructure_staging_temp(name)
-                        && runtime::utils::infinite_range_to_staging_list(&raw_popped)
-                            .is_some() =>
-                    {
-                        runtime::utils::infinite_range_to_staging_list(&raw_popped).unwrap()
-                    }
-                    _ if let Some(source) = runtime::unbounded_range::lazy_list(&raw_popped) => {
-                        Self::named_lazy_tailed_array(
-                            Value::lazy_list(crate::gc::Gc::new(source)),
-                            name,
-                        )
-                    }
-                    // `my @a = |(1..*)`: `|` rides an unreifiable lazy list in a
-                    // one-item Slip (see `exec_make_slip_op`), which the array
-                    // keeps lazy exactly as it does the bare list.
-                    ValueView::Slip(items) if Self::is_lazy_array_slip(&items) => {
-                        match items[0].view() {
-                            ValueView::LazyList(list) => self.lazy_array_value(&list, name),
-                            _ => runtime::coerce_to_array(raw_popped.clone()),
-                        }
-                    }
-                    // `my @a = $x` with a `$`-held Slip: the single item is the
-                    // Slip itself, one element, as rakudo's one-argument
-                    // assignment keeps any itemized value whole (#20025). A
-                    // bare Slip (`my @a = slip(1, 2)`) still flattens.
-                    ValueView::Slip(_)
-                        if raw_popped.slip_is_itemized()
-                            && !Self::is_destructure_staging_temp(name) =>
-                    {
-                        Value::real_array(vec![raw_popped.clone().with_slip_itemized(false)])
-                    }
-                    _ => {
-                        // Resolve bound-element sentinels before coercing to
-                        // array.  Assignment (not binding) creates new
-                        // containers, so bound refs must be snapshotted.
-                        // The popped RHS is moved, not cloned: a temporary list
-                        // (`my @a = $str.split(...)`) is then this target's only
-                        // holder, so `into_list_assignment_container` below keeps it
-                        // instead of copying it element by element. A source
-                        // another holder still has (`my @b = @a`) is copied
-                        // there as before. Its Nil-ness was read above.
-                        let other = self.resolve_bound_array_elements(std::mem::replace(
-                            &mut raw_popped,
-                            Value::NIL,
-                        ));
-                        if Self::is_destructure_staging_temp(name) {
-                            runtime::utils::coerce_to_staging_array(other)
-                        } else {
-                            runtime::coerce_to_array(other)
-                        }
-                    }
-                }
-            };
-            // An `@` (list-)assignment resets Nil elements to the target
-            // container's own default (ADR-0049 slice 3: `Interpreter::
-            // assign_store_nil_default`, which is typed_container_default-
-            // based and consults the declared element type/`is default(...)`
-            // when the container itself is not yet metadata-tagged) --
-            // `my @a = (1,2)[1,2]` is `[2, Any]`, `my Int @a = 1, Nil, 3` is
-            // `Array[Int].new(1, Int, 3)`. Binds keep the source values
-            // untouched.
-            if !is_bind {
-                assigned = self.decay_nil_elements_for_var_assign(name, assigned);
-                // ADR-0040 slice 2: a real `Array`'s elements are `Scalar`
-                // containers. `coerce_to_array` already itemizes on its own
-                // tail, but the arms above bypass it (the reified-LazyList
-                // gather, the iterable-instance reify, the infinite-range
-                // LazyList); hooking here covers the whole `@`-assign entry
-                // with one call. A `:=` bind is deliberately excluded -- a
-                // bound `List`'s elements are NOT containers (§1.6/row 24).
-                assigned = Self::itemize_elements_for_var_assign(name, assigned);
-                // The Proxy half of the same boundary: those elements are
-                // `Scalar` containers, so `my @a = (1, $p, 3)` FETCHes each one
-                // on the way in (`fetch_proxy_container_elements`).
-                assigned = self.fetch_proxy_container_elements(assigned)?;
-            }
-            // `@a = Nil` resets to the *outgoing container's* own
-            // `is default(...)` -- see `array_assign_nil_container_default`.
-            if !is_bind && raw_was_nil {
-                let old = self.locals[idx].clone();
-                assigned = self.array_assign_nil_container_default(name, &old, assigned);
-            }
-            // Mark a genuine bound array SLICE (`@slice := @array[1,2]`,
-            // `@s := %h<a b>`, roast/S09-subscript/slice.t): its OWN elements are
-            // shared `ContainerRef` cells or entry tokens. The mark lives on
-            // the bound value (`ArrayData::bound_slice`, ADR-0097) and is
-            // the ONLY trigger for the write-through behavior in
-            // `vm_var_assign_local.rs`/this file's non-bind path — "elements
-            // are cells" alone is NOT a safe signal, since unrelated machinery
-            // (e.g. `.grep`'s rw-topic element promotion) can also leave cell
-            // elements in a plain array that must keep plain replace semantics.
-            // A slice is a `List` of its source's cells (raku: `(my @s :=
-            // %h<a b>).WHAT` is `List`). A real `Array` is never one: it is a
-            // container the program already holds (`my @n := cond ?? @!a !!
-            // @!b`), whose own element cells a `for` topic or an element bind
-            // left there, and flagging it would copy it and detach the
-            // binding (#20674).
-            if is_bind
-                && name.starts_with('@')
-                && let ValueView::Array(items, kind) = assigned.view()
-                && kind.is_immutable_list()
-                && !items.bound_slice
-                && items
-                    .iter()
-                    .any(|v| v.is_container_ref() || v.is_hash_entry_ref_value())
-            {
-                assigned = assigned.with_bound_slice_flag();
-            }
-            // Preserve shaped array property on re-assignment, but only if the
-            // new value is NOT already a shaped array (e.g. from Array.new(:shape(...)))
-            let assigned_has_own_shape = crate::runtime::utils::shaped_array_shape(&assigned)
-                .is_some()
-                || matches!(
-                    assigned.view(),
-                    ValueView::Array(_, crate::value::ArrayKind::Shaped)
-                )
-                || crate::value::shaped_array::jagged_array_shape(&assigned).is_some();
-            // Read the LHS's current value THROUGH a shared `ContainerRef` cell:
-            // a `$scalar = @arr` share (`MarkArrayShareSource`) or an rw/`\(...)`
-            // argument capture (`WrapVarRef`) replaces this slot with the cell,
-            // and a bare `shaped_array_shape` on the cell answers `None` — which
-            // silently turned the next whole assignment into an unshaped,
-            // truncated array (`my @a[4]; peek(@a); @a = "x","y"` gave 2 elems).
-            let lhs_shape = self.locals[idx].with_deref(crate::runtime::utils::shaped_array_shape);
-            // A jagged array (`my @a[2;*]`, #19282) keeps its shape too: the
-            // assigned rows are taken as its declaration takes them.
-            let lhs_jagged = if lhs_shape.is_none() && !is_bind && !is_shaped_decl {
-                self.locals[idx].with_deref(crate::value::shaped_array::jagged_array_shape)
-            } else {
-                None
-            };
-            if let Some(shape) = lhs_jagged
-                && !crate::value::shaped_array::jagged_array_shape(&assigned).is_some()
-            {
-                assigned = self.refill_jagged_array(
-                    &self.locals[idx].deref_container(),
-                    &shape,
-                    assigned,
-                )?;
-            } else if let Some(shape) = &lhs_shape
-                && shape.len() == 1
-                && !assigned_has_own_shape
-            {
-                let lhs_current = self.locals[idx].deref_container();
-                let items = runtime::value_to_list(&assigned);
-                let item_count = items.len();
-                let mut shaped_items: Vec<Value> = Self::shaped_assign_items(items, shape[0])?;
-                if item_count < shape[0] {
-                    // Pad with the element type's default (native arrays: int->0,
-                    // num->0e0, str->""), not Nil, so clearing a shaped num array
-                    // yields `0 0 0 0` rather than empty slots.
-                    let default = self.typed_container_default(&lhs_current);
-                    Self::autoviv_resize(&mut shaped_items, shape[0], default)?;
-                }
-                assigned = Value::array_with_kind(
-                    crate::gc::Gc::new(crate::value::ArrayData::new(shaped_items)),
-                    crate::value::ArrayKind::Shaped,
-                );
-                crate::runtime::utils::mark_shaped_array(&assigned, Some(shape));
-                // Preserve container type metadata
-                if let Some(info) = self.container_type_metadata(&lhs_current) {
-                    assigned = self.tag_container_metadata(assigned, info);
-                }
-            } else if let Some(shape) = lhs_shape.as_ref().filter(|shape| shape.len() > 1)
-                && !assigned_has_own_shape
-                && !is_bind
-                && !is_shaped_decl
-            {
-                // `@d = (5,6;7,8)` on a multi-dimensional shaped array: the
-                // array keeps its shape and takes the rows elementwise, exactly
-                // as its declaration's initializer was built (`Array.new(
-                // :shape(...), ...)`, with the same X::Assignment checks).
-                let dims = Value::array(shape.iter().map(|&d| Value::int(d as i64)).collect());
-                assigned = self.try_native_array_construct(
-                    crate::symbol::Symbol::intern("Array"),
-                    "Array",
-                    &None,
-                    &[
-                        Value::pair("shape".to_string(), dims),
-                        Value::pair("data".to_string(), assigned),
-                    ],
-                )?;
-            } else if !is_bind
-                && !is_shaped_decl
-                && (has_explicit_initializer || !is_vardecl)
-                && lhs_shape.is_none()
-                && assigned_has_own_shape
-                && let ValueView::Array(items, _) = assigned.view()
-            {
-                // The LHS is a plain (non-shaped) `@` array but the RHS is a
-                // shaped array. Raku `=` copies element VALUES and drops
-                // shaped-ness: `my @u = @shaped` yields a growable unshaped
-                // Array (`.shape` is `(*)`), so a later `@u = ...` is not
-                // truncated to the original fixed dimension. Binding (`:=`)
-                // keeps the shaped value, so this is guarded on `!is_bind`.
-                // A *shaped declaration* (`my @a[5]`) has no RHS initializer —
-                // its shaped value comes from the `[5]` spec, not a source array —
-                // so `has_explicit_initializer || !is_vardecl` keeps that shape.
-                let items = if items.shape.is_some() {
-                    let mut data = (**items).clone();
-                    data.shape = None;
-                    crate::gc::Gc::new(data)
-                } else {
-                    items.clone()
                 };
-                assigned = Value::array_with_kind(items, crate::value::ArrayKind::Array);
-            }
-            let class_name = match self.locals[idx].view() {
-                ValueView::Instance { class_name, .. } => Some(class_name),
-                ValueView::Package(class_name) => Some(class_name),
-                _ => None,
-            };
-            // When the old local slot holds a Buf/Blob (e.g. from a
-            // previous loop iteration or redeclaration), VarDecl (`my @a`)
-            // must be allowed to overwrite it. Plain assignments (`@a = ...`)
-            // also come through SetLocal; for those, Blob is immutable and
-            // Buf coerces through Buf.new to preserve the container type.
-            if let Some(class_name) = class_name
-                && !is_vardecl
-            {
-                let class = class_name.resolve();
-                if crate::runtime::utils::is_blob_like_class(&class) && !class.starts_with("utf") {
-                    return Err(RuntimeError::assignment_ro(None));
+                // An `@` (list-)assignment resets Nil elements to the target
+                // container's own default (ADR-0049 slice 3: `Interpreter::
+                // assign_store_nil_default`, which is typed_container_default-
+                // based and consults the declared element type/`is default(...)`
+                // when the container itself is not yet metadata-tagged) --
+                // `my @a = (1,2)[1,2]` is `[2, Any]`, `my Int @a = 1, Nil, 3` is
+                // `Array[Int].new(1, Int, 3)`. Binds keep the source values
+                // untouched.
+                if !is_bind {
+                    assigned = self.decay_nil_elements_for_var_assign(name, assigned);
+                    // ADR-0040 slice 2: a real `Array`'s elements are `Scalar`
+                    // containers. `coerce_to_array` already itemizes on its own
+                    // tail, but the arms above bypass it (the reified-LazyList
+                    // gather, the iterable-instance reify, the infinite-range
+                    // LazyList); hooking here covers the whole `@`-assign entry
+                    // with one call. A `:=` bind is deliberately excluded -- a
+                    // bound `List`'s elements are NOT containers (§1.6/row 24).
+                    assigned = Self::itemize_elements_for_var_assign(name, assigned);
+                    // The Proxy half of the same boundary: those elements are
+                    // `Scalar` containers, so `my @a = (1, $p, 3)` FETCHes each one
+                    // on the way in (`fetch_proxy_container_elements`).
+                    assigned = self.fetch_proxy_container_elements(assigned)?;
                 }
-                if crate::runtime::utils::is_buf_like_class(&class) {
-                    let items = runtime::value_to_list(&assigned)
-                        .into_iter()
-                        .map(|v| Value::int(runtime::to_int(&v)))
-                        .collect::<Vec<_>>();
-                    assigned = self.try_compiled_method_or_interpret(
-                        Value::package(class_name),
-                        "new",
-                        items,
-                    )?;
+                // `@a = Nil` resets to the *outgoing container's* own
+                // `is default(...)` -- see `array_assign_nil_container_default`.
+                if !is_bind && raw_was_nil {
+                    let old = self.locals[idx].clone();
+                    assigned = self.array_assign_nil_container_default(name, &old, assigned);
                 }
-            }
-            assigned
-        } else {
-            let v = Self::normalize_scalar_assignment_value(raw_popped);
-            // Only a plain `=` assignment installs a Scalar container; binds
-            // (`:=`), rebinds, and `constant` install the value itself.
-            if is_bind
-                || scalar_bind
-                || param_raw_bind
-                || is_rebind
-                || is_constant
-                || Self::is_identity_scalar_restore(&self.locals[idx], &v)
-            {
-                v
-            } else {
-                Self::itemize_scalar_store(name, v)
-            }
-        };
-        // The Proxy half of ADR-0040's store boundary for a `%` container: a
-        // Hash value is a `Scalar` container, so `my %h = (k => $p)` FETCHes on
-        // the way in. (`@` is hooked inside its own branch, beside the
-        // element itemization it mirrors.)
-        if !is_bind && !is_rebind && name.starts_with('%') {
-            val = self.fetch_proxy_container_elements(val)?;
-        }
-        // An assignment into a Proxy hands its STORE the value as written: a
-        // `Nil` is the Proxy's to interpret (`STORE => -> $, \v { … if v ===
-        // Nil }`), not a request to fall back to a default (Env's `$USER =
-        // Nil` deletes the variable).
-        let stores_into_proxy = !is_bind
-            && !is_rebind
-            && !scalar_bind
-            && !is_vardecl
-            && matches!(self.locals[idx].view(), ValueView::Proxy { storer, .. } if !storer.is_nil());
-        // A scalar attribute bound to a `:D` container cannot reset to the
-        // container's type object: the `Nil` is refused by the check below.
-        let nil_into_definite_attr_cell = val.is_nil()
-            && !is_bind
-            && !is_rebind
-            && !is_vardecl
-            && name_is_attr_twigil(&code.locals[idx])
-            && self
-                .self_attr_bound_cell_constraint(&code.locals[idx])
-                .is_some_and(|tc| self.is_definite_constraint(&tc));
-        if !val.is_nil() || stores_into_proxy || nil_into_definite_attr_cell {
-        } else if !is_bind
-            && !is_rebind
-            && !is_vardecl
-            && let Some(decayed) = self.sigilless_alias_nil_decay(code, idx)
-        {
-            // A sigilless alias of another variable: the Nil decays against
-            // that variable's container, not this name (#11110).
-            val = decayed;
-        } else if !self.locals[idx].is_nil()
-            && let Some(def) = self.var_default(name)
-        {
-            val = def.clone();
-        } else if !is_bind
-            && !is_rebind
-            && let Some(def) = Self::container_cell_default(&self.locals[idx])
-        {
-            // The slot is an alias of another container (an `is rw` parameter,
-            // a `for` alias, a `:=` binding): the `Nil` decays to THAT
-            // container's default, which the cell carries (#9831).
-            val = def;
-        } else if !is_bind
-            && !is_rebind
-            && !is_vardecl
-            && !name.starts_with(['@', '%', '&'])
-            && let Some(cell) = match self.locals[idx].view() {
-                ValueView::ContainerRef(cell) => Some(cell.clone()),
-                _ => None,
-            }
-            && crate::value::lookup_container_constraint(&cell).is_some()
-        {
-            // Without an `is default`, the aliased container's `of` type
-            // object is what the `Nil` resets to: `my $r := $obj.typed-attr;
-            // $r = Nil` stores `Int`, not this untyped name's `Any` (#18755).
-            val = self.cell_nil_reset_value(&cell);
-        }
-        // For array variables with `is default(X)`, replace Nil elements
-        // with the default value (Raku container semantics).
-        if name.starts_with('@')
-            && let Some(def) = self.var_default(name).cloned()
-            && let ValueView::Array(items, kind) = val.view()
-        {
-            // Only a `Nil` store falls back to the default: an explicit `Any`
-            // is data (`my @a is default(7) = Nil, Any` is `[7, Any]`).
-            let is_hole = |v: &Value| v.is_nil();
-            let has_holes = items.iter().any(is_hole);
-            if has_holes {
-                let replaced: Vec<Value> = items
-                    .iter()
-                    .map(|v| if is_hole(v) { def.clone() } else { v.clone() })
-                    .collect();
-                val = Value::array_with_kind(
-                    crate::gc::Gc::new(crate::value::ArrayData::new(replaced)),
-                    kind,
-                );
-            }
-        }
-        // Skip typed container coercion for `:=` binding — it would create
-        // a new Arc and lose container identity (e.g. Map metadata).
-        //
-        // Also skip it for a `constant` declaration: `@`/`%` constants are
-        // always untyped (a typed one is rejected as X::ParametricConstant at
-        // compile time), so `coerce_typed_container_assignment` can only ever
-        // rebuild the hash into a plain `Value::hash(...)` — dropping the
-        // `declared_type: "Map"` metadata that `coerce_constant_hash_value`
-        // just embedded. A `constant %h = <a b>` must render as `Map.new(...)`,
-        // and the coercion above already produced the final value.
-        if !is_bind && !is_constant && (name.starts_with('@') || name.starts_with('%')) {
-            let decl = self.local_store_decl(code, idx);
-            val =
-                self.coerce_typed_container_assignment(decl, name, val, has_explicit_initializer)?;
-            // An attribute twigil's element type lives in the class registry,
-            // which the name-keyed coercion above cannot see (`has Str @!c;
-            // @!c = @x` as a statement lands here).
-            let name = name.to_string();
-            val = self.apply_attr_container_element_type(&name, val, false)?;
-        }
-        // Raku `@array = ...` / `%hash = ...` assigns INTO the existing container,
-        // so its `is default(...)` element default survives the reassignment
-        // (`my @a is default('N/A'); @a = Nil; @a[4]` still reads 'N/A'). The
-        // freshly-built container carries no default of its own, and the Nil /
-        // hole rebuilds above discard any grafted onto an intermediate value, so
-        // regraft here — after all coercion/rebuilding — from the old container
-        // (or the variable's registered default).
-        if !is_bind
-            && !is_vardecl
-            && !is_constant
-            && (name.starts_with('@') || name.starts_with('%'))
-            && self.container_default(&val).is_none()
-            && let Some(def) = self
-                .container_default(&self.locals[idx])
-                .or_else(|| self.var_default(name).cloned())
-        {
-            val = self.tag_container_default(val, def);
-        }
-        // A scalar attribute write from inside a method (`$!x = v` / `$.x = v`)
-        // is compiled as an ordinary name assignment, so its declared type has
-        // to be pulled from the class registry rather than the name-keyed
-        // constraint lane. Resolving it HERE — the single pre-store
-        // choke point — gives the attribute the same treatment as any other
-        // typed scalar (type check, `:D`, coercion, native wrapping) before the
-        // slot write and before the mirror into `self`'s cell. Skipped for a
-        // Nil assignment, which resets the attribute to its own type object via
-        // `reset_nil_untyped_scalar` in the `else` arm below.
-        //
-        // The declared constraint is read, compared and passed on as a `&str`
-        // and never outlives this block, so it is BORROWED from the env's own
-        // `Str` value rather than copied out of it: the copy was one malloc
-        // and one free on every typed store (`my int $i = nqp::add_i($i, 1)`
-        // paid both per iteration). The attribute fallback still owns its
-        // string — it is built, not stored.
-        let declared = self.slot_type_constraint_value(code, idx, name, name_sym);
-        let declared_view = declared.as_ref().map(Value::view);
-        let attr_constraint = match declared_view {
-            Some(_) => None,
-            None => (!is_bind)
-                .then(|| {
-                    let sym = name_sym.unwrap_or_else(|| crate::symbol::Symbol::intern(name));
-                    self.scalar_attr_type_constraint_sym(name, sym).or_else(|| {
-                        // The container a bound attribute holds is the store's
-                        // target; a rebind replaces it and is not checked.
-                        (!is_rebind && !scalar_bind)
-                            .then(|| self.self_attr_bound_cell_constraint(name))
-                            .flatten()
-                    })
-                })
-                .flatten()
-                .filter(|tc| !val.is_nil() || self.is_definite_constraint(tc)),
-        };
-        let constraint: Option<&str> = match &declared_view {
-            Some(ValueView::Str(tc)) => Some(tc.as_str()),
-            _ => attr_constraint.as_deref(),
-        };
-        // A `:=` bind — of a container (`is_bind`) or a plain scalar
-        // (`scalar_bind`, e.g. `$x := foo()`) — never coerces. A genuine
-        // DECLARED type still type-checks the bound value below (`my Array $x
-        // := "s"` dies "Type check failed in binding"), but a COERCION type
-        // (`Array()`) is a one-shot conversion applied only where the value
-        // was originally bound/assigned (a parameter, or an earlier `=`); it
-        // is not an ongoing constraint a later `:=` must satisfy or re-apply.
-        // Without this, `sub f(Array() $x is copy) { $x := SomeClass.new }`
-        // silently re-coerced the bound object back through `Array()`,
-        // leaving `$x` an Array and breaking every method call on it
-        // (found via Email::MIME's `Email::Simple.create`, which does
-        // exactly this to swap its `header` field for a real header object).
-        let constraint = constraint.filter(|c| {
-            !((is_bind || scalar_bind) && crate::runtime::types::is_coercion_constraint(c))
-        });
-        if let Some(constraint) = constraint
-            && !name.starts_with('%')
-            && !name.starts_with('@')
-        {
-            if val.is_nil() && self.is_definite_constraint(constraint) {
-                // A plain reassignment (not a `my` declaration at all) or a `my`
-                // declaration whose explicit initializer evaluated to Nil is a
-                // genuine failing assignment, not a missing initializer — only a
-                // bare `my Foo $x;` with NOTHING written for its initializer gets
-                // the MissingInitializer treatment below.
-                if !is_vardecl || has_explicit_initializer {
-                    let nominal =
-                        loan_env!(self, nominal_type_object_name_for_constraint(constraint));
-                    let reset_value = Value::package(Symbol::intern(&nominal));
-                    return Err(runtime::utils::definite_type_check_assignment_error(
-                        name,
-                        constraint,
-                        &reset_value,
-                    ));
+                // Mark a genuine bound array SLICE (`@slice := @array[1,2]`,
+                // `@s := %h<a b>`, roast/S09-subscript/slice.t): its OWN elements are
+                // shared `ContainerRef` cells or entry tokens. The mark lives on
+                // the bound value (`ArrayData::bound_slice`, ADR-0097) and is
+                // the ONLY trigger for the write-through behavior in
+                // `vm_var_assign_local.rs`/this file's non-bind path — "elements
+                // are cells" alone is NOT a safe signal, since unrelated machinery
+                // (e.g. `.grep`'s rw-topic element promotion) can also leave cell
+                // elements in a plain array that must keep plain replace semantics.
+                // A slice is a `List` of its source's cells (raku: `(my @s :=
+                // %h<a b>).WHAT` is `List`). A real `Array` is never one: it is a
+                // container the program already holds (`my @n := cond ?? @!a !!
+                // @!b`), whose own element cells a `for` topic or an element bind
+                // left there, and flagging it would copy it and detach the
+                // binding (#20674).
+                if is_bind
+                    && name.starts_with('@')
+                    && let ValueView::Array(items, kind) = assigned.view()
+                    && kind.is_immutable_list()
+                    && !items.bound_slice
+                    && items
+                        .iter()
+                        .any(|v| v.is_container_ref() || v.is_hash_entry_ref_value())
+                {
+                    assigned = assigned.with_bound_slice_flag();
                 }
-                // A subset (named or anon-from-`where`) whose base is `:D` does not
-                // require an initializer — only an explicit `:D` smiley on the
-                // declared type does. Skip when no initializer is required.
-                if self.constraint_requires_initializer(constraint) {
-                    // The constraint reached here already stored (the declaration
-                    // applied any `use variables` pragma), so `implicit` cannot be
-                    // recovered at this site — the TypeCheck opcode path reports it.
-                    return Err(RuntimeError::missing_initializer(
-                        constraint, "variable", None,
-                    ));
-                }
-            }
-            // A Nil ASSIGNED to a typed scalar resets it to its type object
-            // (`my Str $x = "a"; $x = Nil` leaves `$x === Str`). The reset must
-            // happen in the STORE: a routine lexical's constraint is env-scoped
-            // (`SetVarTypeScoped`), invisible to the read paths' global-map
-            // probe — which deliberately leaves a genuinely-Nil `= Nil`
-            // parameter default as Nil — so the stored value itself must carry
-            // the type object. Binds keep the Nil (`:=` stores the value as
-            // is), and an `is default(...)` value takes over the Nil read.
-            if val.is_nil()
-                && !is_bind
-                && !scalar_bind
-                && constraint != "Nil"
-                && self.var_default(name).is_none()
-            {
-                // `constraint` is the variable's own declared constraint (or
-                // its attribute's), which the by-name read inside
-                // `typed_scalar_nil_seed_value` would only fetch -- and copy --
-                // again.
-                val = self.typed_scalar_nil_seed_value_with_base(constraint, None);
-            } else {
-                // A `:=` bind stores a `ContainerRef` cell (e.g. `my Offset $o := @a[$i]`
-                // aliases the array element). The type constraint applies to the
-                // *contained* value, so deref the cell before matching -- otherwise the
-                // check inspects the container itself and reports the bogus "got Any".
-                // Only the (rare) bind path derefs; the common assignment path borrows
-                // `val` directly with no clone.
-                let binding = is_bind || scalar_bind;
-                let bind_derefed = if binding && val.is_proxy_value() {
-                    // A typed bind checks the Proxy's current value, but must
-                    // still install the Proxy itself as the new container.
-                    // `Mu` accepts anything, so Rakudo never looks at the
-                    // value there: `my Mu $x := Proxy.new(...)` does not FETCH
-                    // (AttrX::Mooish binds its AttrProxy to `my Mu $attr-var`).
-                    if constraint == "Mu" {
-                        None
-                    } else {
-                        Some(self.auto_fetch_proxy(&val)?)
-                    }
-                } else {
-                    binding.then(|| val.deref_container())
-                };
-                let check_val = bind_derefed.as_ref().unwrap_or(&val);
-                // A plain `int`/`str`/`num` constraint met by a value already
-                // carrying that tag: the match, the coercion and the native
-                // wrap below are all the identity for it (the proof is
-                // `native_typed_store_is_identity`'s, minus the slot's baked
-                // constraint, which this path reads from the env instead), and
-                // `TypeCheck` does not vouch native declarations, so
-                // `decl_typechecked` never spares them. ~420 instructions per
-                // `my int $x = ...` (#12151).
-                let native_identity = !binding
-                    && matches!(
-                        (constraint, val.view()),
-                        ("int" | "int64", ValueView::Int(_))
-                            | ("str", ValueView::Str(_))
-                            | ("num" | "num64", ValueView::Num(_))
+                // Preserve shaped array property on re-assignment, but only if the
+                // new value is NOT already a shaped array (e.g. from Array.new(:shape(...)))
+                let assigned_has_own_shape = crate::runtime::utils::shaped_array_shape(&assigned)
+                    .is_some()
+                    || matches!(
+                        assigned.view(),
+                        ValueView::Array(_, crate::value::ArrayKind::Shaped)
                     )
-                    && self.registry().subsets.is_empty();
-                // A sized native int (`int32`, `uint8`, ...) admits every
-                // `Int` (the general checker's `is_native_int_type` arm) and
-                // coerces it to itself; only the overflow wrap below changes
-                // it. The generic match was ~2.3k instructions per store in a
-                // C-port's `int32` arithmetic (Timezones::ZoneInfo, #15079).
-                let native_int_store = native_identity
-                    || !binding
-                        && matches!(val.view(), ValueView::Int(_))
-                        && crate::runtime::native_types::is_native_int_type(constraint)
+                    || crate::value::shaped_array::jagged_array_shape(&assigned).is_some();
+                // Read the LHS's current value THROUGH a shared `ContainerRef` cell:
+                // a `$scalar = @arr` share (`MarkArrayShareSource`) or an rw/`\(...)`
+                // argument capture (`WrapVarRef`) replaces this slot with the cell,
+                // and a bare `shaped_array_shape` on the cell answers `None` — which
+                // silently turned the next whole assignment into an unshaped,
+                // truncated array (`my @a[4]; peek(@a); @a = "x","y"` gave 2 elems).
+                let lhs_shape =
+                    self.locals[idx].with_deref(crate::runtime::utils::shaped_array_shape);
+                // A jagged array (`my @a[2;*]`, #19282) keeps its shape too: the
+                // assigned rows are taken as its declaration takes them.
+                let lhs_jagged = if lhs_shape.is_none() && !is_bind && !is_shaped_decl {
+                    self.locals[idx].with_deref(crate::value::shaped_array::jagged_array_shape)
+                } else {
+                    None
+                };
+                if let Some(shape) = lhs_jagged
+                    && !crate::value::shaped_array::jagged_array_shape(&assigned).is_some()
+                {
+                    assigned = self.refill_jagged_array(
+                        &self.locals[idx].deref_container(),
+                        &shape,
+                        assigned,
+                    )?;
+                } else if let Some(shape) = &lhs_shape
+                    && shape.len() == 1
+                    && !assigned_has_own_shape
+                {
+                    let lhs_current = self.locals[idx].deref_container();
+                    let items = runtime::value_to_list(&assigned);
+                    let item_count = items.len();
+                    let mut shaped_items: Vec<Value> = Self::shaped_assign_items(items, shape[0])?;
+                    if item_count < shape[0] {
+                        // Pad with the element type's default (native arrays: int->0,
+                        // num->0e0, str->""), not Nil, so clearing a shaped num array
+                        // yields `0 0 0 0` rather than empty slots.
+                        let default = self.typed_container_default(&lhs_current);
+                        Self::autoviv_resize(&mut shaped_items, shape[0], default)?;
+                    }
+                    assigned = Value::array_with_kind(
+                        crate::gc::Gc::new(crate::value::ArrayData::new(shaped_items)),
+                        crate::value::ArrayKind::Shaped,
+                    );
+                    crate::runtime::utils::mark_shaped_array(&assigned, Some(shape));
+                    // Preserve container type metadata
+                    if let Some(info) = self.container_type_metadata(&lhs_current) {
+                        assigned = self.tag_container_metadata(assigned, info);
+                    }
+                } else if let Some(shape) = lhs_shape.as_ref().filter(|shape| shape.len() > 1)
+                    && !assigned_has_own_shape
+                    && !is_bind
+                    && !is_shaped_decl
+                {
+                    // `@d = (5,6;7,8)` on a multi-dimensional shaped array: the
+                    // array keeps its shape and takes the rows elementwise, exactly
+                    // as its declaration's initializer was built (`Array.new(
+                    // :shape(...), ...)`, with the same X::Assignment checks).
+                    let dims = Value::array(shape.iter().map(|&d| Value::int(d as i64)).collect());
+                    assigned = self.try_native_array_construct(
+                        crate::symbol::Symbol::intern("Array"),
+                        "Array",
+                        &None,
+                        &[
+                            Value::pair("shape".to_string(), dims),
+                            Value::pair("data".to_string(), assigned),
+                        ],
+                    )?;
+                } else if !is_bind
+                    && !is_shaped_decl
+                    && (has_explicit_initializer || !is_vardecl)
+                    && lhs_shape.is_none()
+                    && assigned_has_own_shape
+                    && let ValueView::Array(items, _) = assigned.view()
+                {
+                    // The LHS is a plain (non-shaped) `@` array but the RHS is a
+                    // shaped array. Raku `=` copies element VALUES and drops
+                    // shaped-ness: `my @u = @shaped` yields a growable unshaped
+                    // Array (`.shape` is `(*)`), so a later `@u = ...` is not
+                    // truncated to the original fixed dimension. Binding (`:=`)
+                    // keeps the shaped value, so this is guarded on `!is_bind`.
+                    // A *shaped declaration* (`my @a[5]`) has no RHS initializer —
+                    // its shaped value comes from the `[5]` spec, not a source array —
+                    // so `has_explicit_initializer || !is_vardecl` keeps that shape.
+                    let items = if items.shape.is_some() {
+                        let mut data = (**items).clone();
+                        data.shape = None;
+                        crate::gc::Gc::new(data)
+                    } else {
+                        items.clone()
+                    };
+                    assigned = Value::array_with_kind(items, crate::value::ArrayKind::Array);
+                }
+                let class_name = match self.locals[idx].view() {
+                    ValueView::Instance { class_name, .. } => Some(class_name),
+                    ValueView::Package(class_name) => Some(class_name),
+                    _ => None,
+                };
+                // When the old local slot holds a Buf/Blob (e.g. from a
+                // previous loop iteration or redeclaration), VarDecl (`my @a`)
+                // must be allowed to overwrite it. Plain assignments (`@a = ...`)
+                // also come through SetLocal; for those, Blob is immutable and
+                // Buf coerces through Buf.new to preserve the container type.
+                if let Some(class_name) = class_name
+                    && !is_vardecl
+                {
+                    let class = class_name.resolve();
+                    if crate::runtime::utils::is_blob_like_class(&class)
+                        && !class.starts_with("utf")
+                    {
+                        return Err(RuntimeError::assignment_ro(None));
+                    }
+                    if crate::runtime::utils::is_buf_like_class(&class) {
+                        let items = runtime::value_to_list(&assigned)
+                            .into_iter()
+                            .map(|v| Value::int(runtime::to_int(&v)))
+                            .collect::<Vec<_>>();
+                        assigned = self.try_compiled_method_or_interpret(
+                            Value::package(class_name),
+                            "new",
+                            items,
+                        )?;
+                    }
+                }
+                assigned
+            } else {
+                let v = Self::normalize_scalar_assignment_value(raw_popped);
+                // Only a plain `=` assignment installs a Scalar container; binds
+                // (`:=`), rebinds, and `constant` install the value itself.
+                if is_bind
+                    || scalar_bind
+                    || param_raw_bind
+                    || is_rebind
+                    || is_constant
+                    || Self::is_identity_scalar_restore(&self.locals[idx], &v)
+                {
+                    v
+                } else {
+                    Self::itemize_scalar_store(name, v)
+                }
+            };
+            // The Proxy half of ADR-0040's store boundary for a `%` container: a
+            // Hash value is a `Scalar` container, so `my %h = (k => $p)` FETCHes on
+            // the way in. (`@` is hooked inside its own branch, beside the
+            // element itemization it mirrors.)
+            if !is_bind && !is_rebind && name.starts_with('%') {
+                val = self.fetch_proxy_container_elements(val)?;
+            }
+            // An assignment into a Proxy hands its STORE the value as written: a
+            // `Nil` is the Proxy's to interpret (`STORE => -> $, \v { … if v ===
+            // Nil }`), not a request to fall back to a default (Env's `$USER =
+            // Nil` deletes the variable).
+            let stores_into_proxy = !is_bind
+                && !is_rebind
+                && !scalar_bind
+                && !is_vardecl
+                && matches!(self.locals[idx].view(), ValueView::Proxy { storer, .. } if !storer.is_nil());
+            // A scalar attribute bound to a `:D` container cannot reset to the
+            // container's type object: the `Nil` is refused by the check below.
+            let nil_into_definite_attr_cell = val.is_nil()
+                && !is_bind
+                && !is_rebind
+                && !is_vardecl
+                && name_is_attr_twigil(&code.locals[idx])
+                && self
+                    .self_attr_bound_cell_constraint(&code.locals[idx])
+                    .is_some_and(|tc| self.is_definite_constraint(&tc));
+            if !val.is_nil() || stores_into_proxy || nil_into_definite_attr_cell {
+            } else if !is_bind
+                && !is_rebind
+                && !is_vardecl
+                && let Some(decayed) = self.sigilless_alias_nil_decay(code, idx)
+            {
+                // A sigilless alias of another variable: the Nil decays against
+                // that variable's container, not this name (#11110).
+                val = decayed;
+            } else if !self.locals[idx].is_nil()
+                && let Some(def) = self.var_default(name)
+            {
+                val = def.clone();
+            } else if !is_bind
+                && !is_rebind
+                && let Some(def) = Self::container_cell_default(&self.locals[idx])
+            {
+                // The slot is an alias of another container (an `is rw` parameter,
+                // a `for` alias, a `:=` binding): the `Nil` decays to THAT
+                // container's default, which the cell carries (#9831).
+                val = def;
+            } else if !is_bind
+                && !is_rebind
+                && !is_vardecl
+                && !name.starts_with(['@', '%', '&'])
+                && let Some(cell) = match self.locals[idx].view() {
+                    ValueView::ContainerRef(cell) => Some(cell.clone()),
+                    _ => None,
+                }
+                && crate::value::lookup_container_constraint(&cell).is_some()
+            {
+                // Without an `is default`, the aliased container's `of` type
+                // object is what the `Nil` resets to: `my $r := $obj.typed-attr;
+                // $r = Nil` stores `Int`, not this untyped name's `Any` (#18755).
+                val = self.cell_nil_reset_value(&cell);
+            }
+            // For array variables with `is default(X)`, replace Nil elements
+            // with the default value (Raku container semantics).
+            if name.starts_with('@')
+                && let Some(def) = self.var_default(name).cloned()
+                && let ValueView::Array(items, kind) = val.view()
+            {
+                // Only a `Nil` store falls back to the default: an explicit `Any`
+                // is data (`my @a is default(7) = Nil, Any` is `[7, Any]`).
+                let is_hole = |v: &Value| v.is_nil();
+                let has_holes = items.iter().any(is_hole);
+                if has_holes {
+                    let replaced: Vec<Value> = items
+                        .iter()
+                        .map(|v| if is_hole(v) { def.clone() } else { v.clone() })
+                        .collect();
+                    val = Value::array_with_kind(
+                        crate::gc::Gc::new(crate::value::ArrayData::new(replaced)),
+                        kind,
+                    );
+                }
+            }
+            // Skip typed container coercion for `:=` binding — it would create
+            // a new Arc and lose container identity (e.g. Map metadata).
+            //
+            // Also skip it for a `constant` declaration: `@`/`%` constants are
+            // always untyped (a typed one is rejected as X::ParametricConstant at
+            // compile time), so `coerce_typed_container_assignment` can only ever
+            // rebuild the hash into a plain `Value::hash(...)` — dropping the
+            // `declared_type: "Map"` metadata that `coerce_constant_hash_value`
+            // just embedded. A `constant %h = <a b>` must render as `Map.new(...)`,
+            // and the coercion above already produced the final value.
+            if !is_bind && !is_constant && (name.starts_with('@') || name.starts_with('%')) {
+                let decl = self.local_store_decl(code, idx);
+                val = self.coerce_typed_container_assignment(
+                    decl,
+                    name,
+                    val,
+                    has_explicit_initializer,
+                )?;
+                // An attribute twigil's element type lives in the class registry,
+                // which the name-keyed coercion above cannot see (`has Str @!c;
+                // @!c = @x` as a statement lands here).
+                let name = name.to_string();
+                val = self.apply_attr_container_element_type(&name, val, false)?;
+            }
+            // Raku `@array = ...` / `%hash = ...` assigns INTO the existing container,
+            // so its `is default(...)` element default survives the reassignment
+            // (`my @a is default('N/A'); @a = Nil; @a[4]` still reads 'N/A'). The
+            // freshly-built container carries no default of its own, and the Nil /
+            // hole rebuilds above discard any grafted onto an intermediate value, so
+            // regraft here — after all coercion/rebuilding — from the old container
+            // (or the variable's registered default).
+            if !is_bind
+                && !is_vardecl
+                && !is_constant
+                && (name.starts_with('@') || name.starts_with('%'))
+                && self.container_default(&val).is_none()
+                && let Some(def) = self
+                    .container_default(&self.locals[idx])
+                    .or_else(|| self.var_default(name).cloned())
+            {
+                val = self.tag_container_default(val, def);
+            }
+            // A scalar attribute write from inside a method (`$!x = v` / `$.x = v`)
+            // is compiled as an ordinary name assignment, so its declared type has
+            // to be pulled from the class registry rather than the name-keyed
+            // constraint lane. Resolving it HERE — the single pre-store
+            // choke point — gives the attribute the same treatment as any other
+            // typed scalar (type check, `:D`, coercion, native wrapping) before the
+            // slot write and before the mirror into `self`'s cell. Skipped for a
+            // Nil assignment, which resets the attribute to its own type object via
+            // `reset_nil_untyped_scalar` in the `else` arm below.
+            //
+            // The declared constraint is read, compared and passed on as a `&str`
+            // and never outlives this block, so it is BORROWED from the env's own
+            // `Str` value rather than copied out of it: the copy was one malloc
+            // and one free on every typed store (`my int $i = nqp::add_i($i, 1)`
+            // paid both per iteration). The attribute fallback still owns its
+            // string — it is built, not stored.
+            let declared = self.slot_type_constraint_value(code, idx, name, name_sym);
+            let declared_view = declared.as_ref().map(Value::view);
+            let attr_constraint = match declared_view {
+                Some(_) => None,
+                None => (!is_bind)
+                    .then(|| {
+                        let sym = name_sym.unwrap_or_else(|| crate::symbol::Symbol::intern(name));
+                        self.scalar_attr_type_constraint_sym(name, sym).or_else(|| {
+                            // The container a bound attribute holds is the store's
+                            // target; a rebind replaces it and is not checked.
+                            (!is_rebind && !scalar_bind)
+                                .then(|| self.self_attr_bound_cell_constraint(name))
+                                .flatten()
+                        })
+                    })
+                    .flatten()
+                    .filter(|tc| !val.is_nil() || self.is_definite_constraint(tc)),
+            };
+            let constraint: Option<&str> = match &declared_view {
+                Some(ValueView::Str(tc)) => Some(tc.as_str()),
+                _ => attr_constraint.as_deref(),
+            };
+            // A `:=` bind — of a container (`is_bind`) or a plain scalar
+            // (`scalar_bind`, e.g. `$x := foo()`) — never coerces. A genuine
+            // DECLARED type still type-checks the bound value below (`my Array $x
+            // := "s"` dies "Type check failed in binding"), but a COERCION type
+            // (`Array()`) is a one-shot conversion applied only where the value
+            // was originally bound/assigned (a parameter, or an earlier `=`); it
+            // is not an ongoing constraint a later `:=` must satisfy or re-apply.
+            // Without this, `sub f(Array() $x is copy) { $x := SomeClass.new }`
+            // silently re-coerced the bound object back through `Array()`,
+            // leaving `$x` an Array and breaking every method call on it
+            // (found via Email::MIME's `Email::Simple.create`, which does
+            // exactly this to swap its `header` field for a real header object).
+            let constraint = constraint.filter(|c| {
+                !((is_bind || scalar_bind) && crate::runtime::types::is_coercion_constraint(c))
+            });
+            if let Some(constraint) = constraint
+                && !name.starts_with('%')
+                && !name.starts_with('@')
+            {
+                if val.is_nil() && self.is_definite_constraint(constraint) {
+                    // A plain reassignment (not a `my` declaration at all) or a `my`
+                    // declaration whose explicit initializer evaluated to Nil is a
+                    // genuine failing assignment, not a missing initializer — only a
+                    // bare `my Foo $x;` with NOTHING written for its initializer gets
+                    // the MissingInitializer treatment below.
+                    if !is_vardecl || has_explicit_initializer {
+                        let nominal =
+                            loan_env!(self, nominal_type_object_name_for_constraint(constraint));
+                        let reset_value = Value::package(Symbol::intern(&nominal));
+                        return Err(runtime::utils::definite_type_check_assignment_error(
+                            name,
+                            constraint,
+                            &reset_value,
+                        ));
+                    }
+                    // A subset (named or anon-from-`where`) whose base is `:D` does not
+                    // require an initializer — only an explicit `:D` smiley on the
+                    // declared type does. Skip when no initializer is required.
+                    if self.constraint_requires_initializer(constraint) {
+                        // The constraint reached here already stored (the declaration
+                        // applied any `use variables` pragma), so `implicit` cannot be
+                        // recovered at this site — the TypeCheck opcode path reports it.
+                        return Err(RuntimeError::missing_initializer(
+                            constraint, "variable", None,
+                        ));
+                    }
+                }
+                // A Nil ASSIGNED to a typed scalar resets it to its type object
+                // (`my Str $x = "a"; $x = Nil` leaves `$x === Str`). The reset must
+                // happen in the STORE: a routine lexical's constraint is env-scoped
+                // (`SetVarTypeScoped`), invisible to the read paths' global-map
+                // probe — which deliberately leaves a genuinely-Nil `= Nil`
+                // parameter default as Nil — so the stored value itself must carry
+                // the type object. Binds keep the Nil (`:=` stores the value as
+                // is), and an `is default(...)` value takes over the Nil read.
+                if val.is_nil()
+                    && !is_bind
+                    && !scalar_bind
+                    && constraint != "Nil"
+                    && self.var_default(name).is_none()
+                {
+                    // `constraint` is the variable's own declared constraint (or
+                    // its attribute's), which the by-name read inside
+                    // `typed_scalar_nil_seed_value` would only fetch -- and copy --
+                    // again.
+                    val = self.typed_scalar_nil_seed_value_with_base(constraint, None);
+                } else {
+                    // A `:=` bind stores a `ContainerRef` cell (e.g. `my Offset $o := @a[$i]`
+                    // aliases the array element). The type constraint applies to the
+                    // *contained* value, so deref the cell before matching -- otherwise the
+                    // check inspects the container itself and reports the bogus "got Any".
+                    // Only the (rare) bind path derefs; the common assignment path borrows
+                    // `val` directly with no clone.
+                    let binding = is_bind || scalar_bind;
+                    let bind_derefed = if binding && val.is_proxy_value() {
+                        // A typed bind checks the Proxy's current value, but must
+                        // still install the Proxy itself as the new container.
+                        // `Mu` accepts anything, so Rakudo never looks at the
+                        // value there: `my Mu $x := Proxy.new(...)` does not FETCH
+                        // (AttrX::Mooish binds its AttrProxy to `my Mu $attr-var`).
+                        if constraint == "Mu" {
+                            None
+                        } else {
+                            Some(self.auto_fetch_proxy(&val)?)
+                        }
+                    } else {
+                        binding.then(|| val.deref_container())
+                    };
+                    let check_val = bind_derefed.as_ref().unwrap_or(&val);
+                    // A plain `int`/`str`/`num` constraint met by a value already
+                    // carrying that tag: the match, the coercion and the native
+                    // wrap below are all the identity for it (the proof is
+                    // `native_typed_store_is_identity`'s, minus the slot's baked
+                    // constraint, which this path reads from the env instead), and
+                    // `TypeCheck` does not vouch native declarations, so
+                    // `decl_typechecked` never spares them. ~420 instructions per
+                    // `my int $x = ...` (#12151).
+                    let native_identity = !binding
+                        && matches!(
+                            (constraint, val.view()),
+                            ("int" | "int64", ValueView::Int(_))
+                                | ("str", ValueView::Str(_))
+                                | ("num" | "num64", ValueView::Num(_))
+                        )
                         && self.registry().subsets.is_empty();
-                // A sigilless alias of a typed `@`/`%` variable carries the
-                // variable's *element* type (`alias_param_declared_type`), so
-                // its element stores are checked through the alias; storing
-                // the Array/Hash itself back into the name after
-                // `SigillessAggregateStore` filled it (which checked each
-                // element) is not a scalar store of that type (#20802).
-                let sigilless_aggregate_restore = !binding
-                    && name.starts_with('\\')
-                    && Self::is_sigilless_assignable_aggregate(check_val);
-                if !native_int_store
+                    // A sized native int (`int32`, `uint8`, ...) admits every
+                    // `Int` (the general checker's `is_native_int_type` arm) and
+                    // coerces it to itself; only the overflow wrap below changes
+                    // it. The generic match was ~2.3k instructions per store in a
+                    // C-port's `int32` arithmetic (Timezones::ZoneInfo, #15079).
+                    let native_int_store = native_identity
+                        || !binding
+                            && matches!(val.view(), ValueView::Int(_))
+                            && crate::runtime::native_types::is_native_int_type(constraint)
+                            && self.registry().subsets.is_empty();
+                    // A sigilless alias of a typed `@`/`%` variable carries the
+                    // variable's *element* type (`alias_param_declared_type`), so
+                    // its element stores are checked through the alias; storing
+                    // the Array/Hash itself back into the name after
+                    // `SigillessAggregateStore` filled it (which checked each
+                    // element) is not a scalar store of that type (#20802).
+                    let sigilless_aggregate_restore = !binding
+                        && name.starts_with('\\')
+                        && Self::is_sigilless_assignable_aggregate(check_val);
+                    if !native_int_store
                     && !decl_typechecked
                     && !sigilless_aggregate_restore
                     && (!check_val.is_nil() || binding)
                     // A subset's `where` that throws raises its exception.
                     && !self.type_matches_value_checked(constraint, check_val)?
-                {
-                    return Err(if binding {
-                        self.type_check_binding_failure(constraint, check_val)
-                    } else {
-                        self.type_check_assignment_failure(name, constraint, check_val)
-                    });
+                    {
+                        return Err(if binding {
+                            self.type_check_binding_failure(constraint, check_val)
+                        } else {
+                            self.type_check_assignment_failure(name, constraint, check_val)
+                        });
+                    }
+                    // The adjacent `TypeCheck` that vouched for the value
+                    // (`decl_typechecked`) already ran this coercion on it as its
+                    // last step, and stored the result we just popped.
+                    if !(native_int_store
+                        || decl_typechecked
+                        || val.is_nil()
+                        || binding && val.is_proxy_value())
+                    {
+                        val = loan_env!(self, try_coerce_value_for_constraint(constraint, val))?;
+                    }
+                    // Wrap native integer values on assignment (overflow wrapping).
+                    // A vouched-for declaration is never native: `TypeCheck`'s
+                    // native arms validate and return without vouching.
+                    if !native_identity && !decl_typechecked {
+                        val = Self::wrap_native_int_by_constraint(constraint, val)?;
+                    }
                 }
-                // The adjacent `TypeCheck` that vouched for the value
-                // (`decl_typechecked`) already ran this coercion on it as its
-                // last step, and stored the result we just popped.
-                if !(native_int_store
-                    || decl_typechecked
-                    || val.is_nil()
-                    || binding && val.is_proxy_value())
-                {
-                    val = loan_env!(self, try_coerce_value_for_constraint(constraint, val))?;
-                }
-                // Wrap native integer values on assignment (overflow wrapping).
-                // A vouched-for declaration is never native: `TypeCheck`'s
-                // native arms validate and return without vouching.
-                if !native_identity && !decl_typechecked {
-                    val = Self::wrap_native_int_by_constraint(constraint, val)?;
-                }
-            }
-        } else if !is_bind
-            && !is_rebind
-            && !is_constant
-            && !scalar_bind
-            && !param_raw_bind
-            && !stores_into_proxy
-            && (!is_vardecl || has_explicit_initializer)
-        {
-            // Untyped scalar: assigning Nil resets it to the default type
-            // object Any (`$x = Nil` / `my $x = Nil` leave `$x === Any`,
-            // S02-types/nil.t 21). Only a declaration WITHOUT an explicit
-            // initializer keeps the synthesized-Nil path — that default is
-            // load-bearing across the compiler's shadow-slot/closure-cell
-            // machinery (PLAN 8.5 step 3). Bind/rebind, constant, and raw
-            // parameter stores keep their RHS value, including the native
-            // null that NQP uses for a missing hash key. The reset guard is a
-            // no-op for `@`/`%` containers and internal temps.
-            val = self.reset_nil_untyped_scalar(name, val);
-        }
-        if !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&') {
-            self.check_scalar_attr_where_on_assign(name, &val)?;
-        }
-        // Only enforce sigilless-readonly when this is NOT a new variable
-        // declaration (my $x = ...).  A `my` decl creates a fresh variable
-        // that shadows the sigilless one, so it must not be blocked. Skipped
-        // outright when no `__mutsu_sigilless_*` key has ever been created, so a
-        // program with no sigilless/`:=` binding pays no `format!` per store.
-        if !is_vardecl
-            && self.sigilless_slot_readonly_marked(code, idx)
-            && let Some(alias_sym) = code.alias_sym(idx)
-            && !matches!(
-                self.env().get_sym(alias_sym).map(Value::view),
-                Some(ValueView::Str(_))
-            )
-        {
-            return Err(RuntimeError::assignment_ro(None));
-        }
-        if !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&') {
-            loan_env!(self, reset_atomic_var_key(name));
-        }
-        // When rebinding a variable (`$x := expr`), remove any existing
-        // bind pairs where this slot was the source. Rebinding replaces the
-        // binding, so previously derived readonly state must stop tracking it
-        // too; the new source's readonly state is installed below, and a bind
-        // to an immutable value already installed its own above.
-        if is_rebind {
-            // ...except the marking THIS rebind just made above: `$v := 42`
-            // binds `$v` to an immutable value, so a later `$v = 5` must die
-            // ("Cannot assign to an immutable value"). Clearing it here undid
-            // the bind's own decision and let the assignment through (#9277).
-            // A bind to a bare type object (`$v := IB`, #9730) is the same
-            // shape with a different wording and needs the same exception.
-            if !self.no_readonly_vars()
-                && !bind_marks_immutable
-                && !bind_marks_non_scalar_container
-                && !bind_marks_type_object
+            } else if !is_bind
+                && !is_rebind
+                && !is_constant
+                && !scalar_bind
+                && !param_raw_bind
+                && !stores_into_proxy
+                && (!is_vardecl || has_explicit_initializer)
             {
-                self.unmark_readonly(name);
+                // Untyped scalar: assigning Nil resets it to the default type
+                // object Any (`$x = Nil` / `my $x = Nil` leave `$x === Any`,
+                // S02-types/nil.t 21). Only a declaration WITHOUT an explicit
+                // initializer keeps the synthesized-Nil path — that default is
+                // load-bearing across the compiler's shadow-slot/closure-cell
+                // machinery (PLAN 8.5 step 3). Bind/rebind, constant, and raw
+                // parameter stores keep their RHS value, including the native
+                // null that NQP uses for a missing hash key. The reset guard is a
+                // no-op for `@`/`%` containers and internal temps.
+                val = self.reset_nil_untyped_scalar(name, val);
             }
-            if crate::env::sigilless_readonly_keys_possible() {
+            if !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&') {
+                self.check_scalar_attr_where_on_assign(name, &val)?;
+            }
+            // Only enforce sigilless-readonly when this is NOT a new variable
+            // declaration (my $x = ...).  A `my` decl creates a fresh variable
+            // that shadows the sigilless one, so it must not be blocked. Skipped
+            // outright when no `__mutsu_sigilless_*` key has ever been created, so a
+            // program with no sigilless/`:=` binding pays no `format!` per store.
+            if !is_vardecl
+                && self.sigilless_slot_readonly_marked(code, idx)
+                && let Some(alias_sym) = code.alias_sym(idx)
+                && !matches!(
+                    self.env().get_sym(alias_sym).map(Value::view),
+                    Some(ValueView::Str(_))
+                )
+            {
+                return Err(RuntimeError::assignment_ro(None));
+            }
+            if !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&') {
+                loan_env!(self, reset_atomic_var_key(name));
+            }
+            // When rebinding a variable (`$x := expr`), remove any existing
+            // bind pairs where this slot was the source. Rebinding replaces the
+            // binding, so previously derived readonly state must stop tracking it
+            // too; the new source's readonly state is installed below, and a bind
+            // to an immutable value already installed its own above.
+            if is_rebind {
+                // ...except the marking THIS rebind just made above: `$v := 42`
+                // binds `$v` to an immutable value, so a later `$v = 5` must die
+                // ("Cannot assign to an immutable value"). Clearing it here undid
+                // the bind's own decision and let the assignment through (#9277).
+                // A bind to a bare type object (`$v := IB`, #9730) is the same
+                // shape with a different wording and needs the same exception.
+                if !self.no_readonly_vars()
+                    && !bind_marks_immutable
+                    && !bind_marks_non_scalar_container
+                    && !bind_marks_type_object
+                {
+                    self.unmark_readonly(name);
+                }
+                if crate::env::sigilless_readonly_keys_possible() {
+                    let readonly_key = runtime::sigilless_readonly_key(name);
+                    self.env_mut().remove_sym(readonly_key);
+                }
+                // A rebind re-points THIS name, so it also leaves whatever it was
+                // bound to: drop the pairs where it is the target and its own
+                // FORWARD alias (`alias::z = y` from `my $z := $y`). Otherwise the
+                // alias-chain walk after the store writes the new binding into the
+                // old source (`$z := 5` turned `$y` into 5, #9357). A rebind whose
+                // source is a variable re-records its forward alias just below
+                // (the `bind_source` arm).
+                self.local_bind_pairs
+                    .retain(|&(source, target)| source != idx && target != idx);
+                if crate::env::closure_meta_keys_possible()
+                    && let Some(sym) = code.alias_sym(idx)
+                {
+                    self.env_mut().remove_sym(sym);
+                }
+                // Also remove env-based aliases that point TO this variable, so
+                // GetLocal alias-following doesn't read the new value -- and the
+                // aliaser's own readonly marks, which were only true BECAUSE it
+                // aliased this (now stale) binding: both the sigilless-readonly
+                // env marker (`readonly_kind` propagation's boolean companion)
+                // and the `readonly_vars` kind that propagation copied
+                // (`mark_readonly_with(name, kind)`, a few dozen lines above this
+                // store's own version of it). Leaving either behind orphaned the
+                // aliaser from its alias: the aliaser's OWN next `:=` rebind hit
+                // the sigilless-readonly check's signal for "bound to a bare
+                // value with no alias" (readonly-but-no-Str-alias) and was
+                // wrongly refused, even though the rebind was a legitimate
+                // replacement (#9730, `roast/S12-class/mro-6e.t`).
+                let mut aliases_to_remove = Vec::new();
+                let prefix = "__mutsu_sigilless_alias::";
+                for (k, v) in self.env().iter() {
+                    if let Some(var_name) = k.strip_prefix_str(prefix)
+                        && let ValueView::Str(target) = v.view()
+                        && target.as_str() == name
+                    {
+                        aliases_to_remove.push((
+                            *k,
+                            runtime::sigilless_readonly_key(&var_name),
+                            var_name,
+                        ));
+                    }
+                }
+                for (alias_key, readonly_key, var_name) in aliases_to_remove {
+                    self.env_mut().remove_sym(alias_key);
+                    self.env_mut().remove_sym(readonly_key);
+                    self.unmark_readonly(&var_name);
+                }
+            }
+            if let Some(source_name) = bind_source {
+                let alias_key = runtime::sigilless_alias_key(name);
+                let resolved_source = self.resolve_sigilless_alias_source_name(&source_name);
+                // The write path walks `__mutsu_sigilless_alias::<name>` hop by hop, so
+                // recording the *immediate* source keeps every intermediate name on the
+                // path. Pre-resolving straight to the chain's root skips them, and an
+                // `is rw` parameter is itself an alias of the caller's variable: in
+                // `sub f($x is rw) { my $c := $x; $c = 3 }` the source `x` resolved to
+                // the caller's `v`, a name with no slot in this frame, so neither `$x`
+                // nor the caller was ever updated. Redirect only when the immediate
+                // source really is a local here; otherwise keep the resolved root, as
+                // before (the walk reaches it either way).
+                let alias_target = if source_name != resolved_source
+                    && code.locals.iter().any(|n| n == &source_name)
+                {
+                    source_name.clone()
+                } else {
+                    resolved_source.clone()
+                };
+                self.env_mut()
+                    .insert_sym_noting(alias_key, Value::str(alias_target));
+                // Binding aliases the source, so the target inherits its readonly-ness:
+                // `sub f($ro) { my $c := $ro; $c = 3 }` is an assignment to a readonly
+                // variable, exactly as `$ro = 3` would be. Writing an unconditional
+                // `False` here made the alias writable and silently dropped the store.
+                // (The SetGlobal bind path already propagates this.)
+                let source_kind = self.readonly_kind(&resolved_source);
                 let readonly_key = runtime::sigilless_readonly_key(name);
-                self.env_mut().remove_sym(readonly_key);
-            }
-            // A rebind re-points THIS name, so it also leaves whatever it was
-            // bound to: drop the pairs where it is the target and its own
-            // FORWARD alias (`alias::z = y` from `my $z := $y`). Otherwise the
-            // alias-chain walk after the store writes the new binding into the
-            // old source (`$z := 5` turned `$y` into 5, #9357). A rebind whose
-            // source is a variable re-records its forward alias just below
-            // (the `bind_source` arm).
-            self.local_bind_pairs
-                .retain(|&(source, target)| source != idx && target != idx);
-            if crate::env::closure_meta_keys_possible()
-                && let Some(sym) = code.alias_sym(idx)
-            {
-                self.env_mut().remove_sym(sym);
-            }
-            // Also remove env-based aliases that point TO this variable, so
-            // GetLocal alias-following doesn't read the new value -- and the
-            // aliaser's own readonly marks, which were only true BECAUSE it
-            // aliased this (now stale) binding: both the sigilless-readonly
-            // env marker (`readonly_kind` propagation's boolean companion)
-            // and the `readonly_vars` kind that propagation copied
-            // (`mark_readonly_with(name, kind)`, a few dozen lines above this
-            // store's own version of it). Leaving either behind orphaned the
-            // aliaser from its alias: the aliaser's OWN next `:=` rebind hit
-            // the sigilless-readonly check's signal for "bound to a bare
-            // value with no alias" (readonly-but-no-Str-alias) and was
-            // wrongly refused, even though the rebind was a legitimate
-            // replacement (#9730, `roast/S12-class/mro-6e.t`).
-            let mut aliases_to_remove = Vec::new();
-            let prefix = "__mutsu_sigilless_alias::";
-            for (k, v) in self.env().iter() {
-                if let Some(var_name) = k.strip_prefix_str(prefix)
-                    && let ValueView::Str(target) = v.view()
-                    && target.as_str() == name
+                if source_kind.is_some() {
+                    self.env_mut().insert_sym_noting(readonly_key, Value::TRUE);
+                } else if crate::env::sigilless_readonly_keys_possible()
+                    && self.env().contains_key_sym(readonly_key)
                 {
-                    aliases_to_remove.push((
-                        *k,
-                        runtime::sigilless_readonly_key(&var_name),
-                        var_name,
-                    ));
+                    // A writable bind must not inherit an earlier same-named
+                    // binding's marker, but it must not CREATE one either. Every
+                    // reader of this key tests for `Bool(true)` specifically
+                    // (`name_is_readonly_binding_for`, `CheckReadOnly`,
+                    // `exec_capture_var_cell_op`), so a stored `False` and an absent
+                    // key are the same answer -- while the `False` additionally
+                    // armed the monotonic `SIGILLESS_READONLY_KEY_SEEN` latch for
+                    // the rest of the process.
+                    //
+                    // That latch gates `name_is_readonly_binding_for`, which every
+                    // `++`/`--`/`OP=` and every `CheckReadOnly` consults, each miss
+                    // costing a `format!`ed, `Symbol::intern`ed env probe. So one
+                    // ordinary `my $x := $y` -- a binding that is not readonly at
+                    // all, and whose marker was `False` -- taxed every
+                    // read-modify-write in the program. Writing the key only when it
+                    // is genuinely `True` leaves a program that never bound a
+                    // readonly name paying nothing.
+                    self.env_mut().remove_sym(readonly_key);
                 }
-            }
-            for (alias_key, readonly_key, var_name) in aliases_to_remove {
-                self.env_mut().remove_sym(alias_key);
-                self.env_mut().remove_sym(readonly_key);
-                self.unmark_readonly(&var_name);
-            }
-        }
-        if let Some(source_name) = bind_source {
-            let alias_key = runtime::sigilless_alias_key(name);
-            let resolved_source = self.resolve_sigilless_alias_source_name(&source_name);
-            // The write path walks `__mutsu_sigilless_alias::<name>` hop by hop, so
-            // recording the *immediate* source keeps every intermediate name on the
-            // path. Pre-resolving straight to the chain's root skips them, and an
-            // `is rw` parameter is itself an alias of the caller's variable: in
-            // `sub f($x is rw) { my $c := $x; $c = 3 }` the source `x` resolved to
-            // the caller's `v`, a name with no slot in this frame, so neither `$x`
-            // nor the caller was ever updated. Redirect only when the immediate
-            // source really is a local here; otherwise keep the resolved root, as
-            // before (the walk reaches it either way).
-            let alias_target = if source_name != resolved_source
-                && code.locals.iter().any(|n| n == &source_name)
-            {
-                source_name.clone()
-            } else {
-                resolved_source.clone()
-            };
-            self.env_mut()
-                .insert_sym_noting(alias_key, Value::str(alias_target));
-            // Binding aliases the source, so the target inherits its readonly-ness:
-            // `sub f($ro) { my $c := $ro; $c = 3 }` is an assignment to a readonly
-            // variable, exactly as `$ro = 3` would be. Writing an unconditional
-            // `False` here made the alias writable and silently dropped the store.
-            // (The SetGlobal bind path already propagates this.)
-            let source_kind = self.readonly_kind(&resolved_source);
-            let readonly_key = runtime::sigilless_readonly_key(name);
-            if source_kind.is_some() {
-                self.env_mut().insert_sym_noting(readonly_key, Value::TRUE);
-            } else if crate::env::sigilless_readonly_keys_possible()
-                && self.env().contains_key_sym(readonly_key)
-            {
-                // A writable bind must not inherit an earlier same-named
-                // binding's marker, but it must not CREATE one either. Every
-                // reader of this key tests for `Bool(true)` specifically
-                // (`name_is_readonly_binding_for`, `CheckReadOnly`,
-                // `exec_capture_var_cell_op`), so a stored `False` and an absent
-                // key are the same answer -- while the `False` additionally
-                // armed the monotonic `SIGILLESS_READONLY_KEY_SEEN` latch for
-                // the rest of the process.
-                //
-                // That latch gates `name_is_readonly_binding_for`, which every
-                // `++`/`--`/`OP=` and every `CheckReadOnly` consults, each miss
-                // costing a `format!`ed, `Symbol::intern`ed env probe. So one
-                // ordinary `my $x := $y` -- a binding that is not readonly at
-                // all, and whose marker was `False` -- taxed every
-                // read-modify-write in the program. Writing the key only when it
-                // is genuinely `True` leaves a program that never bound a
-                // readonly name paying nothing.
-                self.env_mut().remove_sym(readonly_key);
-            }
-            if let Some(kind) = source_kind {
-                self.mark_readonly_with(name, kind);
-            }
-            self.mark_sigilless_alias_seen();
-            // Create a shared ContainerRef for cross-scope binding (source in
-            // outer call frame) OR same-scope rebinding (`:=` on existing vars).
-            // ContainerRef ensures bidirectional container sharing: writing to
-            // either variable updates both, matching Raku's binding semantics.
-            // The topic (`_`) and the arg pseudo-vars are a fresh per-call binding
-            // on EVERY routine frame (see the `is_routine` reset in
-            // `vm_call_named_inner.rs`), not a genuine lexical any one ancestor
-            // frame "owns" — so `contains_key` is trivially true for almost every
-            // frame on the stack. Treating that as "the source lives in an outer
-            // frame" made a plain `my $ex := $_;` (as `Test.rakumod`'s `throws-like`
-            // does inside its `CATCH { default { ... } }`) promote `_` itself to a
-            // shared `ContainerRef` cell and splice that cell into EVERY ancestor
-            // frame's own saved env below — permanently corrupting an unrelated
-            // caller's topic with the bound value. A `:=` bind only needs to
-            // capture `_`'s CURRENT referent in the target name; `_` itself must
-            // never be promoted or written back into any ancestor frame.
-            let is_percall_pseudo_var = matches!(resolved_source.as_str(), "_" | "@_" | "%_" | "!");
-            // A `__mutsu_bind_index_ref_N` source is excluded for the reason
-            // given at `synthetic_index_source`: it denotes nothing of its own,
-            // so there is no "source variable" for an ancestor frame to own —
-            // and the tag is numbered per COMPILATION UNIT, so two unrelated
-            // routines routinely mint the same name. Chained call envs then let
-            // a callee's lookup find a CALLER's temp under it, and this
-            // promotion adopted that stale cell as the bind's container: a
-            // rebind (`$root := $root{$k}`) silently kept naming the container
-            // the key was looked up in instead of the deferred entry, so a
-            // recursive path-walking routine descended into itself one step per
-            // path element (Config::TOML's `pwd`, #7539). Only frames that
-            // chain env at all could hit it, which is why the same routine
-            // behaved correctly with a signature of plain scalars (those take
-            // the slot-only light call path).
-            let source_in_same_scope = code.locals.iter().any(|n| n == &resolved_source);
-            // A class/role body statement runs as its own chunk through
-            // `run_nested`, which starts with an empty `call_frames`: the
-            // enclosing scope's `my $z` is then visible only through `env`, so
-            // no saved frame env can vouch for it. It is still an outer
-            // lexical, and `class E { my $w := $z }` must share its cell, or
-            // the alias degrades to a by-name write that a later `$z = 5`
-            // never reaches (#11086).
-            let source_in_enclosing_decl_scope = !self.lexicals.nested_capture_owners.is_empty()
-                && !source_in_same_scope
-                && self.env().contains_key(&resolved_source);
-            // A file-scope lexical of the running routine's own compunit (a
-            // module routine reading its module's `my`) is an outer variable
-            // too, but no frame env vouches for it: it lives only in the
-            // compunit's lexical store (#11797).
-            let source_in_unit_store = !source_in_same_scope
-                && !is_percall_pseudo_var
-                && !synthetic_index_source
-                && self.unit_lexical_slot(&resolved_source, None).is_some();
-            let source_in_outer_frame = !is_percall_pseudo_var
-                && !synthetic_index_source
-                && (source_in_enclosing_decl_scope
-                    || source_in_unit_store
-                    || self
-                        .call_frames
-                        .iter()
-                        .any(|f| f.saved_env.contains_key(&resolved_source)));
-            // `my @a := @$n` deref-bind (Slice 2c): the parser conflates `@$n`
-            // (deref of a scalar `$n` that holds an array by reference) with the
-            // array variable `@n`. When no `@n`/`%n` container value exists at
-            // runtime but a same-named scalar holds a shared `ContainerRef` cell
-            // (a value-alias `my $n = @z` — Slice 2a), bind to THAT cell so `@a`
-            // shares the very container `$n`/`@z` references, not a fresh copy.
-            // Gate on the runtime value of `@n` (not its presence in the
-            // function-wide `code.locals`, which a `my @n` in a *sibling* block
-            // would spuriously satisfy via `source_in_same_scope`).
-            let source_resolves_to_container = matches!(
-                self.env().get(&resolved_source).map(Value::view),
-                Some(ValueView::Array(..) | ValueView::Hash(..) | ValueView::ContainerRef(_))
-            );
-            let scalar_source: Option<String> = if source_resolves_to_container {
-                None
-            } else {
-                resolved_source
-                    .strip_prefix(['@', '%'])
-                    .filter(|bare| {
-                        matches!(
-                            self.env().get(bare).map(Value::view),
-                            Some(ValueView::ContainerRef(_))
-                        )
-                    })
-                    .map(str::to_string)
-            };
-            let effective_source = scalar_source
-                .clone()
-                .unwrap_or_else(|| resolved_source.clone());
-            // Frame-ownership gate for the ancestor-frame splice below. MUST be
-            // read here, before either bind branch writes the shared container
-            // into the env under the source's name — that write would make the
-            // own-tier half of the test trivially true. See
-            // `bind_source_is_own_frame_lexical`.
-            let resolved_source_is_own_lexical = self.bind_source_is_own_frame_lexical(
-                code,
-                &source_name,
-                &resolved_source,
-                bind_source_slot,
-            );
-            let effective_source_is_own_lexical = if effective_source == resolved_source {
-                resolved_source_is_own_lexical
-            } else {
-                self.bind_source_is_own_frame_lexical(
+                if let Some(kind) = source_kind {
+                    self.mark_readonly_with(name, kind);
+                }
+                self.mark_sigilless_alias_seen();
+                // Create a shared ContainerRef for cross-scope binding (source in
+                // outer call frame) OR same-scope rebinding (`:=` on existing vars).
+                // ContainerRef ensures bidirectional container sharing: writing to
+                // either variable updates both, matching Raku's binding semantics.
+                // The topic (`_`) and the arg pseudo-vars are a fresh per-call binding
+                // on EVERY routine frame (see the `is_routine` reset in
+                // `vm_call_named_inner.rs`), not a genuine lexical any one ancestor
+                // frame "owns" — so `contains_key` is trivially true for almost every
+                // frame on the stack. Treating that as "the source lives in an outer
+                // frame" made a plain `my $ex := $_;` (as `Test.rakumod`'s `throws-like`
+                // does inside its `CATCH { default { ... } }`) promote `_` itself to a
+                // shared `ContainerRef` cell and splice that cell into EVERY ancestor
+                // frame's own saved env below — permanently corrupting an unrelated
+                // caller's topic with the bound value. A `:=` bind only needs to
+                // capture `_`'s CURRENT referent in the target name; `_` itself must
+                // never be promoted or written back into any ancestor frame.
+                let is_percall_pseudo_var =
+                    matches!(resolved_source.as_str(), "_" | "@_" | "%_" | "!");
+                // A `__mutsu_bind_index_ref_N` source is excluded for the reason
+                // given at `synthetic_index_source`: it denotes nothing of its own,
+                // so there is no "source variable" for an ancestor frame to own —
+                // and the tag is numbered per COMPILATION UNIT, so two unrelated
+                // routines routinely mint the same name. Chained call envs then let
+                // a callee's lookup find a CALLER's temp under it, and this
+                // promotion adopted that stale cell as the bind's container: a
+                // rebind (`$root := $root{$k}`) silently kept naming the container
+                // the key was looked up in instead of the deferred entry, so a
+                // recursive path-walking routine descended into itself one step per
+                // path element (Config::TOML's `pwd`, #7539). Only frames that
+                // chain env at all could hit it, which is why the same routine
+                // behaved correctly with a signature of plain scalars (those take
+                // the slot-only light call path).
+                let source_in_same_scope = code.locals.iter().any(|n| n == &resolved_source);
+                // A class/role body statement runs as its own chunk through
+                // `run_nested`, which starts with an empty `call_frames`: the
+                // enclosing scope's `my $z` is then visible only through `env`, so
+                // no saved frame env can vouch for it. It is still an outer
+                // lexical, and `class E { my $w := $z }` must share its cell, or
+                // the alias degrades to a by-name write that a later `$z = 5`
+                // never reaches (#11086).
+                let source_in_enclosing_decl_scope =
+                    !self.lexicals.nested_capture_owners.is_empty()
+                        && !source_in_same_scope
+                        && self.env().contains_key(&resolved_source);
+                // A file-scope lexical of the running routine's own compunit (a
+                // module routine reading its module's `my`) is an outer variable
+                // too, but no frame env vouches for it: it lives only in the
+                // compunit's lexical store (#11797).
+                let source_in_unit_store = !source_in_same_scope
+                    && !is_percall_pseudo_var
+                    && !synthetic_index_source
+                    && self.unit_lexical_slot(&resolved_source, None).is_some();
+                let source_in_outer_frame = !is_percall_pseudo_var
+                    && !synthetic_index_source
+                    && (source_in_enclosing_decl_scope
+                        || source_in_unit_store
+                        || self
+                            .call_frames
+                            .iter()
+                            .any(|f| f.saved_env.contains_key(&resolved_source)));
+                // `my @a := @$n` deref-bind (Slice 2c): the parser conflates `@$n`
+                // (deref of a scalar `$n` that holds an array by reference) with the
+                // array variable `@n`. When no `@n`/`%n` container value exists at
+                // runtime but a same-named scalar holds a shared `ContainerRef` cell
+                // (a value-alias `my $n = @z` — Slice 2a), bind to THAT cell so `@a`
+                // shares the very container `$n`/`@z` references, not a fresh copy.
+                // Gate on the runtime value of `@n` (not its presence in the
+                // function-wide `code.locals`, which a `my @n` in a *sibling* block
+                // would spuriously satisfy via `source_in_same_scope`).
+                let source_resolves_to_container = matches!(
+                    self.env().get(&resolved_source).map(Value::view),
+                    Some(ValueView::Array(..) | ValueView::Hash(..) | ValueView::ContainerRef(_))
+                );
+                let scalar_source: Option<String> = if source_resolves_to_container {
+                    None
+                } else {
+                    resolved_source
+                        .strip_prefix(['@', '%'])
+                        .filter(|bare| {
+                            matches!(
+                                self.env().get(bare).map(Value::view),
+                                Some(ValueView::ContainerRef(_))
+                            )
+                        })
+                        .map(str::to_string)
+                };
+                let effective_source = scalar_source
+                    .clone()
+                    .unwrap_or_else(|| resolved_source.clone());
+                // Frame-ownership gate for the ancestor-frame splice below. MUST be
+                // read here, before either bind branch writes the shared container
+                // into the env under the source's name — that write would make the
+                // own-tier half of the test trivially true. See
+                // `bind_source_is_own_frame_lexical`.
+                let resolved_source_is_own_lexical = self.bind_source_is_own_frame_lexical(
                     code,
                     &source_name,
-                    &effective_source,
+                    &resolved_source,
                     bind_source_slot,
-                )
-            };
-            // For a deref-bind via a promoted scalar (`my @a := @$n` / `my %h :=
-            // %$m`, Slice 2c), the sigilless alias set above points at the
-            // sigil'd source (`@n`/`%m`) which has no container value — only the
-            // bare scalar (`n`/`m`) holds the shared cell. Redirect the alias to
-            // that effective source so a later element write (`@a[0]=`, `%h<k>=`,
-            // which resolves the target *through* the alias) reaches the shared
-            // cell rather than autovivifying a fresh, detached container.
-            if scalar_source.is_some() {
-                self.env_mut()
-                    .insert_sym_noting(alias_key, Value::str(effective_source.clone()));
-                self.mark_sigilless_alias_seen();
-            }
-            // Whole-container `:=` bind (`my @b := @a`, `my %h2 := %h`,
-            // `my $ref := @a`): share a single `ContainerRef` cell between the
-            // source and target so mutations through either alias (push,
-            // element assignment) are observed by both, as in Raku. Without
-            // this the two slots only share the inner `Arc`, and a COW mutation
-            // (`.push`) detaches them. (Mirrors the element-bind cell pattern in
-            // the index-assign path; the cell IS the alias so no
-            // `local_bind_pairs` entry is recorded.)
-            let val_is_container = matches!(
-                val.view(),
-                ValueView::Array(..) | ValueView::Hash(..) | ValueView::ContainerRef(_)
-            );
-            if val_is_container
-                && (source_in_same_scope || source_in_outer_frame || scalar_source.is_some())
-                && !name.starts_with('&')
-            {
-                // Reuse the source's existing cell if it already has one (so a
-                // third alias `my @c := @b` joins the same cell); otherwise wrap
-                // the bound value in a fresh cell. ADR-0024: also check the
-                // mainline capture store — an intervening frame's own
-                // identically-named local can shadow the source in the plain
-                // `env` lookup right above (see `mainline_lexical_cell`).
-                let source_is_attr_slot =
-                    Self::bind_source_is_attr_slot(code, bind_source_slot, &effective_source);
-                let cell = match val.view() {
-                    ValueView::ContainerRef(arc) => arc.clone(),
-                    // The attribute's own container, read through its slot:
-                    // a by-name probe would find a caller's binding.
-                    _ if source_is_attr_slot => {
-                        crate::gc::Gc::new(crate::value::ContainerCell::new(val.clone()))
-                    }
-                    _ => match self.env().get(&effective_source).map(Value::view) {
-                        Some(ValueView::ContainerRef(arc)) => arc.clone(),
-                        _ => self
-                            .mainline_lexical_cell(&effective_source)
-                            .unwrap_or_else(|| {
-                                crate::gc::Gc::new(crate::value::ContainerCell::new(val.clone()))
-                            }),
-                    },
+                );
+                let effective_source_is_own_lexical = if effective_source == resolved_source {
+                    resolved_source_is_own_lexical
+                } else {
+                    self.bind_source_is_own_frame_lexical(
+                        code,
+                        &source_name,
+                        &effective_source,
+                        bind_source_slot,
+                    )
                 };
-                // A source that holds a binding cell (`binding_cell_of`, #9237)
-                // is bound through to its container: the new name aliases the
-                // container, not the source's binding, so a later rebind of the
-                // source (`$src := ...` re-seats the binding cell's content)
-                // leaves it alone (#11797). The source itself keeps the binding
-                // cell wherever it is recorded below.
-                let source_binding_cell =
-                    Self::binding_cell_of(&Value::container_ref(cell.clone()))
-                        .map(|_| Value::container_ref(cell.clone()));
-                let cell =
-                    match Self::innermost_container(Value::container_ref(cell.clone())).view() {
+                // For a deref-bind via a promoted scalar (`my @a := @$n` / `my %h :=
+                // %$m`, Slice 2c), the sigilless alias set above points at the
+                // sigil'd source (`@n`/`%m`) which has no container value — only the
+                // bare scalar (`n`/`m`) holds the shared cell. Redirect the alias to
+                // that effective source so a later element write (`@a[0]=`, `%h<k>=`,
+                // which resolves the target *through* the alias) reaches the shared
+                // cell rather than autovivifying a fresh, detached container.
+                if scalar_source.is_some() {
+                    self.env_mut()
+                        .insert_sym_noting(alias_key, Value::str(effective_source.clone()));
+                    self.mark_sigilless_alias_seen();
+                }
+                // Whole-container `:=` bind (`my @b := @a`, `my %h2 := %h`,
+                // `my $ref := @a`): share a single `ContainerRef` cell between the
+                // source and target so mutations through either alias (push,
+                // element assignment) are observed by both, as in Raku. Without
+                // this the two slots only share the inner `Arc`, and a COW mutation
+                // (`.push`) detaches them. (Mirrors the element-bind cell pattern in
+                // the index-assign path; the cell IS the alias so no
+                // `local_bind_pairs` entry is recorded.)
+                let val_is_container = matches!(
+                    val.view(),
+                    ValueView::Array(..) | ValueView::Hash(..) | ValueView::ContainerRef(_)
+                );
+                if val_is_container
+                    && (source_in_same_scope || source_in_outer_frame || scalar_source.is_some())
+                    && !name.starts_with('&')
+                {
+                    // Reuse the source's existing cell if it already has one (so a
+                    // third alias `my @c := @b` joins the same cell); otherwise wrap
+                    // the bound value in a fresh cell. ADR-0024: also check the
+                    // mainline capture store — an intervening frame's own
+                    // identically-named local can shadow the source in the plain
+                    // `env` lookup right above (see `mainline_lexical_cell`).
+                    let source_is_attr_slot =
+                        Self::bind_source_is_attr_slot(code, bind_source_slot, &effective_source);
+                    let cell = match val.view() {
+                        ValueView::ContainerRef(arc) => arc.clone(),
+                        // The attribute's own container, read through its slot:
+                        // a by-name probe would find a caller's binding.
+                        _ if source_is_attr_slot => {
+                            crate::gc::Gc::new(crate::value::ContainerCell::new(val.clone()))
+                        }
+                        _ => match self.env().get(&effective_source).map(Value::view) {
+                            Some(ValueView::ContainerRef(arc)) => arc.clone(),
+                            _ => self
+                                .mainline_lexical_cell(&effective_source)
+                                .unwrap_or_else(|| {
+                                    crate::gc::Gc::new(crate::value::ContainerCell::new(
+                                        val.clone(),
+                                    ))
+                                }),
+                        },
+                    };
+                    // A source that holds a binding cell (`binding_cell_of`, #9237)
+                    // is bound through to its container: the new name aliases the
+                    // container, not the source's binding, so a later rebind of the
+                    // source (`$src := ...` re-seats the binding cell's content)
+                    // leaves it alone (#11797). The source itself keeps the binding
+                    // cell wherever it is recorded below.
+                    let source_binding_cell =
+                        Self::binding_cell_of(&Value::container_ref(cell.clone()))
+                            .map(|_| Value::container_ref(cell.clone()));
+                    let cell = match Self::innermost_container(Value::container_ref(cell.clone()))
+                        .view()
+                    {
                         ValueView::ContainerRef(inner) => inner.clone(),
                         _ => cell,
                     };
-                // A bound `@`/`%` variable adopts the *source* container's
-                // declared element/key type, not its own (`my Int %a; my Cool
-                // %b := %a` ⇒ `%b.of` is `Int`). Propagate the inner container's
-                // embedded type metadata to this variable's constraint (same as
-                // the typed-bind propagation at the end of the slow path, which
-                // the early return below skips).
-                if name.starts_with('@') || name.starts_with('%') {
-                    let inner = cell
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .clone();
-                    // Untyped source: `None` clears any declared constraint
-                    // inherited from this variable's own declaration so it does
-                    // not over-constrain the shared container.
-                    let constraint = self.bound_container_constraint(name, &inner);
-                    self.loan_env_for(|i| i.set_var_bound_type_constraint(name, constraint));
-                }
-                let container = Value::container_ref(cell);
-                // What the SOURCE's own stores hold: its binding cell when it
-                // has one, else the shared container.
-                let source_container = source_binding_cell.unwrap_or_else(|| container.clone());
-                self.locals[idx] = container.clone();
-                if let Some(source_idx) =
-                    Self::bind_source_local_slot(code, bind_source_slot, &effective_source)
-                {
-                    self.locals[source_idx] = source_container.clone();
-                    self.flush_local_to_env(code, source_idx);
-                }
-                self.set_env_with_main_alias(&effective_source, source_container.clone());
-                // Propagate the shared cell into saved call frames so the
-                // binding survives method returns (env restore) without
-                // reverting to a stale value (same as the scalar path below).
-                // See `propagate_bind_to_ancestor_frames`'s doc comment for
-                // what actually carries the binding across the call chain.
-                self.propagate_bind_to_ancestor_frames(
-                    &effective_source,
-                    effective_source_is_own_lexical,
-                    &source_container,
-                );
-                self.set_env_with_main_alias(name, container.clone());
-                self.flush_local_to_env(code, idx);
-                return Ok(());
-            }
-            // Record local-slot binding pair for write propagation.
-            // Only record if the source is also a local in the same code unit,
-            // so cross-scope name collisions do not cause spurious propagation.
-            if is_vardecl
-                && let Some(source_idx) = code.locals.iter().position(|n| n == &resolved_source)
-                && source_idx != idx
-                && !self.local_bind_pairs.contains(&(source_idx, idx))
-            {
-                // A declaration in a loop body re-runs per iteration; one pair
-                // per (source, target) is enough.
-                self.local_bind_pairs.push((source_idx, idx));
-            }
-            // Only use ContainerRef for same-scope rebind when the value is a
-            // simple scalar (not a type object, array, hash, etc.)
-            // A `Package` (type object) is NOT excluded here, unlike the
-            // other reference-ish shapes. This whole branch runs only for a
-            // bind whose source is a VARIABLE (`bind_source`), and an
-            // uninitialized scalar holds its type object -- `my $a` holds
-            // `Any`, `my Int $c` holds `Int`. Treating that as "not a simple
-            // scalar" skipped the cell promotion, so the alias bound the bare
-            // type object and every write through it was refused as a store
-            // into an immutable package: `my $a; my \x := $a; x = 5` died
-            // where raku assigns, and `my Int $c; my \x := $c; x = "s"` gave
-            // `X::Assignment::RO` instead of a type-check failure. Binding a
-            // type object LITERAL (`my \x := Int`) is a different shape --
-            // no source variable, so `bind_source` is `None` and it never
-            // reaches here; it stays correctly immutable.
-            let val_is_simple_scalar = !matches!(
-                val.view(),
-                ValueView::Array(..) | ValueView::Hash(..) | ValueView::Sub(..)
-            );
-            // A same-scope DECLARATION bind (`my $t := $s`, `my \x := $s`) of a
-            // plain scalar used to fall through to the `local_bind_pairs` slot
-            // pair above, which is frame-local: it reconciles the two slots
-            // inside the declaring frame only. So `$t = 42` written from a
-            // stored closure landed on the closure's own by-name copy (the
-            // alias read back as 42 while the source stayed unchanged), and a
-            // read of `$t` inside a closure saw the value frozen at capture
-            // time. The `is_rebind` twin one line up already promotes the pair
-            // to a shared `ContainerRef` cell and gets every one of those
-            // shapes right, so the declaration form takes the same route.
-            // `is_percall_pseudo_var` is excluded for the reason spelled out at
-            // its definition: `my $ex := $_` must capture the topic's current
-            // referent, never promote `_` itself into a shared cell.
-            let decl_bind_same_scope_scalar = is_vardecl
-                && source_in_same_scope
-                && val_is_simple_scalar
-                && !is_percall_pseudo_var;
-            // A package-qualified source (`my $r := $P::v`) that already lives
-            // in a shared cell (`DeclareOurScalar`) is bound to THAT cell, so
-            // the cell's declared constraint checks every write through the
-            // alias (ADR-0042). Without this the alias fell through to the
-            // by-name sigilless-alias write, which replaced the package entry
-            // with the raw value: `$r = "a"` slipped past `our Int $v`, and
-            // the cell (and with it the constraint) was gone for good (#10411).
-            //
-            // The same holds for an unqualified DECLARATION bind whose source
-            // this frame reaches only by name, already celled by the frame that
-            // owns it: a class body's `my $w := $z` runs as its own chunk, and
-            // the class registration boxes the declaring frame's `$z` before
-            // the body runs; a role body's is deferred to composition, and the
-            // role registration boxed `$z` at declaration time. Binding to that
-            // cell keeps `$w`, `$z` and the methods that capture `$w` on one
-            // container (#10682, #11087); the by-name alias fallback only
-            // forwarded writes and left reads stale.
-            let env_source_cell = !source_in_same_scope
-                && val_is_simple_scalar
-                && !is_percall_pseudo_var
-                && !synthetic_index_source
-                && (is_vardecl || crate::qualified::is_qualified(Symbol::intern(&resolved_source)))
-                && self
-                    .env()
-                    .get(&resolved_source)
-                    .is_some_and(Value::is_container_ref);
-            // A raw/rw parameter bound to a caller variable that no saved frame
-            // env vouches for (a mainline lexical on the call that first reaches
-            // it): the binder already minted the shared cell for the caller's
-            // variable and installed it under its name, and the parameter is a
-            // sigilless alias of that name. Binding something to the parameter
-            // (`$!attr := $param`) must join that cell, or the bound name keeps
-            // a snapshot the caller's variable never sees (#15708).
-            let param_alias_cell = !source_in_same_scope
-                && val_is_simple_scalar
-                && !is_percall_pseudo_var
-                && !synthetic_index_source
-                && resolved_source != source_name
-                && self
-                    .env()
-                    .get(&resolved_source)
-                    .is_some_and(Value::is_container_ref);
-            if (source_in_outer_frame
-                || (is_rebind && source_in_same_scope && val_is_simple_scalar)
-                || decl_bind_same_scope_scalar
-                || env_source_cell
-                || param_alias_cell)
-                && !name.starts_with('@')
-                && !name.starts_with('%')
-                && !name.starts_with('&')
-            {
-                // Reuse the source's existing cell when it already has one, so a
-                // further bind joins the same cell instead of minting a rival.
-                // Reading the source derefs its cell, so `val` is the plain value
-                // and the `ContainerRef` arm below cannot catch this: without the
-                // lookup, `my $c := $x; my $d := $c` gave `$d` a fresh cell and cut
-                // it off from `$x`'s, so a write through `$d` never reached `$x`
-                // (nor, for an rw param, the caller). Mirrors the whole-container
-                // bind path, which already reuses the source cell.
-                // A source that is a variable of this frame (it has a slot here)
-                // keeps its cell in that slot or in this frame's own overlay:
-                // the rest of the env chain holds its callers, whose
-                // same-named variable is another binding. Taking that cell
-                // aliased the two -- under recursion, a method's `$!t` with
-                // the outer invocant's attribute, which the write-back then
-                // stored into the inner object (#12478).
-                let source_is_frame_local =
-                    Self::bind_source_local_slot(code, bind_source_slot, &resolved_source)
-                        .is_some();
-                let source_cell =
-                    Self::bind_source_local_slot(code, bind_source_slot, &source_name)
-                        .and_then(|s| match self.locals[s].view() {
-                            ValueView::ContainerRef(arc) => Some(arc.clone()),
-                            _ => None,
-                        })
-                        .or_else(|| {
-                            let env_entry = if source_is_frame_local {
-                                self.env().overlay_get(&resolved_source)
-                            } else {
-                                self.env().get(&resolved_source)
-                            };
-                            match env_entry.map(Value::view) {
-                                Some(ValueView::ContainerRef(arc)) => Some(arc.clone()),
-                                _ => None,
-                            }
-                        })
-                        // ADR-0024: an intervening frame's own identically-named
-                        // local (e.g. a raw-captured constructor parameter that
-                        // happens to share a mainline lexical's bare name) can
-                        // shadow the source in both lookups above; fall back to
-                        // the mainline capture store before minting a
-                        // disconnected cell.
-                        .or_else(|| self.mainline_lexical_cell(&resolved_source));
-                // A source that holds a binding cell (`binding_cell_of`, #9237)
-                // is bound through to its container: the new name aliases the
-                // container, not the source's binding, so a later rebind of the
-                // source leaves it alone. The source's own slot and env entry
-                // keep the binding cell -- they already reach this container.
-                let source_cell = source_cell.map(|arc| {
-                    match Self::innermost_container(Value::container_ref(arc.clone())).view() {
-                        ValueView::ContainerRef(inner) => inner.clone(),
-                        _ => arc,
+                    // A bound `@`/`%` variable adopts the *source* container's
+                    // declared element/key type, not its own (`my Int %a; my Cool
+                    // %b := %a` ⇒ `%b.of` is `Int`). Propagate the inner container's
+                    // embedded type metadata to this variable's constraint (same as
+                    // the typed-bind propagation at the end of the slow path, which
+                    // the early return below skips).
+                    if name.starts_with('@') || name.starts_with('%') {
+                        let inner = cell
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .clone();
+                        // Untyped source: `None` clears any declared constraint
+                        // inherited from this variable's own declaration so it does
+                        // not over-constrain the shared container.
+                        let constraint = self.bound_container_constraint(name, &inner);
+                        self.loan_env_for(|i| i.set_var_bound_type_constraint(name, constraint));
                     }
-                });
-                // The source's binding cell can live in its own slot, in the
-                // compunit's lexical store (a mainline lexical a named sub
-                // reads, ADR-0024) or in an env tier; wherever it is, the bind
-                // leaves it there (#11797).
-                let source_keeps_binding_cell =
-                    Self::bind_source_local_slot(code, bind_source_slot, &resolved_source)
-                        .is_some_and(|s| Self::binding_cell_of(&self.locals[s]).is_some())
-                        || self
-                            .unit_lexical_slot(&resolved_source, None)
-                            .is_some_and(|slot| Self::binding_cell_of(&slot).is_some())
-                        || self
-                            .env()
-                            .get(&resolved_source)
-                            .is_some_and(|slot| Self::binding_cell_of(slot).is_some());
-                // A scalar attribute (`my $x := $!t`) lives on its invocant:
-                // the bind aliases the attribute's own cell there, and the
-                // binding is not published under `!t` in any env tier. A
-                // callee's code reads `$!t` of ITS invocant, and an env entry
-                // of this frame's would shadow that for every frame called
-                // from here (#12478).
-                let attr_home_cell = if !resolved_source.starts_with(['@', '%', '&'])
-                    && !val.is_container_ref()
-                    && let Some((bare, _)) = crate::value::attr_twigil_base(&resolved_source)
-                {
-                    self.try_promote_attr_container_named(code, bare)
-                } else {
-                    None
-                };
-                let source_is_attr_home = attr_home_cell.is_some();
-                let container = match (val.view(), source_cell) {
-                    _ if let Some(cell) = attr_home_cell => cell,
-                    // `val` can be the source's binding cell itself (a
-                    // `WrapVarRef` of a mainline lexical carries the raw cell):
-                    // bind to the container behind it, as `source_cell` does.
-                    (ValueView::ContainerRef(_), _) => Self::innermost_container(val.clone()),
-                    (_, Some(arc)) => {
-                        // A cell the source was boxed into without its declared
-                        // type (promoted before the type was recorded) gets it
-                        // here, so a write through the new alias is checked.
-                        if crate::value::lookup_container_constraint(&arc).is_none()
-                            && !resolved_source.starts_with(['@', '%', '&'])
-                            && let Some(ty) = self.var_type_constraint(&resolved_source)
-                        {
-                            let display = if resolved_source.starts_with('$') {
-                                resolved_source.clone()
-                            } else {
-                                format!("${}", resolved_source)
-                            };
-                            crate::value::register_container_constraint_named(&arc, &ty, &display);
-                        }
-                        Value::container_ref(arc)
-                    }
-                    _ => {
-                        // A freshly minted cell must inherit the SOURCE
-                        // variable's declared `of`-type: from here on the cell,
-                        // not the name, is what every write to either alias
-                        // reaches, so a name-keyed check would never run again
-                        // for a write arriving from another frame (`my Int $a;
-                        // my \x := $a; my &blk = sub { x = "s" }` used to
-                        // assign through unchecked). This is the same
-                        // constraint-belongs-to-the-container rule as ADR-0042,
-                        // applied at the promotion site.
-                        let fresh = val.clone().into_container_ref();
-                        if let ValueView::ContainerRef(arc) = fresh.view()
-                            && let Some(ty) = self.var_type_constraint(&resolved_source)
-                        {
-                            // Env keys drop the `$` for a scalar; the error text
-                            // spells the variable the way the source does.
-                            let display = if resolved_source.starts_with(['$', '@', '%', '&']) {
-                                resolved_source.clone()
-                            } else {
-                                format!("${}", resolved_source)
-                            };
-                            crate::value::register_container_constraint_named(&arc, &ty, &display);
-                        }
-                        if let ValueView::ContainerRef(arc) = fresh.view() {
-                            self.register_container_cell_default_for_name(&arc, &resolved_source);
-                        }
-                        // The same promotion, so `my $alias := $plain` hands an
-                        // integer atomic a cell that says it is untyped (#12007).
-                        self.mark_fresh_cell_declared_untyped(&fresh, &resolved_source);
-                        fresh
-                    }
-                };
-                self.locals[idx] = container.clone();
-                // `my $alias := $src` binds the new name to `$src`'s Scalar,
-                // so the alias is exactly as writable as that container: decide
-                // the shared cell writable when the source is, as a fresh `my`
-                // declaration does (`decide_declared_binding_writable`). A
-                // nested routine writing `$alias` by name then asks the cell,
-                // not the name-keyed registry, which may hold a caller's
-                // same-named readonly parameter (ADR-11142 §2.3, #11539). A
-                // readonly source (a parameter) is left undecided, so the
-                // registry keeps refusing writes through its alias; a cell that
-                // already carries a decision keeps it.
-                if is_vardecl
-                    && let ValueView::ContainerRef(cell) = container.view()
-                    && cell.binding_decision().is_none()
-                    && self.readonly_kind(&resolved_source).is_none()
-                {
-                    cell.set_binding_decision(None);
-                }
-                // Update source in locals if present
-                if !source_keeps_binding_cell
-                    && let Some(source_idx) =
-                        Self::bind_source_local_slot(code, bind_source_slot, &resolved_source)
-                {
-                    self.locals[source_idx] = container.clone();
-                    if !source_is_attr_home {
+                    let container = Value::container_ref(cell);
+                    // What the SOURCE's own stores hold: its binding cell when it
+                    // has one, else the shared container.
+                    let source_container = source_binding_cell.unwrap_or_else(|| container.clone());
+                    self.locals[idx] = container.clone();
+                    if let Some(source_idx) =
+                        Self::bind_source_local_slot(code, bind_source_slot, &effective_source)
+                    {
+                        self.locals[source_idx] = source_container.clone();
                         self.flush_local_to_env(code, source_idx);
                     }
-                }
-                // Carry the binding to wherever the SOURCE actually lives.
-                //
-                // When the source is a file-scope lexical of the running
-                // routine's own compunit (or a mainline lexical it captured,
-                // ADR-0024), that store IS the source's home: rebind it there
-                // and do neither of the two by-name routes below. Both of them
-                // would otherwise deposit this cell in an intervening CALLER's
-                // env tier, where a same-named `my` of the caller's -- a
-                // genuinely independent variable -- picks it up through the
-                // `GetLocal` lazy-sync and the two become one container
-                // (`t/free-var-bind-does-not-alias-caller-lexical.t`):
-                //
-                // * the bare `env` insert lands in this frame's own overlay,
-                //   which the call-return merge copies into the caller's tier
-                //   for every name that is not a callee local;
-                // * the ancestor splice looks for the innermost frame whose
-                //   `saved_env` owns the name in its own tier -- and a caller
-                //   that re-declared the name has exactly such an entry, the
-                //   `Nil` marker `exec_set_local_op_inner`'s redeclaration
-                //   guard writes to say "this is a FRESH binding, do not
-                //   inherit the outer cell". That marker means the opposite of
-                //   what the splice reads it as.
-                if !source_keeps_binding_cell
-                    && !source_is_attr_home
-                    && !self.unit_scope_lexical_bind(&resolved_source, &container)
-                {
-                    // Update source in env
-                    self.env_mut()
-                        .insert(resolved_source.clone(), container.clone());
-                    // Propagate ContainerRef to all saved call frame envs so the
-                    // binding survives method returns (env restore) and a later
-                    // restore doesn't overwrite with stale values. See
-                    // `propagate_bind_to_ancestor_frames`'s doc comment for what
-                    // actually carries the binding across the call chain.
+                    self.set_env_with_main_alias(&effective_source, source_container.clone());
+                    // Propagate the shared cell into saved call frames so the
+                    // binding survives method returns (env restore) without
+                    // reverting to a stale value (same as the scalar path below).
+                    // See `propagate_bind_to_ancestor_frames`'s doc comment for
+                    // what actually carries the binding across the call chain.
                     self.propagate_bind_to_ancestor_frames(
-                        &resolved_source,
-                        resolved_source_is_own_lexical,
-                        &container,
+                        &effective_source,
+                        effective_source_is_own_lexical,
+                        &source_container,
                     );
-                    // No ancestor frame is on the stack for a class-body
-                    // chunk: the declaring frame's slot adopts the cell when
-                    // the registration op drains the caller-var writeback.
-                    if source_in_enclosing_decl_scope {
-                        self.record_caller_var_writeback(&resolved_source);
-                    }
+                    self.set_env_with_main_alias(name, container.clone());
+                    self.flush_local_to_env(code, idx);
+                    break 'store Ok(());
                 }
-                // Propagate ContainerRef to aliased attribute locals (e.g., when
-                // binding sigilless `$x`, also update `!x` so attribute writeback picks it up).
-                let alias_key_for_target = runtime::sigilless_alias_key(name);
-                if let Some(alias_target) =
+                // Record local-slot binding pair for write propagation.
+                // Only record if the source is also a local in the same code unit,
+                // so cross-scope name collisions do not cause spurious propagation.
+                if is_vardecl
+                    && let Some(source_idx) = code.locals.iter().position(|n| n == &resolved_source)
+                    && source_idx != idx
+                    && !self.local_bind_pairs.contains(&(source_idx, idx))
+                {
+                    // A declaration in a loop body re-runs per iteration; one pair
+                    // per (source, target) is enough.
+                    self.local_bind_pairs.push((source_idx, idx));
+                }
+                // Only use ContainerRef for same-scope rebind when the value is a
+                // simple scalar (not a type object, array, hash, etc.)
+                // A `Package` (type object) is NOT excluded here, unlike the
+                // other reference-ish shapes. This whole branch runs only for a
+                // bind whose source is a VARIABLE (`bind_source`), and an
+                // uninitialized scalar holds its type object -- `my $a` holds
+                // `Any`, `my Int $c` holds `Int`. Treating that as "not a simple
+                // scalar" skipped the cell promotion, so the alias bound the bare
+                // type object and every write through it was refused as a store
+                // into an immutable package: `my $a; my \x := $a; x = 5` died
+                // where raku assigns, and `my Int $c; my \x := $c; x = "s"` gave
+                // `X::Assignment::RO` instead of a type-check failure. Binding a
+                // type object LITERAL (`my \x := Int`) is a different shape --
+                // no source variable, so `bind_source` is `None` and it never
+                // reaches here; it stays correctly immutable.
+                let val_is_simple_scalar = !matches!(
+                    val.view(),
+                    ValueView::Array(..) | ValueView::Hash(..) | ValueView::Sub(..)
+                );
+                // A same-scope DECLARATION bind (`my $t := $s`, `my \x := $s`) of a
+                // plain scalar used to fall through to the `local_bind_pairs` slot
+                // pair above, which is frame-local: it reconciles the two slots
+                // inside the declaring frame only. So `$t = 42` written from a
+                // stored closure landed on the closure's own by-name copy (the
+                // alias read back as 42 while the source stayed unchanged), and a
+                // read of `$t` inside a closure saw the value frozen at capture
+                // time. The `is_rebind` twin one line up already promotes the pair
+                // to a shared `ContainerRef` cell and gets every one of those
+                // shapes right, so the declaration form takes the same route.
+                // `is_percall_pseudo_var` is excluded for the reason spelled out at
+                // its definition: `my $ex := $_` must capture the topic's current
+                // referent, never promote `_` itself into a shared cell.
+                let decl_bind_same_scope_scalar = is_vardecl
+                    && source_in_same_scope
+                    && val_is_simple_scalar
+                    && !is_percall_pseudo_var;
+                // A package-qualified source (`my $r := $P::v`) that already lives
+                // in a shared cell (`DeclareOurScalar`) is bound to THAT cell, so
+                // the cell's declared constraint checks every write through the
+                // alias (ADR-0042). Without this the alias fell through to the
+                // by-name sigilless-alias write, which replaced the package entry
+                // with the raw value: `$r = "a"` slipped past `our Int $v`, and
+                // the cell (and with it the constraint) was gone for good (#10411).
+                //
+                // The same holds for an unqualified DECLARATION bind whose source
+                // this frame reaches only by name, already celled by the frame that
+                // owns it: a class body's `my $w := $z` runs as its own chunk, and
+                // the class registration boxes the declaring frame's `$z` before
+                // the body runs; a role body's is deferred to composition, and the
+                // role registration boxed `$z` at declaration time. Binding to that
+                // cell keeps `$w`, `$z` and the methods that capture `$w` on one
+                // container (#10682, #11087); the by-name alias fallback only
+                // forwarded writes and left reads stale.
+                let env_source_cell = !source_in_same_scope
+                    && val_is_simple_scalar
+                    && !is_percall_pseudo_var
+                    && !synthetic_index_source
+                    && (is_vardecl
+                        || crate::qualified::is_qualified(Symbol::intern(&resolved_source)))
+                    && self
+                        .env()
+                        .get(&resolved_source)
+                        .is_some_and(Value::is_container_ref);
+                // A raw/rw parameter bound to a caller variable that no saved frame
+                // env vouches for (a mainline lexical on the call that first reaches
+                // it): the binder already minted the shared cell for the caller's
+                // variable and installed it under its name, and the parameter is a
+                // sigilless alias of that name. Binding something to the parameter
+                // (`$!attr := $param`) must join that cell, or the bound name keeps
+                // a snapshot the caller's variable never sees (#15708).
+                let param_alias_cell = !source_in_same_scope
+                    && val_is_simple_scalar
+                    && !is_percall_pseudo_var
+                    && !synthetic_index_source
+                    && resolved_source != source_name
+                    && self
+                        .env()
+                        .get(&resolved_source)
+                        .is_some_and(Value::is_container_ref);
+                if (source_in_outer_frame
+                    || (is_rebind && source_in_same_scope && val_is_simple_scalar)
+                    || decl_bind_same_scope_scalar
+                    || env_source_cell
+                    || param_alias_cell)
+                    && !name.starts_with('@')
+                    && !name.starts_with('%')
+                    && !name.starts_with('&')
+                {
+                    // Reuse the source's existing cell when it already has one, so a
+                    // further bind joins the same cell instead of minting a rival.
+                    // Reading the source derefs its cell, so `val` is the plain value
+                    // and the `ContainerRef` arm below cannot catch this: without the
+                    // lookup, `my $c := $x; my $d := $c` gave `$d` a fresh cell and cut
+                    // it off from `$x`'s, so a write through `$d` never reached `$x`
+                    // (nor, for an rw param, the caller). Mirrors the whole-container
+                    // bind path, which already reuses the source cell.
+                    // A source that is a variable of this frame (it has a slot here)
+                    // keeps its cell in that slot or in this frame's own overlay:
+                    // the rest of the env chain holds its callers, whose
+                    // same-named variable is another binding. Taking that cell
+                    // aliased the two -- under recursion, a method's `$!t` with
+                    // the outer invocant's attribute, which the write-back then
+                    // stored into the inner object (#12478).
+                    let source_is_frame_local =
+                        Self::bind_source_local_slot(code, bind_source_slot, &resolved_source)
+                            .is_some();
+                    let source_cell =
+                        Self::bind_source_local_slot(code, bind_source_slot, &source_name)
+                            .and_then(|s| match self.locals[s].view() {
+                                ValueView::ContainerRef(arc) => Some(arc.clone()),
+                                _ => None,
+                            })
+                            .or_else(|| {
+                                let env_entry = if source_is_frame_local {
+                                    self.env().overlay_get(&resolved_source)
+                                } else {
+                                    self.env().get(&resolved_source)
+                                };
+                                match env_entry.map(Value::view) {
+                                    Some(ValueView::ContainerRef(arc)) => Some(arc.clone()),
+                                    _ => None,
+                                }
+                            })
+                            // ADR-0024: an intervening frame's own identically-named
+                            // local (e.g. a raw-captured constructor parameter that
+                            // happens to share a mainline lexical's bare name) can
+                            // shadow the source in both lookups above; fall back to
+                            // the mainline capture store before minting a
+                            // disconnected cell.
+                            .or_else(|| self.mainline_lexical_cell(&resolved_source));
+                    // A source that holds a binding cell (`binding_cell_of`, #9237)
+                    // is bound through to its container: the new name aliases the
+                    // container, not the source's binding, so a later rebind of the
+                    // source leaves it alone. The source's own slot and env entry
+                    // keep the binding cell -- they already reach this container.
+                    let source_cell = source_cell.map(|arc| {
+                        match Self::innermost_container(Value::container_ref(arc.clone())).view() {
+                            ValueView::ContainerRef(inner) => inner.clone(),
+                            _ => arc,
+                        }
+                    });
+                    // The source's binding cell can live in its own slot, in the
+                    // compunit's lexical store (a mainline lexical a named sub
+                    // reads, ADR-0024) or in an env tier; wherever it is, the bind
+                    // leaves it there (#11797).
+                    let source_keeps_binding_cell =
+                        Self::bind_source_local_slot(code, bind_source_slot, &resolved_source)
+                            .is_some_and(|s| Self::binding_cell_of(&self.locals[s]).is_some())
+                            || self
+                                .unit_lexical_slot(&resolved_source, None)
+                                .is_some_and(|slot| Self::binding_cell_of(&slot).is_some())
+                            || self
+                                .env()
+                                .get(&resolved_source)
+                                .is_some_and(|slot| Self::binding_cell_of(slot).is_some());
+                    // A scalar attribute (`my $x := $!t`) lives on its invocant:
+                    // the bind aliases the attribute's own cell there, and the
+                    // binding is not published under `!t` in any env tier. A
+                    // callee's code reads `$!t` of ITS invocant, and an env entry
+                    // of this frame's would shadow that for every frame called
+                    // from here (#12478).
+                    let attr_home_cell = if !resolved_source.starts_with(['@', '%', '&'])
+                        && !val.is_container_ref()
+                        && let Some((bare, _)) = crate::value::attr_twigil_base(&resolved_source)
+                    {
+                        self.try_promote_attr_container_named(code, bare)
+                    } else {
+                        None
+                    };
+                    let source_is_attr_home = attr_home_cell.is_some();
+                    let container = match (val.view(), source_cell) {
+                        _ if let Some(cell) = attr_home_cell => cell,
+                        // `val` can be the source's binding cell itself (a
+                        // `WrapVarRef` of a mainline lexical carries the raw cell):
+                        // bind to the container behind it, as `source_cell` does.
+                        (ValueView::ContainerRef(_), _) => Self::innermost_container(val.clone()),
+                        (_, Some(arc)) => {
+                            // A cell the source was boxed into without its declared
+                            // type (promoted before the type was recorded) gets it
+                            // here, so a write through the new alias is checked.
+                            if crate::value::lookup_container_constraint(&arc).is_none()
+                                && !resolved_source.starts_with(['@', '%', '&'])
+                                && let Some(ty) = self.var_type_constraint(&resolved_source)
+                            {
+                                let display = if resolved_source.starts_with('$') {
+                                    resolved_source.clone()
+                                } else {
+                                    format!("${}", resolved_source)
+                                };
+                                crate::value::register_container_constraint_named(
+                                    &arc, &ty, &display,
+                                );
+                            }
+                            Value::container_ref(arc)
+                        }
+                        _ => {
+                            // A freshly minted cell must inherit the SOURCE
+                            // variable's declared `of`-type: from here on the cell,
+                            // not the name, is what every write to either alias
+                            // reaches, so a name-keyed check would never run again
+                            // for a write arriving from another frame (`my Int $a;
+                            // my \x := $a; my &blk = sub { x = "s" }` used to
+                            // assign through unchecked). This is the same
+                            // constraint-belongs-to-the-container rule as ADR-0042,
+                            // applied at the promotion site.
+                            let fresh = val.clone().into_container_ref();
+                            if let ValueView::ContainerRef(arc) = fresh.view()
+                                && let Some(ty) = self.var_type_constraint(&resolved_source)
+                            {
+                                // Env keys drop the `$` for a scalar; the error text
+                                // spells the variable the way the source does.
+                                let display = if resolved_source.starts_with(['$', '@', '%', '&']) {
+                                    resolved_source.clone()
+                                } else {
+                                    format!("${}", resolved_source)
+                                };
+                                crate::value::register_container_constraint_named(
+                                    &arc, &ty, &display,
+                                );
+                            }
+                            if let ValueView::ContainerRef(arc) = fresh.view() {
+                                self.register_container_cell_default_for_name(
+                                    &arc,
+                                    &resolved_source,
+                                );
+                            }
+                            // The same promotion, so `my $alias := $plain` hands an
+                            // integer atomic a cell that says it is untyped (#12007).
+                            self.mark_fresh_cell_declared_untyped(&fresh, &resolved_source);
+                            fresh
+                        }
+                    };
+                    self.locals[idx] = container.clone();
+                    // `my $alias := $src` binds the new name to `$src`'s Scalar,
+                    // so the alias is exactly as writable as that container: decide
+                    // the shared cell writable when the source is, as a fresh `my`
+                    // declaration does (`decide_declared_binding_writable`). A
+                    // nested routine writing `$alias` by name then asks the cell,
+                    // not the name-keyed registry, which may hold a caller's
+                    // same-named readonly parameter (ADR-11142 §2.3, #11539). A
+                    // readonly source (a parameter) is left undecided, so the
+                    // registry keeps refusing writes through its alias; a cell that
+                    // already carries a decision keeps it.
+                    if is_vardecl
+                        && let ValueView::ContainerRef(cell) = container.view()
+                        && cell.binding_decision().is_none()
+                        && self.readonly_kind(&resolved_source).is_none()
+                    {
+                        cell.set_binding_decision(None);
+                    }
+                    // Update source in locals if present
+                    if !source_keeps_binding_cell
+                        && let Some(source_idx) =
+                            Self::bind_source_local_slot(code, bind_source_slot, &resolved_source)
+                    {
+                        self.locals[source_idx] = container.clone();
+                        if !source_is_attr_home {
+                            self.flush_local_to_env(code, source_idx);
+                        }
+                    }
+                    // Carry the binding to wherever the SOURCE actually lives.
+                    //
+                    // When the source is a file-scope lexical of the running
+                    // routine's own compunit (or a mainline lexical it captured,
+                    // ADR-0024), that store IS the source's home: rebind it there
+                    // and do neither of the two by-name routes below. Both of them
+                    // would otherwise deposit this cell in an intervening CALLER's
+                    // env tier, where a same-named `my` of the caller's -- a
+                    // genuinely independent variable -- picks it up through the
+                    // `GetLocal` lazy-sync and the two become one container
+                    // (`t/free-var-bind-does-not-alias-caller-lexical.t`):
+                    //
+                    // * the bare `env` insert lands in this frame's own overlay,
+                    //   which the call-return merge copies into the caller's tier
+                    //   for every name that is not a callee local;
+                    // * the ancestor splice looks for the innermost frame whose
+                    //   `saved_env` owns the name in its own tier -- and a caller
+                    //   that re-declared the name has exactly such an entry, the
+                    //   `Nil` marker `exec_set_local_op_inner`'s redeclaration
+                    //   guard writes to say "this is a FRESH binding, do not
+                    //   inherit the outer cell". That marker means the opposite of
+                    //   what the splice reads it as.
+                    if !source_keeps_binding_cell
+                        && !source_is_attr_home
+                        && !self.unit_scope_lexical_bind(&resolved_source, &container)
+                    {
+                        // Update source in env
+                        self.env_mut()
+                            .insert(resolved_source.clone(), container.clone());
+                        // Propagate ContainerRef to all saved call frame envs so the
+                        // binding survives method returns (env restore) and a later
+                        // restore doesn't overwrite with stale values. See
+                        // `propagate_bind_to_ancestor_frames`'s doc comment for what
+                        // actually carries the binding across the call chain.
+                        self.propagate_bind_to_ancestor_frames(
+                            &resolved_source,
+                            resolved_source_is_own_lexical,
+                            &container,
+                        );
+                        // No ancestor frame is on the stack for a class-body
+                        // chunk: the declaring frame's slot adopts the cell when
+                        // the registration op drains the caller-var writeback.
+                        if source_in_enclosing_decl_scope {
+                            self.record_caller_var_writeback(&resolved_source);
+                        }
+                    }
+                    // Propagate ContainerRef to aliased attribute locals (e.g., when
+                    // binding sigilless `$x`, also update `!x` so attribute writeback picks it up).
+                    let alias_key_for_target = runtime::sigilless_alias_key(name);
+                    if let Some(alias_target) =
                     self.env()
                         .get_sym(alias_key_for_target)
                         .and_then(|v| match v.view() {
@@ -3530,336 +3545,336 @@ impl Interpreter {
                         code.locals.iter().rposition(|n| n == alias_target.as_str())
                     // A binding cell already reaches the container (#9237).
                     && Self::binding_cell_of(&self.locals[alias_idx]).is_none()
-                {
-                    self.locals[alias_idx] = container.clone();
-                    self.flush_local_to_env(code, alias_idx);
-                }
-                self.set_env_with_main_alias(name, container.clone());
-                // For `our` variables, persist ContainerRef in our_vars so that
-                // subsequent method calls (e.g., get_x) see the binding.
-                for (slot, qualified_name) in &code.our_locals {
-                    if *slot == idx {
-                        self.set_our_var(qualified_name.clone(), container.clone());
-                        self.set_our_var(name.to_string(), container.clone());
+                    {
+                        self.locals[alias_idx] = container.clone();
+                        self.flush_local_to_env(code, alias_idx);
                     }
+                    self.set_env_with_main_alias(name, container.clone());
+                    // For `our` variables, persist ContainerRef in our_vars so that
+                    // subsequent method calls (e.g., get_x) see the binding.
+                    for (slot, qualified_name) in &code.our_locals {
+                        if *slot == idx {
+                            self.set_our_var(qualified_name.clone(), container.clone());
+                            self.set_our_var(name.to_string(), container.clone());
+                        }
+                    }
+                    self.flush_local_to_env(code, idx);
+                    if name == "_" {
+                        // A nested closure can box an inline map/grep topic while
+                        // its loop is running. The cell store still has to update
+                        // the loop's source element before this early return.
+                        self.note_rw_map_topic(&val);
+                        self.write_topic_to_source_var(code, &val);
+                    }
+                    break 'store Ok(());
                 }
-                self.flush_local_to_env(code, idx);
-                if name == "_" {
-                    // A nested closure can box an inline map/grep topic while
-                    // its loop is running. The cell store still has to update
-                    // the loop's source element before this early return.
-                    self.note_rw_map_topic(&val);
-                    self.write_topic_to_source_var(code, &val);
-                }
-                return Ok(());
             }
-        }
-        // Lazy sync: if the local is not a container but env has one (from a
-        // cross-scope `:=` or Stash.BIND-KEY binding), adopt it so the
-        // write-through below preserves shared container identity.
-        // Skip for type objects and complex values, and for a declaration: a
-        // fresh `my $a` in an inner block must not adopt the OUTER `$a`'s cell
-        // (the one an escaping closure's capture promoted it to), or its
-        // initializer is stored into -- and type-checked against -- the outer
-        // variable (#9488).
-        //
-        // A slot-only local adopts only a container of its own frame's
-        // overlay (`own_env_container_for_store`; List::Utils' `permute`).
-        if !is_bind
-            && !is_rebind
-            && !is_vardecl
-            && !self.locals[idx].is_container_ref()
-            && !matches!(
-                self.locals[idx].view(),
-                ValueView::Package(_)
-                    | ValueView::Array(..)
-                    | ValueView::Hash(..)
-                    | ValueView::Sub(..)
-                    | ValueView::Instance { .. }
-            )
-            && let Some(container) = self.own_env_container_for_store(code, idx, name, name_sym)
-        {
-            self.locals[idx] = container;
-        }
-        // A declaration never writes through a READONLY cell the slot still
-        // holds from an outer binding (`my $*H := Str` after the same frame
-        // read the outer, bound `$*H`): it makes a fresh binding instead.
-        let declares_over_readonly_cell = is_vardecl
-            && matches!(
-                self.locals[idx].view(),
-                ValueView::ContainerRef(ref arc) if arc.is_readonly()
-            );
-        // A variable bound to another variable that holds a Proxy
-        // (`my $p := $q`) shares `$q`'s cell, which holds the Proxy: the
-        // assignment reaches the same STORE (#16306).
-        let cell_held_proxy = match self.locals[idx].view() {
-            ValueView::ContainerRef(_) => {
-                let inner = self.locals[idx].deref_container();
-                (inner.is_proxy_value()
+            // Lazy sync: if the local is not a container but env has one (from a
+            // cross-scope `:=` or Stash.BIND-KEY binding), adopt it so the
+            // write-through below preserves shared container identity.
+            // Skip for type objects and complex values, and for a declaration: a
+            // fresh `my $a` in an inner block must not adopt the OUTER `$a`'s cell
+            // (the one an escaping closure's capture promoted it to), or its
+            // initializer is stored into -- and type-checked against -- the outer
+            // variable (#9488).
+            //
+            // A slot-only local adopts only a container of its own frame's
+            // overlay (`own_env_container_for_store`; List::Utils' `permute`).
+            if !is_bind
+                && !is_rebind
+                && !is_vardecl
+                && !self.locals[idx].is_container_ref()
+                && !matches!(
+                    self.locals[idx].view(),
+                    ValueView::Package(_)
+                        | ValueView::Array(..)
+                        | ValueView::Hash(..)
+                        | ValueView::Sub(..)
+                        | ValueView::Instance { .. }
+                )
+                && let Some(container) = self.own_env_container_for_store(code, idx, name, name_sym)
+            {
+                self.locals[idx] = container;
+            }
+            // A declaration never writes through a READONLY cell the slot still
+            // holds from an outer binding (`my $*H := Str` after the same frame
+            // read the outer, bound `$*H`): it makes a fresh binding instead.
+            let declares_over_readonly_cell = is_vardecl
+                && matches!(
+                    self.locals[idx].view(),
+                    ValueView::ContainerRef(ref arc) if arc.is_readonly()
+                );
+            // A variable bound to another variable that holds a Proxy
+            // (`my $p := $q`) shares `$q`'s cell, which holds the Proxy: the
+            // assignment reaches the same STORE (#16306).
+            let cell_held_proxy = match self.locals[idx].view() {
+                ValueView::ContainerRef(_) => {
+                    let inner = self.locals[idx].deref_container();
+                    (inner.is_proxy_value()
                     && matches!(inner.view(), ValueView::Proxy { storer, .. } if !storer.is_nil()))
                 .then_some(inner)
-            }
-            _ => None,
-        };
-        if !is_bind
-            && !is_rebind
-            && !scalar_bind
-            && !is_vardecl
-            && let Some(inner) = cell_held_proxy
-        {
-            if inner.is_proxy_var_object() {
-                return Err(RuntimeError::readonly_variable());
-            }
-            loan_env!(self, assign_proxy_lvalue(inner, val))?;
-            self.apply_pending_rw_writeback(code);
-            return Ok(());
-        }
-        // Write through ContainerRef in slow path: update inner value
-        if !is_bind
-            && !is_rebind
-            && !declares_over_readonly_cell
-            && let ValueView::ContainerRef(arc) = self.locals[idx].view()
-        {
-            // Slice 2a: a `=`-array-shared scalar reassigned as a whole REPLACES
-            // the slot (raku value semantics); drop the share and fall through to
-            // the plain-replace path below instead of writing through the cell.
-            let scalar = !name.starts_with('@') && !name.starts_with('%');
-            if scalar && self.is_value_share_slot(name, Some(&self.locals[idx])) {
-                self.clear_array_share_marker(name);
-                // The env entry is the SHARED cell too. Detach it now: the
-                // by-name write below would otherwise store through it into
-                // the source, and a skipped one would leave env holding a
-                // container the slot no longer does (ADR-0097 §15).
-                self.env_mut().insert(name.to_string(), val.clone());
-            } else {
-                let arc = arc.clone();
-                if scalar {
-                    let normalized = Self::normalize_scalar_assignment_value(val);
-                    // The topic aliasing a `Scalar` (an element, a `$` variable)
-                    // itemizes like any scalar store; aliasing a whole bare
-                    // `@`/`%` container (`given @a { .=reverse }`) writes back raw.
-                    val = if name == "_"
-                        && Self::topic_holds_scalar(&Value::container_ref(arc.clone()))
-                    {
-                        Self::itemize_scalar_store_value(normalized)
-                    } else {
-                        Self::itemize_scalar_store(name, normalized)
-                    };
-                    val = self.coerce_container_cell_store(&arc, val)?;
-                    Value::store_through_cell(&arc, &val);
-                } else {
-                    // Container identity (§3.1): re-apply the element/key-type
-                    // metadata so a typed native array or typed/object hash
-                    // written through its shared cell (`my @b := @a; @a = ...`,
-                    // a loop-var alias, or a scalar-container-share cell) keeps
-                    // its identity. The metadata-tagging block further below is
-                    // bypassed by this early return, so it must be applied here.
-                    let name = name.clone();
-                    let old = arc.load();
-                    let decl = self.local_store_decl(code, idx);
-                    val = if name.starts_with('%') {
-                        self.hash_container_writethrough_value(decl, &name, val, &old)?
-                    } else {
-                        self.array_container_writethrough_value(decl, &name, val, &old)?
-                    };
-                    val = self.coerce_container_cell_store(&arc, val)?;
-                    // Write back into the EXISTING backing `Gc` (instead of
-                    // swapping the cell to a fresh pointer) so any other
-                    // holder of the old container (e.g. the outer `%ao` a
-                    // loop-var `%a` is aliased to) observes this mutation.
-                    Self::cell_store_preserving_container_identity(&name, &arc, &val);
                 }
-                self.flush_local_to_env(code, idx);
-                return Ok(());
-            }
-        }
-        // If the current value is a Proxy, invoke STORE instead of overwriting.
-        // Only for an assignment: a `:=` (re)bind or a fresh declaration
-        // replaces the slot's binding, so a Proxy left there by an earlier
-        // binding of the same name (a caller's `my $r := substr-rw(...)`) must
-        // not receive the new value (#9244).
-        if !is_bind
-            && !is_rebind
-            && !scalar_bind
-            && !is_vardecl
-            && let ValueView::Proxy { storer, .. } = self.locals[idx].view()
-            && !storer.is_nil()
-        {
-            // A variable bound to the Proxy object `.VAR` hands back has no
-            // container to assign into (`my $b := $q.VAR; $b = 5`): Rakudo dies
-            // with the readonly-variable error and never calls STORE (#16299).
-            if self.locals[idx].is_proxy_var_object() {
-                return Err(RuntimeError::readonly_variable());
-            }
-            let proxy_val = self.locals[idx].clone();
-            // `SetLocal` pushes nothing: STORE only, no FETCH (#18337).
-            loan_env!(self, store_proxy_lvalue(&proxy_val, val))?;
-            // A Proxy STORE wrote the referent caller lexical by name; drain the
-            // precise retain-on-miss writeback it recorded instead of the blanket
-            // env→locals pull.
-            self.apply_pending_rw_writeback(code);
-            return Ok(());
-        }
-        // First write through a missing-key `:=` bind: materialize the path into
-        // a shared `ContainerRef` cell (phantom-entry; see
-        // `materialize_bound_slot_to_cell`).
-        if !is_bind
-            && !is_rebind
-            && matches!(self.locals[idx].view(), ValueView::HashEntryRef { .. })
-        {
-            self.materialize_bound_slot_to_cell(code, idx, val)?;
-            return Ok(());
-        }
-        // When binding a Proxy to a variable, update FETCH/STORE closures' captured envs
-        // so they can reference the Proxy by its binding variable name (simulating capture-by-ref).
-        let val = Self::update_proxy_closure_envs(val, name);
-        // Moved, not cloned: a second holder would make every later
-        // copy-on-write test on the stored container (`into_list_assignment_container`
-        // below) see it as shared and copy it element by element. A bind reads
-        // the value back from the slot, which the next block leaves untouched
-        // for a bind.
-        self.locals[idx] = val;
-        // When assigning (not binding) to an untyped hash/array variable, drop
-        // container type metadata still attached to the assigned value. The
-        // value may share its backing `Arc` with a typed source container
-        // (`my @a = @typed`), and an untyped declaration must not present its
-        // value as typed. Skip for attribute variables (.h, !h) which get
-        // typed metadata from the class definition, not the by-name lane.
-        //
-        // Also skip for a `constant %h` / `constant @a`: its `declared_type`
-        // ("Map" for a `%`-sigil list-coerced constant, per
-        // `coerce_constant_hash_value`) is the deliberate final type of the
-        // value, not stale element/key metadata inherited from a typed source.
-        // Clearing it would demote `constant %h = <a b>` back to a plain Hash.
-        if !is_bind && !is_constant {
-            let current = std::mem::replace(&mut self.locals[idx], Value::NIL);
-            self.locals[idx] = self.untyped_container_assign_value(name, name_sym, current);
-        }
-        // When binding a typed hash/array to a variable, propagate the container's
-        // type constraints to the variable so that subsequent element assignments
-        // are type-checked (e.g. `my %h := Hash[Int].new; %h<a> = "b"` should die).
-        // QuantHash values (Set/Bag/Mix) are excluded: their element typing is
-        // enforced through the container's own metadata and the ctor's key
-        // coercion, not an `Associative[ValueType]` variable constraint. Recording
-        // a Set's element type as the variable's constraint would wrongly make an
-        // untyped `my %qh` typed and block a later rebind (`%qh := Set[Int].new`).
-        if is_bind
-            && (name.starts_with('%') || name.starts_with('@'))
-            && !matches!(
-                self.locals[idx].view(),
-                ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
-            )
-        {
-            let val = self.locals[idx].clone();
-            // An untyped RHS (`@a := [1]`) clears a type left by an earlier
-            // bind; the declared constraint survives in the lane either way.
-            // Not for a container-trait declaration's internal bind marker
-            // (`my %h is BagHash = ...`, see `check_associative_bind_value`):
-            // its trait constraint is what `ApplyVarTrait` reads next.
-            let constraint = self.bound_container_constraint(name, &val);
-            if constraint.is_some() || !marks.trait_init() {
-                self.loan_env_for(|i| i.set_var_bound_type_constraint(name, constraint));
-            }
-        }
-        // Circular hash reference fixup: when assigning to a hash variable,
-        // if any values in the new hash reference the old hash (captured on the
-        // RHS before assignment), replace them with the new hash's Arc to create
-        // a true circular reference (matching Raku container semantics).
-        if name.starts_with('%') && !is_bind && !is_constant {
-            Self::fixup_circular_hash_refs(&mut self.locals[idx], &old_hash_arc);
-        }
-        // Circular array reference fixup: when assigning to an array variable,
-        // if any elements in the new array reference the old array (captured on the
-        // RHS before assignment), replace them with the new array's Arc to create
-        // a true circular reference (matching Raku container semantics).
-        if name.starts_with('@') && !is_bind && !is_constant {
-            Self::fixup_circular_array_refs(&mut self.locals[idx], &old_array_arc);
-        }
-        // Apply the variable's declared element/key type to the stored
-        // container. For hashes this embeds the metadata in `HashData` so it
-        // travels with the value through later copy-on-write; for arrays it
-        // updates the Arc-pointer side table. Done before the value is cloned
-        // and propagated to env/aliases below, so every copy carries it.
-        if (name.starts_with('@') || name.starts_with('%'))
-            && let Some(value_type) = self.slot_type_constraint(code, idx, name, name_sym)
-        {
-            let info = crate::runtime::ContainerTypeInfo {
-                declared_type: if name.starts_with('@')
-                    && crate::runtime::native_types::is_native_array_element_type(&value_type)
-                {
-                    Some(format!("array[{value_type}]"))
-                } else {
-                    None
-                },
-                value_type,
-                key_type: if name.starts_with('%') {
-                    self.slot_hash_key_constraint(code, idx, name, name_sym)
-                } else {
-                    None
-                },
-            };
-            // Through a capture cell (ADR-0055's container lane): the slot holds
-            // only the `ContainerRef`, and tagging that is a no-op — the
-            // container inside would never learn its declared element type, so
-            // `element_constraint_for` later answered `None` and a
-            // `%h is BagHash` re-assignment fell through to the plain-hash
-            // initializer.
-            let cell = match self.locals[idx].view() {
-                ValueView::ContainerRef(cell) => Some(cell.clone()),
                 _ => None,
             };
-            if let Some(cell) = cell {
-                let inner = cell.load();
-                let tagged = self.tag_container_metadata(inner, info);
-                *cell.lock().unwrap_or_else(|e| e.into_inner()) = tagged;
-            } else {
-                let stored = std::mem::replace(&mut self.locals[idx], Value::NIL);
-                self.locals[idx] = self.tag_container_metadata(stored, info);
+            if !is_bind
+                && !is_rebind
+                && !scalar_bind
+                && !is_vardecl
+                && let Some(inner) = cell_held_proxy
+            {
+                if inner.is_proxy_var_object() {
+                    return Err(RuntimeError::readonly_variable());
+                }
+                loan_env!(self, assign_proxy_lvalue(inner, val))?;
+                self.apply_pending_rw_writeback(code);
+                break 'store Ok(());
             }
-        }
-        // Container identity (§3, splice.t): copy the final container's contents
-        // back into the ORIGINAL backing `Gc` so aliases (a by-value `@a` capture
-        // in a list / a `\param`) observe this reassignment. The slot already
-        // holds the fully-shaped, metadata-tagged value; we reuse that shape but
-        // keep the original pointer. Skip when the pointer is already the same
-        // (e.g. a self-referential `@a = @a`), which needs no copy.
-        if let Some(old_gc) = &inplace_old_array
-            && let ValueView::Array(new_gc, kind) = self.locals[idx].view()
-            && !crate::gc::Gc::ptr_eq(old_gc, &new_gc)
-        {
-            let (new_gc, kind) = (new_gc.clone(), kind);
-            self.locals[idx] = Self::array_inplace_reassign(old_gc, &new_gc, kind);
-        } else if let Some(old_gc) = &inplace_old_hash
-            && let ValueView::Hash(new_gc) = self.locals[idx].view()
-            && !crate::gc::Gc::ptr_eq(old_gc, &new_gc)
-        {
-            let new_gc = new_gc.clone();
-            self.locals[idx] = Self::hash_inplace_reassign(old_gc, &new_gc);
-        } else if inplace_old_array.is_none()
-            && inplace_old_hash.is_none()
-            && !is_bind
-            && (name.starts_with('@') || name.starts_with('%'))
-        {
-            // No reusable same-typed container in the slot (a fresh `my @b = @a`
-            // declaration, or a slot that did not hold an array/hash): the `@`/`%`
-            // var must own a DISTINCT container per Raku `=` copy semantics, so
-            // detach from any shared backing `Gc`. (A reassignment whose slot
-            // already holds an array/hash goes through the in-place branches above
-            // and keeps its identity.)
-            let cur = std::mem::replace(&mut self.locals[idx], Value::NIL);
-            // The copy is a list assignment's result: no holes and none of the
-            // source's `is default` (#10360).
-            self.locals[idx] = if name.starts_with('@') {
-                cur.into_list_assignment_container()
-            } else {
-                Self::detach_shared_container(cur)
-            };
-        }
-        // A typed scalar declaration owns a scalar container even when nothing
-        // else (closure capture, `:=`, `.VAR`) would have forced boxing.  Its
-        // `of` belongs to that cell, so restoring a shadowed outer value also
-        // restores its constraint without consulting either name-keyed lane.
-        if is_vardecl
+            // Write through ContainerRef in slow path: update inner value
+            if !is_bind
+                && !is_rebind
+                && !declares_over_readonly_cell
+                && let ValueView::ContainerRef(arc) = self.locals[idx].view()
+            {
+                // Slice 2a: a `=`-array-shared scalar reassigned as a whole REPLACES
+                // the slot (raku value semantics); drop the share and fall through to
+                // the plain-replace path below instead of writing through the cell.
+                let scalar = !name.starts_with('@') && !name.starts_with('%');
+                if scalar && self.is_value_share_slot(name, Some(&self.locals[idx])) {
+                    self.clear_array_share_marker(name);
+                    // The env entry is the SHARED cell too. Detach it now: the
+                    // by-name write below would otherwise store through it into
+                    // the source, and a skipped one would leave env holding a
+                    // container the slot no longer does (ADR-0097 §15).
+                    self.env_mut().insert(name.to_string(), val.clone());
+                } else {
+                    let arc = arc.clone();
+                    if scalar {
+                        let normalized = Self::normalize_scalar_assignment_value(val);
+                        // The topic aliasing a `Scalar` (an element, a `$` variable)
+                        // itemizes like any scalar store; aliasing a whole bare
+                        // `@`/`%` container (`given @a { .=reverse }`) writes back raw.
+                        val = if name == "_"
+                            && Self::topic_holds_scalar(&Value::container_ref(arc.clone()))
+                        {
+                            Self::itemize_scalar_store_value(normalized)
+                        } else {
+                            Self::itemize_scalar_store(name, normalized)
+                        };
+                        val = self.coerce_container_cell_store(&arc, val)?;
+                        Value::store_through_cell(&arc, &val);
+                    } else {
+                        // Container identity (§3.1): re-apply the element/key-type
+                        // metadata so a typed native array or typed/object hash
+                        // written through its shared cell (`my @b := @a; @a = ...`,
+                        // a loop-var alias, or a scalar-container-share cell) keeps
+                        // its identity. The metadata-tagging block further below is
+                        // bypassed by this early return, so it must be applied here.
+                        let name = name.clone();
+                        let old = arc.load();
+                        let decl = self.local_store_decl(code, idx);
+                        val = if name.starts_with('%') {
+                            self.hash_container_writethrough_value(decl, &name, val, &old)?
+                        } else {
+                            self.array_container_writethrough_value(decl, &name, val, &old)?
+                        };
+                        val = self.coerce_container_cell_store(&arc, val)?;
+                        // Write back into the EXISTING backing `Gc` (instead of
+                        // swapping the cell to a fresh pointer) so any other
+                        // holder of the old container (e.g. the outer `%ao` a
+                        // loop-var `%a` is aliased to) observes this mutation.
+                        Self::cell_store_preserving_container_identity(&name, &arc, &val);
+                    }
+                    self.flush_local_to_env(code, idx);
+                    break 'store Ok(());
+                }
+            }
+            // If the current value is a Proxy, invoke STORE instead of overwriting.
+            // Only for an assignment: a `:=` (re)bind or a fresh declaration
+            // replaces the slot's binding, so a Proxy left there by an earlier
+            // binding of the same name (a caller's `my $r := substr-rw(...)`) must
+            // not receive the new value (#9244).
+            if !is_bind
+                && !is_rebind
+                && !scalar_bind
+                && !is_vardecl
+                && let ValueView::Proxy { storer, .. } = self.locals[idx].view()
+                && !storer.is_nil()
+            {
+                // A variable bound to the Proxy object `.VAR` hands back has no
+                // container to assign into (`my $b := $q.VAR; $b = 5`): Rakudo dies
+                // with the readonly-variable error and never calls STORE (#16299).
+                if self.locals[idx].is_proxy_var_object() {
+                    return Err(RuntimeError::readonly_variable());
+                }
+                let proxy_val = self.locals[idx].clone();
+                // `SetLocal` pushes nothing: STORE only, no FETCH (#18337).
+                loan_env!(self, store_proxy_lvalue(&proxy_val, val))?;
+                // A Proxy STORE wrote the referent caller lexical by name; drain the
+                // precise retain-on-miss writeback it recorded instead of the blanket
+                // env→locals pull.
+                self.apply_pending_rw_writeback(code);
+                break 'store Ok(());
+            }
+            // First write through a missing-key `:=` bind: materialize the path into
+            // a shared `ContainerRef` cell (phantom-entry; see
+            // `materialize_bound_slot_to_cell`).
+            if !is_bind
+                && !is_rebind
+                && matches!(self.locals[idx].view(), ValueView::HashEntryRef { .. })
+            {
+                self.materialize_bound_slot_to_cell(code, idx, val)?;
+                break 'store Ok(());
+            }
+            // When binding a Proxy to a variable, update FETCH/STORE closures' captured envs
+            // so they can reference the Proxy by its binding variable name (simulating capture-by-ref).
+            let val = Self::update_proxy_closure_envs(val, name);
+            // Moved, not cloned: a second holder would make every later
+            // copy-on-write test on the stored container (`into_list_assignment_container`
+            // below) see it as shared and copy it element by element. A bind reads
+            // the value back from the slot, which the next block leaves untouched
+            // for a bind.
+            self.locals[idx] = val;
+            // When assigning (not binding) to an untyped hash/array variable, drop
+            // container type metadata still attached to the assigned value. The
+            // value may share its backing `Arc` with a typed source container
+            // (`my @a = @typed`), and an untyped declaration must not present its
+            // value as typed. Skip for attribute variables (.h, !h) which get
+            // typed metadata from the class definition, not the by-name lane.
+            //
+            // Also skip for a `constant %h` / `constant @a`: its `declared_type`
+            // ("Map" for a `%`-sigil list-coerced constant, per
+            // `coerce_constant_hash_value`) is the deliberate final type of the
+            // value, not stale element/key metadata inherited from a typed source.
+            // Clearing it would demote `constant %h = <a b>` back to a plain Hash.
+            if !is_bind && !is_constant {
+                let current = std::mem::replace(&mut self.locals[idx], Value::NIL);
+                self.locals[idx] = self.untyped_container_assign_value(name, name_sym, current);
+            }
+            // When binding a typed hash/array to a variable, propagate the container's
+            // type constraints to the variable so that subsequent element assignments
+            // are type-checked (e.g. `my %h := Hash[Int].new; %h<a> = "b"` should die).
+            // QuantHash values (Set/Bag/Mix) are excluded: their element typing is
+            // enforced through the container's own metadata and the ctor's key
+            // coercion, not an `Associative[ValueType]` variable constraint. Recording
+            // a Set's element type as the variable's constraint would wrongly make an
+            // untyped `my %qh` typed and block a later rebind (`%qh := Set[Int].new`).
+            if is_bind
+                && (name.starts_with('%') || name.starts_with('@'))
+                && !matches!(
+                    self.locals[idx].view(),
+                    ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+                )
+            {
+                let val = self.locals[idx].clone();
+                // An untyped RHS (`@a := [1]`) clears a type left by an earlier
+                // bind; the declared constraint survives in the lane either way.
+                // Not for a container-trait declaration's internal bind marker
+                // (`my %h is BagHash = ...`, see `check_associative_bind_value`):
+                // its trait constraint is what `ApplyVarTrait` reads next.
+                let constraint = self.bound_container_constraint(name, &val);
+                if constraint.is_some() || !marks.trait_init() {
+                    self.loan_env_for(|i| i.set_var_bound_type_constraint(name, constraint));
+                }
+            }
+            // Circular hash reference fixup: when assigning to a hash variable,
+            // if any values in the new hash reference the old hash (captured on the
+            // RHS before assignment), replace them with the new hash's Arc to create
+            // a true circular reference (matching Raku container semantics).
+            if name.starts_with('%') && !is_bind && !is_constant {
+                Self::fixup_circular_hash_refs(&mut self.locals[idx], &old_hash_arc);
+            }
+            // Circular array reference fixup: when assigning to an array variable,
+            // if any elements in the new array reference the old array (captured on the
+            // RHS before assignment), replace them with the new array's Arc to create
+            // a true circular reference (matching Raku container semantics).
+            if name.starts_with('@') && !is_bind && !is_constant {
+                Self::fixup_circular_array_refs(&mut self.locals[idx], &old_array_arc);
+            }
+            // Apply the variable's declared element/key type to the stored
+            // container. For hashes this embeds the metadata in `HashData` so it
+            // travels with the value through later copy-on-write; for arrays it
+            // updates the Arc-pointer side table. Done before the value is cloned
+            // and propagated to env/aliases below, so every copy carries it.
+            if (name.starts_with('@') || name.starts_with('%'))
+                && let Some(value_type) = self.slot_type_constraint(code, idx, name, name_sym)
+            {
+                let info = crate::runtime::ContainerTypeInfo {
+                    declared_type: if name.starts_with('@')
+                        && crate::runtime::native_types::is_native_array_element_type(&value_type)
+                    {
+                        Some(format!("array[{value_type}]"))
+                    } else {
+                        None
+                    },
+                    value_type,
+                    key_type: if name.starts_with('%') {
+                        self.slot_hash_key_constraint(code, idx, name, name_sym)
+                    } else {
+                        None
+                    },
+                };
+                // Through a capture cell (ADR-0055's container lane): the slot holds
+                // only the `ContainerRef`, and tagging that is a no-op — the
+                // container inside would never learn its declared element type, so
+                // `element_constraint_for` later answered `None` and a
+                // `%h is BagHash` re-assignment fell through to the plain-hash
+                // initializer.
+                let cell = match self.locals[idx].view() {
+                    ValueView::ContainerRef(cell) => Some(cell.clone()),
+                    _ => None,
+                };
+                if let Some(cell) = cell {
+                    let inner = cell.load();
+                    let tagged = self.tag_container_metadata(inner, info);
+                    *cell.lock().unwrap_or_else(|e| e.into_inner()) = tagged;
+                } else {
+                    let stored = std::mem::replace(&mut self.locals[idx], Value::NIL);
+                    self.locals[idx] = self.tag_container_metadata(stored, info);
+                }
+            }
+            // Container identity (§3, splice.t): copy the final container's contents
+            // back into the ORIGINAL backing `Gc` so aliases (a by-value `@a` capture
+            // in a list / a `\param`) observe this reassignment. The slot already
+            // holds the fully-shaped, metadata-tagged value; we reuse that shape but
+            // keep the original pointer. Skip when the pointer is already the same
+            // (e.g. a self-referential `@a = @a`), which needs no copy.
+            if let Some(old_gc) = &inplace_old_array
+                && let ValueView::Array(new_gc, kind) = self.locals[idx].view()
+                && !crate::gc::Gc::ptr_eq(old_gc, &new_gc)
+            {
+                let (new_gc, kind) = (new_gc.clone(), kind);
+                self.locals[idx] = Self::array_inplace_reassign(old_gc, &new_gc, kind);
+            } else if let Some(old_gc) = &inplace_old_hash
+                && let ValueView::Hash(new_gc) = self.locals[idx].view()
+                && !crate::gc::Gc::ptr_eq(old_gc, &new_gc)
+            {
+                let new_gc = new_gc.clone();
+                self.locals[idx] = Self::hash_inplace_reassign(old_gc, &new_gc);
+            } else if inplace_old_array.is_none()
+                && inplace_old_hash.is_none()
+                && !is_bind
+                && (name.starts_with('@') || name.starts_with('%'))
+            {
+                // No reusable same-typed container in the slot (a fresh `my @b = @a`
+                // declaration, or a slot that did not hold an array/hash): the `@`/`%`
+                // var must own a DISTINCT container per Raku `=` copy semantics, so
+                // detach from any shared backing `Gc`. (A reassignment whose slot
+                // already holds an array/hash goes through the in-place branches above
+                // and keeps its identity.)
+                let cur = std::mem::replace(&mut self.locals[idx], Value::NIL);
+                // The copy is a list assignment's result: no holes and none of the
+                // source's `is default` (#10360).
+                self.locals[idx] = if name.starts_with('@') {
+                    cur.into_list_assignment_container()
+                } else {
+                    Self::detach_shared_container(cur)
+                };
+            }
+            // A typed scalar declaration owns a scalar container even when nothing
+            // else (closure capture, `:=`, `.VAR`) would have forced boxing.  Its
+            // `of` belongs to that cell, so restoring a shadowed outer value also
+            // restores its constraint without consulting either name-keyed lane.
+            if is_vardecl
             && !is_bind
             && !name.starts_with('@')
             && !name.starts_with('%')
@@ -3908,66 +3923,65 @@ impl Interpreter {
                     | "BagHash"
                     | "Mix"
                     | "MixHash"
-            )
-        {
-            let cell =
-                crate::gc::Gc::new(crate::value::ContainerCell::new(self.locals[idx].clone()));
-            crate::value::register_container_constraint(&cell, &constraint);
-            self.locals[idx] = Value::container_ref(cell);
-        }
-        // A `$` variable bound straight to a value has no container, and its
-        // readonly kind is a fact about this binding. Seat the value in a
-        // binding cell that carries the kind, so a writer in another frame
-        // that resolves the name to this binding gets the binding's answer,
-        // whatever the readonly registry holds under the name there
-        // (ADR-11142 §2.3, #11142).
-        if let Some(kind) = readonly_binding_kind {
-            self.locals[idx] = Self::readonly_value_binding(self.locals[idx].clone(), kind);
-        }
-        // Use the potentially fixed-up value for env/shared_vars.
-        let val = self.locals[idx].clone();
-        // Mark variable as readonly when storing a LazyThunk. Tag-probed first:
-        // a `view()` would materialize a lazy Match (see `exec_get_local_op`).
-        if val.is_lazy_thunk_value() && matches!(val.view(), ValueView::LazyThunk(..)) {
-            self.mark_readonly(name);
-        }
-        // `(B)` per-store env-write: a slot-authoritative plain lexical skips its
-        // env mirror — the slot is the single source of truth, so env-COW drops
-        // the write (docs/archive/lexical-scope-slot-campaign.md). Excludes binds/constants
-        // (env-shape carriers), captured/reflective frames (read the caller's env
-        // by name), and names still in `needs_env_sync` (a mechanism consumer). The
-        // term-symbol block and `:=` alias chain below stay unconditional.
-        //
-        // Also excludes a bare-type-object REBIND (`$s := IB`, #9730):
-        // `type_object_assign_error` reads the bound value back through
-        // `self.env().get(name)` (the cold error path has only the NAME, not
-        // this slot's index), so a slot this optimization judged
-        // "authoritative" would leave that read seeing the stale pre-bind
-        // value — a `my $s;` declaration's `Any` — instead of the type this
-        // bind just installed.
-        // A scalar `:=` of a container (`my $v := %h.AT-KEY($k)`, `my $v :=
-        // callsame`) binds the name to that cell: the env mirror must name it
-        // too, because an `is rw` callee binds the caller's container by name
-        // (`bind_function_args_values`' shared-cell lookup) and would mint a
-        // detached cell from a stale entry (#13207).
-        let skip_env_write = !is_bind
-            && !(scalar_bind && val.is_container_ref())
-            && !is_constant
-            && !bind_marks_type_object
-            && !code.needs_env_sync.get(idx).copied().unwrap_or(true)
-            && !code.mirrors_all_params()
-            && Self::term_symbol_from_name(name).is_none();
-        // A rebind (`$a := EXPR`) replaces the name's binding, so the env entry
-        // must stop naming the container it was bound to before. When that
-        // entry is a shared `ContainerRef` cell (left by an earlier
-        // `my $f := $a`, which put `$a` and `$f` in one cell), every by-name
-        // env write would otherwise store the NEW value *through* that old
-        // cell, re-binding `$f` along with `$a` (#9207). Replace the entry
-        // outright instead of writing through it. A whole-container rebind
-        // (`%b := {...}`, which also carries the bind mark) is the same case:
-        // after `my %b := %a` the entry is the cell `%a` shares (#9357).
-        let rebind_detaches_env_cell = is_rebind
-            && (!is_bind
+            ) {
+                let cell =
+                    crate::gc::Gc::new(crate::value::ContainerCell::new(self.locals[idx].clone()));
+                crate::value::register_container_constraint(&cell, &constraint);
+                self.locals[idx] = Value::container_ref(cell);
+            }
+            // A `$` variable bound straight to a value has no container, and its
+            // readonly kind is a fact about this binding. Seat the value in a
+            // binding cell that carries the kind, so a writer in another frame
+            // that resolves the name to this binding gets the binding's answer,
+            // whatever the readonly registry holds under the name there
+            // (ADR-11142 §2.3, #11142).
+            if let Some(kind) = readonly_binding_kind {
+                self.locals[idx] = Self::readonly_value_binding(self.locals[idx].clone(), kind);
+            }
+            // Use the potentially fixed-up value for env/shared_vars.
+            let val = self.locals[idx].clone();
+            // Mark variable as readonly when storing a LazyThunk. Tag-probed first:
+            // a `view()` would materialize a lazy Match (see `exec_get_local_op`).
+            if val.is_lazy_thunk_value() && matches!(val.view(), ValueView::LazyThunk(..)) {
+                self.mark_readonly(name);
+            }
+            // `(B)` per-store env-write: a slot-authoritative plain lexical skips its
+            // env mirror — the slot is the single source of truth, so env-COW drops
+            // the write (docs/archive/lexical-scope-slot-campaign.md). Excludes binds/constants
+            // (env-shape carriers), captured/reflective frames (read the caller's env
+            // by name), and names still in `needs_env_sync` (a mechanism consumer). The
+            // term-symbol block and `:=` alias chain below stay unconditional.
+            //
+            // Also excludes a bare-type-object REBIND (`$s := IB`, #9730):
+            // `type_object_assign_error` reads the bound value back through
+            // `self.env().get(name)` (the cold error path has only the NAME, not
+            // this slot's index), so a slot this optimization judged
+            // "authoritative" would leave that read seeing the stale pre-bind
+            // value — a `my $s;` declaration's `Any` — instead of the type this
+            // bind just installed.
+            // A scalar `:=` of a container (`my $v := %h.AT-KEY($k)`, `my $v :=
+            // callsame`) binds the name to that cell: the env mirror must name it
+            // too, because an `is rw` callee binds the caller's container by name
+            // (`bind_function_args_values`' shared-cell lookup) and would mint a
+            // detached cell from a stale entry (#13207).
+            let skip_env_write = !is_bind
+                && !(scalar_bind && val.is_container_ref())
+                && !is_constant
+                && !bind_marks_type_object
+                && !code.needs_env_sync.get(idx).copied().unwrap_or(true)
+                && !code.mirrors_all_params()
+                && Self::term_symbol_from_name(name).is_none();
+            // A rebind (`$a := EXPR`) replaces the name's binding, so the env entry
+            // must stop naming the container it was bound to before. When that
+            // entry is a shared `ContainerRef` cell (left by an earlier
+            // `my $f := $a`, which put `$a` and `$f` in one cell), every by-name
+            // env write would otherwise store the NEW value *through* that old
+            // cell, re-binding `$f` along with `$a` (#9207). Replace the entry
+            // outright instead of writing through it. A whole-container rebind
+            // (`%b := {...}`, which also carries the bind mark) is the same case:
+            // after `my %b := %a` the entry is the cell `%a` shares (#9357).
+            let rebind_detaches_env_cell = is_rebind
+                && (!is_bind
                 // `my $*p := $h; $*p := $*p<k>`: a `my`-declared dynamic is this
                 // frame's own binding, so a rebind to a deferred element detaches
                 // it from the cell it shares with `$h` like a plain lexical
@@ -3984,207 +3998,219 @@ impl Interpreter {
                     .get(idx)
                     .is_some_and(|sym| code.dynamic_declared_sym.contains(sym))
                 || name.starts_with(['@', '%']))
-            && !val.is_container_ref()
-            && !name.starts_with('&')
-            && matches!(
-                self.env().get(name).map(Value::view),
-                Some(ValueView::ContainerRef(_))
-            );
-        if rebind_detaches_env_cell {
-            self.env_mut().insert(name.to_string(), val.clone());
-            // A dynamic (`my $*OUT`) has a twin key (`$*OUT` / `*OUT`) that
-            // `say` / `put` / `print` read by name: the detached binding
-            // must reach it too, or the output keeps going to the old handle
-            // (#16173).
-            if let Some(twin) = crate::runtime::utils::twigil_dynamic_alias(name) {
-                self.env_mut().insert(twin, val.clone());
-            }
-        } else if (is_bind || is_constant) && name.starts_with('@') {
-            // For `:=` bind and `constant @x`, bypass set_shared_var's
-            // List->Array normalization so the container type is preserved.
-            self.env_mut().insert(name.to_string(), val.clone());
-        } else if code.is_plain_local(idx) {
-            // Plain lexical (no sigil/twigil/qualifier — the overwhelmingly
-            // common SetLocal): every alias branch of the full mirror is
-            // unreachable, so take the one-Symbol-insert writer and skip the
-            // per-store `Symbol::intern` + `Main::` probe (J4d; profiled at
-            // ~12% of a hot Num loop). Same writer flush_local_to_env uses.
-            if !skip_env_write {
-                let sym = code.locals_sym.get(idx).copied();
-                self.set_env_plain_lexical(name, sym, val.clone());
-            }
-        } else if skip_env_write && code.is_plain_container_local(idx) {
-            // A plain `@`/`%` lexical is slot-authoritative on the same terms
-            // as a plain scalar (ADR-0039 §4.2's third bullet): its readers
-            // reach it by slot or upvalue, so the env mirror is skipped.
-        } else if !is_bind
-            && (code.is_routine || code.declared_in_routine)
-            && (is_vardecl || code.declares_slot(idx))
-        {
-            // A variable the running routine declares itself is its own
-            // binding: never the compunit's same-named variable (#19887).
-            self.set_env_routine_own(name, val.clone());
-        } else {
-            self.set_env_with_main_alias(name, val.clone());
-        }
-        if let Some(symbol) = Self::term_symbol_from_name(name) {
-            // A sigilless `my \term:<x>` (stored `\term:<x>`) makes `x` a term,
-            // so its mirror is the term key `\x` (ADR-12441).
-            let mirror = if crate::runtime::term_names::term_spelling(name).is_some() {
-                crate::runtime::term_names::term_key(symbol)
+                && !val.is_container_ref()
+                && !name.starts_with('&')
+                && matches!(
+                    self.env().get(name).map(Value::view),
+                    Some(ValueView::ContainerRef(_))
+                );
+            if rebind_detaches_env_cell {
+                self.env_mut().insert(name.to_string(), val.clone());
+                // A dynamic (`my $*OUT`) has a twin key (`$*OUT` / `*OUT`) that
+                // `say` / `put` / `print` read by name: the detached binding
+                // must reach it too, or the output keeps going to the old handle
+                // (#16173).
+                if let Some(twin) = crate::runtime::utils::twigil_dynamic_alias(name) {
+                    self.env_mut().insert(twin, val.clone());
+                }
+            } else if (is_bind || is_constant) && name.starts_with('@') {
+                // For `:=` bind and `constant @x`, bypass set_shared_var's
+                // List->Array normalization so the container type is preserved.
+                self.env_mut().insert(name.to_string(), val.clone());
+            } else if code.is_plain_local(idx) {
+                // Plain lexical (no sigil/twigil/qualifier — the overwhelmingly
+                // common SetLocal): every alias branch of the full mirror is
+                // unreachable, so take the one-Symbol-insert writer and skip the
+                // per-store `Symbol::intern` + `Main::` probe (J4d; profiled at
+                // ~12% of a hot Num loop). Same writer flush_local_to_env uses.
+                if !skip_env_write {
+                    let sym = code.locals_sym.get(idx).copied();
+                    self.set_env_plain_lexical(name, sym, val.clone());
+                }
+            } else if skip_env_write && code.is_plain_container_local(idx) {
+                // A plain `@`/`%` lexical is slot-authoritative on the same terms
+                // as a plain scalar (ADR-0039 §4.2's third bullet): its readers
+                // reach it by slot or upvalue, so the env mirror is skipped.
+            } else if !is_bind
+                && (code.is_routine || code.declared_in_routine)
+                && (is_vardecl || code.declares_slot(idx))
+            {
+                // A variable the running routine declares itself is its own
+                // binding: never the compunit's same-named variable (#19887).
+                self.set_env_routine_own(name, val.clone());
             } else {
-                symbol.to_string()
-            };
-            self.env_mut().insert(mirror, val.clone());
-            if !self.current_package_is_global() {
-                let pkg = self.current_package_str();
-                self.env_mut()
-                    .insert(format!("{pkg}::term:<{symbol}>"), val.clone());
+                self.set_env_with_main_alias(name, val.clone());
             }
-        }
-        // Follow the `:=` alias chain from this variable, if it has one. No
-        // `__mutsu_sigilless_*` key can exist unless the program created a
-        // sigilless/`:=` binding, so the whole walk (and its `format!`) is skipped
-        // otherwise.
-        let mut alias_name = if crate::env::closure_meta_keys_possible() {
-            code.alias_sym(idx)
-                .and_then(|sym| self.env().get_sym(sym))
-                .and_then(|v| {
+            if let Some(symbol) = Self::term_symbol_from_name(name) {
+                // A sigilless `my \term:<x>` (stored `\term:<x>`) makes `x` a term,
+                // so its mirror is the term key `\x` (ADR-12441).
+                let mirror = if crate::runtime::term_names::term_spelling(name).is_some() {
+                    crate::runtime::term_names::term_key(symbol)
+                } else {
+                    symbol.to_string()
+                };
+                self.env_mut().insert(mirror, val.clone());
+                if !self.current_package_is_global() {
+                    let pkg = self.current_package_str();
+                    self.env_mut()
+                        .insert(format!("{pkg}::term:<{symbol}>"), val.clone());
+                }
+            }
+            // Follow the `:=` alias chain from this variable, if it has one. No
+            // `__mutsu_sigilless_*` key can exist unless the program created a
+            // sigilless/`:=` binding, so the whole walk (and its `format!`) is skipped
+            // otherwise.
+            let mut alias_name = if crate::env::closure_meta_keys_possible() {
+                code.alias_sym(idx)
+                    .and_then(|sym| self.env().get_sym(sym))
+                    .and_then(|v| {
+                        if let ValueView::Str(name) = v.view() {
+                            Some(name.to_string())
+                        } else {
+                            None
+                        }
+                    })
+            } else {
+                None
+            };
+            let mut seen_aliases = std::collections::HashSet::new();
+            // Slots the forward walk writes. A `:=` records each alias's target as the
+            // *root* of the chain (`my $y := $x; my $z := $y` stores `alias::z == "x"`),
+            // so the walk from `z` reaches `x` but never the sibling alias `y`. Feeding
+            // these slots into the reverse propagation below closes the bind group.
+            let mut aliased_slots: Vec<usize> = Vec::new();
+            while let Some(current_alias) = alias_name {
+                if !seen_aliases.insert(current_alias.clone()) {
+                    break;
+                }
+                if let Some(slot) = self.find_local_slot(code, &current_alias) {
+                    aliased_slots.push(slot);
+                }
+                self.check_sigilless_alias_target_constraint(&current_alias, &val)?;
+                // An `Array` / `Hash` the alias target already holds is the node
+                // `SigillessAggregateStore` just stored into in place (ADR-19693
+                // D1): the target sees the write, so neither the by-name copy nor
+                // the caller's slot drain has anything to do for this hop.
+                let target_holds_node = Self::is_sigilless_assignable_aggregate(&val)
+                    && self
+                        .env()
+                        .get(&current_alias)
+                        .is_some_and(|v| v.deref_container().same_binding(&val));
+                if !target_holds_node {
+                    self.update_local_if_exists(code, &current_alias, &val);
+                    self.env_mut().insert(current_alias.clone(), val.clone());
+                    // Sigilless attribute write: mirror an attr-twigil alias (`!x`)
+                    // into self's shared cell (no-op for non-attribute aliases).
+                    // Stage 2c (ii).
+                    self.write_self_attr_cell(&current_alias, val.clone());
+                    // Slice F: a sigilless param (`\target`) aliases a caller
+                    // variable; record it so the call-site drain writes the env
+                    // value through to the caller's local slot (without relying on
+                    // the reverse pull).
+                    self.pending_rw_writeback_sources
+                        .push(current_alias.clone());
+                }
+                let next_key = runtime::sigilless_alias_key(&current_alias);
+                alias_name = self.env().get_sym(next_key).and_then(|v| {
                     if let ValueView::Str(name) = v.view() {
                         Some(name.to_string())
                     } else {
                         None
                     }
-                })
-        } else {
-            None
-        };
-        let mut seen_aliases = std::collections::HashSet::new();
-        // Slots the forward walk writes. A `:=` records each alias's target as the
-        // *root* of the chain (`my $y := $x; my $z := $y` stores `alias::z == "x"`),
-        // so the walk from `z` reaches `x` but never the sibling alias `y`. Feeding
-        // these slots into the reverse propagation below closes the bind group.
-        let mut aliased_slots: Vec<usize> = Vec::new();
-        while let Some(current_alias) = alias_name {
-            if !seen_aliases.insert(current_alias.clone()) {
-                break;
+                });
             }
-            if let Some(slot) = self.find_local_slot(code, &current_alias) {
-                aliased_slots.push(slot);
-            }
-            self.check_sigilless_alias_target_constraint(&current_alias, &val)?;
-            // An `Array` / `Hash` the alias target already holds is the node
-            // `SigillessAggregateStore` just stored into in place (ADR-19693
-            // D1): the target sees the write, so neither the by-name copy nor
-            // the caller's slot drain has anything to do for this hop.
-            let target_holds_node = Self::is_sigilless_assignable_aggregate(&val)
-                && self
-                    .env()
-                    .get(&current_alias)
-                    .is_some_and(|v| v.deref_container().same_binding(&val));
-            if !target_holds_node {
-                self.update_local_if_exists(code, &current_alias, &val);
-                self.env_mut().insert(current_alias.clone(), val.clone());
-                // Sigilless attribute write: mirror an attr-twigil alias (`!x`)
-                // into self's shared cell (no-op for non-attribute aliases).
-                // Stage 2c (ii).
-                self.write_self_attr_cell(&current_alias, val.clone());
-                // Slice F: a sigilless param (`\target`) aliases a caller
-                // variable; record it so the call-site drain writes the env
-                // value through to the caller's local slot (without relying on
-                // the reverse pull).
-                self.pending_rw_writeback_sources
-                    .push(current_alias.clone());
-            }
-            let next_key = runtime::sigilless_alias_key(&current_alias);
-            alias_name = self.env().get_sym(next_key).and_then(|v| {
-                if let ValueView::Str(name) = v.view() {
-                    Some(name.to_string())
-                } else {
-                    None
+            // Reverse propagation: when writing to a variable that is the source
+            // of another variable's `:=` binding, update the bound variable's
+            // local slot too.  For example, `my $y := $x; my $x = 3;` must
+            // update $y's slot so it reads 3.
+            // Uses local_bind_pairs recorded at binding time to avoid
+            // cross-scope name collisions.
+            //
+            // The pairs point root -> alias, so writing the root reaches every alias
+            // directly. Writing an *alias* only reaches the root (through the forward
+            // chain walk above); the root's other aliases are its siblings, not its
+            // targets, and would keep a stale value (`my $y := $x; my $z := $y; $z = 9`
+            // left `$y` at its old value). Propagating from the slots the walk wrote —
+            // i.e. from the root as well as from `idx` — closes the group, so every name
+            // bound together observes the write regardless of which one is assigned.
+            // The pairs are per-frame (saved/restored across calls), but a frame torn
+            // down by an exception can leave a pair whose slot index does not address
+            // this frame's `locals`. Skip those rather than index out of bounds.
+            for &(source, target) in &self.local_bind_pairs {
+                if target < self.locals.len() && (source == idx || aliased_slots.contains(&source))
+                {
+                    self.locals[target] = val.clone();
                 }
-            });
-        }
-        // Reverse propagation: when writing to a variable that is the source
-        // of another variable's `:=` binding, update the bound variable's
-        // local slot too.  For example, `my $y := $x; my $x = 3;` must
-        // update $y's slot so it reads 3.
-        // Uses local_bind_pairs recorded at binding time to avoid
-        // cross-scope name collisions.
-        //
-        // The pairs point root -> alias, so writing the root reaches every alias
-        // directly. Writing an *alias* only reaches the root (through the forward
-        // chain walk above); the root's other aliases are its siblings, not its
-        // targets, and would keep a stale value (`my $y := $x; my $z := $y; $z = 9`
-        // left `$y` at its old value). Propagating from the slots the walk wrote —
-        // i.e. from the root as well as from `idx` — closes the group, so every name
-        // bound together observes the write regardless of which one is assigned.
-        // The pairs are per-frame (saved/restored across calls), but a frame torn
-        // down by an exception can leave a pair whose slot index does not address
-        // this frame's `locals`. Skip those rather than index out of bounds.
-        for &(source, target) in &self.local_bind_pairs {
-            if target < self.locals.len() && (source == idx || aliased_slots.contains(&source)) {
-                self.locals[target] = val.clone();
             }
-        }
-        if let Some(attr) = name.strip_prefix('.') {
-            self.env_mut().insert(format!("!{}", attr), val.clone());
-        } else if let Some(attr) = name.strip_prefix('!') {
-            self.env_mut().insert(format!(".{}", attr), val.clone());
-        }
-        if name == "_"
-            && !is_rebind
-            && !Self::is_topic_ro_assignment(&val)
-            && let Some(ref source_var) = self.topic_state.topic_source_var
-            && !source_var.starts_with('@')
-            && !source_var.starts_with('%')
-        {
-            let sv = source_var.clone();
-            self.set_env_with_main_alias(&sv, val.clone());
-            self.update_local_if_exists(code, &sv, &val);
-            // An attribute topic (`with $!result { .PQclear; $_ = Nil }` —
-            // DBDish::Pg's StatementHandle.finish) must reach self's attribute
-            // cell, not just the env mirror: the stale cell otherwise keeps the
-            // freed C pointer and the next finish double-frees it.
-            if Self::attr_twigil_base(&sv).is_some() && !Self::is_non_mirrorable_attr_value(&val) {
-                self.write_self_attr_cell(&sv, val.clone());
+            if let Some(attr) = name.strip_prefix('.') {
+                self.env_mut().insert(format!("!{}", attr), val.clone());
+            } else if let Some(attr) = name.strip_prefix('!') {
+                self.env_mut().insert(format!(".{}", attr), val.clone());
             }
-        }
-        if name == "_" && is_rebind && self.topic_state.given_topic_depth > 0 {
-            // `$_ := value` replaces the topic's binding. Later writes in
-            // this given/with body must no longer target the old source.
-            if val.is_container_ref() {
-                self.unmark_readonly(name);
-            } else {
-                let kind = topic_rebind_source_kind.unwrap_or(crate::ast::ReadonlyKind::Immutable);
-                self.mark_readonly_with(name, kind);
-            }
-            self.topic_state.given_topic_rebound = true;
-            self.topic_state.topic_source_var = None;
-            self.topic_state.topic_container_source = None;
-        }
-        // ADR-0022 Slice 5: a companion env marker recording that `name` is a
-        // `constant` — the runtime-visible twin of the compiler's
-        // `constant_vars_in_scope`, needed because `interpolate_regex_scalars`
-        // (regex `$name` interpolation) runs long after compilation, on a bare
-        // `&self` with no compiler access. Mirrors the established
-        // `__mutsu_sigilless_readonly::` companion-key convention (same env
-        // map, same overlay/tombstone scoping — a `my $x` that later shadows
-        // an outer `constant $x` correctly un-marks it here, exactly as that
-        // marker is cleared on shadowing). Only ever consulted by
-        // `Interpreter::is_compile_time_constant_scalar`; scalar names only
-        // (an `@`/`%`-sigiled `constant` never participates in `$name` regex
-        // interpolation).
-        if !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&') {
-            if is_constant {
-                self.lexicals
-                    .constant_var_names_seen
-                    .insert(name.to_string());
-                self.note_constant_marker(name);
-            } else if is_vardecl && !is_bind && self.lexicals.constant_var_names_seen.contains(name)
+            if name == "_"
+                && !is_rebind
+                && !Self::is_topic_ro_assignment(&val)
+                && let Some(ref source_var) = self.topic_state.topic_source_var
+                && !source_var.starts_with('@')
+                && !source_var.starts_with('%')
             {
-                self.clear_constant_marker(name);
+                let sv = source_var.clone();
+                self.set_env_with_main_alias(&sv, val.clone());
+                self.update_local_if_exists(code, &sv, &val);
+                // An attribute topic (`with $!result { .PQclear; $_ = Nil }` —
+                // DBDish::Pg's StatementHandle.finish) must reach self's attribute
+                // cell, not just the env mirror: the stale cell otherwise keeps the
+                // freed C pointer and the next finish double-frees it.
+                if Self::attr_twigil_base(&sv).is_some()
+                    && !Self::is_non_mirrorable_attr_value(&val)
+                {
+                    self.write_self_attr_cell(&sv, val.clone());
+                }
             }
+            if name == "_" && is_rebind && self.topic_state.given_topic_depth > 0 {
+                // `$_ := value` replaces the topic's binding. Later writes in
+                // this given/with body must no longer target the old source.
+                if val.is_container_ref() {
+                    self.unmark_readonly(name);
+                } else {
+                    let kind =
+                        topic_rebind_source_kind.unwrap_or(crate::ast::ReadonlyKind::Immutable);
+                    self.mark_readonly_with(name, kind);
+                }
+                self.topic_state.given_topic_rebound = true;
+                self.topic_state.topic_source_var = None;
+                self.topic_state.topic_container_source = None;
+            }
+            // ADR-0022 Slice 5: a companion env marker recording that `name` is a
+            // `constant` — the runtime-visible twin of the compiler's
+            // `constant_vars_in_scope`, needed because `interpolate_regex_scalars`
+            // (regex `$name` interpolation) runs long after compilation, on a bare
+            // `&self` with no compiler access. Mirrors the established
+            // `__mutsu_sigilless_readonly::` companion-key convention (same env
+            // map, same overlay/tombstone scoping — a `my $x` that later shadows
+            // an outer `constant $x` correctly un-marks it here, exactly as that
+            // marker is cleared on shadowing). Only ever consulted by
+            // `Interpreter::is_compile_time_constant_scalar`; scalar names only
+            // (an `@`/`%`-sigiled `constant` never participates in `$name` regex
+            // interpolation).
+            if !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&') {
+                if is_constant {
+                    self.lexicals
+                        .constant_var_names_seen
+                        .insert(name.to_string());
+                    self.note_constant_marker(name);
+                } else if is_vardecl
+                    && !is_bind
+                    && self.lexicals.constant_var_names_seen.contains(name)
+                {
+                    self.clear_constant_marker(name);
+                }
+            }
+            Ok(())
+        };
+        stored?;
+        if seats_bound_decont {
+            self.seat_bound_decont_slot(code, idx);
         }
         Ok(())
     }

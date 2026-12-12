@@ -1,5 +1,4 @@
 use super::*;
-use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 use crate::value::ValueView;
 impl Interpreter {
@@ -310,20 +309,17 @@ impl Interpreter {
             // `:= (1,2,3)`) has no Scalar container of its own — the binding
             // aliases the container directly — so `.VAR` returns the bound value
             // itself and `.VAR.^name` reflects the container type (List/Array/
-            // Hash/...), not Scalar. The `__mutsu_bound_decont` marker records
-            // such binds.
+            // Hash/...), not Scalar. The binding's own holder word records
+            // such binds (`bound_decont_holder`, ADR-0097 §18).
             if !target_var.starts_with('@')
                 && !target_var.starts_with('%')
                 && !target_var.starts_with('&')
-            {
-                let decont_key = MetaNs::BoundDecont.owned_key_for_str(target_var);
-                if self
+                && self
                     .env
-                    .get(&decont_key)
-                    .is_some_and(|v| matches!(v.view(), ValueView::Bool(true)))
-                {
-                    return Ok(target);
-                }
+                    .get(target_var)
+                    .is_some_and(Self::binding_reads_bound_decont)
+            {
+                return Ok(target);
             }
             let class_name = if target_var.starts_with('@') {
                 "Array"

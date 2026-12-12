@@ -1021,77 +1021,6 @@ impl Interpreter {
         })
     }
 
-    /// Track whether a scalar variable is bound (`:=`) to a list-context value.
-    /// A bound scalar is NOT a Scalar container, so `@a = $bound` must flatten
-    /// rather than itemize. The `ItemizeVar` opcode reads this marker. Plain
-    /// assignment to a scalar clears any stale marker (guarded by
-    /// `bound_decont_active` so the common no-bind case stays cheap).
-    pub(super) fn update_bound_decont_marker(
-        &mut self,
-        name: &str,
-        name_sym: Symbol,
-        is_bind: bool,
-        val: &Value,
-    ) {
-        if is_bind && name.starts_with('!') {
-            self.note_bound_private_attr(name, val);
-        }
-        // Scalar local names carry no sigil (e.g. "y"); `@`/`%`/`&` vars do.
-        if name.starts_with('@') || name.starts_with('%') || name.starts_with('&') {
-            return;
-        }
-        if is_bind {
-            // A scalar bound to a container (`$x := @a` / `:= %h` / `:= (1,2,3)`)
-            // is not a Scalar container of its own: it aliases the container, so
-            // `@a = $bound` flattens (ItemizeVar) and `$bound.VAR.^name` reflects
-            // the container type (List/Array/Hash/Set/Bag/Mix) rather than Scalar.
-            let is_container = match val.view() {
-                ValueView::Array(_, k) => !k.is_itemized(),
-                ValueView::Seq(_)
-                | ValueView::Slip(_)
-                | ValueView::LazyList(_)
-                | ValueView::Range(..)
-                | ValueView::RangeExcl(..)
-                | ValueView::RangeExclStart(..)
-                | ValueView::RangeExclBoth(..)
-                | ValueView::Set(..)
-                | ValueView::Bag(..)
-                | ValueView::Mix(..) => true,
-                // An itemized hash (`:= $hi`, `:= $(%h)`) is held in a Scalar.
-                ValueView::Hash(_) => !val.hash_is_itemized(),
-                ValueView::Instance { .. } => self.instance_decomposes_on_array_assign(val),
-                // A `:=` bind to a whole-container `@`/`%` variable holds a
-                // shared cell whose inner value is the container. A `Scalar`
-                // holder is not that: an itemized word (a `$`-scalar or an
-                // `=`-shared element, ADR-0079) or a cell holding an itemized
-                // aggregate (an element ADR-0040 itemized at the store) is a
-                // container of its own, so `.VAR` stays `Scalar` (#11111).
-                ValueView::ContainerRef(cell) => {
-                    let inner = cell.load();
-                    !val.container_ref_is_itemized()
-                        && match inner.view() {
-                            ValueView::Array(_, k) => !k.is_itemized(),
-                            ValueView::Hash(_) => !inner.hash_is_itemized(),
-                            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => true,
-                            _ => false,
-                        }
-                }
-                _ => false,
-            };
-            if is_container {
-                let key = MetaNs::BoundDecont.key(name_sym);
-                Self::note_bound_decont_name(name_sym);
-                self.env_mut().insert_sym_noting(key, Value::TRUE);
-                self.bound_decont_active().set(true);
-                return;
-            }
-        }
-        if self.bound_decont_active().get() {
-            let key = MetaNs::BoundDecont.key(name_sym);
-            self.env_mut().remove_sym(key);
-        }
-    }
-
     /// Slice 2a (`docs/scalar-array-sharing.md`): is `name` a `$` scalar that
     /// currently shares an array/hash by reference (`$n = @z`)? Such a scalar's
     /// whole reassignment REPLACES its slot instead of writing through the cell.
@@ -1153,9 +1082,6 @@ impl Interpreter {
             ))),
         };
         self.locals[idx] = holder.clone();
-        // Clear any stale bound-decont marker inherited from an earlier bind of
-        // the same name (this `=` share is itemized, not a `:=` decont alias).
-        self.update_bound_decont_marker(&name, Symbol::intern(&name), false, &val);
         // Keep the marker for legacy bare share slots and the compiler's
         // itemization-exempt temporaries. A holder cell takes the ordinary
         // write-through path, which replaces its itemized inner word.
