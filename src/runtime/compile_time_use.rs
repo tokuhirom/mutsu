@@ -23,15 +23,6 @@ use crate::compile_time_loader::{
     UseRequest,
 };
 
-impl CompileTimeLoader for Interpreter {
-    // Cost: O(p) for a module already loaded or not taken, p = search path
-    // entries; the module's own load otherwise.
-    fn load_use(&mut self, request: &UseRequest<'_>) -> LoadOutcome {
-        // `$*REPO`'s chain is asked first (ADR-20604), then `load_use_taken`.
-        self.load_use_consulting_repo_chain(request)
-    }
-}
-
 impl Interpreter {
     /// The compile-time load of a `use` (`CompileTimeLoader::load_use`), once
     /// `$*REPO`'s chain was asked for its module.
@@ -213,6 +204,13 @@ impl Interpreter {
 }
 
 impl CompileTimeLoader for Interpreter {
+    // Cost: O(p) for a module already loaded or not taken, p = search path
+    // entries; the module's own load otherwise.
+    fn load_use(&mut self, request: &UseRequest<'_>) -> LoadOutcome {
+        // `$*REPO`'s chain is asked first (ADR-20604), then `load_use_taken`.
+        self.load_use_consulting_repo_chain(request)
+    }
+
     // Cost: O(s + v + k), s = exported subs of `module`, v = its exported
     // symbols, k = registered candidates of its exported operators.
     fn loaded_facts(&mut self, module: &str, import_tags: Option<&[String]>) -> LoadedFacts {

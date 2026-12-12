@@ -53,8 +53,8 @@ impl Interpreter {
     }
 
     /// Make the current head process-wide, as rakudo's `use-repository`
-    /// binds `PROCESS::<$REPO>`: a repository a routine installs (FindBin::libs'
-    /// `EXPORT`) outlives the routine's frame.
+    /// binds `PROCESS::<$REPO>`: a repository a routine installs (a module's
+    /// `mask-module`, FindBin::libs' `EXPORT`) outlives the routine's frame.
     // Cost: O(1).
     pub(crate) fn publish_repo_chain_head(&mut self) {
         if let Some(head) = self.repo_chain_head() {

@@ -156,6 +156,7 @@ impl Interpreter {
             }
             _ => self.chain_repo_object_in_front(repo.clone()),
         }
+        self.publish_repo_chain_head();
         if let Some(head) = self.repo_chain_head() {
             self.module.used_repositories.push(head);
         }
