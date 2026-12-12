@@ -172,9 +172,9 @@ that becomes Part A's gate figure.
   should B add ADR-8673-style inlining of `pretty-*` into `jsonify`? It is recursive, so only a
   bounded one-level inline would apply. To be decided on Part B's measurement, not now.
 
-## Amendment B.6 (Proposed, 2026-12-11): capture-free closures in a TRIR body
+## Amendment B.6 (Accepted, 2026-12-12): capture-free closures in a TRIR body
 
-- **Status**: Proposed (P39). Needs the maintainer's decision; nothing below is implemented.
+- **Status**: Accepted (2026-12-12, by tokuhirom, as proposed. [Decision](https://github.com/tokuhirom/mutsu/pull/21078#issuecomment-7639766723))
 
 ### Context
 
