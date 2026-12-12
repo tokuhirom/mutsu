@@ -680,8 +680,8 @@ impl Trace for ArrayData {
         if let Some(tail) = &self.lazy_tail {
             tail.source.gc_trace(visit);
         }
-        if let Some(composition) = self.composition.get() {
-            visit(&composition.erased());
+        for layer in self.composition.layers() {
+            visit(&layer.erased());
         }
     }
 
@@ -758,8 +758,8 @@ impl Trace for HashData {
         if let Some(d) = &self.default {
             d.gc_trace(visit);
         }
-        if let Some(composition) = self.composition.get() {
-            visit(&composition.erased());
+        for layer in self.composition.layers() {
+            visit(&layer.erased());
         }
     }
 

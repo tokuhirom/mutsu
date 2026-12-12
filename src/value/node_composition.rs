@@ -24,41 +24,71 @@
 //!   (`@!a = ...` through an accessor) keeps the destination's identity and
 //!   so the destination's composition, as `@a = ...` keeps `@a`'s role in
 //!   Rakudo.
-//! - Raku's `.clone` keeps the composition with a fresh copy of the overrides
-//!   node, so the clone's role attributes are its own (ADR-11827 §2.3). That
-//!   is a deliberate act of the `.clone` method, not of Rust `Clone`.
+//! - Raku's `.clone` is the same kind of object with the same type, so it
+//!   carries the composition on deliberately: the `.clone` method sets it on
+//!   the copy, not Rust `Clone`.
 //!
 //! The collector traces the slot as an ordinary edge of the node
 //! (`impl Trace for ArrayData` / `HashData`).
 
+use std::sync::Arc;
+
 use crate::gc::Gc;
-use crate::value::MixinOverrides;
+use crate::value::{MixinOverrides, Value};
 
-/// See the module docs. One pointer-sized word (the `Gc` niche).
+/// See the module docs. One pointer-sized word: the layers live behind a box
+/// that only a composed node allocates.
 #[derive(Debug, Default)]
-pub(crate) struct NodeComposition(Option<Gc<MixinOverrides>>);
+pub(crate) struct NodeComposition(Option<Box<Vec<Gc<MixinOverrides>>>>);
 
+// TODO: drop the allow when ADR-20967 slice 2 lands: `does` writes the slot
+// (`set`) and the dispatch readers view it (`view`, `is_composed`). Slice 1
+// adds the field alone, with no behaviour change.
+#[allow(dead_code)]
 impl NodeComposition {
-    /// The overrides composed onto this node, if any.
+    /// The compositions on this node, innermost first (the layout of
+    /// [`super::peel_mixins`]); empty for a plain node. More than one only
+    /// when a role was composed over a composition that already does it
+    /// (`Array+{R}+{R}`, as `RoutineCell`'s layers, #20004).
     // Cost: O(1).
     #[inline]
-    pub(crate) fn get(&self) -> Option<&Gc<MixinOverrides>> {
-        self.0.as_ref()
+    pub(crate) fn layers(&self) -> &[Gc<MixinOverrides>] {
+        self.0.as_deref().map_or(&[], Vec::as_slice)
     }
 
-    /// Store a composition on the node (ADR-20967 §3.2).
+    /// Whether `does` composed anything onto this node.
     // Cost: O(1).
     #[inline]
-    pub(crate) fn set(&mut self, overrides: Gc<MixinOverrides>) {
-        self.0 = Some(overrides);
+    pub(crate) fn is_composed(&self) -> bool {
+        self.0.is_some()
     }
 
-    /// Drop the composition: the collector breaking the edge, or a node
+    /// Store the node's compositions, innermost first (ADR-20967 §3.2). An
+    /// empty list clears the slot.
+    // Cost: O(1).
+    pub(crate) fn set(&mut self, layers: Vec<Gc<MixinOverrides>>) {
+        self.0 = (!layers.is_empty()).then(|| Box::new(layers));
+    }
+
+    /// Drop the composition: the collector breaking the edges, or a node
     /// reused as a plain aggregate.
     // Cost: O(1).
     #[inline]
     pub(crate) fn clear(&mut self) {
         self.0 = None;
+    }
+
+    /// `inner` (a value holding this node) viewed with the node's
+    /// compositions around it, the way ADR-11827 §2.2 views a composed
+    /// routine; `None` for a plain node.
+    // Cost: O(l), l = layers (almost always 1).
+    pub(crate) fn view(&self, inner: Value) -> Option<Value> {
+        let layers = self.0.as_deref()?;
+        let mut view = inner;
+        for layer in layers {
+            view = Value::mixin_parts(Arc::new(view), layer.clone());
+        }
+        Some(view)
     }
 }
 
@@ -77,7 +107,9 @@ mod tests {
 
     fn composed() -> NodeComposition {
         let mut slot = NodeComposition::default();
-        slot.set(crate::gc::Gc::new(MixinOverrides::new(ValueMap::default())));
+        slot.set(vec![crate::gc::Gc::new(MixinOverrides::new(
+            ValueMap::default(),
+        ))]);
         slot
     }
 
@@ -90,12 +122,12 @@ mod tests {
     fn a_clone_of_the_node_is_a_new_plain_object() {
         let mut array = ArrayData::new(Vec::new());
         array.composition = composed();
-        assert!(array.composition.get().is_some());
-        assert!(array.clone().composition.get().is_none());
+        assert!(array.composition.is_composed());
+        assert!(!array.clone().composition.is_composed());
 
         let mut hash = HashData::default();
         hash.composition = composed();
-        assert!(hash.clone().composition.get().is_none());
+        assert!(!hash.clone().composition.is_composed());
     }
 
     #[test]
@@ -103,18 +135,18 @@ mod tests {
         let mut dst = ArrayData::new(Vec::new());
         dst.composition = composed();
         dst.adopt_state_from(&ArrayData::new(vec![crate::value::Value::int(1)]));
-        assert!(dst.composition.get().is_some());
+        assert!(dst.composition.is_composed());
         assert_eq!(dst.len(), 1);
 
         let mut plain = ArrayData::new(Vec::new());
         let mut src = ArrayData::new(Vec::new());
         src.composition = composed();
         plain.adopt_state_from(&src);
-        assert!(plain.composition.get().is_none());
+        assert!(!plain.composition.is_composed());
 
         let mut hdst = HashData::default();
         hdst.composition = composed();
         hdst.adopt_state_from(&HashData::default());
-        assert!(hdst.composition.get().is_some());
+        assert!(hdst.composition.is_composed());
     }
 }
