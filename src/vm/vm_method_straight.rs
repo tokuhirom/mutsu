@@ -263,20 +263,4 @@ impl Interpreter {
                 .unwrap_or(true);
         straight.then_some(def)
     }
-
-    /// Call `method`, a user method of `target`'s class, through
-    /// [`Self::try_class_straight_line_method`] first and the general method
-    /// funnel otherwise.
-    // Cost: the lane's call, or one `call_method_with_values`.
-    pub(crate) fn call_user_protocol_method(
-        &mut self,
-        target: Value,
-        method: &str,
-        args: Vec<Value>,
-    ) -> Result<Value, RuntimeError> {
-        match self.try_class_straight_line_method(&target, method, &args) {
-            Some(result) => result,
-            None => self.call_method_with_values(target, method, args),
-        }
-    }
 }

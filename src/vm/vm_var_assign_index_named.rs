@@ -1001,8 +1001,11 @@ impl Interpreter {
                 // The assignment's value is what the protocol method returns,
                 // as in rakudo: `my ($node, $v) = $list[0] = 9` gets
                 // Functional::LinkedList's `ASSIGN-POS` pair.
-                let result =
-                    self.call_user_protocol_method(target, method, vec![idx_arg, val_arg])?;
+                let args = vec![idx_arg, val_arg];
+                let result = match self.try_class_straight_line_method(&target, method, &args) {
+                    Some(result) => result?,
+                    None => self.call_method_with_values(target, method, args)?,
+                };
                 // Drain the writes the callee made into the CALLER's lexicals —
                 // an `is rw` parameter, a `$CALLER::x` write, or (the case that
                 // exposed the gap) a resumed `CATCH` handler that ran inline at
