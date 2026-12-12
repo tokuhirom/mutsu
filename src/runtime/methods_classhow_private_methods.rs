@@ -19,6 +19,7 @@ impl Interpreter {
         if !registry.classes.contains_key(class_name) {
             return Vec::new();
         }
+        let composing = self.types.classes_composing_accessors.contains(class_name);
         let mut entries = Vec::new();
         for method_name in registry.owner_method_names(class_name) {
             let method_name = method_name.resolve();
@@ -26,7 +27,15 @@ impl Interpreter {
                 continue;
             };
             // A public method may share the name (`method !v`, `method v`).
-            let overloads: Vec<_> = overloads.iter().filter(|def| def.is_private).cloned().collect();
+            // While a custom HOW `compose` runs ahead of its `callsame`, the
+            // class's roles are not composed yet in rakudo, so a private
+            // method a role provides is not in the class's table
+            // (`classes_composing_accessors`, as `roles_to_compose`).
+            let overloads: Vec<_> = overloads
+                .iter()
+                .filter(|def| def.is_private && !(composing && def.role_origin.is_some()))
+                .cloned()
+                .collect();
             let Some(first) = overloads.first() else {
                 continue;
             };
