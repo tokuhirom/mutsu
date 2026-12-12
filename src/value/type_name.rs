@@ -228,8 +228,8 @@ pub(crate) fn value_type_name(value: &Value) -> &'static str {
     }
 }
 
-/// The type's debug name in MoarVM's unboxing refusal, "This type cannot
-/// unbox to a native string: P6opaque, <name>": a class instance, a type
+/// The type's debug name in MoarVM's unboxing refusal, `This type cannot
+/// unbox to a native string: P6opaque, NAME`: a class instance, a type
 /// object and an enum value name their own type, and a value with a role
 /// mixed in is `Int+{R} mixin` (#21018). Every other value names its
 /// built-in type as [`value_type_name`] does.
