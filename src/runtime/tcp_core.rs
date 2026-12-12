@@ -95,14 +95,14 @@ pub(crate) fn serve_listener(
     on_conn: OnConn,
     on_end: OnEnd,
 ) -> Result<(), crate::runtime::RuntimeError> {
-    #[cfg(all(unix, feature = "libc"))]
+    #[cfg(unix)]
     {
         let _ = thread_name;
         crate::runtime::native_methods::socket_reactor::register_listener(
             listener, closed, on_conn, on_end,
         )
     }
-    #[cfg(not(all(unix, feature = "libc")))]
+    #[cfg(not(unix))]
     {
         let mut on_conn = on_conn;
         crate::runtime::builtins_system::try_spawn_gc_helper_thread(thread_name, move || {
@@ -120,7 +120,7 @@ pub(crate) fn serve_listener(
 /// been raised.
 // Cost: O(1).
 pub(crate) fn wake_listeners() {
-    #[cfg(all(unix, feature = "libc"))]
+    #[cfg(unix)]
     crate::runtime::native_methods::socket_reactor::wake_reactor();
 }
 
@@ -144,7 +144,7 @@ pub(crate) enum AcceptEnd {
 /// connection sitting in the backlog -- dropping it because the close won the
 /// poll race would lose a connection the client believes it made.
 // Cost: O(c), c = connections accepted, plus one poll per 10ms.
-#[cfg(not(all(unix, feature = "libc")))]
+#[cfg(not(unix))]
 pub(crate) fn accept_loop(
     listener: &TcpListener,
     closed: &AtomicBool,

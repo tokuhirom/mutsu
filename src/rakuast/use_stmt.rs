@@ -43,8 +43,17 @@ pub(super) fn is_pragma_name(name: &str) -> bool {
     )
 }
 
-/// `use MODULE [ARG | :TAG...]` -> `Pragma`, `Statement::LanguageVersion` or
-/// `Statement::Use`.
+/// `use v6.d` -> `Statement::LanguageVersion`, holding the version as written.
+// Cost: O(n), n = length of the version text.
+pub(super) fn view_language_version(version: &str) -> RakuAstNode {
+    RakuAstNode {
+        origin: Default::default(),
+        class: RakuAstClass::StatementLanguageVersion,
+        fields: vec![leaf_field(None, Value::version_from_str(version))],
+    }
+}
+
+/// `use MODULE [ARG | :TAG...]` -> `Pragma` or `Statement::Use`.
 pub(super) fn view_use(
     names: &NameScope,
     module: &str,
@@ -53,23 +62,6 @@ pub(super) fn view_use(
     condition: Option<&Expr>,
     (if_imports, imports): (&[String], &[String]),
 ) -> Result<RakuAstNode, RuntimeError> {
-    // The parser keeps `use v6.d`'s version text as the argument of a `v6`
-    // pseudo-module.
-    if module == "v6" && tags.is_empty() {
-        if condition.is_some() || !if_imports.is_empty() {
-            return Err(super::view::unsupported("conditional language version"));
-        }
-        if let Some(Expr::Literal(version)) = arg
-            && let ValueView::Str(text) = version.view()
-        {
-            return Ok(RakuAstNode {
-                origin: Default::default(),
-                class: RakuAstClass::StatementLanguageVersion,
-                fields: vec![leaf_field(None, Value::version_from_str(&text))],
-            });
-        }
-        return Err(super::view::unsupported("language version argument"));
-    }
     // The smiley pragmas (`use variables :D`): the parser keeps the smiley as
     // a `":D"` string argument, which only the colonpair spelling produces (a
     // written string is a parse error), and rakudo's node is
@@ -754,14 +746,8 @@ pub(super) fn lower_language_version(node: &RakuAstNode) -> Result<Stmt, Runtime
     if !matches!(version.view(), ValueView::Version { .. }) {
         return Err(super::lower::unsupported(node));
     }
-    Ok(Stmt::Use {
-        module: "v6".to_string(),
-        arg: Some(Expr::Literal(Value::str(version.to_string_value()))),
-        tags: Vec::new(),
-        condition: None,
-        if_imports: Vec::new(),
-        imports: Vec::new(),
-        site: 0,
+    Ok(Stmt::LanguageVersion {
+        version: version.to_string_value(),
     })
 }
 

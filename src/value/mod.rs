@@ -604,6 +604,7 @@ pub(crate) mod ancestor_stack;
 pub(crate) mod array_coerce;
 mod array_data_ops;
 mod array_holes;
+mod array_nil_store;
 mod array_plain_read;
 pub(crate) mod array_shared_store;
 /// The instance-attribute map (`Symbol -> Value`); see [`AttrMap`].
@@ -680,6 +681,7 @@ pub(crate) mod match_helpers;
 mod match_lazy;
 mod match_lazy_seams;
 pub(crate) mod match_view;
+pub(crate) mod node_composition;
 pub(crate) mod which_id;
 pub(crate) use match_lazy::{ActionWalkNode, MatchNode};
 mod mix_weight;
@@ -2782,6 +2784,9 @@ pub struct HashData {
     /// validated against (ADR-18637 S1, #19975); the `ArrayData` twin is its
     /// `snapshot_version`. A copy of the node starts unset.
     pub(crate) snapshot_version: snapshot_version::SnapshotVersion,
+    /// The role composition `does` stored on this hash (ADR-20967); empty for
+    /// a plain hash. Follows the node's identity: see [`node_composition`].
+    pub(crate) composition: node_composition::NodeComposition,
 }
 
 /// The type object of 6.e's `PseudoStash` class, as `CORE::v6e::PseudoStash`
@@ -2898,6 +2903,10 @@ pub struct ArrayData {
     /// because pulling runs user code. A value-layer reader that needs the
     /// whole array treats a tail as rakudo treats a lazy array.
     pub(crate) lazy_tail: Option<Box<LazyTail>>,
+    /// The role composition `does` stored on this array (ADR-20967); empty
+    /// for a plain array. Follows the node's identity, as `which_id` does:
+    /// see [`node_composition`].
+    pub(crate) composition: node_composition::NodeComposition,
 }
 
 /// What a list's storage is in Rakudo (ADR-12700 §3.2), which

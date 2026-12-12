@@ -163,6 +163,12 @@ impl Interpreter {
         &mut self,
         role_name: &str,
     ) -> Result<Value, RuntimeError> {
+        // A plain role keeps one pun, the persistent `R\0pun` class that
+        // `R.m`, `R.new` and `class C is R` all use (#20789), as rakudo keeps
+        // one in the role's HOW.
+        if let Some(pun) = self.ensure_plain_role_pun_class(role_name)? {
+            return Ok(Value::package(Symbol::intern(&pun)));
+        }
         // The pun is registered only so the type object can be described;
         // withdraw it again unless the name was already a class, exactly as
         // every construction path does. Left registered, a later `R.new`

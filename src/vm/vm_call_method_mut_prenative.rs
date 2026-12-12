@@ -302,8 +302,8 @@ impl Interpreter {
     }
 
     /// `$obj.^name` / `Type.^name` (unquoted, no arguments) on a plain
-    /// built-in value, or on an instance or type object of an ordinary user
-    /// class: the metaobject is the default
+    /// built-in value or built-in type object, or on an instance or type
+    /// object of an ordinary user class: the metaobject is the default
     /// `ClassHOW` (no EXPORTHOW / `new_type` metaclass in `class_how_values`)
     /// and no class on the MRO declares a `method ^name`, so the answer is
     /// `dispatch_caret_name`'s, which the general path reached only after the
@@ -348,9 +348,17 @@ impl Interpreter {
         };
         {
             let registry = self.registry();
-            if !registry.classes.contains_key(class.as_str())
-                || registry.class_has_custom_how(class.as_str())
+            if registry.classes.contains_key(class.as_str()) {
+                if registry.class_has_custom_how(class.as_str()) {
+                    return None;
+                }
+            } else if !(matches!(target.view(), ValueView::Package(_))
+                && Self::is_builtin_type(class.as_str()))
             {
+                // A built-in type object (`42.WHAT`, `@a.of`) is named like
+                // its values; any other unregistered package (a role, a
+                // subset, an enum, a parameterization) keeps the general
+                // entry.
                 return None;
             }
         }

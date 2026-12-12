@@ -89,6 +89,7 @@ mod rakuast_visit;
 mod rakuast_walk;
 mod rakuast_why;
 pub(crate) mod rakudo_internals;
+mod regex_bool;
 pub(crate) mod regex_match;
 pub(crate) mod routine;
 pub(crate) mod runtime_objects;
@@ -134,6 +135,7 @@ pub(super) static FAMILIES: &[&[MethodRow]] = &[
     code::ROWS,
     code::BLOCK_ROWS,
     code_accepts::ROWS,
+    regex_bool::ROWS,
     code_methods::ROWS,
     code_render_rows::ROWS,
     routine::ROWS,

@@ -75,8 +75,13 @@ impl Interpreter {
                 method,
                 "message" | "gist" | "Str" | "Stringy" | "backtrace" | "payload"
             )
-            || !target.instance_is_exception_by_name()
         {
+            return None;
+        }
+        if let ValueView::Package(name) = target.view() {
+            return self.exception_type_object_refusal(&name.resolve(), method).map(Err);
+        }
+        if !target.instance_is_exception_by_name() {
             return None;
         }
         let ValueView::Instance { class_name, .. } = target.view() else {
@@ -100,6 +105,21 @@ impl Interpreter {
             return None;
         }
         crate::builtins::method_table::exception::answer(target, method)
+    }
+
+    /// The refusal an exception type object (`Exception`, a built-in `X::`/`CX::`
+    /// class, or a user subclass) gets for a method `Exception` declares with a
+    /// `:D` invocant (`Exception.backtrace`), unless the class has a method of
+    /// its own by that name.
+    // Cost: O(1) to decline a method whose row admits a type object; otherwise
+    // O(m) for the class's MRO, m = its length, plus the message's.
+    fn exception_type_object_refusal(&mut self, class: &str, method: &str) -> Option<RuntimeError> {
+        let refusal = crate::builtins::method_table::exception::type_object_refusal(class, method)?;
+        let is_exception = class == "Exception"
+            || class.starts_with("X::")
+            || class.starts_with("CX::")
+            || self.class_mro(class).iter().any(|p| *p == crate::sym!("Exception"));
+        (is_exception && !self.has_user_method(class, method)).then_some(refusal)
     }
 
     /// The payload of an `X::AdHoc` without a stored `message` when it is an

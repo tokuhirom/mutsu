@@ -41,18 +41,9 @@ pub(super) fn parse_if_binding_params(input: &str) -> PResult<'_, Option<Vec<Par
     } else {
         (rest, ())
     };
-    let params = if rw_block {
-        params
-            .into_iter()
-            .map(|mut p| {
-                if !p.traits.iter().any(|t| t == "rw" || t == "copy") {
-                    p.traits.push("rw".to_string());
-                }
-                p
-            })
-            .collect()
-    } else {
-        params
-    };
+    let params = params
+        .into_iter()
+        .map(|p| super::conditionals::rw_block_param(p, rw_block))
+        .collect();
     Ok((rest, Some(params)))
 }

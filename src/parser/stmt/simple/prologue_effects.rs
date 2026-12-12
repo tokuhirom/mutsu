@@ -47,6 +47,19 @@ impl<'ast> Visit<'ast> for Finder {
         if matches!(stmt, Stmt::BeginRan { .. }) {
             return;
         }
+        // Nor did a module's that ran at its parse (ADR-21056 A2): the
+        // parse keeps its replay, which a later one starts from.
+        if let Stmt::Phaser { body, .. } = stmt
+            && matches!(
+                body.as_slice(),
+                [Stmt::BeginRanAtParse {
+                    replay: Some(_),
+                    ..
+                }]
+            )
+        {
+            return;
+        }
         self.found = match stmt {
             // A `BEGIN` of bindings of literal containers is the replay of
             // one that ran at parse time (`Stmt::is_begin_bind_replay`).
@@ -205,35 +218,34 @@ pub(super) fn is_replay(body: &[Stmt]) -> bool {
 }
 
 /// A `use` whose prologue effect no `BEGIN` that may run at parse time can
-/// observe: a language version, a pragma that only steers the parse or the
+/// observe: a pragma that only steers the parse or the
 /// compiler (the ones the compiler compiles to nothing: `nqp`, `soft`,
 /// `customtrait`, `oo`, `class`), and `Test`, whose load defines routines
 /// and prints nothing.
 // Cost: O(1).
 fn is_inert_pragma(module: &str) -> bool {
-    module.starts_with("v6")
-        || matches!(
-            module,
-            "Test"
-                | "strict"
-                | "experimental"
-                | "isms"
-                | "worries"
-                | "precompilation"
-                | "trace"
-                | "MONKEY"
-                | "MONKEY-SEE-NO-EVAL"
-                | "MONKEY-TYPING"
-                | "MONKEY-GUTS"
-                | "MONKEY-BARS"
-                | "MONKEY-SHINE"
-                | "MONKEY-BRAINS"
-                | "nqp"
-                | "soft"
-                | "customtrait"
-                | "oo"
-                | "class"
-        )
+    matches!(
+        module,
+        "Test"
+            | "strict"
+            | "experimental"
+            | "isms"
+            | "worries"
+            | "precompilation"
+            | "trace"
+            | "MONKEY"
+            | "MONKEY-SEE-NO-EVAL"
+            | "MONKEY-TYPING"
+            | "MONKEY-GUTS"
+            | "MONKEY-BARS"
+            | "MONKEY-SHINE"
+            | "MONKEY-BRAINS"
+            | "nqp"
+            | "soft"
+            | "customtrait"
+            | "oo"
+            | "class"
+    )
 }
 
 /// Whether the bareword `word` names a type the parse knows: a core type, a

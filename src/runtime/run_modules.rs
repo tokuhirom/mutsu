@@ -5,7 +5,8 @@ impl Interpreter {
     /// Resolve a module name to a file path by searching lib paths and standard locations.
     /// Returns (source_path, optional_dist_json) where optional_dist_json is Some for
     /// modules found in a CompUnit::Repository::Installation (inst# paths).
-    // Cost: O(l * e), l = lib paths, e = extension/probe candidates.
+    // Cost: O(l * e), l = links of `$*REPO`'s chain, e = extension/probe
+    // candidates.
     pub(crate) fn resolve_module_path(
         &self,
         module: &str,
@@ -28,30 +29,27 @@ impl Interpreter {
             Self::resolve_module_from_meta6(base_path, module)
         };
 
-        // Repositories the program bound into `$*REPO` itself (`PROCESS::<$REPO>
-        // := CompUnit::Repository::FileSystem.new(:next-repo($*REPO), ...)`)
-        // head the chain, so they are searched first.
-        for base_path in self.bound_repo_prefixes() {
-            if let Some(candidate) = probe_dir(&base_path) {
-                return Some((candidate, None));
-            }
-        }
-
-        // Walk `lib_paths` ONCE, in order. Plain directories (`use lib`, `-I`,
-        // `MUTSULIB`) and installed repositories (`inst#`, appended by
-        // `add_default_site_repo`) share a single precedence chain, exactly like
-        // Raku's repository chain. Resolving every `inst#` entry up front — as
-        // this used to — inverts that chain, so an installed module shadowed an
-        // explicit `-I` path, which is the one thing the flag exists to prevent.
-        for base in self.module.lib_paths.iter() {
-            if let Some(prefix) = base.strip_prefix("inst#") {
-                if let Some(found) = self.resolve_in_inst_repo(prefix, module) {
-                    return Some(found);
+        // Walk `$*REPO`'s chain ONCE, from the head (ADR-20604). `use lib`,
+        // `-I`, `MUTSULIB`, `RAKULIB`, the installed repositories and any link
+        // the program bound itself share that single precedence chain, exactly
+        // like Raku's. Resolving every Installation up front -- as this once
+        // did -- inverted it, so an installed module shadowed an explicit `-I`
+        // path, which is the one thing the flag exists to prevent.
+        for link in self.repo_chain_links() {
+            match link {
+                super::repo_chain::RepoLink::FileSystem(prefix) => {
+                    if let Some(candidate) = probe_dir(Path::new(&prefix)) {
+                        return Some((candidate, None));
+                    }
                 }
-                continue; // Don't try inst# path as a filesystem path
-            }
-            if let Some(candidate) = probe_dir(Path::new(base.as_str())) {
-                return Some((candidate, None));
+                super::repo_chain::RepoLink::Installation(prefix) => {
+                    if let Some(found) = self.resolve_in_inst_repo(&prefix, module) {
+                        return Some(found);
+                    }
+                }
+                // TODO(#20604): ask a user link through its own `need`
+                // (ADR-20604 slice 3); until then it is passed over.
+                super::repo_chain::RepoLink::User => {}
             }
         }
 
@@ -262,12 +260,12 @@ impl Interpreter {
         best.map(|(p, j, _)| (p, j))
     }
 
-    /// The runtime's own module search paths, which the parser follows with the
-    /// bundled batteries (`set_parser_lib_paths_with_bundle`) only when a parse
-    /// resolves a module.
-    // Cost: O(p), p = the runtime's lib paths.
+    /// The runtime's own module search paths -- the path specs of `$*REPO`'s
+    /// built-in links -- which the parser follows with the bundled batteries
+    /// (`set_parser_lib_paths_with_bundle`) only when a parse resolves a module.
+    // Cost: O(c), c = links of `$*REPO`'s chain.
     pub(crate) fn parser_runtime_lib_paths(&self) -> Vec<String> {
-        (*self.module.lib_paths).clone()
+        self.repo_chain_specs()
     }
 
     /// Default install directory for a well-known repository name
@@ -282,13 +280,13 @@ impl Interpreter {
     /// dev build), or `modules/` beside the binary. Each dist's `lib/` directory
     /// that exists is returned; a missing bundle yields an empty list (the
     /// interpreter simply has no bundled batteries).
-    /// The parser's module-scan search paths: the runtime `lib_paths` followed
+    /// The parser's module-scan search paths: the runtime's chain specs followed
     /// by the bundled-battery paths, in the same precedence order the runtime
     /// resolves modules. The parse-time scan must see bundled modules too — a
     /// battery like OO::Monitors registers its EXPORTHOW::DECLARE declarator
     /// keyword during the scan of `use OO::Monitors`.
     pub(crate) fn parser_scan_lib_paths(&self) -> Vec<String> {
-        let mut paths = (*self.module.lib_paths).clone();
+        let mut paths = self.repo_chain_specs();
         paths.extend(self.bundled_lib_paths().iter().cloned());
         paths
     }
@@ -316,7 +314,7 @@ impl Interpreter {
     }
 
     /// Append the default "site" repository (see `default_repo_dir`) to the
-    /// end of `lib_paths` as an `inst#` entry, so a plain `use ModuleName`
+    /// tail of `$*REPO`'s chain as an Installation link, so a plain `use ModuleName`
     /// finds modules installed there via
     /// `CompUnit::RepositoryRegistry.repository-for-name("site").install(...)`.
     /// Appended (not prepended) so explicit `-I`/`MUTSULIB`/project-local
@@ -325,8 +323,6 @@ impl Interpreter {
     /// can't be determined; the directory need not exist yet.
     pub fn add_default_site_repo(&mut self) {
         if let Some(dir) = self.default_repo_dir("site") {
-            self.add_lib_path(format!("inst#{}", dir.display()));
-
             // Hang a CompUnit::Repository::Installation for the site repo off the
             // tail of $*REPO's chain, so `$*REPO.repo-chain` exposes it as an
             // Installation repository the way real Raku always does (real Raku's
@@ -518,7 +514,12 @@ impl Interpreter {
             && (parse_session.is_none() || unit.effects.parse_session == parse_session)
         {
             self.replay_parse_effects(source_path, &unit.effects);
-            return Ok((unit.stmts, true, unit.effects, false));
+            let mut stmts = unit.stmts;
+            // The cached tree holds a module `BEGIN` that ran at its parse
+            // with an effect it cannot record as written: this load runs it
+            // again (ADR-21056 A2).
+            super::module_begin_effects::settle_begins_ran_at_parse(&mut stmts);
+            return Ok((stmts, true, unit.effects, false));
         }
 
         let preprocessed = Self::maybe_preprocess_roast_directives(&code);
@@ -627,8 +628,13 @@ impl Interpreter {
         if precomp_eligible {
             crate::precomp::save_cached_unit(source_path, &stmts, &effects);
         }
+        // A module `BEGIN` that ran at the parse with an effect the cache
+        // cannot record compiles as its replay here, which no bytecode entry
+        // may keep: a later load compiles the cached tree, which runs the
+        // `BEGIN` again, and caches that (ADR-21056 A2).
+        let ran_replay_unsafe = super::module_begin_effects::settle_begins_ran_at_parse(&mut stmts);
 
-        Ok((stmts, precomp_eligible, effects, parse_effects))
+        Ok((stmts, precomp_eligible, effects, parse_effects || ran_replay_unsafe))
     }
 
     /// Return the name of a top-level `unit module/package/class` statement
@@ -669,7 +675,7 @@ impl Interpreter {
     /// For a module loaded from an inst# installation repo, find the distribution JSON
     /// and build a distribution Value. Returns None if the module is not from an inst# repo.
     fn detect_inst_distribution(&self, module: &str) -> Option<Value> {
-        for base in self.module.lib_paths.iter() {
+        for base in self.repo_chain_specs().iter() {
             // Skip plain directories rather than giving up on the whole search:
             // `-I` paths normally sit in front of the site repository, so bailing
             // out at the first non-`inst#` entry meant this never looked at the
