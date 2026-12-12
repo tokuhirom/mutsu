@@ -329,6 +329,9 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
                     }
                     _ => prefix_expr(rest),
                 })?;
+            // The operand is positional even when it is a colonpair
+            // (`s:foo` hands the Pair to `prefix:<s>`, Symbol).
+            let arg = crate::parser::primary::ident::circumfix::positional_operand(arg);
             let mut result = Expr::Call {
                 name: Symbol::intern(&name),
                 args: vec![arg],
