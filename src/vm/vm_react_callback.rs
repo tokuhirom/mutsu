@@ -30,7 +30,31 @@ impl Interpreter {
     ///
     /// Loop-control signals (`done` / `next` / `last`) surface as `Err`, so the
     /// drive loop's signal mapping (`run_react_consumer` etc.) is unchanged.
+    ///
+    /// A callback written in a `supply` block carries that block's emitter
+    /// (stamped at `whenever` registration, `WHENEVER_EMITTER_ENV_KEY`); it is
+    /// the innermost active emitter while the callback runs, so an `emit` in a
+    /// sub or method the body calls reaches that supply on every dispatch
+    /// path, a react's replay of a static inner source included (#21449).
+    // Cost: O(1) plus the callback.
     pub(crate) fn call_react_callback(
+        &mut self,
+        cb: &Value,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let (emitter, stamped) = Self::whenever_tap_emitter(cb);
+        let emitter = emitter.filter(|_| stamped);
+        if let Some(ref e) = emitter {
+            self.async_state.active_supply_emitters.push(e.clone());
+        }
+        let result = self.call_react_callback_inner(cb, args);
+        if emitter.is_some() {
+            self.async_state.active_supply_emitters.pop();
+        }
+        result
+    }
+
+    fn call_react_callback_inner(
         &mut self,
         cb: &Value,
         args: Vec<Value>,
