@@ -1036,7 +1036,7 @@ impl Interpreter {
         {
             let mut args = args;
             let invocant = args.remove(0);
-            return self.call_method_with_values(invocant, &meth, args);
+            return self.try_compiled_method_or_interpret(invocant, &meth, args);
         }
 
         // A declaration-time-expression thunk (ADR-0019 D2c-4's `.^attributes.build`
