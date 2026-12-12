@@ -19,11 +19,13 @@ label to apply on ordinary PRs.
 **Push a `v*` tag only here, and only when the user asked for a release.** A tag publishes
 binaries, an npm package and a Docker image. Pushing one is never a side effect of other work.
 
-The `gh` commands below are written for the local dev box. A remote container has no `gh`.
+The `gh` commands below are written for the local dev box. A remote container's `gh` serves the REST API only: `gh pr`/`gh issue`/`gh label` are refused there
+(GraphQL), while `gh api`, `gh run` and `gh workflow` work.
 Translate them with the mapping table in
-[docs/agent-environments.md](../../../docs/agent-environments.md): `create_pull_request` /
-`enable_pr_auto_merge` for the bump PR, `actions_list` / `get_job_logs` to follow the run,
-`get_release_by_tag` to verify the Release. Every `git` command is the same in both environments.
+[docs/agent-environments.md](../../../docs/agent-environments.md): `gh api …/pulls` and
+`…/pulls/<n>/ccr/auto_merge` for the bump PR, `gh run list|view` to follow the run,
+`gh api repos/tokuhirom/mutsu/releases/tags/vX.Y.Z` to verify the Release. Every `git` command is
+the same in both environments.
 
 ## 0. Check the release gate
 

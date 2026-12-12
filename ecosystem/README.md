@@ -143,19 +143,15 @@ Method, and the "verify a cluster before filing it" rule, in
 
 Turning a red record green — check the distribution out, run both sides file by
 file, fix the interpreter where the gap is bounded and file an issue where it
-needs a complex feature — is the
-[`ecosystem-dist-fix`](../.agents/skills/ecosystem-dist-fix/SKILL.md) skill.
+needs a complex feature — starts with `scripts/checkout-dist.py <Dist::Name>`.
 
 To take the **next one in order** rather than by name — and to do so with several
-agents running at once — use
-[`ecosystem-dist-queue`](../.agents/skills/ecosystem-dist-queue/SKILL.md)
-instead. It works `scripts/ecosystem-tickets.py --queue`, a fixed order over every
+agents running at once — work `scripts/ecosystem-tickets.py --queue`, a fixed order over every
 actionable record here (most dependents first; working the whole remainder in
 order is what keeps the published figure honest, where picking the
 cheapest-looking record games it), claims the distribution through the open
 `ecosystem` issue that tracks it (an `eco-dist:` marker line in its body; one is
-filed when none exists) so no two agents work the same distribution, and then
-hands over to `ecosystem-dist-fix`.
+filed when none exists) so no two agents work the same distribution.
 
 **When a run concludes a distribution can never pass** — its own suite depends
 on behavior mutsu has already, deliberately, decided never to provide (see
@@ -163,7 +159,7 @@ on behavior mutsu has already, deliberately, decided never to provide (see
 `$*RAKU.compiler.name eq 'rakudo'`, and [ADR-0104](../docs/adr/0104-compiler-version-is-a-rakudo-release-coordinate.md)
 already rejected outright ever spoofing `.name`) — add it to `exclude.txt` with
 a one-line reason citing the issue/ADR, alongside filing the finding as a
-`tokuhirom/mutsu` issue per `ecosystem-dist-fix`. Without that entry, the queue
+`tokuhirom/mutsu` issue. Without that entry, the queue
 re-offers it and the next agent re-investigates the same dead end from scratch.
 
 **When a release's own suite depends on rakudo's implementation state** — it

@@ -16,12 +16,10 @@ one-issue-one-PR rule and every other `AGENTS.md` rule apply unchanged to the ch
 ## 1. Find the free lanes
 
 - A lane is busy when one of its open issues carries `working` (`claim-label.yml` derives it from
-  `Claiming:` comments). In a remote container `scripts/next-issue` cannot call `gh`, so list
-  them cheaply: `list_issues` with `labels: ["working"]`, `state: OPEN`,
-  `fields: [number, title, labels, updated_at]`, then read each issue's `lane:*` label.
-  `list_issues` with several labels behaved like OR, not AND (a `working` + `lane:nqp` query
-  returned every `working` issue), so filter by **one** label (`lane:<name>`) and read the
-  `labels` of what comes back.
+  `Claiming:` comments). `scripts/next-issue` (or `--free`) reports busy/free per lane in a
+  remote container too: it falls back to the REST `issues` endpoint when GraphQL is refused.
+  By hand: `gh api 'repos/tokuhirom/mutsu/issues?state=open&labels=working&per_page=100'`, then
+  read each issue's `lane:*` label (the REST `labels=` filter ANDs several labels).
 - The `working` label lags the claim comments: an issue whose last comment is `Releasing:` can
   still carry it (#11498). When the label and the comments disagree, trust the comments; a lane
   whose only `working` issue has a `Releasing:` is free.
@@ -29,8 +27,7 @@ one-issue-one-PR rule and every other `AGENTS.md` rule apply unchanged to the ch
   session of yours (a child that has not claimed yet shows no `working` label). `lane:core` has
   two slots; every other lane has one.
 - State the result to the user as busy/free by rank. For the next issue of a free lane, either
-  pass `scripts/next-issue --input <file>` a full `list_issues` dump, or leave the pick to the
-  child (below).
+  read it off `scripts/next-issue`, or leave the pick to the child (below).
 
 ## 2. Launch one session per lane
 
@@ -41,10 +38,10 @@ decision, 2026-10-11 - never ask, and never pick opus on your own for a `todo:de
 `lane:<name> の次の issue を作業`, and a self-contained prompt. The child inherits the
 environment, `AGENTS.md` and the skills, so the prompt only needs the lane-specific part:
 
-1. Read `AGENTS.md` and `docs/lanes.md`, then take the lane's next issue: `list_issues` with
-   `labels: ["lane:<name>"]`, `state: OPEN`, all pages; apply the queue rule (skip
-   `tier:icebox`, `working` and sub-issues, parent-with-open-children first, `tier:S` > `B` > `N`,
-   wrong answer before slow, `ecosystem`, oldest); check sub-issue status with `issue_read`.
+1. Read `AGENTS.md` and `docs/lanes.md`, then take the lane's next issue:
+   `scripts/next-issue --lane <name>` applies the queue rule (skip `tier:icebox`, `working` and
+   sub-issues, parent-with-open-children first, `tier:S` > `B` > `N`, wrong answer before slow,
+   `ecosystem`, oldest).
    A **campaign** lane (`env`, `rakuast`, `nqp`, `arch`) follows its carrier's
    plan instead - name the carrier issue in the prompt.
 2. Post `Claiming: <branch>` (branch named `<type>/<issue>-<slug>` first), fix with a regression
@@ -107,7 +104,7 @@ A child that finishes cleanly does **not** report back to the parent. So:
 "needs a design first", "no workable issue"), and the summary does not always say which. Before
 relaunching a `completed` child:
 
-1. `list_issues` with `labels: ["lane:<name>"]` and look at what is left. `tier:icebox` does not
+1. `scripts/next-issue --lane <name>` and look at what is left. `tier:icebox` does not
    count: `lane:roles` ended with only icebox issues, and a session launched there would
    have nothing to take. No workable issue left means no relaunch.
 2. Skip issues whose PR is still waiting on CI: the previous session's `Claiming:` stays live

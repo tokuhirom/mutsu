@@ -177,7 +177,7 @@ setup_native_libs() {
 # HOME) and the sweep refuses a corpus sweep when `bwrap` is absent -- leaving
 # `--sandbox none`, which is only defensible for one distribution you have read.
 # Installing it is a two-second apt away, so do it up front rather than
-# discovering the gap in the middle of an ecosystem-dist-fix run.
+# discovering the gap in the middle of a distribution run.
 #
 # The probe matters as much as the package: a container can ship `bwrap` and
 # still deny the unprivileged user namespace `--unshare-all` needs, and that
