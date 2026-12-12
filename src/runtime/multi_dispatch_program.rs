@@ -181,6 +181,20 @@ impl Interpreter {
     fn verdict_is_key_decided(&self, def: &FunctionDef) -> bool {
         !def.param_defs.is_empty()
             && def.param_defs.iter().all(|pd| {
+                // An untyped slurpy (`*@pos`, `*%h`, `**@a`, `+@a`) accepts
+                // whatever arguments are left, whatever their values: its
+                // verdict depends only on how many there are, which the key
+                // records (upstream NativeCall's `postcircumfix:<[ ]>(CArray:D
+                // \array, *@pos)`).
+                if (pd.slurpy || pd.double_slurpy || pd.is_variadic())
+                    && pd.where_constraint.is_none()
+                    && pd.sub_signature.is_none()
+                    && pd.type_constraint.is_none()
+                    && pd.type_capture.is_none()
+                    && pd.no_traits()
+                {
+                    return true;
+                }
                 pd.where_constraint.is_none()
                     && pd.literal_value.is_none()
                     && pd.code_signature.is_none()

@@ -116,6 +116,16 @@ pub(crate) fn values_identical(left: &Value, right: &Value) -> bool {
             } else {
                 crate::value::types::what_type_name(right)
             };
+            // The composed name is the user-facing one, so a class whose role
+            // is a lexical `my role` (registered under its ADR-0047 mangled
+            // storage name, `R\0<decl-id>`) is compared by its user-facing
+            // name too: upstream NativeCall's `CArray.^mixin(TypedCArray[T])`
+            // composes such a role.
+            let other = if other.contains('\u{0}') {
+                crate::value::user_facing_type_name(&other).into_owned()
+            } else {
+                other
+            };
             type_identity_name(&composed) == type_identity_name(&other)
         }
         // A parameterized role type object is one type per distinct argument

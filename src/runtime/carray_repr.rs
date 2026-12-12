@@ -220,6 +220,21 @@ impl Interpreter {
             ValueView::Instance { class_name, .. } => class_name,
             _ => return None,
         };
+        if matches!(inner.view(), ValueView::Package(_)) {
+            let registered = self.mixin_class_of_type_object(ty).map(Some);
+            match registered.map_or_else(|| self.mixin_type_object_class(inner, mixins), Ok) {
+                Ok(Some(mixin_class)) => {
+                    let mixin_class = Symbol::intern(&mixin_class);
+                    return Some(if self.is_carray_repr_class(class.as_str()) {
+                        self.create_carray_instance(mixin_class, ty)
+                    } else {
+                        self.nqp_create(Value::package(mixin_class))
+                    });
+                }
+                Ok(None) => {}
+                Err(err) => return Some(Err(err)),
+            }
+        }
         let base = if self.is_carray_repr_class(class.as_str()) {
             self.create_carray_instance(class, ty)
         } else {

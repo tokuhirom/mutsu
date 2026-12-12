@@ -74,6 +74,10 @@ impl super::Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        // Only a `Date`/`DateTime` (subclass) instance has a row to fall back
+        // to: for any other receiver the user-candidate resolution below
+        // would rank `method`'s multis for an answer nobody reads.
+        self.temporal_instance_owners(target)?;
         if let ValueView::Instance { class_name, .. } = target.view()
             && !crate::sym_in!(class_name, "Date" | "DateTime")
             && self.has_user_method(&class_name.resolve(), method)

@@ -810,14 +810,16 @@ impl Interpreter {
             } else {
                 "ASSIGN-KEY"
             };
+            // The ASSIGN-* probe comes first: it is a table lookup, while the
+            // AT-* resolution ranks every multi candidate against the index.
             if !has_native_assign
+                && !self.has_user_method_including_role(&cls, assign_method)
+                && !self.stack.last().is_some_and(Self::is_bind_index_value)
                 && self
                     .resolve_method_with_owner(&cls, at_method, std::slice::from_ref(&idx_arg))?
                     // A `handles <AT-KEY>` forwarder owns the element container
                     // its delegate hands back, so it is lvalue-capable too.
                     .is_some_and(|(_, def)| def.is_rw || def.is_raw || def.delegation.is_some())
-                && !self.has_user_method_including_role(&cls, assign_method)
-                && !self.stack.last().is_some_and(Self::is_bind_index_value)
             {
                 let raw_val = self.stack.pop().unwrap_or(Value::NIL);
                 let (val, _) = Self::unwrap_bind_index_value(raw_val);
@@ -879,10 +881,23 @@ impl Interpreter {
                     _ => idx.clone(),
                 };
                 let args = vec![target.clone(), idx_arg, val_peek];
+                // Only a candidate that takes the assigned value in a
+                // positional parameter of its own is an assignment form: a
+                // slurpy one (`postcircumfix:<[ ]>(CArray:D \array, *@pos)`,
+                // upstream NativeCall's slice reader) is outranked in rakudo
+                // by CORE's `(\SELF, Any:D \pos, Mu \assignee)`, which
+                // assigns through `ASSIGN-POS` below.
                 if let Some(def) = self
                     .resolve_function_with_types(op_name, &args)
                     .ok()
                     .flatten()
+                    .filter(|def| {
+                        def.param_defs
+                            .iter()
+                            .filter(|p| !p.named && !p.is_variadic())
+                            .count()
+                            >= 3
+                    })
                 {
                     self.stack.pop();
                     let empty_fns = crate::opcode::CompiledFns::default();
