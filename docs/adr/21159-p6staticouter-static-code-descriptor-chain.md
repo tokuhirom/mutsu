@@ -1,7 +1,8 @@
 # ADR-21159: `p6staticouter` through a static-code descriptor chain
 
-- **Status**: Proposed (2026-12-12). Would supersede ADR-11504 §2.3 (option B, the weak
-  child→parent chunk link); ADR-11504's status line is updated when this is accepted.
+- **Status**: Accepted (2026-12-12; maintainer decision:
+  https://github.com/tokuhirom/mutsu/pull/21161#issuecomment-7644813931). Supersedes
+  ADR-11504 §2.3 (option B, the weak child→parent chunk link).
 - **Issue**: [#21159](https://github.com/tokuhirom/mutsu/issues/21159) (op issue
   [#11505](https://github.com/tokuhirom/mutsu/issues/11505), campaign
   [#11488](https://github.com/tokuhirom/mutsu/issues/11488))
@@ -44,7 +45,7 @@ depends on and that do not hold:
 What the op needs from the parent is small: its name, its own outer, and an identity that
 ADR-11504 §2.1's `forceouterctx` check can compare. None of that needs the parent's bytecode.
 
-## 2. Decision (proposed)
+## 2. Decision
 
 **Option D: a compile-time descriptor chain.** Each `CompiledCode` carries
 
