@@ -31,10 +31,11 @@ impl Interpreter {
                     // is composed by its specialized name, as `class C does AT[Str]`
                     // does, so the mixin class stays a class (an Array subclass
                     // keeps `.new` building an Array) and inherits the role's
-                    // own parents (`role RP[::T] is Hash`, #20753). A role with
-                    // no class parent over any other base stays a by-value
-                    // mixin: its candidate is chosen by its arguments
-                    // (NativeCall's `TypedCArray[T]`), not by a name.
+                    // own parents (`role RP[::T] is Hash`, #20753). Upstream
+                    // NativeCall's `CArray.^mixin(TypedCArray[Str])` composes
+                    // here too, so `^set_name` renames that class and
+                    // `nqp::create` allocates its instances directly instead of
+                    // composing the role onto each one (#21074).
                     Some((name, role_args, _))
                         if !role_args.is_empty()
                             && self.registry().roles.contains_key(&name)

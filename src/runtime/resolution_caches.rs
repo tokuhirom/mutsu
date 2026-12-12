@@ -695,6 +695,11 @@ pub(crate) struct ResolutionCaches {
     /// What a method call on a class injects for the class-body statics it
     /// sees, by class (`Interpreter::inject_class_body_statics`, #17335).
     pub(crate) class_body_statics_plans: crate::runtime::class_body_statics_plan::Plans,
+    /// Whether any registered candidate of a subscript operator takes the
+    /// assigned value positionally, by operator name, tagged with the
+    /// functions-map version it was computed under
+    /// (`Interpreter::has_assign_form_postcircumfix`).
+    pub(crate) assign_form_postcircumfix: rustc_hash::FxHashMap<Symbol, (u64, bool)>,
     pub(crate) mixin_straight_front: rustc_hash::FxHashMap<
         crate::runtime::MixinFrontKey,
         crate::runtime::MixinFrontEntry,

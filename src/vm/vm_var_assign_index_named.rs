@@ -870,12 +870,15 @@ impl Interpreter {
             // how the read-side postcircumfix probe precedes AT-POS/AT-KEY. Not
             // consulted for a `:=` bind, which is a separate operator.
             // See todo/deep/user-postcircumfix-index-not-dispatched-for-instances.md.
-            if !is_bind && let Some(val_peek) = self.stack.last().cloned() {
-                let op_name = if is_positional {
-                    "postcircumfix:<[ ]>"
-                } else {
-                    "postcircumfix:<{ }>"
-                };
+            let op_name = if is_positional {
+                "postcircumfix:<[ ]>"
+            } else {
+                "postcircumfix:<{ }>"
+            };
+            if !is_bind
+                && self.has_assign_form_postcircumfix(op_name)
+                && let Some(val_peek) = self.stack.last().cloned()
+            {
                 let idx_arg = match idx.view() {
                     ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
                     _ => idx.clone(),
@@ -891,13 +894,7 @@ impl Interpreter {
                     .resolve_function_with_types(op_name, &args)
                     .ok()
                     .flatten()
-                    .filter(|def| {
-                        def.param_defs
-                            .iter()
-                            .filter(|p| !p.named && !p.is_variadic())
-                            .count()
-                            >= 3
-                    })
+                    .filter(|def| Self::is_assign_form_candidate(def))
                 {
                     self.stack.pop();
                     let empty_fns = crate::opcode::CompiledFns::default();
