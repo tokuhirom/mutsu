@@ -1242,6 +1242,11 @@ pub(crate) enum AmpBinding {
 #[derive(Clone)]
 pub(crate) struct Compiler {
     code: CompiledCode,
+    /// This compiler only hosts the closure body that becomes its code (a
+    /// method body, `compile_method_closure_body`): that body *is* the code
+    /// this compiler's static descriptor names, so it shares the descriptor
+    /// instead of nesting under it (ADR-21159).
+    static_vessel: bool,
     local_map: HashMap<String, u32>,
     /// Open `Stmt::LoopExitGuard` regions: the guard op's index and the
     /// NEXT / UNDO+LEAVE queues `Stmt::LoopExitGuardEnd` lays out after it.
@@ -2400,6 +2405,7 @@ impl Compiler {
         decl_reset::note_compiler_created();
         Self {
             code: Self::new_chunk(),
+            static_vessel: false,
             local_map: HashMap::new(),
             loop_exit_guards: Vec::new(),
             fatal_pragma_active: false,
