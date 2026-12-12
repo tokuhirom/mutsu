@@ -12,7 +12,7 @@ my $p = $c ?? 'y' !! 'n';
 is $p, 'n', 'the Failure is false (and now handled)';
 
 my %h = x => 1;
-lives-ok { %h{$c} }, 'a hash subscript with the handled Failure lives';
+lives-ok { my $x = %h{$c} }, 'a hash subscript with the handled Failure lives';
 is-deeply %h{$c}, Any, 'and misses';
 nok %h{$c}:exists, ':exists answers False';
 
