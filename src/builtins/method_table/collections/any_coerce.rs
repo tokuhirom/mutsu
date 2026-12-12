@@ -172,6 +172,11 @@ pub(crate) fn list_type(target: &Value, _args: &[Value]) -> Option<Result<Value,
         return Some(Ok(list));
     }
     match target.view() {
+        ValueView::Instance { class_name, .. }
+            if crate::value::supply_class::is_supply_class(class_name) =>
+        {
+            super::super::supply::listify(target, false)
+        }
         ValueView::Instance {
             class_name,
             attributes,
