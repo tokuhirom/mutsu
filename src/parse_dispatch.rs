@@ -62,9 +62,8 @@ pub(crate) fn parse_fragment(input: &str) -> Result<(Vec<Stmt>, Option<String>),
 pub(crate) fn parse_compilation_unit_of(
     input: &str,
 ) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
-    let (stmts, finish) = parse_retaining_unit_syntax(input, || {
-        parser::parse_program_unfinalized(input)
-    })?;
+    let (stmts, finish) =
+        parse_retaining_unit_syntax(input, || parser::parse_program_unfinalized(input))?;
     Ok((crate::rakuast::frontend::finish_unit(stmts)?, finish))
 }
 
