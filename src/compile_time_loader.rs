@@ -245,6 +245,10 @@ pub(crate) struct LoadedFacts {
     /// enums, subsets) the module's own body declared, not its
     /// dependencies'. Sorted.
     pub(crate) types: Vec<String>,
+    /// The variables and constants the module exports under the `use`'s
+    /// tags, as its export table spells them (`x` for `$x`, `@list`, `K`).
+    /// Sorted.
+    pub(crate) vars: Vec<String>,
 }
 
 /// Implemented by the interpreter that compiles and will run a unit.
