@@ -462,8 +462,8 @@ impl Interpreter {
             let (l, r) = match (l.view(), r.view()) {
                 (ValueView::Instance { .. }, ValueView::Instance { .. }) => {
                     match (
-                        vm.call_method_with_values(l.clone(), "Numeric", vec![]),
-                        vm.call_method_with_values(r.clone(), "Numeric", vec![]),
+                        vm.try_compiled_method_or_interpret(l.clone(), "Numeric", vec![]),
+                        vm.try_compiled_method_or_interpret(r.clone(), "Numeric", vec![]),
                     ) {
                         // Only when BOTH numify to something that is no longer
                         // an object; otherwise keep the originals so an object

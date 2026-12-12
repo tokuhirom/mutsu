@@ -495,6 +495,13 @@ impl Interpreter {
             }
             generated = block;
         }
+        // The loaded facts read what the hook binds whether or not the map is
+        // kept for the import.
+        self.module
+            .parse_time_hook_fact_maps
+            .entry(key.clone())
+            .or_default()
+            .push(result.clone());
         // A hook that attached a phaser through `$*R` runs again at the
         // import, where the attach takes effect; its map is that run's. A
         // `Str.AST` parse's hook runs keep nothing: the `EVAL` of the tree

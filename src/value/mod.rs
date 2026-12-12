@@ -56,7 +56,7 @@ pub(crate) fn lazylist_is_consumed(gc_ptr: &crate::gc::Gc<LazyList>) -> bool {
 /// on a second read (#9789).
 ///
 /// A LazyList in this exact shape is single-pass like any other Seq: the
-/// first `seq_method_consumes` touch claims it here, and a second throws.
+/// first `seq_consumes` touch claims it here, and a second throws.
 /// Two shapes are exempt: a genuinely infinite/lazy source (still pulling
 /// on demand, so not `is_cache_only`) is guarded by `X::Cannot::Lazy`
 /// instead; and an explicit `.cache` call already re-tagged the list
@@ -605,6 +605,7 @@ pub(crate) mod array_coerce;
 mod array_data_ops;
 mod array_holes;
 mod array_nil_store;
+pub(crate) use array_nil_store::{NativeNilStore, NativeNilStoreOp};
 mod array_plain_read;
 mod array_raw_writes;
 pub(crate) mod array_shared_store;
@@ -831,7 +832,7 @@ pub(crate) use method_site::MethodSiteCaches;
 pub(in crate::value) use nanbox::NanBox;
 use native_backing::NativeBacking;
 pub(crate) use seq_body::{
-    MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken, SeqView, seq_method_consumes,
+    MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken, SeqView,
     seq_method_never_touches, seq_method_pulls_one,
 };
 pub(crate) use type_decl_site::TypeDeclSiteCaches;
@@ -3788,6 +3789,10 @@ pub struct RegexAdverbs {
     /// Source-level adverb spellings, retained for `.gist`/`.raku` after the
     /// execution pattern has been normalized with inline modifiers.
     pub(crate) source_adverbs: Option<RegexSourceAdverbs>,
+    /// The pattern as written, for `.gist`/`.raku`, when `pattern` no longer
+    /// spells it: the nested-BEGIN lift takes a `BEGIN` that already ran out
+    /// of the execution text (#20868). `None` shows `pattern`.
+    pub(crate) display_pattern: Option<Arc<str>>,
     /// The defining scope this literal closed over, when its pattern embeds
     /// code — see [`RegexClosure`]. `None` for every ordinary literal.
     pub captured: Option<Arc<ValueMap>>,

@@ -601,7 +601,7 @@ impl Interpreter {
         // stringifier fell back to the opaque `(...)` placeholder
         // (`value/display.rs`) or to an empty join over a still-unfilled body.
         // Route it through the very guard `.Str` itself uses: `"Str"` is not a
-        // `seq_method_consumes` entry, so this REIFIES (marking the body
+        // `seq_consumes` entry, so this REIFIES (marking the body
         // retained) without consuming it — matching rakudo's
         // `multi method Str(Seq:D:) { self.cache.Str }`, where `~$s; ~$s` both
         // answer the elements and a later `.List` still works.

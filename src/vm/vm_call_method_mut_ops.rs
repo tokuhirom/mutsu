@@ -1715,7 +1715,7 @@ impl Interpreter {
                         if let Some(source) =
                             self.positional_subclass_iteration_source(&target, method)
                         {
-                            let r = self.call_method_with_values(source?, method, args);
+                            let r = self.try_compiled_method_or_interpret(source?, method, args);
                             crate::vm::vm_stats::record_dispatch_entry_outcome(
                                 "callmethodmut",
                                 "user",

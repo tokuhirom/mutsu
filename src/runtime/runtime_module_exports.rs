@@ -1125,6 +1125,11 @@ impl Interpreter {
             {
                 continue;
             }
+            // ADR-21203: the import reads the exported family's candidates,
+            // so a deferred registration of it registers now.
+            self.materialize_pending_base(Symbol::intern(
+                crate::runtime::dispatch_resolve::function_key_base_name(&name),
+            ));
             let is_operator = matches!(
                 name.split_once(":<").map(|(category, _)| category),
                 Some("prefix" | "postfix" | "infix" | "circumfix" | "postcircumfix")

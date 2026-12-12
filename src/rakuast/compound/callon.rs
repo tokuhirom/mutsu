@@ -4,7 +4,7 @@
 //!
 //! As for `f() op= rhs` (`expansion.rs`), the call is read for the current
 //! value and called again to write through the container the routine
-//! returns ([`crate::lvalue_call::assign_callable`]); a routine that returns
+//! returns ([`crate::lvalue_call::assign_call_on`]); a routine that returns
 //! no container dies with "Cannot modify an immutable value" there.
 
 use super::TMP_INDEX_COUNTER;
@@ -68,7 +68,7 @@ fn expand_with(
         return Expr::Binary {
             left: Box::new(call(first)),
             op: op.token_kind(),
-            right: Box::new(crate::lvalue_call::assign_callable(
+            right: Box::new(crate::lvalue_call::assign_call_on(
                 reread,
                 args.clone(),
                 rhs,
@@ -76,9 +76,9 @@ fn expand_with(
             form: Default::default(),
         };
     }
-    // `assign_callable` evaluates its callable before the value.
+    // `assign_call_on` evaluates its callable before the value.
     let value = compound_assigned_value_expr(call(reread), op, rhs);
-    crate::lvalue_call::assign_callable(first, args, value)
+    crate::lvalue_call::assign_call_on(first, args, value)
 }
 
 /// `callee(args) op= rhs` (see the module documentation).

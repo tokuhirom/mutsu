@@ -15,39 +15,39 @@ use crate::builtins::methods_0arg::is_value_lazy;
 use crate::value::{RuntimeError, Value, ValueView};
 
 macro_rules! pure {
-    ($name:literal, $handler:path) => {
+    ($name:literal, $handler:path $(, $flags:expr)?) => {
         MethodRow {
             owner: "Seq",
             name: $name,
             arity: 0,
             handler: Handler::Pure($handler),
-            flags: RowFlags::NONE,
+            flags: RowFlags::NONE$(.or($flags))?,
             named: &[],
         }
     };
 }
 
 macro_rules! narrow {
-    ($name:literal, $handler:path) => {
+    ($name:literal, $handler:path $(, $flags:expr)?) => {
         MethodRow {
             owner: "Seq",
             name: $name,
             arity: 0,
             handler: Handler::Narrow($handler),
-            flags: RowFlags::NONE,
+            flags: RowFlags::NONE$(.or($flags))?,
             named: &[],
         }
     };
 }
 
 macro_rules! narrow_at {
-    ($name:literal, $arity:literal, $handler:path) => {
+    ($name:literal, $arity:literal, $handler:path $(, $flags:expr)?) => {
         MethodRow {
             owner: "Seq",
             name: $name,
             arity: $arity,
             handler: Handler::Narrow($handler),
-            flags: RowFlags::NONE,
+            flags: RowFlags::NONE$(.or($flags))?,
             named: &[],
         }
     };
@@ -60,9 +60,9 @@ pub(super) static ROWS: &[MethodRow] = &[
     pure!("end", list::end),
     pure!("Bool", list::bool),
     narrow!("item", lazy::item),
-    narrow!("hyper", lazy::hyper),
-    narrow!("race", lazy::race),
-    narrow!("lazy", lazy::lazy),
+    narrow!("hyper", lazy::hyper, RowFlags::CONSUMES),
+    narrow!("race", lazy::race, RowFlags::CONSUMES),
+    narrow!("lazy", lazy::lazy, RowFlags::CONSUMES),
     MethodRow {
         owner: "Seq",
         name: "lazy-if",
@@ -72,18 +72,18 @@ pub(super) static ROWS: &[MethodRow] = &[
         named: &[],
     },
     narrow!("is-lazy", is_lazy),
-    narrow!("Slip", slip),
-    narrow!("List", list_type),
+    narrow!("Slip", slip, RowFlags::CONSUMES),
+    narrow!("List", list_type, RowFlags::CONSUMES),
     narrow!("list", list_value),
-    narrow!("Array", array_value),
+    narrow!("Array", array_value, RowFlags::CONSUMES),
     narrow!("cache", cache),
     narrow!("Capture", capture),
-    narrow!("reverse", list::reverse),
-    narrow!("sink", sink),
-    narrow!("head", super::terminals::head_one),
-    narrow_at!("head", 1, list::head),
-    narrow_at!("join", 0, list::join),
-    narrow_at!("join", 1, list::join),
+    narrow!("reverse", list::reverse, RowFlags::CONSUMES),
+    narrow!("sink", sink, RowFlags::CONSUMES),
+    narrow!("head", super::terminals::head_one, RowFlags::CONSUMES),
+    narrow_at!("head", 1, list::head, RowFlags::CONSUMES),
+    narrow_at!("join", 0, list::join, RowFlags::CONSUMES),
+    narrow_at!("join", 1, list::join, RowFlags::CONSUMES),
     narrow_at!("AT-POS", 1, positional::at_pos),
     narrow_at!("EXISTS-POS", 1, positional::exists_pos),
 ];

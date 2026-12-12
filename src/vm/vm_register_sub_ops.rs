@@ -367,7 +367,10 @@ impl Interpreter {
             // Not in the hoist pass: a `constant` it would read is declared but
             // not yet assigned (it reads `Any`), so only the in-sequence
             // registration can tell what the alias names.
-            let hoisting = pass.hoisted;
+            // A replayed deferred declaration was deferred only because its
+            // signature names no alias (ADR-21203); the declaring frame the
+            // alias pass reads is gone by then.
+            let hoisting = pass.hoisted || self.module.registration_materializing != 0;
             let frame_aliases = if hoisting {
                 Vec::new()
             } else {
@@ -1402,20 +1405,27 @@ impl Interpreter {
         if plan.is_our {
             self.note_our_token(&name);
         }
-        // `token foo is export` installs a Regex under `&foo`, exactly like a
-        // `sub foo is export` installs a Sub, so it is recorded in the same
-        // export table and `use`-ing the module imports it by name.
-        if plan.is_export && !self.module.suppress_exports {
-            let pkg = self.current_package();
-            let tags = plan.export_tags.clone();
-            let key =
-                crate::qualified::qualified(self.current_package_sym(), Symbol::intern(&name));
-            let defs = self.routines().token_defs.get(&key).cloned();
-            if let Some(defs) = defs {
-                self.record_exported_token_defs(&name, defs);
-            }
-            self.register_exported_sub(pkg, name.to_string(), tags);
+        if plan.is_export {
+            self.export_token_decl(&name, &plan.export_tags);
         }
         Ok(())
+    }
+
+    /// `token foo is export` installs a Regex under `&foo`, exactly like a
+    /// `sub foo is export` installs a Sub, so it is recorded in the same
+    /// export table and `use`-ing the module imports it by name. Shared by
+    /// a top-level declaration and one in a grammar (class) body (#21393).
+    // Cost: O(t), t = the export tags, plus one token-table probe.
+    pub(crate) fn export_token_decl(&mut self, name: &str, export_tags: &[String]) {
+        if self.module.suppress_exports {
+            return;
+        }
+        let pkg = self.current_package();
+        let key = crate::qualified::qualified(self.current_package_sym(), Symbol::intern(name));
+        let defs = self.routines().token_defs.get(&key).cloned();
+        if let Some(defs) = defs {
+            self.record_exported_token_defs(name, defs);
+        }
+        self.register_exported_sub(pkg, name.to_string(), export_tags.to_vec());
     }
 }

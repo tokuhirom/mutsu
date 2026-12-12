@@ -1237,11 +1237,12 @@ impl Compiler {
             return;
         } else if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
-            && matches!(&args[1], Expr::ArrayLiteral(call_args) if !call_args.is_empty())
+            && matches!(&args[1], Expr::ArrayLiteral(call_args) if call.is_call || !call_args.is_empty())
         {
             // `callable(args) = value`: the VM makes the call and writes
-            // through what it returns (#21252). The argument array and the
-            // evaluation order are the runtime builtin's.
+            // through what it returns (#21252), `$obj() = value` included
+            // (#21349). The argument array and the evaluation order are the
+            // runtime builtin's.
             self.compile_expr(call.callable);
             self.compile_expr(&args[1]);
             self.compile_expr(call.value);

@@ -562,13 +562,21 @@ impl Interpreter {
         // every alias of the container (the attribute slot, a `:=`-bound var)
         // observes the mixin. The expression yields the container itself, so a
         // chained `.name` read/write keeps the container identity.
-        if let ValueView::ContainerRef(cell) | ValueView::ContainerView(cell) = left.view() {
-            let inner = cell.load();
-            let result = self.vm_does_values(inner, right)?;
-            cell.store(result);
-            self.stack.push(left);
-            return Ok(());
-        }
+        let left = match left.view() {
+            ValueView::ContainerRef(cell) | ValueView::ContainerView(cell) => {
+                match self.trait_variable_reflection(&left)? {
+                    // Composed onto the variable's reflection below.
+                    Some(reflection) => reflection,
+                    None => {
+                        let result = self.vm_does_values(cell.load(), right)?;
+                        cell.store(result);
+                        self.stack.push(left);
+                        return Ok(());
+                    }
+                }
+            }
+            _ => left,
+        };
         // `$a.container.VAR does Role(...)` inside a custom `trait_mod:<is>`:
         // record the role mixin against the owning attribute so construction
         // applies it to each instance's attribute value.

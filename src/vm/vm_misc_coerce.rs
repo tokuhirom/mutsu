@@ -305,7 +305,7 @@ impl Interpreter {
         // `Seq.new($iterator)`) reaches prefix `~` without going through method
         // dispatch, so the `.Str` reify guard never ran and the pure
         // stringifier answered the opaque `(...)` placeholder. Route it through
-        // that same guard: `"Str"` is not a `seq_method_consumes` entry, so
+        // that same guard: `"Str"` is not a `seq_consumes` entry, so
         // this reifies without consuming, matching rakudo's
         // `multi method Str(Seq:D:) { self.cache.Str }`. Same fix as the one in
         // `coerce_stringy_operand` (infix `~`, `eq`/`lt`/…), which this opcode

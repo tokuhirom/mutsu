@@ -6509,6 +6509,11 @@ pub(crate) struct CompiledClassDeclPlan {
     pub(crate) repr: Option<String>,
     /// Declared with the `native` declarator (`ast::Stmt::ClassDecl::is_native`).
     pub(crate) is_native: bool,
+    /// A `grammar` declaration: when its `is` names all turn out to be traits
+    /// (`grammar G is marked`, a user `trait_mod:<is>`), registration falls
+    /// back to the default `Grammar` parent, which the parser adds only when
+    /// no `is` clause is written (#21410).
+    pub(crate) is_grammar: bool,
     /// The export tags of an `is export` class published without an export statement
     /// (`ast::Stmt::ClassDecl::export_tags`).
     pub(crate) export_tags: Option<Vec<String>>,
@@ -14944,6 +14949,7 @@ impl CompiledCode {
             decl_id,
             body_parents,
             is_native,
+            is_grammar,
             export_tags,
             marks,
             ..
@@ -14995,6 +15001,7 @@ impl CompiledCode {
             body_parents: body_parents.clone(),
             repr: repr.clone(),
             is_native: *is_native,
+            is_grammar: *is_grammar,
             export_tags: export_tags.clone(),
             declarator: marks.declarator.clone(),
             parent_spellings: marks.parent_spellings.clone(),

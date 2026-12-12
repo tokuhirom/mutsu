@@ -18,6 +18,25 @@ grammar Mutsu::Slang::Host::Base {
     # `<variable>`: `$x`, `@a`, `%h`, `&f`.
     method variable(*@) { __mutsu_slang_shim('variable', self) }
     method arglist(*@) { __mutsu_slang_shim('arglist', self) }
+    # `<args>`: a call's arguments, parenthesized or after whitespace (a listop),
+    # or none.
+    token args {
+        | '(' <.ws> [ <?before ')'> | <arglist> ] <.ws> ')'
+        | <.unspace> '(' <.ws> [ <?before ')'> | <arglist> ] <.ws> ')'
+        | \s <arglist>
+        | <?>
+    }
+    # `<.unspace>`: a backslash and the whitespace or comments after it.
+    token unspace { \\ <?before \s | '#'> [ \s+ | '#' \N* ]* }
+    # A quoted method name (`."name"()`): a single- or double-quoted string.
+    # TODO: back-call the core quote parser once a slang needs the node; only
+    # where the quote ends matters to a method op.
+    token quote { \' [ <-[\'\\]> | \\ . ]* \' | \" [ <-[\"\\]> | \\ . ]* \" }
+    # rakudo's checks on the dotty before a quoted name and on a variable used as
+    # a method: the core parser has made them where it parsed the dotty.
+    token dotty-non-ident($) { <?> }
+    method check-variable(*@) { }
+    method malformed($what) { self.panic("Malformed $what") }
     # The `for` header's pieces: its keyword, the iterated expression (up to the
     # block) and the block, which may be a pointy one.
     token block-for { 'for' }

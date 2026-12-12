@@ -118,6 +118,7 @@ pub(crate) fn slang_hook_rule(name: &str) -> Option<&'static str> {
         "pointy-block-starter" => return Some("pointy-block-starter"),
         "identifier" => return Some("identifier"),
         "name" => return Some("name"),
+        "methodop" => return Some("methodop"),
         _ => {}
     }
     let (category, rest) = name.split_once(":sym<")?;
@@ -146,12 +147,13 @@ pub(crate) fn slang_hook_rule(name: &str) -> Option<&'static str> {
 /// Slang::Emoji), and `pointy-block-starter`, which opens a pointy block
 /// (Slang::Lambda's `λ`), and `identifier` / `name`, which a declaration or a
 /// bareword term is named with (Slangify's Piersing fixture lets them end in
-/// `?` / `!`). The host answers where it ends, not a node.
+/// `?` / `!`), and `methodop`, a method name with its arguments (Slang::Tuxic
+/// lets whitespace precede them). The host answers where it ends, not a node.
 // Cost: O(1).
 pub(crate) fn slang_lexeme_rule(name: &str) -> bool {
     matches!(
         name,
-        "sigilless-variable" | "pointy-block-starter" | "identifier" | "name"
+        "sigilless-variable" | "pointy-block-starter" | "identifier" | "name" | "methodop"
     )
 }
 
@@ -864,4 +866,7 @@ mod prefix_tests;
 
 #[path = "slang_lexemes.rs"]
 mod lexemes;
-pub(crate) use lexemes::{NameSite, extend_slang_name, pointy_starter, sigilless_variable_len};
+pub(crate) use lexemes::{
+    NameSite, extend_slang_name, pointy_starter, sigilless_variable_len,
+    slang_methodop_takes_spaced_args,
+};

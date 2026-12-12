@@ -1417,6 +1417,7 @@ impl Interpreter {
                         // as `my @a = |(1..*)` does (`SetLocal`).
                         self.lazy_array_value(&list, &name)
                     } else {
+                        self.refuse_native_nil_list_assign(&name, &raw_val)?;
                         runtime::coerce_to_array(raw_val)
                     }
                 } else if !is_bind_ctx
@@ -1566,7 +1567,7 @@ impl Interpreter {
                 };
                 val = match &attr_site {
                     Some(at) if at.has_prefetched_type() => {
-                        self.keep_attr_container_default(&name, val, is_bind_ctx || is_rebind)
+                        self.keep_attr_container_default(&name, val, is_bind_ctx || is_rebind)?
                     }
                     _ => val,
                 };
@@ -6908,7 +6909,7 @@ impl Interpreter {
                     let val = self.fetch_proxy_for_store(val)?;
                     self.stack.push(val);
                 }
-                self.exec_state_var_init_op(code, *slot, *key_idx);
+                self.exec_state_var_init_op(code, *slot, *key_idx)?;
                 *ip += 1;
             }
             _ => unreachable!("opcode routed to the wrong exec_ops group"),

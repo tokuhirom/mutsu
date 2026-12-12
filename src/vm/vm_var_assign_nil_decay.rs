@@ -26,12 +26,18 @@ impl Interpreter {
     /// the target name is typed does this fall through to
     /// `typed_container_default`'s own generic real-Array/Hash default
     /// (`Any`).
+    ///
+    /// A native element type (`my int @a`) has no default to restore: the
+    /// store is refused with the element type, which the caller turns into
+    /// its own wording (#21189), or into the zero a slice store leaves.
+    // Cost: O(1) plus the container-metadata lookups.
     pub(crate) fn assign_store_nil_default(
         &mut self,
         decl: StoreDecl<'_>,
         name: &str,
         container: &Value,
-    ) -> Value {
+    ) -> Result<Value, crate::value::NativeNilStore> {
+        use crate::value::NativeNilStore;
         // A captured or `:=`-bound `@a`/`%h` is held in a shared cell
         // (`ContainerRef`); its defaults live on the aggregate inside, so look
         // through the cell or every check below misses (#19109).
@@ -43,29 +49,29 @@ impl Interpreter {
             container
         };
         if let Some(def) = self.container_default(container) {
-            return def;
+            return Ok(def);
         }
         if let Some(info) = self.container_type_metadata(container) {
-            if let Some(def) = crate::native_types::native_element_default(&info.value_type) {
-                return def;
+            if let Some(native) = NativeNilStore::for_type(&info.value_type) {
+                return Err(native);
             }
-            return if info.value_type.is_empty() {
+            return Ok(if info.value_type.is_empty() {
                 Value::package(crate::symbol::wk::any())
             } else {
                 Value::package(Symbol::intern(&info.value_type))
-            };
+            });
         }
         if let Some(def) = self.var_default(name) {
-            return def.clone();
+            return Ok(def.clone());
         }
         if let Some(constraint) = self.decl_type_constraint(decl, name) {
-            if let Some(def) = crate::native_types::native_element_default(&constraint) {
-                return def;
+            if let Some(native) = NativeNilStore::for_type(&constraint) {
+                return Err(native);
             }
             let base = crate::runtime::types::strip_type_smiley(&constraint).0;
-            return Value::package(Symbol::intern(base));
+            return Ok(Value::package(Symbol::intern(base)));
         }
-        self.typed_container_default(container)
+        Ok(self.typed_container_default(container))
     }
 
     /// ADR-0049 at a **chained** subscript store (`@d[0][0] = Nil`,
@@ -182,16 +188,25 @@ impl Interpreter {
     /// element of a freshly-built real-array value to the target's own
     /// default via [`Self::assign_store_nil_default`] regardless of whether
     /// the target is typed -- a no-op when there is nothing to decay.
-    pub(crate) fn decay_nil_elements_for_var_assign(&mut self, name: &str, value: Value) -> Value {
+    ///
+    /// A `Nil` element of a native array refuses the whole assignment
+    /// ("Cannot unbox a type object (Nil) to an int.", #21189).
+    pub(crate) fn decay_nil_elements_for_var_assign(
+        &mut self,
+        name: &str,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
         let has_nil_elements = matches!(
             value.view(),
             ValueView::Array(items, kind)
                 if kind.is_real_array() && items.iter().any(Value::is_nil)
         );
         if !has_nil_elements {
-            return value;
+            return Ok(value);
         }
-        let default = self.assign_store_nil_default(None, name, &value);
+        let default = self
+            .assign_store_nil_default(None, name, &value)
+            .map_err(|native| native.into_error(crate::value::NativeNilStoreOp::List))?;
         let ValueView::Array(items, kind) = value.view() else {
             unreachable!("has_nil_elements only true for ValueView::Array");
         };
@@ -199,7 +214,35 @@ impl Interpreter {
         // the items are rewritten.
         let mut data = (**items).clone();
         data.decay_nil_elems_to(&default);
-        Value::array_with_kind(crate::gc::Gc::new(data), kind)
+        Ok(Value::array_with_kind(crate::gc::Gc::new(data), kind))
+    }
+
+    /// A by-name list assignment (`@d = 1, Nil` from a closure, which
+    /// compiles to `SetGlobal`) into a native array: `coerce_to_array` decays
+    /// the `Nil` item to `Any` before any element type is known, so the
+    /// refusal [`Self::decay_nil_elements_for_var_assign`] makes for the
+    /// slot store is made here first, against the variable's current
+    /// container (#21189).
+    // Cost: O(e), e = top-level items of `assigned`, plus O(1) metadata lookups
+    // when one of them is `Nil`.
+    pub(crate) fn refuse_native_nil_list_assign(
+        &mut self,
+        name: &str,
+        assigned: &Value,
+    ) -> Result<(), RuntimeError> {
+        let has_nil = match assigned.view() {
+            ValueView::Array(items, _) => items.iter().any(Value::is_nil),
+            _ => false,
+        };
+        if !has_nil {
+            return Ok(());
+        }
+        let Some(current) = self.env().get(name).cloned() else {
+            return Ok(());
+        };
+        self.assign_store_nil_default(None, name, &current)
+            .map(|_| ())
+            .map_err(|native| native.into_error(crate::value::NativeNilStoreOp::List))
     }
 
     /// ADR-0049 slice 3: the `Vec<Value>`-based counterpart of

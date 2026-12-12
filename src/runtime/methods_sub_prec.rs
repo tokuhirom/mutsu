@@ -84,7 +84,7 @@ impl Interpreter {
 
     /// The `__prec` trait recorded on `package::name`, or on one of its
     /// `multi` candidates.
-    fn declared_op_prec(
+    pub(super) fn declared_op_prec(
         &mut self,
         package: Symbol,
         name: Symbol,

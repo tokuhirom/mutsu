@@ -323,7 +323,7 @@ impl Interpreter {
         code: &CompiledCode,
         slot: u32,
         base_key: crate::symbol::Symbol,
-    ) {
+    ) -> Result<(), RuntimeError> {
         let init_val = self.stack.pop().unwrap_or(Value::NIL);
         let scoped_key = self.scoped_state_key(base_key);
         let slot_idx = slot as usize;
@@ -345,7 +345,7 @@ impl Interpreter {
             .get_state_var(scoped_key)
             .is_some_and(|stored| self.lean_state_steady(code, slot_idx, stored))
         {
-            return;
+            return Ok(());
         }
         // A type-constrained state scalar lives in a cell too (like untyped
         // scalars since #5959), with the constraint registered ON the cell so
@@ -387,7 +387,7 @@ impl Interpreter {
                 // container's default, as for `my @a = ...` (ADR-0049).
                 Self::named_state_container(
                     name,
-                    self.decay_nil_elements_for_var_assign(name, arr)
+                    self.decay_nil_elements_for_var_assign(name, arr)?
                         .detach_shared_container(),
                 )
             } else if name.starts_with('%') {
@@ -451,7 +451,7 @@ impl Interpreter {
                 // Same Nil-item decay as `SetLocal`'s `@` store (ADR-0049).
                 Self::named_state_container(
                     name,
-                    self.decay_nil_elements_for_var_assign(name, arr)
+                    self.decay_nil_elements_for_var_assign(name, arr)?
                         .detach_shared_container(),
                 )
             } else if name.starts_with('%') {
@@ -590,7 +590,7 @@ impl Interpreter {
             .copied()
             .unwrap_or(false)
         {
-            return;
+            return Ok(());
         }
         // Store metadata mapping variable name to its state storage key.
         // Closures that capture this variable can use this to update state
@@ -607,6 +607,7 @@ impl Interpreter {
             self.env_mut()
                 .insert_sym_noting(meta_key, Value::str(Self::state_key_display(scoped_key)));
         }
+        Ok(())
     }
 
     /// Run `[ip+1..body_end)` with the routine registry saved and restored, so a

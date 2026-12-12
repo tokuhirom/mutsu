@@ -30,24 +30,25 @@ const fn any_type_object_ok(
     name: &'static str,
     arity: u8,
     handler: crate::builtins::method_table::NarrowFn,
+    extra: RowFlags,
 ) -> MethodRow {
     MethodRow {
         owner: "Any",
         name,
         arity,
         handler: Handler::Narrow(handler),
-        flags: RowFlags::TYPE_OBJECT_OK,
+        flags: RowFlags::TYPE_OBJECT_OK.or(extra),
         named: &[],
     }
 }
 
 pub(super) static ROWS: &[MethodRow] = &[
-    any_type_object_ok("head", 0, head_one),
+    any_type_object_ok("head", 0, head_one, RowFlags::NONE),
     narrow("List", "head", 0, head_one),
     narrow("Map", "head", 0, head_one),
-    any_type_object_ok("tail", 0, tail_one),
-    any_type_object_ok("head", 1, list::head),
-    any_type_object_ok("tail", 1, list::tail),
+    any_type_object_ok("tail", 0, tail_one, RowFlags::CONSUMES),
+    any_type_object_ok("head", 1, list::head, RowFlags::NONE),
+    any_type_object_ok("tail", 1, list::tail, RowFlags::CONSUMES),
     narrow("List", "tail", 0, tail_one),
     narrow("Array", "tail", 0, tail_one),
     narrow("List", "head", 1, list::head),

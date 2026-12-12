@@ -396,8 +396,25 @@ impl Interpreter {
         // puts on the routine when it registers (ADR-20879 R1): a body that
         // would skip the registration (a TRIR chunk inlining the routine)
         // steps aside too.
-        crate::value::RoutineCell::any_wrapped()
-            || !self.dispatch.wraps.read().site_prototypes.is_empty()
+        crate::value::RoutineCell::any_wrapped() || self.any_scope_routine_prototype()
+    }
+
+    /// Whether a parse-time `BEGIN` left a wrap on some scope routine's
+    /// static prototype (ADR-20879 R1).
+    ///
+    /// The routine-entry TRIR doors ask this instead of
+    /// [`Self::any_routine_wrapped`]: the routine they enter was resolved by
+    /// a path that already sent a wrapped callee to its chain (the name-keyed
+    /// caches never hold one, and a wrap retires them), and each call the
+    /// chunk makes checks its own callee by name. What that cannot see is a
+    /// scope routine the chunk registers without going through the
+    /// registration that adopts its prototype, so a pending prototype still
+    /// keeps every chunk out. A wrap anywhere else in the program (NativeCall's
+    /// `$!do` rebind is one) no longer does (#21074's Geographic-names).
+    // Cost: O(1) (a read lock and an emptiness test).
+    #[inline]
+    pub(crate) fn any_scope_routine_prototype(&self) -> bool {
+        !self.dispatch.wraps.read().site_prototypes.is_empty()
     }
 
     /// The wrap dispatch frame key of `value`, a wrapped routine (0 for
