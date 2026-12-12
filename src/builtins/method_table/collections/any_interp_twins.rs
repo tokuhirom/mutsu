@@ -134,13 +134,17 @@ const LIST_VIEW_PREEMPT: RowFlags = RowFlags::OWNER_ONLY
     .or(RowFlags::ANY_NAMED);
 
 pub(super) static ROWS: &[MethodRow] = &[
-    twin!("min", TWIN, |interp, target, args| Some(
-        interp.dispatch_min_max_method(target, "min", args)
-    )),
-    twin!("max", TWIN, |interp, target, args| Some(
-        interp.dispatch_min_max_method(target, "max", args)
-    )),
-    twin!("minmax", TWIN_DECLARED, named: &["by"], |interp, target, args| interp
+    twin!(
+        "min",
+        TWIN.or(RowFlags::CONSUMES),
+        |interp, target, args| Some(interp.dispatch_min_max_method(target, "min", args))
+    ),
+    twin!(
+        "max",
+        TWIN.or(RowFlags::CONSUMES),
+        |interp, target, args| Some(interp.dispatch_min_max_method(target, "max", args))
+    ),
+    twin!("minmax", TWIN_DECLARED.or(RowFlags::CONSUMES), named: &["by"], |interp, target, args| interp
         .dispatch_minmax_method(target, "minmax", args)),
     twin!("minpairs", TWIN_NULLARY, |interp, target, _args| Some(
         interp.dispatch_minmaxpairs(target, "minpairs")
@@ -156,9 +160,12 @@ pub(super) static ROWS: &[MethodRow] = &[
     twin!("Map", "sort", TWIN, |interp, target, args| Some(
         interp.dispatch_sort_method(target, args)
     )),
-    twin!("Seq", "sort", TWIN, |interp, target, args| Some(
-        interp.dispatch_sort_method(target, args)
-    )),
+    twin!(
+        "Seq",
+        "sort",
+        TWIN.or(RowFlags::CONSUMES),
+        |interp, target, args| Some(interp.dispatch_sort_method(target, args))
+    ),
     twin!("Set", "minpairs", TWIN_NULLARY, |interp, target, _args| {
         Some(interp.dispatch_minmaxpairs(target, "minpairs"))
     }),
@@ -177,12 +184,14 @@ pub(super) static ROWS: &[MethodRow] = &[
         TWIN_NULLARY,
         |interp, target, _args| Some(interp.dispatch_minmaxpairs(target, "maxpairs"))
     ),
-    twin!("unique", TWIN_DECLARED, named: &["as", "expires", "with"], |interp, target, args| Some(
+    twin!("unique", TWIN_DECLARED.or(RowFlags::CONSUMES), named: &["as", "expires", "with"], |interp, target, args| Some(
         interp.dispatch_unique(target, &args)
     )),
-    twin!("repeated", TWIN, |interp, target, args| Some(
-        interp.dispatch_repeated(target, &args)
-    )),
+    twin!(
+        "repeated",
+        TWIN.or(RowFlags::CONSUMES),
+        |interp, target, args| Some(interp.dispatch_repeated(target, &args))
+    ),
     // `tail` of a receiver the pure row declines: a lazy list (which refuses
     // with `X::Cannot::Lazy`), a `Seq.new($iterator)` body, an instance, a
     // count that is a `Callable` or a `Whatever` (§9.186).
@@ -190,7 +199,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     // (`(1, 2, 3).tail(:zzz)` is 3).
     twin!(
         "tail",
-        TWIN_DECLARED.or(RowFlags::MRO_EARLY),
+        TWIN_DECLARED.or(RowFlags::MRO_EARLY).or(RowFlags::CONSUMES),
         |interp, target, args| {
             let counts: Vec<Value> = args
                 .into_iter()

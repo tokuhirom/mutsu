@@ -56,7 +56,7 @@ pub(crate) fn lazylist_is_consumed(gc_ptr: &crate::gc::Gc<LazyList>) -> bool {
 /// on a second read (#9789).
 ///
 /// A LazyList in this exact shape is single-pass like any other Seq: the
-/// first `seq_method_consumes` touch claims it here, and a second throws.
+/// first `seq_consumes` touch claims it here, and a second throws.
 /// Two shapes are exempt: a genuinely infinite/lazy source (still pulling
 /// on demand, so not `is_cache_only`) is guarded by `X::Cannot::Lazy`
 /// instead; and an explicit `.cache` call already re-tagged the list
@@ -832,7 +832,7 @@ pub(crate) use method_site::MethodSiteCaches;
 pub(in crate::value) use nanbox::NanBox;
 use native_backing::NativeBacking;
 pub(crate) use seq_body::{
-    MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken, SeqView, seq_method_consumes,
+    MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken, SeqView,
     seq_method_never_touches, seq_method_pulls_one,
 };
 pub(crate) use type_decl_site::TypeDeclSiteCaches;

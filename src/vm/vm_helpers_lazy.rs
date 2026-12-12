@@ -900,7 +900,7 @@ impl Interpreter {
         // band, in `self.types.predictive_seq_iters` keyed by this sequence's
         // identity (`SeqBody::identity`, the shared reification core's
         // address) — so `.tail`/`.Numeric` can use the count-only path
-        // instead of eagerly draining. A `seq_method_consumes` touch (e.g.
+        // instead of eagerly draining. A `seq_consumes` touch (e.g.
         // `.tail` is one) must NOT steal this placeholder: `take` returning
         // `SeqTaken::Taken` would rebuild the result as a FRESH `Value::seq`
         // with a NEW `Arc` address, permanently orphaning the
@@ -932,7 +932,7 @@ impl Interpreter {
         }
         // `.kv` on a not-yet-touched `IO::Handle.lines`/`.words` Seq still
         // CONSUMES the original (measured against raku: `$s.kv; $s.List`
-        // throws `X::Seq::Consumed`, matching every other `seq_method_consumes`
+        // throws `X::Seq::Consumed`, matching every other `seq_consumes`
         // entry — this is not an exemption), but must not eagerly PULL
         // anything: the returned replacement is a NEW deferred Seq over the
         // SAME handle with the `IoLines` source's own `kv` flag flipped on,
@@ -1137,7 +1137,7 @@ impl Interpreter {
         // reifying a List (which calls a user iterator's own `push-all`):
         // an iterator whose methods have side effects can tell (#17628).
         let pull_one = crate::value::seq_method_pulls_one(method);
-        if crate::value::seq_method_consumes(method) {
+        if crate::builtins::method_table::seq_consumes(method) {
             let (items, outcome) = if pull_one {
                 body.take(|source, out| self.pull_seq_source(source, out))?
             } else {

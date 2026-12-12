@@ -248,6 +248,13 @@ impl RowFlags {
     /// `@arr[0]`, #20855). The native entry hands such a row its arguments'
     /// containers instead of reading them first.
     pub(crate) const CONTAINER_ARGS: RowFlags = RowFlags(1 << 24);
+    /// The handler takes its receiver's iterator (ADR-21132 D3): on a `Seq`
+    /// receiver the call consumes the `Seq` (`map`, `head`, `List`, `sum`),
+    /// so a second consuming call raises `X::Seq::Consumed` unless the `Seq`
+    /// is cached. Set on every row of the name on the owner a `Seq` receiver
+    /// resolves it to ([`seq_consumes`](super::seq_consumes)), whatever the
+    /// arity; it says nothing for a receiver that is no `Seq`.
+    pub(crate) const CONSUMES: RowFlags = RowFlags(1 << 25);
 
     /// The flags of both.
     // Cost: O(1).
