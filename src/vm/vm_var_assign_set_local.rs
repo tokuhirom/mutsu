@@ -3653,7 +3653,13 @@ impl Interpreter {
                         // The topic aliasing a `Scalar` (an element, a `$` variable)
                         // itemizes like any scalar store; aliasing a whole bare
                         // `@`/`%` container (`given @a { .=reverse }`) writes back raw.
-                        val = if name == "_"
+                        // A `:=`-bound non-Scalar binding (ADR-0097 §19) has no
+                        // Scalar to itemize into: the only whole store that
+                        // reaches it is an identity restore (a hyper-func-op
+                        // writeback re-storing what it read).
+                        val = if self.locals[idx].is_bound_decont_holder() {
+                            normalized
+                        } else if name == "_"
                             && Self::topic_holds_scalar(&Value::container_ref(arc.clone()))
                         {
                             Self::itemize_scalar_store_value(normalized)

@@ -1635,7 +1635,16 @@ impl Interpreter {
     /// compiler-emitted hyper-func-op writeback re-storing an unmutated left
     /// operand). Skipping itemization then preserves a `:=`-bound bare List —
     /// re-storing what was read must not manufacture a Scalar container.
+    ///
+    /// A `:=`-bound slot holds its binding's holder (ADR-0097 §19); the
+    /// restore is compared against the value the holder binds.
     pub(crate) fn is_identity_scalar_restore(current: &Value, val: &Value) -> bool {
+        if current.is_bound_decont_holder() || val.is_bound_decont_holder() {
+            return Self::is_identity_scalar_restore(
+                &current.deref_container(),
+                &val.deref_container(),
+            );
+        }
         if let (ValueView::Array(cur, ck), ValueView::Array(new, nk)) = (current.view(), val.view())
         {
             crate::gc::Gc::ptr_eq(&cur, &new) && ck == nk
