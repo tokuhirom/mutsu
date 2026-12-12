@@ -82,6 +82,7 @@ mod key_syms {
         // A NUL cannot occur in a Raku type name, so the marker never reads
         // as the key of an argument.
         proxy_arg => "\u{0}proxy-arg";
+        typed_array => "\u{0}typed-array";
     }
 }
 
@@ -308,6 +309,17 @@ impl Interpreter {
                     .map(crate::symbol::Symbol::intern),
                 _ => None,
             };
+            // A typed Array (`my Pair @a`, `Array[Pair].new`) binds a
+            // `Pair @kv` parameter by its element type, which its `Array`
+            // key does not carry: `(Pair @kv)` and `(Array[Pair] @m)` must
+            // not share a cached winner (Text::LTSV's `stringify`).
+            if let ValueView::Array(data, _) = a.view()
+                && native_array_key.is_none()
+                && let Some(of) = data.value_type.as_deref()
+            {
+                keys.push(key_syms::typed_array());
+                keys.push(crate::symbol::Symbol::intern(of));
+            }
             // The plain-method lane keys a positional Proxy as such: its
             // FETCH answer may change between calls, and nothing the lane
             // skips reads it (see `NamedArgs::LaneKey`).
