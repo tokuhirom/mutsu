@@ -21,3 +21,11 @@ pub(crate) fn expand(decl: Stmt, name: String, value: Expr) -> Stmt {
     };
     Stmt::SyntheticBlock(vec![decl, assign])
 }
+
+/// Whether `parts`, a `SyntheticBlock`'s statements, is an attribute
+/// declaration followed by the assignment of its compound initializer
+/// (`has $.x += 1`).
+// Cost: O(1).
+pub(crate) fn is_attribute_initializer_group(parts: &[Stmt]) -> bool {
+    matches!(parts.first(), Some(Stmt::HasDecl { .. }))
+}

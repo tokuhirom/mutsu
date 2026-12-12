@@ -6,7 +6,28 @@
 //! declaration's `Trait::Will(phase => "begin", block => Block)` entries
 //! (measured on 2026.09); the parser keeps them that way (`ParsedStmt::WillDecl`).
 
-use super::PhaserKind;
+use super::{PhaserKind, Stmt};
+
+/// Whether `inner`, a `SyntheticBlock`'s statements, is a `will` expansion with
+/// a `begin` trait: the declaration followed by its trait phasers, one of them
+/// `Begin`. Its `begin` phaser is a BEGIN-time effect.
+// Cost: O(s), s = statements.
+pub(crate) fn is_will_begin_group(inner: &[Stmt]) -> bool {
+    matches!(inner.first(), Some(Stmt::VarDecl { .. }))
+        && inner
+            .iter()
+            .skip(1)
+            .all(|s| matches!(s, Stmt::Phaser { .. }))
+        && inner.iter().any(|s| {
+            matches!(
+                s,
+                Stmt::Phaser {
+                    kind: PhaserKind::Begin,
+                    ..
+                }
+            )
+        })
+}
 
 /// The `will` spelling of a phaser kind (`begin`, `leave`, ...).
 // Cost: O(1).
@@ -51,4 +72,44 @@ pub(crate) fn phase_kind(name: &str) -> Option<PhaserKind> {
         "close" => PhaserKind::Close,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::Expr;
+
+    fn phaser(kind: PhaserKind) -> Stmt {
+        Stmt::Phaser {
+            spans: Default::default(),
+            kind,
+            body: Vec::new(),
+            condition: None,
+            end_index: None,
+            bare: false,
+            scope: 0,
+        }
+    }
+
+    #[test]
+    fn a_will_begin_group_is_recognised_by_its_reader() {
+        let decl = crate::param_destructure::decl_stmt(
+            "x".to_string(),
+            Expr::Literal(crate::value::Value::NIL),
+        );
+        assert!(is_will_begin_group(&[
+            decl.clone(),
+            phaser(PhaserKind::Begin)
+        ]));
+        assert!(is_will_begin_group(&[
+            decl.clone(),
+            phaser(PhaserKind::Leave),
+            phaser(PhaserKind::Begin)
+        ]));
+        assert!(!is_will_begin_group(&[
+            decl.clone(),
+            phaser(PhaserKind::Leave)
+        ]));
+        assert!(!is_will_begin_group(&[phaser(PhaserKind::Begin)]));
+    }
 }

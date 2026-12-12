@@ -36,6 +36,17 @@ pub(crate) enum BindKind {
     Code,
 }
 
+/// Whether `stmts`, a `SyntheticBlock`'s statements, is the expansion of a
+/// scalar bind to a readonly right-hand side (`my $c := "lit"`):
+/// `[MarkReadonly(name), VarDecl { bind: Scalar }, ..]`.
+// Cost: O(s), s = statements.
+pub(crate) fn is_readonly_scalar_bind_group(stmts: &[super::Stmt]) -> bool {
+    matches!(stmts.first(), Some(super::Stmt::MarkReadonly(..)))
+        && stmts.iter().any(
+            |s| matches!(s, super::Stmt::VarDecl { bind, .. } if *bind == Some(BindKind::Scalar)),
+        )
+}
+
 /// Whether a binding declaration of `name` (a `$` name carries no sigil) is a
 /// scalar bind, the kind recorded as [`BindKind::Scalar`].
 pub(crate) fn is_scalar_bind_name(name: &str) -> bool {
