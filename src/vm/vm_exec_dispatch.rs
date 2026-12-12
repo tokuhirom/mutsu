@@ -2280,8 +2280,13 @@ impl Interpreter {
                     && !code.locals.iter().any(|l| l.as_str() == name)
                     && let Some(cell) = self.env().get(&name).and_then(|v| match v.view() {
                         // A binding cell, or the cell a `:=` of an immutable
-                        // value seated (it carries the bind's decision).
-                        ValueView::ContainerRef(cell) if cell.binding_decision().is_some() => {
+                        // value seated: it carries the bind's readonly
+                        // decision. A writable decided cell is another
+                        // variable's own container (`my $D := $x`), which a
+                        // rebind of `$D` must leave alone.
+                        ValueView::ContainerRef(cell)
+                            if matches!(cell.binding_decision(), Some(Some(_))) =>
+                        {
                             Some(cell.clone())
                         }
                         _ => Self::binding_cell_of(v),
