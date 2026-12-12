@@ -820,8 +820,7 @@ impl Interpreter {
     /// compilation): the HOW's `new_type` override runs with `callsame`
     /// resolving to the already-registered type object, then `add_method`
     /// runs for every method declared in the body — the override typically
-    /// `.wrap`s the method (landing in `method_wrap_chains` via the Method
-    /// object's owner markers) and re-adds it through the fully-qualified
+    /// `.wrap`s the method (landing on the method's cell, ADR-21055) and re-adds it through the fully-qualified
     /// native `self.Metamodel::ClassHOW::add_method`, which is a no-op for an
     /// already-registered method. The user `compose` hook is NOT called here —
     /// the caller queues it via `pending_class_compose` so it runs after the

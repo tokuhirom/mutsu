@@ -2,7 +2,7 @@
 //!
 //! `$*OUT.^find_method('print').wrap: method (|c) { ... }` is the classic
 //! output-capture idiom (Terminal::MultiProgress's test helper). The wrap lands
-//! in `Registry::method_wrap_chains` under `("IO::Handle", "print", 0)`, exactly
+//! on the `("IO::Handle", "print")` method entry's cell (ADR-21055 M1), much
 //! like a wrap of a user method. A built-in method has no `MethodDef`, though,
 //! so the user-method entry sites never see the chain. The native dispatch
 //! doors call [`Interpreter::try_builtin_method_wrap`] instead. It runs the
