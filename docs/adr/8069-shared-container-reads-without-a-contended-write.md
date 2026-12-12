@@ -179,3 +179,61 @@ profile ever shows the pin itself on top.
   table stays valid, but the reader may then miss a just-inserted key; ADR-12814 allows that
   for an unsynchronized race).
 - How the JIT's inlined element read (#8069 §4.5) interacts with a pin.
+
+## Amendment (Proposed, 2026-12-12): a compare-only `bound` word
+
+- **Status**: Accepted (2026-12-12, by tokuhirom, delegated to the orchestrator's judgment, on the condition that this text states how the word fits #21146. [Decision](https://github.com/tokuhirom/mutsu/pull/21264#issuecomment-7647596809))
+
+**Context.** A holder of a loaded copy of a cell's value sometimes only needs to know whether
+the cell *still holds that value*. TRIR re-checks every loaded free variable after each call out
+(`trir::frame::refresh_outer_slots`, ADR-0110 §3.1), and on JSON::Fast's encode that ran ~930
+times per document for 5 actual rebinds, each one a stripe check, a mutex lock and an unlock:
+~170k instructions per encode, 6.3% of it (callgrind, release build). `published` (D1's slice 1)
+cannot answer it: it is only set once a second mutator thread exists, and only for payload-free
+words, while these cells hold strings and arrays.
+
+**Decision.** A `ContainerCell` keeps a second atomic word, `bound`: the bits of the word its slot
+holds, whatever kind it is, or one of two sentinels (`BOUND_UNKNOWN`, `BOUND_ESCAPED`, page-0
+words that no value has). The word is **compared, never turned into a `Value`**, so a heap word
+needs neither a pin nor a refcount: the asker holds a reference to the value it compares against,
+so no other allocation can take that address while it asks, and equal bits mean the slot holds that
+very value. Only a holder of the slot's mutex, or of `&mut ContainerCell`, writes `bound`:
+
+- a `CellGuard` that was dereferenced mutably re-syncs `bound` from the slot when it drops, before
+  the mutex is released;
+- `get_mut` sets `BOUND_UNKNOWN`, and the next guard that writes re-syncs it;
+- `single_mutator_slot` (the raw slot pointer a single-mutator store writes through; it was
+  `escape_slot` before #20098) sets `BOUND_ESCAPED` for good, since the slot may then change
+  with the mutex released and nothing to re-sync it.
+
+The slot is a private field reached only through `lock` and `get_mut`, so these three are every
+way to write it. `holds_binding` answers from `bound` when it holds real bits and takes the
+locked read on a sentinel. A reader racing a writer on another thread can see the word from just
+before the write: a read ordered before it, which ADR-12814 allows, as for `published`.
+
+**Consequences.** The reseed check drops to one atomic load per loaded free variable: encode
+2,698,470 → 2,615,873 Ir (-3.1%). Every guard that writes pays one relaxed load, one compare and
+(when the word changed) one store; a loop of captured-variable writes measured +0.25% Ir. The
+cell grows by 8 bytes. No `unsafe` code is added.
+
+**How it fits #21146 (ADR-19505 option C, `ContainerCell` ≤ 32 B).** The word stays inline; it
+cannot move into #21146's side box. The side box is allocated lazily, only for a cell that uses
+one of its rare fields. `bound` is read on the hot path of every cell a TRIR frame has loaded,
+and written by every guard that writes the slot. Behind the box, every ask would chase a pointer,
+and every first write would allocate the box. That would undo the point of both changes.
+
+Inline, it is 8 bytes the ≤ 32 B layout has no room for next to `published`. #21146's hot cell is
+`slot` (16 B), `published` (8 B) and the side pointer (8 B), so a separate `bound` would take the
+cell to 40 B. So when #21146 slims the cell, it **folds `bound` and `published` into one word**:
+
+- The word holds the slot's bits whenever it holds value bits, payload-free or not.
+- A reader that wants the value loads it only when the bits are payload-free, under
+  `published`'s rule: after the second-mutator latch, under the same Acquire.
+- A reader that only asks "same value?" compares the bits, as `bound_holds` does now.
+- A snapshot word (ADR-18637), `PUB_EMPTY` or an escape sentinel sends both readers to the locked
+  read.
+
+The folded word keeps `published`'s size, so this amendment costs the ≤ 32 B target nothing once
+#21146 lands. The fold needs two changes to `published`'s protocol: the guard re-syncs the word
+before the latch too, and it publishes heap bits as compare-only. That makes it #21146's slice,
+not this one. Until then the two words stay separate, and `published`'s protocol is unchanged.
