@@ -55,16 +55,15 @@ pub(crate) fn compile_time_cu(
         }
         // A pending `$*CU` is built like none, then filled.
         let built = unit.cu.as_ref().filter(|_| !unit.cu_pending);
-        Some(match (built, &unit.tree, &unit.parsed) {
-            (Some(cu), _, _) => Step::Built(cu.clone()),
-            (None, Some(tree), _) => Step::BuildTree(tree.clone()),
-            (None, None, Some((stmts, docs))) => Step::Parsed(
-                unit.source.clone(),
-                stmts.clone(),
-                docs.clone(),
-                unit.slang_records.clone(),
-            ),
-            (None, None, None) => Step::Build(unit.source.clone(), unit.slang_records.clone()),
+        Some(match (built, &unit.tree) {
+            (Some(cu), _) => Step::Built(cu.clone()),
+            (None, Some(tree)) => Step::BuildTree(tree.clone()),
+            (None, None) => match super::parsed::unit_parsed(unit) {
+                Some((stmts, docs)) => {
+                    Step::Parsed(unit.source.clone(), stmts, docs, unit.slang_records.clone())
+                }
+                None => Step::Build(unit.source.clone(), unit.slang_records.clone()),
+            },
         })
     })?;
     let full = match step {

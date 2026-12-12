@@ -924,3 +924,25 @@ used an operator its caller declared. An `EVAL` the parser retries in a
 rewritten shape (a bracketed statement list, a prefixed angle list) parses
 source that is not the unit's own, and keeps the source conversion.
 `Str.AST` units and cache hits are still on the source conversion.
+
+### 7.25 Source-syntax `$*CU` on a precompilation hit (2026-12-12)
+
+A module's precompilation entry (`precomp::bytecode`) now also stores the
+source-syntax tree the module's compile retained (§7.23), encoded with its
+declarator docs (`unit_source_text::encoded_parsed_unit`). A load that hits
+the entry publishes the encoded tree on the module's unit
+(`publish_encoded_unit`), and `$*CU` decodes and converts it only when
+something reads it. Before this, a hit parsed nothing, so the CHECK phase a
+warm load still runs rebuilt `$*CU` by parsing the source again, and that
+parse lost `$*CU` whenever the source alone does not parse: for example, when
+the module uses an operator whose name an imported `sub EXPORT` computed. A
+module whose compile retained no tree (a parse-time `BEGIN`) stores none and
+keeps the source conversion. A damaged tree fails to decode, and its unit
+falls back to the source conversion too.
+
+`Str.AST` needs no path of its own: its CHECK phase reads `$*CU` from the
+tree `.AST` produced (`set_unit_tree`). Only a parse-time `BEGIN` inside the
+string reads it from the source, as for any unit (slice B.1, #20166).
+
+rakudo does not run a precompiled module's CHECK phaser again; mutsu still
+does on every warm load (#21345).

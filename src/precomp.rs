@@ -511,6 +511,24 @@ pub(crate) fn decode_stmts(bytes: &[u8]) -> Option<Vec<Stmt>> {
         .map(|(stmts, _)| stmts)
 }
 
+/// A unit's retained source-syntax parser tree and its declarator docs (what
+/// `$*CU` is built from), as a module's precompilation entry stores it.
+pub(crate) type RetainedUnit = (Vec<Stmt>, Vec<crate::decl_doc::DocComment>);
+
+/// Encode a retained unit for [`decode_retained_unit`].
+// Cost: O(n), n = size of the tree.
+pub(crate) fn encode_retained_unit(unit: &RetainedUnit) -> Option<Vec<u8>> {
+    bincode::serde::encode_to_vec(unit, bincode::config::standard()).ok()
+}
+
+/// Decode a retained unit written by [`encode_retained_unit`].
+// Cost: O(n), n = size of the encoding.
+pub(crate) fn decode_retained_unit(bytes: &[u8]) -> Option<RetainedUnit> {
+    bincode::serde::decode_from_slice(bytes, decode_config())
+        .ok()
+        .map(|(unit, _)| unit)
+}
+
 /// Save a parsed compilation unit — the AST *and* the parse effects to replay —
 /// to the cache for the given source file.
 ///
