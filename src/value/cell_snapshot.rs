@@ -240,6 +240,27 @@ fn same_source<N: SnapshotNode>(
     same_kind(&snapshot.node) && version.is_some_and(|v| Arc::ptr_eq(v, &snapshot.version))
 }
 
+/// Whether the snapshot `word` names was taken at an older version of its
+/// source node than the node is at now: an in-place write that did not go
+/// through the cell (an element store through a routine parameter) bumped the
+/// version, so every read of it fails its check. The caller holds the cell's
+/// mutex.
+// Cost: O(1).
+fn snapshot_is_stale(word: u64) -> bool {
+    fn stale<N: SnapshotNode>(word: u64) -> Option<bool> {
+        let ptr = snapshot_ptr::<N>(word)?;
+        // SAFETY: as in `same_source`: `word` is still the cell's published
+        // word and the caller holds the cell's mutex, which every unlink of
+        // the word requires, so the snapshot is alive; its tag says it is an
+        // `N` snapshot.
+        let snapshot = unsafe { &*ptr };
+        Some(snapshot.version.load(Ordering::Acquire) != snapshot.seen)
+    }
+    stale::<ArrayNode>(word)
+        .or_else(|| stale::<HashData>(word))
+        .unwrap_or(false)
+}
+
 /// Slow reads a snapshot rebuild has to be preceded by: the copy then costs at
 /// most about sixteen element clones per read (ADR-18637 S3).
 // Cost: O(1).
@@ -339,10 +360,15 @@ impl ContainerCell {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let current = self.published.load(Ordering::Relaxed);
-        if is_snapshot_word(current) {
+        // A current snapshot needs no rebuild. A stale one does: the slot
+        // still holds its node, so nothing unlinks it, and every read fails
+        // its version check -- left in place, it kept the cell on the locked
+        // path for good after a single in-place write (#20098). `publish`
+        // swaps it out and retires it through the epoch.
+        if is_snapshot_word(current) && !snapshot_is_stale(current) {
             return;
         }
-        debug_assert_eq!(current, PUB_EMPTY);
+        debug_assert!(current == PUB_EMPTY || is_snapshot_word(current));
         // Each arm checks eligibility and the threshold before copying.
         // `seen` is read before the copy is taken: the stripes held above
         // exclude every writer of the node anyway, but a bump that raced in
@@ -398,7 +424,7 @@ impl ContainerCell {
     }
 
     /// Publish a snapshot of `node` taken at version `seen` of `version`. The
-    /// caller holds the cell's mutex and stripes, and the word is empty.
+    /// caller holds the cell's mutex and stripes, and the word is empty or names a stale snapshot, which this retires.
     // Cost: O(1).
     fn publish<N: SnapshotNode>(&self, node: N, version: Arc<AtomicU64>, seen: u64) {
         let ptr = Box::into_raw(Box::new(CellSnapshot {
