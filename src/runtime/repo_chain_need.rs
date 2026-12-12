@@ -157,6 +157,10 @@ impl Interpreter {
             if let RepoLink::User(repo) = &link {
                 // A repository class the program defined: its own `need` is
                 // the only thing that knows what it holds.
+                // TODO(#21211): a `CompUnit` the link built itself (not one a
+                // built-in link answered while consulted) should be what the
+                // request imports from; it is taken as consent to load
+                // through the built-in links instead.
                 self.call_method_with_values(repo.clone(), "need", vec![spec.clone()])?;
                 return Ok(true);
             }
