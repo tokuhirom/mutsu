@@ -183,6 +183,21 @@ impl ContainerCell {
         }
     }
 
+    /// The cell's value if it can be read without waiting: the published
+    /// word, else the slot when its mutex is free. `None` while another
+    /// holder (possibly this thread's caller) has the slot locked.
+    // Cost: O(1), one atomic load and at most one mutex try.
+    pub(crate) fn try_load(&self) -> Option<Value> {
+        if let Some(v) = self.published_value() {
+            return Some(v);
+        }
+        match self.slot.try_lock() {
+            Ok(guard) => Some(guard.clone()),
+            Err(std::sync::TryLockError::Poisoned(p)) => Some(p.into_inner().clone()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        }
+    }
+
     /// The slot, through exclusive access to the whole cell. No reader can
     /// exist meanwhile, but every later one must not see the word published
     /// before this write, so it is cleared.

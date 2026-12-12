@@ -77,8 +77,12 @@ impl Interpreter {
             // A binding cell (`binding_cell_of`, #9237) has no checks of its
             // own: the store lands in the container it holds, so that
             // container's constraint and custom descriptor decide it (#21329).
-            let target = Self::value_cell_of(cell);
-            if !crate::gc::Gc::ptr_eq(&target, cell) {
+            // Read without waiting: an atomic-lane caller holds this cell's
+            // slot while it stores, and such a cell is never a binding cell.
+            if let Some(held) = cell.try_load()
+                && let ValueView::ContainerRef(target) = held.view()
+                && !held.container_ref_is_itemized()
+            {
                 return self.coerce_container_cell_store(&target, val);
             }
             return Ok(val);
