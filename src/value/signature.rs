@@ -9,6 +9,8 @@ use crate::value::ValueMap;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+pub(crate) use super::signature_param_raku::parameter_to_raku;
+
 /// Compiles a synthesized closure body once per key (`runtime::synth_closure`
 /// installs it); the value layer cannot name the compiler.
 pub(crate) type SynthCompile = fn(
@@ -1112,7 +1114,14 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     let sigil = variable_param(p).sigil;
     // .name returns the sigiled name (e.g., "$x", "@pos", "%named")
     // For named params with aliases (:x($a)), resolve the inner variable name
-    let display_name = if !p.named_names.is_empty() {
+    // A literal parameter (`sub f(1)`) binds no variable: its `.name` is
+    // empty, as in rakudo, and it renders as the literal itself.
+    let display_name = if p.target == crate::ast::ParamTarget::Literal {
+        if let Some(lit) = &p.literal_value {
+            attrs.insert("literal_value".to_string(), lit.clone());
+        }
+        String::new()
+    } else if !p.named_names.is_empty() {
         // Has named aliases — get innermost variable name from sub_signature
         resolve_inner_display_name(p)
     } else if p.name.is_empty() || p.is_capture || p.sigilless {
@@ -1256,8 +1265,8 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
         default_is_literal: matches!(p.default_expr.as_deref(), Some(Expr::Literal(_))),
     });
     attrs.insert("flags".to_string(), Value::int(flags));
-    // Read by `parameter_to_raku`: a literal parameter's constraint is the
-    // literal itself, not a `where` clause.
+    // Read by `parameter_to_raku`: a literal parameter renders as its
+    // literal (`literal_value`), with no type and no `where` clause.
     attrs.insert(
         "literal".to_string(),
         Value::Bool(p.target == crate::ast::ParamTarget::Literal),
@@ -1453,7 +1462,7 @@ fn is_named_alias_sub_signature(p: &SigParam, sub: &[SigParam]) -> bool {
 /// definedness smiley `.modifier` reports (`Int:D`). `None` when `.type` is
 /// not a type object.
 // Cost: O(n), n = chars of the type name.
-fn parameter_type_spelling(attrs: &AttrMap) -> Option<String> {
+pub(super) fn parameter_type_spelling(attrs: &AttrMap) -> Option<String> {
     let base = match attrs.get("type")?.view() {
         ValueView::Package(sym) => sym.resolve(),
         ValueView::CustomType(c) => c.name.resolve(),
@@ -1468,161 +1477,6 @@ fn parameter_type_spelling(attrs: &AttrMap) -> Option<String> {
     } else {
         base + &modifier
     })
-}
-
-/// Construct the `.raku` string for a Parameter instance from its attributes.
-pub(crate) fn parameter_to_raku(attrs: &AttrMap) -> String {
-    let mut parts = Vec::new();
-
-    // Type constraint
-    let mut type_name = parameter_type_spelling(attrs).unwrap_or_default();
-    // The sigil-implied container role is not spelled out (`@x`, not
-    // `Positional @x`), and `Positional[Int] @x` renders as `Int @x`.
-    let sigil = attrs
-        .get("sigil")
-        .map(Value::to_string_value)
-        .unwrap_or_default();
-    let implied = match sigil.as_str() {
-        "@" => Some("Positional"),
-        "%" => Some("Associative"),
-        "&" => Some("Callable"),
-        _ => None,
-    };
-    if let Some(implied) = implied {
-        if type_name == implied {
-            type_name = String::new();
-        } else if let Some(inner) = type_name
-            .strip_prefix(implied)
-            .and_then(|r| r.strip_prefix('['))
-            .and_then(|r| r.strip_suffix(']'))
-        {
-            type_name = inner.to_string();
-        }
-    }
-    if !type_name.is_empty() && type_name != "Any" && type_name != "Mu" {
-        parts.push(user_facing_type_name(&type_name).into_owned());
-    } else if type_name == "Mu" {
-        parts.push("Mu".to_string());
-    }
-
-    // Name with sigil
-    let name = attrs
-        .get("name")
-        .map(Value::to_string_value)
-        .unwrap_or_default();
-    let is_named = attrs.get("named").map(Value::truthy).unwrap_or(false);
-
-    let prefix = attrs
-        .get("prefix")
-        .map(Value::to_string_value)
-        .unwrap_or_default();
-
-    let mut param_str = String::new();
-    if !prefix.is_empty() {
-        param_str.push_str(&prefix);
-    }
-    let is_capture = attrs.get("capture").map(Value::truthy).unwrap_or(false);
-    let is_sigilless = !is_capture && attrs.get("sigilless").map(Value::truthy).unwrap_or(false);
-    // `:key($var)`: a named parameter whose key differs from its variable name.
-    let renamed_key = if is_named && prefix.is_empty() && !name.is_empty() {
-        let var = name.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '_');
-        match attrs.get("named_names").map(Value::view) {
-            Some(ValueView::Array(keys, _)) => keys
-                .first()
-                .map(Value::to_string_value)
-                .filter(|k| !k.is_empty() && k != var),
-            _ => None,
-        }
-    } else {
-        None
-    };
-    if let Some(key) = renamed_key {
-        // `:key($var)`, the variable keeping its sigil.
-        param_str.push_str(&format!(":{key}({name})"));
-    } else {
-        // A slurpy hash is "named" in mutsu's model but is spelled `*%h`, not
-        // `*:%h`.
-        if is_named && !name.is_empty() && prefix.is_empty() {
-            param_str.push(':');
-        }
-        // A capture is spelled `|c` (`|` alone when anonymous); it is raw
-        // implicitly, so no `is raw` follows.
-        if is_capture && prefix.is_empty() && !name.starts_with('|') {
-            param_str.push('|');
-        }
-        // A sigilless parameter is spelled `\x`; likewise implicitly raw.
-        if is_sigilless && !name.starts_with('\\') {
-            param_str.push('\\');
-        }
-        param_str.push_str(&name);
-    }
-    // An anonymous parameter still shows the sigil it was declared with: `Int $`,
-    // `@`, and the invocant's `K:D $:`. Captures (`|`) and sigilless parameters
-    // carry their own spelling in `name`, so they are left alone.
-    if name.is_empty() && !is_capture && !sigil.is_empty() {
-        param_str.push_str(&sigil);
-    }
-    // An invocant is followed by the marker that makes it one: `$self:`.
-    if attrs.get("invocant").map(Value::truthy).unwrap_or(false) {
-        param_str.push(':');
-    }
-
-    // Optional/required suffix
-    let suffix = attrs
-        .get("suffix")
-        .map(Value::to_string_value)
-        .unwrap_or_default();
-    if !suffix.is_empty() {
-        param_str.push_str(&suffix);
-    }
-
-    // Traits
-    let is_raw = attrs.get("raw").map(Value::truthy).unwrap_or(false);
-    let is_rw = attrs.get("rw").map(Value::truthy).unwrap_or(false);
-    let is_copy = attrs.get("copy").map(Value::truthy).unwrap_or(false);
-
-    parts.push(param_str);
-
-    if is_raw && !is_capture && !is_sigilless {
-        parts.push("is raw".to_string());
-    }
-    if is_rw {
-        parts.push("is rw".to_string());
-    }
-    if is_copy {
-        parts.push("is copy".to_string());
-    }
-
-    // Any post-constraint (a `where` clause, a subset the type was
-    // nominalized away from, a `^parameterize` value) renders as
-    // `where { ... }`, as in rakudo. A literal parameter (`sub f(1)`) is
-    // the exception: its constraint is the literal itself.
-    let is_literal = attrs.get("literal").is_some_and(Value::truthy);
-    if !is_literal
-        && matches!(
-            attrs.get("constraint_list").map(Value::view),
-            Some(ValueView::Array(items, _)) if !items.is_empty()
-        )
-    {
-        parts.push("where { ... }".to_string());
-    }
-
-    // Default value
-    if let Some(default_val) = attrs.get("default")
-        && matches!(
-            default_val.view(),
-            ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
-        )
-    {
-        if let Some(ValueView::Str(default_raku)) = attrs.get("default_raku").map(Value::view) {
-            parts.push(format!("= {}", *default_raku));
-        } else if name == "$_" || name == "$$_" {
-            // Implicit topic parameter in a bare block defaults to OUTER::<$_>
-            parts.push("= OUTER::<$_>".to_string());
-        }
-    }
-
-    parts.join(" ")
 }
 
 /// For named params with aliases (:x($a), :x(:y(:z($a)))),
@@ -1764,6 +1618,11 @@ fn render_signature(info: &SigInfo) -> String {
 }
 
 fn render_param(p: &SigParam) -> String {
+    if p.target == crate::ast::ParamTarget::Literal
+        && let Some(lit) = &p.literal_value
+    {
+        return crate::value::raku_repr::raku_value(lit);
+    }
     let mut result = String::new();
     // A `::T` capture is rendered before the nominal type, with its own
     // trailing space — rakudo prints `(::T  $x)` for `sub f(::T $x)`, i.e. the
