@@ -45,6 +45,7 @@ mod methods_match3_late_rows;
 pub(crate) mod methods_array_pos_rows;
 mod match_as_str;
 mod methods_dispatch_match;
+mod methods_junction_thread;
 mod methods_dispatch_match2;
 mod methods_dispatch_match3;
 mod bin_wrappers;

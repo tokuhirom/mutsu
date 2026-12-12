@@ -24,7 +24,7 @@
 //!   `bound`.** The slot itself is written only through a [`CellGuard`]'s
 //!   `DerefMut` (which marks the guard as having written), through
 //!   [`ContainerCell::get_mut`], or through the pointer
-//!   [`CellGuard::escape_slot`] hands out. A written guard re-syncs `bound`
+//!   [`CellGuard::single_mutator_slot`] hands out. A written guard re-syncs `bound`
 //!   from the slot when it drops, before the mutex is released; `get_mut`
 //!   sets [`BOUND_UNKNOWN`] (its caller writes after it returns, and the next
 //!   written guard re-syncs); an escape sets [`BOUND_ESCAPED`] for good,
@@ -37,7 +37,7 @@
 //!   the outcome of a read ordered before it (ADR-12814), as for `published`.
 //!
 //! [`CellGuard`]: super::cell_publish::CellGuard
-//! [`CellGuard::escape_slot`]: super::cell_publish::CellGuard::escape_slot
+//! [`CellGuard::single_mutator_slot`]: super::cell_publish::CellGuard::single_mutator_slot
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -145,7 +145,10 @@ mod tests {
     #[test]
     fn an_escaped_cell_is_never_trusted_again() {
         let cell = ContainerCell::new(Value::Int(1));
-        let _ = cell.lock().unwrap().escape_slot();
+        // What `CellGuard::single_mutator_slot` does under the mutex (calling
+        // it here would trip its single-mutator assertion once another test
+        // has set the sticky latch).
+        escape_bound(&cell.bound);
         assert_eq!(cell.bound_holds(&Value::Int(1)), None);
         *cell.lock().unwrap() = Value::Int(2);
         assert_eq!(cell.bound_holds(&Value::Int(2)), None);

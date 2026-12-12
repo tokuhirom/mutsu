@@ -92,6 +92,9 @@ pub(crate) fn container_clone(target: &Value) -> Option<Value> {
         // alias `@a[1;1] = v` into the clone.
         ValueView::Array(items, kind) => {
             let mut data = (**items).clone();
+            // The clone is the same type: it keeps the roles a `does` put on
+            // the node, with its own copy of their state (ADR-20967).
+            data.composition = items.composition.copy_for_clone();
             // The clone gets containers of its own: a slot promoted to a
             // shared cell (a `for ... is rw` alias, a `:=` bind) must
             // not keep aliasing the source (`my @c = @a.clone; @c[0] = 9`
@@ -137,7 +140,11 @@ pub(crate) fn container_clone(target: &Value) -> Option<Value> {
             }
             Value::array_with_kind(crate::gc::Gc::new(data), kind.decontainerize())
         }
-        ValueView::Hash(map) => Value::hash_with_data(Value::hash_arc((**map).clone())),
+        ValueView::Hash(map) => {
+            let mut data = (**map).clone();
+            data.composition = map.composition.copy_for_clone();
+            Value::hash_with_data(Value::hash_arc(data))
+        }
         ValueView::Pair(key, value) => Value::pair(key.clone(), value.clone()),
         ValueView::ValuePair(key, value) => Value::value_pair(key.clone(), value.clone()),
         ValueView::Set(data, mutable) => {

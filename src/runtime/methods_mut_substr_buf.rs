@@ -195,6 +195,7 @@ impl Interpreter {
         // See `assign_substr_rw`: `subbuf-rw`'s from/length are plain offsets,
         // and a variable one arrives wrapped in its element container.
         let method_args: Vec<Value> = method_args.iter().map(Value::deref_container).collect();
+        Self::check_subbuf_rw_from(method_args.first(), "Numeric")?;
 
         // Splice `new_bytes` over the `[from, from+len)` window. Shared by the
         // in-place and the rebuild path below, so the two cannot drift.

@@ -62,6 +62,7 @@ impl HashData {
             storage_cells: false,
             pseudo_stash_6e: false,
             snapshot_version: Default::default(),
+            composition: Default::default(),
         }
     }
 
@@ -70,12 +71,15 @@ impl HashData {
         self.has_type_meta() || self.original_keys.is_some()
     }
 
-    /// Adopt `src`'s entire state while keeping this node's `.WHICH` identity.
-    /// The hash twin of [`ArrayData::adopt_state_from`].
+    /// Adopt `src`'s entire state while keeping this node's `.WHICH` identity
+    /// and role composition. The hash twin of [`ArrayData::adopt_state_from`].
     pub(crate) fn adopt_state_from(&mut self, src: &HashData) {
         let identity = std::mem::take(&mut self.which_id);
+        let composition = std::mem::take(&mut self.composition);
         *self = src.clone();
         self.which_id = identity;
+        // The same object keeps the role `does` gave it (ADR-20967).
+        self.composition = composition;
     }
 
     /// Whether container *type* metadata (element/key/declared type) is attached.
@@ -185,6 +189,7 @@ impl ArrayData {
             bare_slots: std::sync::atomic::AtomicBool::new(false),
             snapshot_version: std::sync::OnceLock::new(),
             lazy_tail: None,
+            composition: Default::default(),
         }
     }
 
@@ -224,11 +229,15 @@ impl ArrayData {
     /// assignment (`@!items = LIST`): the array object survives, so every alias
     /// of it observes the store. `which_id` is the one field deliberately not
     /// taken from `src` -- it *is* the identity being preserved, and cloning an
-    /// `ArrayData` mints a fresh one.
+    /// `ArrayData` mints a fresh one. `composition` stays with it: the role
+    /// `does` gave this object survives the assignment (ADR-20967).
     pub(crate) fn adopt_state_from(&mut self, src: &ArrayData) {
         let identity = std::mem::take(&mut self.which_id);
+        let composition = std::mem::take(&mut self.composition);
         *self = src.clone();
         self.which_id = identity;
+        // The same object keeps the role `does` gave it (ADR-20967).
+        self.composition = composition;
     }
 
     /// Borrow the element vector through the representation chokepoint.
@@ -256,7 +265,7 @@ impl ArrayData {
     /// [`ArrayData::prepend_values`] and [`ArrayData::splice_live`].
     // Cost: O(1) when no front head offset is pending; otherwise O(e), e = live
     // elements (`compact_head` drains the dead prefix).
-    pub(crate) fn items_mut(&mut self) -> &mut Vec<Value> {
+    pub(in crate::value) fn items_mut(&mut self) -> &mut Vec<Value> {
         // Sync first: if native-side code wrote the buffer since the last
         // read, `items` is stale. Marking dirty without syncing would make
         // the next sync encode that stale cache back over the native bytes,
@@ -374,6 +383,9 @@ impl Clone for ArrayData {
             // The copy reifies from the same source on its own count; the
             // source's cache keeps what either has pulled.
             lazy_tail: self.lazy_tail.clone(),
+            // A clone is a new object: it never inherits a role `does` put on
+            // this node (ADR-20967; `NodeComposition::clone` is empty).
+            composition: self.composition.clone(),
         }
     }
 }

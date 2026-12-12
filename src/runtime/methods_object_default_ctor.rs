@@ -322,10 +322,11 @@ impl Interpreter {
                 attrs.insert(attr_sym, flattened);
             }
         }
-        for ((attr, &attr_sym), elem_type) in class_attrs
+        for (attr_idx, ((attr, &attr_sym), elem_type)) in class_attrs
             .iter()
             .zip(plan.attr_syms.iter())
             .zip(plan.attr_constraints.iter())
+            .enumerate()
         {
             let attr_name = &attr.name;
             let sigil = attr.sigil;
@@ -338,9 +339,14 @@ impl Interpreter {
             if let Some(val) = attrs.get(attr_sym).cloned() {
                 // `has Str:D @.e` is an `Array[Str:D]`; the smiley is recorded
                 // apart from the type constraint (`attribute_smileys`).
-                let elem_type =
-                    self.attribute_reported_constraint(cn_resolved, attr_name, elem_type);
-                match self.finalize_typed_container_attr(attr_name, sigil, &elem_type, val) {
+                let memo = &plan.container_elem_types[attr_idx];
+                if memo.get().is_none() {
+                    let joined =
+                        self.attribute_reported_constraint(cn_resolved, attr_name, elem_type);
+                    let _ = memo.set(joined);
+                }
+                let elem_type = memo.get().map_or("", String::as_str);
+                match self.finalize_typed_container_attr(attr_name, sigil, elem_type, val) {
                     // Hashes embed the element type in `HashData`, so store the
                     // tagged value back into the attrs that move into the instance.
                     Ok(tagged) => {

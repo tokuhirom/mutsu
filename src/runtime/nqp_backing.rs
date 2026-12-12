@@ -270,8 +270,8 @@ pub(crate) fn setelems_items(items: &crate::value::GcRef<'_, ArrayData>, n: usiz
     // borrow into the node is live across it.
     let data = unsafe { crate::value::gc_contents_mut(items) };
     match typed {
-        Some(fill) => data.items_mut().resize(n, fill),
-        None if native => data.items_mut().resize(n, Value::int(0)),
+        Some(fill) => data.resize(n, fill),
+        None if native => data.resize(n, Value::int(0)),
         // A grown object slot is a null: a hole holding the `Mu` marker,
         // which `nqp::atpos` answers as null, a `List` view iterates as `Mu`
         // (#17662) and an `Array` reads as its default (#20085).

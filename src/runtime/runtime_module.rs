@@ -653,6 +653,13 @@ impl Interpreter {
         // `use` then takes the already-loaded path (ADR-17216).
         let _claim = self.claim_module_load(module);
         let saved = std::mem::replace(&mut self.module.pending_dist_selectors, dist_selectors);
+        // `$*REPO`'s chain is asked first, even for a module loaded already:
+        // a user repository on it may refuse the module (ADR-20604). The
+        // compile-time loader asked it for this statement already.
+        if let Err(err) = self.consult_repo_chain_once(module) {
+            self.module.pending_dist_selectors = saved;
+            return Err(err);
+        }
         // `suppress_exports` is set for the whole duration of an enclosing
         // `CompUnit::Repository.need` load (see `load_module_from_path`), so
         // its own compunit's `is export` subs never get registered as

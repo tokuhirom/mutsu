@@ -1232,6 +1232,14 @@ impl Interpreter {
                         role_b
                     )));
                 }
+                // A plain role constructs through its one persistent pun, the
+                // `R\0pun` class `R.^pun` and `R.m` answer with (#20789), so
+                // `R.new.WHAT === R.^pun`. A role group without a
+                // zero-parameter candidate, or a stub, has no such pun and
+                // keeps the transient pun below.
+                if let Some(pun) = self.ensure_plain_role_pun_class(&cn_resolved)? {
+                    return self.dispatch_new(Value::package(Symbol::intern(&pun)), args);
+                }
                 if role.methods.contains_key("new") {
                     let role_name = class_name.resolve();
                     self.ensure_role_punned_to_class(&role_name)?;

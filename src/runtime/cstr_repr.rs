@@ -45,11 +45,11 @@ const MANAGED_STRING_ATTR: &str = "cstr";
 /// library itself".
 // Cost: O(n), n = bytes.
 fn leak_c_string(bytes: &[u8]) -> usize {
-    #[cfg(feature = "libc")]
+    #[cfg(not(target_arch = "wasm32"))]
     {
         c_heap_string(bytes) as usize
     }
-    #[cfg(not(feature = "libc"))]
+    #[cfg(target_arch = "wasm32")]
     {
         // No C to hand it to (wasm32): the Rust allocator is as good as any.
         let mut owned = Vec::with_capacity(bytes.len() + 1);
@@ -67,7 +67,7 @@ fn leak_c_string(bytes: &[u8]) -> usize {
 /// `System`; under any other (#19198 measures jemalloc) a C `free()` of it
 /// corrupts the C heap.
 // Cost: O(n), n = bytes.
-#[cfg(feature = "libc")]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn c_heap_string(bytes: &[u8]) -> *mut std::ffi::c_char {
     // A slice is at most `isize::MAX` bytes, so `len + 1` cannot overflow.
     let len = bytes.len();

@@ -76,9 +76,8 @@ impl Interpreter {
     /// A `X::Method::NotFound` for the variant method itself (an actions
     /// class answering the name through a mechanism the existence probe
     /// cannot see) falls back to the plain rule method, as before.
-    // Cost: O(1) per call beyond the action method's own body: two
-    // `actions_answer_method` probes (memoized per class and name) and one
-    // generation-cached method resolution.
+    // Cost: up to two `actions_answer_method_of` probes and one
+    // generation-cached method resolution, plus the action call.
     pub(crate) fn call_grammar_action_method(
         &mut self,
         actions: &Value,
@@ -87,20 +86,23 @@ impl Interpreter {
         match_obj: &Value,
     ) -> (bool, Result<Value, RuntimeError>) {
         let actions_class_name = match actions.view() {
-            ValueView::Instance { class_name, .. } => Some(class_name.as_str()),
+            ValueView::Instance { class_name, .. } => Some(class_name),
             // A stateless `:actions(Actions)` grammar action is often passed
             // as the bare type object, not an instance.
-            ValueView::Package(name) => Some(name.as_str()),
+            ValueView::Package(name) => Some(name),
             _ => None,
         };
         if let Some(sym_name) = sym_method_name
-            && actions_class_name.is_none_or(|cn| self.actions_answer_method(cn, sym_name))
+            && actions_class_name
+                .is_none_or(|class| self.actions_answer_method_of(class, Symbol::intern(sym_name)))
         {
             let result = self.call_action_method(actions, sym_name, match_obj);
             return match result {
                 Err(e) if e.is_method_not_found_for(sym_name) => {
                     // Fall back to the plain rule name.
-                    if actions_class_name.is_none_or(|cn| self.actions_answer_method(cn, rule_name))
+                    if actions_class_name.is_none_or(|class| {
+                        self.actions_answer_method_of(class, Symbol::intern(rule_name))
+                    })
                     {
                         (true, self.call_action_method(actions, rule_name, match_obj))
                     } else {
@@ -110,7 +112,9 @@ impl Interpreter {
                 other => (true, other),
             };
         }
-        if actions_class_name.is_none_or(|cn| self.actions_answer_method(cn, rule_name)) {
+        if actions_class_name
+            .is_none_or(|class| self.actions_answer_method_of(class, Symbol::intern(rule_name)))
+        {
             return (true, self.call_action_method(actions, rule_name, match_obj));
         }
         (false, Ok(match_obj.clone()))

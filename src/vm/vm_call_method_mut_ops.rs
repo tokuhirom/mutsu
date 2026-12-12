@@ -268,6 +268,10 @@ impl Interpreter {
         {
             self.pun_memoized_parametric_receiver(receiver_idx, name.sym);
             self.current_routine_receiver(receiver_idx);
+        } else if Self::is_meta_modifier(code, modifier_idx)
+            && let Some(receiver_idx) = self.stack.len().checked_sub(arity as usize + 1)
+        {
+            self.current_aggregate_receiver(receiver_idx);
         }
         // A raw `VMArray`/`VMHash` receiver has no methods (ADR-12666).
         if let Some(target_idx) = self.stack.len().checked_sub(arity as usize + 1)
@@ -1050,16 +1054,6 @@ impl Interpreter {
         // An `Array` with a lazy tail (ADR-19760): see `lazy_tail_mut_receiver`.
         let receiver = target.clone();
         let target = self.lazy_tail_mut_receiver(target, method, &args)?;
-        // Regex.Bool / Regex.so: match against the regex's topic (see
-        // `vm_regex_bool`), the same answer the `CallMethod` form gives.
-        if let Some(result) = self.try_regex_bool_method(&target, method, &args) {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethodmut",
-                "regex-bool-topic",
-            );
-            self.stack.push(result);
-            return Ok(());
-        }
         // #8880: the plain-method lane. Everything from here to this opcode's
         // user-method dispatch is a chain of probes speculating that the
         // receiver might be something other than an ordinary object -- a proto,

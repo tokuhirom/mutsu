@@ -1,0 +1,188 @@
+//! `does` on an Array or Hash reblesses the shared node (ADR-20967).
+//!
+//! The composition lives on the aggregate node
+//! ([`crate::value::node_composition`]), which every holder of the array or
+//! hash shares: a `$s = @c` copy of the reference, a caller's variable reached
+//! through a parameter, an attribute, a captured closure variable. A value
+//! holding a composed node is viewed as `Mixin(aggregate, composition)` where
+//! it is dispatched on or role-checked, the way ADR-11827 views a composed
+//! routine, so the existing Mixin code serves it unchanged.
+
+use super::*;
+use crate::gc::Gc;
+use crate::value::MixinOverrides;
+
+/// The node a value holds when it is an aggregate `does` can rebless: an
+/// Array or a Hash, possibly under Mixin layers.
+enum AggregateNode {
+    Array(Gc<crate::value::ArrayData>),
+    Hash(Gc<crate::value::HashData>),
+}
+
+impl AggregateNode {
+    // Cost: O(1).
+    fn of(value: &Value) -> Option<Self> {
+        match value.view() {
+            ValueView::Array(node, _) => Some(Self::Array(node.clone())),
+            ValueView::Hash(node) => Some(Self::Hash(node.clone())),
+            _ => None,
+        }
+    }
+
+    // Cost: O(1).
+    fn layers(&self) -> &[Gc<MixinOverrides>] {
+        match self {
+            Self::Array(node) => node.composition.layers(),
+            Self::Hash(node) => node.composition.layers(),
+        }
+    }
+
+    // Cost: O(l), l = layers.
+    fn view(&self, inner: Value) -> Option<Value> {
+        match self {
+            Self::Array(node) => node.composition.view(inner),
+            Self::Hash(node) => node.composition.view(inner),
+        }
+    }
+
+    /// Store `layers` as the node's composition. Written through the same
+    /// exclusive path as a structural store into the node (ADR-20967 §3.4).
+    // Cost: O(1), plus the node's stripe once a second mutator exists.
+    fn store(&self, holder: &Value, layers: Vec<Gc<MixinOverrides>>) {
+        let _guard = crate::value::container_lock::ContainerStructGuard::acquire_for(None, holder);
+        match self {
+            // SAFETY: the node's stripe is held on the exclusive side (when a
+            // second mutator exists; before that no other thread can reach
+            // the node), which excludes every other structural write and
+            // locked read of it, as for `push`. No other borrow of the node
+            // is dereferenced on this thread while the `&mut` lives: it is
+            // used for this one field store only.
+            Self::Array(node) => unsafe { crate::value::gc_contents_mut(node) }
+                .composition
+                .set(layers),
+            // SAFETY: as for the array arm.
+            Self::Hash(node) => unsafe { crate::value::gc_contents_mut(node) }
+                .composition
+                .set(layers),
+        }
+    }
+
+    // Cost: O(1).
+    fn same_node(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Array(a), Self::Array(b)) => Gc::ptr_eq(a, b),
+            (Self::Hash(a), Self::Hash(b)) => Gc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl Interpreter {
+    /// `value` as its aggregate currently is: `Mixin(aggregate, composition)`
+    /// when `does` composed roles onto the node and `value` does not already
+    /// carry exactly that composition. `None` for a non-aggregate, a plain
+    /// node and a value that is already current.
+    // Cost: O(1) for a plain node (one null check); O(l) otherwise, l = layers.
+    pub(crate) fn aggregate_current_view(value: &Value) -> Option<Value> {
+        match value.view() {
+            ValueView::Array(node, _) => node.composition.view(value.clone()),
+            ValueView::Hash(node) => node.composition.view(value.clone()),
+            ValueView::Mixin(mut inner, _) => {
+                // Find the core without allocating: most Mixin receivers are
+                // not aggregates (`1 but R`, a composed instance).
+                while let ValueView::Mixin(next, _) = inner.view() {
+                    inner = next;
+                }
+                let composed = match inner.view() {
+                    ValueView::Array(node, _) => node.composition.is_composed(),
+                    ValueView::Hash(node) => node.composition.is_composed(),
+                    _ => false,
+                };
+                if !composed {
+                    return None;
+                }
+                let (inner, layers) = crate::value::peel_mixins(value);
+                let node = AggregateNode::of(&inner)?;
+                let current = node.layers();
+                if current.is_empty() {
+                    return None;
+                }
+                let same = layers.len() == current.len()
+                    && layers.iter().zip(current).all(|(a, b)| Gc::ptr_eq(a, b));
+                if same {
+                    return None;
+                }
+                node.view((*inner).clone())
+            }
+            _ => None,
+        }
+    }
+
+    /// `value` as its routine or aggregate currently is: the view every
+    /// dispatch and role check takes (ADR-11827, ADR-20967).
+    // Cost: O(1) unless the value's identity carries a composition.
+    pub(crate) fn composed_current_view(value: &Value) -> Option<Value> {
+        Self::routine_current_view(value).or_else(|| Self::aggregate_current_view(value))
+    }
+
+    /// `left does ...` when `left` holds an Array or Hash node: compose onto
+    /// the node's current composition and store the result on the node, so
+    /// every holder sees it. `None` when `left` is not an aggregate (or the
+    /// composition did not produce a Mixin over the same node), leaving the
+    /// caller's other paths in place.
+    // Cost: the composition itself, plus O(m + a) to rebase onto an earlier
+    // composition (m = markers, a = role attributes).
+    pub(crate) fn does_on_aggregate(
+        &mut self,
+        left: &Value,
+        compose: impl FnOnce(&mut Self, Value) -> Result<Value, RuntimeError>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let (inner, _) = crate::value::peel_mixins(left);
+        let node = AggregateNode::of(&inner)?;
+        let earlier = node.layers().first().cloned();
+        let view = node
+            .view((*inner).clone())
+            .unwrap_or_else(|| (*inner).clone());
+        let composed = match compose(self, view) {
+            Ok(composed) => composed,
+            Err(err) => return Some(Err(err)),
+        };
+        let (composed_inner, mut layers) = crate::value::peel_mixins(&composed);
+        let same = AggregateNode::of(&composed_inner).is_some_and(|n| n.same_node(&node));
+        if !same || layers.is_empty() {
+            return Some(Ok(composed));
+        }
+        // The object is the same, so an earlier composition's role attribute
+        // values stay live through the new one (as for routines, ADR-11827).
+        if let Some(earlier) = &earlier
+            && !Gc::ptr_eq(earlier, &layers[0])
+        {
+            layers[0] = Gc::new(layers[0].rebased_on(earlier));
+        }
+        node.store(&composed_inner, layers);
+        // The result is the node's current view, which the variable `does`
+        // went through is still rebound to: the subscript, assignment and
+        // mutator paths keyed on that variable read a Mixin there. Every other
+        // holder sees the role through the node.
+        // TODO: return the aggregate itself and replace no binding (ADR-20967
+        // §3.2) once those variable-keyed paths view a composed node too; the
+        // rebind is what keeps the by-name writeback drains of #19693 alive.
+        Some(Ok(node.view((*composed_inner).clone()).unwrap_or(composed)))
+    }
+
+    /// `.clone` of a view of a composed aggregate: the aggregate's own
+    /// `.clone`, which carries the node's composition (ADR-20967 §3.1).
+    /// Rakudo's `Array.clone`/`Hash.clone` takes no attribute twiddles, so
+    /// none are applied. `None` for any other receiver.
+    // Cost: O(n), n = elements copied.
+    pub(crate) fn clone_composed_aggregate(target: &Value) -> Option<Value> {
+        let ValueView::Mixin(..) = target.view() else {
+            return None;
+        };
+        let (inner, _) = crate::value::peel_mixins(target);
+        if AggregateNode::of(&inner)?.layers().is_empty() {
+            return None;
+        }
+        crate::builtins::method_table::collection_clone::container_clone(&inner)
+    }
+}

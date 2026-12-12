@@ -799,13 +799,37 @@ impl Interpreter {
     /// does R` in a callee, ADR-11827) is called as its current composition,
     /// so the role's methods and accessors win over the built-in ones
     /// (`&a.cache` after Memoize's `memoize(&a)`).
-    // Cost: O(1): a tag probe, then one atomic load for a `Sub`.
+    ///
+    /// The same holds for an Array/Hash whose shared node a `does` reblessed
+    /// through another holder (ADR-20967): `$s.q` after `@c does Q`.
+    // Cost: O(1): a tag probe, then one atomic load for a `Sub` or one null
+    // check for an aggregate node.
     pub(super) fn current_routine_receiver(&mut self, receiver_idx: usize) {
-        if self.stack[receiver_idx].is_sub_value()
-            && let Some(current) = Self::routine_current_view(&self.stack[receiver_idx])
-        {
+        let receiver = &self.stack[receiver_idx];
+        let current = if receiver.is_sub_value() {
+            Self::routine_current_view(receiver)
+        } else {
+            Self::aggregate_current_view(receiver)
+        };
+        if let Some(current) = current {
             self.stack[receiver_idx] = current;
         }
+    }
+
+    /// A `.^meta` call on an Array/Hash whose shared node a `does` reblessed
+    /// through another holder asks the composed type (`$s.^name` is
+    /// `Array+{Q}` after `@c does Q`, ADR-20967).
+    // Cost: O(1) for a plain node; O(l) otherwise, l = composition layers.
+    pub(super) fn current_aggregate_receiver(&mut self, receiver_idx: usize) {
+        if let Some(current) = Self::aggregate_current_view(&self.stack[receiver_idx]) {
+            self.stack[receiver_idx] = current;
+        }
+    }
+
+    /// Whether a call's modifier is `^` (a meta-method call).
+    // Cost: O(1).
+    pub(super) fn is_meta_modifier(code: &CompiledCode, modifier_idx: Option<u32>) -> bool {
+        modifier_idx.is_some_and(|idx| Self::const_str(code, idx) == "^")
     }
 
     /// The `CallMethod` body for a method name that is already resolved:
@@ -831,6 +855,10 @@ impl Interpreter {
             self.current_routine_receiver(receiver_idx);
             self.decont_itemized_instance_receiver(receiver_idx, name.sym);
             self.object_endpoint_range_receiver(receiver_idx, name.sym)?;
+        } else if Self::is_meta_modifier(code, modifier_idx)
+            && let Some(receiver_idx) = self.stack.len().checked_sub(arity as usize + 1)
+        {
+            self.current_aggregate_receiver(receiver_idx);
         }
         // ADR-0067's subscript-receiver producer: when the receiver on the stack
         // is already a container (`IndexInvocantRef` put it there), arm slice
@@ -1932,12 +1960,6 @@ impl Interpreter {
                 _ => target,
             }
         };
-        // Regex.Bool / Regex.so: smartmatch against $_ (needs runtime context)
-        if let Some(result) = self.try_regex_bool_method(&target, method, &args) {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "regex-bool-topic");
-            self.stack.push(result);
-            return Ok(());
-        }
         // .WHO on pseudo-package Package values: build the stash in the Interpreter
         // where we have access to locals (which the interpreter doesn't have).
         if method == "WHO"

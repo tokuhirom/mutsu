@@ -516,7 +516,7 @@ impl Interpreter {
             if let ValueView::Instance { class_name, .. } = buf.view()
                 && crate::runtime::utils::is_buf_like_class(&class_name.resolve())
             {
-                return self.make_subbuf_rw_proxy(buf, rest);
+                return self.make_subbuf_rw_proxy(buf, rest, "Int");
             }
             return self.call_method_with_values(buf, "subbuf-rw", rest.to_vec());
         }

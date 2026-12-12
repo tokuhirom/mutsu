@@ -17,6 +17,7 @@ impl Interpreter {
         Self::inject_iosocket_prelude(code, stmts);
         Self::inject_repository_spec_prelude(code, stmts);
         Self::inject_distribution_locally_prelude(code, stmts);
+        Self::inject_repository_role_prelude(code, stmts);
         Self::inject_trait_mod_does_prelude(code, stmts);
         Self::inject_trait_mod_of_prelude(code, stmts);
         Self::inject_trait_mod_is_default_prelude(code, stmts);
@@ -440,17 +441,18 @@ impl Interpreter {
         if stmts.is_empty()
             || !stmts
                 .iter()
-                .all(|stmt| matches!(stmt, crate::ast::Stmt::Use { .. }))
+                .all(|stmt| {
+                    matches!(
+                        stmt,
+                        crate::ast::Stmt::Use { .. } | crate::ast::Stmt::LanguageVersion { .. }
+                    )
+                })
         {
             return false;
         }
         let non_version_use_count = stmts
             .iter()
-            .filter_map(|stmt| match stmt {
-                crate::ast::Stmt::Use { module, .. } => Some(module.as_str()),
-                _ => None,
-            })
-            .filter(|module| *module != "v6")
+            .filter(|stmt| matches!(stmt, crate::ast::Stmt::Use { .. }))
             .count();
         non_version_use_count > 1
     }

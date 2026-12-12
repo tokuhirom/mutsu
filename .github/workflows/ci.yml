@@ -301,6 +301,12 @@ jobs:
         # been the profiling finding in five separate perf campaigns (#8087).
         run: make check-magic-keys
 
+      - name: Raw Array element writes did not grow
+        # A per-file ratchet (ADR-19506): outside src/value/, a raw write into
+        # an Array node's element vector (`items_raw_mut`, `live_mut`) skips the
+        # ADR-0049 Nil decay. Stores go through the ArrayData store primitive.
+        run: make check-array-writes
+
       - name: Panic-family / #[allow( surface did not grow
         # A ratchet, not a ban: PLAN.md's "mutsu must never Rust-panic on any
         # input" had no enforcement, and the count of
@@ -1035,6 +1041,13 @@ jobs:
         # pool, NativeCall) compile out, and where unused locals and dead helpers
         # pile up unseen.
         run: cargo clippy -p mutsu-wasm --target wasm32-unknown-unknown --lib -- -D warnings
+
+      - name: Clippy (the library with no features)
+        # What an embedder gets (ADR-20842 D3: the library's defaults are
+        # empty). Every other pass turns `native` on, so a platform call left
+        # behind a feature gate went unseen: the library did not compile at all
+        # with no features until #21131.
+        run: cargo clippy -p mutsu --lib -- -D warnings
 
       - name: Clippy (alloc-stats measurement build)
         # The opt-in `alloc-stats` feature installs a counting

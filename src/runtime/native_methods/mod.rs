@@ -16,7 +16,7 @@ mod socket_async;
 mod socket_async_conn;
 mod socket_helpers;
 mod socket_inet;
-#[cfg(all(unix, feature = "libc"))]
+#[cfg(unix)]
 pub(crate) mod socket_reactor;
 mod socket_reader;
 pub(crate) mod state;

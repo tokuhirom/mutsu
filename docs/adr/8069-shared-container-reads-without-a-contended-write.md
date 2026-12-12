@@ -202,8 +202,9 @@ very value. Only a holder of the slot's mutex, or of `&mut ContainerCell`, write
 - a `CellGuard` that was dereferenced mutably re-syncs `bound` from the slot when it drops, before
   the mutex is released;
 - `get_mut` sets `BOUND_UNKNOWN`, and the next guard that writes re-syncs it;
-- `escape_slot` sets `BOUND_ESCAPED` for good, since the slot may then change with the mutex
-  released and nothing to re-sync it.
+- `single_mutator_slot` (the raw slot pointer a single-mutator store writes through; it was
+  `escape_slot` before #20098) sets `BOUND_ESCAPED` for good, since the slot may then change
+  with the mutex released and nothing to re-sync it.
 
 The slot is a private field reached only through `lock` and `get_mut`, so these three are every
 way to write it. `holds_binding` answers from `bound` when it holds real bits and takes the

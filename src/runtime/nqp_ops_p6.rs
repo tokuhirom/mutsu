@@ -123,6 +123,10 @@ impl Interpreter {
             // over, readable with `nqp::ctxlexpad` like any `nqp::ctx`.
             // Cost: O(v), v = variables the closure's scope holds.
             "p6getouterctx" => self.nqp_p6getouterctx(args),
+            // nqp::p6staticouter($do): the code `$do` was declared in, as a
+            // fresh code object (ADR-21159).
+            // Cost: O(1).
+            "p6staticouter" => self.nqp_p6staticouter(args),
             // nqp::p6setautothreader($callable): Rakudo's `Binder.set_autothreader`,
             // which records the callable and returns it. Rakudo's binder has
             // no reader of that slot any more (Junction autothreading runs in
