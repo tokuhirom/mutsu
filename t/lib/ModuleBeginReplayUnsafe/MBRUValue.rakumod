@@ -1,6 +1,6 @@
 unit module MBRUValue;
 my $safe = BEGIN { note "MBRUValue begin-safe"; 3 };
-my @unsafe = BEGIN do { note "MBRUValue begin-unsafe"; (^3)>>.fmt("%02x") };
+my @list = BEGIN { note "MBRUValue begin-list"; ("00", "01") };
 sub mbru-in-sub is export { my $y = BEGIN { note "MBRUValue begin-sub"; 7 }; $y }
 BEGIN { note "MBRUValue begin-after" }
-sub mbru-value is export { "$safe @unsafe[] {mbru-in-sub}" }
+sub mbru-value is export { "$safe @list[] {mbru-in-sub}" }

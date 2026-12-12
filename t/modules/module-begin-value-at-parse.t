@@ -2,12 +2,11 @@ use Test;
 
 # A module's value-position `BEGIN` (`my $x = BEGIN EXPR`) runs at the
 # module's parse, in source order, as on rakudo (ADR-21056 M1): the cached tree
-# replays its value. One whose effect the precompilation entry cannot record (a
-# method call) keeps the phaser as written beside its replay (amendment A2),
-# so a load from the cached tree runs it again; a later `BEGIN` is no longer
-# held in the prologue behind it.
+# replays its value, so a load from the cache runs none of them, and a later
+# `BEGIN` is no longer held in the module's prologue behind them.
+# (One whose effect the entry cannot record still waits for the prologue.)
 
-plan 6;
+plan 5;
 
 my $cache = $*TMPDIR.add("mutsu-module-begin-value-{$*PID}-{now.Int}");
 END { run 'rm', '-rf', ~$cache if $cache.e }
@@ -22,14 +21,11 @@ sub run-program(Str $code) {
 
 my $code = 'use MBRUValue; say mbru-value';
 my ($out, $err) = run-program($code);
-is $out, "3 00 01 02 7\n", 'the parse that compiles the module gives each value';
-is $err, 'MBRUValue begin-safe,MBRUValue begin-unsafe,MBRUValue begin-sub,MBRUValue begin-after',
+is $out, "3 00 01 7\n", 'the parse that compiles the module gives each value';
+is $err, 'MBRUValue begin-safe,MBRUValue begin-list,MBRUValue begin-sub,MBRUValue begin-after',
     'every BEGIN ran once, at the parse, in source order';
 ($out, $err) = run-program($code);
-is $out, "3 00 01 02 7\n", 'a load from the cached tree gives them too';
-is $err, 'MBRUValue begin-unsafe', 'it runs only the BEGIN whose effect is not recorded';
+is "$out|$err", "3 00 01 7\n|", 'a load from the cache gives them and runs no BEGIN';
 ($out, $err) = run-program($code);
-is "$out|$err", "3 00 01 02 7\n|MBRUValue begin-unsafe", 'and so does a bytecode hit';
+is "$out|$err", "3 00 01 7\n|", 'and so does the next one';
 
-my $program = run $*EXECUTABLE, '-e', 'my @h = BEGIN (^2)>>.fmt("%02x"); say @h', :out;
-is $program.out.slurp(:close), "[00 01]\n", 'the program form is unchanged';

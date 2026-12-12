@@ -996,24 +996,9 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
         return UnitBeginValue::Kept;
     }
     match run_unit_begin_as(body, bare, true, false) {
-        UnitBegin::Ran(replay) => {
+        // (The loader keeps both forms only for a statement-form one.)
+        UnitBegin::Ran(replay) | UnitBegin::RanReplayUnsafe(replay) => {
             UnitBeginValue::Ran(value_replay(replay, tail_var.as_deref(), scope_container))
-        }
-        // A module's that a cache hit would not replay keeps its body as
-        // written beside the replay (ADR-21056 A2), in the expression's
-        // place.
-        UnitBegin::RanReplayUnsafe(replay) => {
-            let replay = match value_replay(replay, tail_var.as_deref(), scope_container) {
-                Expr::PhaserExpr { body, .. } => body,
-                value => vec![Stmt::Expr(value)],
-            };
-            UnitBeginValue::Ran(Expr::PhaserExpr {
-                kind: PhaserKind::Begin,
-                body: vec![Stmt::BeginRanAtParse {
-                    body: body.to_vec(),
-                    replay: Some(replay),
-                }],
-            })
         }
         UnitBegin::Failed(message) => UnitBeginValue::Failed(message),
         UnitBegin::Kept => UnitBeginValue::Kept,

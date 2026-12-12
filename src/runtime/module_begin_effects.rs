@@ -13,7 +13,7 @@
 //! prologue (ADR-18012 §2.3, per `BEGIN`).
 
 use crate::ast::{Expr, Stmt};
-use crate::ast_visit::{Visit, VisitMut, walk_expr, walk_expr_mut, walk_stmt, walk_stmt_mut};
+use crate::ast_visit::{Visit, VisitMut, walk_expr, walk_stmt, walk_stmt_mut};
 
 /// Settle each two-form `BEGIN` of a module's tree (`Stmt::BeginRanAtParse`)
 /// into the one form a compile of this load emits: its replay when this
@@ -24,35 +24,19 @@ use crate::ast_visit::{Visit, VisitMut, walk_expr, walk_expr_mut, walk_stmt, wal
 // Cost: O(n), n = size of `stmts`.
 pub(crate) fn settle_begins_ran_at_parse(stmts: &mut [Stmt]) -> bool {
     struct Settle(bool);
-    // Cost: O(1) besides the move of `body`'s statements.
-    fn settle(body: &mut Vec<Stmt>, taken: &mut bool) {
-        if matches!(body.as_slice(), [Stmt::BeginRanAtParse { .. }])
-            && let Some(Stmt::BeginRanAtParse {
-                body: written,
-                replay,
-            }) = body.pop()
-        {
-            *body = match replay {
-                Some(replay) => {
-                    *taken = true;
-                    replay
-                }
-                None => written,
-            };
-        }
-    }
     impl VisitMut for Settle {
-        // A value-form one stands in its expression's place.
-        fn visit_expr_mut(&mut self, expr: &mut Expr) {
-            if let Expr::PhaserExpr { body, .. } = expr {
-                settle(body, &mut self.0);
-            }
-            walk_expr_mut(self, expr);
-        }
-
         fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
-            if let Stmt::Phaser { body, .. } = stmt {
-                settle(body, &mut self.0);
+            if let Stmt::Phaser { body, .. } = stmt
+                && matches!(body.as_slice(), [Stmt::BeginRanAtParse { .. }])
+                && let Some(Stmt::BeginRanAtParse { body: written, replay }) = body.pop()
+            {
+                *body = match replay {
+                    Some(replay) => {
+                        self.0 = true;
+                        replay
+                    }
+                    None => written,
+                };
             }
             walk_stmt_mut(self, stmt);
         }
