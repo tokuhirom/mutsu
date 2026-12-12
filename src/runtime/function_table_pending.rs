@@ -1,8 +1,8 @@
 //! Deferred routine registrations (ADR-19845, as amended by ADR-21203).
 //!
-//! PROTOTYPE: a precompiled unit's plain, package-qualified `sub` declarations
-//! are not registered when the unit's mainline runs from the precompilation
-//! cache. Each one is recorded here, keyed by its base name, and registered by
+//! A precompiled unit's package-qualified `sub` declarations (plain or
+//! `multi`, exported or not) are not registered when the unit's mainline runs
+//! from the precompilation cache. Each one is recorded here, keyed by its base name, and registered by
 //! the ordinary `RegisterSub` code the first time name resolution asks about
 //! that base name (`Interpreter::materialize_pending_base`).
 //!
@@ -43,6 +43,42 @@ pub(crate) struct PendingRegistration {
     /// The `?FILE` the ops ran under: the source file a definition is
     /// stamped with, which anchors its compunit, docs and callable id.
     pub(crate) source_file: Option<Value>,
+    /// The declared `unit module` whose body ran the ops
+    /// (`declared_unit_module_here`): export bookkeeping is keyed by it.
+    pub(crate) unit_module: Option<String>,
+    /// Whether `suppress_exports` was set when the ops ran.
+    pub(crate) suppress_exports: bool,
+    /// Whether the declaration is a `multi` candidate: `key` then names its
+    /// family (`Pkg::name`), and the candidates install `key/<suffix>` keys,
+    /// never `key` itself.
+    pub(crate) multi: bool,
+    /// The export alias families the declaration installs into
+    /// (`EXPORT::DEFAULT::name`, `Pkg::EXPORT::DEFAULT::name`, ...): the
+    /// same base name as `key`, under other packages.
+    pub(crate) alias_keys: Vec<Symbol>,
+}
+
+impl PendingRegistration {
+    /// Every key (or, for a `multi`, family) the declaration installs.
+    // Cost: O(a), a = alias families.
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &Symbol> + '_ {
+        std::iter::once(&self.key).chain(self.alias_keys.iter())
+    }
+
+    /// Whether the declaration installs exactly `key` (a `multi` installs
+    /// only suffixed candidate keys).
+    // Cost: O(a), a = alias families.
+    fn installs_exact(&self, key: Symbol) -> bool {
+        !self.multi && self.keys().any(|k| *k == key)
+    }
+
+    /// Whether the declaration installs a key directly under `package`.
+    // Cost: O(a), a = alias families.
+    fn installs_under(&self, package: &str) -> bool {
+        self.keys().any(|key| {
+            crate::qualified::package_parent(*key).is_some_and(|parent| parent.as_str() == package)
+        })
+    }
 }
 
 /// The cache-served mainline whose registrations defer while it runs.
@@ -115,7 +151,7 @@ impl FunctionTable {
         theirs
             .values()
             .flatten()
-            .any(|entry| !self.contains_key_or_pending(entry.key))
+            .any(|entry| !self.carries_already(entry))
     }
 
     /// Carry `other`'s pending registrations into this table where this table
@@ -139,7 +175,7 @@ impl FunctionTable {
         let mut carried = false;
         for (base, entries) in theirs.iter() {
             for entry in entries {
-                if self.map.contains_key(&entry.key) || self.contains_key_or_pending(entry.key) {
+                if self.carries_already(entry) {
                     continue;
                 }
                 let pending = Arc::make_mut(self.pending.get_or_insert_with(Default::default));
@@ -153,14 +189,31 @@ impl FunctionTable {
         carried
     }
 
+    /// Whether this table already has `entry`'s declaration, registered or
+    /// pending, so a restore must not carry it in again.
+    // Cost: O(1) amortized, plus O(e), e = entries pending under its base.
+    fn carries_already(&self, entry: &PendingRegistration) -> bool {
+        if self.map.contains_key(&entry.key) {
+            return true;
+        }
+        self.pending.as_ref().is_some_and(|p| {
+            p.get(&pending_base_of(entry.key)).is_some_and(|entries| {
+                entries
+                    .iter()
+                    .any(|e| e.key == entry.key && Arc::ptr_eq(&e.code, &entry.code))
+            })
+        })
+    }
+
     /// Whether a pending registration installs a key directly under
-    /// `package` (`package::name`). Never true for `GLOBAL`: nothing
-    /// package-less defers (ADR-21203 §2.2).
+    /// `package` (`package::name`, or an export alias under `package`).
+    /// Never true for `GLOBAL`: nothing package-less defers (ADR-21203 §2.2).
     // Cost: O(p), p = pending entries.
     pub(crate) fn has_pending_under(&self, package: &str) -> bool {
-        self.pending_keys().any(|key| {
-            crate::qualified::package_parent(key).is_some_and(|parent| parent.as_str() == package)
-        })
+        self.pending
+            .iter()
+            .flat_map(|p| p.values().flatten())
+            .any(|e| e.installs_under(package))
     }
 
     /// Take the pending registrations that install a key directly under
@@ -176,9 +229,9 @@ impl FunctionTable {
         let map = Arc::make_mut(pending);
         let mut taken = Vec::new();
         for entries in map.values_mut() {
-            let (under, keep): (Vec<_>, Vec<_>) = std::mem::take(entries).into_iter().partition(|e| {
-                crate::qualified::package_parent(e.key).is_some_and(|p| p.as_str() == package)
-            });
+            let (under, keep): (Vec<_>, Vec<_>) = std::mem::take(entries)
+                .into_iter()
+                .partition(|e| e.installs_under(package));
             *entries = keep;
             taken.extend(under);
         }
@@ -196,7 +249,7 @@ impl FunctionTable {
         self.map.contains_key(&key)
             || self.pending.as_ref().is_some_and(|p| {
                 p.get(&pending_base_of(key))
-                    .is_some_and(|entries| entries.iter().any(|e| e.key == key))
+                    .is_some_and(|entries| entries.iter().any(|e| e.installs_exact(key)))
             })
     }
 
@@ -268,16 +321,17 @@ impl FunctionTable {
         self.map.keys().chain(
             self.pending
                 .iter()
-                .flat_map(|p| p.values().flatten().map(|e| &e.key)),
+                .flat_map(|p| p.values().flatten().flat_map(PendingRegistration::keys)),
         )
     }
 
-    /// The keys the pending registrations will install.
+    /// The keys (a `multi`'s family) the pending registrations will install,
+    /// export aliases included.
     // Cost: O(p), p = pending entries.
     pub(crate) fn pending_keys(&self) -> impl Iterator<Item = Symbol> + '_ {
         self.pending
             .iter()
-            .flat_map(|p| p.values().flatten().map(|e| e.key))
+            .flat_map(|p| p.values().flatten().flat_map(|e| e.keys().copied()))
     }
 
     /// The number of materialized entries; see [`Self::keys_materialized`].
