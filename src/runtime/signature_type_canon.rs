@@ -42,7 +42,7 @@ impl Interpreter {
         spelling: &str,
         frame: &[(String, String)],
     ) -> Option<String> {
-        self.declared_type_alias_target_inner(spelling, frame, true)
+        self.declared_type_alias_target_inner(spelling, frame, false)
     }
 
     fn declared_type_alias_target_inner(
@@ -142,18 +142,36 @@ impl Interpreter {
         defs: &[ParamDef],
         frame: &[(String, String)],
     ) -> Option<Vec<ParamDef>> {
+        self.canonical_signature_param_types_inner(defs, frame, false)
+    }
+
+    /// Closures are created in their declaring scope after its subset is
+    /// bound. Keep that subset's identity in the reflected signature.
+    /// Named routine registration can hoist a signature before the subset
+    /// is bound, so it keeps the same spelling in both registration passes.
+    // Cost: as `canonical_signature_param_types`.
+    pub(crate) fn canonical_closure_param_types(&self, defs: &[ParamDef]) -> Option<Vec<ParamDef>> {
+        self.canonical_signature_param_types_inner(defs, &[], true)
+    }
+
+    fn canonical_signature_param_types_inner(
+        &self,
+        defs: &[ParamDef],
+        frame: &[(String, String)],
+        direct_subset: bool,
+    ) -> Option<Vec<ParamDef>> {
         let mut out: Option<Vec<ParamDef>> = None;
         for (i, pd) in defs.iter().enumerate() {
             let type_constraint = pd
                 .type_constraint
                 .as_deref()
-                .and_then(|tc| self.declared_type_alias_target_with(tc, frame));
+                .and_then(|tc| self.declared_type_alias_target_inner(tc, frame, direct_subset));
             let sub_signature = pd
                 .sub_signature
                 .as_deref()
-                .and_then(|sig| self.canonical_signature_param_types_with(sig, frame));
+                .and_then(|sig| self.canonical_signature_param_types_inner(sig, frame, direct_subset));
             let code_signature = pd.code_signature.as_ref().and_then(|(sig, ret)| {
-                let params = self.canonical_signature_param_types_with(sig, frame);
+                let params = self.canonical_signature_param_types_inner(sig, frame, direct_subset);
                 let ret_target = ret
                     .as_deref()
                     .and_then(|r| self.declared_type_alias_target_with(r, frame));

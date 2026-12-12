@@ -190,7 +190,7 @@ impl Interpreter {
         // later (ADR-14843).
         let fixtures = self.capture_fixtures();
         let param_defs = self
-            .canonical_signature_param_types(&spec.signature.param_defs)
+            .canonical_closure_param_types(&spec.signature.param_defs)
             .map(std::sync::Arc::new)
             .unwrap_or(spec.signature.param_defs);
         Value::sub_value(crate::gc::Gc::new(crate::value::SubData {
