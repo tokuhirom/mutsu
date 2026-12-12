@@ -169,7 +169,7 @@ fn qualified_subrule_heads(pattern: &str) -> Vec<&str> {
         {
             j += 1;
         }
-        if j > start && pattern[j..].starts_with("::") {
+        if j > start && bytes.get(j..j + 2) == Some(&b"::"[..]) {
             heads.push(&pattern[start..j]);
         }
         i = j.max(i + 1);
