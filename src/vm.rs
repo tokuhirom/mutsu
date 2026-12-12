@@ -606,6 +606,7 @@ mod vm_lean_store_slot;
 mod vm_list_slice_entry;
 mod vm_method_value;
 mod vm_mixin_type_new;
+mod vm_multidim_user_at_pos;
 mod vm_multidim_level_read;
 mod vm_named_root_guard;
 mod vm_named_sub_lvalue_target;
