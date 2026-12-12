@@ -454,10 +454,11 @@ pub(crate) fn reverse(target: &Value, _args: &[Value]) -> Option<Result<Value, R
                     "reverse",
                 )));
             }
-            let mut reversed = (**items).clone();
-            reversed.live_mut().reverse();
-            // .reverse returns a Seq in Raku, not an Array.
-            Some(Ok(Value::seq(reversed.into_items())))
+            // .reverse returns a Seq in Raku, not an Array: reverse a copy of
+            // the live elements rather than the receiver's element vector.
+            let mut reversed = items.as_slice().to_vec();
+            reversed.reverse();
+            Some(Ok(Value::seq(reversed)))
         }
         ValueView::Range(a, b)
         | ValueView::RangeExcl(a, b)
