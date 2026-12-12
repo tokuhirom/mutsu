@@ -7,7 +7,7 @@ use Test;
 # module, so the BEGIN runs at each of those parses: never fewer times than it
 # must, though more than on rakudo.)
 
-plan 6;
+plan 7;
 
 my $cache = $*TMPDIR.add("mutsu-module-begin-{$*PID}-{now.Int}");
 END { run 'rm', '-rf', ~$cache if $cache.e }
@@ -33,3 +33,9 @@ is $out, "7\n", 'a closure a module BEGIN left works on a later load';
 
 ($out, $err) = run-program('use MBAPNested; say mbap-nested');
 is $out, "5\n", 'a module BEGIN in a routine still gives its value';
+
+# A module compiled by a run-time `require` runs its BEGIN inside the frame
+# that requires it, which keeps its own variables.
+($out, $err) = run-program(
+    'sub f { my $a = 1; my $b = 2; require MBAPRequired; $a + $b ~ MBAPRequired::mbap-required() }; say f()');
+is $out, "3required\n", 'a run-time require of a module with a BEGIN leaves the frame intact';

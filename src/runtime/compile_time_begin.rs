@@ -1158,7 +1158,9 @@ impl Interpreter {
             })
             .collect();
         let result = crate::runtime::begin_fragment_imports::with_begin_fragment_run(|| {
-            if caller_unit {
+            // A module may compile inside a running frame (a run-time
+            // `require`, `$*REPO.need`), which the run must leave as it was.
+            if caller_unit || parse_kind() == Some(ParseKind::Module) {
                 self.run_nested(&code, &compiled_fns)
             } else {
                 self.run_top(&code, &compiled_fns)
