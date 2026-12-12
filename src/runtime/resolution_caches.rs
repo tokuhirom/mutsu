@@ -64,6 +64,15 @@ pub(crate) enum MemoCheck {
     CoreAnyTypeObject,
 }
 
+/// `caches.class_straight_front`'s key: class, method, whether the receiver
+/// is defined, and the arguments' type keys.
+pub(crate) type ClassStraightKey = (Symbol, Symbol, bool, Vec<Symbol>);
+
+/// `caches.class_straight_front`'s value: the registry write generation the
+/// verdict was decided under, and the winner the lane runs (`None`: the
+/// general funnel takes the call).
+pub(crate) type ClassStraightVerdict = (u64, Option<std::sync::Arc<crate::runtime::MethodDef>>);
+
 #[derive(Default)]
 pub(crate) struct ResolutionCaches {
     /// The compiled `Sub` of each setting routine a program took as `&NAME`
@@ -695,6 +704,17 @@ pub(crate) struct ResolutionCaches {
     /// What a method call on a class injects for the class-body statics it
     /// sees, by class (`Interpreter::inject_class_body_statics`, #17335).
     pub(crate) class_body_statics_plans: crate::runtime::class_body_statics_plan::Plans,
+    /// Whether any registered candidate of a subscript operator takes the
+    /// assigned value positionally, by operator name, tagged with the
+    /// functions-map version it was computed under
+    /// (`Interpreter::has_assign_form_postcircumfix`).
+    pub(crate) assign_form_postcircumfix: rustc_hash::FxHashMap<Symbol, (u64, bool)>,
+    /// The straight-line multi winner a user protocol method call on a
+    /// class instance runs (`None`: the call takes the general funnel), by
+    /// `(class, method, receiver is defined, argument type keys)`, tagged
+    /// with the registry write generation it was decided under
+    /// (`Interpreter::try_class_straight_line_method`).
+    pub(crate) class_straight_front: rustc_hash::FxHashMap<ClassStraightKey, ClassStraightVerdict>,
     pub(crate) mixin_straight_front: rustc_hash::FxHashMap<
         crate::runtime::MixinFrontKey,
         crate::runtime::MixinFrontEntry,

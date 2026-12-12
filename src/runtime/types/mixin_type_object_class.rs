@@ -57,7 +57,6 @@ impl Interpreter {
                     None => names.push(role.clone()),
                     Some(args)
                         if !args.is_empty()
-                            && role_declares_class_parent(&registry, role)
                             && args.iter().all(|a| matches!(a.view(), ValueView::Package(_))) =>
                     {
                         let spelled: Vec<String> = args
@@ -70,30 +69,22 @@ impl Interpreter {
                 }
             }
         }
+        // The arguments go to the composition as values, never re-read from
+        // the spelled name (see `ensure_type_object_mixin_class`).
         let mut class = base.to_string();
-        for role in names {
-            class = self.ensure_mixin_class(&class, std::slice::from_ref(&role))?;
+        for (role, (_, args)) in names.into_iter().zip(&roles) {
+            let args = args.clone().filter(|args| !args.is_empty());
+            class = self.ensure_mixin_class_with_args(
+                &class,
+                std::slice::from_ref(&role),
+                std::slice::from_ref(&args),
+            )?;
         }
+        let applications: Vec<(String, Vec<Value>)> = roles
+            .into_iter()
+            .map(|(role, args)| (role, args.unwrap_or_default()))
+            .collect();
+        self.record_carray_mixin_array_type(&class, &applications)?;
         Ok(Some(class))
     }
-}
-
-impl Interpreter {
-    /// Whether role `role` declares a class parent (`role R[::T] is Hash`):
-    /// mixing it into a class makes a real subclass of that parent.
-    // Cost: O(p), p = the role's parents.
-    pub(crate) fn role_declares_class_parent(&self, role: &str) -> bool {
-        role_declares_class_parent(&self.registry(), role)
-    }
-}
-
-/// [`Interpreter::role_declares_class_parent`] on a registry already read.
-// Cost: O(p), p = the role's parents.
-fn role_declares_class_parent(registry: &crate::runtime::Registry, role: &str) -> bool {
-    registry.role_parents.get(role).is_some_and(|parents| {
-        parents.iter().any(|parent| {
-            let base = parent.split_once('[').map_or(parent.as_str(), |(base, _)| base);
-            !registry.roles.contains_key(base) && !crate::runtime::types::is_builtin_role_name(base)
-        })
-    })
 }
