@@ -27,6 +27,16 @@ impl CompileTimeLoader for Interpreter {
     // Cost: O(p) for a module already loaded or not taken, p = search path
     // entries; the module's own load otherwise.
     fn load_use(&mut self, request: &UseRequest<'_>) -> LoadOutcome {
+        // `$*REPO`'s chain is asked first (ADR-20604), then `load_use_taken`.
+        self.load_use_consulting_repo_chain(request)
+    }
+}
+
+impl Interpreter {
+    /// The compile-time load of a `use` (`CompileTimeLoader::load_use`), once
+    /// `$*REPO`'s chain was asked for its module.
+    // Cost: as `load_use`.
+    pub(super) fn load_use_taken(&mut self, request: &UseRequest<'_>) -> LoadOutcome {
         // The same `use`s the prologue preloads: not a pragma, `Test`, a
         // `:from<...>` compunit, a `:if` load or one whose arguments feed a
         // `sub EXPORT`.
@@ -42,6 +52,7 @@ impl CompileTimeLoader for Interpreter {
         let (bare, selectors) = Self::split_dist_selectors(module);
         // Another thread loading the same module finishes first (ADR-17216).
         let _claim = self.claim_module_load(bare);
+
         // A module loaded already (by an earlier `use`) does not load again,
         // but its `sub EXPORT` runs for this `use` too, now, as rakudo runs it
         // once per `use` statement at compile time.
@@ -78,7 +89,7 @@ impl CompileTimeLoader for Interpreter {
             .map(|path| Self::canonical_repo_spec(path))
             .collect();
         let saved_repo_head = self.repo_chain_head();
-        let used_repositories_before = self.module.used_repository_specs.len();
+        let used_repositories_before = self.module.used_repositories.len();
         for path in request.lib_paths.iter() {
             let spec = Self::strip_file_repo_spec(path.clone());
             if !known.contains(&Self::canonical_repo_spec(&spec)) {
@@ -172,14 +183,14 @@ impl CompileTimeLoader for Interpreter {
         }
         // A `use-repository` the load ran (a module's `sub EXPORT`, as
         // FindBin::libs does) changed `$*REPO` for good, not just for the load.
-        let added: Vec<String> = self
+        let added: Vec<Value> = self
             .module
-            .used_repository_specs
+            .used_repositories
             .get(used_repositories_before..)
-            .map(<[String]>::to_vec)
+            .map(<[Value]>::to_vec)
             .unwrap_or_default();
-        for spec in added {
-            self.chain_repo_in_front(&spec);
+        for repo in added {
+            self.chain_repo_object_in_front(repo);
         }
         match result {
             // An import tag the module does not declare is a compile-time
@@ -199,7 +210,9 @@ impl CompileTimeLoader for Interpreter {
             Err(err) => LoadOutcome::Failed(err),
         }
     }
+}
 
+impl CompileTimeLoader for Interpreter {
     // Cost: O(s + v + k), s = exported subs of `module`, v = its exported
     // symbols, k = registered candidates of its exported operators.
     fn loaded_facts(&mut self, module: &str, import_tags: Option<&[String]>) -> LoadedFacts {

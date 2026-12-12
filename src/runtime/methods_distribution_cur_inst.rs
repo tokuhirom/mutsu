@@ -283,6 +283,11 @@ impl Interpreter {
         depspec: Option<Value>,
     ) -> Result<Value, RuntimeError> {
         let depspec = depspec.unwrap_or(Value::NIL);
+        // A user repository delegating to this link while `$*REPO`'s chain is
+        // consulted: continue the walk, load nothing.
+        if let Some(answer) = self.consulting_repo_need(repo, &depspec) {
+            return answer;
+        }
         let (short_name, ..) = self.extract_depspec_fields(&depspec);
         if short_name.is_empty() {
             return Err(RuntimeError::new(

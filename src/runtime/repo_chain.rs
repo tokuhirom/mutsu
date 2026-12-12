@@ -29,9 +29,7 @@ pub(crate) enum RepoLink {
     Installation(String),
     /// Any other link: a repository class the program defines (or a subclass
     /// of a built-in one). Resolution asks the object itself.
-    // TODO(#20604): ADR-20604 slice 3 calls the link's own `need`; until then
-    // resolution passes over it.
-    User,
+    User(Value),
 }
 
 impl Interpreter {
@@ -70,8 +68,15 @@ impl Interpreter {
     /// implicit tail. The bundled links are never materialized here.
     // Cost: O(c), c = links ahead of the bundled tail.
     pub(crate) fn repo_chain_links(&self) -> Vec<RepoLink> {
+        self.repo_links_from(self.repo_chain_head())
+    }
+
+    /// The links from `start` (itself included) to the bundled tail, as
+    /// [`Self::repo_chain_links`] lists them from the head.
+    // Cost: O(c), c = links from `start` to the bundled tail.
+    pub(crate) fn repo_links_from(&self, start: Option<Value>) -> Vec<RepoLink> {
         let mut links = Vec::new();
-        let mut cursor = self.repo_chain_head();
+        let mut cursor = start;
         // A chain is acyclic by construction, but a program can bind any
         // `next-repo`: bound the walk rather than trust it.
         let mut budget = 10_000usize;
@@ -101,7 +106,7 @@ impl Interpreter {
                     ("CompUnit::Repository::Installation", Some(prefix)) => {
                         links.push(RepoLink::Installation(prefix))
                     }
-                    _ => links.push(RepoLink::User),
+                    _ => links.push(RepoLink::User(link.clone())),
                 }
             }
             cursor = attrs.get("next-repo").filter(|next| next.truthy()).cloned();
@@ -120,7 +125,7 @@ impl Interpreter {
             .filter_map(|link| match link {
                 RepoLink::FileSystem(prefix) => Some(prefix),
                 RepoLink::Installation(prefix) => Some(format!("inst#{prefix}")),
-                RepoLink::User => None,
+                RepoLink::User(_) => None,
             })
             .collect()
     }
@@ -169,6 +174,17 @@ impl Interpreter {
         let prev = self.repo_chain_head().unwrap_or(Value::NIL);
         let link = self.new_repo_link(spec, prev);
         self.set_repo_chain_head(link);
+    }
+
+    /// Put the repository object `repo` at the head of `$*REPO`'s chain, its
+    /// `next-repo` the old head, as `use-repository` does.
+    // Cost: O(1).
+    pub(crate) fn chain_repo_object_in_front(&mut self, repo: Value) {
+        let prev = self.repo_chain_head().unwrap_or(Value::NIL);
+        if let ValueView::Instance { attributes, .. } = repo.view() {
+            attributes.insert("next-repo", prev);
+        }
+        self.set_repo_chain_head(repo);
     }
 
     /// Put a link for `spec` just ahead of the default head, behind every

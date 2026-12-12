@@ -114,14 +114,13 @@ impl Interpreter {
     }
 
     /// `CompUnit::RepositoryRegistry.use-repository($repo)`: put `$repo` at
-    /// the head of `$*REPO`'s chain, as `use lib` does, and answer it. A
-    /// `FileSystem` repository joins as its directory, an `Installation` one
-    /// as its `inst#` spec. A repository of another class cannot join the
-    /// path-based chain.
-    // TODO(#20604): a user-defined `CompUnit::Repository` (`CompUnit::Repository::Mask`)
-    // needs a chain of repository objects, not of path specs, to be
-    // consulted; until then it is refused rather than silently ignored.
-    // Cost: O(1) plus the search path's registration.
+    /// the head of `$*REPO`'s chain, its `next-repo` the old head, and answer
+    /// it. A `FileSystem` repository joins as a link on its directory, made
+    /// absolute against `$*CWD` as `use lib` makes it, an `Installation` one
+    /// as its `inst#` spec; any other repository (a class the program
+    /// defines, `CompUnit::Repository::Mask`) joins as itself, and module
+    /// resolution calls its own `need` (ADR-20604).
+    // Cost: O(1) plus the link's construction.
     pub(crate) fn repo_registry_use_repository(
         &mut self,
         repo: Value,
@@ -135,20 +134,31 @@ impl Interpreter {
                 class_name.resolve(),
                 attributes.as_map().get("prefix").map(Value::to_string_value),
             ),
-            _ => (repo.to_string_value(), None),
-        };
-        let spec = match (class.as_str(), prefix) {
-            ("CompUnit::Repository::FileSystem", Some(prefix)) => prefix,
-            ("CompUnit::Repository::Installation", Some(prefix)) => format!("inst#{prefix}"),
             _ => {
                 return Err(RuntimeError::new(format!(
-                    "CompUnit::RepositoryRegistry.use-repository: a {class} cannot join the repository chain"
+                    "CompUnit::RepositoryRegistry.use-repository: a {} is not a CompUnit::Repository",
+                    repo.to_string_value()
                 )));
             }
         };
-        self.add_lib_paths(&Value::str(spec.clone()))?;
-        self.publish_repo_chain_head();
-        self.module.used_repository_specs.push(spec);
+        if self
+            .repo_chain_head()
+            .is_some_and(|head| crate::runtime::values_identical(&head, &repo))
+        {
+            return Ok(repo);
+        }
+        match (class.as_str(), prefix) {
+            ("CompUnit::Repository::FileSystem", Some(prefix)) => {
+                self.add_lib_paths(&Value::str(prefix))?
+            }
+            ("CompUnit::Repository::Installation", Some(prefix)) => {
+                self.add_lib_paths(&Value::str(format!("inst#{prefix}")))?
+            }
+            _ => self.chain_repo_object_in_front(repo.clone()),
+        }
+        if let Some(head) = self.repo_chain_head() {
+            self.module.used_repositories.push(head);
+        }
         Ok(repo)
     }
 }
