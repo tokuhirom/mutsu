@@ -141,7 +141,6 @@ pub(crate) fn lexically_scoped_name(s: &str) -> bool {
     crate::env::is_plain_user_lexical(s)
         || crate::env::is_attr_twigil_env_key(s)
         || s.strip_prefix(crate::symbol::TYPE_META_PREFIX)
-            .or_else(|| s.strip_prefix(crate::symbol::HASH_KEY_META_PREFIX))
             .is_some_and(crate::env::is_plain_user_lexical)
         || upper_ident(s)
         || s.starts_with(crate::meta_ns::MetaNs::ModuleMerge.prefix())

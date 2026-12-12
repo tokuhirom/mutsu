@@ -10115,7 +10115,7 @@ impl CompiledCode {
                 }
                 keys.push(sym);
                 sym.with_str(|name| {
-                    for prefix in crate::symbol::shadow_meta_prefixes_for(name) {
+                    for prefix in crate::symbol::SHADOW_META_PREFIXES {
                         keys.push(Symbol::intern(&format!("{prefix}{name}")));
                     }
                 });
@@ -10163,7 +10163,7 @@ impl CompiledCode {
                     }
                     hidden.insert(sym);
                     sym.with_str(|name| {
-                        for prefix in crate::symbol::shadow_meta_prefixes_for(name) {
+                        for prefix in crate::symbol::SHADOW_META_PREFIXES {
                             hidden.insert(Symbol::intern(&format!("{prefix}{name}")));
                         }
                     });

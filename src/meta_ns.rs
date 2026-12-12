@@ -111,9 +111,6 @@ pub(crate) enum MetaNs {
     SigillessReadonly,
     /// `__mutsu_type::<name>` — a lexical's declared type constraint.
     Type,
-    /// `__mutsu_hash_key_type::<name>` — an object hash's key type
-    /// (`my %h{Int}`).
-    HashKeyType,
     /// `__mutsu_state_key::<name>` — the shared cell a `state` variable
     /// resolves to.
     State,
@@ -277,7 +274,6 @@ impl MetaNs {
         MetaNs::SigillessAlias,
         MetaNs::SigillessReadonly,
         MetaNs::Type,
-        MetaNs::HashKeyType,
         MetaNs::State,
         MetaNs::AtomicArr,
         MetaNs::AtomicHash,
@@ -334,7 +330,6 @@ impl MetaNs {
             MetaNs::SigillessAlias => crate::symbol::SIGILLESS_ALIAS_KEY_PREFIX,
             MetaNs::SigillessReadonly => "__mutsu_sigilless_readonly::",
             MetaNs::Type => crate::symbol::TYPE_META_PREFIX,
-            MetaNs::HashKeyType => crate::symbol::HASH_KEY_META_PREFIX,
             MetaNs::State => "__mutsu_state_key::",
             MetaNs::AtomicArr => "__mutsu_atomic_arr::",
             MetaNs::AtomicHash => "__mutsu_atomic_hash::",
@@ -575,9 +570,9 @@ mod tests {
         assert_eq!(MetaNs::Type.key(name), MetaNs::Type.key(name));
         assert_ne!(
             MetaNs::Type.key(name),
-            MetaNs::HashKeyType.key(name),
+            MetaNs::State.key(name),
             "the memo is keyed by (namespace, name); a name-only key would \
-             hand `__mutsu_hash_key_type::` the `__mutsu_type::` entry"
+             hand `__mutsu_state_key::` the `__mutsu_type::` entry"
         );
     }
 
@@ -614,7 +609,6 @@ mod tests {
             (MetaNs::SigillessAlias, "__mutsu_sigilless_alias::@a"),
             (MetaNs::SigillessReadonly, "__mutsu_sigilless_readonly::@a"),
             (MetaNs::Type, "__mutsu_type::@a"),
-            (MetaNs::HashKeyType, "__mutsu_hash_key_type::@a"),
             (MetaNs::State, "__mutsu_state_key::@a"),
             (MetaNs::AtomicArr, "__mutsu_atomic_arr::@a"),
             (MetaNs::AtomicHash, "__mutsu_atomic_hash::@a"),

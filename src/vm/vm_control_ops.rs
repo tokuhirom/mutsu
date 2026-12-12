@@ -458,8 +458,8 @@ impl Interpreter {
             }
             self.env_mut().remove_sym(*sym);
             // ADR-0042 slice 1 step 4: also strip the env-scoped
-            // type-constraint metadata keys (`__mutsu_type::<name>`,
-            // `__mutsu_hash_key_type::<name>`) so a block-local typed
+            // type-constraint metadata key (`__mutsu_type::<name>`; a key
+            // type travels on the hash itself, #21148) so a block-local typed
             // declaration — now including `@`/`%` containers, since slice 1
             // step 3 stopped excluding them from the scoped opcode — does not
             // leak its constraint onto a same-named variable read after this
@@ -468,8 +468,6 @@ impl Interpreter {
             // blocks.
             self.env_mut()
                 .remove_sym(Interpreter::type_meta_key_for_sym(*sym));
-            self.env_mut()
-                .remove_sym(Interpreter::hash_key_meta_key_for_sym(*sym));
             for &idx in owned_slots {
                 if idx < self.locals.len() && code.local_sym(idx) == Some(*sym) {
                     self.locals[idx] = Value::NIL;

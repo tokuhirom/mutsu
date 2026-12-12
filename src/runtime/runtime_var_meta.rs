@@ -104,15 +104,6 @@ impl Interpreter {
         MetaNs::Type.key(name_sym)
     }
 
-    /// The env key for `name`'s object-hash key-type metadata,
-    /// `__mutsu_hash_key_type::<name>`, memoized per name symbol exactly like
-    /// [`Self::type_meta_key_for_sym`]. Every `my` declaration clears this
-    /// key (`set_var_type_constraint_impl`), so once one typed lexical exists
-    /// it was a `format!` + intern per declaration.
-    pub(crate) fn hash_key_meta_key_for_sym(name_sym: Symbol) -> Symbol {
-        MetaNs::HashKeyType.key(name_sym)
-    }
-
     /// The env key a routine's registration clone id is stored under,
     /// `__mutsu_callable_id::<package>::<name>`, memoized per
     /// `(package, name)` symbol pair exactly like
@@ -283,13 +274,13 @@ impl Interpreter {
         plain_meta: Option<Value>,
     ) {
         debug_assert_eq!(type_key, Self::type_meta_key_for_sym(name_sym));
-        let (value_type, key_type, meta) = match plain_meta {
-            Some(meta) => (constraint, None, meta),
+        let (value_type, meta) = match plain_meta {
+            Some(meta) => (constraint, meta),
             None => {
                 let info = Self::container_constraint_parts(name, constraint);
                 let meta =
                     crate::runtime::constraint_meta::constraint_meta_value_str(info.value_type);
-                (info.value_type, info.key_type, meta)
+                (info.value_type, meta)
             }
         };
         // A spelling shorter than the type's own name cannot contain it, and
@@ -302,34 +293,11 @@ impl Interpreter {
         // `__mutsu_type::<name>` arms no `note_env_key` latch, so the bare
         // variant is the same write without the prefix chain.
         self.env.insert_sym_unless_same(type_key, meta);
-        // ADR-0042 slice 1: an object-hash's key type (`my %h{Int}`) must be
-        // scoped the same way its value type is. `var_hash_key_constraint`
-        // checks this env-scoped key first, so registering it here is what
-        // lets the container-tagging step right after `SetVarTypeScoped`
-        // (`exec_set_var_type`) embed the key type onto the freshly-declared
-        // hash. Without it a key-only object hash declared inside a routine
-        // (now scoped since step 3 stopped excluding `%` from the scoped
-        // opcode) silently lost key-type enforcement.
-        if let Some(key_type) = key_type {
-            self.env.insert_sym(
-                Self::hash_key_meta_key_for_sym(name_sym),
-                crate::runtime::constraint_meta::constraint_meta_value_str(key_type),
-            );
-        } else if Self::may_carry_hash_key_meta(name) {
-            self.env
-                .remove_record_in_frame(Self::hash_key_meta_key_for_sym(name_sym));
-        }
+        // An object hash's key type (`my %h{Int}`) has no name-keyed record:
+        // it is carried by the hash itself (`HashData::key_type`), which the
+        // container-tagging step right after `SetVarTypeScoped`
+        // (`exec_set_var_type`) sets from the declaration's constraint (#21148).
         Self::mark_env_type_constraint_seen_for(name_sym);
-    }
-
-    /// Whether `name` can have a `__mutsu_hash_key_type::` entry at all. Only a
-    /// `%` variable's constraint has a key part (`container_constraint_parts`
-    /// yields `key_type` for nothing else), so for every other name the entry
-    /// is never written and clearing it is a guaranteed-miss env walk — one
-    /// per typed declaration (#11467).
-    #[inline]
-    pub(crate) fn may_carry_hash_key_meta(name: &str) -> bool {
-        name.starts_with('%')
     }
 
     fn set_var_type_constraint_impl(
@@ -353,15 +321,6 @@ impl Interpreter {
                 crate::runtime::constraint_meta::constraint_meta_value_str(info.value_type),
             );
             Self::mark_env_type_constraint_seen_for(name_sym);
-            if let Some(key_type) = info.key_type {
-                self.env.insert_sym(
-                    Self::hash_key_meta_key_for_sym(name_sym),
-                    crate::runtime::constraint_meta::constraint_meta_value_str(key_type),
-                );
-            } else if Self::may_carry_hash_key_meta(name) {
-                self.env
-                    .remove_record_in_frame(Self::hash_key_meta_key_for_sym(name_sym));
-            }
             // Only register container type metadata for container-sigil variables
             // (`@a`, `%h`). For scalar parameters (e.g. `Mu $a`) the bound value
             // may share an `Arc` with a caller's container, and tagging that Arc
@@ -397,17 +356,14 @@ impl Interpreter {
             }
             self.env
                 .remove_record_in_frame(Self::type_meta_key_for_sym(name_sym));
-            self.env
-                .remove_record_in_frame(Self::hash_key_meta_key_for_sym(name_sym));
         }
     }
 
     /// Re-attach the key type of an object hash that is being bound to a `%`
     /// parameter whose own declaration says nothing about keys.
     ///
-    /// Object-hash-ness lives in two places: `HashData::key_type` on the value,
-    /// and the env-scoped `__mutsu_hash_key_type::` metadata every subscript
-    /// path consults by name. Binding `my %o{Mu}` to a plain
+    /// Object-hash-ness lives on the value (`HashData::key_type`), which every
+    /// subscript path reads (#21148). Binding `my %o{Mu}` to a plain
     /// `sub f(%h)` parameter registered `%h` with the implicit value type `Any`
     /// and NO key type — which both hid the object-hash keying from `%h`'s
     /// subscripts (they stringified the key object, warning
@@ -714,8 +670,8 @@ impl Interpreter {
     }
 
     /// Latch [`Self::env_type_constraint_seen`] and record `name_sym` in
-    /// [`ENV_TYPE_CONSTRAINT_NAMES`]. Called at every `__mutsu_type::*` /
-    /// `__mutsu_hash_key_type::*` env-insert site, which is why a gate may
+    /// [`ENV_TYPE_CONSTRAINT_NAMES`]. Called at every `__mutsu_type::*`
+    /// env-insert site, which is why a gate may
     /// trust a clear bit: no insert can have happened without passing here.
     #[inline(always)]
     pub(crate) fn mark_env_type_constraint_seen_for(name_sym: Symbol) {
@@ -911,12 +867,14 @@ impl Interpreter {
 
     /// The object-hash key type in effect for `name` (`my %h{Int}`), or `None`.
     ///
-    /// The twin of [`Self::var_type_constraint`], and retired the same way by
-    /// ADR-0042 slice 3: the env-scoped `__mutsu_hash_key_type::<name>` entry
-    /// is the only name-keyed lane, with `HashData::key_type` on the value
-    /// carrying it everywhere a name is not available. The attribute fallback
-    /// stays — an attribute's declared type lives in the class registry and is
-    /// not a lexical at all.
+    /// A key type has no name-keyed record (#21148, ADR-0097 slice 2): it is
+    /// a fact of the hash the variable holds (`HashData::key_type`), set when
+    /// the declaration tags it and kept by every assignment, which re-tags the
+    /// new contents from the old ones. A bind cannot change it either, since
+    /// binding a hash of another key type to the variable fails its type
+    /// check. So the reader asks the hash the name resolves to. The attribute
+    /// fallback stays: an attribute's declared type lives in the class
+    /// registry and is not a lexical at all.
     pub(crate) fn var_hash_key_constraint(&self, name: &str) -> Option<String> {
         self.var_hash_key_constraint_sym(name, Symbol::intern(name))
     }
@@ -925,63 +883,42 @@ impl Interpreter {
     /// name as a symbol, mirroring [`Self::var_type_constraint_sym`].
     ///
     /// The `&str` is still needed for the attribute fallback, which splits the
-    /// twigil off the spelling; only the meta-key derivation takes the symbol.
-    /// That is what the intern bought: `%h{$k}++` probes this once per
-    /// increment, and re-hashing the name to rediscover a symbol the opcode's
-    /// constant pool already holds was 1.35% of `benchmarks/word-count.raku`.
+    /// twigil off the spelling.
+    // Cost: O(d), d = the env tiers walked to the variable.
     pub(crate) fn var_hash_key_constraint_sym(
         &self,
         name: &str,
         name_sym: Symbol,
     ) -> Option<String> {
-        let meta_key = Self::hash_key_meta_key_for_sym(name_sym);
-        if let Some(lane) = self.declared_meta_lane(meta_key)
-            && let ValueView::Str(tc) = lane.view()
-        {
-            return Some(tc.as_str().to_owned());
+        if !name.starts_with('%') {
+            return None;
+        }
+        if let Some(value) = self.env.get_sym(name_sym) {
+            return hash_key_type_of(value);
         }
         self.attr_hash_key_constraint(name)
     }
 
     /// [`Self::var_hash_key_constraint_sym`] for an attribute `%!x` whose
     /// declared type constraint `attr_tc` the caller already holds.
-    // Cost: O(1) expected.
+    // Cost: O(d), as [`Self::var_hash_key_constraint_sym`].
     pub(crate) fn var_hash_key_constraint_with_attr(
         &self,
         name_sym: Symbol,
         attr_tc: Option<&str>,
     ) -> Option<String> {
-        let meta_key = Self::hash_key_meta_key_for_sym(name_sym);
-        if let Some(lane) = self.declared_meta_lane(meta_key)
-            && let ValueView::Str(tc) = lane.view()
+        if let Some(value) = self.env.get_sym(name_sym)
+            && let Some(key_type) = hash_key_type_of(value)
         {
-            return Some(tc.as_str().to_owned());
+            return Some(key_type);
         }
         let (_, key_type) = crate::runtime::types::split_object_hash_constraint(attr_tc?);
         key_type.map(str::to_string)
     }
 
-    /// [`Self::var_hash_key_constraint_sym`] for a variable the running code
-    /// declares: its record was written in the running frame (or is the
-    /// unit's own lane), so the lookup does not continue into the frames that
-    /// called it and find a caller's same-named hash.
-    // Cost: O(1) expected.
-    pub(crate) fn own_var_hash_key_constraint_sym(&self, name_sym: Symbol) -> Option<String> {
-        let meta_key = Self::hash_key_meta_key_for_sym(name_sym);
-        let stored = self
-            .env()
-            .get_record_in_frame(meta_key)
-            .cloned()
-            .or_else(|| self.unit_lexical_meta_lane(meta_key))?;
-        match stored.view() {
-            ValueView::Str(tc) => Some(tc.as_str().to_owned()),
-            _ => None,
-        }
-    }
-
     /// The key type of an object-hash *attribute* (`has Callable %!Conv{Mu:U}`)
     /// referenced as `%!Conv` / `%.Conv` inside a method. The lexical
-    /// `__mutsu_hash_key_type::` lane cannot carry this — an attribute is not
+    /// variable's own hash cannot carry this — an attribute is not
     /// a lexical and its declared type lives in the class registry — so
     /// resolve it against the current `self`'s class, exactly as
     /// `scalar_attr_type_constraint` does for typed scalar attributes. The
@@ -1188,4 +1125,26 @@ pub(crate) fn var_meta_descriptor_defers(target: &Value, method: &str) -> bool {
                     Some(ValueView::Str(_))
                 )
         )
+}
+
+/// The key type of the object hash `value` holds (`my %h{Int}`), looking
+/// through a container a capture or a bind put around it; `None` for a plain
+/// hash or a value that is not a hash. A shaped hash (`my %h{Str;Int}`)
+/// answers its dimension spec, as its declaration spelled it: the `List` in
+/// its `key_type` would re-tag it as a one-dimensional object hash.
+// Cost: O(k), k = the key type's spelling length (the copy).
+pub(crate) fn hash_key_type_of(value: &Value) -> Option<String> {
+    match value.deref_container().view() {
+        ValueView::Hash(hash) => {
+            if let Some(dims) = hash
+                .declared_type
+                .as_deref()
+                .and_then(crate::value::shaped_hash::dims_of_declared_type)
+            {
+                return Some(dims.join(";"));
+            }
+            hash.key_type.clone().filter(|kt| !kt.is_empty())
+        }
+        _ => None,
+    }
 }

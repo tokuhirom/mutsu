@@ -58,10 +58,9 @@ impl Interpreter {
                     .collect()
             })
             .unwrap_or_default();
-        // The declared element and key types of the block's `@`/`%` lexicals
-        // live in env lanes (`__mutsu_type::%seen`,
-        // `__mutsu_hash_key_type::%seen`) under names every package block
-        // shares. Hide the enclosing scope's for the body, so what is found
+        // The declared element types of the block's `@`/`%` lexicals live in
+        // env lanes (`__mutsu_type::%seen`; a key type travels on the hash)
+        // under names every package block shares. Hide the enclosing scope's for the body, so what is found
         // afterwards is what the body declared; the enclosing scope's are put
         // back below (#12907, PDF's `my %seen{Any}` next to `my %seen{Hash}`).
         let body_lanes: Vec<Symbol> = lexicals
@@ -69,13 +68,7 @@ impl Interpreter {
             .flat_map(|lexicals| lexicals.split('\n').map(Symbol::intern))
             .chain(declared.iter().copied())
             .filter(|decl| decl.as_str().starts_with(['@', '%']))
-            .flat_map(|decl| {
-                let mut lanes = vec![Self::type_meta_key_for_sym(decl)];
-                if decl.as_str().starts_with('%') {
-                    lanes.push(Self::hash_key_meta_key_for_sym(decl));
-                }
-                lanes
-            })
+            .map(Self::type_meta_key_for_sym)
             .collect();
         let outer_lanes: Vec<(Symbol, Option<Value>)> = body_lanes
             .iter()
@@ -249,10 +242,9 @@ impl Interpreter {
             }
             package_lexicals.push((bare, v.clone()));
         }
-        // The declared element and key types of the block's `@`/`%` lexicals
-        // live in env lanes (`__mutsu_type::%seen`,
-        // `__mutsu_hash_key_type::%seen`) under names every package block
-        // shares: left in the enclosing env, the next block declaring a
+        // The declared element types of the block's `@`/`%` lexicals live in
+        // env lanes (`__mutsu_type::%seen`; a key type travels on the hash)
+        // under names every package block shares: left in the enclosing env, the next block declaring a
         // same-named typed hash overwrote them, and this block's routines then
         // checked their stores against the other's types (#12907, PDF's
         // `my %seen{Any}` next to `my %seen{Hash}`). Record them per package,
@@ -269,9 +261,6 @@ impl Interpreter {
                 });
                 let sym = Symbol::intern(bare);
                 lane_keys.push(Self::type_meta_key_for_sym(sym));
-                if bare.starts_with('%') {
-                    lane_keys.push(Self::hash_key_meta_key_for_sym(sym));
-                }
             }
         }
         if !lane_keys.is_empty() {

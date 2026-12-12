@@ -2,8 +2,8 @@
 //!
 //! A `unit module`'s body runs in its loader's env. Its file-scope lexicals
 //! move out of that env into `unit_lexicals` when the load ends, but their
-//! declared element and key types live in env metadata lanes
-//! (`__mutsu_type::%seen`, `__mutsu_hash_key_type::%seen`) under qualified
+//! declared element types live in env metadata lanes
+//! (`__mutsu_type::%seen`; a key type now travels on the hash) under qualified
 //! names, which nothing took out. They stayed in the importer's env, so the
 //! next module declaring a same-named typed hash overwrote them, and the first
 //! module's routines checked their stores against the second module's types:
@@ -24,18 +24,14 @@ use super::*;
 
 impl Interpreter {
     /// The env metadata lanes of a unit's `@`/`%` lexical `name`: its element
-    /// type and, for a hash, its key type. Empty for a scalar or code name.
-    // Cost: O(|name|), at most two meta-key derivations.
+    /// type (a hash's key type travels on the hash, #21148). Empty for a
+    /// scalar or code name.
+    // Cost: O(|name|), one meta-key derivation.
     fn unit_lexical_meta_lane_keys(name: &str) -> Vec<Symbol> {
         if !name.starts_with(['@', '%']) {
             return Vec::new();
         }
-        let sym = Symbol::intern(name);
-        let mut lanes = vec![Self::type_meta_key_for_sym(sym)];
-        if name.starts_with('%') {
-            lanes.push(Self::hash_key_meta_key_for_sym(sym));
-        }
-        lanes
+        vec![Self::type_meta_key_for_sym(Symbol::intern(name))]
     }
 
     /// Before a unit body runs: the importer's lanes for the unit's `@`/`%`
