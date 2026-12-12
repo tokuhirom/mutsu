@@ -483,6 +483,32 @@ impl Interpreter {
                     let v = self.trir.os.last().cloned().unwrap_or(Value::NIL);
                     self.trir.os.push(v);
                 }
+                // ADR-20992 B.6: the VM's own `MakeLambda`, over the chunk's
+                // self-contained template.
+                TrOp::MakeClosure(i) => {
+                    let template = &chunk.closures[*i as usize];
+                    self.exec_make_lambda_op(
+                        &template.code,
+                        0,
+                        Some(0),
+                        template.is_whatever_code,
+                    )?;
+                    let v = self.stack.pop().unwrap_or(Value::NIL);
+                    self.trir.os.push(v);
+                }
+                TrOp::ZenSlice => {
+                    let v = self.opop();
+                    self.trir.os.push(Self::zen_slice_value(v));
+                }
+                TrOp::SameObject => {
+                    let r = self.opop();
+                    let l = self.opop();
+                    self.trir
+                        .os
+                        .push(Value::truth(crate::value::identity::values_same_object(
+                            &l, &r,
+                        )));
+                }
                 TrOp::NewHash => self
                     .trir
                     .os

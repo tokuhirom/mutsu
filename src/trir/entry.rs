@@ -594,13 +594,24 @@ impl Interpreter {
 /// A binding's current value: the contents of a shared container cell, or
 /// the value itself.
 ///
+/// A cell whose content is itself a cell is the chain a `:=` rebind leaves
+/// behind, which is never a value anyone means to see: it is collapsed, as
+/// `Value::with_deref` collapses it for the VM. Stopping at the first cell
+/// handed a method call the inner cell, so `associative.list` in a TRIR body
+/// listed the container as one item rather than the hash's pairs.
+///
 /// By reference rather than `Value::into_deref`, which takes the container by
 /// value and so pays an atomic increment and a matching decrement just to
 /// look inside it.
+// Cost: O(c), c = length of the cell chain (1 for an ordinary cell).
 #[inline]
 pub(super) fn deref_cell(v: &Value) -> Value {
-    match v.as_container_ref() {
-        Some(cell) => cell.load(),
-        None => v.clone(),
+    let Some(cell) = v.as_container_ref() else {
+        return v.clone();
+    };
+    let mut val = cell.load();
+    while let Some(next) = val.as_container_ref().map(|c| c.load()) {
+        val = next;
     }
+    val
 }

@@ -4,6 +4,18 @@
 use super::*;
 
 impl Interpreter {
+    /// The `DeitemizeZen` opcode's whole transform, shared with TRIR's
+    /// (ADR-20992 B.6): a lazy match is itself (`$/<>`; its `view()` would
+    /// build it), anything else is [`Self::deitemize_zen`].
+    // Cost: O(1).
+    pub(crate) fn zen_slice_value(val: Value) -> Value {
+        if val.is_lazy_match_value() {
+            val
+        } else {
+            Self::deitemize_zen(val)
+        }
+    }
+
     /// Strip one level of itemization: an itemized Array/List, Hash or Slip
     /// loses its item flag, a `Scalar` wrapper unwraps, and every other value
     /// is itself (`(1..3)<>` is the Range, as in Rakudo).

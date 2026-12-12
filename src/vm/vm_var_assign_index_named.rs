@@ -810,14 +810,16 @@ impl Interpreter {
             } else {
                 "ASSIGN-KEY"
             };
+            // The ASSIGN-* probe comes first: it is a table lookup, while the
+            // AT-* resolution ranks every multi candidate against the index.
             if !has_native_assign
+                && !self.has_user_method_including_role(&cls, assign_method)
+                && !self.stack.last().is_some_and(Self::is_bind_index_value)
                 && self
                     .resolve_method_with_owner(&cls, at_method, std::slice::from_ref(&idx_arg))?
                     // A `handles <AT-KEY>` forwarder owns the element container
                     // its delegate hands back, so it is lvalue-capable too.
                     .is_some_and(|(_, def)| def.is_rw || def.is_raw || def.delegation.is_some())
-                && !self.has_user_method_including_role(&cls, assign_method)
-                && !self.stack.last().is_some_and(Self::is_bind_index_value)
             {
                 let raw_val = self.stack.pop().unwrap_or(Value::NIL);
                 let (val, _) = Self::unwrap_bind_index_value(raw_val);
@@ -868,21 +870,31 @@ impl Interpreter {
             // how the read-side postcircumfix probe precedes AT-POS/AT-KEY. Not
             // consulted for a `:=` bind, which is a separate operator.
             // See todo/deep/user-postcircumfix-index-not-dispatched-for-instances.md.
-            if !is_bind && let Some(val_peek) = self.stack.last().cloned() {
-                let op_name = if is_positional {
-                    "postcircumfix:<[ ]>"
-                } else {
-                    "postcircumfix:<{ }>"
-                };
+            let op_name = if is_positional {
+                "postcircumfix:<[ ]>"
+            } else {
+                "postcircumfix:<{ }>"
+            };
+            if !is_bind
+                && self.has_assign_form_postcircumfix(op_name)
+                && let Some(val_peek) = self.stack.last().cloned()
+            {
                 let idx_arg = match idx.view() {
                     ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
                     _ => idx.clone(),
                 };
                 let args = vec![target.clone(), idx_arg, val_peek];
+                // Only a candidate that takes the assigned value in a
+                // positional parameter of its own is an assignment form: a
+                // slurpy one (`postcircumfix:<[ ]>(CArray:D \array, *@pos)`,
+                // upstream NativeCall's slice reader) is outranked in rakudo
+                // by CORE's `(\SELF, Any:D \pos, Mu \assignee)`, which
+                // assigns through `ASSIGN-POS` below.
                 if let Some(def) = self
                     .resolve_function_with_types(op_name, &args)
                     .ok()
                     .flatten()
+                    .filter(|def| Self::is_assign_form_candidate(def))
                 {
                     self.stack.pop();
                     let empty_fns = crate::opcode::CompiledFns::default();
@@ -995,8 +1007,11 @@ impl Interpreter {
                 // The assignment's value is what the protocol method returns,
                 // as in rakudo: `my ($node, $v) = $list[0] = 9` gets
                 // Functional::LinkedList's `ASSIGN-POS` pair.
-                let result =
-                    self.call_method_with_values(target, method, vec![idx_arg, val_arg])?;
+                let args = vec![idx_arg, val_arg];
+                let result = match self.try_class_straight_line_method(&target, method, &args) {
+                    Some(result) => result?,
+                    None => self.call_method_with_values(target, method, args)?,
+                };
                 // Drain the writes the callee made into the CALLER's lexicals —
                 // an `is rw` parameter, a `$CALLER::x` write, or (the case that
                 // exposed the gap) a resumed `CATCH` handler that ran inline at

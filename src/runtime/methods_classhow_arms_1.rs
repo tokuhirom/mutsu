@@ -20,30 +20,32 @@ impl Interpreter {
             && self.registry().classes.contains_key(base.as_str())
         {
             let mut role_names = Vec::new();
+            let mut applications = Vec::new();
             for role in roles {
                 match self.extract_role_application(&self.normalize_role_type_object(role)) {
                     Some((name, role_args, _))
                         if role_args.is_empty() && self.registry().roles.contains_key(&name) =>
                     {
+                        applications.push((name.clone(), Vec::new()));
                         role_names.push(name)
                     }
                     // A parametric role over type objects (`Bar.^mixin(AT[Str])`)
                     // is composed by its specialized name, as `class C does AT[Str]`
                     // does, so the mixin class stays a class (an Array subclass
                     // keeps `.new` building an Array) and inherits the role's
-                    // own parents (`role RP[::T] is Hash`, #20753). A role with
-                    // no class parent over any other base stays a by-value
-                    // mixin: its candidate is chosen by its arguments
-                    // (NativeCall's `TypedCArray[T]`), not by a name.
+                    // own parents (`role RP[::T] is Hash`, #20753). Upstream
+                    // NativeCall's `CArray.^mixin(TypedCArray[Str])` composes
+                    // here too, so `^set_name` renames that class and
+                    // `nqp::create` allocates its instances directly instead of
+                    // composing the role onto each one (#21074).
                     Some((name, role_args, _))
                         if !role_args.is_empty()
-                            && (crate::runtime::methods_object_dispatch_new::default_new_accepts_positionals(&self.class_mro(&base.resolve()))
-                                || self.role_declares_class_parent(&name))
                             && self.registry().roles.contains_key(&name)
                             && role_args
                                 .iter()
                                 .all(|a| matches!(a.view(), ValueView::Package(_))) =>
                     {
+                        applications.push((name, role_args));
                         role_names.push(crate::runtime::registration_class::type_value_name(role))
                     }
                     _ => {
@@ -53,7 +55,18 @@ impl Interpreter {
                 }
             }
             if !role_names.is_empty() {
-                self.ensure_mixin_class(&base.resolve(), &role_names)?;
+                // The arguments go to the composition as values: a role
+                // composed while another compunit is current (NativeCall's
+                // lexical `TypedCArray` inside `^parameterize`) cannot re-read
+                // an argument's name from its spelling (`CArray[N-GE]` with
+                // `N-GE` imported only by the caller).
+                let role_args: Vec<Option<Vec<Value>>> = applications
+                    .iter()
+                    .map(|(_, args)| (!args.is_empty()).then(|| args.clone()))
+                    .collect();
+                let mixin_class =
+                    self.ensure_mixin_class_with_args(&base.resolve(), &role_names, &role_args)?;
+                self.record_carray_mixin_array_type(&mixin_class, &applications)?;
             }
         }
         Ok(())

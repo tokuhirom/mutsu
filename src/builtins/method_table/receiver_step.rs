@@ -425,17 +425,17 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
         && matches!(inner.view(), ValueView::Package(_))
         && crate::value::role_mixin_suffix(mixins).is_some()
     {
+        // The interpreter can honor an inherited gist method on the composed
+        // receiver before it falls back to its short type name.
+        if method == "gist" {
+            return Some(MixinStep::Decline);
+        }
         // A type object renamed by `.^set_name` renders by that name.
         let composed = mixins
             .type_name()
             .map(|name| name.to_string())
             .unwrap_or_else(|| crate::value::what_type_name(target));
-        let rendered = if method == "gist" {
-            format!("({composed})")
-        } else {
-            composed
-        };
-        return Some(MixinStep::Answer(Ok(Value::str(rendered))));
+        return Some(MixinStep::Answer(Ok(Value::str(composed))));
     }
     // A `but`-mixed type object has its own identity, keyed like the composed
     // class of its instances (`T.WHICH eq T.make(1).WHAT.WHICH`, #17206).

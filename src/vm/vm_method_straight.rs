@@ -11,6 +11,9 @@
 
 use super::*;
 
+/// Entries of `caches.class_straight_front` kept before it is cleared.
+const CLASS_STRAIGHT_FRONT_CAP: usize = 1024;
+
 impl Interpreter {
     /// Run `method_def` -- a role multi's winner, straight-line, key-decided --
     /// on `target` with `args`. `None` when the call is not of the shape this
@@ -54,9 +57,14 @@ impl Interpreter {
             if pd.slurpy && pd.name == "%_" {
                 continue;
             }
+            // An untyped sigilless parameter (`\value`, upstream NativeCall's
+            // `TypedCArray.ASSIGN-POS`) binds its argument as it is; the
+            // read-only mark the general binder leaves in the frame's env is
+            // for a by-name reader or an assignment, neither of which a
+            // straight-line body has.
             if pd.named
                 || pd.slurpy
-                || pd.sigilless
+                || (pd.sigilless && pd.type_constraint.is_some())
                 || pd.optional_marker
                 || pd.default.is_some()
                 || !pd.traits.is_empty()
@@ -179,5 +187,80 @@ impl Interpreter {
         self.current_unit = saved_unit;
         super::vm_stats_method_lanes::record_straight_line_method();
         Some(self.finalize_method_result_fast(cc, outcome, None, None, None))
+    }
+
+    /// The straight-line lane for a call whose caller has already decided
+    /// that `method` is a user method of `target`'s class -- the subscript
+    /// assignment that hands `@c[$i] = v` to the class's own `ASSIGN-POS`.
+    /// The class's winner for these arguments runs here when it is a
+    /// straight-line multi of a type-cacheable candidate set that no
+    /// built-in candidate of the name outranks, ahead of the by-name probes
+    /// of the general method funnel, none of which takes a call a user class
+    /// declares. The verdict is a function of the class, the method, the
+    /// receiver's definedness and the arguments' type keys, so it is
+    /// memoized under them until the registry is next written. `None`
+    /// leaves the call untouched for the general path.
+    // Cost: O(a) for a memoized verdict, a = arguments, plus the lane's
+    // call; the first call per key resolves and ranks the candidates.
+    pub(crate) fn try_class_straight_line_method(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return None;
+        };
+        if self.pending_raw_invocant.is_some() || self.has_any_wrap_chains() {
+            return None;
+        }
+        let arg_keys = self.multi_arg_type_keys_with_named(args)?;
+        let method_sym = crate::symbol::Symbol::intern(method);
+        let defined = crate::runtime::types::value_is_concrete(target);
+        let key = (class_name, method_sym, defined, arg_keys);
+        let generation = self.registry_write_generation();
+        let def = match self.caches.class_straight_front.get(&key) {
+            Some((stamp, def)) if *stamp == generation => def.clone(),
+            _ => {
+                let def = self.class_straight_line_winner(class_name, method_sym, target, args);
+                let memo = &mut self.caches.class_straight_front;
+                if memo.len() >= CLASS_STRAIGHT_FRONT_CAP {
+                    memo.clear();
+                }
+                memo.insert(key, (generation, def.clone()));
+                def
+            }
+        }?;
+        self.run_straight_line_method(&def, target, args)
+    }
+
+    /// The winner [`Self::try_class_straight_line_method`] runs, decided
+    /// afresh: `None` unless the class's winner for `args` is a straight-line
+    /// multi of a type-cacheable candidate set that no built-in candidate of
+    /// the name outranks.
+    // Cost: one method resolution plus the built-in candidate ranking.
+    fn class_straight_line_winner(
+        &mut self,
+        class_sym: crate::symbol::Symbol,
+        method_sym: crate::symbol::Symbol,
+        target: &Value,
+        args: &[Value],
+    ) -> Option<std::sync::Arc<crate::runtime::MethodDef>> {
+        let cn = class_sym.as_str();
+        let method = method_sym.as_str();
+        let (_, def) = self
+            .resolve_method_cached(cn, method, class_sym, method_sym, args, target)
+            .ok()??;
+        let straight = !self.dispatch.dispatch_ambiguous
+            && def.is_multi
+            && def
+                .compiled_code
+                .as_deref()
+                .is_some_and(|cc| cc.ignores_role_context())
+            && self.multi_dispatch_type_cacheable(class_sym, method_sym, cn, method)
+            && !self
+                .builtin_candidate_outranks_user(target, cn, method, args)
+                .unwrap_or(true);
+        straight.then_some(def)
     }
 }

@@ -25,6 +25,7 @@ mod dispatch_proto_call;
 mod dispatch_proto_candidates;
 mod dispatch_proto_dispatchee;
 mod dispatch_proto_rewrite;
+mod proto_method_lookup;
 pub(crate) mod dispatch_resolve;
 mod function_key_base_sym;
 mod end_phasers;

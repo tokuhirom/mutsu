@@ -334,9 +334,12 @@ impl Interpreter {
                 base == "Inf"
                     || base == "NaN"
                     || (!crate::runtime::utils::is_known_type_constraint(base)
+                        // A type object of any shape (a class with a
+                        // `^parameterize`, a mixin type) ranks by its type;
+                        // only a definite value is compared by value.
                         && self
                             .type_name_binding(base)
-                            .is_some_and(|v| !matches!(v.view(), ValueView::Package(_))))
+                            .is_some_and(|v| crate::runtime::types::value_is_concrete(&v)))
             })
     }
 

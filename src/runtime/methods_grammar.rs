@@ -1,6 +1,5 @@
 use super::*;
 use crate::symbol::Symbol;
-use crate::value::ValueMap;
 use crate::value::ValueView;
 
 /// One live grammar-rule dynamic-variable frame. The marker is kept alive
@@ -1115,7 +1114,12 @@ impl Interpreter {
                     if is_full_parse {
                         return Ok(self.parse_failure_for_pattern(&text, start_source.as_deref()));
                     }
-                    return Ok(self.make_failed_match_value(&text, start_pos.unwrap_or(0)));
+                    return Ok(self.make_failed_match_value(
+                        &text,
+                        start_pos.unwrap_or(0),
+                        package_name,
+                        actions_obj.as_ref(),
+                    ));
                 }
                 Err(err)
                     if err
@@ -1126,7 +1130,12 @@ impl Interpreter {
                     if is_full_parse {
                         return Ok(self.parse_failure_for_pattern(&text, None));
                     }
-                    return Ok(self.make_failed_match_value(&text, start_pos.unwrap_or(0)));
+                    return Ok(self.make_failed_match_value(
+                        &text,
+                        start_pos.unwrap_or(0),
+                        package_name,
+                        actions_obj.as_ref(),
+                    ));
                 }
                 Err(err) => return Err(err),
             };
@@ -1233,7 +1242,12 @@ impl Interpreter {
                     ));
                 }
                 // A failed `.subparse` yields a failed Match, not a Failure.
-                return Ok(self.make_failed_match_value(&text, start_pos.unwrap_or(0)));
+                return Ok(self.make_failed_match_value(
+                        &text,
+                        start_pos.unwrap_or(0),
+                        package_name,
+                        actions_obj.as_ref(),
+                    ));
             };
             let gtarget = captures.target_or_new(&text);
             // raku: a `Grammar` IS a `Match` subclass, so every cursor a parse
@@ -1267,7 +1281,12 @@ impl Interpreter {
                 if is_full_parse {
                     return Ok(self.parse_failure_for_pattern(&text, failure_pattern.as_deref()));
                 }
-                return Ok(self.make_failed_match_value(&text, start_pos.unwrap_or(0)));
+                return Ok(self.make_failed_match_value(
+                        &text,
+                        start_pos.unwrap_or(0),
+                        package_name,
+                        actions_obj.as_ref(),
+                    ));
             }
             // The CURSOR must reach the end: a `)>` marker narrows `.to` but
             // not how far the parse got.
@@ -1540,21 +1559,26 @@ impl Interpreter {
     /// A failed `.subparse` yields a *failed* `Match` (gists as `#<failed match>`,
     /// `.Bool` is `False` but `.defined` is `True`), NOT the `Failure` that a
     /// full `.parse` returns. The `__failed_match__` marker drives both the gist
-    /// (see `match_gist`) and truthiness.
-    pub(super) fn make_failed_match_value(&self, text: &str, from: usize) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert("str".to_string(), Value::str_from(""));
-        attrs.insert("from".to_string(), Value::int(from as i64));
-        attrs.insert("to".to_string(), Value::int(-1));
-        attrs.insert("pos".to_string(), Value::int(-1));
-        attrs.insert("orig".to_string(), Value::str(text.to_string()));
-        attrs.insert("list".to_string(), Value::array(Vec::new()));
-        attrs.insert(
-            "named".to_string(),
-            Value::hash_bare_values(ValueMap::default()),
-        );
-        attrs.insert("__failed_match__".to_string(), Value::TRUE);
-        Value::make_instance(Symbol::intern("Match"), attrs)
+    /// (see `match_gist`) and truthiness. Like a successful cursor it is an
+    /// instance of the invoked grammar (rakudo: `G.subparse("x").WHAT` is
+    /// `(G)`, so it passes a `--> G:D` return check) and keeps the parse's
+    /// `:actions` object.
+    pub(super) fn make_failed_match_value(
+        &self,
+        text: &str,
+        from: usize,
+        grammar: &str,
+        actions: Option<&Value>,
+    ) -> Value {
+        let mut failed = Self::make_cursor_value(grammar, text, from as i64, -1, true);
+        if let Some(actions) = actions
+            && let ValueView::Instance { attributes, .. } = failed.view()
+        {
+            let mut attrs = attributes.as_map().clone();
+            attrs.insert("actions".to_string(), actions.clone());
+            failed = Value::make_instance(Symbol::intern(grammar), attrs);
+        }
+        failed
     }
 
     pub(super) fn make_parse_failure_value(&self, text: &str, best_end: usize) -> Value {

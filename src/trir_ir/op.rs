@@ -638,6 +638,21 @@ pub(crate) enum TrOp {
         exit: u32,
     },
 
+    // ---- closures (ADR-20992 B.6, `compile/closure.rs`) ----
+    /// Build a fresh closure from the template
+    /// [`TrChunk::closures`](super::TrChunk::closures)`[idx]` and push it on
+    /// the boxed bank. Only a closure whose body names no free lexical is
+    /// compiled to this op, so the scope it captures is unobservable.
+    MakeClosure(u16),
+    /// Pop a boxed value and push its zen slice (`$x<>`): the VM's
+    /// `DeitemizeZen` through the same routine
+    /// (`Interpreter::zen_slice_value`).
+    ZenSlice,
+    /// Pop two boxed values and push `Bool` of their object identity: `=:=`
+    /// between two bare values, the VM's `ContainerEq(0)` through the same
+    /// routine (`value::identity::values_same_object`).
+    SameObject,
+
     // ---- exits ----
     /// Return the top of the int bank, boxed.
     ReturnI,

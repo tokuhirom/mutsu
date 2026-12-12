@@ -135,7 +135,7 @@ impl Interpreter {
 
     /// Check if a range endpoint is invalid (Range, Complex, Seq, etc.) and return
     /// X::Range::InvalidArg if so.
-    fn check_range_invalid_arg(left: &Value, right: &Value) -> Option<RuntimeError> {
+    pub(super) fn check_range_invalid_arg(left: &Value, right: &Value) -> Option<RuntimeError> {
         fn is_invalid_endpoint(v: &Value) -> bool {
             matches!(
                 v.view(),
@@ -218,30 +218,61 @@ impl Interpreter {
         }
     }
 
+    pub(super) fn parse_range_string_endpoint(text: &str) -> Result<Value, RuntimeError> {
+        if let Some(value) = crate::value::str_numeric::parse_raku_str_to_numeric(text) {
+            return Ok(value);
+        }
+        let (pos, reason) = crate::value::str_numeric::str_numeric_failure(text)
+            .expect("a string that failed numeric parsing has a failure reason");
+        Err(runtime::utils::str_numeric_error(text, pos, &reason))
+    }
+
+    fn range_endpoints(&self, left: Value, right: Value) -> Result<(Value, Value), RuntimeError> {
+        let left = Self::scalarize_range_endpoint(left);
+        let mut right = Self::scalarize_range_endpoint(right);
+        if (left.is_numeric() && !matches!(left.view(), ValueView::Whatever)
+            || matches!(left.view(), ValueView::Bool(_)))
+            && let ValueView::Str(text) = right.view()
+        {
+            let parsed = Self::parse_range_string_endpoint(&text)?;
+            right = if let ValueView::Complex(re, im) = parsed.view() {
+                if !self.complex_im_is_negligible(im) {
+                    return Err(crate::builtins::methods_0arg::complex_not_real_error(
+                        re, im, "Real", &parsed,
+                    ));
+                }
+                Value::num(re)
+            } else {
+                parsed
+            };
+        }
+        if let Some(err) = Self::check_range_invalid_arg(&left, &right) {
+            return Err(err);
+        }
+        Ok((left, right))
+    }
+
     /// Build a Range value from an operator name (`..`, `..^`, `^..`, `^..^`)
     /// and already-evaluated endpoints. Shared by the dedicated range opcodes
     /// (which pop `left`/`right` off the stack) and metaop bases like `Z..` /
     /// `X..^`, which hand endpoints in directly.
     pub(crate) fn build_range_value_for_op(
+        &self,
         op: &str,
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
         match op {
-            ".." => Self::build_range_value(left, right),
-            "..^" => Self::build_range_excl_value(left, right),
-            "^.." => Self::build_range_excl_start_value(left, right),
-            "^..^" => Self::build_range_excl_both_value(left, right),
+            ".." => self.build_range_value(left, right),
+            "..^" => self.build_range_excl_value(left, right),
+            "^.." => self.build_range_excl_start_value(left, right),
+            "^..^" => self.build_range_excl_both_value(left, right),
             _ => unreachable!("build_range_value_for_op called with non-range op: {op}"),
         }
     }
 
-    fn build_range_value(left: Value, right: Value) -> Result<Value, RuntimeError> {
-        let right = Self::scalarize_range_endpoint(right);
-        let left = Self::scalarize_range_endpoint(left);
-        if let Some(err) = Self::check_range_invalid_arg(&left, &right) {
-            return Err(err);
-        }
+    fn build_range_value(&self, left: Value, right: Value) -> Result<Value, RuntimeError> {
+        let (left, right) = self.range_endpoints(left, right)?;
         let result = match (left.view(), right.view()) {
             (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, false, false),
             (ValueView::Int(a), ValueView::Num(b)) if b.is_infinite() && b.is_sign_positive() => {
@@ -281,9 +312,6 @@ impl Interpreter {
             (ValueView::Str(a), _) if right.is_numeric() => {
                 Value::generic_range(Value::str_arc(a.clone()), right.clone(), false, false)
             }
-            (_, ValueView::Str(b)) if left.is_numeric() => {
-                Value::generic_range(left.clone(), Value::str_arc(b.clone()), false, false)
-            }
             // WhateverCode endpoint: e.g. 0..*-2
             (_, ValueView::Sub(_)) | (ValueView::Sub(_), _) => {
                 Value::generic_range(left.clone(), right.clone(), false, false)
@@ -293,12 +321,8 @@ impl Interpreter {
         Ok(result)
     }
 
-    pub(crate) fn build_range_excl_value(left: Value, right: Value) -> Result<Value, RuntimeError> {
-        let right = Self::scalarize_range_endpoint(right);
-        let left = Self::scalarize_range_endpoint(left);
-        if let Some(err) = Self::check_range_invalid_arg(&left, &right) {
-            return Err(err);
-        }
+    fn build_range_excl_value(&self, left: Value, right: Value) -> Result<Value, RuntimeError> {
+        let (left, right) = self.range_endpoints(left, right)?;
         let result = match (left.view(), right.view()) {
             (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, false, true),
             (_, _) if left.is_numeric() || right.is_numeric() => {
@@ -309,12 +333,12 @@ impl Interpreter {
         Ok(result)
     }
 
-    fn build_range_excl_start_value(left: Value, right: Value) -> Result<Value, RuntimeError> {
-        let right = Self::scalarize_range_endpoint(right);
-        let left = Self::scalarize_range_endpoint(left);
-        if let Some(err) = Self::check_range_invalid_arg(&left, &right) {
-            return Err(err);
-        }
+    fn build_range_excl_start_value(
+        &self,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
+        let (left, right) = self.range_endpoints(left, right)?;
         let result = match (left.view(), right.view()) {
             (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, true, false),
             (_, _) if left.is_numeric() || right.is_numeric() => {
@@ -325,12 +349,12 @@ impl Interpreter {
         Ok(result)
     }
 
-    fn build_range_excl_both_value(left: Value, right: Value) -> Result<Value, RuntimeError> {
-        let right = Self::scalarize_range_endpoint(right);
-        let left = Self::scalarize_range_endpoint(left);
-        if let Some(err) = Self::check_range_invalid_arg(&left, &right) {
-            return Err(err);
-        }
+    fn build_range_excl_both_value(
+        &self,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
+        let (left, right) = self.range_endpoints(left, right)?;
         let result = match (left.view(), right.view()) {
             (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, true, true),
             (_, _) if left.is_numeric() || right.is_numeric() => {
@@ -341,6 +365,7 @@ impl Interpreter {
         Ok(result)
     }
 
+    // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
     pub(super) fn exec_make_range_op(&mut self) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
@@ -350,11 +375,12 @@ impl Interpreter {
             self.numify_container_endpoint(left)?,
             self.numify_container_endpoint(right)?,
         );
-        let result = Self::build_range_value(left, right)?;
+        let result = self.build_range_value(left, right)?;
         self.stack.push(result);
         Ok(())
     }
 
+    // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
     pub(super) fn exec_make_range_excl_op(&mut self) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
@@ -364,11 +390,12 @@ impl Interpreter {
             self.numify_container_endpoint(left)?,
             self.numify_container_endpoint(right)?,
         );
-        let result = Self::build_range_excl_value(left, right)?;
+        let result = self.build_range_excl_value(left, right)?;
         self.stack.push(result);
         Ok(())
     }
 
+    // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
     pub(super) fn exec_make_range_excl_start_op(&mut self) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
@@ -378,11 +405,12 @@ impl Interpreter {
             self.numify_container_endpoint(left)?,
             self.numify_container_endpoint(right)?,
         );
-        let result = Self::build_range_excl_start_value(left, right)?;
+        let result = self.build_range_excl_start_value(left, right)?;
         self.stack.push(result);
         Ok(())
     }
 
+    // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
     pub(super) fn exec_make_range_excl_both_op(&mut self) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
@@ -392,7 +420,7 @@ impl Interpreter {
             self.numify_container_endpoint(left)?,
             self.numify_container_endpoint(right)?,
         );
-        let result = Self::build_range_excl_both_value(left, right)?;
+        let result = self.build_range_excl_both_value(left, right)?;
         self.stack.push(result);
         Ok(())
     }

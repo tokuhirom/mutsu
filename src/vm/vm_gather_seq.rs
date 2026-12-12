@@ -284,12 +284,21 @@ impl Interpreter {
                 }
                 _ if Self::is_gather_seq(arg) => self.read_gather_arg(arg.clone(), read)?,
                 // A builtin that iterates or caches its argument gets the
-                // pipe's elements, pulled to its end (#20564).
+                // pipe's elements, pulled to its end (#20564). A list-context
+                // pipe (`@$supply`, `$supply.list`) stays a List, so
+                // `&infix:<eqv>($supply.list, (1, 2))` answers like the
+                // operator form. The variable's itemization is not the
+                // value's: `sum($seq)` still reads the elements.
                 ValueView::LazyList(list)
                     if Self::is_finite_pipe(arg)
                         && matches!(read, GatherRead::Consume | GatherRead::Cache) =>
                 {
-                    Value::seq(self.force_lazy_list_vm(&list)?)
+                    let items = self.force_lazy_list_vm(&list)?;
+                    if list.in_list_context() {
+                        Value::array(items)
+                    } else {
+                        Value::seq(items)
+                    }
                 }
                 _ => arg.clone(),
             };

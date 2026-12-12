@@ -13,6 +13,7 @@ mod mop_macro_refute;
 #[path = "our_writeback_tests.rs"]
 mod our_writeback_tests;
 mod package_keyed;
+pub(crate) mod postcircumfix_assign_form;
 mod published_outer_package;
 mod qualified_param_type;
 mod readonly_set;

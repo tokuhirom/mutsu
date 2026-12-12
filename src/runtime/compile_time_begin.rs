@@ -86,6 +86,13 @@ pub(crate) fn is_program_parse() -> bool {
     parse_kind() == Some(ParseKind::Program)
 }
 
+/// Whether the parse in progress is a unit's own compile -- the program's or a
+/// module's -- whose top-level `BEGIN`s run at its parse (ADR-21056 M1).
+// Cost: O(1).
+pub(crate) fn is_unit_own_parse() -> bool {
+    matches!(parse_kind(), Some(ParseKind::Program | ParseKind::Module))
+}
+
 // Cost: O(1).
 pub(crate) fn is_eval_parse() -> bool {
     parse_kind() == Some(ParseKind::Eval)
@@ -121,8 +128,25 @@ impl Interpreter {
         begin: &Stmt,
         unit: &crate::compile_time_loader::UnitAtParse<'_>,
     ) -> BeginOutcome {
-        if !is_program_parse() && !is_ast_unit_parse() && !is_eval_parse() {
+        if !is_unit_own_parse() && !is_ast_unit_parse() && !is_eval_parse() {
             return BeginOutcome::NotTaken;
+        }
+        // A module's `BEGIN` in a block or a routine waits for the module's
+        // prologue: its replay there is not yet lowered for a module unit.
+        // TODO: take it too (ADR-21056 §3 step 2), lifting its replay into
+        // the module's prologue as the program's is.
+        if unit.in_scope && parse_kind() == Some(ParseKind::Module) {
+            return not_taken("a module's BEGIN in a block or a routine");
+        }
+        // One whose effects a cache hit would not replay waits too (see
+        // `module_begin_effects`).
+        // TODO: record the state it left in the cache entry (ADR-21056 §3
+        // step 3) and take every closed one.
+        if parse_kind() == Some(ParseKind::Module)
+            && !matches!(begin, Stmt::Phaser { body, .. }
+                if super::module_begin_effects::module_begin_effects_replay(body))
+        {
+            return not_taken("a module's BEGIN has an effect a cache hit would not replay");
         }
         let nested = unit.nested;
         // An `EVAL` unit's nested one reaches what a `Str.AST` unit's does:
@@ -172,7 +196,7 @@ impl Interpreter {
         let declares = if nested && (!program_nested || unit.wants_value || !Self::begin_declares_one_var(begin)) {
             Vec::new()
         } else {
-            Self::begin_declared_vars(begin, is_program_parse())
+            Self::begin_declared_vars(begin, is_unit_own_parse())
         };
         // A `Str.AST` unit lowers its declaration through RakuAST, whose
         // shape the code element's alias does not reach: such a `BEGIN`
@@ -269,7 +293,7 @@ impl Interpreter {
         // which the loader installs before running it (ADR-20166 slice 4).
         let unit_sub = |name: &str| {
             (!nested || program_nested)
-                && is_program_parse()
+                && is_unit_own_parse()
                 && !inner_symbol(name)
                 && unit.subs.iter().any(|(known, _)| known.resolve() == name)
         };
@@ -289,7 +313,7 @@ impl Interpreter {
         // (or the VM's operator) dispatches over the installed candidates
         // before the core routine.
         let scope_family = |name: &str| {
-            (program_nested || (!nested && is_program_parse()))
+            (program_nested || (!nested && is_unit_own_parse()))
                 .then(|| unit.scope_multis.iter().find(|(known, _, _)| known == name))
                 .flatten()
                 .map(|(_, members, _)| members)
@@ -312,7 +336,7 @@ impl Interpreter {
         // The packages whose bodies are being parsed, by each name they go by
         // there: their stubs, which the run binds (#20595). Read here, ahead
         // of the parser state's suspension.
-        let parsing_packages = if is_program_parse() {
+        let parsing_packages = if is_unit_own_parse() {
             crate::parser::parsing_packages()
         } else {
             Vec::new()
@@ -320,7 +344,7 @@ impl Interpreter {
         // The innermost package or role whose body the parse is reading,
         // which the fragment's `$?PACKAGE` names (#20998).
         let package_scope = crate::parser::parsing_package_scope();
-        let require_stubs = if (!nested || program_nested) && is_program_parse() {
+        let require_stubs = if (!nested || program_nested) && is_unit_own_parse() {
             crate::parser::unit_require_stubs()
         } else {
             Vec::new()
@@ -330,14 +354,14 @@ impl Interpreter {
         // binds the name to (ADR-20414; ADR-0047 D1).
         let lexical_type = |name: &str| {
             (!nested || program_nested)
-                && is_program_parse()
+                && is_unit_own_parse()
                 && (unit.lexical_types.iter().any(|(known, _)| known == name)
                     || unit.lexical_enum_values.iter().any(|(known, _)| known == name))
         };
         let unit_type = |name: &str| {
             lexical_type(name)
                 || (!nested || program_nested)
-                && is_program_parse()
+                && is_unit_own_parse()
                 && !inner_symbol(name)
                 && (self
                     .dispatch
@@ -359,7 +383,7 @@ impl Interpreter {
         // binds, which the run would bind to the scope's.
         let routine_type = |name: &str| {
             (!nested || program_nested)
-                && is_program_parse()
+                && is_unit_own_parse()
                 && !inner_symbol(name)
                 && (self
                     .dispatch
@@ -376,7 +400,7 @@ impl Interpreter {
         // around it declares.
         let package_var = |name: &str| {
             unit.no_strict
-                && (is_program_parse() || is_eval_parse() || is_ast_unit_parse())
+                && (is_unit_own_parse() || is_eval_parse() || is_ast_unit_parse())
                 && parsing_packages.is_empty()
                 && !unit.inner_names.iter().any(|inner| inner == name)
                 && Self::is_no_strict_auto_name(name)
@@ -408,7 +432,7 @@ impl Interpreter {
         // binds `Q` binds it to the package it composed, or to another one.
         let package_sub = |name: &str| {
             (!nested || program_nested)
-                && is_program_parse()
+                && is_unit_own_parse()
                 && parsing_packages.is_empty()
                 && self
                     .dispatch
@@ -449,23 +473,23 @@ impl Interpreter {
                     && unit.scope_tokens.iter().any(|(token, _)| token == name)
             },
             unit_type: &unit_type,
-            compile_dynamics: (is_program_parse() || is_eval_parse() || is_ast_unit_parse())
+            compile_dynamics: (is_unit_own_parse() || is_eval_parse() || is_ast_unit_parse())
                 && !nested,
             unit_var: &unit_var,
             caller: &caller,
             caller_var: &caller_var,
-            unit_pad: is_program_parse(),
+            unit_pad: is_unit_own_parse(),
             unit_sub: &body_sub,
             // A name it reaches only at run time finds what the unit has
             // declared so far in the unit pad, when the pad models all of it
             // (ADR-20414 A2).
             dynamic_reach_ok: !nested
-                && is_program_parse()
+                && is_unit_own_parse()
                 && (crate::parser::unit_declares_nothing()
                     || crate::parser::unit_pad_models_declarations(&unit_type)),
-            literal_eval_ok: (!nested || program_nested) && is_program_parse(),
+            literal_eval_ok: (!nested || program_nested) && is_unit_own_parse(),
             repo_unchanged: !nested
-                && crate::runtime::compile_time_begin::is_program_parse()
+                && is_unit_own_parse()
                 && crate::parser::parser_lib_paths_unchanged(),
         };
         // The lowering and the run are not part of the unit's parse: a parse
@@ -485,14 +509,14 @@ impl Interpreter {
                 is_lexical: false,
                 name_expr: None,
                 ..
-            }) if is_program_parse() => Some((decl, *name, None)),
+            }) if is_unit_own_parse() => Some((decl, *name, None)),
             Some(decl @ Stmt::ClassDecl {
                 name,
                 is_lexical: true,
                 name_expr: None,
                 decl_id,
                 ..
-            }) if is_program_parse() && *decl_id != 0 => {
+            }) if is_unit_own_parse() && *decl_id != 0 => {
                 Some((decl, *name, Some(format!("{}\u{0}{decl_id}", name.resolve()))))
             }
             Some(_) => return not_taken("it composes a class the parse does not compose"),
@@ -622,7 +646,7 @@ impl Interpreter {
         // installed for the run, as the unit's run has registered it by
         // then. One the parse does not model keeps it in the prologue.
         if !unit.scope_operators.is_empty() {
-            if !(program_nested || (!nested && is_program_parse())) {
+            if !(program_nested || (!nested && is_unit_own_parse())) {
                 return not_taken("the unit extends an operator it may use");
             }
             for name in unit.scope_operators {
@@ -858,7 +882,7 @@ impl Interpreter {
                 // An `our` scalar's container is its stash entry too, which
                 // the run reaches as `$GLOBAL::x` (ADR-20414 B1).
                 if !nested
-                    && is_program_parse()
+                    && is_unit_own_parse()
                     && !name.starts_with(['@', '%'])
                     && crate::parser::unit_our_var(name)
                 {
@@ -891,7 +915,7 @@ impl Interpreter {
                 // too: the stash name is bound to the same cell for the run,
                 // so a store through either name reaches the pad's node (#20606).
                 if !nested
-                    && is_program_parse()
+                    && is_unit_own_parse()
                     && name.starts_with(['@', '%'])
                     && crate::parser::unit_our_var(name)
                 {
@@ -935,7 +959,7 @@ impl Interpreter {
         // from it (#20895).
         let proto_prototyped: Vec<(String, u64)> = scope_routines
             .iter()
-            .filter(|_| program_nested || (!nested && is_program_parse()))
+            .filter(|_| program_nested || (!nested && is_unit_own_parse()))
             .filter_map(|name| {
                 // The family's `proto` (the one its outermost scope
                 // declares), or the derived dispatcher of the deepest scope
@@ -1066,7 +1090,7 @@ impl Interpreter {
             .collect();
         // The program's top-level one also has its own `$_`, in its static
         // state: a fresh container (ADR-20414).
-        if !nested && is_program_parse() {
+        if !nested && is_unit_own_parse() {
             self.env.insert("_".to_string(), Self::unit_pad_container("_"));
         }
         // The unit's `require` stubs are lexicals of its pad: bound for the
@@ -1079,7 +1103,7 @@ impl Interpreter {
                 stub_bindings.push((stub.clone(), previous));
             }
         }
-        if (!nested || program_nested) && is_program_parse() {
+        if (!nested || program_nested) && is_unit_own_parse() {
             self.bind_parse_lexical_types(unit.lexical_types, &mut stub_bindings);
             self.bind_parse_lexical_enum_values(unit.lexical_enum_values, &mut stub_bindings);
         }
@@ -1144,7 +1168,9 @@ impl Interpreter {
             })
             .collect();
         let result = crate::runtime::begin_fragment_imports::with_begin_fragment_run(|| {
-            if caller_unit {
+            // A module may compile inside a running frame (a run-time
+            // `require`, `$*REPO.need`), which the run must leave as it was.
+            if caller_unit || parse_kind() == Some(ParseKind::Module) {
                 self.run_nested(&code, &compiled_fns)
             } else {
                 self.run_top(&code, &compiled_fns)
@@ -1232,7 +1258,7 @@ impl Interpreter {
             // (An `our @a` or `%h` publishes the container the unit adopts
             // when its declaration runs.)
             // A constant is the unit's to declare: nothing is left for it.
-            if !nested && is_program_parse() && crate::parser::unit_constant(&name) {
+            if !nested && is_unit_own_parse() && crate::parser::unit_constant(&name) {
                 match previous {
                     Some(previous) => {
                         self.env.insert(name, previous);
@@ -1244,7 +1270,7 @@ impl Interpreter {
                 continue;
             }
             if !nested
-                && is_program_parse()
+                && is_unit_own_parse()
                 && !name.starts_with(['@', '%'])
                 && crate::parser::unit_our_var(&name)
             {

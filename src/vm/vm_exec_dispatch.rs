@@ -3074,13 +3074,7 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::DeitemizeZen => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                // A lazy match is itself (`$/<>`); its `view()` would build it.
-                let deitemized = if val.is_lazy_match_value() {
-                    val
-                } else {
-                    Self::deitemize_zen(val)
-                };
-                self.stack.push(deitemized);
+                self.stack.push(Self::zen_slice_value(val));
                 *ip += 1;
             }
             // Cost: O(1) for a typed/contained aggregate; otherwise one `.list` method call.
@@ -4568,22 +4562,22 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         match &code.ops[*ip] {
             // -- Range creation --
-            // Cost: O(1) (a list endpoint numifies to its element count).
+            // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
             OpCode::MakeRange => {
                 self.exec_make_range_op()?;
                 *ip += 1;
             }
-            // Cost: O(1) (a list endpoint numifies to its element count).
+            // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
             OpCode::MakeRangeExcl => {
                 self.exec_make_range_excl_op()?;
                 *ip += 1;
             }
-            // Cost: O(1) (a list endpoint numifies to its element count).
+            // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
             OpCode::MakeRangeExclStart => {
                 self.exec_make_range_excl_start_op()?;
                 *ip += 1;
             }
-            // Cost: O(1) (a list endpoint numifies to its element count).
+            // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
             OpCode::MakeRangeExclBoth => {
                 self.exec_make_range_excl_both_op()?;
                 *ip += 1;
@@ -5612,7 +5606,7 @@ impl Interpreter {
                 ))?;
                 *ip += 1;
             }
-            // Cost: O(1) (lazy Range).
+            // Cost: O(s), s = string endpoint length, plus the operand's FETCH or coercion.
             OpCode::UptoRange => {
                 self.exec_upto_range_op()?;
                 *ip += 1;

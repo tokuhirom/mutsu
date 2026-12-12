@@ -534,25 +534,35 @@ impl Interpreter {
         Ok(self.stack.pop().unwrap_or(Value::NIL))
     }
 
+    // Cost: O(s), s = string endpoint length, plus the operand's FETCH or coercion.
     pub(super) fn exec_upto_range_op(&mut self) -> Result<(), RuntimeError> {
+        let bound = self.stack.pop().unwrap();
+        let range = self.build_upto_range(bound)?;
+        self.stack.push(range);
+        Ok(())
+    }
+
+    pub(crate) fn build_upto_range(&mut self, bound: Value) -> Result<Value, RuntimeError> {
         // The bound is read by value: a `Proxy` (an element of a native
         // `CArray`) is FETCHed first, as `prefix:<+>` does.
-        let popped = self.stack.pop().unwrap();
-        let popped = loan_env!(self, auto_fetch_proxy(&popped))?;
-        let popped = self.numify_container_endpoint(popped)?;
-        let val = Self::scalarize_range_endpoint(popped);
+        let bound = loan_env!(self, auto_fetch_proxy(&bound))?;
+        let bound = self.numify_container_endpoint(bound)?;
+        let value = Self::scalarize_range_endpoint(bound);
         // An object doing `Real` stays the endpoint (`(^$l).raku` is
         // `0..^EC.new(...)`); iteration reads its `.Bridge` (#20783).
-        if matches!(val.view(), ValueView::Instance { .. }) && self.is_real_object(&val) {
-            self.stack
-                .push(Value::generic_range(Value::int(0), val, false, true));
-            return Ok(());
+        if matches!(value.view(), ValueView::Bool(_))
+            || matches!(value.view(), ValueView::Instance { .. }) && self.is_real_object(&value)
+        {
+            return Ok(Value::generic_range(Value::int(0), value, false, true));
         }
-        let numeric = if val.is_numeric() {
-            val
-        } else {
-            runtime::coerce_to_numeric(val)
+        let numeric = match value.view() {
+            ValueView::Str(text) => Self::parse_range_string_endpoint(&text)?,
+            _ if value.is_numeric() => value,
+            _ => runtime::coerce_to_numeric(value),
         };
+        if let Some(err) = Self::check_range_invalid_arg(&Value::int(0), &numeric) {
+            return Err(err);
+        }
         let result = if let Some(i) = numeric.as_int() {
             crate::builtins::arith::range::int_range(0, i, false, true)
         } else if matches!(
@@ -567,7 +577,6 @@ impl Interpreter {
         } else {
             Value::range_excl(0, 0)
         };
-        self.stack.push(result);
-        Ok(())
+        Ok(result)
     }
 }

@@ -756,11 +756,20 @@ impl Interpreter {
             };
 
             let pulled: Value = match mode {
-                // One blocking receive; a closed channel answers Nil, which
-                // ends the list below, and a failed one rethrows its cause.
+                // One blocking receive; a closed channel ends the list, a sent
+                // `Nil` is a real element, and a failed channel rethrows its
+                // cause.
                 CatPullMode::ChannelReceive => match cat.view() {
                     ValueView::Channel(ch) => match ch.receive_result() {
-                        Ok(v) => v,
+                        Ok(Some(item)) => {
+                            list.cache
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .get_or_insert_with(Vec::new)
+                                .push(item);
+                            continue;
+                        }
+                        Ok(None) => Value::NIL,
                         Err(cause) => {
                             let ex = crate::runtime::Interpreter::as_exception_value(cause);
                             let mut err = RuntimeError::new(ex.to_string_value());

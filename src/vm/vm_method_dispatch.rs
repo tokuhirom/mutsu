@@ -1697,6 +1697,19 @@ impl Interpreter {
             scoped.mark_owns_routine_state();
             self.set_env(scoped);
         }
+        // Make class-body `my` statics visible to every read path in the body,
+        // injected into the still-fresh overlay so a class with statics adopts
+        // its pre-built tier instead of inserting each static per call. They
+        // go in BEFORE the role bindings below and `self`/the parameters, all
+        // of which are closer and so overwrite them, while an unrelated CALLER
+        // lexical sharing a name does not shadow them — the statics are the
+        // class's own lexicals and the method body is inside their scope.
+        // `BUILD`/`TWEAK` probe the env while installing their bindings, so
+        // they keep the late injection below.
+        let construction_phase = matches!(method_name, "BUILD" | "TWEAK");
+        if !construction_phase {
+            self.inject_class_body_statics_sym(owner_sym);
+        }
         // A role method's composition bindings, installed into the overlay
         // before the parameters bind (a `T`-typed parameter resolves `T`
         // through them), exactly as the full binder does. Their names are this
@@ -2145,15 +2158,14 @@ impl Interpreter {
         // GetGlobal in non-compiled paths). Skip self, params, attrs, and other
         // method-local vars since all reads go through GetLocal.
         let skip_env_setup = can_skip_merge && cc.closure_compiled_codes.is_empty();
-        // Make class-body `my` statics visible to every read path in the body.
-        // Injected BEFORE `self`/params are inserted so those still win, while an
-        // unrelated CALLER lexical sharing the name does not — the statics are the
-        // class's own lexicals and the method body is inside their scope.
-        self.inject_class_body_statics_sym(owner_sym);
-        // As in the full binder: a role method's own bindings are closer than
-        // the statics of a class the role is declared in.
-        if owner_is_role && has_role_bindings {
-            self.apply_method_role_bindings(method_def);
+        // `BUILD`/`TWEAK` inject the class-body statics here, after their role
+        // bindings; as in the full binder, a role method's own bindings are
+        // closer than the statics of a class the role is declared in.
+        if construction_phase {
+            self.inject_class_body_statics_sym(owner_sym);
+            if owner_is_role && has_role_bindings {
+                self.apply_method_role_bindings(method_def);
+            }
         }
         // ADR-14843: the frame's record (pushed below with the routine frame) is
         // the only home of `self`, `__ANON_STATE#`, `?CLASS` and `?ROLE`; the

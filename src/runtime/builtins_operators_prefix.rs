@@ -37,7 +37,7 @@ impl Interpreter {
             "+^" => crate::runtime::require_numeric_candidate(arg)
                 .map(|()| crate::builtins::int_bitneg(&crate::runtime::coerce_to_numeric(arg.clone()))),
             "~^" => Ok(Self::str_bit_neg(arg)),
-            "^" => Self::build_range_excl_value(Value::int(0), arg.clone()),
+            "^" => self.build_upto_range(arg.clone()),
             _ => return None,
         })
     }

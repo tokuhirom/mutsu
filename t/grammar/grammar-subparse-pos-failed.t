@@ -18,7 +18,7 @@ nok RepeatChar.parse('bbbabb', :rule('start'), :args(\('b'))).defined,
 # A failed .subparse yields a *failed* Match, not a Failure.
 my $failed = RepeatChar.subparse('bbbabb', :rule('start'), :args(\('a')));
 is $failed.gist, '#<failed match>', 'failed subparse gists as #<failed match>';
-is $failed.^name, 'Match', 'failed subparse is a Match';
+is $failed.^name, 'RepeatChar', 'failed subparse is an instance of the grammar';
 ok $failed.defined, 'failed subparse is defined';
 nok $failed.Bool, 'failed subparse is false';
 nok ?$failed, 'failed subparse is falsy in boolean context';

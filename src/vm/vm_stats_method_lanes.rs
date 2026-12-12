@@ -4,7 +4,7 @@
 //!
 //! `method-lanes: straight_line=N`
 //!
-//! `straight_line` counts role-method calls on a mixin that ran through
+//! `straight_line` counts multi-method calls (on a mixin or a class) that ran through
 //! `run_straight_line_method` (#16215) -- `CArray`'s `ASSIGN-POS` / `AT-POS`.
 //! A compiler change that adds an op the lane's gate
 //! (`CompiledCode::ignores_role_context`) does not know silently sends every

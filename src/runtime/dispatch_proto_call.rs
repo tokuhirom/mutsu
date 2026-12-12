@@ -53,14 +53,16 @@ impl Interpreter {
             // `proto method contains-spec` — failed to resolve against any
             // concrete-typed multi candidate. Restored explicitly here,
             // mirroring `methods_call_dispatch.rs`'s own target/arg checks.
-            let proto_params: Option<Vec<crate::ast::ParamDef>> = match ctx.invocant.view() {
-                ValueView::Instance { class_name, .. } => Some(class_name.resolve()),
-                ValueView::Package(name) => Some(name.resolve()),
-                _ => None,
-            }
-            .and_then(|cn| self.lookup_proto_method(&cn, &proto_name))
-            .map(|(_, proto)| proto.param_defs.as_ref().clone());
-            if Self::should_autothread_method(&proto_name) {
+            if Self::should_autothread_method(&proto_name)
+                && (ctx.invocant.is_junction_value() || args.iter().any(Value::is_junction_value))
+            {
+                let proto_params: Option<Vec<crate::ast::ParamDef>> = match ctx.invocant.view() {
+                    ValueView::Instance { class_name, .. } => Some(class_name.resolve()),
+                    ValueView::Package(name) => Some(name.resolve()),
+                    _ => None,
+                }
+                .and_then(|cn| self.lookup_proto_method(&cn, &proto_name))
+                .map(|(_, proto)| proto.param_defs.as_ref().clone());
                 if let ValueView::Junction { kind, values } = ctx.invocant.view() {
                     let mut results = Vec::with_capacity(values.len());
                     for value in values.iter() {
@@ -230,7 +232,7 @@ impl Interpreter {
                         Some(ctx.invocant.clone()),
                         ctx.invocant,
                         resolved_owner,
-                        method_def,
+                        &method_def,
                         boundary_owner,
                     )
                     .map(|(v, _)| v),

@@ -197,7 +197,7 @@ impl Interpreter {
             invocant,
             inv_value,
             owner_class,
-            method_def,
+            &method_def,
             None,
         )
     }
@@ -374,7 +374,7 @@ impl Interpreter {
         invocant: Option<Value>,
         inv_value: Value,
         owner_class: Symbol,
-        method_def: MethodDef,
+        method_def: &MethodDef,
         boundary_owner: Option<Symbol>,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         // Ambiguous multi dispatch: two or more candidates were equally
@@ -426,7 +426,7 @@ impl Interpreter {
                 receiver_class_name,
                 method_name,
                 owner_class,
-                &method_def,
+                method_def,
                 &args,
                 make_invocant_for_dispatch(&invocant, attributes),
             )?
@@ -455,7 +455,7 @@ impl Interpreter {
             receiver_class_name,
             method_name,
             &args,
-            &method_def,
+            method_def,
             &inv_value,
             !grammar_parse,
         )? {
@@ -511,7 +511,7 @@ impl Interpreter {
             receiver_class_name,
             crate::symbol::Symbol::intern(owner_class.as_str()),
             crate::symbol::Symbol::intern(method_name),
-            &method_def,
+            method_def,
             attributes,
             args,
             invocant,

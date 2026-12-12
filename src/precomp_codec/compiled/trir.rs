@@ -30,6 +30,7 @@ impl Encode for TrChunk {
             readonly_slots,
             copy_masks,
             lexical_routines,
+            closures,
         } = self;
         ops.encode(encoder)?;
         constants.encode(encoder)?;
@@ -49,6 +50,7 @@ impl Encode for TrChunk {
             .get()
             .map_or(&[][..], Vec::as_slice)
             .encode(encoder)?;
+        closures.encode(encoder)?;
         Ok(())
     }
 }
@@ -82,6 +84,7 @@ impl Decode<DecodeCtx> for TrChunk {
                 }
                 cell
             },
+            closures: Decode::decode(decoder)?,
         })
     }
 }
