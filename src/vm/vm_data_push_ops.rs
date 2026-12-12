@@ -27,21 +27,24 @@ impl Interpreter {
         decl: StoreDecl<'_>,
         target_name: &str,
         val: Value,
-    ) -> Value {
+    ) -> Result<Value, RuntimeError> {
         let has_nil = match val.view() {
             ValueView::Slip(items) => items.iter().any(Value::is_nil),
             _ => val.is_nil(),
         };
         if !has_nil {
-            return val;
+            return Ok(val);
         }
         let target = self
             .env()
             .get(target_name)
             .cloned()
             .unwrap_or_else(|| Value::real_array(Vec::new()));
-        let default = self.assign_store_nil_default(decl, target_name, &target);
-        match val.view() {
+        // A native element refuses the `Nil` (#21189).
+        let default = self
+            .assign_store_nil_default(decl, target_name, &target)
+            .map_err(|native| native.into_error(crate::value::NativeNilStoreOp::Push))?;
+        Ok(match val.view() {
             ValueView::Slip(items) => Value::slip(
                 items
                     .iter()
@@ -55,7 +58,7 @@ impl Interpreter {
                     .collect(),
             ),
             _ => default,
-        }
+        })
     }
 
     /// Fast path for @arr.push(val) — directly appends to the array Arc.
@@ -156,7 +159,7 @@ impl Interpreter {
         // interpreter fallback.
         if self.threads.shared_vars_active {
             let val = self.stack.pop().unwrap_or(Value::NIL);
-            let val = self.push_nil_to_elem_default(decl, target_name, val);
+            let val = self.push_nil_to_elem_default(decl, target_name, val)?;
             // The declared element type governs this push exactly as it does the
             // single-threaded one below. `shared_vars_active` latches on for the
             // rest of the process at the first `start`, so without this a
@@ -278,7 +281,7 @@ impl Interpreter {
         }
         let mut val = {
             let popped = self.stack.pop().unwrap_or(Value::NIL);
-            self.push_nil_to_elem_default(decl, target_name, popped)
+            self.push_nil_to_elem_default(decl, target_name, popped)?
         };
         // A pushed element is a COPY of the value, never the container it was
         // read out of -- only a bind aliases. The pushed expression can still

@@ -2319,7 +2319,7 @@ impl Interpreter {
             // `Array[Int].new(1, Int, 3)`. Binds keep the source values
             // untouched.
             if !is_bind {
-                assigned = self.decay_nil_elements_for_var_assign(name, assigned);
+                assigned = self.decay_nil_elements_for_var_assign(name, assigned)?;
                 // ADR-0040 slice 2: a real `Array`'s elements are `Scalar`
                 // containers. `coerce_to_array` already itemizes on its own
                 // tail, but the arms above bypass it (the reified-LazyList

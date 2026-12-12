@@ -130,13 +130,18 @@ pub(super) fn assign_pos(
     // SAFETY: audited aliased in-place container write (see value::aliased_mut);
     // no borrow into the node is live.
     let data = unsafe { crate::value::gc_contents_mut(&items) };
-    // A `Nil` decays to the array's default (ADR-0049, ADR-19506).
-    data.store_elem(
+    // A `Nil` decays to the array's default (ADR-0049, ADR-19506); a native
+    // element refuses it (#21189).
+    if let Err(native) = data.store_elem(
         index,
         Interpreter::itemize_value_for_element_store(value.clone()),
         kind,
         |t| interp.nominal_element_type_object(t),
-    );
+    ) {
+        return Some(Err(
+            native.into_error(crate::value::NativeNilStoreOp::Element(index as i64))
+        ));
+    }
     place.reseat(interp);
     Some(Ok(value.clone()))
 }
