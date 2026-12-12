@@ -750,9 +750,15 @@ fn stmt_list_inner(
                     name, is_my: true, ..
                 } = enum_or_subset
                 {
-                    let site = super::simple::lexical_subset_site_key(enum_or_subset).filter(|_| {
-                        crate::compile_time_loader::compose_package(enum_or_subset, &[], true, 0)
-                    });
+                    let site =
+                        super::simple::lexical_subset_site_key(enum_or_subset).filter(|_| {
+                            crate::compile_time_loader::compose_package(
+                                enum_or_subset,
+                                &[],
+                                true,
+                                0,
+                            )
+                        });
                     super::simple::note_composed_lexical_type(
                         &name.resolve(),
                         site.unwrap_or_default(),
