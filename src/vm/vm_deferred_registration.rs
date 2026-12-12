@@ -59,6 +59,8 @@ impl Interpreter {
                         .iter()
                         .all(|t| crate::parser::is_builtin_param_trait(t))
             })
+            // A declarator doc attaches while the unit's docs are in hand.
+            || (!ctx.documented.is_empty() && ctx.documented.contains(&format!("&{name}")))
             || plan.compiled_routine_keys.len() != 1
             || ctx
                 .fns
@@ -73,6 +75,7 @@ impl Interpreter {
         let fns_arc = ctx.fns.clone();
         let unit = self.current_unit;
         let loading_module = self.module.module_load_stack.last().cloned();
+        let source_file = self.env().get("?FILE").cloned();
         let mut routines = self.routines_mut();
         let table = crate::runtime::cow_table_mut(&mut routines.functions);
         // A key the live table already has (a redeclaration, a re-load) keeps
@@ -88,6 +91,7 @@ impl Interpreter {
             unit,
             key,
             loading_module,
+            source_file,
         });
         drop(routines);
         // As the eager registration does: name-keyed memos of `base` go.
@@ -167,6 +171,10 @@ impl Interpreter {
         self.current_unit = entry.unit;
         self.module.registration_materializing += 1;
         let loading = entry.loading_module.clone();
+        let saved_file = self.env().get("?FILE").cloned();
+        if let Some(file) = &entry.source_file {
+            self.env_mut().insert("?FILE".to_string(), file.clone());
+        }
         if let Some(module) = &loading {
             self.module.module_load_stack.push(module.clone());
         }
@@ -181,6 +189,14 @@ impl Interpreter {
         }
         if loading.is_some() {
             self.module.module_load_stack.pop();
+        }
+        match saved_file {
+            Some(prev) => {
+                self.env_mut().insert("?FILE".to_string(), prev);
+            }
+            None => {
+                self.env_mut().remove("?FILE");
+            }
         }
         self.module.registration_materializing -= 1;
         self.current_unit = saved_unit;

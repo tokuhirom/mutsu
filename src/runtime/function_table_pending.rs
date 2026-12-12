@@ -13,6 +13,7 @@
 use super::function_table::FunctionTable;
 use crate::opcode::{CompiledCode, CompiledFns};
 use crate::symbol::Symbol;
+use crate::value::Value;
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
@@ -39,6 +40,9 @@ pub(crate) struct PendingRegistration {
     /// The module load the ops ran under (`module_load_stack`'s top): the
     /// registration code reads "a module load is running" from it.
     pub(crate) loading_module: Option<String>,
+    /// The `?FILE` the ops ran under: the source file a definition is
+    /// stamped with, which anchors its compunit, docs and callable id.
+    pub(crate) source_file: Option<Value>,
 }
 
 /// The cache-served mainline whose registrations defer while it runs.
@@ -46,6 +50,10 @@ pub(crate) struct PendingRegistration {
 pub(crate) struct RegistrationDeferral {
     pub(crate) code: Arc<CompiledCode>,
     pub(crate) fns: Arc<CompiledFns>,
+    /// The routine names (`&name`) the unit's declarator docs document,
+    /// taken before the mainline runs: a doc attaches at registration, while
+    /// the unit's docs are in hand, so a documented routine stays eager.
+    pub(crate) documented: rustc_hash::FxHashSet<String>,
 }
 
 /// `MUTSU_EAGER_REGISTRATION=1`: register every routine eagerly, as before

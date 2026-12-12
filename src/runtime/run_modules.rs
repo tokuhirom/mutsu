@@ -1461,6 +1461,11 @@ impl Interpreter {
             // `parse_module_source` left the module's declarator docs behind
             // (from its parse, or replayed from the precompilation cache).
             let module_docs = crate::parser::decl_doc::take_unit_docs();
+            self.module.next_mainline_doc_names = module_docs
+                .iter()
+                .filter(|doc| doc.wherefore_name.starts_with('&'))
+                .map(|doc| doc.wherefore_name.clone())
+                .collect();
             // `$=finish` is the module's own data section, not the importer's:
             // an absent one reads as undefined, never as the caller's.
             let importer_had_finish = self.env.contains_key("=finish");

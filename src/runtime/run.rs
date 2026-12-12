@@ -1234,6 +1234,7 @@ impl Interpreter {
             crate::runtime::function_table_pending::RegistrationDeferral {
                 code: code.clone(),
                 fns: fns.clone(),
+                documented: std::mem::take(&mut self.module.next_mainline_doc_names),
             },
         );
         let ran = self.run_module_mainline_code(&code, &fns, plan);

@@ -342,6 +342,10 @@ pub(crate) struct ModuleState {
     /// Nesting depth of deferred-registration materializations in progress;
     /// nothing defers while it is non-zero.
     pub(crate) registration_materializing: u32,
+    /// The routine names (`&name`) the module about to run its mainline
+    /// documents with declarator docs; consumed by that mainline's
+    /// registration deferral (ADR-21203).
+    pub(crate) next_mainline_doc_names: rustc_hash::FxHashSet<String>,
     /// The compilation units that imported an operator candidate family,
     /// keyed by operator name and then by the candidates' declaring unit. An
     /// operator candidate that a `use` imported is visible only to its
@@ -861,6 +865,7 @@ impl ModuleState {
             imported_operator_names: Default::default(),
             registration_deferral: None,
             registration_materializing: 0,
+            next_mainline_doc_names: Default::default(),
             operator_import_units: Default::default(),
             unscoped_import_units: Default::default(),
             operator_import_gen: 0,
@@ -954,6 +959,7 @@ impl ModuleState {
             imported_operator_names: self.imported_operator_names.clone(),
             registration_deferral: None,
             registration_materializing: 0,
+            next_mainline_doc_names: Default::default(),
             operator_import_units: self.operator_import_units.clone(),
             unscoped_import_units: self.unscoped_import_units.clone(),
             operator_import_gen: self.operator_import_gen,
