@@ -140,6 +140,41 @@ impl Interpreter {
         pair_value_ref(target)
     }
 
+    /// A receiver only the built-in `Pair` row answers `.key` / `.value` on:
+    /// a plain Pair that is not a QuantHash weight carrier.
+    // Cost: O(1).
+    fn is_plain_pair_receiver(target: &Value) -> bool {
+        target.is_any_pair_value() && target.quanthash_weight_source().is_none()
+    }
+
+    /// `.key` / `.value` with no arguments on a plain Pair VALUE, from the
+    /// built-in row, under the guards [`Self::try_pair_accessor_lane`] applies
+    /// that do not concern a call site: no wrap chain, no user `^find_method`,
+    /// no augment of `Pair`. TRIR's `MethodGen` asks this for a receiver it
+    /// holds by value (ADR-20992). `None`: the general dispatch answers.
+    // Cost: O(1).
+    pub(crate) fn pair_accessor_by_value(
+        &mut self,
+        target: &Value,
+        name: Symbol,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !crate::sym_in!(name, "key" | "value")
+            || !Self::is_plain_pair_receiver(target)
+            || self.has_any_wrap_chains()
+            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.pair_accessor_overridden(name)
+        {
+            return None;
+        }
+        let value = if name == crate::sym!("key") {
+            crate::builtins::method_table::pair_key_row(target, &[])
+        } else {
+            crate::builtins::method_table::pair_value_row(target, &[])
+        }?;
+        self.dispatch.method_dispatch_pure = true;
+        Some(value)
+    }
+
     /// Answer `$p.key` / `$p.value` on a plain Pair from its built-in row,
     /// popping the receiver. `None`: the call keeps the dispatch chain, and
     /// nothing was changed.
@@ -164,7 +199,7 @@ impl Interpreter {
             return None;
         }
         let target = self.stack.last()?;
-        if !target.is_any_pair_value() || target.quanthash_weight_source().is_some() {
+        if !Self::is_plain_pair_receiver(target) {
             return None;
         }
         let target_name = Self::const_str(code, target_name_idx);
