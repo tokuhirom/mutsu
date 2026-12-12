@@ -270,7 +270,15 @@ impl Interpreter {
         if !self.types.classes_composing_accessors.contains(&type_name) {
             return Ok(Value::array(Vec::new()));
         }
-        self.dispatch_classhow_roles(&[target.clone(), Value::pair("local".to_string(), Value::truth(true))])
+        // `.^roles(:local)` is last-declared-first (rakudo's `add_role`
+        // unshifts); the composition queue is in declaration order.
+        let local = self.dispatch_classhow_roles(&[
+            target.clone(),
+            Value::pair("local".to_string(), Value::truth(true)),
+        ])?;
+        let mut roles = Interpreter::value_to_list(&local);
+        roles.reverse();
+        Ok(Value::array(roles))
     }
 
     /// The multis a type's `specialize` still has to incorporate into a
