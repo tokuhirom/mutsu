@@ -28,6 +28,7 @@ pub(crate) mod side_frames;
 mod run;
 mod run_dist;
 mod run_dist_meta6;
+mod run_dist_synth;
 mod run_main;
 mod run_modules;
 mod repo_chain;
