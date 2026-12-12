@@ -33,7 +33,7 @@ macro_rules! late {
 }
 
 pub(super) static ROWS: &[MethodRow] = &[
-    late!("Any", "Seq", 0, LATE, seq),
+    late!("Any", "Seq", 0, LATE.or(RowFlags::LAZY_OK), seq),
     late!("Any", "List", 0, LATE, list),
     late!("Any", "Set", 0, LATE.or(RowFlags::CONSUMES), set),
     late!("Any", "SetHash", 0, LATE.or(RowFlags::CONSUMES), set_hash),

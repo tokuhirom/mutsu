@@ -255,6 +255,14 @@ impl RowFlags {
     /// resolves it to ([`seq_consumes`](super::seq_consumes)), whatever the
     /// arity; it says nothing for a receiver that is no `Seq`.
     pub(crate) const CONSUMES: RowFlags = RowFlags(1 << 25);
+    /// The handler answers a `Seq` receiver without reifying it (ADR-21132
+    /// D3): from its type or identity (`WHICH`, `defined`, `isa`), from a
+    /// flag (`is-lazy`), or by setting one (`cache`). The consumption step
+    /// hands such a row the receiver untouched, so an unpulled, possibly
+    /// infinite `Seq` stays unpulled. Like [`Self::CONSUMES`], it is set on
+    /// every row of the name on the owner a `Seq` resolves it to
+    /// ([`seq_lazy_ok`](super::seq_lazy_ok)).
+    pub(crate) const LAZY_OK: RowFlags = RowFlags(1 << 26);
 
     /// The flags of both.
     // Cost: O(1).
