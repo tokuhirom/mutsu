@@ -505,7 +505,9 @@ impl Interpreter {
         Ok(())
     }
 
-    pub(super) fn add_visible_routines_to_pseudo_stash(&self, entries: &mut ValueMap) {
+    pub(super) fn add_visible_routines_to_pseudo_stash(&mut self, entries: &mut ValueMap) {
+        // A pseudo-stash lists every visible routine (ADR-21203).
+        self.materialize_all_pending();
         let packages = self.bare_name_packages();
         // The pad this stash represents belongs to ONE compunit, and the
         // registry is shared across all of them. A routine declared in another
@@ -595,7 +597,7 @@ impl Interpreter {
     /// (which already scopes members by package) with the current package's
     /// scoped `our` variables overlaid so a var stored only in the `our` store
     /// (not mirrored in env) is still present.
-    pub(crate) fn our_pseudo_stash(&self) -> Value {
+    pub(crate) fn our_pseudo_stash(&mut self) -> Value {
         let cur = self.current_package();
         loan_env!(self, package_stash_value(&cur))
     }

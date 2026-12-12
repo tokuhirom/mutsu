@@ -82,7 +82,7 @@ impl Interpreter {
                 let registry = self.routines();
                 registry
                     .functions
-                    .keys_all()
+                    .keys_materialized()
                     .filter_map(|k| {
                         let ks = k.resolve();
                         (ks.starts_with(&prefix) && !saved_functions_keys.contains(&ks))

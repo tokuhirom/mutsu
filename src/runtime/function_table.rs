@@ -399,7 +399,7 @@ impl FunctionTableTransitions {
     fn audit(&mut self, table: &FunctionTable) {
         use std::hash::{Hash, Hasher};
         let mut content = 0u64;
-        for (key, def) in table.iter_all() {
+        for (key, def) in table.iter_materialized() {
             // XOR of per-entry hashes: order-independent, which a HashMap
             // iteration order demands.
             let mut hasher = rustc_hash::FxHasher::default();

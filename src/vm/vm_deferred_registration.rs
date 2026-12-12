@@ -79,7 +79,7 @@ impl Interpreter {
         if table.materialized_contains(key) {
             return false;
         }
-        table.push_pending(base, idx, || PendingRegistration {
+        let first = table.push_pending(base, idx, || PendingRegistration {
             code: code_arc,
             fns: fns_arc,
             ops: vec![idx],
@@ -87,6 +87,11 @@ impl Interpreter {
             unit,
             key,
         });
+        drop(routines);
+        // As the eager registration does: name-keyed memos of `base` go.
+        if first {
+            self.invalidate_fn_resolution_for_keys([key]);
+        }
         true
     }
 

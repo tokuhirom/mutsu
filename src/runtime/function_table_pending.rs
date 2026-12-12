@@ -80,6 +80,16 @@ impl FunctionTable {
         self.map.contains_key(&key)
     }
 
+    /// Whether `key` is registered or a pending registration will install it.
+    // Cost: O(1) amortized, plus O(e), e = entries pending under its base.
+    pub(crate) fn contains_key_or_pending(&self, key: Symbol) -> bool {
+        self.map.contains_key(&key)
+            || self.pending.as_ref().is_some_and(|p| {
+                p.get(&pending_base_of(key))
+                    .is_some_and(|entries| entries.iter().any(|e| e.key == key))
+            })
+    }
+
     /// Record `idx` as a deferred op of the declaration installing `key`,
     /// appending to its entry when one is already pending.
     // Cost: O(e), e = entries pending under `base` (almost always 0 or 1).
@@ -89,6 +99,9 @@ impl FunctionTable {
         idx: u32,
         make: impl FnOnce() -> PendingRegistration,
     ) -> bool {
+        // Pending content is table content: memos keyed on the version must
+        // not survive a deferred declaration any more than a registered one.
+        self.renew_version();
         let pending = Arc::make_mut(self.pending.get_or_insert_with(Default::default));
         let entries = pending.entry(base).or_default();
         let entry = make();

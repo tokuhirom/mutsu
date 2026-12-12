@@ -352,9 +352,10 @@ impl RoutineTables {
     /// or as a bare global name. Pure registry+scope read, shared by
     /// `Interpreter::has_declared_function` and the VM's native dispatch path.
     pub(crate) fn has_declared_function(&self, current_package: &str, name: &str) -> bool {
+        // Existence only: a deferred registration counts (ADR-21203).
         dispatch_key::qualified_lookup(current_package, name)
-            .is_some_and(|fq| self.functions.contains_key(&fq))
-            || Symbol::lookup(name).is_some_and(|n| self.functions.contains_key(&n))
+            .is_some_and(|fq| self.functions.contains_key_or_pending(fq))
+            || Symbol::lookup(name).is_some_and(|n| self.functions.contains_key_or_pending(n))
     }
 
     /// Whether a `multi`-dispatched function `name` exists at any arity, visible
