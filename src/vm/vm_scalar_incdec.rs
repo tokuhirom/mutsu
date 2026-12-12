@@ -342,13 +342,24 @@ impl Interpreter {
         // value: step the container at the end of the chain, or the step would
         // replace the binding with a bare value (#10826).
         let arc = &Self::value_cell_of(arc);
-        if self.atomic_container_incdec(arc, name, name_sym, k.increment, !k.prefix)? {
+        // A QuantHash `.values` weight cell: the step is a weight change of
+        // its QuantHash (#20890), so it takes the read-step-write path.
+        let weight = arc
+            .may_have_side_edges()
+            .then(|| crate::value::quanthash_weight_ref(arc))
+            .flatten();
+        if weight.is_none()
+            && self.atomic_container_incdec(arc, name, name_sym, k.increment, !k.prefix)?
+        {
             return Ok(());
         }
         let inner = arc.load().deref_container();
         let old = self.normalize_incdec_source_with_type_for(name, Some(name_sym), inner);
         let new = self.incdec_step(k, &old)?;
         let new = self.wrap_native_int_arithmetic_result_for(name, Some(name_sym), new);
+        if let Some(weight) = weight {
+            Self::quanthash_set_weight_in_cell(&weight.source, &weight.key, &new)?;
+        }
         arc.lock().unwrap().clone_from(&new);
         self.stack.push(k.result(old, new));
         Ok(())
