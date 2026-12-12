@@ -736,8 +736,10 @@ fn stmt_list_inner(
                 // A plain enum or subset of the program's top level composes now too,
                 // so a later parse-time `BEGIN` reaches its type and values
                 // (ADR-20414).
-                if super::simple::enum_composes_at_parse(&stmt) {
-                    crate::compile_time_loader::compose_package(&stmt, &[], true, 0);
+                let enum_or_subset =
+                    crate::ast::inline_subset_term::leading_declaration(&stmt).unwrap_or(&stmt);
+                if super::simple::enum_composes_at_parse(enum_or_subset) {
+                    crate::compile_time_loader::compose_package(enum_or_subset, &[], true, 0);
                 }
                 // A `my enum` is made now too, its names lexical to this scope.
                 super::simple::note_lexical_enum(&stmt);
@@ -746,10 +748,10 @@ fn stmt_list_inner(
                 // parse does not make hides an outer one of its name.
                 if let Stmt::SubsetDecl {
                     name, is_my: true, ..
-                } = &stmt
+                } = enum_or_subset
                 {
-                    let site = super::simple::lexical_subset_site_key(&stmt).filter(|_| {
-                        crate::compile_time_loader::compose_package(&stmt, &[], true, 0)
+                    let site = super::simple::lexical_subset_site_key(enum_or_subset).filter(|_| {
+                        crate::compile_time_loader::compose_package(enum_or_subset, &[], true, 0)
                     });
                     super::simple::note_composed_lexical_type(
                         &name.resolve(),

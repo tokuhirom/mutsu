@@ -1,4 +1,4 @@
-use super::super::super::expr::expression;
+use super::super::super::expr::expression_no_word_logical;
 use super::super::super::helpers::{ws, ws1};
 use super::super::super::parse_result::{PError, PResult, opt_char};
 use super::super::{ident, keyword, qualified_ident};
@@ -315,6 +315,10 @@ fn constant_twigil_nyi_error(twigil: char) -> PError {
 
 /// Parse `subset` declaration.
 pub(in crate::parser::stmt) fn subset_decl(input: &str) -> PResult<'_, Stmt> {
+    subset_decl_scoped(input, false)
+}
+
+pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> {
     let rest = keyword("subset", input).ok_or_else(|| PError::expected("subset declaration"))?;
     let (rest, _) = ws1(rest)?;
     let name_start = rest;
@@ -416,29 +420,35 @@ pub(in crate::parser::stmt) fn subset_decl(input: &str) -> PResult<'_, Stmt> {
     let base = base.unwrap_or_else(|| "Any".to_string());
     let (rest, predicate) = if let Some(r) = keyword("where", rest) {
         let (r, _) = ws(r)?;
-        let (r, pred) = expression(r)?;
+        let (r, pred) = expression_no_word_logical(r)?;
         (r, Some(pred))
     } else {
         (rest, None)
     };
-    let (rest, _) = ws(rest)?;
+    let mut declaration = Stmt::SubsetDecl {
+        spans: Some(Box::new(spans)),
+        name: Symbol::intern(&name),
+        base,
+        base_is_explicit,
+        predicate,
+        version: super::super::simple::current_language_version(),
+        is_export,
+        export_tags,
+        custom_traits,
+        is_my,
+        decl_id: crate::ast::next_class_decl_id(),
+    };
+    let (mut rest, _) = ws(rest)?;
+    // A loose operator applies to the subset declaration's type object;
+    // tighter operators and grouping remain inside the predicate.
+    if crate::parser::expr::starts_with_loose_word_logical(rest) {
+        let seed = crate::ast::inline_subset_term::expand(declaration);
+        let (r, expr) = crate::parser::expr::word_logical_tail_pub(rest, seed)?;
+        rest = r;
+        declaration = Stmt::Expr(expr);
+    }
     let (rest, _) = opt_char(rest, ';');
-    Ok((
-        rest,
-        Stmt::SubsetDecl {
-            spans: Some(Box::new(spans)),
-            name: Symbol::intern(&name),
-            base,
-            base_is_explicit,
-            predicate,
-            version: super::super::simple::current_language_version(),
-            is_export,
-            export_tags,
-            custom_traits,
-            is_my: false,
-            decl_id: crate::ast::next_class_decl_id(),
-        },
-    ))
+    Ok((rest, declaration))
 }
 
 /// Monotonic counter naming each anonymous inline subset uniquely.
@@ -529,7 +539,7 @@ fn inline_subset_term_scoped(input: &str, anon: bool) -> PResult<'_, Expr> {
     let base = base.unwrap_or_else(|| "Any".to_string());
     let (rest, predicate) = if let Some(r) = keyword("where", rest) {
         let (r, _) = ws(r)?;
-        let (r, pred) = expression(r)?;
+        let (r, pred) = expression_no_word_logical(r)?;
         (r, Some(pred))
     } else {
         (rest, None)

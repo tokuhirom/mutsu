@@ -2,7 +2,7 @@ use super::super::super::expr::expression;
 use super::super::super::helpers::{skip_balanced_parens, ws, ws1};
 use super::super::super::parse_result::{PError, opt_char};
 use super::super::{ident, keyword, qualified_ident};
-use super::constant_subset::{constant_decl, subset_decl};
+use super::constant_subset::{constant_decl, subset_decl_scoped};
 use super::{
     class_decl_body, method_decl_body, method_decl_body_my, module_decl, package_decl_my,
     parse_statement_modifier, role_decl, sub_decl_body,
@@ -308,14 +308,7 @@ pub(super) fn try_keyword_dispatch(
     }
     // my subset Name of BaseType where ...
     if keyword("subset", rest).is_some() {
-        return subset_decl(rest)
-            .map(|(r, mut stmt)| {
-                if !is_our && let Stmt::SubsetDecl { is_my, .. } = &mut stmt {
-                    *is_my = true;
-                }
-                (r, stmt)
-            })
-            .map(Some);
+        return subset_decl_scoped(rest, !is_our).map(Some);
     }
     // my constant $x = ...
     if keyword("constant", rest).is_some() {
