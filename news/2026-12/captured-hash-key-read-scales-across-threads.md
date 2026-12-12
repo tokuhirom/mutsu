@@ -15,10 +15,12 @@ plain clone of the slot (`get_local_fast_slot`); every other shape pushes the
 key exactly as the skipped op would and continues as `KeyUpvalue`.
 
 On the issue's benchmark (1.2M reads split over the workers, release build,
-4-core container, median of 7):
+4-core container, median of 7 runs each, paired A/B against `main`):
 
 | | 1 worker | 4 workers |
 | --- | ---: | ---: |
-| `%h{$k}` before | 0.21 s | 0.21-0.49 s |
-| `%h{$k}` after | 0.190 s | 0.062 s |
-| `%h<k7>` after | 0.181 s | 0.062 s |
+| `%h{$k}` before | 0.159 s | 0.188 s |
+| `%h{$k}` after | 0.141 s | 0.060 s |
+| `%h<k7>` before | 0.142 s | 0.182 s |
+| `%h<k7>` after | 0.141 s | 0.054 s |
+| `@a[$i]` (unchanged) | 0.024 s | 0.012 s |
