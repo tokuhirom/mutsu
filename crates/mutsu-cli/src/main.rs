@@ -441,9 +441,6 @@ fn run_main() {
     // `-I` and `MUTSULIB` repositories head `$*REPO`'s chain in search order,
     // as Rakudo's `-I` and `RAKULIB` do, so `$*REPO.repo-chain` reports them
     // (a test forwards `$*REPO.repo-chain.map(*.path-spec)` to a child `-I`).
-    for path in lib_paths.iter().rev() {
-        interpreter.chain_repo_in_front(&Interpreter::strip_file_repo_spec(path.clone()));
-    }
     for path in lib_paths {
         interpreter.add_lib_path(path);
     }

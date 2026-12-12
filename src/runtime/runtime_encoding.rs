@@ -924,11 +924,13 @@ impl Interpreter {
             .insert("%*COMPILING".to_string(), Value::hash(compiling));
     }
 
-    /// Add a search path (`-I`, `MUTSULIB`) to the chain, keeping the default
-    /// site repository last. `Interpreter::new` registers that repository before
-    /// the caller ever sees the interpreter, so a plain push would leave every
-    /// explicit path *behind* the installed modules — the exact inversion of
-    /// what `-I` is for. Paths added here keep their relative order.
+    /// Add a search path (`-I`, `MUTSULIB`) to `$*REPO`'s chain, behind
+    /// every path added before it and ahead of the default head and the
+    /// installed repositories behind it. `Interpreter::new` hangs those
+    /// repositories on the chain before the caller ever sees the interpreter,
+    /// so a plain append would leave every explicit path *behind* the
+    /// installed modules -- the exact inversion of what `-I` is for.
+    // Cost: O(c), c = links ahead of the default head.
     pub fn add_lib_path(&mut self, path: String) {
         // Absolute, as `use lib` makes it (`absolute_lib_spec`): one directory
         // named relatively on one path and absolutely on another is one
@@ -937,41 +939,6 @@ impl Interpreter {
         if path.is_empty() {
             return;
         }
-        let at = self
-            .default_site_repo_position()
-            .unwrap_or(self.module.lib_paths.len());
-        crate::runtime::cow_table_mut(&mut self.module.lib_paths).insert(at, path);
-    }
-
-    /// Index of the entry `add_default_site_repo` registered, if it is still in
-    /// the chain. Everything the user adds explicitly belongs in front of it.
-    fn default_site_repo_position(&self) -> Option<usize> {
-        let dir = self.default_repo_dir("site")?;
-        let marker = format!("inst#{}", dir.display());
-        self.module.lib_paths.iter().position(|p| *p == marker)
-    }
-
-    /// Insert a search path at the FRONT of the chain, ahead of everything set up
-    /// before it. This is `use lib`'s semantics: Raku unshifts the repository onto
-    /// `$*REPO`'s chain, so a `use lib` outranks `-I`/`MUTSULIB` and the installed
-    /// repositories, and within one statement the last-listed path ends up first.
-    /// Whether `path` is already the *front* entry of the search chain, so
-    /// prepending it again would change nothing.
-    ///
-    /// This is what makes the BEGIN-time preload prologue's replay of a unit's
-    /// literal `use lib` specs invisible: the prologue puts the spec at the head
-    /// of the chain, and the `use lib` at its own position then recognizes it
-    /// rather than adding a second copy. Deliberately NOT "present anywhere":
-    /// `use lib` outranks `-I` and `MUTSULIB`, so re-specifying a path that is
-    /// already deeper in the chain must still promote it to the front
-    /// (`t/modules/compunit/lib-path-precedence.t`).
-    pub(crate) fn lib_path_is_front(&self, path: &str) -> bool {
-        self.module.lib_paths.first().is_some_and(|p| p == path)
-    }
-
-    pub fn prepend_lib_path(&mut self, path: String) {
-        if !path.is_empty() {
-            crate::runtime::cow_table_mut(&mut self.module.lib_paths).insert(0, path);
-        }
+        self.chain_repo_before_default_head(&path);
     }
 }

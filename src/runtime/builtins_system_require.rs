@@ -60,7 +60,7 @@ impl Interpreter {
         if direct.exists() {
             return Some(direct);
         }
-        for base in self.module.lib_paths.iter() {
+        for base in self.repo_chain_specs().iter() {
             let candidate = Path::new(base).join(file);
             if candidate.exists() {
                 return Some(candidate);
