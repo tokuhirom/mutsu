@@ -184,7 +184,10 @@ fn stash_unit(target: &Value) -> Option<Value> {
 /// `EXPORTHOW`), `Nil` when it binds none.
 // Cost: O(s), s = symbols in that package.
 fn stash_unit_package_who(interp: &mut Interpreter, unit: &Value, key: &str) -> Value {
-    match Interpreter::stash_lookup_symbol(unit, key).map(|v| v.deref_container()) {
+    let entry = Interpreter::stash_entries(unit)
+        .into_iter()
+        .find_map(|(k, v)| (k == key).then(|| v.deref_container()));
+    match entry {
         Some(package) => match package.view() {
             ValueView::Package(name) => interp.package_stash_value(&name.resolve()),
             _ => Value::NIL,
@@ -285,7 +288,10 @@ fn export_sub(
     _named: Named<'_>,
 ) -> Answer {
     if let Some(unit) = stash_unit(target) {
-        return Some(Ok(Interpreter::stash_lookup_symbol(&unit, "&EXPORT").unwrap_or(Value::NIL)));
+        let hook = Interpreter::stash_entries(&unit)
+            .into_iter()
+            .find_map(|(k, v)| (k == "&EXPORT").then_some(v));
+        return Some(Ok(hook.unwrap_or(Value::NIL)));
     }
     if let Some(Some(pad)) = attr(target, "unit") {
         return Some(Ok(pad.hash_get_str("&EXPORT").unwrap_or(Value::NIL)));

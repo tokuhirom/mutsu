@@ -58,4 +58,22 @@ impl Interpreter {
             }
         }
     }
+
+    /// The entries of a `Stash` value: those its bindings materialized
+    /// (`symbols`), then those a `Stash.new` holds in its hash storage
+    /// (`$unit<Name> := ...` on a stash a program built).
+    // Cost: O(s), s = the stash's entries.
+    pub(crate) fn stash_entries(stash: &Value) -> Vec<(String, Value)> {
+        let ValueView::Instance { attributes, .. } = stash.view() else {
+            return Vec::new();
+        };
+        let attrs = attributes.as_map();
+        let mut entries = Vec::new();
+        for key in ["symbols", super::instance_backing::InstanceBacking::Hash.attr()] {
+            if let Some(ValueView::Hash(map)) = attrs.get(key).map(|v| v.deref_container()).as_ref().map(Value::view) {
+                entries.extend(map.iter().map(|(k, v)| (k.to_string(), v.clone())));
+            }
+        }
+        entries
+    }
 }

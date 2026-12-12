@@ -183,6 +183,7 @@ impl Interpreter {
         module: &str,
         answer: &Value,
     ) -> Result<(), RuntimeError> {
+        let answer = &answer.deref_container();
         let is_compunit = matches!(
             answer.view(),
             ValueView::Instance { class_name, .. } if class_name.resolve() == "CompUnit"
@@ -232,20 +233,17 @@ impl Interpreter {
     }
 
     /// Take a unit a repository built over a stash as `module`'s: its
-    /// `GLOBALish` contributions -- the stash itself -- are merged into
-    /// `GLOBAL`, as rakudo's `require` merges `$handle.globalish-package`, and
-    /// the module counts as loaded, so the request's load step finds it there.
+    /// `GLOBALish` contributions -- the whole stash, `$handle.globalish-package`
+    /// -- are merged into `GLOBAL`, as rakudo's `require` merges them, and the
+    /// module counts as loaded, so the request's load step finds it there.
+    // TODO(#21291): a `use` or a `require` with an import list should import
+    // from the unit's `export-package`; mutsu's import step reads a loaded
+    // module's own registry entries instead.
     // Cost: O(s), s = the stash's symbols.
     fn merge_stash_unit(&mut self, module: &str, unit: &Value) {
-        let ValueView::Instance { attributes, .. } = unit.view() else {
-            return;
-        };
-        let symbols: Vec<(String, Value)> = match attributes.as_map().get("symbols").map(Value::view) {
-            Some(ValueView::Hash(map)) => map.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
-            _ => Vec::new(),
-        };
-        for (key, value) in symbols {
-            self.bind_package_stash_entry("GLOBAL", &key, &value);
+        let symbols = Self::stash_entries(unit);
+        for (key, value) in &symbols {
+            self.bind_package_stash_entry("GLOBAL", key, value);
         }
         crate::runtime::cow_table_mut(&mut self.module.world.loaded_modules.write_guard())
             .insert(module.to_string());

@@ -969,8 +969,16 @@ impl Interpreter {
         if let Some(module) = module_name.as_ref()
             && should_install_stub
         {
-            self.env
-                .insert(module.clone(), Value::package(Symbol::intern(module)));
+            // A unit a repository built over a stash merged its own package
+            // into `GLOBAL` under this name (#21291): that package, not a
+            // stub of the same spelling, is what the name means.
+            let package = self
+                .get_our_var(module)
+                .or_else(|| self.env.get(module).cloned())
+                .map(|bound| bound.deref_container())
+                .filter(|bound| matches!(bound.view(), ValueView::Package(_)))
+                .unwrap_or_else(|| Value::package(Symbol::intern(module)));
+            self.env.insert(module.clone(), package);
             if !imports.is_empty() {
                 match require_set {
                     Some(set) => self.require_scoped_symbols(module, &imports, set)?,
