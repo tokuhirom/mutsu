@@ -798,7 +798,7 @@ impl Interpreter {
         // with its own error state, so that failure cannot poison the next one.
         let _ = Self::take_pending_regex_error();
         crate::runtime::regex_parse::PENDING_ACTION_ERROR.with(|slot| *slot.borrow_mut() = None);
-        let mut source_arg: Option<String> = None;
+        let mut source_arg: Option<Value> = None;
         let mut start_rule = "TOP".to_string();
         let mut rule_args: Vec<Value> = Vec::new();
         let mut actions_obj: Option<Value> = None;
@@ -872,7 +872,7 @@ impl Interpreter {
                 continue;
             }
             if source_arg.is_none() {
-                source_arg = Some(arg.to_string_value());
+                source_arg = Some(arg.clone());
             }
         }
         let Some(source_text) = source_arg else {
@@ -880,15 +880,20 @@ impl Interpreter {
                 "Too few positionals passed; expected 2 arguments but got 1",
             ));
         };
-        let text = if method.reads_file() {
-            let path_buf = self.resolve_path(&source_text);
+        // The subject as the payload the match runs on: a `Str` argument's own
+        // payload, primed in the regex engine's subject cache, so parsing the
+        // same string again (a slang host's every production in its unit) does
+        // not copy it and collect its chars anew.
+        let subject: std::sync::Arc<crate::value::StrBody> = if method.reads_file() {
+            let path_buf = self.resolve_path(&source_text.to_string_value());
             match std::fs::read_to_string(&path_buf) {
-                Ok(contents) => contents,
+                Ok(contents) => std::sync::Arc::new(crate::value::StrBody::Flat(contents)),
                 Err(err) => return Err(native_io::fs_errors::read_whole_failed(&path_buf, &err)),
             }
         } else {
-            source_text
+            crate::runtime::MatchTarget::primed_subject(&source_text)
         };
+        let text: &str = subject.as_str();
         if let Some((position, anchored)) = cp_position {
             if anchored {
                 start_pos = Some(position);
@@ -998,7 +1003,7 @@ impl Interpreter {
                 return result;
             }
         }
-        self.env.insert("_".to_string(), Value::str(text.clone()));
+        self.env.insert("_".to_string(), Value::str_shared(subject.clone()));
         Self::clear_pending_goal_failure();
         let is_full_parse = method.is_full();
         // Expose the `:actions` object for the whole parse (candidate selection in

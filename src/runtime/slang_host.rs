@@ -22,6 +22,8 @@ thread_local! {
     /// The roles the host's grammar and actions were last composed from: a
     /// hook with the same roles reuses them without asking the Raku side.
     static COMPOSED_ROLES: RefCell<Option<(Vec<Value>, Vec<Value>)>> = const { RefCell::new(None) };
+    /// The last source text handed to the Raku side, and the `Str` made of it.
+    static SOURCE_VALUE: RefCell<Option<(String, Value)>> = const { RefCell::new(None) };
     /// How many hooks are running inside one another (a slang production in a
     /// block another one's shim parsed).
     static HOOK_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
@@ -32,6 +34,26 @@ thread_local! {
 // Cost: O(1).
 pub(super) fn in_hook() -> bool {
     HOOK_DEPTH.with(std::cell::Cell::get) > 0
+}
+
+/// The `Str` of `source` for the Raku side: the same value as the previous
+/// hook's when the text is the same (the unit's, for every hook in it), so the
+/// regex engine's subject cache, keyed on the payload, reuses the chars it
+/// collected instead of rebuilding them from the whole unit on every hook.
+// Cost: O(n), n = source length, for the content compare (a memcmp); a copy
+// of the text when it changed.
+fn source_value(source: &str) -> Value {
+    SOURCE_VALUE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((text, value)) = cache.as_ref()
+            && text == source
+        {
+            return value.clone();
+        }
+        let value = Value::str(source.to_string());
+        *cache = Some((source.to_string(), value.clone()));
+        value
+    })
 }
 
 /// The bound on nested hooks: the source's nesting is untrusted input
@@ -129,7 +151,7 @@ impl Interpreter {
                 {
                     let mut args = vec![
                         Value::str(rule.to_string()),
-                        Value::str(source.to_string()),
+                        source_value(source),
                         grammar_roles,
                         action_roles,
                         Value::pair(
