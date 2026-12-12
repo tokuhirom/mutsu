@@ -444,7 +444,7 @@ impl Interpreter {
                         && max_idx >= updated.len()
                     {
                         Self::autoviv_grow(
-                            updated,
+                            &mut updated,
                             max_idx + 1,
                             Value::package(crate::symbol::wk::any()),
                         )?;
@@ -454,7 +454,7 @@ impl Interpreter {
                     }
                 } else if let Some(i) = Self::index_to_usize(idx) {
                     Self::autoviv_grow(
-                        updated,
+                        &mut updated,
                         i + 1,
                         Value::package(crate::symbol::wk::any()),
                     )?;
