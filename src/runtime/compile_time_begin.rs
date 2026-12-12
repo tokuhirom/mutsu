@@ -131,15 +131,11 @@ impl Interpreter {
         if !is_unit_own_parse() && !is_ast_unit_parse() && !is_eval_parse() {
             return BeginOutcome::NotTaken;
         }
-        // A module's `BEGIN` in a block or a routine waits for the module's
-        // prologue: its replay there is not yet lowered for a module unit.
-        // TODO: take it too (ADR-21056 §3 step 2), lifting its replay into
-        // the module's prologue as the program's is.
-        if unit.in_scope && parse_kind() == Some(ParseKind::Module) {
-            return not_taken("a module's BEGIN in a block or a routine");
-        }
-        // One whose effects a cache hit would not replay waits too (see
-        // `module_begin_effects`).
+        // A module's `BEGIN` whose effects a cache hit would not replay waits
+        // for the module's prologue (see
+        // `module_begin_effects`). One in a block or a routine is taken as
+        // its top-level one is: its replay is lifted into the module's
+        // prologue as the program's is (ADR-21056 §3 step 2).
         // TODO: record the state it left in the cache entry (ADR-21056 §3
         // step 3) and take every closed one.
         if parse_kind() == Some(ParseKind::Module)

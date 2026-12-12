@@ -132,10 +132,6 @@ pub(crate) struct UnitAtParse<'a> {
     /// at parse time (ADR-18342 slice 4), and it reaches none of the unit's
     /// variables and none of the caller's.
     pub(crate) nested: bool,
-    /// The `BEGIN` stands in a block or a routine, not only in a package
-    /// body: a module's such `BEGIN` still waits for its prologue
-    /// (ADR-21056 M1 slice 1 takes a module's top level and package bodies).
-    pub(crate) in_scope: bool,
     /// The `BEGIN` is a value (`my $x = BEGIN f()`): its run hands back the
     /// value its body ends with, which the parse puts in its place
     /// (ADR-20414).

@@ -1133,7 +1133,6 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool) -> UnitBegin {
         uses: &uses,
         vars: &vars,
         nested,
-        in_scope: super::in_nested_scope(),
         wants_value: as_value,
         scope_vars: &scope_vars,
         subs: &subs,
