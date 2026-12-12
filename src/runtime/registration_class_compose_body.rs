@@ -933,6 +933,9 @@ impl Interpreter {
             {
                 self.registry_mut().role_registered_sub_protos.insert(key);
             }
+            if r.is_ok() {
+                self.share_role_body_static_aggregate(base_role_name, &op.raw);
+            }
             if r.is_ok()
                 && let Some((role, name)) = constant_key
             {

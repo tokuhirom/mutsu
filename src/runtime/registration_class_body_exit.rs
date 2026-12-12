@@ -459,6 +459,7 @@ impl Interpreter {
         {
             self.registry_mut().has_metamodel_how_classes = true;
         }
+        self.share_filled_role_body_statics(name);
         Ok(())
     }
 
