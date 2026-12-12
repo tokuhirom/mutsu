@@ -255,10 +255,27 @@ pub(crate) fn tai_rat(secs: &Value) -> Value {
 /// [`tai_rat`] stores them: `Instant.from-posix(1/3)` keeps the exact
 /// fraction (to the nanosecond) instead of going through a Num.
 // Cost: O(d + log L), d as for [`tai_rat`], L = leap-second table entries.
-pub(crate) fn posix_to_tai(posix: &Value) -> Value {
+pub(crate) fn posix_to_tai(posix: &Value, prefer_leap_second: bool) -> Value {
+    tai_rat(&tai_from_posix(posix, prefer_leap_second))
+}
+
+/// `Rakudo::Internals.tai-from-posix`: the POSIX time `posix` plus the TAI-UTC
+/// offset at it, in `posix`'s own numeric type (an Int stays an Int). At the
+/// POSIX second a leap second was inserted before, `prefer_leap_second` picks
+/// the leap second itself, one TAI second earlier, as rakudo does.
+// Cost: O(L), L = leap-second table entries.
+pub(crate) fn tai_from_posix(posix: &Value, prefer_leap_second: bool) -> Value {
     let f = crate::runtime::to_float_value(posix).unwrap_or(0.0);
-    let leap = crate::value::temporal_core::leap_seconds_at(f);
-    tai_rat(&value_add(posix.clone(), Value::int(leap)))
+    let mut leap = crate::value::temporal_core::leap_seconds_at(f);
+    if prefer_leap_second && crate::value::temporal_core::follows_leap_second(f) {
+        leap -= 1;
+    }
+    if let ValueView::Int(i) = posix.view()
+        && let Some(sum) = i.checked_add(leap)
+    {
+        return Value::int(sum);
+    }
+    value_add(posix.clone(), Value::int(leap))
 }
 
 /// `a + b` over Real values, exact when both are Rat/Int (as for an Instant
