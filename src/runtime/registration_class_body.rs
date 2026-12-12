@@ -350,7 +350,7 @@ impl Interpreter {
                         // `my token ALPHA is export(:UC)` in a grammar body
                         // exports like a top-level one (#21393, US-ASCII).
                         if plan.is_export {
-                            self.export_token_decl(&plan.name.resolve(), &plan.export_tags);
+                            self.export_token_decl(&plan.name.resolve(), &plan.export_tags, plan.is_my);
                         }
                     }
                     crate::opcode::ClassBodyOp::ClassSub {
