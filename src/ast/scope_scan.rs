@@ -184,6 +184,7 @@ pub(crate) fn walk_stmt_own_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, stmt
         Stmt::EnumDecl { .. }
         | Stmt::SubsetDecl { .. }
         | Stmt::HasDecl { .. }
+        | Stmt::LanguageVersion { .. }
         | Stmt::Use { .. }
         | Stmt::No { .. }
         | Stmt::Need { .. }

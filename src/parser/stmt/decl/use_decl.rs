@@ -73,14 +73,8 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
         let written = version_token.strip_prefix('v').unwrap_or(version_token);
         return Ok((
             r,
-            Stmt::Use {
-                module: "v6".to_string(),
-                arg: Some(Expr::Literal(Value::str(written.to_string()))),
-                tags: Vec::new(),
-                condition: None,
-                if_imports: Vec::new(),
-                imports: Vec::new(),
-                site: 0,
+            Stmt::LanguageVersion {
+                version: written.to_string(),
             },
         ));
     }

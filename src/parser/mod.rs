@@ -626,24 +626,10 @@ pub(crate) fn current_language_version_starts_with(prefix: &str) -> bool {
 /// for code compiled after the parse that read the statement.
 // Cost: O(1).
 pub(crate) fn language_version_of_use(stmt: &Stmt) -> Option<String> {
-    let Stmt::Use {
-        module,
-        arg: Some(crate::ast::Expr::Literal(written)),
-        ..
-    } = stmt
-    else {
+    let Stmt::LanguageVersion { version } = stmt else {
         return None;
     };
-    if module != "v6" {
-        return None;
-    }
-    let crate::value::ValueView::Str(written) = written.view() else {
-        return None;
-    };
-    Some(stmt::decl::normalize_language_version(&format!(
-        "v{}",
-        written.as_str()
-    )))
+    Some(stmt::decl::normalize_language_version(&format!("v{version}")))
 }
 
 pub(crate) fn set_current_language_version(version: &str) {

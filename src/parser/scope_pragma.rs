@@ -24,13 +24,15 @@ pub(crate) enum Repeat {
 /// repeated at all. `None` for any other statement.
 pub(crate) fn repeat_of(stmt: &Stmt) -> Option<Repeat> {
     match stmt {
+        // A language version does nothing at run time.
+        Stmt::LanguageVersion { .. } => Some(Repeat::Anywhere),
         Stmt::Use {
             module,
             arg,
             condition: None,
             ..
         } if arg.as_ref().is_none_or(is_literal_arg) => match module.as_str() {
-            "strict" | "newline" | "soft" | "nqp" | "isms" | "v6" | "oo" | "class"
+            "strict" | "newline" | "soft" | "nqp" | "isms" | "oo" | "class"
             | "experimental" | "customtrait" | "warnings" => Some(Repeat::Anywhere),
             // The parser has already put its `Stmt::Trace` hooks into the lifted
             // body; the pragma statement itself does nothing at run time.

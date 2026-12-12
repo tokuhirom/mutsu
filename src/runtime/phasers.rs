@@ -67,6 +67,7 @@ pub(crate) fn reorder_phasers_for_eval(stmts: &mut Vec<Stmt>) -> usize {
                 !matches!(
                     s,
                     Stmt::VarDecl { .. }
+                        | Stmt::LanguageVersion { .. }
                         | Stmt::Use { .. }
                         | Stmt::Phaser {
                             kind: PhaserKind::Begin,
@@ -401,7 +402,7 @@ fn reorder_at_level(
         // Hoist `use` statements before CHECK/INIT blocks, since `use` is
         // a compile-time directive in Raku and its imports must be available
         // to CHECK blocks.
-        if matches!(&stmt, Stmt::Use { .. }) {
+        if matches!(&stmt, Stmt::LanguageVersion { .. } | Stmt::Use { .. }) {
             use_stmts.push(stmt);
             continue;
         }
@@ -518,7 +519,7 @@ fn stmt_is_hoist_safe(stmt: &Stmt) -> bool {
         // is a runtime read the BEGIN may run before.
         Stmt::Call { .. } => true,
         Stmt::SetLine(..) => true,
-        Stmt::Use { .. } => true,
+        Stmt::LanguageVersion { .. } | Stmt::Use { .. } => true,
         // A bare declaration (no initializer) creates a container but performs
         // no runtime work, so a BEGIN may safely run before it.
         Stmt::VarDecl { expr, .. } => is_empty_vardecl_init(expr),

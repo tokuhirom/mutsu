@@ -216,6 +216,7 @@ pub(crate) fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
                 v.visit_expr_mut(e);
             }
         }
+        Stmt::LanguageVersion { version: _ } => {}
         Stmt::Need { module: _ } => {}
         Stmt::Import { module: _, tags: _ } => {}
         Stmt::VarTrait { name: _, op } => {

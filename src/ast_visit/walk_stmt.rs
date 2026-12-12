@@ -239,6 +239,7 @@ pub(crate) fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt)
                 v.visit_expr(e);
             }
         }
+        Stmt::LanguageVersion { version: _ } => {}
         Stmt::Need { module } => v.visit_name(module, NameKind::Module),
         Stmt::Import { module, tags } => {
             v.visit_name(module, NameKind::Module);
