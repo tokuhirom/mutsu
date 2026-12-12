@@ -3479,7 +3479,25 @@ impl Interpreter {
                                     .deref_container();
                                 !self.type_matches_value(target, &arg)
                             });
-                    if coerced_from_variable {
+                    // A `$` parameter bound raw to an Array/Hash (`r(@n)` for
+                    // `$x is raw`) is bound to the aggregate itself, which is
+                    // no Scalar container: assigning to the parameter is
+                    // "Cannot assign to an immutable value", and an `is rw`
+                    // parameter refuses it (rakudo), while element stores and
+                    // method calls still reach the aggregate (#20838).
+                    let scalar_param_bound_to_aggregate = (is_rw || is_raw)
+                        && !pd.sigilless
+                        && !pd.name.starts_with(['@', '%', '&'])
+                        && Self::is_sigilless_assignable_aggregate(
+                            &args[positional_idx].unwrap_varref().deref_container(),
+                        );
+                    if scalar_param_bound_to_aggregate && is_rw {
+                        return Err(crate::runtime::utils::parameter_rw_not_container(
+                            &param_display_name(pd),
+                            &args[positional_idx],
+                        ));
+                    }
+                    if coerced_from_variable || scalar_param_bound_to_aggregate {
                         raw_nonlvalue_params.push(storage_name.to_string());
                     } else if is_rw || (is_raw && !implicit_raw_veto && !raw_readonly_source) {
                         // A `$x is raw` parameter that took a literal is bound to
