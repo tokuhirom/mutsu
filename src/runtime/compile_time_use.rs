@@ -377,6 +377,10 @@ impl CompileTimeLoader for Interpreter {
     fn installs_at_parse(&mut self) -> bool {
         crate::runtime::compile_time_begin::is_program_parse()
     }
+
+    fn runs_value_begins_at_parse(&mut self) -> bool {
+        crate::runtime::compile_time_begin::is_unit_own_parse()
+    }
 }
 
 impl Interpreter {

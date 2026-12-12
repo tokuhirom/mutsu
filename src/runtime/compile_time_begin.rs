@@ -139,16 +139,16 @@ impl Interpreter {
         let replay_unsafe = parse_kind() == Some(ParseKind::Module)
             && !matches!(begin, Stmt::Phaser { body, .. }
                 if super::module_begin_effects::module_begin_effects_replay(body));
-        // Its replay alone stands where it was when it gives a value, is no
-        // statement-form phaser (a `will begin`, a trait's application), or
+        // Its replay alone stands where it was when it is no statement-form
+        // or value-form phaser (a `will begin`, a trait's application), or
         // declares in a shape the loader does not replay (in a nested scope,
         // one `my $x` only): no form there also keeps the body. A
         // `BEGIN my $x = EXPR` keeps both: the declaration as written, and
-        // the declaration holding what the run left.
+        // the declaration holding what the run left; a value-form one, the
+        // phaser as written and its replay.
         // TODO: keep both forms for those too.
         if replay_unsafe
-            && (unit.wants_value
-                || !unit.both_forms
+            && ((!unit.wants_value && !unit.both_forms)
                 || (Self::begin_declares_one_var(begin)
                     && Self::begin_declared_vars(begin, true).is_empty())
                 || (unit.nested

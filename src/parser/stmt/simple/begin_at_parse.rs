@@ -952,14 +952,15 @@ pub(in crate::parser) enum UnitBeginValue {
 }
 
 /// Run the value-form `BEGIN` with `body` (`bare`: written without braces)
-/// now, if it stands at the program's top level and the loader takes it, as
+/// now, if it stands in the program or a module and the loader takes it, as
 /// rakudo runs it when its parser reaches it (ADR-20414). Its value is a
 /// compile-time constant in the expression's place.
 // Cost: O(n) besides the loader's run, n = size of `body`.
 pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> UnitBeginValue {
     use crate::ast::Expr;
-    // Only the program's own parse runs one now; a body that ends with one of
-    // the unit's variables hands out its container (ADR-19885), and a bare
+    // Only the program's and a module's own parse run one now (ADR-21056
+    // M1); a body that ends with one of the unit's variables hands out its
+    // container (ADR-19885), and a bare
     // declaration declares into the unit, which the statement form handles.
     // The unit-pad container of such a variable is that container, which the
     // unit adopts; one the pad does not hold keeps the `BEGIN` in the
@@ -989,76 +990,29 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
             nested || !UNIT_VARS.with(|vars| vars.borrow().iter().any(|(var, _)| var == name))
         });
     let declares = bare && body.iter().any(|stmt| matches!(stmt, Stmt::VarDecl { .. }));
-    if !crate::compile_time_loader::installs_at_parse() || hands_out_var || declares {
+    if !crate::compile_time_loader::runs_value_begins_at_parse() || hands_out_var || declares {
         trace_kept(body, nested, "a BEGIN value the loader does not run");
         super::note_unit_compile_time_effect();
         return UnitBeginValue::Kept;
     }
     match run_unit_begin_as(body, bare, true, false) {
-        // (The loader keeps both forms only for a statement-form one.)
-        UnitBegin::Ran(mut replay) | UnitBegin::RanReplayUnsafe(mut replay) => {
-            // The unit variable it ends with: its pad container, which the
-            // replay binds, is the value.
-            if let Some(name) = &tail_var
-                && let Some(container) = replay.iter().find_map(|stmt| match stmt {
-                    Stmt::Assign {
-                        name: bound,
-                        expr: Expr::Literal(container),
-                        op: crate::ast::AssignOp::Bind,
-                        ..
-                    } if bound == name => Some(container.clone()),
-                    _ => None,
-                })
-            {
-                if matches!(replay.last(), Some(Stmt::Expr(Expr::Literal(_)))) {
-                    replay.pop();
-                }
-                // A scope variable's copy is the value itself: the site is
-                // where the scope runs, whose own variable is a fresh clone
-                // of that static container, not the container.
-                if scope_container {
-                    replay.push(Stmt::Expr(Expr::Literal(container)));
-                    return UnitBeginValue::Ran(Expr::PhaserExpr {
-                        kind: PhaserKind::Begin,
-                        body: replay,
-                    });
-                }
-                // After the bindings the variable is that container, which
-                // the replay hands out as a BEGIN ending with it does
-                // (ADR-19885).
-                let tail = match name.as_bytes().first() {
-                    Some(b'@') => Expr::ArrayVar(name[1..].to_string()),
-                    Some(b'%') => Expr::HashVar(name[1..].to_string()),
-                    _ => Expr::Var(name.clone()),
-                };
-                replay.push(Stmt::Expr(tail));
-                return UnitBeginValue::Ran(Expr::PhaserExpr {
-                    kind: PhaserKind::Begin,
-                    body: replay,
-                });
-            }
-            let value = match replay.last() {
-                Some(Stmt::Expr(Expr::Literal(_))) => match replay.pop() {
-                    Some(Stmt::Expr(value)) => value,
-                    _ => unreachable!("matched a literal statement"),
-                },
-                _ => Expr::Literal(crate::value::Value::NIL),
+        UnitBegin::Ran(replay) => {
+            UnitBeginValue::Ran(value_replay(replay, tail_var.as_deref(), scope_container))
+        }
+        // A module's that a cache hit would not replay keeps its body as
+        // written beside the replay (ADR-21056 A2), in the expression's
+        // place.
+        UnitBegin::RanReplayUnsafe(replay) => {
+            let replay = match value_replay(replay, tail_var.as_deref(), scope_container) {
+                Expr::PhaserExpr { body, .. } => body,
+                value => vec![Stmt::Expr(value)],
             };
-            // A routine it gives is the object it made, which the RakuAST
-            // conversion carries as it is.
-            if let Expr::Literal(value) = &value {
-                crate::rakuast::begin_left::record(value);
-            }
-            if replay.is_empty() {
-                return UnitBeginValue::Ran(value);
-            }
-            // The bindings run where it stood, then hand out the value: a
-            // `BEGIN` of bindings and a literal, which is no prologue effect
-            // (`prologue_effects::is_replay`).
-            replay.push(Stmt::Expr(value));
             UnitBeginValue::Ran(Expr::PhaserExpr {
                 kind: PhaserKind::Begin,
-                body: replay,
+                body: vec![Stmt::BeginRanAtParse {
+                    body: body.to_vec(),
+                    replay: Some(replay),
+                }],
             })
         }
         UnitBegin::Failed(message) => UnitBeginValue::Failed(message),
@@ -1068,6 +1022,79 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
         UnitBegin::Declared(_) | UnitBegin::RanKept(..) => {
             unreachable!("a value-form BEGIN neither declares nor runs in a Str.AST unit")
         }
+    }
+}
+
+/// The expression a value-position `BEGIN` that ran at parse time leaves in
+/// its place: its value, or, after bindings of the variables it reached, a
+/// `BEGIN` of those bindings and the value (`replay` is what the run left).
+/// `tail_var` is the variable its body ends with, whose container is the
+/// value; `scope_container`, whether that is a scope variable's copy.
+// Cost: O(r), r = statements of `replay`.
+fn value_replay(mut replay: Vec<Stmt>, tail_var: Option<&str>, scope_container: bool) -> crate::ast::Expr {
+    use crate::ast::Expr;
+    // The unit variable it ends with: its pad container, which the
+    // replay binds, is the value.
+    if let Some(name) = tail_var
+        && let Some(container) = replay.iter().find_map(|stmt| match stmt {
+            Stmt::Assign {
+                name: bound,
+                expr: Expr::Literal(container),
+                op: crate::ast::AssignOp::Bind,
+                ..
+            } if bound == name => Some(container.clone()),
+            _ => None,
+        })
+    {
+        if matches!(replay.last(), Some(Stmt::Expr(Expr::Literal(_)))) {
+            replay.pop();
+        }
+        // A scope variable's copy is the value itself: the site is
+        // where the scope runs, whose own variable is a fresh clone
+        // of that static container, not the container.
+        if scope_container {
+            replay.push(Stmt::Expr(Expr::Literal(container)));
+            return Expr::PhaserExpr {
+                kind: PhaserKind::Begin,
+                body: replay,
+            };
+        }
+        // After the bindings the variable is that container, which
+        // the replay hands out as a BEGIN ending with it does
+        // (ADR-19885).
+        let tail = match name.as_bytes().first() {
+            Some(b'@') => Expr::ArrayVar(name[1..].to_string()),
+            Some(b'%') => Expr::HashVar(name[1..].to_string()),
+            _ => Expr::Var(name.to_string()),
+        };
+        replay.push(Stmt::Expr(tail));
+        return Expr::PhaserExpr {
+            kind: PhaserKind::Begin,
+            body: replay,
+        };
+    }
+    let value = match replay.last() {
+        Some(Stmt::Expr(Expr::Literal(_))) => match replay.pop() {
+            Some(Stmt::Expr(value)) => value,
+            _ => unreachable!("matched a literal statement"),
+        },
+        _ => Expr::Literal(crate::value::Value::NIL),
+    };
+    // A routine it gives is the object it made, which the RakuAST
+    // conversion carries as it is.
+    if let Expr::Literal(value) = &value {
+        crate::rakuast::begin_left::record(value);
+    }
+    if replay.is_empty() {
+        return value;
+    }
+    // The bindings run where it stood, then hand out the value: a
+    // `BEGIN` of bindings and a literal, which is no prologue effect
+    // (`prologue_effects::is_replay`).
+    replay.push(Stmt::Expr(value));
+    Expr::PhaserExpr {
+        kind: PhaserKind::Begin,
+        body: replay,
     }
 }
 
