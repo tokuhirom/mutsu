@@ -37,6 +37,9 @@ pub(in crate::parser) struct BeginScopeVars {
     params: Vec<(String, Option<String>)>,
     /// What a parse-time `BEGIN` left in a declared variable of this scope.
     values: Vec<(String, Value)>,
+    /// The scope is the body of a package, class or role: its run uses the
+    /// static store of its own lexicals, not a fresh frame (ADR-20690).
+    pub(super) package_body: bool,
     /// The `sub`s the scope's finished statements declare (not `multi`), by
     /// name, for a `use M &name` that hands one to the module (#20289).
     pub(super) subs: Vec<(String, Stmt)>,
@@ -411,6 +414,30 @@ pub(in crate::parser) fn definite_scope_var(name: &str) -> bool {
                     .map(|(_, reach)| matches!(reach, DeclReach::Typed(_, true)))
             })
             .unwrap_or(false)
+    })
+}
+
+/// Whether `name`'s innermost declaration in a scope inside the unit's top
+/// level is a lexical of a package, class or role body. That body runs once,
+/// in the static store of its lexicals, so a parse-time `BEGIN` reaches the
+/// variable through a copy, not through a static container the body would
+/// then share (ADR-20690).
+// Cost: O(v), v = variables of the enclosing scopes.
+pub(crate) fn package_body_scope_var(name: &str) -> bool {
+    SCOPES.with(|scopes| {
+        let scopes = scopes.borrow();
+        scopes
+            .iter()
+            .skip(1)
+            .rev()
+            .find(|scope| {
+                scope
+                    .begin_scope_vars
+                    .declared
+                    .iter()
+                    .any(|(var, _)| var == name)
+            })
+            .is_some_and(|scope| scope.begin_scope_vars.package_body)
     })
 }
 

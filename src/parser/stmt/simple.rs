@@ -163,6 +163,7 @@ pub(in crate::parser) use pragma_preseed::{
 };
 pub(in crate::parser) use pragma_preseed::{
     in_package_body, note_package_declared, note_unit_package, package_declared, statement_package,
+    take_package_body_next,
 };
 /// Crate-wide (not just `pub(in crate::parser)` like its siblings above): the
 /// compiler's `is_definite_return_spec` twin needs this parse-time enum-value
