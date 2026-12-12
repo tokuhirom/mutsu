@@ -200,6 +200,13 @@ impl Interpreter {
         if !self.routines().functions.has_pending() {
             return;
         }
+        // `::('&name')` / `::('&Pkg::name')` names a routine: its own base
+        // name too.
+        if let Some(routine) = name.strip_prefix('&') {
+            self.materialize_pending_base(Symbol::intern(
+                crate::runtime::dispatch_resolve::function_key_base_name(routine),
+            ));
+        }
         let packages: Vec<Symbol> =
             crate::qualified::package_ancestors(Symbol::intern(name)).collect();
         for package in packages {
