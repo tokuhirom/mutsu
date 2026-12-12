@@ -434,10 +434,9 @@ impl Interpreter {
             if sib.name.is_empty() {
                 continue;
             }
-            let keys = sib.named_external_keys();
             let supplied = named_args
                 .iter()
-                .find(|(k, _)| keys.iter().any(|n| n == k))
+                .find(|(k, _)| sib.answers_named_key(k))
                 .map(|(_, v)| v.clone());
             let value = match (supplied, &sib.default) {
                 (Some(v), _) => v,
@@ -1173,7 +1172,7 @@ impl Interpreter {
                                 // All of the parameter's external keys, so an
                                 // aliased named param (`:s(:$sort)`) is consumed
                                 // by either spelling.
-                                pd.named_external_keys().iter().any(|k| k == key)
+                                pd.answers_named_key(key.as_str())
                             } else {
                                 pd.name.strip_prefix(':').is_some_and(|n| n == key.as_str())
                             }
@@ -1205,10 +1204,9 @@ impl Interpreter {
                 // / `:$.size` has external key `size`), and an aliased param
                 // (`:s(:$sort)`) matches either spelling — see
                 // `ParamDef::named_external_keys`.
-                let keys = pd.named_external_keys();
                 let arg_val = named_args
                     .iter()
-                    .find(|(k, _)| keys.iter().any(|n| n == k))
+                    .find(|(k, _)| pd.answers_named_key(k))
                     .map(|(_, v)| v.clone());
 
                 // Check required named params have corresponding args
@@ -1225,7 +1223,7 @@ impl Interpreter {
                         let ValueView::Pair(key, val) = inner.view() else {
                             return false;
                         };
-                        if !keys.iter().any(|n| n == key) {
+                        if !pd.answers_named_key(key.as_str()) {
                             return false;
                         }
                         self.pending_call_arg_sources
@@ -1504,7 +1502,7 @@ impl Interpreter {
                     if let ValueView::Pair(key, v) = arg.view() {
                         let consumed = param_defs
                             .iter()
-                            .any(|other| other.named_external_keys().iter().any(|k| k == key));
+                            .any(|other| other.answers_named_key(key.as_str()));
                         if !consumed {
                             hash_items.insert(key.clone(), v.clone());
                         }
@@ -1804,7 +1802,7 @@ impl Interpreter {
             return Ok(false);
         }
         if !has_hash_slurpy {
-            // `named_external_keys()` covers every alias a named parameter
+            // `answers_named_key` covers every alias a named parameter
             // answers to (`:s(:$sort)` accepts both `:s(...)` and
             // `:sort(...)`), not just its primary sigil-stripped name — a
             // multi-alias named param (`:leaves(:rays(:$n))`, Graph::Star's
@@ -1812,22 +1810,21 @@ impl Interpreter {
             // any alias but the first, silently losing the dispatch to a
             // less-specific ancestor candidate whose implicit `*%_` slurpy
             // swallowed the "unrecognized" named arg instead.
-            let named_params: std::collections::HashSet<String> = filtered_params
-                .iter()
-                .filter(|p| p.named)
-                .flat_map(|p| p.named_external_keys())
-                .collect();
             for arg in args {
                 if let ValueView::Pair(key, _) = arg.view()
                     && key != TEST_CALLSITE_LINE_KEY
-                    && !named_params.contains(key.as_str())
+                    && !filtered_params
+                        .iter()
+                        .any(|p| p.named && p.answers_named_key(key.as_str()))
                 {
                     return Ok(false);
                 }
                 if let ValueView::ValuePair(key, _) = arg.view()
                     && let ValueView::Str(name) = key.view()
                     && name.as_str() != TEST_CALLSITE_LINE_KEY
-                    && !named_params.contains(name.as_str())
+                    && !filtered_params
+                        .iter()
+                        .any(|p| p.named && p.answers_named_key(name.as_str()))
                 {
                     return Ok(false);
                 }
