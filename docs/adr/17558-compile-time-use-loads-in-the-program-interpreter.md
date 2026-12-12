@@ -894,3 +894,19 @@ The capture gate is entered only by an executing main-program parse; analysis,
 LSP and `--dump-*` paths do not enter it and remain non-executing. A parse-time
 `BEGIN` can replace source nodes, so it stays on source conversion. `-M`
 preloads, modules, EVAL and cache hits still need their own retention path.
+
+### 7.23 Source-syntax `$*CU` for a module's own parse (2026-12-12)
+
+A module file's own parse now retains its parser tree under the same gate as
+the main program (§7.22): `UnitParseGuard::enter_module` marks the innermost
+unit only when it is that module's unit (`mark_module_unit`) and holds the same
+source, so a `require` or a `CompUnit::Repository` load that parses without a
+unit of its own retains nothing, and never marks its caller's unit. A module
+with a parse-time `BEGIN` still uses the source conversion. A CHECK rewrite of
+the retained tree restarts the module's load from it, as before.
+
+`-M` needs no retention path of its own: the CLI writes each `-M` module as a
+`use` statement on the program's first line, so the program's gate already
+covers it. One divergence remains there: that `use` appears in `$*CU`'s
+statement list, where rakudo loads `-M` modules outside the unit's statements (#21119).
+EVAL and precompilation cache hits are still on the source conversion.

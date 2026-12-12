@@ -538,12 +538,17 @@ impl Interpreter {
         self.module
             .module_loading_unit_stack
             .push((own_unit, self.routine_stack_len()));
+        // The module's own parse retains its source-syntax tree for `$*CU`
+        // (ADR-17558 §7.23) when the innermost unit guard is this module's
+        // source; a `require` or repository load without one retains nothing.
+        let unit_parse = crate::unit_source_text::UnitParseGuard::enter_module(&code);
         let (result, parse_effects) = crate::compile_time_loader::with_parse_effects(|| {
             self.parse_module_with_loader(|| match unit {
                 Some(unit) => crate::anon_names::with_content_unit(unit.parse_session(), parse),
                 None => parse(),
             })
         });
+        drop(unit_parse);
         self.module.module_loading_unit_stack.pop();
         crate::parser::set_parser_module_unit(saved_module_unit);
         crate::parser::set_parser_source_file(saved_source_file);
