@@ -29,25 +29,24 @@ impl Interpreter {
         saved_env: &crate::env::Env,
     ) {
         let sym = Symbol::intern(bare);
-        // An `@`/`%` static's element and key types are read from its env
-        // lanes too (a `%` store keys by its declared key type, not by the
-        // hash it holds), and a `unit class` body runs in its loader's env:
-        // the next module's same-named `my %seen{Hash}` overwrote the lanes,
+        // An `@`/`%` static's element type is read from its env lane too (a
+        // key type travels on the hash, #21148), and a `unit class` body runs
+        // in its loader's env: the next module's same-named typed hash
+        // overwrote the lane,
         // and this class's methods checked their stores against it (#12903).
         // Record the lanes per class, for `inject_class_body_statics` to put
         // back on method entry, and restore them like the scalar's.
         if bare.starts_with(['@', '%']) {
-            for key in [Self::type_meta_key_for_sym(sym)] {
-                if let Some(ValueView::Str(tc)) = self.env().get_sym(key).map(Value::view) {
-                    let tc = tc.as_str().to_owned();
-                    self.lexicals.class_body_static_types.write(|t| {
-                        t.entry(class.to_string())
-                            .or_default()
-                            .insert(key.resolve(), tc);
-                    });
-                }
-                self.restore_static_meta_lane(key, saved_env);
+            let key = Self::type_meta_key_for_sym(sym);
+            if let Some(ValueView::Str(tc)) = self.env().get_sym(key).map(Value::view) {
+                let tc = tc.as_str().to_owned();
+                self.lexicals.class_body_static_types.write(|t| {
+                    t.entry(class.to_string())
+                        .or_default()
+                        .insert(key.resolve(), tc);
+                });
             }
+            self.restore_static_meta_lane(key, saved_env);
             return;
         }
         if bare.starts_with('&') {
