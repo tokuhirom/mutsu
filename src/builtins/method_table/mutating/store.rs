@@ -88,12 +88,15 @@ fn positional_store(
     // array's own default (ADR-0049): `is default(7)` gives 7, `my Int @a`
     // gives `Int`, an untyped array `Any` (#21121). A List keeps its `Nil`.
     // A native element has no default and refuses the `Nil` (#21189).
-    if kind.is_real_array() && values.iter().any(Value::is_nil) {
+    // ... and a type object (#21395).
+    if kind.is_real_array() && values.iter().any(crate::value::native_store_refuses) {
         let default = match items.checked_nil_store(kind, |t| interp.nominal_element_type_object(t))
         {
             Ok(default) => default,
             Err(native) => {
-                return Some(Err(native.into_error(crate::value::NativeNilStoreOp::List)));
+                return Some(Err(native
+                    .with_first_refused(&values)
+                    .into_error(crate::value::NativeNilStoreOp::List)));
             }
         };
         for value in values.iter_mut().filter(|v| v.is_nil()) {

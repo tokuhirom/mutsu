@@ -605,7 +605,7 @@ pub(crate) mod array_coerce;
 mod array_data_ops;
 mod array_holes;
 mod array_nil_store;
-pub(crate) use array_nil_store::{NativeNilStore, NativeNilStoreOp};
+pub(crate) use array_nil_store::{NativeNilStore, NativeNilStoreOp, native_store_refuses};
 mod array_plain_read;
 mod array_raw_writes;
 pub(crate) mod array_shared_store;
