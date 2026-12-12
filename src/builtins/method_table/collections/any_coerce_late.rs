@@ -96,10 +96,7 @@ fn list(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
         return None;
     }
     // Like .list, a Supply's List coercion pulls the values it emits.
-    if let ValueView::Instance { class_name, .. } = t.view()
-        && crate::value::supply_class::is_supply_class(class_name)
-        && let Some(list) = i.supply_materialize(t, false)
-    {
+    if let Some(list) = i.supply_materialize(t, false) {
         return Some(list);
     }
     // A shaped array flattens all its dimensions, an uninitialized slot read
