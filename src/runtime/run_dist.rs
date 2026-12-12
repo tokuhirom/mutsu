@@ -1,6 +1,10 @@
 use super::*;
 use crate::value::ValueMap;
 
+/// The attribute of a synthesized `$?DISTRIBUTION` holding the resource files
+/// it found, name => absolute path (`%?RESOURCES` reads it; #21440).
+pub(super) const RESOURCE_FILES_ATTR: &str = "resource-files";
+
 impl Interpreter {
     /// A `%?RESOURCES` entry (`Distribution::Resource`) splits the file's text,
     /// not its path: swap such a receiver of `.split` for its content. Any other
@@ -123,10 +127,18 @@ impl Interpreter {
             ValueView::Hash(map) => map.get("files").cloned(),
             _ => None,
         };
-        let resources_val = match meta.view() {
+        // A synthesized distribution keeps the files it found beside its
+        // `meta` (whose `resources` lists only their names, as rakudo's).
+        let resources_val = match dist.view() {
+            ValueView::Instance { attributes, .. } => {
+                attributes.as_map().get(RESOURCE_FILES_ATTR).cloned()
+            }
+            _ => None,
+        }
+        .unwrap_or_else(|| match meta.view() {
             ValueView::Hash(map) => map.get("resources").cloned().unwrap_or(Value::NIL),
             _ => Value::NIL,
-        };
+        });
         let mut result: ValueMap = ValueMap::default();
         match resources_val.view() {
             ValueView::Array(arr, _) => {
@@ -248,123 +260,6 @@ impl Interpreter {
             .read()
             .get(source_file.as_str())
             .cloned()
-    }
-
-    /// The distribution a FileSystem repository rooted at `root` describes,
-    /// as rakudo's does: the `META6.json` at its root when there is one
-    /// (`-I dist`), whose declared resources sit under `root/resources`
-    /// whether or not they exist; otherwise one synthesized from the root
-    /// (`-I dist/lib`), whose resources are the files under
-    /// `root/../resources`. A `META6.json` outside the root is never read.
-    // Cost: O(m) to read the root's `META6.json`, m = its size; the
-    // synthesized one is O(f), f = files under the lib and resources dirs.
-    pub(super) fn distribution_at_repo_root(root: &Path) -> Value {
-        if let Ok(content) = fs::read_to_string(root.join("META6.json"))
-            && let Some(dist) =
-                Self::build_distribution_from_meta(&content, &root.to_string_lossy())
-        {
-            return dist;
-        }
-        Self::build_distribution_from_lib_dir(root)
-    }
-
-    fn build_distribution_from_meta(json_content: &str, dist_prefix: &str) -> Option<Value> {
-        let mut meta_hash = Self::parse_meta6_json(json_content)?;
-        Self::normalize_meta_identity(&mut meta_hash);
-        // Store the distribution prefix in meta so %?RESOURCES can build absolute paths.
-        meta_hash.insert("prefix".to_string(), Value::str(dist_prefix.to_string()));
-        Some(Self::repository_distribution(meta_hash))
-    }
-
-    fn build_distribution_from_lib_dir(lib_dir: &Path) -> Value {
-        let mut meta = ValueMap::default();
-        let lib_path = lib_dir.to_string_lossy().to_string();
-        meta.insert("name".to_string(), Value::str(lib_path));
-        meta.insert("ver".to_string(), Value::str("*".to_string()));
-        meta.insert("api".to_string(), Value::str("*".to_string()));
-        meta.insert("auth".to_string(), Value::str(String::new()));
-        let provides = Self::scan_lib_provides(lib_dir);
-        meta.insert("provides".to_string(), provides);
-        let resources_dir = lib_dir.parent().map(|p| p.join("resources"));
-        let resources = if let Some(ref rd) = resources_dir
-            && rd.exists()
-        {
-            Self::scan_resources(rd)
-        } else {
-            Value::hash_with_data(Value::hash_arc(ValueMap::default()))
-        };
-        meta.insert("resources".to_string(), resources);
-        Self::repository_distribution(meta)
-    }
-
-    /// The `CompUnit::Repository::Distribution` a module's `$?DISTRIBUTION`
-    /// is: its `meta` (which carries the distribution's `prefix`, so
-    /// `%?RESOURCES` can build absolute paths).
-    fn repository_distribution(meta: ValueMap) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert(
-            "meta".to_string(),
-            Value::hash_with_data(Value::hash_arc(meta)),
-        );
-        Value::make_instance_without_destroy(
-            crate::symbol::Symbol::intern("CompUnit::Repository::Distribution"),
-            attrs,
-        )
-    }
-
-    fn scan_lib_provides(lib_dir: &Path) -> Value {
-        let mut provides = ValueMap::default();
-        let extensions = [".rakumod", ".pm6", ".pm"];
-        if let Ok(entries) = std::fs::read_dir(lib_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_file() {
-                    for ext in &extensions {
-                        if let Some(name) = path.file_name().and_then(|n| n.to_str())
-                            && let Some(stem) = name.strip_suffix(ext)
-                        {
-                            let module_name = stem.replace('/', "::");
-                            let relative = format!("lib/{}", name);
-                            provides.insert(module_name, Value::str(relative));
-                        }
-                    }
-                }
-            }
-        }
-        Value::hash_with_data(Value::hash_arc(provides))
-    }
-
-    /// The files under a synthesized distribution's `resources/`, keyed by
-    /// their path below it (`libraries/x.so`), each to its absolute path.
-    // Cost: O(f), f = files under the directory.
-    fn scan_resources(resources_dir: &Path) -> Value {
-        fn walk(dir: &Path, base: &Path, files: &mut ValueMap, depth: usize) {
-            // Bounded: a resources tree is shallow, and a link cycle must not
-            // recurse without end.
-            if depth > 16 {
-                return;
-            }
-            let Ok(entries) = std::fs::read_dir(dir) else {
-                return;
-            };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    walk(&path, base, files, depth + 1);
-                } else if path.is_file()
-                    && let Ok(key) = path.strip_prefix(base)
-                {
-                    let absolute = std::path::absolute(&path).unwrap_or(path.clone());
-                    files.insert(
-                        key.to_string_lossy().to_string(),
-                        Value::str(absolute.to_string_lossy().to_string()),
-                    );
-                }
-            }
-        }
-        let mut files = ValueMap::default();
-        walk(resources_dir, resources_dir, &mut files, 0);
-        Value::hash_with_data(Value::hash_arc(files))
     }
 
     /// Check for unresolved package/class stubs at program end.
