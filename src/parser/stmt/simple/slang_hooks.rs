@@ -501,7 +501,10 @@ pub(in crate::parser) fn take_wrapper_back_call() -> bool {
 /// after the first one that matches and the node its action attached. `None`: no
 /// hook applies here (no slang, or no candidate matched).
 // Cost: O(1) with no hook registered; otherwise the slang's own run.
-pub(super) fn run_category<'a>(category: &[&str], input: &'a str) -> Option<Result<(&'a str, Value), PError>> {
+pub(super) fn run_category<'a>(
+    category: &[&str],
+    input: &'a str,
+) -> Option<Result<(&'a str, Value), PError>> {
     // With no hook registered (no slang in force) there is no candidate to
     // run: answer before hashing the position for the memo, which every
     // statement and term position of an ordinary unit would otherwise pay.
