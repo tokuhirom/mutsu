@@ -78,7 +78,8 @@ impl Interpreter {
         code: &CompiledCode,
         sym: crate::symbol::Symbol,
     ) -> bool {
-        (!crate::value::readonly_binding_cells_possible() || self.local_slot_holds_no_cell(code, sym))
+        (!crate::value::readonly_binding_cells_possible()
+            || self.local_slot_holds_no_cell(code, sym))
             && !crate::env::sigilless_readonly_key_possible_for(sym)
             && !Self::lean_readonly_term_named(code, sym)
             && !self.is_readonly_sym(sym)
