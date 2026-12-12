@@ -910,3 +910,17 @@ the retained tree restarts the module's load from it, as before.
 covers it. One divergence remains there: that `use` appears in `$*CU`'s
 statement list, where rakudo loads `-M` modules outside the unit's statements (#21119).
 EVAL and precompilation cache hits are still on the source conversion.
+
+### 7.24 Source-syntax `$*CU` for a string `EVAL` (2026-12-12)
+
+A string `EVAL`'s own parse retains its parser tree under the same gate
+(§7.22, §7.23). The capture around the unfinalized parse is one helper,
+`parse_dispatch::parse_retaining_unit_syntax`, used by both the unit parse
+(`parse_compilation_unit_of`) and the `EVAL` parse. For an `EVAL` the
+retained tree matters beyond the second parse it saves: the `EVAL` is parsed
+with its caller's operators, routines and types preseeded, which a re-parse
+of the source alone does not know, so `$*CU` was lost for an `EVAL` that
+used an operator its caller declared. An `EVAL` the parser retries in a
+rewritten shape (a bracketed statement list, a prefixed angle list) parses
+source that is not the unit's own, and keeps the source conversion.
+`Str.AST` units and cache hits are still on the source conversion.

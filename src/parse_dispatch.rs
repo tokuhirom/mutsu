@@ -62,13 +62,27 @@ pub(crate) fn parse_fragment(input: &str) -> Result<(Vec<Stmt>, Option<String>),
 pub(crate) fn parse_compilation_unit_of(
     input: &str,
 ) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
+    let (stmts, finish) =
+        parse_retaining_unit_syntax(input, || parser::parse_program_unfinalized(input))?;
+    Ok((crate::rakuast::frontend::finish_unit(stmts)?, finish))
+}
+
+/// Run `parse`, the unfinalized parse of the unit `input`, and when it is
+/// the executing unit's own parse (`capturing_unit_syntax`), retain its
+/// source-syntax tree for `$*CU` and return the executable copy without
+/// source spellings. The caller finalizes the result.
+// Cost: the parse, plus O(n) to retain and strip a captured tree, n = its size.
+pub(crate) fn parse_retaining_unit_syntax(
+    input: &str,
+    parse: impl FnOnce() -> Result<(Vec<Stmt>, Option<String>), RuntimeError>,
+) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
     // `BEGIN` is an ASCII grammar token. Its parse-time execution can replace
     // written syntax, so it still uses the source conversion path. An import
     // stays in the parser tree; the typed AST check in `publish_parsed_unit`
     // is the final gate.
     let capture = crate::unit_source_text::capturing_unit_syntax(input) && !input.contains("BEGIN");
     let _spellings = capture.then(crate::parser::term_origins::Wanted::enter);
-    let (mut stmts, finish) = parser::parse_program_unfinalized(input)?;
+    let (mut stmts, finish) = parse()?;
     if capture {
         crate::unit_source_text::publish_parsed_unit(input, &stmts);
         crate::rakuast::frontend::strip_execution_spellings(&mut stmts);
@@ -77,7 +91,7 @@ pub(crate) fn parse_compilation_unit_of(
     // Those fragments belong only to the executable tree, after the source
     // tree has been retained.
     drop(_spellings);
-    Ok((crate::rakuast::frontend::finish_unit(stmts)?, finish))
+    Ok((stmts, finish))
 }
 
 /// Parse a quote-construct body under `qq` (double-quote) interpolation rules,
