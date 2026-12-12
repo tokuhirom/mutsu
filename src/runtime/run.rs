@@ -1205,14 +1205,40 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         match slot {
             Some(slot) if !has_block_phasers && !ast.is_empty() => {
-                let (code, fns, plan) = self.compile_module_mainline(
+                let (code, fns, plan, hit) = self.compile_module_mainline(
                     super::module_bytecode::MainlineBody::Module(ast),
                     &slot,
                 )?;
-                self.run_module_mainline_code(&code, &fns, plan)
+                self.run_module_mainline_maybe_deferred(code, fns, plan, hit)
             }
             slot => self.run_block_with(ast.stmts()?, slot, None, true),
         }
+    }
+
+    /// Run a module's compiled mainline; one the precompilation cache served
+    /// defers its plain routine registrations to the first lookup of each
+    /// name (ADR-21203).
+    fn run_module_mainline_maybe_deferred(
+        &mut self,
+        code: crate::opcode::CompiledCode,
+        fns: crate::opcode::CompiledFns,
+        plan: Option<crate::runtime::begin_replay::Plan>,
+        hit: bool,
+    ) -> Result<(), RuntimeError> {
+        if !hit || crate::runtime::function_table_pending::eager_registration() {
+            return self.run_module_mainline_code(&code, &fns, plan);
+        }
+        let code = std::sync::Arc::new(code);
+        let fns = std::sync::Arc::new(fns);
+        let saved = self.module.registration_deferral.replace(
+            crate::runtime::function_table_pending::RegistrationDeferral {
+                code: code.clone(),
+                fns: fns.clone(),
+            },
+        );
+        let ran = self.run_module_mainline_code(&code, &fns, plan);
+        self.module.registration_deferral = saved;
+        ran
     }
 
     /// Run a module's compiled mainline under its BEGIN record/replay plan
@@ -1260,11 +1286,11 @@ impl Interpreter {
         self.run_block_raw(&enter_ph)?;
         let body_result = match &slot {
             Some(slot) if !body_main.is_empty() => {
-                let (code, fns, plan) = self.compile_module_mainline(
+                let (code, fns, plan, hit) = self.compile_module_mainline(
                     super::module_bytecode::MainlineBody::Split(&body_main),
                     slot,
                 )?;
-                self.run_module_mainline_code(&code, &fns, plan)
+                self.run_module_mainline_maybe_deferred(code, fns, plan, hit)
             }
             _ if module_unit && !body_main.is_empty() => {
                 let (code, fns) = self.compile_module_mainline_uncached(&body_main);

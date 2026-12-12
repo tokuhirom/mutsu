@@ -580,6 +580,7 @@ mod vm_chained_slice_bind;
 mod vm_code_var_infix_lane;
 mod vm_decl_array_lane;
 mod vm_decl_lane;
+mod vm_deferred_registration;
 mod vm_exec_front;
 mod vm_grouped_role_arg;
 mod vm_hash_element_cell;

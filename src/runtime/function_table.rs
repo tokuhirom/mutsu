@@ -104,8 +104,11 @@ pub(crate) struct FunctionTable {
     /// Shared again, inside the table: renewing the version of a table another
     /// interpreter (a thread clone) still holds copies only this struct, not
     /// the map -- see [`Self::renew_version`].
-    map: std::sync::Arc<FunctionMap>,
+    pub(super) map: std::sync::Arc<FunctionMap>,
     version: u64,
+    /// ADR-19845/21203: registrations deferred until their base name is first
+    /// looked up, by base name. `None` while nothing is pending.
+    pub(super) pending: Option<std::sync::Arc<super::function_table_pending::PendingMap>>,
 }
 
 impl Default for FunctionTable {
@@ -116,6 +119,7 @@ impl Default for FunctionTable {
             // registries hold different (if equal) maps, and a shared 0 would
             // let one's memos be served under the other's version.
             version: next_version(),
+            pending: None,
         }
     }
 }
@@ -177,6 +181,7 @@ impl FunctionTable {
     // Cost: O(1).
     #[inline]
     pub(crate) fn get(&self, key: &Symbol) -> Option<&std::sync::Arc<FunctionDef>> {
+        self.debug_assert_key_materialized(key);
         self.map.get(key)
     }
 
@@ -184,6 +189,7 @@ impl FunctionTable {
     // Cost: O(1).
     #[inline]
     pub(crate) fn contains_key(&self, key: &Symbol) -> bool {
+        self.debug_assert_key_materialized(key);
         self.map.contains_key(key)
     }
 
@@ -193,6 +199,7 @@ impl FunctionTable {
     pub(crate) fn iter_all(
         &self,
     ) -> impl Iterator<Item = (&Symbol, &std::sync::Arc<FunctionDef>)> + '_ {
+        self.debug_assert_all_materialized();
         self.map.iter()
     }
 
@@ -200,6 +207,7 @@ impl FunctionTable {
     // Cost: O(n), n = entries in the table.
     #[inline]
     pub(crate) fn keys_all(&self) -> impl Iterator<Item = &Symbol> + '_ {
+        self.debug_assert_all_materialized();
         self.map.keys()
     }
 
@@ -207,6 +215,7 @@ impl FunctionTable {
     // Cost: O(n), n = entries in the table.
     #[inline]
     pub(crate) fn values_all(&self) -> impl Iterator<Item = &std::sync::Arc<FunctionDef>> + '_ {
+        self.debug_assert_all_materialized();
         self.map.values()
     }
 
@@ -214,6 +223,7 @@ impl FunctionTable {
     // Cost: O(1).
     #[inline]
     pub(crate) fn len_all(&self) -> usize {
+        self.debug_assert_all_materialized();
         self.map.len()
     }
 
@@ -423,6 +433,7 @@ impl FromIterator<(Symbol, std::sync::Arc<FunctionDef>)> for FunctionTable {
         Self {
             map: std::sync::Arc::new(iter.into_iter().collect()),
             version: next_version(),
+            pending: None,
         }
     }
 }

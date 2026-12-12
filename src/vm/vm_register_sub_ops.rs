@@ -198,6 +198,11 @@ impl Interpreter {
         idx: u32,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        // ADR-21203: a cache-served mainline's plain routine registers on the
+        // first lookup of its name instead.
+        if self.module.registration_deferral.is_some() && self.try_defer_registration(code, idx) {
+            return Ok(());
+        }
         // mutsu#9111: bind this activation's free-variable aliases, on every
         // execution — a frame-lexical sub derives its definition only once.
         self.bind_lexsub_free_aliases(code, idx, compiled_fns);

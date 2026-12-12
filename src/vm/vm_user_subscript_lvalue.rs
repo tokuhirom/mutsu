@@ -172,7 +172,7 @@ impl Interpreter {
         let present = self
             .routines()
             .functions
-            .keys_all()
+            .keys_materialized()
             .any(|key| key.as_str().contains(op_name));
         let mut bits = if cached_version == version { bits } else { 0 };
         bits |= known_bit | if present { answer_bit } else { 0 };

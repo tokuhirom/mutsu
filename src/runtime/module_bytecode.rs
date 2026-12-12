@@ -319,8 +319,15 @@ impl Interpreter {
         &self,
         body: MainlineBody<'_>,
         slot: &ModuleCodeSlot,
-    ) -> Result<(CompiledCode, CompiledFns, Option<crate::runtime::begin_replay::Plan>), RuntimeError>
-    {
+    ) -> Result<
+        (
+            CompiledCode,
+            CompiledFns,
+            Option<crate::runtime::begin_replay::Plan>,
+            bool,
+        ),
+        RuntimeError,
+    > {
         let (mut compiler, compile_unit) = self.module_mainline_compiler();
         // See `compile_module_mainline_uncached`: the tail value is discarded.
         compiler.unit_tail_discards = true;
@@ -366,6 +373,7 @@ impl Interpreter {
             });
         drop(validation_scans);
         let mut plan = None;
+        let hit = cached.is_some();
         let (mut code, mut fns) = match cached {
             Some((latches, checksum, decoded)) => {
                 trace(slot, "hit");
@@ -445,7 +453,7 @@ impl Interpreter {
         if let MainlineBody::Split(stmts) = body {
             self.inherit_frame_lexical_for_body(stmts, &mut code, &mut fns);
         }
-        Ok((code, fns, plan))
+        Ok((code, fns, plan, hit))
     }
 
     /// `MUTSU_PRECOMP_VERIFY`: the load facts an entry served must equal the

@@ -39,9 +39,12 @@ impl Interpreter {
                 .as_str()
                 .to_string();
             let multi_prefix = format!("{fq}/");
+            self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
+                Symbol::intern(&fq),
+            ));
             let registered = {
                 let registry = self.routines();
-                registry.functions.keys_all().any(|k| {
+                registry.functions.keys_materialized().any(|k| {
                     let ks = k.resolve();
                     (ks == fq || ks.starts_with(&multi_prefix))
                         && !saved_functions_keys.contains(&ks)
