@@ -433,7 +433,7 @@ impl Interpreter {
             // Native typed arrays default their elements to the native type's
             // zero value rather than the (uninstantiable) type object:
             // int -> 0, num -> 0e0, str -> "".
-            if let Some(def) = native_element_default(&info.value_type) {
+            if let Some(def) = crate::native_types::native_element_default(&info.value_type) {
                 return def;
             }
             // Metadata with no element-type constraint (e.g. `:{...}` — an
