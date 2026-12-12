@@ -183,12 +183,19 @@ impl Interpreter {
         module: &str,
         answer: &Value,
     ) -> Result<(), RuntimeError> {
+        let answer = &answer.deref_container();
         let is_compunit = matches!(
             answer.view(),
             ValueView::Instance { class_name, .. } if class_name.resolve() == "CompUnit"
         );
-        if !is_compunit
-            || self.module.world.loaded_modules.read().contains(module)
+        if !is_compunit {
+            return Ok(());
+        }
+        if let Some(unit) = Self::stash_unit_of_compunit(answer) {
+            self.merge_stash_unit(module, &unit);
+            return Ok(());
+        }
+        if self.module.world.loaded_modules.read().contains(module)
             || self.resolve_module_source(module).is_some()
         {
             return Ok(());
@@ -197,14 +204,49 @@ impl Interpreter {
             ValueView::Instance { class_name, .. } => class_name.resolve(),
             _ => "A user repository".to_string(),
         };
-        // TODO(#21291): import from a `CompUnit` whose handle a user
-        // link built itself (`CompUnit::Handle.from-unit`) or that an
-        // off-chain Installation answered; only a unit loaded from a file
-        // through a FileSystem repository is imported from today.
+        // TODO(#21291): import from a `CompUnit` an off-chain Installation
+        // answered; its `need` runs the unit with its symbols hidden and never
+        // marks it loaded.
         Err(RuntimeError::new(format!(
             "{link} answered `need` for {module} with a CompUnit mutsu cannot import from yet: \
-             only a unit a CompUnit::Repository::FileSystem loaded is supported"
+             only a unit a CompUnit::Repository::FileSystem loaded, or one over a \
+             CompUnit::Handle.from-unit stash, is supported"
         )))
+    }
+
+    /// The stash of a `CompUnit` whose handle a repository built over it
+    /// (`CompUnit::Handle.from-unit`).
+    // Cost: O(1).
+    fn stash_unit_of_compunit(compunit: &Value) -> Option<Value> {
+        let ValueView::Instance { attributes, .. } = compunit.view() else {
+            return None;
+        };
+        let handle = attributes.as_map().get("handle")?.deref_container();
+        let ValueView::Instance { attributes, .. } = handle.view() else {
+            return None;
+        };
+        let unit = attributes.as_map().get("unit")?.deref_container();
+        match unit.view() {
+            ValueView::Instance { class_name, .. } if class_name.resolve() == "Stash" => Some(unit),
+            _ => None,
+        }
+    }
+
+    /// Take a unit a repository built over a stash as `module`'s: its
+    /// `GLOBALish` contributions -- the whole stash, `$handle.globalish-package`
+    /// -- are merged into `GLOBAL`, as rakudo's `require` merges them, and the
+    /// module counts as loaded, so the request's load step finds it there.
+    // TODO(#21291): a `use` or a `require` with an import list should import
+    // from the unit's `export-package`; mutsu's import step reads a loaded
+    // module's own registry entries instead.
+    // Cost: O(s), s = the stash's symbols.
+    fn merge_stash_unit(&mut self, module: &str, unit: &Value) {
+        let symbols = Self::stash_entries(unit);
+        for (key, value) in &symbols {
+            self.bind_package_stash_entry("GLOBAL", key, value);
+        }
+        crate::runtime::cow_table_mut(&mut self.module.world.loaded_modules.write_guard())
+            .insert(module.to_string());
     }
 
     /// A built-in link's `need` reached while the chain is consulted for the
