@@ -17,7 +17,9 @@ impl Interpreter {
     ) -> Result<bool, RuntimeError> {
         let checked = match self.unit_lexical_slot(name, Some(name_sym)) {
             Some(slot) if !is_rebind && !val.is_container_ref() => match slot.view() {
-                ValueView::ContainerRef(cell) => self.coerce_container_cell_store(&cell, val.clone())?,
+                ValueView::ContainerRef(cell) => {
+                    self.coerce_container_cell_store(&cell, val.clone())?
+                }
                 _ => return Ok(false),
             },
             _ => val.clone(),
