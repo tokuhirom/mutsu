@@ -260,7 +260,7 @@ impl Interpreter {
                     kind,
                     name_sym,
                     smiley: None,
-                }) if kind != FastParamType::UInt =>
+                }) if !kind.interp_assisted() =>
                 {
                     Some((kind, name_sym))
                 }

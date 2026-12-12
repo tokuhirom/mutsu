@@ -15650,6 +15650,30 @@ pub(crate) enum FastParamType {
     /// `multi infix:<*>(UInt $a, UInt $b --> UInt)` is the shape this admits
     /// (#10110).
     UInt,
+    /// Core's `Numeric` role. A built-in number (`Int`, `Num`, `Rat`,
+    /// `FatRat`, `Complex`, `Bool`) is answered inline; every other shape --
+    /// a type object, an allomorph, an enum, a class that does `Numeric` -- is
+    /// handed to the full type matcher, as for [`Self::UInt`]
+    /// (`Interpreter::light_assisted_check`). Math modules type nearly every
+    /// parameter `Numeric:D` (Math::Splines' `div-z`), which kept each such
+    /// call off the light paths.
+    Numeric,
+    /// Core's `Real` role: as [`Self::Numeric`], except that a `Complex` is
+    /// not one.
+    Real,
+}
+
+impl FastParamType {
+    /// Whether a value of this kind can need the interpreter's type matcher:
+    /// a subset (`UInt`) or a role (`Numeric`, `Real`) that a value outside
+    /// the built-in number shapes can still satisfy. Such a kind is checked
+    /// by `Interpreter::light_assisted_check` at every bind site that has the
+    /// interpreter, and refused by the pure tagged check otherwise.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn interp_assisted(self) -> bool {
+        matches!(self, Self::UInt | Self::Numeric | Self::Real)
+    }
 }
 
 impl FastParamType {
@@ -15668,6 +15692,8 @@ impl FastParamType {
             "num" => Self::NativeNum,
             "Any" | "Mu" => Self::Wild,
             "UInt" => Self::UInt,
+            "Numeric" => Self::Numeric,
+            "Real" => Self::Real,
             n if crate::native_types::is_native_int_type(n) => Self::NativeIntSized,
             _ => return None,
         })
@@ -15722,7 +15748,9 @@ pub(crate) enum TypeSmiley {
 impl TypeSmiley {
     /// Whether a parameter of `kind` may carry a smiley on the light paths:
     /// the boxed concrete kinds, whose every admitted value is either a type
-    /// object (`:U`) or a defined object (`:D`) by its shape alone. `Any`/`Mu`
+    /// object (`:U`) or a defined object (`:D`) by its shape alone, and the
+    /// `Numeric`/`Real` roles, whose admitted values are built-in numbers,
+    /// type objects and objects, each as plainly one or the other. `Any`/`Mu`
     /// (any value at all), `UInt` (a subset) and the native kinds (no type
     /// objects) keep the general binder.
     // Cost: O(1).
@@ -15734,6 +15762,8 @@ impl TypeSmiley {
                 | FastParamType::Num
                 | FastParamType::Bool
                 | FastParamType::Rat
+                | FastParamType::Numeric
+                | FastParamType::Real
         )
     }
 
