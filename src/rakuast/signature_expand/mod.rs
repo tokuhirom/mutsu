@@ -532,4 +532,3 @@ mod destructure_group_tests {
         assert!(matches!(bare, Stmt::SyntheticBlock(_)), "{bare:?}");
     }
 }
-
