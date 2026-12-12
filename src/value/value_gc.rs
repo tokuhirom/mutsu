@@ -680,6 +680,9 @@ impl Trace for ArrayData {
         if let Some(tail) = &self.lazy_tail {
             tail.source.gc_trace(visit);
         }
+        if let Some(composition) = self.composition.get() {
+            visit(&composition.erased());
+        }
     }
 
     fn drop_gc_edges(&mut self) {
@@ -691,6 +694,7 @@ impl Trace for ArrayData {
         self.native = None;
         self.default = None;
         self.lazy_tail = None;
+        self.composition.clear();
     }
 }
 
@@ -754,12 +758,16 @@ impl Trace for HashData {
         if let Some(d) = &self.default {
             d.gc_trace(visit);
         }
+        if let Some(composition) = self.composition.get() {
+            visit(&composition.erased());
+        }
     }
 
     fn drop_gc_edges(&mut self) {
         self.map.clear();
         self.original_keys = None;
         self.default = None;
+        self.composition.clear();
     }
 }
 

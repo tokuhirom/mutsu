@@ -1,0 +1,120 @@
+//! The role composition an `Array`/`Hash` node carries after `does`
+//! (ADR-20967 §3.1).
+//!
+//! In Rakudo `@a does R` reblesses the aggregate object itself, so every
+//! holder of that object sees the role. mutsu's aggregate object is the
+//! `Gc<ArrayData>` / `Gc<HashData>` node that every holder shares, so the
+//! composition lives on the node, in this slot. `None` is a plain aggregate of
+//! the node's declared kind.
+//!
+//! ## The slot follows the node's identity
+//!
+//! The composition belongs to one Raku object, exactly as the node's
+//! [`WhichId`](super::which_id::WhichId) does, and it is copied by exactly the
+//! same rule:
+//!
+//! - Rust `Clone` of the node yields an empty slot, as `WhichId::clone` yields
+//!   a fresh identity. Every `ArrayData`/`HashData` clone is a new Raku object:
+//!   a list assignment into a fresh container, a coercion that returns a new
+//!   object (`.Array`, `.List`, `.Hash`), a slice, a `Gc::make_mut`
+//!   copy-on-write rebuild (which `.WHICH` already reports as a new object).
+//!   None of them may inherit the role.
+//! - A copy that keeps the node's identity keeps its composition: the
+//!   `adopt_state_from` assignment into an existing container
+//!   (`@!a = ...` through an accessor) keeps the destination's identity and
+//!   so the destination's composition, as `@a = ...` keeps `@a`'s role in
+//!   Rakudo.
+//! - Raku's `.clone` keeps the composition with a fresh copy of the overrides
+//!   node, so the clone's role attributes are its own (ADR-11827 §2.3). That
+//!   is a deliberate act of the `.clone` method, not of Rust `Clone`.
+//!
+//! The collector traces the slot as an ordinary edge of the node
+//! (`impl Trace for ArrayData` / `HashData`).
+
+use crate::gc::Gc;
+use crate::value::MixinOverrides;
+
+/// See the module docs. One pointer-sized word (the `Gc` niche).
+#[derive(Debug, Default)]
+pub(crate) struct NodeComposition(Option<Gc<MixinOverrides>>);
+
+impl NodeComposition {
+    /// The overrides composed onto this node, if any.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn get(&self) -> Option<&Gc<MixinOverrides>> {
+        self.0.as_ref()
+    }
+
+    /// Store a composition on the node (ADR-20967 §3.2).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn set(&mut self, overrides: Gc<MixinOverrides>) {
+        self.0 = Some(overrides);
+    }
+
+    /// Drop the composition: the collector breaking the edge, or a node
+    /// reused as a plain aggregate.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn clear(&mut self) {
+        self.0 = None;
+    }
+}
+
+/// A clone of the node is a new Raku object: it never inherits the role. See
+/// the module docs.
+impl Clone for NodeComposition {
+    fn clone(&self) -> Self {
+        Self(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NodeComposition;
+    use crate::value::{ArrayData, HashData, MixinOverrides, ValueMap};
+
+    fn composed() -> NodeComposition {
+        let mut slot = NodeComposition::default();
+        slot.set(crate::gc::Gc::new(MixinOverrides::new(ValueMap::default())));
+        slot
+    }
+
+    #[test]
+    fn the_slot_is_one_word() {
+        assert_eq!(std::mem::size_of::<NodeComposition>(), 8);
+    }
+
+    #[test]
+    fn a_clone_of_the_node_is_a_new_plain_object() {
+        let mut array = ArrayData::new(Vec::new());
+        array.composition = composed();
+        assert!(array.composition.get().is_some());
+        assert!(array.clone().composition.get().is_none());
+
+        let mut hash = HashData::default();
+        hash.composition = composed();
+        assert!(hash.clone().composition.get().is_none());
+    }
+
+    #[test]
+    fn adopting_state_keeps_the_destinations_composition() {
+        let mut dst = ArrayData::new(Vec::new());
+        dst.composition = composed();
+        dst.adopt_state_from(&ArrayData::new(vec![crate::value::Value::int(1)]));
+        assert!(dst.composition.get().is_some());
+        assert_eq!(dst.len(), 1);
+
+        let mut plain = ArrayData::new(Vec::new());
+        let mut src = ArrayData::new(Vec::new());
+        src.composition = composed();
+        plain.adopt_state_from(&src);
+        assert!(plain.composition.get().is_none());
+
+        let mut hdst = HashData::default();
+        hdst.composition = composed();
+        hdst.adopt_state_from(&HashData::default());
+        assert!(hdst.composition.get().is_some());
+    }
+}
