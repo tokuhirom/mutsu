@@ -17,4 +17,4 @@ is-deeply %h{$c}, Any, 'and misses';
 nok %h{$c}:exists, ':exists answers False';
 
 my $d = @empty.shift;
-throws-like { %h{$d} }, X::Cannot::Empty, 'an unhandled Failure key still throws';
+throws-like { my $x = %h{$d} }, X::Cannot::Empty, 'an unhandled Failure key still throws';
