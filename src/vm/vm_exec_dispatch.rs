@@ -4991,6 +4991,7 @@ impl Interpreter {
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices (see
             // exec_index_op_with_positional).
             OpCode::Index { is_positional } => {
+                self.view_composed_aggregate_operand(1);
                 if self.rw_return_context {
                     self.exec_index_autovivify_lazy_op(true, *is_positional)?;
                 } else {
@@ -5001,6 +5002,7 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index; otherwise as Index.
             OpCode::IndexVarRef { is_positional } => {
+                self.view_composed_aggregate_operand(1);
                 self.exec_index_var_ref_op(*is_positional)?;
                 *ip += 1;
             }
@@ -5016,6 +5018,7 @@ impl Interpreter {
             }
             // Cost: O(1) (element cell for a single index), otherwise as Index.
             OpCode::IndexArgRef(mark) => {
+                self.view_composed_aggregate_operand(1);
                 self.exec_index_arg_ref_op(code, mark)?;
                 *ip += 1;
             }
