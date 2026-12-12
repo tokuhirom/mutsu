@@ -79,7 +79,7 @@ impl Interpreter {
     // Cost: O(1) with no session; otherwise O(d), d = EVAL nesting of `unit`
     // (at most 64).
     pub(crate) fn unit_in_repl_session(&self, unit: Symbol) -> bool {
-        if self.repl_compiler.session_units.is_empty() {
+        if self.eval.repl_compiler.session_units.is_empty() {
             return false;
         }
         let mut unit = Some(unit);
@@ -87,7 +87,7 @@ impl Interpreter {
             let Some(sym) = unit else {
                 return false;
             };
-            if self.repl_compiler.session_units.contains(&sym) {
+            if self.eval.repl_compiler.session_units.contains(&sym) {
                 return true;
             }
             unit = crate::runtime::eval_unit_parent(sym);
@@ -101,7 +101,7 @@ impl Interpreter {
     // Cost: O(1) with no session or for a name the main program did not
     // declare; otherwise `unit_in_repl_session`.
     pub(crate) fn main_type_hidden_in_unit(&self, unit: Symbol, name: Symbol) -> bool {
-        !self.repl_compiler.session_units.is_empty()
+        !self.eval.repl_compiler.session_units.is_empty()
             && self
                 .module
                 .world.module_visibility.read()
@@ -129,7 +129,7 @@ impl Interpreter {
     /// [`Self::main_type_hidden_in_unit`] for the code chunk running now.
     // Cost: as `main_type_hidden_in_unit`.
     pub(crate) fn main_type_hidden_in_code(&self, code: &CompiledCode, name: Symbol) -> bool {
-        !self.repl_compiler.session_units.is_empty()
+        !self.eval.repl_compiler.session_units.is_empty()
             && self.main_type_hidden_in_unit(self.unit_of_source_sym(code.source_file), name)
     }
 

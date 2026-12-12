@@ -15,6 +15,7 @@ pending_call_topic_bare
 pending_call_topic_source
 pending_caller_var_writeback
 pending_dispatch_error
+pending_eval_context_routine
 pending_local_updates
 pending_raw_invocant
 pending_runtime_name_writes

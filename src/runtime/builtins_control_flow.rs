@@ -455,7 +455,7 @@ impl Interpreter {
         // This is used when exit() is called from a `start` block or
         // signal handler -- the main thread may be blocked in sleep()
         // and needs to wake up.
-        if !self.nested_mode {
+        if !self.eval.nested_mode {
             set_global_exit_flag(code);
             // `exit` terminates the PROCESS in raku, wherever it is called,
             // and the process runs its END phasers on the way out. Those

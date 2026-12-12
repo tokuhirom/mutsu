@@ -1994,20 +1994,6 @@ impl StaticCallSite {
 /// `make_mut` under an active share would then copy the table on every write.
 pub struct Interpreter {
     env: Env,
-    /// Body fingerprints (see [`crate::ast::function_body_fingerprint`]) of MAIN
-    /// candidates declared `is hidden-from-USAGE`. Such a candidate is skipped
-    /// when generating the usage message (but still participates in dispatch).
-    main_hidden_from_usage: std::sync::Arc<std::collections::HashSet<u64>>,
-    /// Set once the program explicitly calls `RUN-MAIN`. When set, the implicit
-    /// end-of-program `MAIN` dispatch is suppressed: a program that drives MAIN
-    /// itself via `RUN-MAIN` (as the `S06-other/main-refactored` spec does) must
-    /// not have mutsu re-run MAIN a second time — Rakudo has no separate implicit
-    /// dispatch, `RUN-MAIN` *is* the mechanism.
-    explicit_run_main: bool,
-    /// When true, `exit` sets the `halted` flag instead of calling
-    /// `std::process::exit()`.  Used by in-process `is_run` so that
-    /// the nested interpreter does not kill the parent process.
-    pub(crate) nested_mode: bool,
     /// The compilation unit whose code is executing right now. Saved and
     /// restored around every compiled-routine call, and around every `EVAL`, so
     /// it names the unit the running code was COMPILED in rather than anything
@@ -2146,14 +2132,10 @@ pub struct Interpreter {
     /// compiling the EVAL unit's mainline. `None` means either no `context`
     /// argument was passed at all, or it carried no routine identity — both
     /// leave the ambient `enclosing_routine_exists()`-driven classification
-    /// unchanged. Saved/restored around the `EVAL` call, since a nested EVAL sets and restores its
-    /// own.
+    /// unchanged. Saved/restored around the `EVAL` call, since a nested EVAL
+    /// sets and restores its own. A `handoff` side channel (an implicit
+    /// argument of the EVAL compile), left for ADR-10779 D3.
     pending_eval_context_routine: Option<EvalContextRoutineState>,
-    /// State behind `nqp::getcomp("Raku")`'s compiler object and the
-    /// `nqp::ctx` family: the persistent eval contexts a REPL keeps between
-    /// `.eval` calls (ADR-0122, `runtime::repl_compiler`). Boxed: it is
-    /// idle in almost every program, and `Interpreter` lives on the stack.
-    pub(crate) repl_compiler: Box<repl_compiler::ReplCompilerState>,
     /// The subset of [`Self::pending_caller_var_writeback`] that came from a write
     /// whose TARGET NAME was resolved at RUN TIME — `$::($n) = v`, `::('$x') = v`,
     /// an assignment inside an `EVAL`'d snippet. Only these names are carried
@@ -2208,8 +2190,6 @@ pub struct Interpreter {
     /// Recursion guards for `.raku`/`.gist` renders of self-referencing
     /// structures (the `guards` subsystem, ADR-10779).
     pub(crate) raku_cycle_guards: raku_cycle_guards::RakuCycleGuards,
-    /// Last expression value from VM execution, used by REPL for auto-display.
-    pub(crate) last_value: Option<Value>,
     /// Pending env updates from regex code blocks, to be synced to VM locals.
     pub(crate) pending_local_updates: Vec<(String, Value)>,
 
@@ -2422,6 +2402,8 @@ pub struct Interpreter {
     /// Topic, given/when and for/loop bookkeeping (the `topic` subsystem,
     /// ADR-10779).
     pub(crate) topic_state: topic_state::TopicState,
+    /// The `eval` subsystem (ADR-10779): EVAL/REPL/MAIN state.
+    pub(crate) eval: eval_state::EvalState,
     /// Control flow, exceptions, phasers and program exit (the `control`
     /// subsystem, ADR-10779).
     pub(crate) control: control_state::ControlState,
@@ -3036,7 +3018,7 @@ mod tests {
         let mut interp = Interpreter::new();
         // A REPL line's tail is its value; a program's tail is sunk.
         interp.run_value_tail("3 + 4").unwrap();
-        assert_eq!(interp.last_value, Some(Value::int(7)));
+        assert_eq!(interp.eval.last_value, Some(Value::int(7)));
     }
 
     #[test]
@@ -3045,7 +3027,7 @@ mod tests {
         interp.run("say 42").unwrap();
         // say is a statement (Stmt::Say), not an expression, so no last_value
         // The REPL uses output detection instead for say/print
-        assert!(interp.last_value.is_none());
+        assert!(interp.eval.last_value.is_none());
     }
 
     #[test]

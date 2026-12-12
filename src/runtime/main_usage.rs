@@ -49,7 +49,7 @@ impl Interpreter {
             .enumerate()
             .filter(|(_, (def, _))| {
                 !self
-                    .main_hidden_from_usage
+                    .eval.main_hidden_from_usage
                     .contains(&def.body_fingerprint())
             })
             .map(|(idx, (def, is_multi))| {

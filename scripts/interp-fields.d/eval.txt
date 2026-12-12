@@ -1,7 +1,8 @@
+# ADR-10779 eval subsystem: EvalState (src/runtime/eval_state.rs).
+eval
 # Existing Interpreter fields classified as eval by ADR-10779 D2.
 explicit_run_main
 last_value
 main_hidden_from_usage
 nested_mode
-pending_eval_context_routine
 repl_compiler
