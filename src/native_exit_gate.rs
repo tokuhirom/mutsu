@@ -44,9 +44,12 @@ thread_local! {
     static DEPTH: Cell<usize> = const { Cell::new(0) };
 }
 
-/// Proof that the holding thread may be executing native code.
+/// Proof that the holding thread may be executing native code. Only the
+/// NativeCall FFI (`feature = "libffi"`) calls native code.
+#[cfg(feature = "libffi")]
 pub(crate) struct NativeCallGuard(());
 
+#[cfg(feature = "libffi")]
 impl NativeCallGuard {
     /// Register a native call about to start. Parks the thread forever when the
     /// process is already exiting.
@@ -68,6 +71,7 @@ impl NativeCallGuard {
     }
 }
 
+#[cfg(feature = "libffi")]
 impl Drop for NativeCallGuard {
     fn drop(&mut self) {
         DEPTH.with(|d| d.set(d.get() - 1));
@@ -75,6 +79,7 @@ impl Drop for NativeCallGuard {
     }
 }
 
+#[cfg(feature = "libffi")]
 fn park_forever() -> ! {
     loop {
         std::thread::park();
@@ -136,6 +141,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(feature = "libffi")]
     fn nested_calls_count_and_release() {
         let a = NativeCallGuard::enter();
         let b = NativeCallGuard::enter();
