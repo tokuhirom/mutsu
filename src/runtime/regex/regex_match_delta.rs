@@ -29,15 +29,15 @@ pub(super) fn group_merge_delta(mut inner_caps: RegexCaptures) -> RegexCaptures 
 }
 
 /// `( ... )`: the inner captures become this group's sub-Match (`$/[0]<name>`),
-/// deliberately NOT merged into the parent's top-level named map.
+/// deliberately NOT merged into the parent's top-level named map. A `make`
+/// inside stays on the group's own Match too (`$0.made`), not the parent's:
+/// a capture group is its own cursor in rakudo (#21388).
 pub(super) fn capture_group_delta(
     pos: usize,
     end: usize,
     inner_caps: RegexCaptures,
 ) -> RegexCaptures {
     let mut new_caps = RegexCaptures::default();
-    let mut inner_caps = inner_caps;
-    super::regex_helpers::adopt_inline_ast(&mut new_caps, &mut inner_caps);
     new_caps.extend_regex_vars(inner_caps.regex_vars().clone());
     let mut subcap = inner_caps;
     let (from, to) = capture_group_span(&mut subcap, pos, end);
