@@ -2394,7 +2394,8 @@ impl Interpreter {
     /// `CallMethodMut` dispatches, read off the receiver below the `arity`
     /// arguments on the stack. A modified call (`.^perl`, `.+perl`) keeps its
     /// name.
-    // Cost: O(1) for every name but `perl`; see `Interpreter::perl_as_raku`.
+    // Cost: O(1) for every name but `perl` and `raku`; see
+    // `Interpreter::perl_as_raku`.
     pub(super) fn perl_as_raku_name<'a>(
         &mut self,
         name: MethodName<'a>,
@@ -2402,7 +2403,9 @@ impl Interpreter {
         arity: u32,
     ) -> MethodName<'a> {
         if modifier_idx.is_some()
-            || (name.sym != crate::symbol::wk::perl() && name.raw != "Mu::perl")
+            || (name.sym != crate::symbol::wk::perl()
+                && name.sym != crate::symbol::wk::raku()
+                && name.raw != "Mu::perl")
         {
             return name;
         }

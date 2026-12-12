@@ -223,6 +223,14 @@ impl Interpreter {
         if !((method == "raku" || gist_default) && args.is_empty()) {
             return None;
         }
+        // Rakudo's `Mu.raku` answers a user `perl` (kept for code written
+        // before `raku`): a class or role that declares only `perl` renders
+        // through it under `.raku`, the default `.gist` and as a nested
+        // attribute value. A user `raku` is more specific and never reaches
+        // this base.
+        if self.user_perl_in_reach(target) {
+            return Some(self.call_method_with_values(target.clone(), "perl", vec![]));
+        }
         if let Some(base) = attributes.rakuast_base()
             && let ValueView::RakuAst(node) = base.view()
         {
