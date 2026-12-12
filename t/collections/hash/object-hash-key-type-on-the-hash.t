@@ -6,7 +6,7 @@ use Test;
 # routine's own same-named hash keeps its own. Every expectation was checked
 # against rakudo 2026.11.
 
-plan 12;
+plan 13;
 
 sub key-types(%h) { %h.keys.map({ .^name }).sort.unique.join(',') }
 
@@ -48,3 +48,7 @@ sub param(%x) { %x{9} = 1 }
 my %q{Int};
 param(%q);
 is key-types(%q), 'Int', 'a store through a parameter keys by the argument hash';
+
+my %allo{Any} = Int, IntStr;
+sub allo(\v) { %allo{v.WHAT}.^name }
+is allo(1), 'IntStr', 'an initialized object hash a hoisted sub reads keeps type-object keys';

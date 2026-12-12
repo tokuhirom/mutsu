@@ -109,12 +109,24 @@ impl Interpreter {
         name: &str,
     ) -> Option<String> {
         match decl {
-            Some((_, idx)) if name.starts_with('%') => {
-                crate::runtime::hash_key_type_of(&self.locals[idx])
-            }
+            Some((_, idx)) if name.starts_with('%') => self.declared_slot_hash_key_type(idx, name),
             Some(_) => None,
             None => self.var_hash_key_constraint(name),
         }
+    }
+
+    /// The key type of the hash the declared slot `idx` (named `name`) holds.
+    /// A declaration's store can find its slot emptied: the declaration
+    /// bookkeeping clears a slot that held a cell, such as the one a hoisted
+    /// sub seeded for it (#9911), whose binding then lives in the env alone.
+    /// A slot that holds no hash therefore asks the binding by name.
+    // Cost: O(1) for a slot holding a hash; else O(d), d = env tiers walked.
+    fn declared_slot_hash_key_type(&self, idx: usize, name: &str) -> Option<String> {
+        let held = &self.locals[idx];
+        if held.with_deref(|v| matches!(v.view(), crate::value::ValueView::Hash(..))) {
+            return crate::runtime::hash_key_type_of(held);
+        }
+        crate::runtime::hash_key_type_of(self.env().get(name)?)
     }
 
     /// The constraint a store into `code`'s slot `idx` (named `name`)
@@ -174,8 +186,8 @@ impl Interpreter {
         if !name.starts_with('%') {
             return None;
         }
-        if code.declares_slot(idx) {
-            return crate::runtime::hash_key_type_of(self.locals.get(idx)?);
+        if code.declares_slot(idx) && idx < self.locals.len() {
+            return self.declared_slot_hash_key_type(idx, name);
         }
         let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
         loan_env!(self, var_hash_key_constraint_sym(name, sym))

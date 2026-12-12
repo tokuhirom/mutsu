@@ -1766,7 +1766,16 @@ impl Interpreter {
                 && !bound_by_sibling_lexical
                 && matches!(self.locals[idx].view(), ValueView::ContainerRef(_))
             {
-                self.locals[idx] = Value::NIL;
+                // An object hash's key type lives on its hash (#21148): the
+                // cleared slot keeps an empty hash that still carries it, for
+                // the store's coercion and tagging below to read.
+                self.locals[idx] = match &old_hash_key_type {
+                    Some(key_type) => Value::hash(crate::value::HashData {
+                        key_type: Some(key_type.clone()),
+                        ..Default::default()
+                    }),
+                    None => Value::NIL,
+                };
             }
         }
 
