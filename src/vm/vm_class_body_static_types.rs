@@ -37,11 +37,7 @@ impl Interpreter {
         // Record the lanes per class, for `inject_class_body_statics` to put
         // back on method entry, and restore them like the scalar's.
         if bare.starts_with(['@', '%']) {
-            let mut lanes = vec![Self::type_meta_key_for_sym(sym)];
-            if bare.starts_with('%') {
-                lanes.push(Self::hash_key_meta_key_for_sym(sym));
-            }
-            for key in lanes {
+            for key in [Self::type_meta_key_for_sym(sym)] {
                 if let Some(ValueView::Str(tc)) = self.env().get_sym(key).map(Value::view) {
                     let tc = tc.as_str().to_owned();
                     self.lexicals.class_body_static_types.write(|t| {

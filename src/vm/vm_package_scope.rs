@@ -69,13 +69,7 @@ impl Interpreter {
             .flat_map(|lexicals| lexicals.split('\n').map(Symbol::intern))
             .chain(declared.iter().copied())
             .filter(|decl| decl.as_str().starts_with(['@', '%']))
-            .flat_map(|decl| {
-                let mut lanes = vec![Self::type_meta_key_for_sym(decl)];
-                if decl.as_str().starts_with('%') {
-                    lanes.push(Self::hash_key_meta_key_for_sym(decl));
-                }
-                lanes
-            })
+            .map(Self::type_meta_key_for_sym)
             .collect();
         let outer_lanes: Vec<(Symbol, Option<Value>)> = body_lanes
             .iter()
@@ -269,9 +263,6 @@ impl Interpreter {
                 });
                 let sym = Symbol::intern(bare);
                 lane_keys.push(Self::type_meta_key_for_sym(sym));
-                if bare.starts_with('%') {
-                    lane_keys.push(Self::hash_key_meta_key_for_sym(sym));
-                }
             }
         }
         if !lane_keys.is_empty() {

@@ -1254,6 +1254,14 @@ impl Interpreter {
         // Check if we're trying to write to a private instance attribute (!attr)
         // when self is a type object (not an instance). Raku says this should die.
         let local_name = &code.locals[idx];
+        // The key type of the object hash the slot holds, read before the
+        // declaration bookkeeping below can clear the slot: it travels on the
+        // hash, and the assigned contents take it over (#21148).
+        let old_hash_key_type = if local_name.starts_with('%') {
+            crate::runtime::hash_key_type_of(&self.locals[idx])
+        } else {
+            None
+        };
         if local_name.starts_with('!')
             && local_name.len() > 1
             && let Some(self_val) = self.get_env_self()
@@ -3793,7 +3801,8 @@ impl Interpreter {
                 },
                 value_type,
                 key_type: if name.starts_with('%') {
-                    self.slot_hash_key_constraint(code, idx, name, name_sym)
+                    old_hash_key_type
+                        .or_else(|| self.slot_hash_key_constraint(code, idx, name, name_sym))
                 } else {
                     None
                 },

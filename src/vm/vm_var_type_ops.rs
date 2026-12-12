@@ -40,7 +40,7 @@ impl Interpreter {
         let name_sym = code.const_sym(name_idx);
         let raw_constraint: &str = Self::const_str(code, tc_idx);
         let type_key = Interpreter::type_meta_key_for_sym(name_sym);
-        self.save_type_meta_for_scope_exit(name, name_sym, type_key);
+        self.save_type_meta_for_scope_exit(type_key);
         // Empty constraint = CLEAR: an untyped expression-position
         // declaration dropping a stale same-named constraint (the
         // compiler never emits an empty string for a real type).
@@ -153,6 +153,9 @@ impl Interpreter {
         } else {
             self.loan_env_for(|i| i.set_var_type_constraint_decl(name, name_sym, &constraint));
         }
+        // An object hash's declaration tags its slot's hash last (below).
+        let decl_hash_constraint = (!hoisted && name.starts_with('%') && constraint.contains('{'))
+            .then(|| constraint.to_string());
         // For scalar variables, if the current value is Nil, set it to the type object.
         // Exception: if the constraint is "Nil", keep the value as Nil
         // (the Nil type object is Nil itself, not the Package "Nil").
@@ -309,14 +312,15 @@ impl Interpreter {
             .then(|| self.get_env_with_main_alias(name))
             .flatten()
         {
+            // The declaration's own key part: the key type has no name-keyed
+            // record to read back (#21148).
+            let key_type = Interpreter::container_constraint_parts(name, &constraint)
+                .key_type
+                .map(str::to_string);
             let info = crate::runtime::ContainerTypeInfo {
                 value_type: loan_env!(self, var_type_constraint(name))
                     .unwrap_or_else(|| constraint.into_owned()),
-                key_type: if name.starts_with('%') {
-                    loan_env!(self, var_hash_key_constraint(name))
-                } else {
-                    None
-                },
+                key_type,
                 declared_type: None,
             };
             // Hashes embed metadata in `HashData`; write the tagged value
@@ -327,8 +331,86 @@ impl Interpreter {
             self.set_env_with_main_alias(name, tagged.clone());
             self.update_local_if_exists(code, name, &tagged);
         }
+        // Last, after the container tagging above: that step can put the
+        // binding a by-name lookup found (an outer scope's same-named hash)
+        // into the slot, and the declaration's own hash replaces it here.
+        if let Some(constraint) = decl_hash_constraint {
+            self.seed_decl_hash_key_type(code, *ip, name_idx, name, &constraint);
+        }
         *ip += 1;
         Ok(())
+    }
+
+    /// Tag the hash an object-hash declaration (`my %h{Int}`) starts with by
+    /// its key type. The key type has no name-keyed record (#21148): the
+    /// declaration's own store (`SetLocalDecl`) and every later one read it
+    /// off the hash the slot holds, so the slot must hold a tagged hash before
+    /// that store runs, which also writes the env binding from it. A
+    /// declaration with no slot tags its env binding instead.
+    // Cost: O(n), n = entries of the hash the variable already holds (the
+    // `.WHICH` re-key of `tag_container_metadata`); O(1) for a fresh one.
+    fn seed_decl_hash_key_type(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        name_idx: u32,
+        name: &str,
+        constraint: &str,
+    ) {
+        let parts = Interpreter::container_constraint_parts(name, constraint);
+        if parts.key_type.is_none() {
+            return;
+        }
+        let info = parts.into_owned();
+        let slot = ip
+            .checked_sub(1)
+            .and_then(|previous| match code.ops.get(previous) {
+                Some(OpCode::SetVarDynamic {
+                    name_idx: preceding_name,
+                    local_slot: Some(slot),
+                    ..
+                }) if *preceding_name == name_idx => Some(*slot as usize),
+                _ => None,
+            })
+            .or_else(|| self.find_local_slot(code, name))
+            .filter(|&slot| slot < self.locals.len());
+        // A slot that holds no hash yet starts a fresh one: an env lookup by
+        // name would find a caller's or an outer scope's same-named hash. A
+        // cell in the slot is written through only when it is the one a
+        // hoisted sub seeded for this declaration (#9911); any other cell
+        // belongs to another variable, and the slot leaves it. The
+        // declaration's own store writes the env binding from the slot.
+        let current = match slot {
+            Some(slot) => {
+                let held = self.locals[slot].clone();
+                let own_cell = match held.view() {
+                    ValueView::ContainerRef(cell) => self.is_hoist_pending_cell(&cell),
+                    _ => true,
+                };
+                Some(held)
+                    .filter(|v| {
+                        own_cell && matches!(v.deref_container().view(), ValueView::Hash(..))
+                    })
+                    .unwrap_or_else(|| Value::hash(crate::value::HashData::default()))
+            }
+            None => match self.env().get(name) {
+                Some(v) if matches!(v.deref_container().view(), ValueView::Hash(..)) => v.clone(),
+                _ => return,
+            },
+        };
+        let tagged = match current.view() {
+            ValueView::ContainerRef(cell) => {
+                let inner = cell.load();
+                let tagged = self.tag_container_metadata(inner, info);
+                *cell.lock().unwrap_or_else(|e| e.into_inner()) = tagged;
+                current.clone()
+            }
+            _ => self.tag_container_metadata(current, info),
+        };
+        match slot {
+            Some(slot) => self.locals[slot] = tagged,
+            None => self.set_env_with_main_alias(name, tagged),
+        }
     }
 
     /// Whether the declaration constraint at constant `tc_idx` is a plain
@@ -416,34 +498,21 @@ impl Interpreter {
     /// First write wins (`or_insert`), so a loop body that re-declares on every
     /// iteration still restores the value from before the loop, matching how the
     /// surrounding shadow-restore records a name once per scope.
-    ///
-    /// Only a `%` name can carry hash-key metadata
-    /// (`Interpreter::may_carry_hash_key_meta`), so only it records that key.
-    fn save_type_meta_for_scope_exit(&mut self, name: &str, name_sym: Symbol, type_key: Symbol) {
-        if self.topic_state.loop_local_saved_env.is_empty() {
+    fn save_type_meta_for_scope_exit(&mut self, type_key: Symbol) {
+        // First write wins, so once this scope has recorded the key there is
+        // nothing left to do — and in particular no reason to clone the env
+        // value that `or_insert` would drop again. A loop body that
+        // re-declares on every iteration takes this exit on all but the
+        // first, which is the shape the save exists for (#8898).
+        let Some(scope) = self.topic_state.loop_local_saved_env.last() else {
+            return;
+        };
+        if scope.contains_key(&type_key) {
             return;
         }
-        let hash_key = Interpreter::may_carry_hash_key_meta(name)
-            .then(|| Interpreter::hash_key_meta_key_for_sym(name_sym));
-        for key in std::iter::once(type_key).chain(hash_key) {
-            // First write wins, so once this scope has recorded the key there
-            // is nothing left to do — and in particular no reason to copy the
-            // key's bytes to build the `entry()` argument, nor to clone the
-            // env value that `or_insert` would drop again. A loop body that
-            // re-declares on every iteration takes this exit on all but the
-            // first, which is the shape the save exists for (#8898).
-            if self
-                .topic_state
-                .loop_local_saved_env
-                .last()
-                .is_some_and(|scope| scope.contains_key(&key))
-            {
-                continue;
-            }
-            let prev = self.env().get_sym(key).cloned();
-            if let Some(scope) = self.topic_state.loop_local_saved_env.last_mut() {
-                scope.insert(key, prev);
-            }
+        let prev = self.env().get_sym(type_key).cloned();
+        if let Some(scope) = self.topic_state.loop_local_saved_env.last_mut() {
+            scope.insert(type_key, prev);
         }
     }
 

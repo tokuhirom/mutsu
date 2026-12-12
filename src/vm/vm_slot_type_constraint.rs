@@ -99,16 +99,20 @@ impl Interpreter {
         }
     }
 
-    /// The object-hash key constraint of `name`, slot-first as
-    /// [`Self::decl_type_constraint`].
-    // Cost: O(1) expected for a held slot; else `var_hash_key_constraint`'s probe.
+    /// The object-hash key constraint of `name`: the key type of the hash
+    /// the declaring slot holds when the store holds one, else of the hash the
+    /// name resolves to (#21148).
+    // Cost: O(1) for a held slot; else `var_hash_key_constraint`'s lookup.
     pub(crate) fn decl_hash_key_constraint(
         &self,
         decl: StoreDecl<'_>,
         name: &str,
     ) -> Option<String> {
         match decl {
-            Some(_) => self.own_var_hash_key_constraint_sym(Symbol::intern(name)),
+            Some((_, idx)) if name.starts_with('%') => {
+                crate::runtime::hash_key_type_of(&self.locals[idx])
+            }
+            Some(_) => None,
             None => self.var_hash_key_constraint(name),
         }
     }
@@ -156,11 +160,10 @@ impl Interpreter {
     }
 
     /// The object-hash key type a store into `code`'s slot `idx` (named
-    /// `name`) checks against: a slot the code declares reads only the
-    /// running frame's record (and the unit's own lane), any other slot asks
-    /// by name through the whole lookup.
-    // Cost: O(1) expected for a slot the code declares; else
-    // `var_hash_key_constraint_sym`'s probe, O(d), d = the env tiers walked.
+    /// `name`) checks against: the key type of the hash a slot the code
+    /// declares holds, else of the hash the name resolves to (#21148).
+    // Cost: O(1) for a slot the code declares; else
+    // `var_hash_key_constraint_sym`'s lookup, O(d), d = the env tiers walked.
     pub(super) fn slot_hash_key_constraint(
         &mut self,
         code: &CompiledCode,
@@ -168,10 +171,13 @@ impl Interpreter {
         name: &str,
         name_sym: Option<Symbol>,
     ) -> Option<String> {
-        let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
-        if code.declares_slot(idx) {
-            return self.own_var_hash_key_constraint_sym(sym);
+        if !name.starts_with('%') {
+            return None;
         }
+        if code.declares_slot(idx) {
+            return crate::runtime::hash_key_type_of(self.locals.get(idx)?);
+        }
+        let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
         loan_env!(self, var_hash_key_constraint_sym(name, sym))
     }
 

@@ -392,27 +392,10 @@ pub(crate) mod flags {
 /// so the two cannot drift.
 pub(crate) const TYPE_META_PREFIX: &str = "__mutsu_type::";
 
-/// The `__mutsu_hash_key_type::` prefix `flags::SHADOW_META` also marks: an
-/// object hash's declared key type (`my %h{Int}`), which is as much frame
-/// state as its value type (#13139).
-pub(crate) const HASH_KEY_META_PREFIX: &str = "__mutsu_hash_key_type::";
-
 /// Every shadow-metadata prefix, for the consumers that build a subject's
-/// shadow keys (the closure capture's probe and hidden sets). Only a `%` name
-/// can carry the hash-key one ([`shadow_meta_prefixes_for`]).
-pub(crate) const SHADOW_META_PREFIXES: [&str; 2] = [TYPE_META_PREFIX, HASH_KEY_META_PREFIX];
-
-/// The shadow-metadata prefixes a subject spelled `name` can have keys under:
-/// all of them for a `%` name, all but the hash-key one otherwise.
-// Cost: O(1).
-#[inline]
-pub(crate) fn shadow_meta_prefixes_for(name: &str) -> &'static [&'static str] {
-    if name.starts_with('%') {
-        &SHADOW_META_PREFIXES
-    } else {
-        &SHADOW_META_PREFIXES[..1]
-    }
-}
+/// shadow keys (the closure capture's probe and hidden sets). An object
+/// hash's key type had one too until it moved onto the hash (#21148).
+pub(crate) const SHADOW_META_PREFIXES: [&str; 1] = [TYPE_META_PREFIX];
 
 /// The `nqp::` prefix `flags::NQP_OP` marks.
 pub(crate) const NQP_OP_PREFIX: &str = "nqp::";
@@ -515,7 +498,7 @@ fn compute_flags(s: &str) -> u32 {
     if s == "_" {
         f |= flags::ROUTINE_OWNED;
     }
-    if s.starts_with(TYPE_META_PREFIX) || s.starts_with(HASH_KEY_META_PREFIX) {
+    if s.starts_with(TYPE_META_PREFIX) {
         f |= flags::SHADOW_META;
     }
     if s.starts_with(NQP_OP_PREFIX) {
@@ -1656,10 +1639,7 @@ impl Symbol {
     #[inline(never)]
     fn compute_and_store_shadow_meta_subject(self, idx: usize) -> Option<Symbol> {
         let text = self.as_str();
-        let subject = Symbol::intern(
-            text.strip_prefix(TYPE_META_PREFIX)
-                .or_else(|| text.strip_prefix(HASH_KEY_META_PREFIX))?,
-        );
+        let subject = Symbol::intern(text.strip_prefix(TYPE_META_PREFIX)?);
         store_subject(idx, subject);
         Some(subject)
     }
@@ -2223,15 +2203,6 @@ mod tests {
             // not invent one.
             assert_eq!(subject.shadow_meta_subject(), None);
         }
-    }
-
-    #[test]
-    fn hash_key_shadow_meta_has_its_hash_as_subject() {
-        let meta = Symbol::intern(&format!("{HASH_KEY_META_PREFIX}%kh"));
-        assert_eq!(meta.flags() & flags::SHADOW_META, flags::SHADOW_META);
-        assert_eq!(meta.shadow_meta_subject(), Some(Symbol::intern("%kh")));
-        assert_eq!(shadow_meta_prefixes_for("%kh").len(), 2);
-        assert_eq!(shadow_meta_prefixes_for("@kh").len(), 1);
     }
 
     #[test]
