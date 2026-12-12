@@ -4568,22 +4568,22 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         match &code.ops[*ip] {
             // -- Range creation --
-            // Cost: O(1) (a list endpoint numifies to its element count).
+            // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
             OpCode::MakeRange => {
                 self.exec_make_range_op()?;
                 *ip += 1;
             }
-            // Cost: O(1) (a list endpoint numifies to its element count).
+            // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
             OpCode::MakeRangeExcl => {
                 self.exec_make_range_excl_op()?;
                 *ip += 1;
             }
-            // Cost: O(1) (a list endpoint numifies to its element count).
+            // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
             OpCode::MakeRangeExclStart => {
                 self.exec_make_range_excl_start_op()?;
                 *ip += 1;
             }
-            // Cost: O(1) (a list endpoint numifies to its element count).
+            // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
             OpCode::MakeRangeExclBoth => {
                 self.exec_make_range_excl_both_op()?;
                 *ip += 1;
@@ -5612,7 +5612,7 @@ impl Interpreter {
                 ))?;
                 *ip += 1;
             }
-            // Cost: O(1) (lazy Range).
+            // Cost: O(s), s = string endpoint length, plus the operand's FETCH or coercion.
             OpCode::UptoRange => {
                 self.exec_upto_range_op()?;
                 *ip += 1;
