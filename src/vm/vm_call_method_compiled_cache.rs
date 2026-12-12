@@ -530,11 +530,13 @@ impl Interpreter {
         // (`constant G = Point.new(...); multi f(G)`) is a definite-value
         // constraint: every `Point` shares one type key, but only `G` binds.
         // A type alias (`constant HANDLE = uint32`) binds a type object and
-        // stays nominal.
+        // stays nominal, whatever shape the type object has (a class with a
+        // `^parameterize`, a mixin type such as upstream NativeCall's
+        // `CArray`).
         !crate::runtime::utils::is_known_type_constraint(base)
             && self
                 .type_name_binding(base)
-                .is_some_and(|bound| !matches!(bound.view(), crate::value::ValueView::Package(_)))
+                .is_some_and(|bound| crate::runtime::types::value_is_concrete(&bound))
     }
 
     /// Whether a `(class, method)` is a MULTI whose dispatch is purely type+arity
