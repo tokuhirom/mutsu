@@ -153,6 +153,7 @@ mod vm_call_state_seed;
 mod vm_call_zero_param;
 mod vm_core_routine_autothread;
 mod vm_decimal_key;
+pub(crate) mod vm_dispatch_protocol;
 mod vm_eval_unit_capture;
 mod vm_frame_lexical;
 mod vm_frame_type_aliases;

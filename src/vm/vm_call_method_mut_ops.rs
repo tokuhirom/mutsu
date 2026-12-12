@@ -1018,19 +1018,22 @@ impl Interpreter {
         } else {
             target
         };
-        if let Some(err) = Self::failure_print_no_match(method, &target, &args) {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethodmut",
-                "failure-print-nomatch",
-            );
-            return Err(err);
-        }
-        // A `Failure`'s own methods, and the throw of an unhandled one before
-        // native dispatch can mistake it for an ordinary `Cool` value
-        // (`Failure.lines`), `failure_calls.rs`.
-        if let Some(result) = self.failure_own_method(&target, method, &args) {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "failure-own");
-            self.stack.push(result?);
+        // The dispatch protocol steps (junction autothreading, `Failure`,
+        // `Nil`) run before any method is chosen (ADR-21132 D2) -- and before
+        // the plain-method lane and the accessor read, which would otherwise
+        // answer a Failure's attribute without the protocol's verdict.
+        if let Some(answer) = self.dispatch_protocol_steps(
+            crate::vm::vm_dispatch_protocol::ProtocolEntry::CallMethodMut(code),
+            &crate::vm::vm_dispatch_protocol::ProtocolCall {
+                target: &target,
+                method,
+                method_sym,
+                args: &args,
+                modifier,
+                quoted,
+            },
+        )? {
+            self.stack.push(answer);
             return Ok(());
         }
         if method == "value"
@@ -1313,78 +1316,6 @@ impl Interpreter {
                 suggestions,
             ));
         }
-        // A junction's own methods are `Junction`'s rows (ADR-11276 §9.151).
-        if let Some(result) = self.junction_own_method(&target, method, &args) {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "junction-row");
-            self.stack.push(result?);
-            return Ok(());
-        }
-        // Junction auto-threading: thread method calls over junction values
-        if let ValueView::Junction { kind, values } = target.view()
-            && Interpreter::junction_invocant_autothreads(method)
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethodmut",
-                "junction-invocant",
-            );
-            let mut results = Vec::new();
-            // env_dirty substrate (docs/captured-outer-cell-sharing.md §10):
-            // accumulate EVERY eigenstate's by-name caller write. Each eigenstate's
-            // method dispatch records its captured-outer / `our` write into
-            // `pending_rw_writeback_sources`, but the NEXT eigenstate's dispatch
-            // overwrites that buffer, so only the last eigenstate's source survived
-            // to the post-loop drain — a var written only by an EARLIER eigenstate
-            // (`$cnt1` while the last writes `$cnt2`) was lost (double-OFF). Drain
-            // each eigenstate's sources into the retain-on-miss
-            // `pending_caller_var_writeback` so all of them persist; the post-loop
-            // drain then writes every owning caller slot precisely from env (which
-            // already holds the accumulated value).
-            for v in values.iter() {
-                let r = if let Some(threaded) =
-                    self.maybe_autothread_method_args(v, method, &args)?
-                {
-                    threaded
-                } else if let Some(nr) = self.try_native_method(v, method_sym, &args) {
-                    nr?
-                } else {
-                    self.try_compiled_method_or_interpret_sym(v.clone(), method_sym, args.clone())?
-                };
-                results.push(r);
-                let pending: Vec<String> = self
-                    .pending_rw_writeback_sources
-                    .drain(..)
-                    .chain(
-                        self.pending_caller_var_writeback
-                            .drain()
-                            .map(|sym| sym.resolve()),
-                    )
-                    .collect();
-                for name in pending {
-                    self.record_caller_var_writeback(&name);
-                }
-            }
-            let junction_result = Value::junction(kind, results);
-            self.stack.push(junction_result);
-            // Slice F (env<->locals coherence): an invocant junction that threads
-            // a *user* method mutating a captured outer / `our` variable (e.g.
-            // `$junc.a` with `method a { $cnt++ }`) accumulates each eigenstate's
-            // write into env correctly, but the per-call pending writeback only
-            // carries the *last* eigenstate's source — so a different variable
-            // written by an earlier eigenstate (`$cnt1` vs the last `$cnt2`) never
-            // reaches the caller's local slot. This junction path returns before
-            // the normal post-dispatch reconcile, so drain the accumulated
-            // per-eigenstate writebacks into the caller's slots here; env already
-            // holds every eigenstate's accumulated value.
-            self.apply_pending_caller_var_writeback(code);
-            return Ok(());
-        }
-
-        // Junction auto-threading for method arguments (mut variant)
-        if let Some(result) = self.maybe_autothread_method_args(&target, method, &args)? {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "junction-args");
-            self.stack.push(result);
-            return Ok(());
-        }
 
         // .WHO on pseudo-package Package values: build the stash in the Interpreter
         // where we have access to locals (which the interpreter doesn't have).
@@ -1625,47 +1556,6 @@ impl Interpreter {
             _ => target,
         };
 
-        // Pre-dispatch Nil special cases — the same verdicts the scalar
-        // `MethodCall` opcode reaches: warn-and-resume coercions (`$v.Int` /
-        // `$v.Str` on a variable *bound* to Nil warn like `Nil.Int`) and
-        // element-mutator errors. Everything else falls through to normal
-        // dispatch, and the post-dispatch FALLBACK absorb in
-        // `exec_call_method_mut_op` keeps handling genuinely-unknown methods.
-        if modifier.is_none() && target.is_nil() {
-            if let Some(result) = self.nil_own_row(method, &args) {
-                crate::vm::vm_stats::record_dispatch_entry_intercept(
-                    "callmethodmut",
-                    "nil-own-row",
-                );
-                self.stack.push(result?);
-                return Ok(());
-            }
-            if let Some(err) = Self::nil_refused_call(method, &args) {
-                return Err(err);
-            }
-            match crate::vm::vm_call_method_ops::nil_predispatch_verdict(method, &args) {
-                Some(crate::vm::vm_call_method_ops::NilPredispatchVerdict::Error(err)) => {
-                    crate::vm::vm_stats::record_dispatch_entry_intercept(
-                        "callmethodmut",
-                        "nil-predispatch",
-                    );
-                    return Err(err);
-                }
-                Some(crate::vm::vm_call_method_ops::NilPredispatchVerdict::Warn {
-                    message,
-                    resume,
-                }) => {
-                    crate::vm::vm_stats::record_dispatch_entry_intercept(
-                        "callmethodmut",
-                        "nil-predispatch",
-                    );
-                    let resumed = self.raise_resumable_warning(&message, resume)?;
-                    self.stack.push(resumed);
-                    return Ok(());
-                }
-                None => {}
-            }
-        }
         // For .* and .+ modifiers, skip the single-dispatch call and go
         // directly to the all-methods-in-MRO path to avoid double execution.
         match modifier {

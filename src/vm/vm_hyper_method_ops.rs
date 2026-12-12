@@ -1092,30 +1092,22 @@ impl Interpreter {
                         results.push(sub_result);
                     } else if !skip_native
                         && item.is_nil()
-                        && let Some(own) = self.nil_own_row(&method, &item_args)
+                        && let Some((step, answer)) = self.nil_protocol_step(
+                            &method,
+                            &item_args,
+                            crate::vm::vm_dispatch_protocol::NilSteps::VerdictsAndAbsorb,
+                        )
                     {
-                        // `Nil`'s own method (`nil_own.rs`): `(Nil,)».chars`.
-                        results.push(own?);
-                    } else if !skip_native
-                        && item.is_nil()
-                        && let Some(err) = Self::nil_refused_call(&method, &item_args)
-                    {
-                        return Err(err);
-                    } else if !skip_native
-                        && item.is_nil()
-                        && crate::vm::vm_call_method_ops::nil_absorbs_method(&method)
-                    {
-                        // Raku's `Nil.FALLBACK` yields Nil for any method Nil does
-                        // not define, so `(Nil,)».ast` is `(Nil,)` — the same answer
-                        // the scalar `Nil.ast` path already gives. Without this the
-                        // leaf raised "No such method 'ast' for ... 'Any'", which
-                        // silently aborted grammar action methods doing
-                        // `@<op>».ast` over an absent capture (99problems P47).
+                        // The `Nil` protocol steps (ADR-21132 D2), as on the
+                        // scalar call: `(Nil,)».chars` is `Nil`'s own row,
+                        // `(Nil,)».ast` is `Nil.FALLBACK`'s `Nil` -- grammar
+                        // actions doing `@<op>».ast` over an absent capture
+                        // rely on it (99problems P47).
                         crate::vm::vm_stats::record_dispatch_entry_intercept(
                             "hypermethodcall",
-                            "nil-absorb",
+                            step.name(),
                         );
-                        results.push(Value::NIL);
+                        results.push(answer?);
                     } else {
                         let val = if !skip_native {
                             if let Some(native_result) =
@@ -1500,21 +1492,13 @@ impl Interpreter {
                 // see the matching branch in `exec_hyper_method_call_op`.
                 if !skip_native
                     && item.is_nil()
-                    && let Some(own) = self.nil_own_row(method, args)
+                    && let Some((_, answer)) = self.nil_protocol_step(
+                        method,
+                        args,
+                        crate::vm::vm_dispatch_protocol::NilSteps::VerdictsAndAbsorb,
+                    )
                 {
-                    return Ok((own?, item.clone()));
-                }
-                if !skip_native
-                    && item.is_nil()
-                    && let Some(err) = Self::nil_refused_call(method, args)
-                {
-                    return Err(err);
-                }
-                if !skip_native
-                    && item.is_nil()
-                    && crate::vm::vm_call_method_ops::nil_absorbs_method(method)
-                {
-                    return Ok((Value::NIL, item.clone()));
+                    return Ok((answer?, item.clone()));
                 }
                 if !skip_native
                     && let Some(native_result) = self.try_native_method(item, method_sym, args)

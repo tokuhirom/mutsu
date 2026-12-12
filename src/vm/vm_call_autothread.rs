@@ -407,7 +407,6 @@ impl Interpreter {
                 | "unshift"
                 | "append"
                 | "prepend"
-                | "ACCEPTS"
                 | "cmp"
                 | "STORE"
                 | "AT-POS"
@@ -420,10 +419,10 @@ impl Interpreter {
                 | "EXISTS-KEY"
                 | "DELETE-POS"
                 | "DELETE-KEY"
-                // Smartmatch and type checking
+                // Type checks take their argument as `Mu`. (`can` takes a
+                // name, so `$x.can("a" | "b")` threads, as in Rakudo.)
                 | "isa"
                 | "does"
-                | "can"
                 | "FALLBACK"
                 // IO and output
                 | "say"
@@ -700,10 +699,16 @@ impl Interpreter {
             }
         }
         let is_private = method.starts_with('!');
+        // Only a candidate that can bind this many positionals takes the
+        // Junction whole: `multi method m(Int $x)` says nothing about the
+        // second argument of `$o.m("a" | "b", "c" & "d")`, which the
+        // `(Str, Str)` candidate threads.
+        let positional_args = args.iter().filter(|a| !a.is_string_pair_value()).count();
         let mut keep = Vec::with_capacity(indices.len());
         for &idx in indices.iter() {
             let whole = overloads.iter().any(|def| {
                 def.is_private == is_private
+                    && Self::candidate_binds_positional_count(&def.param_defs, positional_args)
                     && self
                         .autothread_indices_for_params(args, &[idx], &def.param_defs)
                         .is_empty()
@@ -713,6 +718,30 @@ impl Interpreter {
             }
         }
         *indices = keep;
+    }
+
+    /// Whether a candidate with parameters `pds` accepts `n` positional
+    /// arguments (its invocant aside): at least its required positionals, and
+    /// at most its positionals unless a slurpy or capture takes the rest.
+    // Cost: O(p), p = parameters.
+    fn candidate_binds_positional_count(pds: &[crate::ast::ParamDef], n: usize) -> bool {
+        let params: Vec<&crate::ast::ParamDef> = pds
+            .iter()
+            .filter(|pd| !pd.is_invocant && !pd.implicit_invocant)
+            .collect();
+        let positional = params.iter().filter(|pd| !pd.named && !pd.is_variadic());
+        let count = positional.clone().count();
+        let required = positional
+            .filter(|pd| !(pd.optional_marker || pd.default.is_some()))
+            .count();
+        let takes_rest = params.iter().any(|pd| {
+            !pd.named
+                && ((pd.slurpy && !pd.name.starts_with('%'))
+                    || pd.double_slurpy
+                    || pd.onearg
+                    || pd.name.starts_with('|'))
+        });
+        n >= required && (takes_rest || n <= count)
     }
 
     /// Whether the proto parameter at positional `idx` is declared `Mu` /
