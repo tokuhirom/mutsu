@@ -3789,6 +3789,10 @@ pub struct RegexAdverbs {
     /// Source-level adverb spellings, retained for `.gist`/`.raku` after the
     /// execution pattern has been normalized with inline modifiers.
     pub(crate) source_adverbs: Option<RegexSourceAdverbs>,
+    /// The pattern as written, for `.gist`/`.raku`, when `pattern` no longer
+    /// spells it: the nested-BEGIN lift takes a `BEGIN` that already ran out
+    /// of the execution text (#20868). `None` shows `pattern`.
+    pub(crate) display_pattern: Option<Arc<str>>,
     /// The defining scope this literal closed over, when its pattern embeds
     /// code — see [`RegexClosure`]. `None` for every ordinary literal.
     pub captured: Option<Arc<ValueMap>>,

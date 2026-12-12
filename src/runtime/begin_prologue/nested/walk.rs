@@ -517,6 +517,11 @@ impl Walker<'_> {
             Expr::Lambda { param, body, .. } => {
                 self.walk_list(body, Self::params_frame([param.clone()], &[]), |_| {})
             }
+            // A regex literal's lifted `BEGIN`s leave its pattern text too,
+            // which the `:g` and `<$r>` matchers compile from (#20868).
+            Expr::RegexLiteral { value, tree } | Expr::MatchRegexTree { value, tree } => {
+                self.lift_literal_begins(value, tree)
+            }
             _ => walk_expr_mut(self, expr),
         }
     }
