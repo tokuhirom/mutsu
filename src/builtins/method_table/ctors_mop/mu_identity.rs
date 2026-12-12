@@ -1,6 +1,6 @@
-//! `Mu.self`, `Mu.defined`, `Mu.DEFINITE`, `Mu.Bool`, `Mu.WHICH`, `Mu.WHERE`
-//! and `Mu.clone` (ADR-11276 slice 5, §9.91): the identity and definedness
-//! answers every receiver reaches by name.
+//! `Mu.self`, `Mu.defined`, `Mu.DEFINITE`, `Mu.Bool`, `Mu.WHICH`, `Mu.WHERE`,
+//! `Mu.WHY` and `Mu.clone` (ADR-11276 slice 5, §9.91): the identity and
+//! definedness answers every receiver reaches by name.
 //!
 //! Rakudo declares them on `Mu`, so a type object, a `Junction`, a code object
 //! and a closed shape answer them as well as a value: `Int.defined` is
@@ -39,6 +39,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("Bool", Handler::Narrow(bool_)),
     row!("WHICH", Handler::Pure(which)),
     row!("WHERE", Handler::Interp(where_in)),
+    row!("WHY", Handler::Interp(why)),
     row!("clone", Handler::Narrow(clone)),
 ];
 
@@ -177,6 +178,18 @@ pub(super) fn where_in(
         return Some(Ok(address));
     }
     where_(target, &[])
+}
+
+/// `Mu.WHY`: the documentation attached to the object or its type, or `Nil`
+/// (`Interpreter::dispatch_why`, which the `.WHY` call answers through too).
+// Cost: as `Interpreter::dispatch_why`.
+pub(crate) fn why(
+    interp: &mut Interpreter,
+    target: &Value,
+    _args: &[Value],
+    _named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    Some(interp.dispatch_why(target))
 }
 
 /// `Mu.WHERE`: Rakudo answers the object's memory address. mutsu's scalars

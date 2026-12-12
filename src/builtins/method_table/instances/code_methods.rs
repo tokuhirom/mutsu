@@ -1,7 +1,11 @@
 //! `Routine`'s `wrap`, `unwrap`, `is-wrapped`, `add_dispatchee`, `candidates`,
-//! `dispatchees`, `rw` and `yada`, and `Code`'s `assuming`, `cando`, `prec`,
-//! `precedence`, `associative` and `is-implementation-detail` (ADR-11276
-//! §9.166).
+//! `dispatchees`, `cando`, `rw` and `yada`, `Block`'s `WHY` and phaser
+//! methods, and `Code`'s `assuming`, `cando`, `prec`, `precedence`,
+//! `associative` and `is-implementation-detail` (ADR-11276 §9.166).
+//!
+//! Rakudo declares `cando` twice: `Routine.cando` answers the candidates of a
+//! routine's whole multi family that bind a capture, `Code.cando` only the code
+//! object itself when its own signature does. A block reaches `Code`'s.
 //!
 //! A code object is a `&name` handle on a routine the registry holds or a
 //! `Sub` carrying its own data, and the two answer each of these methods from
@@ -151,7 +155,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         sub_assuming
     ),
     row!(
-        "Code",
+        "Routine",
         "cando",
         Cando,
         1,
@@ -159,6 +163,14 @@ pub(super) static ROWS: &[MethodRow] = &[
         routine_handle_cando,
         sub_cando
     ),
+    MethodRow {
+        owner: "Code",
+        name: "cando",
+        arity: 1,
+        handler: Handler::Interp(code_cando),
+        flags: ARGS,
+        named: &[],
+    },
     prec_row!("prec", Prec),
     prec_row!("precedence", Precedence),
     prec_row!("associative", Associative),
@@ -196,6 +208,14 @@ pub(super) static ROWS: &[MethodRow] = &[
         named: &[],
     },
     MethodRow {
+        owner: "Block",
+        name: "WHY",
+        arity: 0,
+        handler: Handler::Interp(block_why),
+        flags: NULLARY,
+        named: &[],
+    },
+    MethodRow {
         owner: "Routine",
         name: "yada",
         arity: 0,
@@ -204,6 +224,26 @@ pub(super) static ROWS: &[MethodRow] = &[
         named: &[],
     },
 ];
+
+/// `Code.cando($capture)`: the block itself when its signature binds the
+/// capture.
+// Cost: as `Interpreter::code_cando`.
+fn code_cando(interp: &mut Interpreter, target: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    let ValueView::Sub(_) = target.view() else {
+        return None;
+    };
+    Some(interp.code_cando(target, args.first()?))
+}
+
+/// `Block.WHY`: the declarator documentation attached to the code object, or
+/// `Nil` (`Interpreter::dispatch_why`, the answer of `Mu.WHY` too).
+// Cost: as `Interpreter::dispatch_why`.
+fn block_why(interp: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    if !matches!(target.view(), ValueView::Sub(_)) {
+        return None;
+    }
+    Some(interp.dispatch_why(target))
+}
 
 /// `Block.phasers`: the `Block`s of the phasers of the given name, as a `List`.
 // Cost: as `Interpreter::block_phasers`.
