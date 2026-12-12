@@ -1,5 +1,7 @@
 //! The light call paths' check for a `UInt` constraint
-//! ([`crate::opcode::FastParamType::UInt`], #10110).
+//! ([`crate::opcode::FastParamType::UInt`], #10110), and for the `Numeric` /
+//! `Real` roles, which are checked the same way: inline for a built-in
+//! number, by the type matcher for every other shape.
 //!
 //! `UInt` is core's `subset UInt of Int where { not .DEFINITE or $_ >= 0 }`.
 //! For the values it is almost always given -- a plain `Int`, a big integer or
@@ -23,21 +25,70 @@ impl Interpreter {
         }
     }
 
-    /// Does `val` satisfy a `UInt` parameter or return constraint?
-    // Cost: O(1) for an `Int`/`BigInt`/`Bool`; otherwise O(m) in
+    /// The `Numeric` (or, with `real`, `Real`) answer for a value whose shape
+    /// alone decides it, or `None`: a built-in number is one, a string or a
+    /// list is not, and a type object, an allomorph, an enum value or an
+    /// object is left to the type matcher.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn numeric_inline_answer(val: &Value, real: bool) -> Option<bool> {
+        match val.view() {
+            ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Bool(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..) => Some(true),
+            ValueView::Complex(..) => Some(!real),
+            ValueView::Str(_) | ValueView::Array(..) | ValueView::Hash(_) | ValueView::Nil => {
+                Some(false)
+            }
+            _ => None,
+        }
+    }
+
+    /// The inline answer of an interpreter-assisted kind
+    /// ([`crate::opcode::FastParamType::interp_assisted`]), or `None` when
+    /// only the type matcher can decide `val`.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn assisted_inline_answer(
+        val: &Value,
+        kind: crate::opcode::FastParamType,
+    ) -> Option<bool> {
+        use crate::opcode::FastParamType as T;
+        match kind {
+            T::UInt => Self::uint_inline_answer(val),
+            T::Numeric => Self::numeric_inline_answer(val, false),
+            T::Real => Self::numeric_inline_answer(val, true),
+            _ => None,
+        }
+    }
+
+    /// Does `val` satisfy an interpreter-assisted constraint (`UInt`,
+    /// `Numeric`, `Real`)? The shape decides when it can; the type matcher
+    /// otherwise, so the answer is always the general binder's.
+    // Cost: O(1) for a built-in number; otherwise O(m) in
     // `type_matches_value`, m = the value's type MRO.
-    pub(crate) fn light_uint_check(&mut self, val: &Value) -> bool {
+    pub(crate) fn light_assisted_check(
+        &mut self,
+        val: &Value,
+        kind: crate::opcode::FastParamType,
+        name_sym: Symbol,
+    ) -> bool {
         let val = val.descalarize();
-        match Self::uint_inline_answer(val) {
+        match Self::assisted_inline_answer(val, kind) {
             Some(answer) => answer,
-            None => self.type_matches_value("UInt", val),
+            None => self.type_matches_value(name_sym.as_str(), val),
         }
     }
 
     /// [`Self::fast_type_check_tagged`] for a bind site that has the
-    /// interpreter at hand, so a `UInt` shape the tagged form cannot decide
-    /// inline is decided by the type matcher instead of being refused.
-    // Cost: O(1), or `light_uint_check`'s for a `UInt` constraint.
+    /// interpreter at hand, so a `UInt`/`Numeric`/`Real` shape the tagged form
+    /// cannot decide inline is decided by the type matcher instead of being
+    /// refused.
+    // Cost: O(1), or `light_assisted_check`'s for an assisted constraint.
     #[inline]
     pub(crate) fn light_param_type_check(
         &mut self,
@@ -45,8 +96,8 @@ impl Interpreter {
         kind: crate::opcode::FastParamType,
         name_sym: Symbol,
     ) -> bool {
-        if kind == crate::opcode::FastParamType::UInt {
-            self.light_uint_check(val)
+        if kind.interp_assisted() {
+            self.light_assisted_check(val, kind, name_sym)
         } else {
             Self::fast_type_check_tagged(val, kind, name_sym)
                 || self.light_instance_of_builtin(val, name_sym.as_str())
@@ -64,8 +115,8 @@ impl Interpreter {
 
     /// [`Self::light_return_type_check_tagged`] for the light return check:
     /// `Nil` and a `Failure` pass any return type, and a `UInt` return is
-    /// checked like a `UInt` parameter.
-    // Cost: O(1), or `light_uint_check`'s for a `UInt` return type.
+    /// checked like a `UInt` parameter (and a `Numeric`/`Real` one likewise).
+    // Cost: O(1), or `light_assisted_check`'s for an assisted return type.
     #[inline]
     pub(super) fn light_return_check(
         &mut self,
@@ -73,7 +124,7 @@ impl Interpreter {
         kind: crate::opcode::FastParamType,
         name_sym: Symbol,
     ) -> bool {
-        if kind != crate::opcode::FastParamType::UInt {
+        if !kind.interp_assisted() {
             return Self::light_return_type_check_tagged(val, kind, name_sym);
         }
         if val.is_nil() {
@@ -84,12 +135,12 @@ impl Interpreter {
         {
             return true;
         }
-        self.light_uint_check(val)
+        self.light_assisted_check(val, kind, name_sym)
     }
 
     /// [`Self::fast_type_check`] for a by-name bind site with the interpreter
     /// at hand; see [`Self::light_param_type_check`].
-    // Cost: O(1), or `light_uint_check`'s for a `UInt` constraint.
+    // Cost: O(1), or `light_assisted_check`'s for an assisted constraint.
     pub(super) fn light_type_check_by_name(&mut self, val: &Value, type_name: &str) -> bool {
         // A `:D`/`:U` constraint (`is_fast_type_name` admits one on a boxed
         // concrete base): the base, then the smiley.
@@ -97,8 +148,10 @@ impl Interpreter {
             return self.light_type_check_by_name(val, base)
                 && Self::light_param_smiley_admits(val, smiley);
         }
-        if type_name == "UInt" {
-            self.light_uint_check(val)
+        if let Some(kind) = crate::opcode::FastParamType::of(type_name)
+            && kind.interp_assisted()
+        {
+            self.light_assisted_check(val, kind, Symbol::intern(type_name))
         } else {
             Self::fast_type_check(val, type_name) || self.light_instance_of_builtin(val, type_name)
         }

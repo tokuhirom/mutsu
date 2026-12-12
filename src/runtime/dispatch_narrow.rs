@@ -311,6 +311,14 @@ impl Interpreter {
             // Still a subset after the walk: a cycle, or deeper than the bound.
             return None;
         }
+        // Core's `UInt` is `subset UInt of Int where * >= 0`, modelled as a
+        // type-matching special case rather than a registry entry (see
+        // `constraint_is_subset`). Its nominal half is `Int`: a negative `Int`
+        // fails the predicate, not the type, so it must not exclude the
+        // candidate for every `Int` argument.
+        if root == "UInt" {
+            root = "Int".to_string();
+        }
         // Only a name whose meaning this interpreter actually models may
         // exclude. An unmodelled name would make `type_matches_value` answer
         // `false` for every argument and exclude candidates that do match.
