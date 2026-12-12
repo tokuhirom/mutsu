@@ -136,12 +136,11 @@ fn leave_without_handlers(code: i32) -> ! {
     std::process::exit(code)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "libffi"))]
 mod tests {
     use super::*;
 
     #[test]
-    #[cfg(feature = "libffi")]
     fn nested_calls_count_and_release() {
         let a = NativeCallGuard::enter();
         let b = NativeCallGuard::enter();
