@@ -3368,6 +3368,16 @@ pub(crate) enum OpCode {
     MakeGather(u32, Option<u32>, GatherMode),
     /// Force eager evaluation of the top-of-stack value (LazyList → Array)
     Eager,
+    /// `callable(args) = value`, the [`crate::lvalue_call::ASSIGN_CALLABLE`]
+    /// write with call arguments. Stack: `[callable, args, value] → [result]`,
+    /// `args` one array of the call arguments.
+    ///
+    /// An object called through its `CALL-ME` is called the way
+    /// [`Self::CallOnValue`] calls it, and the value is assigned into the
+    /// container it hands back (an `is rw` attribute, a `Proxy`). Every other
+    /// callable keeps the routine-lvalue rules of
+    /// `Interpreter::assign_callable_lvalue_with_values`.
+    AssignCallOnValue,
     /// Call a computed callee: `$f(1)`, `$f.(1)`, `{ ... }(7)`, `%h<k>()`.
     /// Stack: `[callee, a1, …, an] → [result]` (`n` = `arity`).
     ///

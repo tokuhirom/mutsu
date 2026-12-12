@@ -576,6 +576,7 @@ pub(crate) mod vm_unit_lexical_meta_lanes;
 mod vm_unit_lexical_world;
 mod vm_zen_slice;
 pub(crate) use vm_rakudo_internals::process_start_epoch_nanos;
+mod vm_assign_call_on_value;
 mod vm_assign_expr_lane;
 mod vm_attribute_meta_lane;
 mod vm_attribute_meta_row;
