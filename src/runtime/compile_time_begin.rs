@@ -138,6 +138,16 @@ impl Interpreter {
         if unit.in_scope && parse_kind() == Some(ParseKind::Module) {
             return not_taken("a module's BEGIN in a block or a routine");
         }
+        // One whose effects a cache hit would not replay waits too (see
+        // `module_begin_effects`).
+        // TODO: record the state it left in the cache entry (ADR-21056 §3
+        // step 3) and take every closed one.
+        if parse_kind() == Some(ParseKind::Module)
+            && !matches!(begin, Stmt::Phaser { body, .. }
+                if super::module_begin_effects::module_begin_effects_replay(body))
+        {
+            return not_taken("a module's BEGIN has an effect a cache hit would not replay");
+        }
         let nested = unit.nested;
         // An `EVAL` unit's nested one reaches what a `Str.AST` unit's does:
         // the variables of the scopes around it, through parse-time copies,
@@ -1310,15 +1320,6 @@ impl Interpreter {
                 crate::symbol::Symbol::intern(self.current_package_qualified(name.resolve()))
             };
             self.dispatch.parse_composed_packages.insert(fq);
-        }
-        // What a module's `BEGIN` did outside the module's variables (a stash
-        // binding, `OUR::<&f> := ...`) is in no cached tree, so a cache hit
-        // would miss it: the module is compiled on every load, and the
-        // `BEGIN` runs at each of those parses.
-        // TODO: record the state it left in the entry (ADR-21056 §3 step 3)
-        // so a cache hit replays it and runs no `BEGIN`, as on rakudo.
-        if result.is_ok() && parse_kind() == Some(ParseKind::Module) {
-            crate::compile_time_loader::note_uncacheable_parse_effect();
         }
         match result {
             Ok(value) if is_ast_unit_parse() => {

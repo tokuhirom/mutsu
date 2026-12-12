@@ -1,11 +1,12 @@
 use Test;
 
-# A module unit's top-level BEGIN runs at the module's parse (ADR-21056 M1),
-# and the values it leaves in the module's variables are theirs. A module whose
-# BEGIN ran at its parse is not cached yet (ADR-21056 §3 step 3), so every load
-# compiles it and the BEGIN runs at each parse, as it ran on each load before.
+# A module unit's top-level BEGIN runs at the module's parse (ADR-21056 M1).
+# It runs once, when the module is compiled: a load from the precompilation
+# cache replays the values it left and runs no BEGIN code, as on rakudo. One
+# with an effect the cache would not replay (a stash binding) still waits for
+# the module's prologue, which runs it on every load.
 
-plan 8;
+plan 9;
 
 my $cache = $*TMPDIR.add("mutsu-module-begin-{$*PID}-{now.Int}");
 END { run 'rm', '-rf', ~$cache if $cache.e }
@@ -22,7 +23,8 @@ my ($out, $err) = run-program('use MBAPValue; say mbap-value');
 is $out, "42\n", 'the value a module BEGIN left is the variable\'s';
 is $err, 'MBAPValue begin', 'the BEGIN ran at the compile';
 ($out, $err) = run-program('use MBAPValue; say mbap-value');
-is $out, "42\n", 'a second load keeps the value';
+is $out, "42\n", 'a cached load keeps the value';
+is $err, '', 'a cached load runs no BEGIN';
 
 ($out, $err) = run-program('use MBAPClosure; say mbap-closure');
 ($out, $err) = run-program('use MBAPClosure; say mbap-closure');

@@ -13,10 +13,14 @@ now ask whether the parse is the unit's own (`is_unit_own_parse`: the program
 or a module). A module may compile inside a running frame (a run-time
 `require`), so its `BEGIN` runs as a nested run.
 
+A load from the precompilation cache replays the values such a `BEGIN` left
+and runs none of its code, as on rakudo: `note "MB begin"` in a module's
+`BEGIN` prints only on the run that compiles the module.
+
 Two parts wait for later slices. A module's `BEGIN` inside a block or a
-routine still waits for the prologue. And a module whose `BEGIN` ran at its
-parse is not cached yet, since what the `BEGIN` did outside the module's
-variables (a stash binding such as `OUR::<&f> := ...`) is in no cached tree.
-Every load compiles such a module, so its `BEGIN` still runs on each load, as
-before. Recording that state in the cache entry (ADR-21056 §3 step 3) brings
-the run count down to rakudo's single run.
+routine still waits for the prologue. And so does one whose effects a cache
+hit would not replay: anything beyond assignments to plain variables, output
+and expressions of literals, variables and operators (a stash binding such as
+`OUR::<&f> := ...`, a method or routine call), which
+`module_begin_effects.rs` checks. Recording such state in the cache entry
+(ADR-21056 §3 step 3) lets those run at the parse too.
