@@ -121,6 +121,17 @@ impl FunctionTable {
         self.pending.as_ref().is_some_and(|p| p.contains_key(&base))
     }
 
+    /// Whether `other` holds the very same pending registrations (both none,
+    /// or one shared map).
+    // Cost: O(1).
+    pub(crate) fn same_pending(&self, other: &FunctionTable) -> bool {
+        match (&self.pending, &other.pending) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+
     /// Whether `key` is registered, looking at materialized entries only.
     // Cost: O(1).
     pub(crate) fn materialized_contains(&self, key: Symbol) -> bool {
@@ -375,4 +386,44 @@ impl FunctionTable {
     #[cfg(not(debug_assertions))]
     #[inline]
     pub(super) fn debug_assert_all_materialized(&self) {}
+}
+
+/// The interpreter context a deferred registration's replay swaps out: it
+/// replays at its unit's top level (no routine or block frame, outside any
+/// `EVAL`), wherever the first lookup of its name happens.
+pub(crate) struct ReplayContextSave {
+    routine_stack: super::routine_stack::RoutineStack,
+    block_scope_depth: usize,
+    in_eval: Option<Value>,
+}
+
+impl super::Interpreter {
+    /// Whether the running code is a unit's top level: what a deferred
+    /// registration's replay re-creates (see [`ReplayContextSave`]).
+    // Cost: O(1).
+    pub(crate) fn at_unit_top_level_for_deferral(&self) -> bool {
+        self.block_scope_depth == 0
+            && self.routine_stack.is_empty()
+            && !self.env.get("__mutsu_in_eval").is_some_and(|v| v.truthy())
+    }
+
+    /// Enter the top-level context a replay runs in.
+    // Cost: O(1).
+    pub(crate) fn enter_replay_context(&mut self) -> ReplayContextSave {
+        ReplayContextSave {
+            routine_stack: std::mem::take(&mut self.routine_stack),
+            block_scope_depth: std::mem::replace(&mut self.block_scope_depth, 0),
+            in_eval: self.env.remove("__mutsu_in_eval"),
+        }
+    }
+
+    /// Leave the context [`Self::enter_replay_context`] entered.
+    // Cost: O(1).
+    pub(crate) fn leave_replay_context(&mut self, saved: ReplayContextSave) {
+        if let Some(in_eval) = saved.in_eval {
+            self.env.insert("__mutsu_in_eval".to_string(), in_eval);
+        }
+        self.block_scope_depth = saved.block_scope_depth;
+        self.routine_stack = saved.routine_stack;
+    }
 }

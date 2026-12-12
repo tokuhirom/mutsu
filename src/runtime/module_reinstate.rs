@@ -88,13 +88,30 @@ impl Interpreter {
             return;
         }
         let mut missing: Vec<(Symbol, std::sync::Arc<FunctionDef>)> = Vec::new();
+        // Base names the snapshot still has deferred but the scope being left
+        // registered (ADR-21203): the registration is module-owned and
+        // survives, so the snapshot's pending entries for it go.
+        let mut revived: Vec<Symbol> = Vec::new();
         // Built on first need only: a key is missing from `functions` just
         // after a scope that loaded a module exits, not on an ordinary one.
         let mut exported: Option<std::collections::HashSet<String>> = None;
         let registry = self.routines();
         for key in self.module.world.module_registered_functions.read().iter() {
-            if functions.contains_key_or_pending(*key) {
+            if functions.materialized_contains(*key) {
                 continue;
+            }
+            if functions.has_pending() {
+                let base = crate::runtime::function_table_pending::pending_base_of(*key);
+                if functions.has_pending_base(base) {
+                    if registry.functions.has_pending_base(base)
+                        || !registry.functions.materialized_contains(*key)
+                    {
+                        continue;
+                    }
+                    if !revived.contains(&base) {
+                        revived.push(base);
+                    }
+                }
             }
             // A `GLOBAL::` key is normally left out unless the EVAL rollback
             // asked for it, because it may be an alias installed for the
@@ -117,10 +134,12 @@ impl Interpreter {
             }
         }
         drop(registry);
-        if !missing.is_empty() {
-            crate::runtime::cow_table_mut(functions)
-                .map_mut()
-                .extend(missing);
+        if !missing.is_empty() || !revived.is_empty() {
+            let table = crate::runtime::cow_table_mut(functions);
+            for base in revived {
+                table.take_pending_base(base);
+            }
+            table.map_mut().extend(missing);
         }
     }
 

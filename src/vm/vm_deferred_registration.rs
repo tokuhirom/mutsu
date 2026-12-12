@@ -71,6 +71,13 @@ impl Interpreter {
             // An export stash body (`package EXPORT::DEFAULT { ... }`) and an
             // `our`-scoped proto export through the package itself.
             || Self::export_stash_tag(package.as_str()).is_some()
+            // A plain sub declared in a block or routine of the mainline is
+            // block-lexical (its `&name` binds in that scope); a replay could
+            // not bind it there.
+            // Only a declaration at the unit's own top level defers: a replay
+            // re-creates that context (no routine or block frame, outside any
+            // `EVAL`), not a nested one.
+            || !self.at_unit_top_level_for_deferral()
             || (plan.multi && self.is_our_scoped_proto(&name))
             // A declarator doc attaches while the unit's docs are in hand.
             || (!ctx.documented.is_empty() && ctx.documented.contains(&format!("&{name}")))
@@ -227,6 +234,9 @@ impl Interpreter {
             entry.unit_module.iter().cloned().collect(),
         );
         let saved_suppress = std::mem::replace(&mut self.module.suppress_exports, entry.suppress_exports);
+        // The declaration was deferred at its unit's top level; the first
+        // lookup may come from anywhere (a routine, a block, an `EVAL`).
+        let saved_context = self.enter_replay_context();
         let loading = entry.loading_module.clone();
         let saved_file = self.env().get("?FILE").cloned();
         if let Some(file) = &entry.source_file {
@@ -247,6 +257,7 @@ impl Interpreter {
         if loading.is_some() {
             self.module.module_load_stack.pop();
         }
+        self.leave_replay_context(saved_context);
         self.module.suppress_exports = saved_suppress;
         self.module.unit_module_loading_stack = saved_unit_modules;
         match saved_file {
