@@ -175,7 +175,7 @@ pub(crate) struct SigParam {
     pub(crate) default_expr: Option<Box<Expr>>,
     pub(crate) literal_value: Option<Value>,
     /// How the parameter's target was written (ADR-15761): a literal
-    /// parameter (`sub f(1)`) is [`ParamTarget::Literal`], whatever name it
+    /// parameter (`sub f(1)`) is [`crate::ast::ParamTarget::Literal`], whatever name it
     /// executes under.
     #[serde(default)]
     pub(crate) target: crate::ast::ParamTarget,
