@@ -1239,10 +1239,7 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool
                 }
                 return UnitBegin::Declared(Box::new(replay));
             }
-            if !as_value
-                && !nested
-                && super::begin_declares::note_declared_var(body, bare, &left)
-            {
+            if !as_value && !nested && super::begin_declares::note_declared_var(body, bare, &left) {
                 REPLAY_RETURNED.with(|flag| flag.set(true));
                 let declared = super::begin_declares::declared_var_names(body);
                 let reached: Vec<_> = left
