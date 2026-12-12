@@ -575,10 +575,14 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     {
         name = canonical;
     }
-    // Slang `identifier`/`name` override (ADR-0026 §2.3, Slangify's Piersing
-    // fixture): a bareword call/term identifier may end in a trailing `?`/`!`
-    // (`pass? "..."`).
-    let rest = crate::parser::stmt::simple::consume_slang_ident_trailing_punct(&mut name, rest);
+    // A slang's `identifier` / `name` token (Slangify's Piersing fixture) may
+    // read a longer bareword name (`pass? "..."`): it runs on the slang host.
+    let rest = crate::parser::stmt::simple::extend_slang_name(
+        crate::parser::stmt::simple::NameSite::Term,
+        input,
+        &mut name,
+        rest,
+    )?;
 
     // C++ constructor syntax: `new TypeName` (indirect object notation) is
     // unsupported in Raku — `Foo.new` must be used instead. Detect `new`

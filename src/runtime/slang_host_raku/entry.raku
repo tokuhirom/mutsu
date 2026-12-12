@@ -64,7 +64,7 @@ sub mutsu-slang-host-run(Str $rule, Str $source, @groles, @aroles, :$node, :$blo
         !! $Mutsu::Slang::Host::G.subparse($source, :rule($rule), :$pos, :actions($Mutsu::Slang::Host::A));
     return Nil unless $m;
     # A lexeme token: where its match ends is the whole answer.
-    return ($m.to, Nil) if $rule eq 'sigilless-variable' || $rule eq 'pointy-block-starter';
+    return ($m.to, Nil) if $rule eq any(<sigilless-variable pointy-block-starter identifier name>);
     # A node the core action built for a production the slang's own token matched
     # (a `for` with the slang's extra clause) stands for it: a slang action that
     # only `callsame`s into the core one, or that attached nothing, leaves it.

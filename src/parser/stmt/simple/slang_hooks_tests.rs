@@ -68,3 +68,15 @@ fn an_alternation_of_literals_prefilters_on_first_characters() {
     // Any other token is asked everywhere.
     assert_eq!(alternation_first_chars("'->' | <[λΛ]> <?before \\s>"), None);
 }
+
+#[test]
+fn identifier_and_name_are_lexeme_tokens_of_their_own_category() {
+    for rule in ["identifier", "name"] {
+        assert!(slang_lexeme_rule(rule));
+        assert_eq!(slang_hook_rule(rule), Some(rule));
+    }
+    // Neither is a mode flag any more: the recognized-override map refuses them.
+    let mut modes = SlangModes::default();
+    assert!(apply_slang_rule_override(&mut modes, "identifier").is_none());
+    assert!(apply_slang_rule_override(&mut modes, "name").is_none());
+}

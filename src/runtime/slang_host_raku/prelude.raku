@@ -28,11 +28,15 @@ grammar Mutsu::Slang::Host::Base {
     # `<blockoid>`: the braces and statements of a block, as a `Blockoid`.
     method blockoid(*@) { __mutsu_slang_shim('blockoid', self) }
     # The name a declarator takes (`<.identifier>`).
-    token identifier { <.ident> [ <[\-']> <.ident> ]* }
+    token identifier { <.ident> [ <.apostrophe> <.ident> ]* }
+    # What joins two parts of an identifier (`don't`, `foo-bar`).
+    token apostrophe { <[ ' \- ]> }
     # A package name as a declarator takes it (`A::B`, `GLOBAL::C`), with its
     # adverbs (`Foo:ver<1>`).
     token longname { <name> <colonpair>* }
-    token name { <identifier> [ '::' <identifier> ]* }
+    token name { [ <identifier> <morename>* | <morename>+ ] }
+    # A further `::part` of a name.
+    token morename { '::' <identifier>? }
     # A type name (`Int`, `Foo::Bar`), as a `Type::Simple`.
     token typename { <.identifier> [ '::' <.identifier> ]* }
     # `:name`, `:!name`, `:name(...)`, `:name<...>`.
