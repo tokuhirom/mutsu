@@ -171,7 +171,7 @@ impl FunctionTable {
     //
     // There is deliberately no `Deref` to the map (ADR-19845 §3.1). Every
     // read names what it reads: one key (`get`, `contains_key`) or the whole
-    // table (`iter_all`, `keys_all`, `values_all`, `len_all`). ADR-19845 adds
+    // table (`iter_all`, `keys_all`, `values_all`). ADR-19845 adds
     // a pending layer of routines whose registration is deferred to the first
     // lookup of their name; these accessors are where a read is guaranteed to
     // see them, so a raw access to the map that bypasses them is a compile
@@ -217,14 +217,6 @@ impl FunctionTable {
     pub(crate) fn values_all(&self) -> impl Iterator<Item = &std::sync::Arc<FunctionDef>> + '_ {
         self.debug_assert_all_materialized();
         self.map.values()
-    }
-
-    /// The number of entries in the table.
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn len_all(&self) -> usize {
-        self.debug_assert_all_materialized();
-        self.map.len()
     }
 
     /// Re-stamp the table with a version that has already named this exact
