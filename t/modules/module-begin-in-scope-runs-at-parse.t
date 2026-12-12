@@ -7,7 +7,7 @@ use Test;
 # effect the cache would not replay (a stash binding) still waits for the
 # module's prologue, which runs it on every load.
 
-plan 10;
+plan 12;
 
 my $cache = $*TMPDIR.add("mutsu-module-begin-in-scope-{$*PID}-{now.Int}");
 END { run 'rm', '-rf', ~$cache if $cache.e }
@@ -39,3 +39,11 @@ is $err, '', 'a cached load runs no BEGIN';
 is $out, "stash\n", 'a stash binding a routine\'s BEGIN made is there';
 ($out, $err) = run-program('use MBISStash; say mbis-stash');
 is $out, "stash\n", 'it is there on a second load too';
+
+# A module compiled by a run-time `require` runs its nested BEGIN inside the
+# frame that requires it, which keeps its own variables, cold and cached.
+my $require = 'sub f { my $a = 1; { my $b = 2; require MBISRequired; $a + $b ~ MBISRequired::mbis-required() } }; say f()';
+($out, $err) = run-program($require);
+is $out, "3required\n", 'a run-time require of a module with a nested BEGIN leaves the frame intact';
+($out, $err) = run-program($require);
+is $out, "3required\n", 'so does one from the cache';
