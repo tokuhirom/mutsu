@@ -581,6 +581,26 @@ impl Interpreter {
     }
 
     /// If the value is a Failure, throw its contained exception.
+    /// The subscript a Failure used as an index stands for: it sinks like any
+    /// other read of it, propagating the exception it wraps (`@a[1 div 0]`),
+    /// unless it was already handled, when a key subscript keys by its `.Str`
+    /// (rakudo answers the message once handled). Any other index as is.
+    // Cost: O(1), plus the message for a handled Failure key.
+    pub(super) fn failure_subscript(
+        index: Value,
+        is_positional: bool,
+    ) -> Result<Value, RuntimeError> {
+        let probe = index.deref_container();
+        if !crate::value::failure_class::is_failure_value(&probe) {
+            return Ok(index);
+        }
+        if !is_positional && probe.is_failure_handled() {
+            return Ok(Value::str(probe.to_string_value()));
+        }
+        Self::throw_if_failure(&probe)?;
+        Ok(index)
+    }
+
     pub(super) fn throw_if_failure(value: &Value) -> Result<(), RuntimeError> {
         match value.view() {
             ValueView::Instance {
