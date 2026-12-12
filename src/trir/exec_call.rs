@@ -315,7 +315,7 @@ impl Interpreter {
                 // its free variables) must be bound to its compunit cell for
                 // the call, or the write lands on the caller's same-named
                 // variable.
-                let unit_redirect = Self::lvalue_writeback_arg_index(&name, args.len())
+                let unit_redirect = Self::lvalue_writeback_arg_index(name, args.len())
                     .and_then(|i| args.get(i))
                     .map(Value::to_string_value)
                     .filter(|target| {
@@ -327,9 +327,9 @@ impl Interpreter {
                     .and_then(|target| self.bind_lvalue_unit_redirect(&target));
                 let result = match self.trir_declared_amp_callable(chunk, call.name) {
                     Some(callable) => self.vm_call_sub_value(callable, args),
-                    None => match self.trir_user_routine_shadowing_builtin(&name, &args) {
+                    None => match self.trir_user_routine_shadowing_builtin(name, &args) {
                         Ok(Some(def)) => self.call_routine_def(&def, args),
-                        Ok(None) => self.call_function(&name, args),
+                        Ok(None) => self.call_function(name, args),
                         Err(e) => Err(e),
                     },
                 };
@@ -424,7 +424,7 @@ impl Interpreter {
         // user `^find_method`), without the general native lookup.
         if n == 0
             && let Some(handler) =
-                crate::builtins::method_table::scalars::unicode::normalization_handler(&name)
+                crate::builtins::method_table::scalars::unicode::normalization_handler(name)
             && matches!(target.view(), ValueView::Str(_))
             && !crate::runtime::find_method_intercept::any_user_find_method()
             && !self.native_lever_a_user_override_sym(&target, m.name)
@@ -442,7 +442,7 @@ impl Interpreter {
         if let Some(result) = self.try_env_pure_scalar_native_dispatch(
             "trirmethod",
             &target,
-            &name,
+            name,
             m.name,
             &args,
             None,
@@ -451,7 +451,7 @@ impl Interpreter {
             self.trir.os.push(Self::hllize_value(result?));
             return Ok(());
         }
-        let v = self.call_method_with_values(target, &name, args)?;
+        let v = self.call_method_with_values(target, name, args)?;
         // Raku method call sites HLL-ize their result, as `CallMethod` does
         // (`hllize_method_return`): a raw `VMHash` handed back by a method
         // reads as a `Hash` to the caller, in the JIT tier as in the VM.
