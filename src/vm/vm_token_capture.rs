@@ -105,4 +105,74 @@ impl Interpreter {
                 .insert(key, std::sync::Arc::new(entries));
         }
     }
+
+    /// Record the lexical types (`my grammar In { ... }` of the enclosing
+    /// body) that a rule's pattern names as the head of a qualified subrule
+    /// (`<.In::t>`), so the rule still finds them when it runs after the
+    /// body's scope is gone (#21471). A lexical type's storage name is
+    /// declaration-specific (`In\0<id>`), and only its lexical binding maps
+    /// the written `In` to it; the binding is kept as
+    /// `RoutineTables::token_lexical_types[Pkg::In]`, which
+    /// `qualified_token_identity` reads when a resolution tries the name
+    /// under the declaring package `Pkg` — static analyses (the prefilter,
+    /// the LTM NFA) included, which run outside any match window.
+    // Cost: O(p), p = the pattern's length, plus one lexical lookup per
+    // qualified head.
+    pub(crate) fn note_token_lexical_types(&mut self, body: &[Stmt]) {
+        let Some(pattern) = crate::runtime::regex::regex_token_closure::rule_body_pattern(body)
+        else {
+            return;
+        };
+        let package = self.current_package_sym();
+        for head in qualified_subrule_heads(&pattern) {
+            let head = Symbol::intern(head);
+            let Some(ValueView::Package(identity)) = self
+                .lexical_type_binding_sym(head)
+                .as_ref()
+                .map(Value::view)
+            else {
+                continue;
+            };
+            let key = crate::qualified::qualified(package, head);
+            if identity == key {
+                continue;
+            }
+            let mut tables = self.routines_mut();
+            if tables.token_lexical_types.get(&key) != Some(&identity) {
+                tables.token_lexical_types.insert(key, identity);
+                crate::runtime::regex_parse::TOKEN_DEFS_GEN
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+    }
+}
+
+/// The package heads of the qualified subrule calls in `pattern`
+/// (`In` of `<.In::t>`, `<In::t>`, `<?In::t>`), first segment only.
+// Cost: O(p), p = the pattern's length.
+fn qualified_subrule_heads(pattern: &str) -> Vec<&str> {
+    let mut heads = Vec::new();
+    let bytes = pattern.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        while j < bytes.len() && matches!(bytes[j], b'.' | b'?' | b'!') {
+            j += 1;
+        }
+        let start = j;
+        while j < bytes.len()
+            && (bytes[j].is_ascii_alphanumeric() || matches!(bytes[j], b'_' | b'-'))
+        {
+            j += 1;
+        }
+        if j > start && pattern[j..].starts_with("::") {
+            heads.push(&pattern[start..j]);
+        }
+        i = j.max(i + 1);
+    }
+    heads
 }

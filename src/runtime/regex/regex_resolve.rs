@@ -19,8 +19,13 @@ impl Interpreter {
         {
             return crate::qualified::qualified(identity, member);
         }
-        self.registry()
-            .compound_binding_identities
+        if let Some(identity) = self.registry().compound_binding_identities.get(&owner) {
+            return crate::qualified::qualified(*identity, member);
+        }
+        // A lexical type a package body's rule names (`<.In::t>` for the
+        // body's `my grammar In`), tried under the declaring package (#21471).
+        self.routines()
+            .token_lexical_types
             .get(&owner)
             .map(|identity| crate::qualified::qualified(*identity, member))
             .unwrap_or(name)
