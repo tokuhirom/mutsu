@@ -2261,7 +2261,7 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
-                if self.unit_scope_lexical_write(&name, Some(name_sym), &val) {
+                if self.unit_scope_lexical_checked_write(&name, name_sym, &val, is_rebind)? {
                     *ip += 1;
                     return Ok(());
                 }

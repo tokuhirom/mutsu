@@ -3003,15 +3003,7 @@ impl Compiler {
                 // `$CALLER::...`) has no `TagContainerRef` of its own — it
                 // goes straight to `SetLocal`/`SetGlobal` below — so record
                 // its target slot here for `rebound_slots` (#9237).
-                // A bind to a literal container is not a rebind: no source
-                // spells one, so it is a parse-time `BEGIN`'s replay adopting
-                // the pad container the variable ran against (ADR-20166 §2.2),
-                // always the same one. A binding cell around it would hide
-                // that container (and a custom Scalar descriptor on it) from
-                // every closure the frame makes afterwards (#21329).
-                let adopts_pad_container =
-                    matches!(execution_expr, Expr::Literal(v) if v.is_container_ref());
-                if matches!(op, AssignOp::Bind) && !adopts_pad_container {
+                if matches!(op, AssignOp::Bind) {
                     let source_slot = self.local_map.get(effective_name).copied();
                     self.code.note_rebound_slot(source_slot);
                     if source_slot.is_none() {

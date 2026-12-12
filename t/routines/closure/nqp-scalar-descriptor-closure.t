@@ -2,12 +2,13 @@ use v6;
 use nqp;
 use Test;
 
-# A closure created over a variable whose container a parse-time trait run
-# hooked with a custom Scalar descriptor (ADR-20492) stores through that same
-# container (#21329): the `BEGIN` replay that adopts the pad container is not
-# a rebind, so the capture is not given a binding cell that hides it.
+# A closure or routine that stores into a variable whose container a
+# parse-time trait run hooked with a custom Scalar descriptor (ADR-20492)
+# runs the descriptor (#21329). The closure captures the variable through a
+# binding cell (the trait's `BEGIN` replay rebinds it), and a store through
+# a binding cell goes by the container it holds.
 
-plan 8;
+plan 9;
 
 my @log;
 
@@ -28,9 +29,9 @@ multi trait_mod:<is>(Variable $v, :$hooked!) {
 }
 
 my $w is hooked = 1;
-my $before = $w.VAR.WHICH;
 my &c = { $w = 3 };
-is $w.VAR.WHICH, $before, 'creating a closure keeps the hooked container';
+is nqp::getattr($w, Scalar, '$!descriptor').^name, 'Hook',
+    'creating a closure keeps the descriptor in reach';
 $w = 2;
 c();
 is-deeply @log, ['assigned 1', 'assigned 2', 'assigned 3'],
@@ -43,6 +44,11 @@ try { bad(); CATCH { default { $error = $_ } } }
 ok $error ~~ X::TypeCheck::Assignment && $error.symbol eq 'hooked $w',
     "a closure's store is type-checked against the descriptor";
 is $w, 3, '...and the failed store leaves the value';
+
+@log = ();
+sub store-w { $w = 4 }
+store-w();
+is-deeply @log, ['assigned 4'], "a routine's store runs the descriptor";
 
 {
     @log = ();

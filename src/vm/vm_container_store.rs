@@ -3,6 +3,28 @@
 use super::*;
 
 impl Interpreter {
+    /// [`Self::unit_scope_lexical_write`] for a `SetGlobal` store: a value
+    /// written to a compunit lexical's cell from one of its routines goes by
+    /// that cell's checks and custom descriptor first (ADR-20492, #21329), as a
+    /// store from the declaring frame does. A rebind is stored as it is.
+    // Cost: O(1) plus [`Self::coerce_container_cell_store`] for a celled store.
+    pub(super) fn unit_scope_lexical_checked_write(
+        &mut self,
+        name: &str,
+        name_sym: Symbol,
+        val: &Value,
+        is_rebind: bool,
+    ) -> Result<bool, RuntimeError> {
+        let checked = match self.unit_lexical_slot(name, Some(name_sym)) {
+            Some(slot) if !is_rebind && !val.is_container_ref() => match slot.view() {
+                ValueView::ContainerRef(cell) => self.coerce_container_cell_store(&cell, val.clone())?,
+                _ => return Ok(false),
+            },
+            _ => val.clone(),
+        };
+        Ok(self.unit_scope_lexical_write(name, Some(name_sym), &checked))
+    }
+
     /// Prepare `val` for a write-through into a `ContainerRef` cell (`$ref = v`
     /// on a `:=`-bound typed slot — a typed rw attribute accessor bind, a
     /// `my T $` anonymous typed scalar, or a promoted array/hash element),
@@ -13,7 +35,8 @@ impl Interpreter {
     /// does (`wrap_native_int_by_constraint`): `my uint8 @u; my $q := @u[0];
     /// $q = 257` stores 1, like `@u[0] = 257` (#11233). Then the registered
     /// `of`-type is enforced.
-    // Cost: O(1) plus the type check of `val` against the cell's constraint.
+    // Cost: O(1 + c) plus the type check of `val` against the constraint, c = binding
+    // cells in front of the container (0 or 1 in practice).
     pub(crate) fn coerce_container_cell_store(
         &mut self,
         cell: &crate::gc::Gc<crate::value::ContainerCell>,
@@ -49,6 +72,13 @@ impl Interpreter {
         // constraint that checks nothing (`of Any`, no `where`) is decided
         // under the lock and not taken at all.
         let Some(c) = crate::value::lookup_cell_constraint_unless_trivial(cell) else {
+            // A binding cell (`binding_cell_of`, #9237) has no checks of its
+            // own: the store lands in the container it holds, so that
+            // container's constraint and custom descriptor decide it (#21329).
+            let target = Self::value_cell_of(cell);
+            if !crate::gc::Gc::ptr_eq(&target, cell) {
+                return self.coerce_container_cell_store(&target, val);
+            }
             return Ok(val);
         };
         // Type-check before narrowing: a user `subset int8 of Int where ...`
