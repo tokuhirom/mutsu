@@ -60,7 +60,7 @@ impl Interpreter {
         if direct.exists() {
             return Some(direct);
         }
-        for base in self.module.lib_paths.iter() {
+        for base in self.repo_chain_specs().iter() {
             let candidate = Path::new(base).join(file);
             if candidate.exists() {
                 return Some(candidate);
@@ -139,7 +139,7 @@ impl Interpreter {
 
         // Try loading from precompilation cache. A hit skips the parse, so replay
         // the parser state it would have produced (see `precomp::ParseEffects`).
-        let stmts = if self.module.precomp_enabled {
+        let mut stmts = if self.module.precomp_enabled {
             if let Some(unit) = crate::precomp::load_cached_unit(&path, None) {
                 crate::parser::set_current_language_version(&unit.effects.language_version);
                 crate::parser::replay_cached_type_names(
@@ -160,6 +160,10 @@ impl Interpreter {
         } else {
             self.parse_require_source(file, &path)?.0
         };
+        // Each module `BEGIN` that ran at the parse with an effect the cache
+        // cannot record: its replay after this parse, its body as written
+        // from the cached tree (ADR-21056 A2).
+        super::module_begin_effects::settle_begins_ran_at_parse(&mut stmts);
         // A required file is its own compilation unit: rakudo rejects a call
         // to a routine declared nowhere in it at CHECK time
         // (X::Undeclared::Symbols), before the module body runs -- the same

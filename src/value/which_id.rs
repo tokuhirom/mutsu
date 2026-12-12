@@ -232,7 +232,9 @@ mod tests {
         // from `&self` without `unsafe`).
         // It went 216 -> 224 on 2026-12-03 (ADR-19760): `lazy_tail`, the
         // boxed unreified source of an `@` array assigned a lazy list.
-        assert_eq!(size_of::<crate::value::ArrayData>(), 224);
+        // It went 224 -> 232 on 2026-12-12 (ADR-20967): `composition`, the
+        // role a `does` put on the node, one `Option<Gc<_>>` word.
+        assert_eq!(size_of::<crate::value::ArrayData>(), 232);
         // `HashData` then went 208 -> 192 on 2026-09-13 (ADR-0103): its two maps
         // (`map` and `original_keys`) carry their `BuildHasher` inline, and
         // `foldhash::fast::RandomState` is one `u64` where std's `RandomState`
@@ -242,7 +244,9 @@ mod tests {
         // `ArrayData` twin above (a `OnceLock<Arc<_>>`, set race-free from
         // `&self` without `unsafe`), so a shared hash's key read can be served
         // from a lock-free snapshot (ADR-18637 for hashes).
-        assert_eq!(size_of::<crate::value::HashData>(), 208);
+        // It went 208 -> 216 on 2026-12-12 (ADR-20967): `composition`, the
+        // `ArrayData` twin above.
+        assert_eq!(size_of::<crate::value::HashData>(), 216);
     }
 
     #[test]

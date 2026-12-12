@@ -1042,6 +1042,13 @@ jobs:
         # pile up unseen.
         run: cargo clippy -p mutsu-wasm --target wasm32-unknown-unknown --lib -- -D warnings
 
+      - name: Clippy (the library with no features)
+        # What an embedder gets (ADR-20842 D3: the library's defaults are
+        # empty). Every other pass turns `native` on, so a platform call left
+        # behind a feature gate went unseen: the library did not compile at all
+        # with no features until #21131.
+        run: cargo clippy -p mutsu --lib -- -D warnings
+
       - name: Clippy (alloc-stats measurement build)
         # The opt-in `alloc-stats` feature installs a counting
         # `#[global_allocator]` in the library, so a test that defines its own

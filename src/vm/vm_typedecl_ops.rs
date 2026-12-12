@@ -126,8 +126,13 @@ impl Interpreter {
                 if !name.as_str().is_empty() {
                     set.insert(*name);
                 }
+                // A variant is bound under its enum key, not its bare name:
+                // the bare name is a sigil-stripped scalar's env key (`$o`
+                // is `o`), which block exit would then tear down (#20757).
                 for (variant, _) in variants {
-                    set.insert(crate::symbol::Symbol::intern(variant));
+                    set.insert(crate::symbol::Symbol::intern(
+                        &crate::runtime::enum_bare_names::enum_bare_key(variant),
+                    ));
                 }
             }
             // Store language revision metadata from the version captured at parse time

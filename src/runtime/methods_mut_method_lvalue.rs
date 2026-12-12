@@ -1437,11 +1437,12 @@ impl Interpreter {
                 self.env.remove(&temp_var);
                 let mut updated = attributes.to_map();
                 updated.insert(attr_key.to_string(), updated_delegate);
+                let written = Value::write_back_sharing(&attributes, class_name, updated, target_id);
+                // With no variable to rebind (an object reached through an
+                // accessor, `$o.conv{k} = v`), the in-place write into the
+                // shared attribute cell is the whole store.
                 if let Some(var_name) = target_var {
-                    self.env.insert_through(
-                        var_name.to_string(),
-                        Value::write_back_sharing(&attributes, class_name, updated, target_id),
-                    );
+                    self.env.insert_through(var_name.to_string(), written);
                 }
                 return Ok(result);
             }

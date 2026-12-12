@@ -590,6 +590,7 @@ impl Interpreter {
         // this one for the span they own.
         let _unit_file = crate::unit_source_file::UnitSourceFileGuard::enter(Some(unit_file));
         let _unit_text = crate::unit_source_text::UnitSourceTextGuard::enter(&preprocessed);
+        crate::unit_source_text::set_cli_uses(std::mem::take(&mut self.module.cli_use_count));
         self.cur_source_line = 1;
         crate::parser::set_parser_lib_paths_with_bundle(self.parser_runtime_lib_paths());
         crate::parser::set_parser_program_path(self.io.program_path.clone());

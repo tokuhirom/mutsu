@@ -31,6 +31,7 @@ impl Compiler {
     /// when registration runs.
     pub(super) fn new_decl_chunk_compiler(&self) -> Compiler {
         let mut chunk_compiler = Compiler::new();
+        self.nest_static_info(&mut chunk_compiler, "");
         // A declaration chunk (a class body) belongs to this compilation
         // unit, so it shares the unit's fold state: its `use` has to disable
         // literal folding in the unit's method bodies too (#9944).
