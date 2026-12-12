@@ -7693,7 +7693,7 @@ impl Interpreter {
             // bound to a mutable aggregate (the in-place STORE); otherwise O(1)
             // (a slot read, or one env probe for a non-local name).
             OpCode::SigillessAggregateStore { name_idx, slot } => {
-                self.exec_sigilless_aggregate_store_op(code, *name_idx, *slot);
+                self.exec_sigilless_aggregate_store_op(code, *name_idx, *slot)?;
                 *ip += 1;
             }
             // Cost: O(1).

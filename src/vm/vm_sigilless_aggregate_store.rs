@@ -63,13 +63,14 @@ impl Interpreter {
     /// Array/Hash, replace the right-hand side on the stack with that
     /// aggregate after storing the right-hand side into it.
     // Cost: O(n), n = elements of the right-hand side when the name holds a
-    // mutable aggregate; otherwise O(1) (one slot read or env probe).
+    // mutable aggregate (plus one type check each when it is typed);
+    // otherwise O(1) (one slot read or env probe).
     pub(super) fn exec_sigilless_aggregate_store_op(
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
         slot: u32,
-    ) {
+    ) -> Result<(), RuntimeError> {
         let bound = if slot == u32::MAX {
             self.env().get_sym(code.const_sym(name_idx)).cloned()
         } else {
@@ -81,19 +82,71 @@ impl Interpreter {
         {
             self.stack.pop();
             self.stack.push(reset);
-            return;
+            return Ok(());
         }
         let Some(aggregate) = bound.map(|v| v.deref_container()) else {
-            return;
+            return Ok(());
         };
         if !Self::is_sigilless_assignable_aggregate(&aggregate) {
-            return;
+            return Ok(());
         }
-        let rhs = self.stack.pop().unwrap_or(Value::NIL);
+        let rhs = self.stack.last().cloned().unwrap_or(Value::NIL);
+        // `Array.STORE` / `Hash.STORE` type-check every element before they
+        // replace the contents, so a failed store leaves the aggregate as it
+        // was (#20802).
+        self.check_sigilless_aggregate_store_types(code.const_sym(name_idx), &aggregate, &rhs)?;
+        self.stack.pop();
         match self.store_into_aggregate_lvalue(&aggregate, rhs.clone()) {
             Some(stored) => self.stack.push(stored),
             None => self.stack.push(rhs),
         }
+        Ok(())
+    }
+
+    /// Check the elements `rhs` would store into the typed `aggregate` a
+    /// sigilless `name` is bound to against its element type, naming the
+    /// variable the name aliases (`@t` for `sub f(\v)` called as `f(@t)`).
+    // Cost: O(1) for an untyped aggregate; else O(n) type checks, n = the
+    // elements of `rhs`.
+    fn check_sigilless_aggregate_store_types(
+        &mut self,
+        name: Symbol,
+        aggregate: &Value,
+        rhs: &Value,
+    ) -> Result<(), RuntimeError> {
+        let typed = self.container_type_metadata(aggregate).is_some_and(|info| {
+            !info.value_type.is_empty() && info.value_type != "Mu" && info.value_type != "Any"
+        });
+        if !typed {
+            return Ok(());
+        }
+        let values: Vec<Value> = match aggregate.view() {
+            ValueView::Array(..) => {
+                let coerced = crate::runtime::utils::coerce_to_array(rhs.clone());
+                match coerced.view() {
+                    ValueView::Array(items, _) => items.to_vec(),
+                    _ => return Ok(()),
+                }
+            }
+            ValueView::Hash(_) => {
+                let coerced = self.coerce_object_to_hash(rhs.clone());
+                match coerced.view() {
+                    ValueView::Hash(map) => map.iter().map(|(_, v)| v.deref_container()).collect(),
+                    _ => return Ok(()),
+                }
+            }
+            _ => return Ok(()),
+        };
+        let name = name.resolve();
+        let owner = self
+            .env()
+            .get_sym(crate::runtime::sigilless_alias_key(&name))
+            .and_then(|v| match v.view() {
+                ValueView::Str(s) => Some(s.to_string()),
+                _ => None,
+            })
+            .unwrap_or_else(|| name.trim_start_matches('\\').to_string());
+        self.check_named_array_element_types(aggregate, &values, &owner)
     }
 }
 
