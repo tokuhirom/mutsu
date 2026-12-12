@@ -176,7 +176,20 @@ arrays, just as rakudo does not without a lock.
   whether they can re-sync the cell's word through a guard instead of a raw pointer.
   *Answered by the 2026-12-12 amendment below.*
 - Whether the `len / 16` threshold should be measured on ParaSeq and on the Supply dists
-  before it is fixed.
+  before it is fixed. *Measured for #20098 (2026-12-12): `MUTSU_VM_STATS` now reports
+  `cell-snapshot-array`/`-hash` slow reads, rebuilds, copied entries and rebuild time.
+  ParaSeq's 41 test files and the Supply tests under `t/concurrency` made no snapshot-eligible
+  read at all (ParaSeq hands work to its workers through buffers, not captured containers).
+  The races that do, `t/concurrency/concurrent-*-snapshot-read.t`, `concurrent-celled-element-store.t`
+  and `concurrent-whole-array-assign-vs-readers.t`, spend at most 1.9 ms per file copying,
+  about 30 ns per copied entry, against a locked read that costs over 100x a snapshot read. No
+  workload argues for another threshold or for separate array and hash thresholds, so
+  `len / 16 + 1` stays. The measurement did find a defect: a snapshot made stale by an
+  in-place write that did not go through the cell (an element store through a routine
+  parameter) was never replaced, because the slot still held its node and the rebuild saw a
+  snapshot word and stopped. One such write left every later read on the locked path
+  (1.65 s instead of 0.009 s for 1.2M reads). A stale snapshot is now rebuilt under the same
+  threshold.*
 
 ## Amendment (2026-12-12, [#20098](https://github.com/tokuhirom/mutsu/issues/20098)): no cell is escaped
 

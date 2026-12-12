@@ -84,7 +84,11 @@ impl Interpreter {
             self.decont_native_pos_ref_on_top()?;
         }
         self.with_shared_upvalue_cell(index, |cell| {
-            cell.note_slow_indexed_read();
+            cell.note_slow_indexed_read(if is_positional {
+                crate::value::cell_snapshot_stats::Kind::Array
+            } else {
+                crate::value::cell_snapshot_stats::Kind::Hash
+            });
             Some(())
         });
         Ok(())
