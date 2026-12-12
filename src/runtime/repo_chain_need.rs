@@ -157,11 +157,9 @@ impl Interpreter {
             if let RepoLink::User(repo) = &link {
                 // A repository class the program defined: its own `need` is
                 // the only thing that knows what it holds.
-                // TODO(#21211): a `CompUnit` the link built itself (not one a
-                // built-in link answered while consulted) should be what the
-                // request imports from; it is taken as consent to load
-                // through the built-in links instead.
-                self.call_method_with_values(repo.clone(), "need", vec![spec.clone()])?;
+                let answer =
+                    self.call_method_with_values(repo.clone(), "need", vec![spec.clone()])?;
+                self.check_user_link_answer(repo, module, &answer)?;
                 return Ok(true);
             }
             if self.probe_repo_link(&link, module).is_some() {
@@ -169,6 +167,44 @@ impl Interpreter {
             }
         }
         Ok(self.probe_bundled(module).is_some())
+    }
+
+    /// What a user link's `need` answered for `module`, before the request
+    /// imports it: a unit a repository loaded (a FileSystem repository over
+    /// the link's own storage loads for real, #21211), or the chain's answer
+    /// for a module a built-in link holds, which the request then loads as
+    /// usual. A `CompUnit` that is neither -- one a handle was built for by
+    /// other means (`CompUnit::Handle.from-unit`) -- is refused by name
+    /// rather than reported as not found.
+    // Cost: O(1) for a loaded module; else one native walk of the chain.
+    fn check_user_link_answer(
+        &mut self,
+        repo: &Value,
+        module: &str,
+        answer: &Value,
+    ) -> Result<(), RuntimeError> {
+        let is_compunit = matches!(
+            answer.view(),
+            ValueView::Instance { class_name, .. } if class_name.resolve() == "CompUnit"
+        );
+        if !is_compunit
+            || self.module.world.loaded_modules.read().contains(module)
+            || self.resolve_module_source(module).is_some()
+        {
+            return Ok(());
+        }
+        let link = match repo.view() {
+            ValueView::Instance { class_name, .. } => class_name.resolve(),
+            _ => "A user repository".to_string(),
+        };
+        // TODO(#21291): import from a `CompUnit` whose handle a user
+        // link built itself (`CompUnit::Handle.from-unit`) or that an
+        // off-chain Installation answered; only a unit loaded from a file
+        // through a FileSystem repository is imported from today.
+        Err(RuntimeError::new(format!(
+            "{link} answered `need` for {module} with a CompUnit mutsu cannot import from yet: \
+             only a unit a CompUnit::Repository::FileSystem loaded is supported"
+        )))
     }
 
     /// A built-in link's `need` reached while the chain is consulted for the
@@ -184,7 +220,10 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         let target = self.module.repo_consultation.clone()?;
         let (short_name, ..) = self.extract_depspec_fields(depspec);
-        if short_name != target {
+        // A repository the user link built over its own storage is not a
+        // link the walk can continue from: its `need` loads for real, and
+        // the unit it answers is what the request imports (#21211).
+        if short_name != target || !self.repo_is_chain_link(repo) {
             return None;
         }
         // `repo` is searched as the built-in repository it is (or inherits
@@ -229,6 +268,17 @@ impl Interpreter {
             Ok(false) => Err(RuntimeError::unsatisfied_dependency(&short_name)),
             Err(err) => Err(err),
         })
+    }
+
+    /// Run a built-in repository's real `need` outside any consultation of
+    /// `$*REPO`'s chain: the unit it loads asks the chain for its own `use`s
+    /// as any load does, and a built-in link's `need` it reaches loads.
+    // Cost: O(1) plus `load`.
+    pub(crate) fn outside_repo_consultation<T>(&mut self, load: impl FnOnce(&mut Self) -> T) -> T {
+        let saved = self.module.repo_consultation.take();
+        let result = load(self);
+        self.module.repo_consultation = saved;
+        result
     }
 
     /// The `CompUnit::DependencySpecification` a `use` of `module` hands the

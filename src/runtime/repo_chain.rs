@@ -62,6 +62,35 @@ impl Interpreter {
         }
     }
 
+    /// Whether `repo` is a link of `$*REPO`'s chain itself, not merely a
+    /// repository of the same class and prefix: a repository a user link
+    /// builds over its own storage is off the chain.
+    // Cost: O(c), c = links ahead of the bundled tail.
+    pub(crate) fn repo_is_chain_link(&self, repo: &Value) -> bool {
+        let ValueView::Instance { id: wanted, .. } = repo.view() else {
+            return false;
+        };
+        let mut cursor = self.repo_chain_head();
+        // Bounded as `repo_links_from` is: a program can bind any `next-repo`.
+        for _ in 0..10_000usize {
+            let Some(link) = cursor.take() else {
+                return false;
+            };
+            let ValueView::Instance { id, attributes, .. } = link.view() else {
+                return false;
+            };
+            if id == wanted {
+                return true;
+            }
+            cursor = attributes
+                .as_map()
+                .get("next-repo")
+                .filter(|next| next.truthy())
+                .map(Value::deref_container);
+        }
+        false
+    }
+
     /// The links module resolution searches, head first. The default head
     /// (not a search location) is left out, and the walk stops at the
     /// bundled batteries, which `resolve_module_path` searches as the

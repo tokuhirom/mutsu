@@ -106,6 +106,17 @@ impl Interpreter {
                 if let Some(answer) = self.consulting_repo_need(repo, &depspec) {
                     return answer;
                 }
+                self.outside_repo_consultation(|interp| interp.cur_fs_need_load(repo, attributes, depspec))
+    }
+
+    /// [`Self::cur_fs_need`] past a consultation: find the module under the
+    /// prefix and load it as a compunit of this repository.
+    fn cur_fs_need_load(
+        &mut self,
+        repo: &Value,
+        attributes: &AttrMap,
+        depspec: Value,
+    ) -> Result<Value, RuntimeError> {
                 // A depspec is a `CompUnit::DependencySpecification`
                 // instance, or a bare short-name string. Extract the
                 // short-name; the FileSystem repo resolves purely by name.
