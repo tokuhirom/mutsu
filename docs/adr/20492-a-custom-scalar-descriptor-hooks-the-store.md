@@ -1,7 +1,7 @@
 # ADR-20492: A custom Scalar descriptor hooks the store through the cell's write-mode byte
 
 - **Status**: Accepted (2026-12-12, option A; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21130#issuecomment-7644523074)
-- **Amendment 1**: Proposed (2026-12-12): corrected premises, the carrier, and the slices (§5)
+- **Amendment 1**: Accepted (2026-12-12; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21302#issuecomment-7649322707): corrected premises, the carrier, and the slices (§5)
 
 ## 1. Context
 
@@ -159,7 +159,7 @@ protocols, as on rakudo.
 **Close condition for #20492:** slice 2 merged, and `t/04-variables.t`'s scalar cases match
 rakudo. The aggregate cases are tracked by #20967.
 
-## 5. Amendment 1 (Proposed, 2026-12-12): where the descriptor lives, and how a store reaches it
+## 5. Amendment 1 (Accepted, 2026-12-12): where the descriptor lives, and how a store reaches it
 
 Option A stays the decision: a custom descriptor is a run-time property of the container, and one
 protocol function runs it on every store. Two audits on `main` @ `a9a81770` found that §1.2 and
