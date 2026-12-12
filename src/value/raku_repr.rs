@@ -295,8 +295,21 @@ pub(crate) fn needs_raku_dispatch(v: &Value) -> bool {
         // which only method dispatch reaches; the pure renderer would print
         // the bare `"foo"`.
         ValueView::Mixin(_, overrides) => overrides.keys().any(|k| k.starts_with("__mutsu_role__")),
+        // A type object whose class is not a CORE type may declare its own
+        // `raku`/`perl` (`class P { method perl { "pp" } }; [P].raku` is
+        // `[pp]`), which only method dispatch reaches (#21323). A CORE type
+        // object keeps the pure rendering (`[Int].raku`).
+        ValueView::Package(name) => !is_core_type_name(name.as_str()),
         _ => false,
     }
+}
+
+/// Whether `name` is a CORE setting type, whose type object renders by its
+/// name with no user method to consult.
+// Cost: O(|name|), two table probes.
+fn is_core_type_name(name: &str) -> bool {
+    crate::builtin_types::catalog::builtin_type_info(name).is_some()
+        || crate::known_types::is_known_type_constraint(name)
 }
 
 /// The `.raku` (and default `.gist`) text of a scheduler: its only
