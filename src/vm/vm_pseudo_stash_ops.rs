@@ -43,6 +43,12 @@ impl Interpreter {
             self.stack.push(stash);
             return Ok(());
         }
+        if let Some(depth) = Self::caller_unit_stash_depth(name) {
+            let entries = self.caller_unit_stash_entries(depth);
+            let stash = self.pseudo_stash_hash(entries);
+            self.stack.push(stash);
+            return Ok(());
+        }
         if name == "OUTER::" {
             // OUTER:: is lexical, not package-based. Expose captured lexical vars
             // from the current interpreter environment as stash entries.
@@ -173,6 +179,7 @@ impl Interpreter {
     fn named_pseudo_stash_target(&self, name: &str) -> Option<String> {
         if Self::caller_stash_depth(name).is_some()
             || Self::caller_lexical_stash_depth(name).is_some()
+            || Self::caller_unit_stash_depth(name).is_some()
         {
             return None;
         }

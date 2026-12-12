@@ -338,6 +338,39 @@ impl Interpreter {
         entries
     }
 
+    /// Snapshot the names of one caller frame's compilation unit for
+    /// `CALLER::UNIT::` (Data::Section::Simple reads its caller's
+    /// `CALLER::UNIT::<$=finish>`): the flat scope the caller's env chain
+    /// bottoms out at, plus the unit's routines.
+    ///
+    /// TODO: a caller whose env is already flat (a routine's frame) answers
+    /// with its whole pad, its own locals included, where rakudo's `UNIT::`
+    /// shows only the unit's names. `UNIT::` itself has the same limit;
+    /// answering exactly needs a per-unit symbol table.
+    // Cost: O(v), v = entries in the selected caller's unit scope.
+    pub(crate) fn caller_unit_stash_entries(&self, depth: usize) -> ValueMap {
+        let stack_len = self.caller_env_stack.len();
+        let Some(env) = depth
+            .checked_sub(1)
+            .and_then(|offset| stack_len.checked_sub(1 + offset))
+            .and_then(|index| self.caller_env_stack.get(index))
+        else {
+            return ValueMap::default();
+        };
+        let mut entries = ValueMap::default();
+        for (key, value) in env.chain_tail().iter() {
+            let key = key.resolve();
+            if key.starts_with(crate::env::BLOCK_LEXICAL_SUB_PREFIX)
+                || self.should_hide_from_my_global_stash(&key)
+            {
+                continue;
+            }
+            entries.insert(Self::add_sigil_prefix(&key), value.clone());
+        }
+        self.add_caller_scope_routines(&mut entries, depth);
+        entries
+    }
+
     /// Set a variable through the $CALLER:: chain.
     pub(crate) fn set_caller_var(
         &mut self,
