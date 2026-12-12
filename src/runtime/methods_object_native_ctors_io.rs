@@ -153,7 +153,7 @@ impl Interpreter {
                 "X::IO::Null: Found null byte in pathname",
             ));
         }
-        let mut attrs = HashMap::new();
+        let mut attrs = self.io_path_subclass_slots(class_name, cn_resolved);
         attrs.insert("path".to_string(), Value::str(path));
         if let Some(cwd) = cwd_attr {
             attrs.insert("cwd".to_string(), Value::str(cwd));
