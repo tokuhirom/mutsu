@@ -54,6 +54,7 @@ pub(crate) mod registry_cow_table;
 /// Registry tables split into copy-on-write shards (ADR-17216 §4).
 pub(crate) mod registry_sharded_map;
 mod registry_method_table;
+mod registry_method_wraps;
 pub(crate) mod repl_compiler;
 mod repl_compiler_prelude;
 mod require_stub;
