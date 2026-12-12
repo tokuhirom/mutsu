@@ -71,7 +71,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         name: "batch",
         arity: 1,
         handler: Handler::Narrow(batch),
-        flags: RowFlags::LIVE_VIEW,
+        flags: RowFlags::LIVE_VIEW.or(RowFlags::CONSUMES),
         named: &[],
     },
     // `batch(:$elems!)`, Rakudo's named candidate (ADR-11276 §9.100).
@@ -80,7 +80,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         name: "batch",
         arity: 0,
         handler: Handler::Named(batch_elems),
-        flags: RowFlags::LIVE_VIEW,
+        flags: RowFlags::LIVE_VIEW.or(RowFlags::CONSUMES),
         named: &["elems"],
     },
     MethodRow {

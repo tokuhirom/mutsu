@@ -5,7 +5,7 @@
 //! leaves every alias of the value able to read it again; `.iterator`/`.list`
 //! *steal* the source and hand it away once. `SeqBody` gives mutsu that same
 //! split. See the ADR for the full design and the measured raku-vs-mutsu
-//! consumption matrix this module implements ([`seq_method_consumes`]).
+//! consumption matrix this module implements (the rows' `CONSUMES` flag, `method_table::seq_consumes`).
 //!
 //! # The generation graveyard
 //!
@@ -186,7 +186,7 @@ struct SeqState {
     hyper_iterator_claimed: bool,
     /// A `for`-loop's own single-use gate — see [`SeqBody::claim_single_use_once`]
     /// for why `for` needs its own flag rather than routing through `take`
-    /// like every other `seq_method_consumes` entry (raku exempts `for` on a
+    /// like every other `seq_consumes` entry (raku exempts `for` on a
     /// `$`-sigiled Scalar-contained Seq from consuming at all, which mutsu
     /// does not yet distinguish from a sigilless/argument-passed one — see
     /// that method's doc comment for the measured raku evidence).
@@ -808,7 +808,7 @@ impl SeqBody {
     }
 
     /// rakudo's `.List`/`.list`/`.sort`/`.map`/`.iterator`/`.skip`/... (the
-    /// whole of [`seq_method_consumes`]): produce the element vector,
+    /// whole of `method_table::seq_consumes`): produce the element vector,
     /// stealing the body's single read UNLESS it is exempt — `.cache` was
     /// requested, or an earlier NON-consuming touch already [`reify`]d it
     /// ([`SeqState::retained`]). Fails with `X::Seq::Consumed` if the body
@@ -917,7 +917,7 @@ impl SeqBody {
 
     /// A `for`-loop's own single-use gate (`vm_for_loop_dispatch.rs`):
     /// unlike every other consumer, `for` does NOT go through `take` at all
-    /// (it is not a `seq_method_consumes` entry — reading a bare `for $s {}`
+    /// (it is not a `seq_consumes` entry — reading a bare `for $s {}`
     /// leaves `$s` fully reusable afterward, including for a further
     /// `.List`/`.sort`/..., measured directly against raku), but a SECOND
     /// `for`-loop over the exact same Seq value still throws
@@ -925,7 +925,7 @@ impl SeqBody {
     /// enforces that second half without disturbing `take`/`reify`'s own
     /// bookkeeping — `for`'s own data read still goes through the ordinary
     /// non-consuming `reify` path (via `reify_or_consume_seq_target`, method
-    /// `"for"`, which is not in `seq_method_consumes`) and marks the body
+    /// `"for"`, which is not in `seq_consumes`) and marks the body
     /// `retained` like any other reifying touch.
     pub(crate) fn claim_single_use_once(&self) -> Result<(), RuntimeError> {
         let mut state = self.lock_state();
@@ -943,7 +943,7 @@ impl SeqBody {
     /// source, only a later real read does), or an earlier reifying touch
     /// already `retained` it (`$s.gist; $s.sink` does not consume either).
     /// **A fresh, never-`reify`d `Reified` body IS consumed** — same as
-    /// every other `seq_method_consumes` entry (measured: `(1,2,3).Seq.sink`
+    /// every other `seq_consumes` entry (measured: `(1,2,3).Seq.sink`
     /// then `.List` throws `X::Seq::Consumed`) — even though there is
     /// nothing to pull, since the elements were already sitting in `gens`.
     /// Re-sinking an ALREADY-taken body is a harmless no-op (unlike every
@@ -1134,7 +1134,7 @@ impl SeqBody {
     /// pull does, it is not itself a pull), "already taken" (so the caller's
     /// `reify`/`take` throws `X::Seq::Consumed`), AND a fresh, never-touched
     /// `Reified` body — that last one still needs routing through `take` on
-    /// a `seq_method_consumes` method, since rakudo's `Seq` is single-use by
+    /// a `seq_consumes` method, since rakudo's `Seq` is single-use by
     /// default even when its data was fully known at birth (see
     /// `SeqBody::take`'s doc comment).
     /// Whether reading this body now would see the empty seed because its
@@ -1477,23 +1477,6 @@ pub(crate) fn seq_method_never_touches(method: &str) -> bool {
     )
 }
 
-/// True iff this method steals the Seq's iterator (rakudo: routes through
-/// `.iterator`/`.list` rather than `.cache`). **The default is `false`** — a
-/// method that merely needs the elements reifies and leaves the Seq usable.
-/// Measured against `raku` (docs/adr/0034 §1.4); pinned by
-/// `t/seq-consumption-matrix.t`.
-///
-/// **`"list"` (lowercase) is deliberately absent — it gets its own
-/// compromise policy in `reify_or_consume_seq_target`, not this table.**
-/// mutsu's parser desugars the sigil array-context deref `@$s` to the SAME
-/// method-name string `"list"` an explicit `.list()` call uses
-/// (`src/parser/primary/var/sigil_vars.rs`), but raku treats them
-/// differently: `@$s` never consumes (measured, even over a genuinely
-/// deferred source) while explicit `.list` does (measured: `$s.list;
-/// $s.list` throws `X::Seq::Consumed` the second time, matching `.List`
-/// below). See that call site's comment for the compromise and the two
-/// local tests (`t/seq-array-context-reiterate.t`,
-/// `t/io-handle-lines-words-seq.t`) it reconciles.
 /// Whether rakudo's `Seq.<method>` walks the Seq's iterator with `pull-one`
 /// rather than reifying it as a List (`List.from-iterator`, which calls a
 /// user iterator's own `push-all`). Both produce the same values from an
@@ -1520,58 +1503,5 @@ pub(crate) fn seq_method_pulls_one(method: &str) -> bool {
             | "Map"
             | "Hash"
             | "hash"
-    )
-}
-
-pub(crate) fn seq_method_consumes(method: &str) -> bool {
-    matches!(
-        method,
-        "iterator"
-            | "List"
-            | "Array"
-            | "eager"
-            | "flat"
-            | "sort"
-            | "reverse"
-            | "join"
-            | "head"
-            | "tail"
-            | "first"
-            | "sum"
-            | "min"
-            | "max"
-            | "minmax"
-            | "map"
-            | "grep"
-            | "pick"
-            | "roll"
-            | "unique"
-            | "repeated"
-            | "squish"
-            | "kv"
-            | "pairs"
-            | "antipairs"
-            | "values"
-            | "keys"
-            | "Slip"
-            | "Set"
-            | "SetHash"
-            | "Bag"
-            | "BagHash"
-            | "Mix"
-            | "MixHash"
-            | "hyper"
-            | "race"
-            | "lazy"
-            | "sink"
-            | "classify"
-            | "categorize"
-            | "produce"
-            | "rotor"
-            | "batch"
-            | "reduce"
-            | "combinations"
-            | "permutations"
-            | "skip"
     )
 }

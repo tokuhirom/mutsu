@@ -1,0 +1,185 @@
+//! Which methods consume a `Seq` receiver, read from the rows (ADR-21132 D3).
+//!
+//! A `Seq` is single-use: a method that takes its iterator (`map`, `head`,
+//! `List`, `sum`) consumes it, and a second such call raises
+//! `X::Seq::Consumed` unless the `Seq` is cached. The row a `Seq` receiver
+//! resolves a method to declares this with [`RowFlags::CONSUMES`]; the
+//! consumption step asks [`seq_consumes`] instead of keeping a list of names.
+//!
+//! **The default is not consuming**: a method that merely needs the elements
+//! reifies and leaves the `Seq` usable. Measured against `raku`
+//! (docs/adr/0034 §1.4); pinned by
+//! `t/collections/lazy-seq/seq-consumption-matrix.t`.
+//!
+//! `Seq.list` (lowercase) deliberately carries no flag: mutsu's parser
+//! desugars the array-context deref `@$s` to the same method name an explicit
+//! `.list()` uses (`src/parser/primary/var/sigil_vars.rs`), but raku's `@$s`
+//! never consumes while an explicit `.list` does. `OpCode::ConsumeReifiedSeq`
+//! consumes the explicit call before dispatch, and
+//! `reify_or_consume_seq_target` keeps its own policy for the rest.
+
+use super::{ALL, NAMES, RowFlags, rows_named};
+
+/// The owners a `Seq` receiver resolves a method on, most-derived first:
+/// Rakudo's `Seq` MRO (`Seq`, `Cool`, `Any`, `Mu`), with the roles `Seq`
+/// composes (`Iterable`, `Sequence`, `PositionalBindFailover`) counted as its
+/// own methods.
+pub(super) const SEQ_OWNERS: &[&str] = &[
+    "Seq",
+    "Iterable",
+    "Sequence",
+    "PositionalBindFailover",
+    "Cool",
+    "Any",
+    "Mu",
+];
+
+/// Whether calling `method` on a `Seq` consumes it: the rows of the first
+/// owner in [`SEQ_OWNERS`] that declares `method` carry
+/// [`RowFlags::CONSUMES`]. A name no such owner declares does not consume.
+// Cost: O(log N) to find the name, N = distinct row names, then a memo read.
+pub(crate) fn seq_consumes(method: &str) -> bool {
+    NAMES
+        .binary_search(method)
+        .is_ok_and(|name| consuming_names()[name])
+}
+
+/// Per entry of [`NAMES`], whether a `Seq` receiver's row of it consumes.
+/// Built on the first lookup (the table is static).
+// Cost: O(1) after the first call; that call is O(r), r = rows.
+fn consuming_names() -> &'static [bool] {
+    static CONSUMING: std::sync::OnceLock<Box<[bool]>> = std::sync::OnceLock::new();
+    CONSUMING.get_or_init(|| (0..NAMES.len()).map(resolves_consuming).collect())
+}
+
+/// The rows of `NAMES[name]` that a `Seq` receiver resolves to: those of the
+/// first owner in [`SEQ_OWNERS`] declaring it, leaving out deferral bases.
+// Cost: O(o * k), o = |SEQ_OWNERS|, k = rows named `NAMES[name]`.
+pub(super) fn seq_rows(name: usize) -> impl Iterator<Item = &'static super::PackedRow> {
+    fn declared(
+        name: usize,
+        owner: &'static str,
+    ) -> impl Iterator<Item = &'static super::PackedRow> {
+        rows_named(name)
+            .iter()
+            .map(|&id| &ALL[usize::from(id)])
+            .filter(move |row| row.owner() == owner && !row.flags.contains(RowFlags::DEFERRAL_BASE))
+    }
+    let owner = SEQ_OWNERS
+        .iter()
+        .copied()
+        .find(|&owner| declared(name, owner).next().is_some());
+    owner
+        .into_iter()
+        .flat_map(move |owner| declared(name, owner))
+}
+
+// Cost: O(o * k), as `seq_rows`.
+fn resolves_consuming(name: usize) -> bool {
+    seq_rows(name).any(|row| row.flags.contains(RowFlags::CONSUMES))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every row of a name on the owner a `Seq` resolves it to agrees on
+    /// [`RowFlags::CONSUMES`]: the flag is the method's, not one arity's or
+    /// one handler kind's (a pure row and its interpreter twin).
+    #[test]
+    fn consumes_is_set_on_every_row_of_the_resolved_owner() {
+        for (name, method) in NAMES.iter().enumerate() {
+            let flags: Vec<bool> = seq_rows(name)
+                .map(|row| row.flags.contains(RowFlags::CONSUMES))
+                .collect();
+            assert!(
+                flags.iter().all(|&f| f == flags[0]),
+                "`{method}`: the rows a Seq resolves it to disagree on CONSUMES"
+            );
+        }
+    }
+
+    /// A [`RowFlags::CONSUMES`] row is one a `Seq` receiver resolves to: the
+    /// flag on a row an earlier owner shadows, or on an owner outside the
+    /// `Seq` MRO, would never be read.
+    #[test]
+    fn consumes_rows_are_reached_by_a_seq() {
+        for row in ALL.iter() {
+            if !row.flags.contains(RowFlags::CONSUMES) {
+                continue;
+            }
+            let name = NAMES
+                .binary_search(row.name())
+                .expect("a row's name is listed");
+            assert!(
+                seq_rows(name).any(|r| std::ptr::eq(r, row)),
+                "{}.{} carries CONSUMES but a Seq does not resolve to it",
+                row.owner(),
+                row.name()
+            );
+        }
+    }
+
+    /// The methods a `Seq` consumes (the list the rows replaced;
+    /// `t/collections/lazy-seq/seq-consumption-matrix.t` pins the behaviour),
+    /// and some it does not.
+    #[test]
+    fn seq_consumption_matrix() {
+        for method in [
+            "iterator",
+            "List",
+            "Array",
+            "eager",
+            "flat",
+            "sort",
+            "reverse",
+            "join",
+            "head",
+            "tail",
+            "first",
+            "sum",
+            "min",
+            "max",
+            "minmax",
+            "map",
+            "grep",
+            "pick",
+            "roll",
+            "unique",
+            "repeated",
+            "squish",
+            "kv",
+            "pairs",
+            "antipairs",
+            "values",
+            "keys",
+            "Slip",
+            "Set",
+            "SetHash",
+            "Bag",
+            "BagHash",
+            "Mix",
+            "MixHash",
+            "hyper",
+            "race",
+            "lazy",
+            "sink",
+            "classify",
+            "categorize",
+            "produce",
+            "rotor",
+            "batch",
+            "reduce",
+            "combinations",
+            "permutations",
+            "skip",
+        ] {
+            assert!(seq_consumes(method), "Seq.{method} consumes");
+        }
+        for method in [
+            "elems", "gist", "raku", "cache", "is-lazy", "WHAT", "Seq", "no-such",
+        ] {
+            assert!(!seq_consumes(method), "Seq.{method} does not consume");
+        }
+    }
+}

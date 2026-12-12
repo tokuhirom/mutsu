@@ -124,9 +124,9 @@ impl Interpreter {
         // A single-pass `.lazy` Seq throws on a second consuming touch
         // (`claim_lazy_seq_touch`'s doc comment, #9789); the table also names
         // non-consuming methods (`gist`, `elems`, ...) that must keep reading
-        // it repeatably, so gate on the same `seq_method_consumes` table a
+        // it repeatably, so gate on the same `seq_consumes` row flag a
         // real `Value::Seq` uses.
-        if crate::value::seq_method_consumes(method) {
+        if crate::builtins::method_table::seq_consumes(method) {
             crate::value::claim_lazy_seq_touch(list)?;
         }
         let saved_env = self.env.clone();

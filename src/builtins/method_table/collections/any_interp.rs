@@ -58,18 +58,24 @@ pub(super) static ROWS: &[MethodRow] = &[
         "Any",
         "map",
         0,
-        ARGS_TYPE.or(RowFlags::SLURPY),
+        ARGS_TYPE.or(RowFlags::SLURPY).or(RowFlags::CONSUMES),
         map,
         MAP_NAMED
     ),
-    any_row!("Any", "grep", 0, MU_ARGS, grep),
-    any_row!("Any", "first", 0, MU_ARGS, first),
+    any_row!("Any", "grep", 0, MU_ARGS.or(RowFlags::CONSUMES), grep),
+    any_row!("Any", "first", 0, MU_ARGS.or(RowFlags::CONSUMES), first),
     any_row!("Any", "flatmap", 1, ARGS_TYPE, flatmap, &["label"]),
     any_row!("Any", "deepmap", 1, ARGS_TYPE, deepmap),
     any_row!("Any", "duckmap", 1, ARGS_TYPE, duckmap),
     any_row!("Any", "nodemap", 1, ARGS_TYPE, nodemap),
-    any_row!("Any", "reduce", 1, ARGS_TYPE, reduce),
-    any_row!("Any", "produce", 1, ARGS_TYPE, produce),
+    any_row!("Any", "reduce", 1, ARGS_TYPE.or(RowFlags::CONSUMES), reduce),
+    any_row!(
+        "Any",
+        "produce",
+        1,
+        ARGS_TYPE.or(RowFlags::CONSUMES),
+        produce
+    ),
     any_row!("Any", "iterator", 0, TYPE_OK, iterator),
     // `Mu` declares `iterator` too: `Mu.iterator` and `Mu.new.iterator`
     // iterate the one value. No shape stops at `Mu` before `Any`, so only the
@@ -82,16 +88,29 @@ pub(super) static ROWS: &[MethodRow] = &[
         iterator
     ),
     any_row!("Any", "eager", 0, TYPE_OK, eager),
-    any_row!("Any", "squish", 0, ARGS_TYPE, squish, &["as", "with"]),
+    any_row!(
+        "Any",
+        "squish",
+        0,
+        ARGS_TYPE.or(RowFlags::CONSUMES),
+        squish,
+        &["as", "with"]
+    ),
     any_row!(
         "Any",
         "rotor",
         0,
-        ARGS.or(RowFlags::SLURPY),
+        ARGS.or(RowFlags::SLURPY).or(RowFlags::CONSUMES),
         rotor,
         &["partial"]
     ),
-    any_row!("Any", "skip", 0, ARGS_TYPE.or(RowFlags::SLURPY), skip),
+    any_row!(
+        "Any",
+        "skip",
+        0,
+        ARGS_TYPE.or(RowFlags::SLURPY).or(RowFlags::CONSUMES),
+        skip
+    ),
     any_row!(
         "Any",
         "match",
@@ -99,12 +118,19 @@ pub(super) static ROWS: &[MethodRow] = &[
         ARGS_NAMED.or(RowFlags::TYPE_OBJECT_OK),
         match_
     ),
-    any_row!("Any", "classify", 1, ARGS_TYPE, classify, &["as", "into"]),
+    any_row!(
+        "Any",
+        "classify",
+        1,
+        ARGS_TYPE.or(RowFlags::CONSUMES),
+        classify,
+        &["as", "into"]
+    ),
     any_row!(
         "Any",
         "categorize",
         1,
-        ARGS_TYPE,
+        ARGS_TYPE.or(RowFlags::CONSUMES),
         categorize,
         &["as", "into"]
     ),
@@ -254,9 +280,18 @@ macro_rules! iterator_rows {
 }
 
 pub(super) static ITERATOR_ROWS: &[MethodRow] = iterator_rows!(
-    "Array", "Bag", "BagHash", "List", "Map", "Mix", "MixHash", "Pair", "Range", "Seq", "Set",
-    "SetHash"
+    "Array", "Bag", "BagHash", "List", "Map", "Mix", "MixHash", "Pair", "Range", "Set", "SetHash"
 );
+
+/// `Seq.iterator` hands the receiver's iterator over: the one call that
+/// consumes a `Seq` by definition.
+pub(super) static SEQ_ITERATOR_ROWS: &[MethodRow] = &[any_row!(
+    "Seq",
+    "iterator",
+    0,
+    TYPE_OK.or(RowFlags::OWNER_ONLY).or(RowFlags::CONSUMES),
+    iterator
+)];
 
 /// `deepmap`, `eager`, `first` and `map` where Rakudo declares them on a
 /// class other than `Any` (the quant hashes, `Seq`, `Range`, `Backtrace`): the
@@ -304,7 +339,13 @@ pub(super) static DECLARED_ELSEWHERE_ROWS: &[MethodRow] = &[
         ARGS_TYPE.or(RowFlags::OWNER_ONLY),
         deepmap
     ),
-    any_row!("Seq", "eager", 0, TYPE_OK.or(RowFlags::OWNER_ONLY), eager),
+    any_row!(
+        "Seq",
+        "eager",
+        0,
+        TYPE_OK.or(RowFlags::OWNER_ONLY).or(RowFlags::CONSUMES),
+        eager
+    ),
     any_row!("Range", "first", 0, MU_ARGS.or(RowFlags::OWNER_ONLY), first),
     any_row!(
         "Backtrace",
