@@ -2,7 +2,7 @@ use super::*;
 use crate::value::ValueMap;
 
 impl Interpreter {
-    /// Resolve a module name to a file path by searching lib paths and standard locations.
+    /// Resolve a module name to a file path by searching `$*REPO`'s chain.
     /// Returns (source_path, optional_dist_json) where optional_dist_json is Some for
     /// modules found in a CompUnit::Repository::Installation (inst# paths).
     // Cost: O(l * e), l = links of `$*REPO`'s chain, e = extension/probe
@@ -11,70 +11,73 @@ impl Interpreter {
         &self,
         module: &str,
     ) -> Option<(std::path::PathBuf, Option<String>)> {
-        let base_name = module.replace("::", "/");
-        let extensions = [".rakumod", ".pm6", ".pm"];
-
-        let probe_dir = |base_path: &Path| -> Option<std::path::PathBuf> {
-            for ext in &extensions {
-                let filename = format!("{}{}", base_name, ext);
-                for candidate in [
-                    base_path.join(&filename),
-                    base_path.join("lib").join(&filename),
-                ] {
-                    if candidate.exists() {
-                        return Some(candidate);
-                    }
-                }
-            }
-            Self::resolve_module_from_meta6(base_path, module)
-        };
-
         // Walk `$*REPO`'s chain ONCE, from the head (ADR-20604). `use lib`,
         // `-I`, `MUTSULIB`, `RAKULIB`, the installed repositories and any link
         // the program bound itself share that single precedence chain, exactly
         // like Raku's. Resolving every Installation up front -- as this once
         // did -- inverted it, so an installed module shadowed an explicit `-I`
-        // path, which is the one thing the flag exists to prevent.
-        for link in self.repo_chain_links() {
-            match link {
-                super::repo_chain::RepoLink::FileSystem(prefix) => {
-                    if let Some(candidate) = probe_dir(Path::new(&prefix)) {
-                        return Some((candidate, None));
-                    }
-                }
-                super::repo_chain::RepoLink::Installation(prefix) => {
-                    if let Some(found) = self.resolve_in_inst_repo(&prefix, module) {
-                        return Some(found);
-                    }
-                }
-                // TODO(#20604): ask a user link through its own `need`
-                // (ADR-20604 slice 3); until then it is passed over.
-                super::repo_chain::RepoLink::User => {}
-            }
-        }
+        // path, which is the one thing the flag exists to prevent. A user
+        // link was asked through its own `need` before the load came here
+        // (`consult_repo_chain`); this native walk passes over it.
+        self.repo_chain_links()
+            .iter()
+            .find_map(|link| self.probe_repo_link(link, module))
+            .or_else(|| self.probe_bundled(module).map(|p| (p, None)))
+    }
 
+    /// Whether the built-in `link` holds `module`: its source file and, for
+    /// an Installation, the dist JSON it came from. `None` for a user link.
+    // Cost: O(e) path probes, e = extension candidates; an Installation reads
+    // its `dist/` directory.
+    pub(super) fn probe_repo_link(
+        &self,
+        link: &super::repo_chain::RepoLink,
+        module: &str,
+    ) -> Option<(std::path::PathBuf, Option<String>)> {
+        match link {
+            super::repo_chain::RepoLink::FileSystem(prefix) => {
+                let base_path = Path::new(prefix);
+                let base_name = module.replace("::", "/");
+                for ext in [".rakumod", ".pm6", ".pm"] {
+                    let filename = format!("{}{}", base_name, ext);
+                    for candidate in [
+                        base_path.join(&filename),
+                        base_path.join("lib").join(&filename),
+                    ] {
+                        if candidate.exists() {
+                            return Some((candidate, None));
+                        }
+                    }
+                }
+                Self::resolve_module_from_meta6(base_path, module).map(|p| (p, None))
+            }
+            super::repo_chain::RepoLink::Installation(prefix) => {
+                self.resolve_in_inst_repo(prefix, module)
+            }
+            super::repo_chain::RepoLink::User(_) => None,
+        }
+    }
+
+    /// The bundled batteries, the implicit tail behind the visible chain.
+    // Cost: O(d * e), d = bundled distributions, e = extension candidates.
+    pub(super) fn probe_bundled(&self, module: &str) -> Option<std::path::PathBuf> {
         // Nothing implicit sits between the explicit chain and the bundled
         // batteries: like Rakudo, neither the script's own directory nor a
         // `packages/` tree above it is searched (#11213). Either would let a
         // stray file next to — or anywhere above — a script silently shadow a
         // bundled module. Roast's `Test::Util` is reached through the test
         // files' own `use lib $?FILE.IO.parent(2).add('packages/Test-Helpers')`.
-        let mut candidates: Vec<std::path::PathBuf> = Vec::new();
-        // Bundled batteries are the lowest-priority source: append their
-        // candidates last so an explicit `use lib`/`-I`/`MUTSULIB` module or
-        // an `mzef`-installed (site-repo) version always shadows the bundled copy
-        // (BATTERIES.md §3/§6).
-        for base in self.bundled_lib_paths().iter() {
+        // Bundled batteries are the lowest-priority source, so an explicit
+        // `use lib`/`-I`/`MUTSULIB` module or an `mzef`-installed (site-repo)
+        // version always shadows the bundled copy (BATTERIES.md §3/§6).
+        let base_name = module.replace("::", "/");
+        self.bundled_lib_paths().iter().find_map(|base| {
             let base_path = Path::new(base.as_str());
-            for ext in &extensions {
-                let filename = format!("{}{}", base_name, ext);
-                candidates.push(base_path.join(&filename));
-            }
-        }
-        candidates
-            .into_iter()
-            .find(|path| path.exists())
-            .map(|p| (p, None))
+            [".rakumod", ".pm6", ".pm"]
+                .iter()
+                .map(|ext| base_path.join(format!("{base_name}{ext}")))
+                .find(|path| path.exists())
+        })
     }
 
     /// Resolve a module through a filesystem repository's META6.json.
@@ -602,6 +605,7 @@ impl Interpreter {
         Self::inject_iosocket_prelude(&code, &mut stmts);
         Self::inject_repository_spec_prelude(&code, &mut stmts);
         Self::inject_distribution_locally_prelude(&code, &mut stmts);
+        Self::inject_repository_role_prelude(&code, &mut stmts);
         Self::inject_trait_mod_does_prelude(&code, &mut stmts);
         Self::inject_trait_mod_of_prelude(&code, &mut stmts);
         Self::inject_trait_mod_is_default_prelude(&code, &mut stmts);

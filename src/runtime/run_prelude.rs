@@ -17,6 +17,7 @@ impl Interpreter {
         Self::inject_iosocket_prelude(code, stmts);
         Self::inject_repository_spec_prelude(code, stmts);
         Self::inject_distribution_locally_prelude(code, stmts);
+        Self::inject_repository_role_prelude(code, stmts);
         Self::inject_trait_mod_does_prelude(code, stmts);
         Self::inject_trait_mod_of_prelude(code, stmts);
         Self::inject_trait_mod_is_default_prelude(code, stmts);

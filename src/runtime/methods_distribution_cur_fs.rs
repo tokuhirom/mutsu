@@ -101,6 +101,11 @@ impl Interpreter {
         attributes: &AttrMap,
         depspec: Value,
     ) -> Result<Value, RuntimeError> {
+                // A user repository delegating to this link while `$*REPO`'s
+                // chain is consulted: continue the walk, load nothing.
+                if let Some(answer) = self.consulting_repo_need(repo, &depspec) {
+                    return answer;
+                }
                 // A depspec is a `CompUnit::DependencySpecification`
                 // instance, or a bare short-name string. Extract the
                 // short-name; the FileSystem repo resolves purely by name.
