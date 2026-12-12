@@ -28,11 +28,10 @@ lane's next item is chosen (below). *Slots* is how many agents may work the lane
 | 6 | `lane:modules` | queue | | 1 | `use`/`need`/`import`, `EXPORT`, `CompUnit::*`, packages and stashes |
 | 7 | `lane:begin` | queue | | 1 | `BEGIN`/compile-time execution (ADR-0134), hoisting, `EVAL` unit semantics |
 | 8 | `lane:regex` | queue | | 1 | Regex/grammar engine correctness and speed |
-| 9 | `lane:core` | queue | | 2 | Self-contained core-semantics bugs (values, containers, Seq/List, formatting, IO), and the remainder of the built-in method-table work (#11276; `lane:method-table` was retired on 2026-10-22, the bulk being done) |
+| 9 | `lane:core` | queue | | 2 | Self-contained core-semantics bugs (values, containers, Seq/List, formatting, IO), and the remainder of the built-in method-table work (#11276; `lane:method-table` was retired on 2026-10-22, the bulk being done), and `nqp::` representation fidelity (`lane:nqp` was retired on 2026-12-12 when its campaign #11488 closed with every `nqp::` op implemented; an `nqp::` issue now takes the lane of the code it touches) |
 | 10 | `lane:parser` | queue | | 1 | Parser gaps; fixes land here even during RakuAST Stage 2 (see below) |
-| 11 | `lane:nqp` | campaign | #11488 | 1 | `nqp::` op coverage and representation fidelity |
-| 12 | `lane:arch` | campaign | #10779 | 1 | Interpreter decomposition, slow-path ratchets, compiler carriers |
-| 13 | `lane:tooling` | queue | | 1 | LSP, profiler, REPL, precompilation store, crash reporting, NativeCall storage |
+| 11 | `lane:arch` | campaign | #10779 | 1 | Interpreter decomposition, slow-path ratchets, compiler carriers |
+| 12 | `lane:tooling` | queue | | 1 | LSP, profiler, REPL, precompilation store, crash reporting, NativeCall storage |
 | — | `lane:perf` | perf | | 1 | Every `todo:perf` issue not absorbed by a campaign. Always exactly one solo agent (`perf-tuning` skill), independent of rank |
 
 ## How a lane's next item is chosen
