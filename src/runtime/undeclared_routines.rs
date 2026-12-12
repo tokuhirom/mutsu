@@ -149,7 +149,7 @@ struct Unexplained {
     /// it (#13111), so the registry's routines do not explain these.
     body_scoped: HashSet<String>,
     /// The unit's top-level `use`s the parse loaded: the interpreter that
-    /// loaded them says what they import ([`Interpreter::loaded_use_explains`]).
+    /// loaded them says what they import (`Interpreter::loaded_use_imports`).
     loaded_uses: Vec<scan::LoadedUse>,
 }
 
