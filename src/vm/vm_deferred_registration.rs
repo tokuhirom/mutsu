@@ -36,7 +36,6 @@ impl Interpreter {
             || plan.pass.lexical_hoist
             || !plan.signature_alternates.is_empty()
             || !plan.lexsub_free_aliases.is_empty()
-            || plan.return_type.is_some()
             || (plan.site.0 != 0 && !self.dispatch.wraps.read().site_prototypes.is_empty())
             || crate::runtime::inline_package_subs::INLINE_PACKAGE_SUB_MARKERS
                 .load(std::sync::atomic::Ordering::Relaxed)
@@ -62,13 +61,22 @@ impl Interpreter {
             // ...`, an imported type term) is resolved against that scope,
             // which a replay no longer has: only a signature whose spellings
             // name no alias defers, and its replay skips the alias pass.
-            || (plan.param_defs.iter().any(|p| p.type_constraint.is_some())
+            || ((plan.return_type.is_some()
+                || plan.param_defs.iter().any(|p| p.type_constraint.is_some()))
                 && (!self
-                    .frame_signature_type_aliases(code, &plan.param_defs, None)
+                    .frame_signature_type_aliases(
+                        code,
+                        &plan.param_defs,
+                        plan.return_type.as_deref(),
+                    )
                     .is_empty()
                     || self
                         .canonical_signature_param_types_with(&plan.param_defs, &[])
-                        .is_some()))
+                        .is_some()
+                    || plan
+                        .return_type
+                        .as_deref()
+                        .is_some_and(|rt| self.declared_type_alias_target_with(rt, &[]).is_some())))
             // An export stash body (`package EXPORT::DEFAULT { ... }`) and an
             // `our`-scoped proto export through the package itself.
             || Self::export_stash_tag(package.as_str()).is_some()
@@ -167,12 +175,19 @@ impl Interpreter {
         if !self.routines().functions.has_pending_base(base) {
             return;
         }
-        let entries = {
+        // The imports of the family run after it registered (ADR-21203
+        // §2.4); both leave the table first, so the registration code sees
+        // nothing pending under the base.
+        let (entries, aliases) = {
             let mut routines = self.routines_mut();
-            crate::runtime::cow_table_mut(&mut routines.functions).take_pending_base(base)
+            let table = crate::runtime::cow_table_mut(&mut routines.functions);
+            (table.take_pending_base(base), table.take_aliases_base(base))
         };
         for entry in entries {
             self.replay_pending_registration(entry);
+        }
+        for alias in aliases {
+            self.replay_import_alias(alias);
         }
     }
 
@@ -183,12 +198,23 @@ impl Interpreter {
         if !self.routines().functions.has_pending() {
             return;
         }
-        let entries = {
+        let (entries, aliases) = {
             let mut routines = self.routines_mut();
-            crate::runtime::cow_table_mut(&mut routines.functions).take_pending_under(package)
+            let table = crate::runtime::cow_table_mut(&mut routines.functions);
+            let entries = table.take_pending_under(package);
+            let mut aliases = table.take_aliases_under(package);
+            // A taken family's imports leave with it: run inside its replay,
+            // they would see the family half registered.
+            for entry in &entries {
+                aliases.extend(table.take_aliases_base(pending_base_of(entry.key)));
+            }
+            (entries, aliases)
         };
         for entry in entries {
             self.replay_pending_registration(entry);
+        }
+        for alias in aliases {
+            self.replay_import_alias(alias);
         }
     }
 
@@ -221,12 +247,16 @@ impl Interpreter {
         if !self.routines().functions.has_pending() {
             return;
         }
-        let entries = {
+        let (entries, aliases) = {
             let mut routines = self.routines_mut();
-            crate::runtime::cow_table_mut(&mut routines.functions).take_all_pending()
+            let table = crate::runtime::cow_table_mut(&mut routines.functions);
+            (table.take_all_pending(), table.take_all_aliases())
         };
         for entry in entries {
             self.replay_pending_registration(entry);
+        }
+        for alias in aliases {
+            self.replay_import_alias(alias);
         }
     }
 
@@ -254,7 +284,22 @@ impl Interpreter {
         if let Some(module) = &loading {
             self.module.module_load_stack.push(module.clone());
         }
+        // The hoist pass registers a declaration early so a call above it
+        // resolves; a replay runs after the whole unit, so the source-order
+        // ops alone register it (the hoisted ones only when nothing else was
+        // deferred).
+        let hoisted = |idx: u32| {
+            entry
+                .code
+                .sub_decl_plans
+                .get(idx as usize)
+                .is_some_and(|plan| plan.pass.hoisted)
+        };
+        let in_sequence = entry.ops.iter().any(|idx| !hoisted(*idx));
         for idx in &entry.ops {
+            if in_sequence && hoisted(*idx) {
+                continue;
+            }
             let result = self.exec_register_sub_op(&entry.code, *idx, &entry.fns);
             debug_assert!(
                 result.is_ok(),

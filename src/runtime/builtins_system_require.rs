@@ -7,6 +7,9 @@ use crate::value::ValueView;
 pub(crate) struct HiddenToplevelRoutines {
     functions: Vec<(Symbol, std::sync::Arc<FunctionDef>)>,
     amp_env: Vec<(String, Value)>,
+    /// The loading program's pending import aliases (ADR-21203 §2.4): its
+    /// imports, hidden like its materialized ones.
+    aliases: Option<std::sync::Arc<crate::runtime::function_table_aliases::AliasMap>>,
 }
 
 impl Interpreter {
@@ -493,10 +496,19 @@ impl Interpreter {
                 amp_env.push((k, v));
             }
         }
-        if !functions.is_empty() || !amp_env.is_empty() {
+        let aliases = if self.routines().functions.has_pending() {
+            crate::runtime::cow_table_mut(&mut self.routines_mut().functions).take_alias_map()
+        } else {
+            None
+        };
+        if !functions.is_empty() || !amp_env.is_empty() || aliases.is_some() {
             self.invalidate_fn_resolution();
         }
-        HiddenToplevelRoutines { functions, amp_env }
+        HiddenToplevelRoutines {
+            functions,
+            amp_env,
+            aliases,
+        }
     }
 
     /// Restore what [`Self::hide_toplevel_global_routines`] hid, undoing any
@@ -506,7 +518,16 @@ impl Interpreter {
     /// `apply_module_export` path (and, for the `MAIN`-dispatch case,
     /// `promote_exported_main_to_global`), independent of this restore.
     pub(crate) fn restore_toplevel_global_routines(&mut self, hidden: HiddenToplevelRoutines) {
-        let HiddenToplevelRoutines { functions, amp_env } = hidden;
+        let HiddenToplevelRoutines {
+            functions,
+            amp_env,
+            aliases,
+        } = hidden;
+        if aliases.is_some() {
+            crate::runtime::cow_table_mut(&mut self.routines_mut().functions)
+                .restore_alias_map(aliases);
+            self.invalidate_fn_resolution();
+        }
         if !functions.is_empty() {
             for (k, v) in functions {
                 self.routines_mut().functions_mut().insert(k, v);

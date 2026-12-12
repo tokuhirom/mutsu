@@ -30,6 +30,15 @@ impl Interpreter {
         self.package_stash_value_with(package, false)
     }
 
+    /// [`Self::package_stash_value_ref`] for a caller that reads only a
+    /// sigil-less (type or term) name out of the stash: a deferred routine
+    /// would only be a missing `&name` entry, which such a read never asks
+    /// for, so nothing is asserted (ADR-21203).
+    // Cost: as `package_stash_value`.
+    pub(crate) fn package_stash_value_ref_for_type(&self, package: &str) -> Value {
+        self.package_stash_value_with(package, false)
+    }
+
     /// `GLOBAL`'s stash including what the loaded modules' merges put there:
     /// the view a file-system CompUnit's `globalish-package` navigates
     /// (`.globalish-package<Pkg>`), which is the loaded module's own packages.
