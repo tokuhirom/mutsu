@@ -54,13 +54,13 @@ impl Interpreter {
     /// The holder a `$` name `:=`-bound to a non-Scalar container keeps
     /// (ADR-0097 §18): the same cell under the
     /// [`Value::container_ref_bound_decont`] flavour when the bind already
-    /// shares one (`:= @a`), else a fresh cell around the value. The fact
+    /// shares one (`:= @a`), else a fresh cell around the value. A bare unitemized Array/Hash stays as it is. The fact
     /// lives on the binding's own word, so it travels with every snapshot,
     /// capture and env mirror of the slot, and a rebind or redeclaration
     /// replaces it with the word it stores.
     // Cost: O(1).
     pub(crate) fn bound_decont_holder(v: Value) -> Value {
-        if v.is_bound_decont_holder() {
+        if v.is_bound_decont_holder() || Self::is_bare_unitemized_aggregate(&v) {
             return v;
         }
         match v.view() {
@@ -68,6 +68,19 @@ impl Interpreter {
             _ => Value::container_ref_bound_decont(crate::gc::Gc::new(
                 crate::value::ContainerCell::new(v),
             )),
+        }
+    }
+
+    /// A bare unitemized Array/Hash already says it has no Scalar around it
+    /// by its own itemization tag (`=` stores it itemized), so it stays bare:
+    /// a fresh cell around it would be a container that frames and stores
+    /// sharing the binding by name write through.
+    // Cost: O(1).
+    fn is_bare_unitemized_aggregate(v: &Value) -> bool {
+        match v.view() {
+            ValueView::Array(_, kind) => !kind.is_itemized(),
+            ValueView::Hash(_) => !v.hash_is_itemized(),
+            _ => false,
         }
     }
 
@@ -109,14 +122,12 @@ impl Interpreter {
     /// `name_idx` as bound to a container that is not a Scalar, so its value
     /// flattens on `@`-assignment instead of staying one item.
     ///
-    /// The binding's own word answers (ADR-0097 §18): a
-    /// [`Self::bound_decont_holder`] seated by the bind. A variable with a
-    /// slot in this frame is read there -- an env entry under the same name
-    /// may be an enclosing scope's binding the slot shadows -- and a slot
-    /// whose binding is authoritative in this frame also answers by an
-    /// unitemized aggregate's own itemization tag (`=` itemizes an
-    /// Array/Hash, `:=` does not). A free variable reads the binding its env
-    /// entry holds.
+    /// The binding's own word answers (ADR-0097 §19): a
+    /// [`Self::bound_decont_holder`] seated by the bind, or an unitemized
+    /// aggregate's own itemization tag (`=` itemizes an Array/Hash, `:=` does
+    /// not). A variable with a slot in this frame is read there -- an env
+    /// entry under the same name may be an enclosing scope's binding the slot
+    /// shadows -- and a free variable reads the binding its env entry holds.
     // Cost: O(1): one slot read, or one env probe by name, plus the binding
     // cells in front of the holder.
     pub(super) fn itemize_var_reads_bound_decont(
@@ -128,9 +139,7 @@ impl Interpreter {
         if let Some(slot) = slot.map(|s| s as usize)
             && let Some(holder) = self.locals.get(slot)
         {
-            return Self::binding_reads_bound_decont(holder)
-                || (code.lean_bound_decont_slot(slot)
-                    && Self::unitemized_aggregate_holder(holder));
+            return Self::binding_reads_bound_decont(holder);
         }
         let name = code.constants[name_idx as usize].as_str().unwrap_or("");
         self.env()
@@ -154,7 +163,7 @@ impl Interpreter {
             }
             match Self::binding_cell_of(&word) {
                 Some(cell) => word = cell.load(),
-                None => return false,
+                None => return Self::unitemized_aggregate_holder(&word),
             }
         }
         false

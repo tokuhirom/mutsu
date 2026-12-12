@@ -10543,22 +10543,6 @@ impl CompiledCode {
             && !self.needs_reflective_capture
     }
 
-    /// This slot's binding is authoritative in the current frame. Its
-    /// aggregate value's itemization tag can answer `ItemizeVar` without a
-    /// name-keyed env marker; captured and by-name bindings keep that marker.
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn lean_bound_decont_slot(&self, idx: usize) -> bool {
-        self.is_fresh_local(idx)
-            && self
-                .binding_descs
-                .get(idx)
-                .is_some_and(|d| !d.flags.named_by_stashed_body())
-            && !self.dup_named_locals.get(idx).copied().unwrap_or(true)
-            && !self.needs_env_sync.get(idx).copied().unwrap_or(true)
-            && !self.needs_reflective_capture
-    }
-
     /// Whether slot `idx` is a sigilless term bound to a subscript's or a
     /// call's result ([`BindingFlags::bound_expr_term`](crate::binding_desc::BindingFlags::bound_expr_term))
     /// that only this chunk's own ops can name, by the same test as
