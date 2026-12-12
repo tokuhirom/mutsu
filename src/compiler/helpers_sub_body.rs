@@ -300,6 +300,7 @@ impl Compiler {
             .and_then(|s| Self::is_definite_return_spec(s))
             .unwrap_or(false);
         let mut sub_compiler = Compiler::new();
+        self.nest_static_info(&mut sub_compiler, name);
         // A routine nested in a fatal scope fatalizes its call results too,
         // and so does one whose own body holds `use fatal` anywhere.
         sub_compiler.fatalize_calls =
@@ -1522,6 +1523,7 @@ impl Compiler {
         let hoisted_enter_body = Self::hoist_enter_phaser_exprs(body);
         let body: &[Stmt] = hoisted_enter_body.as_deref().unwrap_or(body);
         let mut sub_compiler = Compiler::new();
+        self.nest_static_info(&mut sub_compiler, "");
         // A closure nested in a fatal scope fatalizes its call results too,
         // and so does one whose own body holds `use fatal` anywhere.
         sub_compiler.fatalize_calls =

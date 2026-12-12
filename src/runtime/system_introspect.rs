@@ -214,7 +214,18 @@ impl Interpreter {
     /// `.file`/`.line`.
     // Cost: O(1).
     fn bare_block_code(name: Symbol, file: Option<String>, line: Option<u32>) -> Value {
-        Value::sub_value(crate::gc::Gc::new(crate::value::SubData {
+        Value::sub_value(crate::gc::Gc::new(Self::bare_block_sub_data(name, file, line)))
+    }
+
+    /// The `SubData` of [`Self::bare_block_code`]: a body-less block named
+    /// `name`, with nothing captured.
+    // Cost: O(1).
+    pub(crate) fn bare_block_sub_data(
+        name: Symbol,
+        file: Option<String>,
+        line: Option<u32>,
+    ) -> crate::value::SubData {
+        crate::value::SubData {
             fixtures: None,
             package: Symbol::intern("GLOBAL"),
             name,
@@ -247,7 +258,7 @@ impl Interpreter {
             captured_readonly: None,
             routine_cell: Default::default(),
             routine_ctx: Default::default(),
-        }))
+        }
     }
 
     /// Build the synthetic "setting" CallFrame that sits above the mainline.

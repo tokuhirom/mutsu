@@ -1188,6 +1188,7 @@ mod native_str_coercion;
 mod nqp_atomic_forms;
 mod nqp_cond_forms;
 mod nqp_container_test;
+mod static_info;
 pub(crate) mod nqp_forms;
 mod nqp_istype_site;
 mod nqp_lexical_forms;
@@ -2370,6 +2371,9 @@ impl Compiler {
     fn new_chunk() -> CompiledCode {
         let mut code = CompiledCode::new();
         code.caller_topic_dynamic = Self::caller_topic_dynamic_now();
+        // A unit's mainline until a sub-compiler names the code it compiles
+        // (`nest_static_info`, ADR-21159).
+        code.static_info = Some(crate::static_code_info::StaticCodeInfo::unit());
         code
     }
 

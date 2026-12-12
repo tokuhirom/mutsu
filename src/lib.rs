@@ -100,6 +100,7 @@ pub(crate) mod source_comments;
 pub(crate) mod source_excerpt;
 pub(crate) mod spec_gate;
 mod state_scope;
+pub(crate) mod static_code_info;
 pub(crate) mod static_str;
 mod static_str_set;
 mod stats_gate;
