@@ -2302,6 +2302,11 @@ impl Interpreter {
                             &mut raw_popped,
                             Value::NIL,
                         ));
+                        // A native element refuses a type object item before
+                        // `coerce_to_array` turns it into the zero (#21395).
+                        let decl = self.local_store_decl(code, idx);
+                        let current = self.locals[idx].clone();
+                        self.refuse_native_type_object_list_assign(decl, name, &current, &other)?;
                         if Self::is_destructure_staging_temp(name) {
                             runtime::utils::coerce_to_staging_array(other)
                         } else {

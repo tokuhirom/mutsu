@@ -199,21 +199,18 @@ impl Interpreter {
         let has_nil_elements = matches!(
             value.view(),
             ValueView::Array(items, kind)
-                if kind.is_real_array() && items.iter().any(crate::value::native_store_refuses)
+                if kind.is_real_array() && items.iter().any(Value::is_nil)
         );
         if !has_nil_elements {
             return Ok(value);
         }
-        // ... as does a type object element (#21395).
+        // Only a `Nil` here: the value is already built, so a type object in
+        // it may be a hole or a shape's filler rather than an assigned item.
+        // A type object item is refused against the right-hand side, before
+        // it is built (`refuse_native_type_object_list_assign`, #21395).
         let default = self
             .assign_store_nil_default(None, name, &value)
-            .map_err(|native| {
-                let refused = match value.view() {
-                    ValueView::Array(items, _) => native.with_first_refused(items.iter()),
-                    _ => native,
-                };
-                refused.into_error(crate::value::NativeNilStoreOp::List)
-            })?;
+            .map_err(|native| native.into_error(crate::value::NativeNilStoreOp::List))?;
         let ValueView::Array(items, kind) = value.view() else {
             unreachable!("has_nil_elements only true for ValueView::Array");
         };
@@ -222,6 +219,39 @@ impl Interpreter {
         let mut data = (**items).clone();
         data.decay_nil_elems_to(&default);
         Ok(Value::array_with_kind(crate::gc::Gc::new(data), kind))
+    }
+
+    /// A list assignment into a native array (`@d = 1, Any`, `my int @d =
+    /// Any, 1`) whose right-hand side is a List with a type object item: a
+    /// native element boxes no type object, so the assignment is refused as
+    /// rakudo refuses it (#21395). Only a List is looked at: an Array source's
+    /// type object may be a hole's read (`my str @b = @a` with `@a[0]` never
+    /// set), which rakudo stores as the native zero.
+    // Cost: O(e), e = items of `rhs`, plus O(1) metadata lookups when one of
+    // them is a type object.
+    pub(crate) fn refuse_native_type_object_list_assign(
+        &mut self,
+        decl: StoreDecl<'_>,
+        name: &str,
+        current: &Value,
+        rhs: &Value,
+    ) -> Result<(), RuntimeError> {
+        let first = match rhs.view() {
+            ValueView::Array(items, kind) if !kind.is_real_array() => items
+                .iter()
+                .find(|v| matches!(v.view(), ValueView::Package(_)))
+                .cloned(),
+            _ => None,
+        };
+        let Some(first) = first else {
+            return Ok(());
+        };
+        match self.assign_store_nil_default(decl, name, current) {
+            Err(native) => Err(native
+                .with_got(first)
+                .into_error(crate::value::NativeNilStoreOp::List)),
+            Ok(_) => Ok(()),
+        }
     }
 
     /// A by-name list assignment (`@d = 1, Nil` from a closure, which
@@ -238,7 +268,12 @@ impl Interpreter {
         assigned: &Value,
     ) -> Result<(), RuntimeError> {
         let has_nil = match assigned.view() {
-            ValueView::Array(items, _) => items.iter().any(crate::value::native_store_refuses),
+            // A type object counts only in a List, as in
+            // `refuse_native_type_object_list_assign` (#21395).
+            ValueView::Array(items, kind) if !kind.is_real_array() => {
+                items.iter().any(crate::value::native_store_refuses)
+            }
+            ValueView::Array(items, _) => items.iter().any(Value::is_nil),
             _ => false,
         };
         if !has_nil {
