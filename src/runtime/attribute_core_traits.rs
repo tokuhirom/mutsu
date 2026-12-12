@@ -107,16 +107,20 @@ impl AttrCoreTraitEffects {
 
 impl Interpreter {
     /// CORE's `trait_mod:<is>(Attribute:D, :rw)` and
-    /// `trait_mod:<is>(Attribute:D, :built)` candidates. User `trait_mod:<is>`
-    /// candidates are tried first; this native arm supplies the CORE ones when
-    /// no user candidate matches.
+    /// `trait_mod:<is>(Attribute:D, :built)` candidates, and
+    /// `trait_mod:<handles>(Attribute:D, $thunk)` (see
+    /// `attribute_handles_trait`). User candidates are tried first; this
+    /// native arm supplies the CORE ones when no user candidate matches.
     ///
-    // Cost: O(n), n = arguments.
+    // Cost: O(n), n = arguments; `handles` adds the cost of its thunk.
     pub(crate) fn try_native_attribute_trait(
         &mut self,
         name: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        if name == "trait_mod:<handles>" {
+            return self.try_native_attribute_handles(args);
+        }
         if name != "trait_mod:<is>" || args.len() < 2 {
             return None;
         }

@@ -796,17 +796,22 @@ impl Interpreter {
         classes: &[String],
     ) -> std::collections::HashSet<String> {
         let mut owned = std::collections::HashSet::new();
+        let mro: Vec<Symbol> = classes.iter().map(|c| Symbol::intern(c)).collect();
         for cls in classes {
             if cls == "Any" || cls == "Mu" {
                 continue;
             }
+            // A `method BUILD` an ancestor declares is this class's BUILD too
+            // (rakudo's BUILDPLAN finds it on every class of the MRO), so it
+            // takes over this layer's attributes as well (#21182).
             let has_own_build = self
                 .registry()
                 .user_method_overloads(cls, "BUILD")
                 .is_some()
                 || !self
                     .ordered_role_submethods_for_class(cls, "BUILD")
-                    .is_empty();
+                    .is_empty()
+                || self.inherits_phase_method(&mro, cls, "BUILD");
             if !has_own_build {
                 continue;
             }

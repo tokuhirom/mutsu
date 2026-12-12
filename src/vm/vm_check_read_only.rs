@@ -17,7 +17,7 @@ impl Interpreter {
         name: &str,
         current: &Value,
     ) -> Option<RuntimeError> {
-        if !name.starts_with('%') {
+        if !name.starts_with(['%', '@']) {
             return None;
         }
         let current = current.deref_container();

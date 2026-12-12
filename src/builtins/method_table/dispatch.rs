@@ -456,6 +456,9 @@ fn admits_row(row: &PackedRow, args: &[Value]) -> bool {
     } else if row.flags.contains(RowFlags::VM_ARRAY_ARGS) {
         args.iter()
             .all(|arg| arg.is_vm_array() || arg.is_plain_argument())
+    } else if row.flags.contains(RowFlags::CONTAINER_ARGS) {
+        args.iter()
+            .all(|arg| arg.is_container_ref() || arg.is_plain_argument())
     } else if row.flags.contains(RowFlags::ANY_ARGS) {
         args.iter().all(Value::is_plain_argument)
     } else {

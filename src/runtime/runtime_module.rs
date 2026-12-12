@@ -814,6 +814,8 @@ impl Interpreter {
         // after the load; copying their names cost ~1,000 `String`s per `use`.
         let class_snapshot = self.registry().classes.clone();
         let role_snapshot = self.registry().roles.clone();
+        let enum_snapshot = self.registry().enum_types.clone();
+        let subset_snapshot = self.registry().subsets.clone();
         let env_snapshot: rustc_hash::FxHashSet<Symbol> = self.env.keys().copied().collect();
         let package_symbols_before = self.module.module_toplevel.package_symbols.clone();
         let func_keys_before: rustc_hash::FxHashSet<Symbol> =
@@ -1014,18 +1016,32 @@ impl Interpreter {
                     }
                 }
             }
-            let registered: HashSet<String> = self
-                .registry()
-                .classes
-                .keys_added_since(&class_snapshot)
-                .chain(
-                    self.registry()
-                        .roles
-                        .keys()
-                        .filter(|n| !role_snapshot.contains_key(n.as_str())),
-                )
-                .cloned()
-                .collect();
+            let registered: HashSet<String> = {
+                let registry = self.registry();
+                registry
+                    .classes
+                    .keys_added_since(&class_snapshot)
+                    .chain(
+                        registry
+                            .roles
+                            .keys()
+                            .filter(|n| !role_snapshot.contains_key(n.as_str())),
+                    )
+                    .chain(
+                        registry
+                            .enum_types
+                            .keys()
+                            .filter(|n| !enum_snapshot.contains_key(n.as_str())),
+                    )
+                    .chain(
+                        registry
+                            .subsets
+                            .keys()
+                            .filter(|n| !subset_snapshot.contains_key(n.as_str())),
+                    )
+                    .cloned()
+                    .collect()
+            };
             crate::runtime::cow_table_mut(
                 &mut self.module.world.module_registered_types.write_guard(),
             )

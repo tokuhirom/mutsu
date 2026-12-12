@@ -818,6 +818,25 @@ impl Compiler {
         for s in &bind_prefix {
             self.compile_stmt(s);
         }
+        // The bind statements declare the parameters untyped (their type
+        // travels in `ForLoopSpec`), which drops each name's `local_types`
+        // entry (#21120); the body still reads a typed parameter as typed.
+        for (name, _) in &loop_param_types {
+            if let Some(tc) = param_def
+                .as_ref()
+                .filter(|def| param.as_ref().unwrap_or(&def.name) == name)
+                .and_then(|def| def.type_constraint.clone())
+                .or_else(|| {
+                    params
+                        .iter()
+                        .zip(params_def.iter())
+                        .find(|(p, _)| *p == name)
+                        .and_then(|(_, def)| def.type_constraint.clone())
+                })
+            {
+                self.local_types.insert(name.clone(), tc);
+            }
+        }
         // The parameters the declarations above gave no slot stay by-name env
         // bindings for the whole body. A by-name read of the name after the
         // loop is the enclosing lexical again (`note_shadowed_outer_capture`,

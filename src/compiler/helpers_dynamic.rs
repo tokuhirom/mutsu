@@ -46,6 +46,11 @@ pub(super) struct LexicalScopeSnapshot {
     constant_vars_current_scope: std::collections::HashSet<String>,
     constant_values: ValueMap,
     my_vars_current_scope: std::collections::HashSet<String>,
+    /// The declared types of the enclosing scope's variables
+    /// (`Compiler::local_types`), restored on exit so an inner block's
+    /// declaration, typed or untyped, stops shadowing them (#21120). `None`
+    /// for a push that owns no declarations.
+    local_types: Option<std::collections::HashMap<String, String>>,
     class_names_current_scope: std::collections::HashSet<String>,
     lexical_class_names_current_scope: std::collections::HashSet<String>,
     qualified_class_names_current_scope: std::collections::HashSet<String>,
@@ -106,6 +111,7 @@ impl Compiler {
             // The entered block starts with no `my` vars of its own, so a same-named
             // `my` inside it shadows (rather than redeclares) an outer one.
             my_vars_current_scope: std::mem::take(&mut self.my_vars_current_scope),
+            local_types: owns_decls.then(|| self.local_types.clone()),
             // Likewise a same-named class inside an inner block shadows rather
             // than redeclares the outer one.
             class_names_current_scope: std::mem::take(&mut self.class_names_current_scope),
@@ -167,6 +173,9 @@ impl Compiler {
         self.constant_vars_current_scope = saved.constant_vars_current_scope;
         self.constant_values = saved.constant_values;
         self.my_vars_current_scope = saved.my_vars_current_scope;
+        if let Some(local_types) = saved.local_types {
+            self.local_types = local_types;
+        }
         self.class_names_current_scope = saved.class_names_current_scope;
         self.lexical_class_names_current_scope = saved.lexical_class_names_current_scope;
         self.qualified_class_names_current_scope = saved.qualified_class_names_current_scope;

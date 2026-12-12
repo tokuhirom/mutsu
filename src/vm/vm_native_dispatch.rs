@@ -143,6 +143,10 @@ impl Interpreter {
             .any(|a| a.is_proxy_value() || a.is_container_ref())
             && !method_sym.as_str().starts_with("BIND")
             && !method_sym.as_str().starts_with("bind")
+            // `Range.int-bounds($from is rw, $to is rw)` writes into the
+            // element containers its call site handed over (its row is
+            // `RowFlags::CONTAINER_ARGS`, #20855).
+            && !(method_sym.as_str() == "int-bounds" && target.is_range())
         {
             let mut fetched = Vec::with_capacity(args.len());
             for arg in args {

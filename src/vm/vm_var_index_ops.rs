@@ -496,6 +496,9 @@ impl Interpreter {
         }
         let index = self.stack.pop().unwrap();
         let target = self.stack.pop().unwrap();
+        // A Failure key is read here as on the plain subscript: a block's
+        // tail `{ %h{$f} }` and a `:=` of `%h{$f}` throw too (#21140).
+        let index = Self::failure_subscript(index, is_positional)?;
         let index = self.resolve_whatever_index_on_undefined(index, &target, is_positional);
         // A lazy-tailed Array reifies far enough for the index before the
         // deferred element container reads `items` (ADR-19760).
@@ -1039,14 +1042,9 @@ impl Interpreter {
         // A bound `Proxy` index is read by value (#12782).
         index = self.fetch_proxy_operand(index)?;
         // A Failure used as the index (`@a[1 div 0]`) sinks here like any
-        // other read of it, propagating the exception it wraps instead of
-        // silently subscripting with it. A key subscript of a Failure already
-        // handled (`my $k = @a.shift; $k ?? ... !! ...; %h{$k}`) keys by its
-        // `.Str`, which rakudo answers with the message once handled.
-        if !is_positional && index.is_failure_handled() {
-            index = Value::str(index.to_string_value());
-        }
-        Self::throw_if_failure(&index)?;
+        // other read of it; a handled one keys by its `.Str`
+        // (`my $k = @a.shift; $k ?? ... !! ...; %h{$k}`).
+        index = Self::failure_subscript(index, is_positional)?;
         // An object used as a QuantHash / object-hash key is keyed by its
         // `.WHICH` (a user `WHICH`, also one a HOW added): resolve it first.
         if matches!(index.view(), ValueView::Instance { .. }) {
@@ -1794,7 +1792,8 @@ impl Interpreter {
                 None
             };
         let index = if let Some(target_type) = quant_key_coerce_type {
-            let coerced = self.call_method_with_values(index.clone(), &target_type, vec![])?;
+            let coerced =
+                self.try_compiled_method_or_interpret(index.clone(), &target_type, vec![])?;
             Self::sink_failure_to_error(coerced)?
         } else {
             index

@@ -45,7 +45,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         name: "int-bounds",
         arity: 2,
         handler: Handler::Interp(int_bounds_rw),
-        flags: RowFlags::ANY_ARGS,
+        flags: RowFlags::ANY_ARGS.or(RowFlags::CONTAINER_ARGS),
         named: &[],
     },
     row!("rand", rand),

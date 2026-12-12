@@ -119,6 +119,13 @@ impl Interpreter {
             // unchanged).
             // Cost: O(1).
             "p6capturelex" => Ok(args.first().cloned().unwrap_or(Value::NIL)),
+            // nqp::p6capturelexwhere($code): attach the code object to the
+            // nearest running frame of its static outer and return it. As for
+            // `p6capturelex`, a mutsu closure captured its creating frame when
+            // it was made, so the code object comes back as it is (and so
+            // does any non-code operand, as in Rakudo).
+            // Cost: O(1).
+            "p6capturelexwhere" => Ok(args.first().cloned().unwrap_or(Value::NIL)),
             // nqp::p6getouterctx($code): the context the code object closes
             // over, readable with `nqp::ctxlexpad` like any `nqp::ctx`.
             // Cost: O(v), v = variables the closure's scope holds.
