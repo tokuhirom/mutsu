@@ -834,9 +834,8 @@ impl Interpreter {
                         // loop opcode (it stays unchanged on this Err path),
                         // letting us re-enter and continue from locals/env state.
                         let mut e = e;
-                        let (resume_body_ip, body_stack) = self.cond_loop_take_resume(
-                            &mut e, code, stack_base, body_start, loop_end,
-                        );
+                        let (resume_body_ip, body_stack) = self
+                            .cond_loop_take_resume(&mut e, code, stack_base, body_start, loop_end);
                         let nested = self.async_state.gather_for_loop_resume.take();
                         let in_body = nested.is_some() || resume_body_ip.is_some();
                         self.async_state.gather_for_loop_resume =
