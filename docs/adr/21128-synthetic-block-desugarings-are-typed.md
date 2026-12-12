@@ -1,6 +1,6 @@
 # ADR-21128: A desugaring's identity is typed, not recovered from a `SyntheticBlock`'s shape
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-12, option C; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21129#issuecomment-7644524682)
 - **Issue**: [#21128](https://github.com/tokuhirom/mutsu/issues/21128) (reading (A) family 3 of
   [#15761](https://github.com/tokuhirom/mutsu/issues/15761))
 - **Related**: [ADR-15761](15761-param-placeholders-are-typed.md) (family 1),
