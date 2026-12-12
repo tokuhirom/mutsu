@@ -44,7 +44,6 @@ fn lexical_token_key(scope: &str, name: &str) -> Option<Symbol> {
 impl Interpreter {
     /// Register a class/grammar/role body's `my token name` as the body's
     /// lexical rule: under `Package::&name`, never as the method `name`.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn register_lexical_token_decl(
         &mut self,
         name: &str,
