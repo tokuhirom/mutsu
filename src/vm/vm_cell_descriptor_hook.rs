@@ -104,9 +104,8 @@ impl Interpreter {
         // The variable's own cell: the slot's, or the one its env binding
         // already holds (a closure's capture reads that one); never the
         // static cell it was copied from.
-        let own_cell = |v: Option<Value>| {
-            v.filter(|v| v.is_container_ref() && !v.same_binding(&static_cell))
-        };
+        let own_cell =
+            |v: Option<Value>| v.filter(|v| v.is_container_ref() && !v.same_binding(&static_cell));
         let current = self.read_local_slot_or_name(code, slot, name);
         let celled = match own_cell(current.clone())
             .or_else(|| own_cell(self.env().get(name).cloned()))

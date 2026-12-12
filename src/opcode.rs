@@ -1027,7 +1027,10 @@ pub(crate) enum VarTraitCtl {
     /// Copies the custom descriptor of the static cell named by constant
     /// `from_idx` (its slot `from_slot`) onto the variable's container
     /// (ADR-20492 §5.4).
-    CloneDescriptor { from_idx: u32, from_slot: Option<u32> },
+    CloneDescriptor {
+        from_idx: u32,
+        from_slot: Option<u32>,
+    },
 }
 
 /// What a call site knows statically about its arguments (`CallFunc`'s
