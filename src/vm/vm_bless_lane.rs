@@ -223,4 +223,38 @@ impl Interpreter {
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "bless-lane");
         Some(result.map(|value| self.stack.push(value)))
     }
+
+    /// The bless lane for a slot frame's `self.bless` (`vm_method_slot_frame`).
+    /// A slot frame runs its method's `CallMethodMut` on a parameter, with no
+    /// arguments, as the `CallMethod` on the value
+    /// (`slot_frame_body_code`): the same call, minus a writeback a
+    /// zero-argument call on a type object never makes. So the memo the
+    /// method's own `CallMethodMut` installed answers it, through the same
+    /// replay (`try_bless_early_lane`, which re-checks every gate). Any other
+    /// `CallMethod` is not this rewrite and is refused.
+    // Cost: O(1) to refuse; a hit is `try_bless_early_lane`'s.
+    pub(super) fn try_slot_frame_bless_lane(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+    ) -> Option<Result<(), RuntimeError>> {
+        if !code.slot_frame_body || self.caches.bless_lane.is_empty() {
+            return None;
+        }
+        let OpCode::CallMethod {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+        } = code.ops[ip]
+        else {
+            return None;
+        };
+        let method_sym = code.const_sym(name_idx);
+        if method_sym != crate::symbol::wk::bless_method() {
+            return None;
+        }
+        self.try_bless_early_lane(code, method_sym, 0, None, false, None)
+    }
 }
