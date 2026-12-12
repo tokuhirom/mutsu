@@ -738,6 +738,7 @@ mod inline_given;
 pub(crate) mod param_trait_meta;
 pub(crate) mod sig_elem_flags;
 pub(crate) mod signature;
+mod signature_param_raku;
 mod signature_eqv;
 mod signature_smartmatch;
 pub(crate) mod split_lines;
