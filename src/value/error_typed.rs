@@ -163,9 +163,22 @@ impl RuntimeError {
         Self::typed("X::Undeclared::Symbols", attrs)
     }
 
-    /// X::CompUnit::UnsatisfiedDependency - a required module could not be found.
+    /// X::CompUnit::UnsatisfiedDependency - a required module could not be
+    /// found. Only for a caller with no repository chain at hand; one that has
+    /// it lists the chain ([`Self::unsatisfied_dependency_in`]).
     pub(crate) fn unsatisfied_dependency(module: &str) -> Self {
-        let msg = format!("Could not find {} in:\n    (module repositories)", module);
+        Self::unsatisfied_dependency_in(module, &["(module repositories)".to_string()])
+    }
+
+    /// X::CompUnit::UnsatisfiedDependency listing the repositories searched,
+    /// head first, one per line, as rakudo's message does.
+    // Cost: O(r), r = the repositories listed.
+    pub(crate) fn unsatisfied_dependency_in(module: &str, repos: &[String]) -> Self {
+        let mut msg = format!("Could not find {module} in:");
+        for repo in repos {
+            msg.push_str("\n    ");
+            msg.push_str(repo);
+        }
         let mut attrs = ValueMap::default();
         attrs.insert("specification".to_string(), Value::str(module.to_string()));
         attrs.insert("message".to_string(), Value::str(msg));
