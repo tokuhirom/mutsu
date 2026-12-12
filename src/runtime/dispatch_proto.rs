@@ -360,11 +360,18 @@ impl Interpreter {
         // deadlock; Log::Dispatch hung on its first `$logger.add: ...`).
         let mro = self.class_mro(class_name);
         let registry = self.registry();
-        mro.iter().find_map(|owner| {
-            registry
-                .method_entry_proto_sym(*owner, method_sym)
-                .map(|f| (owner.resolve(), f))
-        })
+        for owner in mro.iter() {
+            if let Some(proto) = registry.method_entry_proto_sym(*owner, method_sym) {
+                return Some((owner.resolve(), proto));
+            }
+            // A plain (non-multi) method nearer in the MRO overrides any proto
+            // further up: `class A is P { method type { ... } }` answers with
+            // A's method even when P declares `proto method type() { ... }`.
+            if registry.has_only_method_sym(*owner, method_sym) {
+                return None;
+            }
+        }
+        None
     }
 
     /// Run a `proto method` body, with `{*}` dispatching to the matching multi
