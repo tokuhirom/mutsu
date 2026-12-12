@@ -106,6 +106,11 @@ pub(crate) struct TrirCompiler<'a> {
     /// relative to the end of this body's own free variables, which is known
     /// only once the body is compiled.
     pub(super) inline_outer_fixups: Vec<usize>,
+    /// The routine's own bytecode chunk, whose closure literals are the
+    /// templates [`TrOp::MakeClosure`] builds from (ADR-20992 B.6).
+    pub(super) closure_templates: Option<(&'a crate::opcode::CompiledCode, &'a WhateverSites)>,
+    /// The closure templates this body builds, indexed by `MakeClosure`.
+    pub(super) closures: Vec<crate::trir::TrClosure>,
 }
 
 /// What the enclosing compile hands a routine's TRIR compile: the routines
@@ -119,6 +124,9 @@ pub(crate) struct TrirScope<'a> {
     pub(crate) frame_lexicals: &'a [Symbol],
     /// `use fatal` where the routine is declared: TRIR declines such a body.
     pub(crate) captured_fatal_mode: bool,
+    /// The routine's bytecode chunk, for the templates of its capture-free
+    /// closure literals (ADR-20992 B.6). `None` declines every closure.
+    pub(crate) closure_templates: Option<(&'a crate::opcode::CompiledCode, &'a WhateverSites)>,
 }
 
 /// `(routine name, positional arity)` -> its `CompiledFns` key and body
@@ -142,6 +150,7 @@ impl<'a> TrirCompiler<'a> {
             fns,
             frame_lexicals,
             captured_fatal_mode,
+            closure_templates,
         } = scope;
         // Under `use fatal` every call result passes through FATALIZE, which
         // the bytecode compiler emits (`OpCode::FatalizeCallResult`) and TRIR
@@ -215,6 +224,8 @@ impl<'a> TrirCompiler<'a> {
             inline_regions: Vec::new(),
             readonly_slots: Vec::new(),
             inline_outer_fixups: Vec::new(),
+            closure_templates,
+            closures: Vec::new(),
         };
         c.readonly_return_user_typed =
             crate::compiler::readonly_return_params::readonly_return_param_user_types(
@@ -263,6 +274,7 @@ impl<'a> TrirCompiler<'a> {
             readonly_slots: c.readonly_slots,
             copy_masks,
             lexical_routines: std::sync::OnceLock::new(),
+            closures: c.closures,
         })
     }
 
@@ -579,6 +591,8 @@ impl<'a> TrirCompiler<'a> {
 mod attr;
 mod binary;
 mod call;
+mod closure;
+pub(crate) use closure::{WhateverSites, admits_inner_closures};
 mod dump;
 mod expr;
 mod for_loop;

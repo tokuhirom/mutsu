@@ -29,7 +29,8 @@ const VALUE_METHODS: &[&str] = &[
     // ADR-20992 B.1: `jsonify`'s coercions of a `RatStr`, a `Real` and an
     // `Instant`.
     "Rat", "Bridge", "DateTime", // ...and its error message's `.^name`.
-    "^name",
+    "^name", // ADR-20992 B.6: the encoder's `associative.sort(*.key)`.
+    "sort",
 ];
 
 impl TrirCompiler<'_> {

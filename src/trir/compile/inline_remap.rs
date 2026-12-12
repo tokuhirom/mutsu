@@ -290,8 +290,13 @@ impl TrirCompiler<'_> {
             // A `for` loop's hidden slots are not remapped; a callee that
             // loops is not inlined.
             TrOp::ForInit { .. } | TrOp::ForNext { .. } => return None,
+            // A closure template indexes the callee's own table; a callee
+            // that builds a closure is not inlined (ADR-20992 B.6).
+            TrOp::MakeClosure(_) => return None,
             // Everything else names no slot, constant, call or position.
-            TrOp::ConstI(_)
+            TrOp::ZenSlice
+            | TrOp::SameObject
+            | TrOp::ConstI(_)
             | TrOp::AddI
             | TrOp::SubI
             | TrOp::MulI
