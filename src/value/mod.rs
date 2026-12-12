@@ -1491,8 +1491,8 @@ impl ContainerCell {
 }
 
 /// Set once any cell has been given its own `of` constraint or `is default`
-/// ([`register_container_constraint`] and kin, [`ContainerCell::set_default`]),
-/// so an element assignment skips looking for such a cell under its target in
+/// ([`register_container_constraint`] and kin, [`ContainerCell::set_default`])
+/// or made a QuantHash weight cell ([`register_quanthash_weight_ref`]), so an element assignment skips looking for such a cell under its target in
 /// the common program that never makes one.
 static CELL_METADATA_SEEN: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -1565,6 +1565,7 @@ pub fn register_quanthash_weight_ref(
     source: Value,
     key: Value,
 ) {
+    CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
     cell.note_side_edge();
     *cell.quanthash_weight.lock().unwrap() = Some(QuantHashWeightRef { source, key });
 }
