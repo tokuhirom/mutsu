@@ -45,6 +45,7 @@ mod eval_var_scan;
 mod rakuast_attributes;
 mod exception_control;
 mod exception_message;
+mod exception_default_render;
 mod failure_calls;
 mod type_object_capture;
 pub(crate) mod family_gen_cache;
