@@ -131,6 +131,13 @@ impl Interpreter {
         if !is_unit_own_parse() && !is_ast_unit_parse() && !is_eval_parse() {
             return BeginOutcome::NotTaken;
         }
+        // A module's `BEGIN` in a block or a routine waits for the module's
+        // prologue: its replay there is not yet lowered for a module unit.
+        // TODO: take it too (ADR-21056 §3 step 2), lifting its replay into
+        // the module's prologue as the program's is.
+        if unit.in_scope && parse_kind() == Some(ParseKind::Module) {
+            return not_taken("a module's BEGIN in a block or a routine");
+        }
         let nested = unit.nested;
         // An `EVAL` unit's nested one reaches what a `Str.AST` unit's does:
         // the variables of the scopes around it, through parse-time copies,
