@@ -649,7 +649,7 @@ impl Interpreter {
         // holding the version/auth metadata call and the package itself: look
         // one level into it (it is never nested further).
         let flat = stmts.iter().flat_map(|s| match s {
-            crate::ast::Stmt::SyntheticBlock(inner) => inner.iter().collect::<Vec<_>>(),
+            crate::ast::sequence!(inner) => inner.iter().collect::<Vec<_>>(),
             other => vec![other],
         });
         for s in flat {

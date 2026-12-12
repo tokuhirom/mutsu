@@ -190,7 +190,7 @@ pub(crate) fn declared(stmt: &Stmt) -> Option<&Stmt> {
                 .filter(|_| *bind == Some(expected))
                 .map(|_| stmt)
         }
-        Stmt::SyntheticBlock(stmts) => {
+        Stmt::SyntheticBlock(stmts) | Stmt::WillGroup(stmts) => {
             if !matches!(stmts.first(), Some(Stmt::MarkReadonly(..)))
                 && !super::var_marks::is_bind_group(stmts)
             {

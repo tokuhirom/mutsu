@@ -225,7 +225,7 @@ pub(crate) fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
             }
         }
         Stmt::Block(body)
-        | Stmt::SyntheticBlock(body)
+        | crate::ast::sequence!(body)
         | Stmt::React { body, .. }
         | Stmt::Default(body)
         | Stmt::Catch(body)

@@ -41,7 +41,7 @@ impl Compiler {
         impl VisitMut for Hoist {
             fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
                 match stmt {
-                    Stmt::Expr(_) | Stmt::SyntheticBlock(_) => {
+                    Stmt::Expr(_) | crate::ast::sequence!(_) => {
                         crate::ast_visit::walk_stmt_mut(self, stmt)
                     }
                     Stmt::If {

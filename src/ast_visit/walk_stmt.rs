@@ -252,7 +252,7 @@ pub(crate) fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt)
             }
         }
         Stmt::Block(body)
-        | Stmt::SyntheticBlock(body)
+        | crate::ast::sequence!(body)
         | Stmt::React { body, .. }
         | Stmt::Default(body)
         | Stmt::Catch(body)

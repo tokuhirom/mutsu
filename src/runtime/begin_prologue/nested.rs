@@ -399,7 +399,7 @@ impl Walker<'_> {
         // A blockless `BEGIN my %h = ...` declares into the enclosing scope,
         // which the lifted body's block would hide. Its body is that one
         // declaration; `BEGIN { my $x ... }` keeps its `my` to itself.
-        let declares = matches!(body, [Stmt::VarDecl { .. } | Stmt::SyntheticBlock(_)]);
+        let declares = matches!(body, [Stmt::VarDecl { .. } | Stmt::SyntheticBlock(_) | Stmt::WillGroup(_)]);
         // The replay of one that ran at parse time declares the variable
         // holding a literal (`Stmt::ran_begin_replay`): it stays in its scope
         // and has no effect a later `BEGIN` must wait for (#20166).

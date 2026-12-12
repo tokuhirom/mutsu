@@ -1247,7 +1247,7 @@ impl Compiler {
                 self.code
                     .patch_loop_exit_guard(idx, LoopExitGuardField::End);
             }
-            Stmt::SyntheticBlock(stmts) => self.compile_synthetic_stmt(stmts),
+            crate::ast::sequence!(stmts) => self.compile_synthetic_stmt(stmts),
             Stmt::MarkReadonly(name, kind) => {
                 let idx = self.code.add_constant(Value::str(name.clone()));
                 self.code.emit(OpCode::MarkVarReadonly(idx, *kind));
@@ -3766,7 +3766,7 @@ impl Compiler {
                 // trailing `MarkReadonly` (the default, readonly case).
                 let is_pointy_native_decl = |s: &Stmt| matches!(s, Stmt::VarDecl { marks, .. } if marks.pointy_native_param);
                 let pointy_param_name = match body.first() {
-                    Some(Stmt::SyntheticBlock(inner))
+                    Some(Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner))
                         if crate::ast::var_marks::is_bind_group(inner)
                             || inner.iter().any(is_pointy_native_decl) =>
                     {
@@ -5748,7 +5748,7 @@ impl Compiler {
                 self.compile_block_inline(body);
             }
             s if self.compile_type_decl_value(s) => {}
-            Stmt::SyntheticBlock(body) => {
+            crate::ast::sequence!(body) => {
                 // A parser wrapper (e.g. a tail `my $*x := ...` bind used as
                 // the last statement of a phaser-carrying block or a `let`
                 // block), not a real lexical scope -- see

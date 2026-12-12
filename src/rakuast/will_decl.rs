@@ -21,13 +21,13 @@ pub(super) fn wrap(stmt: Stmt, var_name: &str, will_phasers: Vec<(PhaserKind, Ve
     } else {
         None
     };
-    let mut stmts = vec![stmt];
+    let mut phasers = Vec::with_capacity(will_phasers.len());
     for (kind, body) in will_phasers {
         // A `will begin` that ran at parse time left only the bindings its
         // run reached, which the declaration adopts as a statement-form
         // `BEGIN`'s replay is adopted (ADR-20414): no topic to bind.
         if kind == PhaserKind::Begin && Stmt::is_begin_bind_replay(&body) {
-            stmts.push(Stmt::Phaser {
+            phasers.push(Stmt::Phaser {
                 spans: Default::default(),
                 kind,
                 body,
@@ -56,7 +56,7 @@ pub(super) fn wrap(stmt: Stmt, var_name: &str, will_phasers: Vec<(PhaserKind, Ve
             is_statement_modifier: false,
             with_kind: None,
         }];
-        stmts.push(Stmt::Phaser {
+        phasers.push(Stmt::Phaser {
             spans: Default::default(),
             kind,
             body: phaser_body,
@@ -66,5 +66,5 @@ pub(super) fn wrap(stmt: Stmt, var_name: &str, will_phasers: Vec<(PhaserKind, Ve
             scope: 0,
         });
     }
-    Stmt::SyntheticBlock(stmts)
+    crate::ast::var_will::group(stmt, phasers)
 }

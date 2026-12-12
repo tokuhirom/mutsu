@@ -5,6 +5,19 @@ use crate::value::{Value, ValueView};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
+/// The pattern for a statement that runs its statements in order in the
+/// enclosing scope: a plain [`Stmt::SyntheticBlock`] or a typed desugaring
+/// stored the same way ([`Stmt::WillGroup`]), binding the statements. Code that
+/// only flattens or walks a sequence matches with this, so a desugaring that
+/// gets a typed variant (ADR-21128) is seen by every such site at once; code
+/// that needs to know *which* desugaring a block is matches its variant.
+macro_rules! sequence {
+    ($stmts:pat) => {
+        $crate::ast::Stmt::SyntheticBlock($stmts) | $crate::ast::Stmt::WillGroup($stmts)
+    };
+}
+pub(crate) use sequence;
+
 /// Default value for `IndexAssign.is_positional` when the field is missing
 /// from a serialized AST. Most legacy IndexAssign nodes were created from
 /// positional subscripts, so `true` is the safe default.
@@ -2925,6 +2938,11 @@ pub(crate) enum Stmt {
     },
     /// Non-lexical statement sequence used by parser desugarings.
     SyntheticBlock(Vec<Stmt>),
+    /// `my $x will begin { ... }` lowered: the declaration followed by one
+    /// phaser per `will` trait, run in order in the enclosing scope like a
+    /// [`Stmt::SyntheticBlock`]. Built only by [`var_will::group`], which
+    /// fixes the layout its readers rely on (ADR-21128).
+    WillGroup(Vec<Stmt>),
     /// Opens the region of a loop iteration whose early exit runs the loop's
     /// exit phasers; closed by the matching [`Stmt::LoopExitGuardEnd`] later in
     /// the same statement list. Emitted only by `expand_loop_phasers`.
@@ -3692,7 +3710,17 @@ impl Stmt {
     // Cost: O(1).
     pub(crate) fn scopeless_body(&self) -> Option<&[Stmt]> {
         match self {
-            Stmt::SyntheticBlock(body) => Some(body),
+            sequence!(body) => Some(body),
+            _ => None,
+        }
+    }
+
+    /// The statements of a scopeless wrapper, for rewriting them in place
+    /// without changing which desugaring holds them.
+    // Cost: O(1).
+    pub(crate) fn sequence_mut(&mut self) -> Option<&mut Vec<Stmt>> {
+        match self {
+            sequence!(body) => Some(body),
             _ => None,
         }
     }

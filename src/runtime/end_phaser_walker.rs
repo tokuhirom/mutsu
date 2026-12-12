@@ -335,7 +335,7 @@ impl<'ast> Visit<'ast> for EndWalker<'_> {
             }
             Stmt::Phaser { body, .. } => self.stmts(body),
             Stmt::Block(body)
-            | Stmt::SyntheticBlock(body)
+            | crate::ast::sequence!(body)
             | Stmt::Default(body)
             | Stmt::Catch(body)
             | Stmt::Control(body)

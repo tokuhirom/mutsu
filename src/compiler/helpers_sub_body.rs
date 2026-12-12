@@ -1259,7 +1259,7 @@ impl Compiler {
                         sub_compiler.patch_nested_block_state_reset(state_reset);
                         continue;
                     }
-                    Stmt::SyntheticBlock(stmts) => {
+                    crate::ast::sequence!(stmts) => {
                         // A parser wrapper (e.g. a tail `my $*x := ...` bind),
                         // not a real lexical scope -- see
                         // `compile_synthetic_block_inline`. `sub_compiler` is
@@ -1892,7 +1892,7 @@ impl Compiler {
                     }
                     continue;
                 }
-                if is_value && let Stmt::SyntheticBlock(stmts) = stmt {
+                if is_value && let crate::ast::sequence!(stmts) = stmt {
                     // See the `Stmt::SyntheticBlock` arm above -- a parser
                     // wrapper, not a real scope.
                     sub_compiler.compile_synthetic_block_inline(stmts);
@@ -2034,7 +2034,7 @@ impl Compiler {
                             );
                             continue;
                         }
-                        Stmt::Block(stmts) | Stmt::SyntheticBlock(stmts) => {
+                        Stmt::Block(stmts) | crate::ast::sequence!(stmts) => {
                             // ADR-0048 D3/D6: see the matching tail-block site in
                             // `compiler/mod.rs` -- a tail bare `{ ... }` statement
                             // is a Block invoked with zero arguments, so it gets
@@ -2058,7 +2058,7 @@ impl Compiler {
                                     sub_compiler
                                         .compile_phaser_block_scope(stmts, PhaserBlockResult::Push);
                                 }
-                            } else if matches!(stmt, Stmt::SyntheticBlock(_)) {
+                            } else if matches!(stmt, crate::ast::sequence!(_)) {
                                 // A parser wrapper, not a real scope -- see
                                 // `compile_synthetic_block_inline`.
                                 sub_compiler.compile_synthetic_block_inline(stmts);

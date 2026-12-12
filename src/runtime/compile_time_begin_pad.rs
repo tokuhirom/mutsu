@@ -436,7 +436,7 @@ impl Interpreter {
         }
         if let [Stmt::Phaser { bare, body, .. }] = lowered.as_mut_slice() {
             let statements = match body.as_mut_slice() {
-                [Stmt::SyntheticBlock(parts)] => std::mem::take(parts),
+                [crate::ast::sequence!(parts)] => std::mem::take(parts),
                 _ => std::mem::take(body),
             };
             *body = statements

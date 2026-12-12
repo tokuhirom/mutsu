@@ -204,40 +204,26 @@ fn reorder_level_and_children(stmts: &mut Vec<Stmt>, is_top: bool, mut lifted: L
 /// the front ones run last, i.e. after every `LEAVE { }` block, each group last
 /// declared first, as rakudo orders them.
 fn flatten_synthetic_blocks(stmts: &mut Vec<Stmt>) {
-    let is_exit = |stmt: &Stmt| {
-        matches!(
-            stmt,
-            Stmt::Phaser {
-                kind: PhaserKind::Leave | PhaserKind::Keep | PhaserKind::Undo,
-                ..
-            }
-        )
-    };
     let old = std::mem::take(stmts);
     let mut trait_exits: Vec<Stmt> = Vec::new();
     for stmt in old {
-        if let Stmt::SyntheticBlock(ref inner) = stmt {
-            let has_mark_readonly = inner.iter().any(|s| matches!(s, Stmt::MarkReadonly(..)));
-            // Keep SyntheticBlocks with a bind marker intact so the compiler
-            // can detect `:=` bind context.
-            let has_mark_bind = crate::ast::var_marks::is_bind_group(inner);
-            if has_mark_readonly || has_mark_bind {
+        match stmt {
+            // Keep SyntheticBlocks with a readonly or bind marker intact so
+            // the compiler can detect `:=` bind context.
+            Stmt::SyntheticBlock(ref inner) | Stmt::WillGroup(ref inner)
+                if inner.iter().any(|s| matches!(s, Stmt::MarkReadonly(..)))
+                    || crate::ast::var_marks::is_bind_group(inner) =>
+            {
                 stmts.push(stmt);
-            } else if let Stmt::SyntheticBlock(inner) = stmt {
-                // A `will` expansion: the declaration plus its exit phasers.
-                if inner.iter().any(|s| matches!(s, Stmt::VarDecl { .. }))
-                    && inner.iter().any(is_exit)
-                {
-                    let (exits, rest): (Vec<Stmt>, Vec<Stmt>) =
-                        inner.into_iter().partition(is_exit);
-                    trait_exits.extend(exits);
-                    stmts.extend(rest);
-                } else {
-                    stmts.extend(inner);
-                }
             }
-        } else {
-            stmts.push(stmt);
+            // A `will` declaration with exit traits: its exit phasers go first.
+            Stmt::WillGroup(inner) if crate::ast::var_will::has_exit(&inner) => {
+                let (exits, rest) = crate::ast::var_will::partition_exits(inner);
+                trait_exits.extend(exits);
+                stmts.extend(rest);
+            }
+            crate::ast::sequence!(inner) => stmts.extend(inner),
+            other => stmts.push(other),
         }
     }
     if !trait_exits.is_empty() {
