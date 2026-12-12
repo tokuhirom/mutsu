@@ -6734,7 +6734,7 @@ pub(crate) fn class_body_plan(body: &[Stmt]) -> Vec<ClassBodyOp> {
 
 /// The outer-lexical slots a type body's `:=` declarations bind: for each
 /// [`Stmt::BindGroup`] kept whole by
-/// [`crate::ast::ScopeMembers::keep_bind_groups`], the slot of a `VarDecl` whose right-hand
+/// `ScopeMembers::keep_bind_groups` (`crate::ast::scope_members`), the slot of a `VarDecl` whose right-hand
 /// side is a plain variable of the declaring frame. Shared by the class and
 /// role plans: see [`CompiledClassDeclPlan::body_bind_source_slots`] and
 /// [`CompiledRoleDeclPlan::body_bind_source_slots`].
