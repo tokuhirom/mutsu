@@ -1158,7 +1158,12 @@ impl Interpreter {
             let has_named_slurpy = has_capture_subsignature
                 || param_defs
                     .iter()
-                    .any(|pd| pd.slurpy && (pd.name.starts_with('%') || pd.sigilless));
+                    .any(|pd| {
+                        pd.slurpy
+                            && (pd.sigilless
+                                || (pd.name.starts_with('%')
+                                    && !pd.sub_signature.as_ref().is_some_and(Vec::is_empty)))
+                    });
             if !has_named_slurpy {
                 for arg in args {
                     let arg = unwrap_varref_value(arg.clone());

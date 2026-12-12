@@ -337,7 +337,7 @@ impl Interpreter {
             .iter()
             .enumerate()
             .map(|(i, (owner, def))| {
-                let order = Self::method_decl_order(mro, *owner, i);
+                let order = Self::method_decl_order(mro, *owner, def, i);
                 self.method_rank_key(arg_values, def, usize::MAX, order, *owner)
             })
             .collect();
@@ -369,7 +369,7 @@ impl Interpreter {
         let matched = ranks.len();
         let mut tiered: Vec<MultiRank> = ranks.clone();
         tiered.extend(rivals.iter().enumerate().map(|(j, (owner, def))| {
-            let order = Self::method_decl_order(mro, *owner, matched + j);
+            let order = Self::method_decl_order(mro, *owner, def, matched + j);
             self.method_rank_key(arg_values, def, usize::MAX, order, *owner)
         }));
         {
@@ -481,11 +481,14 @@ impl Interpreter {
     /// `class P { multi method m(Int $x, Any $y) }` and
     /// `class C is P { multi method m(Any $x where True, Int $y) }` called as
     /// `C.new.m(1, 2)`. An owner missing from `mro` ranks as the receiver's
-    /// own class.
+    /// own class. Candidates flattened from roles follow the owner's own
+    /// declarations, regardless of when composition populated the registry.
     // Cost: O(r), r = MRO length.
-    fn method_decl_order(mro: &[Symbol], owner: Symbol, index: usize) -> u64 {
+    fn method_decl_order(mro: &[Symbol], owner: Symbol, def: &MethodDef, index: usize) -> u64 {
         let depth = mro.iter().position(|cn| *cn == owner).unwrap_or(0);
-        (((mro.len() - depth) as u64) << 32) | index as u64
+        (((mro.len() - depth) as u64) << 33)
+            | (u64::from(def.role_origin.is_some()) << 32)
+            | index as u64
     }
 
     /// Break a tie between equally narrow method candidates (`tied`, indices
