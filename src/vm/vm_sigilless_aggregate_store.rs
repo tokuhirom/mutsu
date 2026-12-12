@@ -131,7 +131,7 @@ impl Interpreter {
             ValueView::Hash(_) => {
                 let coerced = self.coerce_object_to_hash(rhs.clone());
                 match coerced.view() {
-                    ValueView::Hash(map) => map.iter().map(|(_, v)| v.deref_container()).collect(),
+                    ValueView::Hash(map) => map.values().map(|v| v.deref_container()).collect(),
                     _ => return Ok(()),
                 }
             }
