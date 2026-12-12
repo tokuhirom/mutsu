@@ -506,7 +506,8 @@ fn closure_signature_as_for_params(
 fn split_compound_decl(stmt: Stmt) -> (Option<Stmt>, Stmt) {
     // A bind group (`my @a := @b for ...`) splits the same way: its bound
     // declaration is hoisted, its re-read stays in the loop.
-    let (mut stmts, rebuild): (Vec<Stmt>, fn(Vec<Stmt>) -> Stmt) = match stmt {
+    type Rebuild = fn(Vec<Stmt>) -> Stmt;
+    let (mut stmts, rebuild): (Vec<Stmt>, Rebuild) = match stmt {
         Stmt::SyntheticBlock(stmts) => (stmts, Stmt::SyntheticBlock),
         Stmt::BindGroup(stmts) => (stmts, Stmt::BindGroup),
         other => return (None, other),

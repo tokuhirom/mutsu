@@ -1462,6 +1462,9 @@ impl Compiler {
                 }
                 self.compile_expr(&Expr::ArrayLiteral(values));
             }
+            // The typed bind groups took their arms above; the macro still names
+            // them, as it names every sequence.
+            #[allow(unreachable_patterns)]
             crate::ast::sequence!(inner) => {
                 // Synthesized by a compile site, not written as braces, so it
                 // opens no scope a save could resolve at.

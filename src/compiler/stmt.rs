@@ -3784,9 +3784,9 @@ impl Compiler {
                     })
                 };
                 let pointy_param_name = match body.first() {
-                    Some(Stmt::BindGroup(inner)) => param_name_of(inner),
-                    Some(crate::ast::sequence!(inner))
-                        if inner.iter().any(is_pointy_native_decl) =>
+                    Some(group @ crate::ast::sequence!(inner))
+                        if matches!(group, Stmt::BindGroup(_))
+                            || inner.iter().any(is_pointy_native_decl) =>
                     {
                         param_name_of(inner)
                     }
