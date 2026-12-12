@@ -257,3 +257,19 @@ directly (the handles `.^mixin` builds are only a recording). `numish` joins `IN
 to it. Role values are read by their declared name (a parenthesised instance `(Numish[...])` or an
 anonymous `role { }` is taken as its declaration; the anonymous case is read as empty until #17008).
 
+
+### Amendment 5 (2026-12-12): `sigilless-variable` runs on the host (slice 5, first flags retired)
+
+The `sigilless_ident` / `sigilless_symbol` mode flags are gone. They were set by reading the
+slang's `sigilless-variable` token source for `<.ident>` / `:So>` and re-implemented Slang::Nogil's
+`check-keywords` list in Rust. `sigilless-variable` is now a hooked *lexeme* rule
+(`slang_lexeme_rule`): where the parser looks for a declaration's name (`my NAME`, `my Int NAME`)
+it asks the host to match the slang's own token there (`sigilless_variable_len`), and only the end
+of the match comes back; no action builds a node. The host sets `$*IN-DECL` to `variable`, as
+rakudo's `variable-declarator` does when it tries the token (measured on rakudo 2026.11: the token
+is tried for `my`/`our`/`state` and after a type constraint, never for `constant` or a sigiled
+name). Answers share the per-position memo of §2.8, and nothing is asked unless a slang overrides
+the token. The remaining flags (`spaced_call`, `spaced_methodop`, `ident_trailing_punct`,
+`use_if_adverb`) override rules the parser reaches at every term, method call or identifier, or
+(`use_if_adverb`) need the `:if` expression evaluated in the unit's BEGIN-time scope during the
+parse; they stay until a hook for them can be measured against Slang::Tuxic and Text::CSV.

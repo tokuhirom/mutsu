@@ -51,6 +51,9 @@ sub mutsu-slang-host-run(Str $rule, Str $source, @groles, @aroles, :$node, :$blo
     my $*R = Mutsu::Slang::Host::Resolver.new(:known, :$package, :global(GLOBAL));
     my $*CU = Mutsu::Slang::Host::CompUnit.new;
     $Mutsu::Slang::Host::Built = Nil;
+    # rakudo's `variable-declarator` tries `sigilless-variable` with
+    # `$*IN-DECL` set to 'variable' (Slang::Nogil reads it).
+    my $*IN-DECL = $rule eq 'sigilless-variable' ?? 'variable' !! '';
     # A wrapped statement list runs in the scope rakudo's `<block>` / `method-def`
     # entered for it: the routine whose body it is, else a bare block (ADR-16888 §2.6).
     my $m = $rule eq 'statementlist'
@@ -60,6 +63,8 @@ sub mutsu-slang-host-run(Str $rule, Str $source, @groles, @aroles, :$node, :$blo
         }
         !! $Mutsu::Slang::Host::G.subparse($source, :rule($rule), :$pos, :actions($Mutsu::Slang::Host::A));
     return Nil unless $m;
+    # A lexeme token: where its match ends is the whole answer.
+    return ($m.to, Nil) if $rule eq 'sigilless-variable';
     # A node the core action built for a production the slang's own token matched
     # (a `for` with the slang's extra clause) stands for it: a slang action that
     # only `callsame`s into the core one, or that attached nothing, leaves it.
