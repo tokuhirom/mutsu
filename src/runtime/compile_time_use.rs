@@ -503,7 +503,8 @@ impl Interpreter {
     }
 
     /// Every routine name `module` exports under a tag `import_tags` imports
-    /// (`None`: every tag): its exported subs, plus the `&`-sigiled entries of
+    /// (`None`: every tag): its exported subs (those a package-less compunit
+    /// declared included), plus the `&`-sigiled entries of
     /// its exported symbols (a closure bound into an export stash is recorded
     /// as an exported `&name` variable). A `use` with no tags imports
     /// `DEFAULT`, one with tags imports those; `MANDATORY` always comes, and
@@ -521,12 +522,19 @@ impl Interpreter {
             Some(requested) => tags("MANDATORY") || requested.iter().any(|tag| tags(tag)),
         };
         let mut names: Vec<String> = Vec::new();
-        if let Some(subs) = self.module.world.exported_subs.read().get(module) {
-            names.extend(
-                subs.iter()
-                    .filter(|(_, tags)| admits(&|tag| tags.contains(tag)))
-                    .map(|(name, _)| name.clone()),
-            );
+        // A package-less compunit's exports are recorded under its package,
+        // `GLOBAL`; the module the load attributed them to still names them
+        // (`module_owned_exports`), as `CompUnit::Handle.export-package` reads
+        // them (#17558 plan A.2).
+        let world = &self.module.world;
+        for table in [&world.exported_subs, &world.module_owned_exports] {
+            if let Some(subs) = table.read().get(module) {
+                names.extend(
+                    subs.iter()
+                        .filter(|(_, tags)| admits(&|tag| tags.contains(tag)))
+                        .map(|(name, _)| name.clone()),
+                );
+            }
         }
         if let Some(vars) = self.module.world.exported_vars.read().get(module) {
             names.extend(
