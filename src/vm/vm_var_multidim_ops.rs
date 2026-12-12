@@ -61,7 +61,12 @@ impl Interpreter {
         // AT-POS method is the source of truth, including for a DataFrame-like
         // two-dimensional role, so expand slice dimensions into scalar
         // AT-POS calls before falling through to the container reader.
-        if is_positional && matches!(target.view(), ValueView::Mixin(..)) {
+        // A user class (or a role's pun) with its own `AT-POS` is read the
+        // same way: `r[1;2]` is `r.AT-POS(1, 2)` (Dan's `DataFrame`, #21477).
+        if is_positional
+            && (matches!(target.view(), ValueView::Mixin(..))
+                || self.instance_has_user_at_pos(&target))
+        {
             let result = self.multi_dim_mixin_index_read(&target, &dims)?;
             self.stack.push(result);
             return Ok(());
@@ -318,7 +323,9 @@ impl Interpreter {
         // already dispatches its AT-POS protocol method; call arguments use
         // this bind-capable opcode as well, even when the eventual parameter
         // is not writable, so they must retain the same value semantics.
-        if matches!(target.view(), ValueView::Mixin(..)) {
+        if matches!(target.view(), ValueView::Mixin(..))
+            || (is_positional && self.instance_has_user_at_pos(&target))
+        {
             let result = self.multi_dim_mixin_index_read(&target, &dims)?;
             self.stack.push(result);
             return Ok(());
