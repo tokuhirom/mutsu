@@ -326,8 +326,9 @@ impl Interpreter {
             cmp,
             constraint: constraint.to_string(),
         };
-        if tc == "UInt" {
-            // `subset UInt of Int where * >= 0`, matched natively.
+        if tc == "UInt" && !self.core_name_subset_applies(tc) {
+            // `subset UInt of Int where * >= 0`, matched natively. A unit's
+            // own `subset UInt` takes the general subset path below (#21450).
             let cmp = TopicIntCompare {
                 op: IntCompareOp::Ge,
                 rhs: 0,
