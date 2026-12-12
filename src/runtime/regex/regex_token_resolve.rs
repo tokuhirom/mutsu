@@ -261,6 +261,26 @@ impl Interpreter {
         pkg: Symbol,
         arg_values: &[Value],
     ) -> (std::sync::Arc<TokenCandidates>, bool) {
+        let (candidates, raw_empty) = self.parsed_registry_subrule_candidates(spec, pkg, arg_values);
+        // No rule of the name: a `my regex` of the executing method's class
+        // body is the lexical `<name>` calls (#21432).
+        if raw_empty
+            && let Some(amp) = self.frame_lexical_spec(spec)
+            && let Some(hit) = self.lexical_regex_subrule_candidates(&amp, pkg, arg_values)
+        {
+            return (hit, false);
+        }
+        (candidates, raw_empty)
+    }
+
+    /// [`Self::parsed_subrule_candidates`] without the executing method's
+    /// lexical rules.
+    fn parsed_registry_subrule_candidates(
+        &mut self,
+        spec: &NamedRegexLookupSpec,
+        pkg: Symbol,
+        arg_values: &[Value],
+    ) -> (std::sync::Arc<TokenCandidates>, bool) {
         // `<&$re('a')>` / `<&re: 'a'>` may name a *lexical* holding a Regex
         // value rather than a registry rule. That resolution reads the
         // caller's scope, so it runs ahead of — and never enters — the memos
@@ -683,6 +703,27 @@ impl Interpreter {
     }
 
     pub(super) fn resolve_named_regex_candidates_in_pkg(
+        &mut self,
+        spec: &NamedRegexLookupSpec,
+        pkg: Symbol,
+        arg_values: &[Value],
+    ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
+        let out = self.resolve_registry_regex_candidates_in_pkg(spec, pkg, arg_values);
+        // No rule of the name: a `my regex` of the executing method's class
+        // body is the lexical `<name>` calls (#21432).
+        if out.is_empty()
+            && let Some(amp) = self.frame_lexical_spec(spec)
+            && let Some(value) = self.frame_lexical_regex(&amp.lookup_name[1..])
+            && let Some(pattern) = self.instantiate_regex_value_with_args(&value, arg_values)
+        {
+            return vec![(pattern, pkg, pkg, None)];
+        }
+        out
+    }
+
+    /// [`Self::resolve_named_regex_candidates_in_pkg`] without the executing
+    /// method's lexical rules.
+    fn resolve_registry_regex_candidates_in_pkg(
         &mut self,
         spec: &NamedRegexLookupSpec,
         pkg: Symbol,

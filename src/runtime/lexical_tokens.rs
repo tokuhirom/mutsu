@@ -161,3 +161,42 @@ impl Interpreter {
         }
     }
 }
+
+impl Interpreter {
+    /// The body-lexical rule `name` (`my regex name` of a class body) in scope
+    /// where the executing routine was written, as its Regex value (#21432).
+    ///
+    /// A regex literal in a method of the class resolves its subrules in
+    /// another package (the match's), so it never reaches the class body's
+    /// lexical through the registry walk; rakudo finds it lexically. Only the
+    /// lexical keys are consulted: a package rule (`regex name` of the class)
+    /// is a method, which `<name>` in a method's literal does not see.
+    // Cost: one relaxed load when no lexical rule exists; else O(d * |name|),
+    // d = the routine's package depth (a registry probe per enclosing package).
+    pub(crate) fn frame_lexical_regex(&self, name: &str) -> Option<Value> {
+        if !ANY_LEXICAL_TOKEN.load(Ordering::Relaxed)
+            || name.is_empty()
+            || crate::qualified::is_qualified_str(name)
+        {
+            return None;
+        }
+        let frame = self.routine_stack_top()?;
+        for scope in crate::qualified::package_ancestors(frame.package) {
+            let key = lexical_token_key(scope.as_str(), name)?;
+            let Some(defs) = self.routines().token_defs.get(&key).cloned() else {
+                continue;
+            };
+            let def = defs.first()?;
+            let mut effective = def.body.iter().filter(|s| !matches!(s, Stmt::SetLine(..)));
+            return match (effective.next(), effective.next()) {
+                (Some(Stmt::Expr(Expr::Literal(lit))), None)
+                    if matches!(lit.view(), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) =>
+                {
+                    Some(lit.clone())
+                }
+                _ => None,
+            };
+        }
+        None
+    }
+}
