@@ -180,8 +180,8 @@ impl RowFlags {
     pub(crate) const OBJECT_ARGS: RowFlags = RowFlags(1 << 10);
     /// The row's parameters are `Mu`: a `Junction` argument binds as itself
     /// (`grep(any(...))` matches against the junction) instead of
-    /// autothreading the call. Only the MRO walk (`invoke_mro`) reads it; the
-    /// guard step still leaves a `Junction` to the cascades.
+    /// autothreading the call. The MRO walk (`invoke_mro`) reads it, and so
+    /// does the guard step for an [`Self::ANY_ARGS`] row (`admits_row`).
     pub(crate) const JUNCTION_ARGS: RowFlags = RowFlags(1 << 11);
     /// The method exists only in language revision 6.e (Rakudo declares it
     /// in its `core.e` setting: `Any.snip`, `Str.nomark`, `IO::Path.stem`,
