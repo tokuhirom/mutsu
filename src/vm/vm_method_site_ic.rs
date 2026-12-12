@@ -124,7 +124,8 @@ pub(super) fn site_shape(code: &CompiledCode, ip: usize) -> Option<(Symbol, usiz
             if target_slot.is_some_and(|slot| code.local_attr_key(slot as usize).is_some()) {
                 return None;
             }
-            let method = super::vm_method_site_ic_late::site_method_sym(code, *name_idx, *modifier_idx)?;
+            let method =
+                super::vm_method_site_ic_late::site_method_sym(code, *name_idx, *modifier_idx)?;
             Some((method, *arity as usize, true))
         }
         OpCode::CallMethod {
