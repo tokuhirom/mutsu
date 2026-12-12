@@ -8,7 +8,7 @@ use Test;
 # (2026-08-13): proto {*} resolves directly within the governing boundary;
 # samewith's by-name restart is CONFIRMED correct and stays").
 
-plan 2;
+plan 5;
 
 my @ev;
 class C {
@@ -27,3 +27,31 @@ multi sub f(Str $s) { @ev.push("str($s)") }
 f(1);
 is @ev.join("|"), "proto(1)|int(1)|proto(s)|str(s)",
     "samewith re-runs the governing proto sub body (sub case)";
+
+class Normalizer {
+    proto method normalize(Str $text) {
+        return self.&samewith($text.uc) if $text ne $text.uc;
+        {*}
+    }
+    multi method normalize(Str $text) { $text }
+}
+is Normalizer.new.normalize('abc'), 'ABC', 'a proto method restarts with its explicit invocant';
+
+class Other { method normalize(Str $text) { $text } }
+class Owner {
+    proto method normalize(Str $text) {
+        return samewith(Other.new, $text);
+    }
+    multi method normalize(Str $text) { $text }
+}
+throws-like { Owner.new.normalize('abc') }, X::TypeCheck::Binding::Parameter,
+    expected => Owner, 'the same proto still constrains the new invocant';
+
+class Deferred {
+    proto method normalize(Str $text) {
+        return gather { take self.&samewith($text.uc) } if $text ne $text.uc;
+        {*}
+    }
+    multi method normalize(Str $text) { $text }
+}
+is Deferred.new.normalize('abc').head, 'ABC', 'a lazy gather retains its proto dispatch context';

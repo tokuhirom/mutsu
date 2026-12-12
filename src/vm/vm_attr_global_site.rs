@@ -57,6 +57,28 @@ impl<'a> GlobalAttrSite<'a> {
 }
 
 impl Interpreter {
+    /// A bind to an aggregate attribute with an explicit `is Type` trait.
+    /// Keep the supplied container after checking it against the declaring
+    /// owner's type. The sigil's default role only applies without the trait.
+    // Cost: O(k) for owner and attribute names of total length k, plus the
+    // type check and a Proxy FETCH when applicable.
+    pub(super) fn bind_explicit_container_attr(
+        &mut self,
+        at: &GlobalAttrSite<'_>,
+        name: &str,
+        value: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let (bare, _) = Self::attr_twigil_base(name)?;
+        let (owner, is_role) = self.attr_access_owner(Some((at.code, at.site)));
+        let key = (owner?.resolve(), bare.to_string());
+        let expected = if is_role {
+            self.registry().role_attribute_is_types.get(&key).cloned()
+        } else {
+            self.registry().class_attribute_is_types.get(&key).cloned()
+        }?;
+        Some(self.bind_declared_container_value(&expected, value))
+    }
+
     /// The site of a plain `=` store to the attribute `name`: the cell's
     /// current value and the declared type, read once.
     // Cost: O(1) on a cache hit, plus the memoized constraint lookup.

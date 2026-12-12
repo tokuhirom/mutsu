@@ -906,7 +906,9 @@ impl Interpreter {
         // `env`, not `self.locals[idx]`. Resolve the instance from either place and
         // remember where it came from so the bound result is written back there.
         let (raw, from_local) = match self.locals[idx].clone() {
-            v if Self::is_tie_bindable(&v) => (v, true),
+            v if Self::is_tie_bindable(&v) || Self::array_quanthash_type(&name, &v).is_some() => {
+                (v, true)
+            }
             _ => match self.tied_candidate_outside_slot(&name) {
                 Some(v) => (v, false),
                 None => return Ok(None),
@@ -916,10 +918,12 @@ impl Interpreter {
         // `tied_instance_type_name`); dispatch on the instance, publish through
         // the cell.
         let instance = raw.deref_container();
-        if !self.instance_is_tied(&instance) {
+        if Self::array_quanthash_type(&name, &instance).is_none()
+            && !self.instance_is_tied(&instance)
+        {
             return Ok(None);
         }
-        let bound = self.tied_store_dispatch(instance)?;
+        let bound = self.tied_store_dispatch(&name, instance)?;
         let slot = from_local.then_some(idx);
         if self.publish_tied_bound(slot, &name, &bound) {
             self.write_self_attr_cell(&name, bound.clone());
@@ -946,11 +950,12 @@ impl Interpreter {
     /// assignment made it disappear.
     fn tied_candidate_outside_slot(&mut self, name: &str) -> Option<Value> {
         if let Some(v) = self.get_env_with_main_alias(name)
-            && Self::is_tie_bindable(&v)
+            && (Self::is_tie_bindable(&v) || Self::array_quanthash_type(name, &v).is_some())
         {
             return Some(v);
         }
-        self.read_self_attr_cell(name).filter(Self::is_tie_bindable)
+        self.read_self_attr_cell(name)
+            .filter(|v| Self::is_tie_bindable(v) || Self::array_quanthash_type(name, v).is_some())
     }
 
     /// The `env`-named twin of `maybe_tied_store_reassign`: `%h = ...` where the
@@ -994,10 +999,12 @@ impl Interpreter {
             return Ok(None);
         };
         let instance = raw.deref_container();
-        if !self.instance_is_tied(&instance) {
+        if Self::array_quanthash_type(name, &instance).is_none()
+            && !self.instance_is_tied(&instance)
+        {
             return Ok(None);
         }
-        let bound = self.tied_store_dispatch(instance)?;
+        let bound = self.tied_store_dispatch(name, instance)?;
         if !self.publish_tied_bound(None, name, &bound) {
             self.set_env_with_main_alias(name, bound.clone());
         }
@@ -1180,8 +1187,17 @@ impl Interpreter {
     /// Pop the RHS and route it through the tied instance's `STORE`, returning
     /// the bound instance (the STORE result if it is itself an instance, else the
     /// original instance).
-    fn tied_store_dispatch(&mut self, instance: Value) -> Result<Value, RuntimeError> {
+    fn tied_store_dispatch(&mut self, name: &str, instance: Value) -> Result<Value, RuntimeError> {
+        if let Some(error) = Self::immutable_associative_assignment(name, &instance) {
+            return Err(error);
+        }
         let rhs = self.stack.pop().unwrap_or(Value::NIL);
+        if let Some(constraint) = self.array_quanthash_constraint(name, &instance)
+            && let Some(stored) =
+                self.typed_quanthash_store(&instance, &[rhs.deref_container()], &constraint)?
+        {
+            return Ok(instance.store_quanthash_in_place(&stored).unwrap_or(stored));
+        }
         // Pass the RHS as ONE positional argument, shaped the way raku shapes it:
         // an aggregate becomes a single list (STORE's slurpy `*@values` flattens
         // it; separate args would bind Pairs as *named*), while a plain scalar

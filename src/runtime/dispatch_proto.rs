@@ -465,6 +465,10 @@ impl Interpreter {
                 call_arg_sources,
             }),
         );
+        self.push_method_samewith_context(receiver_class, method_name, &args, Some(invocant.clone()));
+        if let Some(context) = self.dispatch.samewith_context_stack.last_mut() {
+            context.proto_method_owner = Some(crate::symbol::Symbol::intern(owner_class));
+        }
         let result = self.run_resolved_method_compiled_or_treewalk(
             receiver_class,
             owner_class,
@@ -474,6 +478,7 @@ impl Interpreter {
             args,
             Some(invocant),
         );
+        self.pop_method_samewith_context();
         self.pop_proto_dispatch_frame();
         result.map(|(v, _)| v)
     }

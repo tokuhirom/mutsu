@@ -570,8 +570,9 @@ impl Interpreter {
 
         // Handle `is BagHash`, `is SetHash`, `is MixHash`, `is Bag`, `is Set`, `is Mix`
         // (and parameterized versions like `is Set[Int]`, `is Bag[Str]`)
-        // on hash variables: replace the variable with an instance of the appropriate type.
-        if name.starts_with('%') {
+        // on aggregate variables: the explicit type selects the container
+        // regardless of the variable's sigil.
+        if name.starts_with(['%', '@']) {
             let base_trait = trait_name.split('[').next().unwrap_or(&trait_name);
             let is_hash_like_trait = matches!(
                 base_trait,
