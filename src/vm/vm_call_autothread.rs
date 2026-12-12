@@ -407,7 +407,6 @@ impl Interpreter {
                 | "unshift"
                 | "append"
                 | "prepend"
-                | "ACCEPTS"
                 | "cmp"
                 | "STORE"
                 | "AT-POS"

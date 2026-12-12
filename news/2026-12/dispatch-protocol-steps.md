@@ -21,6 +21,9 @@ The drift had produced wrong answers, and they are fixed:
 - `call_method_with_values` threads a junction argument by the same rules as
   the opcodes: a `Mu` parameter or a method that takes its argument whole
   (`push`, `grep`, `ACCEPTS`, ...) gets the junction itself.
+- A junction argument to a built-in `ACCEPTS` or `can` threads
+  (`5.ACCEPTS(1 | 5)` is `any(False, True)`, `$d.can(any(...))` asks each
+  name), as in Rakudo; the opcodes used to pass it whole and fail to bind.
 - A multi method threads a junction argument that no candidate able to bind
   the call takes whole. `$o.m("a" | "b", "c" & "d")` with candidates
   `(Int)`, `(Str, Str)` and `(Str)` used to stop threading the second
