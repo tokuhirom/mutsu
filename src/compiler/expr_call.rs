@@ -1644,6 +1644,13 @@ impl Compiler {
         else if matches!(name.resolve().as_str(), "map" | "grep")
             && args.len() >= 3
             && !suppress_listop_rewrite
+            // A junction of Callables does not bind the sub's `&code`, so the
+            // sub call autothreads over it, while the method form refuses it
+            // (#21223); a junction-built first argument keeps the sub call.
+            // TODO: a junction held in a variable (`map $j, $a, $b`) still
+            // takes the method form; telling the two apart needs the rewrite
+            // to check the code argument at run time.
+            && !Self::is_junction_constructor(&args[0])
             && !args.iter().any(|arg| {
                 Self::is_slip_interpolation_arg(arg)
                     || matches!(

@@ -1149,6 +1149,7 @@ pub(crate) mod frame_lexical_routines;
 mod given_topic_slot;
 mod helpers;
 mod helpers_ast_utils;
+mod junction_arg;
 mod helpers_block_inline;
 mod helpers_call_args;
 mod helpers_control_flow;

@@ -829,13 +829,21 @@ impl Interpreter {
                 .how_metamethod_autothread_indices(&target, method, &args, &junction_indices)?
                 .is_some_and(|threaded| threaded.is_empty());
         // `.map`'s `&code` does not bind a junction of Callables, and only a
-        // junction receiver threads it (`Junction.map`, #20716): any other
-        // receiver reaches `map` with the junction, which refuses it with
-        // `X::Cannot::Map` as rakudo does (#21223). The sub form
+        // junction receiver threads it (`Junction.map`, #20716): a built-in
+        // `map` on any other receiver refuses it with `X::Cannot::Map`, as
+        // rakudo does, instead of autothreading below (#21223). A user
+        // class's own `map` keeps the ordinary dispatch, and the sub form
         // `map(any(...), ...)` still autothreads, as in rakudo.
-        let map_takes_junction = method == "map" && !target.is_junction_value();
+        if method == "map"
+            && !target.is_junction_value()
+            && args.first().is_some_and(Value::is_junction_value)
+        {
+            let owner = self.dispatch_owner_name(&target).to_string();
+            if !self.has_user_method(&owner, "map") {
+                Self::validate_map_callable(args.first(), &target)?;
+            }
+        }
         if Self::should_autothread_method(method)
-            && !map_takes_junction
             && !metamethod_takes_junction
             && !Self::is_metamodel_primitives(&target)
             // A built-in metaobject's methods take their arguments as `Mu`.
