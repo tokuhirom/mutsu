@@ -16,10 +16,6 @@ pub(crate) struct SlangModes {
     /// arguments (Tuxic's `foo (42)`), except for control keywords and
     /// known type names.
     pub spaced_call: bool,
-    /// `methodop` override: `.method (args)` parses as a method call with
-    /// the parenthesized arguments instead of the "no space allowed
-    /// between method name and the left parenthesis" error.
-    pub spaced_methodop: bool,
     /// `statement-control:sym<use>` override (the `if` pragma, ADR-0098): a
     /// `:if(EXPR)` adverb on a `use` statement is a load condition rather than
     /// part of the module spec — `use Foo:if($*DISTRO.is-win)` loads `Foo`
@@ -31,7 +27,6 @@ pub(crate) struct SlangModes {
 thread_local! {
     static SLANG_MODES: Cell<SlangModes> = const { Cell::new(SlangModes {
         spaced_call: false,
-        spaced_methodop: false,
         use_if_adverb: false,
     }) };
 }
@@ -67,10 +62,6 @@ pub(crate) fn slang_spaced_call() -> bool {
     slang_modes().spaced_call
 }
 
-pub(crate) fn slang_spaced_methodop() -> bool {
-    slang_modes().spaced_methodop
-}
-
 pub(crate) fn slang_use_if_adverb() -> bool {
     slang_modes().use_if_adverb
 }
@@ -82,7 +73,6 @@ pub(crate) fn slang_use_if_adverb() -> bool {
 /// recognized name missing from that table would be silently ignored).
 pub(crate) const RECOGNIZED_PRODUCTION_OVERRIDES: &[&str] = &[
     "term:sym<identifier>",
-    "methodop",
     "routine-declarator:sym<sub>",
     "routine_declarator:sym<sub>",
     "statement-control:sym<use>",
@@ -96,7 +86,6 @@ pub(crate) const RECOGNIZED_PRODUCTION_OVERRIDES: &[&str] = &[
 pub(crate) fn apply_slang_rule_override(modes: &mut SlangModes, rule: &str) -> Option<()> {
     match rule {
         "term:sym<identifier>" => modes.spaced_call = true,
-        "methodop" => modes.spaced_methodop = true,
         // Tuxic's override re-states the stock sub-declarator rule so the
         // spaced form composes with sub declarations; stock mutsu already
         // accepts `sub foo ($x) { }`, so this maps to a no-op.
@@ -122,7 +111,6 @@ mod tests {
 
     const TUXIC: SlangModes = SlangModes {
         spaced_call: true,
-        spaced_methodop: true,
         use_if_adverb: false,
     };
 
@@ -184,38 +172,8 @@ mod tests {
     }
 
     #[test]
-    fn spaced_methodop_mode_parses_method_ws_paren_as_call() {
-        let stmts = parse_with_modes(TUXIC, "$x.blah (1, 2);").unwrap();
-        match first_expr(&stmts) {
-            Expr::MethodCall { name, args, .. } => {
-                assert_eq!(name.as_str(), "blah");
-                assert_eq!(args.len(), 2);
-            }
-            other => panic!("expected MethodCall, got {other:?}"),
-        }
-    }
-
-    #[test]
     fn spaced_methodop_off_stays_an_error() {
         assert!(parse_with_modes(SlangModes::default(), "$x.blah (1, 2);").is_err());
-    }
-
-    #[test]
-    fn spaced_private_methodop_mode_parses_bang_ws_paren_as_call() {
-        let stmts = parse_with_modes(TUXIC, "self!ready (0, 2);").unwrap();
-        match first_expr(&stmts) {
-            Expr::MethodCall {
-                name,
-                args,
-                modifier,
-                ..
-            } => {
-                assert_eq!(name.as_str(), "ready");
-                assert_eq!(args.len(), 2);
-                assert_eq!(*modifier, Some('!'));
-            }
-            other => panic!("expected private MethodCall, got {other:?}"),
-        }
     }
 
     #[test]
@@ -249,7 +207,8 @@ mod tests {
     fn rule_override_map_matches_adr_0026() {
         let mut modes = SlangModes::default();
         assert!(apply_slang_rule_override(&mut modes, "term:sym<identifier>").is_some());
-        assert!(apply_slang_rule_override(&mut modes, "methodop").is_some());
+        // `methodop` is a lexeme hook the slang host runs, not a mode.
+        assert!(apply_slang_rule_override(&mut modes, "methodop").is_none());
         assert!(apply_slang_rule_override(&mut modes, "routine-declarator:sym<sub>").is_some());
         assert!(apply_slang_rule_override(&mut modes, "routine_declarator:sym<sub>").is_some());
         assert_eq!(modes, TUXIC);

@@ -107,7 +107,7 @@ pub(crate) use registry::{
 pub(crate) use registry::{record_unit_sub_source, unit_sub_source};
 pub(crate) use slang_modes::{
     RECOGNIZED_PRODUCTION_OVERRIDES, SlangModes, apply_slang_rule_override, set_slang_modes,
-    slang_modes, slang_spaced_call, slang_spaced_methodop, slang_use_if_adverb,
+    slang_modes, slang_spaced_call, slang_use_if_adverb,
 };
 
 // `pub(super)` re-exports.
@@ -186,7 +186,7 @@ pub(in crate::parser) use registry::{
     restore_declare_keywords, set_eval_language_version_preseed,
 };
 pub(crate) use slang_hooks::{
-    NameSite, extend_slang_name, parse_slang_arglist, parse_slang_for_expr,
+    NameSite, extend_slang_name, slang_methodop_takes_spaced_args, parse_slang_arglist, parse_slang_for_expr,
     parse_slang_pointy_block, parse_slang_shim_production, parse_slang_signature,
     parse_slang_statementlist, parse_slang_trait, parse_slang_variable, pointy_starter,
     run_slang_action, run_slang_action_at, slang_action_activator, slang_action_rule,
