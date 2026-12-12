@@ -2684,6 +2684,10 @@ pub(crate) enum ImportWrite {
     /// (`ModuleState::operator_import_units`) that a `sub EXPORT` hook's
     /// import made (`grant_scoped_family_import`): `(name, unit, importer)`.
     FamilyGrant(Symbol, Symbol, Symbol),
+    /// An imported exported `token`/`rule`/`regex` (`Registry::token_defs`),
+    /// and the candidates it replaced (#21409): the token table is
+    /// package-wide, so the scope's pop puts the old entry back.
+    TokenDefs(Symbol, Option<Vec<Arc<FunctionDef>>>),
 }
 
 /// What a lexical import scope (`{ use Foo; ... }`) restores when it pops: the
