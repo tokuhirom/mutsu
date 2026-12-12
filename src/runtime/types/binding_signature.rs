@@ -1357,6 +1357,10 @@ impl Interpreter {
         // name instead of "element".
         let mut container_param_sources: Vec<(String, String)> = Vec::new();
         let mut raw_nonlvalue_params: Vec<String> = Vec::new();
+        // `$` parameters bound raw to an Array/Hash: they alias the caller's
+        // aggregate (a `does` reblesses it), but assignment to the name is
+        // refused like a non-lvalue's (#20838).
+        let mut raw_aggregate_params: Vec<String> = Vec::new();
         // An invocant parameter that captures its type (`::T $self:`) binds
         // the capture to the invocant. Only such a signature asks for `self`:
         // any other routine's probe found the caller's `self` (ADR-12529
@@ -3491,6 +3495,27 @@ impl Interpreter {
                                     .deref_container();
                                 !self.type_matches_value(target, &arg)
                             });
+                    // A `$` parameter bound raw to an Array/Hash (`r(@n)` for
+                    // `$x is raw`) is bound to the aggregate itself, which is
+                    // no Scalar container: assigning to the parameter is
+                    // "Cannot assign to an immutable value", and an `is rw`
+                    // parameter refuses it (rakudo), while element stores and
+                    // method calls still reach the aggregate (#20838).
+                    let scalar_param_bound_to_aggregate = (is_rw || is_raw)
+                        && !pd.sigilless
+                        && !pd.name.starts_with(['@', '%', '&'])
+                        && Self::is_sigilless_assignable_aggregate(
+                            &args[positional_idx].unwrap_varref().deref_container(),
+                        );
+                    if scalar_param_bound_to_aggregate && is_rw {
+                        return Err(crate::runtime::utils::parameter_rw_not_container(
+                            &param_display_name(pd),
+                            &args[positional_idx],
+                        ));
+                    }
+                    if scalar_param_bound_to_aggregate {
+                        raw_aggregate_params.push(storage_name.to_string());
+                    }
                     if coerced_from_variable {
                         raw_nonlvalue_params.push(storage_name.to_string());
                     } else if is_rw || (is_raw && !implicit_raw_veto && !raw_readonly_source) {
@@ -4863,7 +4888,9 @@ impl Interpreter {
                 } else {
                     Symbol::intern(binding_name)
                 };
-                if raw_nonlvalue_params.contains(&pd.name) {
+                if raw_nonlvalue_params.contains(&pd.name)
+                    || raw_aggregate_params.contains(&pd.name)
+                {
                     self.mark_readonly_sym_with(pd_name_sym, ReadonlyKind::Immutable);
                 } else if !has_mutable_trait {
                     self.mark_readonly_sym_with(
