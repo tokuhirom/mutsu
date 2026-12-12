@@ -1,5 +1,5 @@
 # Slow-path ratchet baseline (see scripts/check-slow-path.py, #11510).
-# Format: <kind> <path> <count>, kind = todo | vm. Counts may only go down; a
+# Format: <kind> <path> <count>, kind = todo | vm | vmw. Counts may only go down; a
 # fall needs no edit here. Re-cut with scripts/check-slow-path.py --update.
 
 todo src/compiler/expr_ops.rs                      1
@@ -12,7 +12,6 @@ todo src/runtime/methods_dispatch_match.rs         1
 todo src/runtime/methods_instance_ops.rs           2
 todo src/runtime/methods_list_view_default.rs      1
 todo src/runtime/methods_string_subst_repl.rs      1
-todo src/runtime/methods_sub_prec.rs               2
 todo src/runtime/native_methods/concurrency.rs     1
 todo src/runtime/react_whenever.rs                 1
 todo src/runtime/types/param_exprs.rs              3
@@ -52,3 +51,9 @@ vm   src/vm/vm_var_assign_index_named.rs           7
 vm   src/vm/vm_var_assign_ops.rs                   1
 vm   src/vm/vm_var_delete_ops.rs                   3
 vm   src/vm/vm_var_index_ops.rs                    1
+vmw  src/vm/vm_baggy_subclass_delegate.rs          2
+vmw  src/vm/vm_call_method_compiled_interpret.rs   1
+vmw  src/vm/vm_call_method_mut_ops.rs              1
+vmw  src/vm/vm_exec_dispatch.rs                    3
+vmw  src/vm/vm_hash_subclass_delegate.rs           2
+vmw  src/vm/vm_range_real_endpoint.rs              1

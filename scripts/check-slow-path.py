@@ -2,7 +2,7 @@
 """Ratchet on the slow-path / tree-walk-era fallbacks (#11510).
 
 AGENTS.md bans *new* slow-path fallbacks and calls the existing ones debt. This
-script makes the debt measurable: two kinds of site are counted per file and
+script makes the debt measurable: three kinds of site are counted per file and
 may only go down.
 
   todo   `TODO: compile to bytecode` comments -- the sanctioned label for a
@@ -11,6 +11,9 @@ may only go down.
   vm     `call_method_with_values(` call sites under src/vm/ -- the VM bridging
          back into the runtime's by-name dispatcher instead of dispatching
          through a compiled row, shape or call-site lane.
+  vmw    `vm_call_method_with_values(` call sites under src/vm/ -- the same
+         bridge through the VM's wrapper (which only routes a callable
+         receiver first); counted apart so each kind's rows stay readable.
 
 Counts live in scripts/slow-path-baseline.txt (`<kind> <path> <count>`). A site
 above its file's count, or in a file not listed, fails. A count that falls does
@@ -51,10 +54,12 @@ TODO_RE = re.compile(r"TODO:\s*compile to bytecode")
 # `vm_call_method_with_values(` and friends are other functions: the name must
 # not continue an identifier on the left.
 CALL_RE = re.compile(r"(?<![A-Za-z0-9_])call_method_with_values\s*\(")
+# The VM's wrapper around it; its own `fn` definition is not a call site.
+WRAPPER_RE = re.compile(r"(?<![A-Za-z0-9_])(?<!fn )vm_call_method_with_values\s*\(")
 
 HEADER = """\
 # Slow-path ratchet baseline (see scripts/check-slow-path.py, #11510).
-# Format: <kind> <path> <count>, kind = todo | vm. Counts may only go down; a
+# Format: <kind> <path> <count>, kind = todo | vm | vmw. Counts may only go down; a
 # fall needs no edit here. Re-cut with scripts/check-slow-path.py --update.
 """
 
@@ -65,6 +70,10 @@ def count_todo(src: str) -> int:
 
 def count_vm_calls(src: str) -> int:
     return len(CALL_RE.findall(_ps.blank_test_regions(_ps.mask_non_code(src))))
+
+
+def count_vm_wrapper_calls(src: str) -> int:
+    return len(WRAPPER_RE.findall(_ps.blank_test_regions(_ps.mask_non_code(src))))
 
 
 def current_counts() -> dict[tuple[str, str], int]:
@@ -82,6 +91,9 @@ def current_counts() -> dict[tuple[str, str], int]:
             n = count_vm_calls(text)
             if n:
                 counts[("vm", rel)] = n
+            n = count_vm_wrapper_calls(text)
+            if n:
+                counts[("vmw", rel)] = n
     return counts
 
 
@@ -134,6 +146,14 @@ mod tests {
     if got != 2:
         print(f"check-slow-path: self-test (vm) expected 2, got {got}", file=sys.stderr)
         return 1
+    wrapper = calls + """
+pub(crate) fn vm_call_method_with_values(&mut self, t: Value) -> R { todo!() }
+fn g(&mut self) { self.my_vm_call_method_with_values(t, "w", args); }
+"""
+    got = count_vm_wrapper_calls(wrapper)
+    if got != 1:
+        print(f"check-slow-path: self-test (vmw) expected 1, got {got}", file=sys.stderr)
+        return 1
     print("check-slow-path: self-test ok")
     return 0
 
@@ -160,8 +180,11 @@ def main(argv: list[str]) -> int:
         if n > a:
             failed = True
             kind, path = key
-            what = ("`TODO: compile to bytecode` marker(s)" if kind == "todo"
-                    else "`call_method_with_values(` call site(s) in src/vm/")
+            what = {
+                "todo": "`TODO: compile to bytecode` marker(s)",
+                "vm": "`call_method_with_values(` call site(s) in src/vm/",
+                "vmw": "`vm_call_method_with_values(` call site(s) in src/vm/",
+            }[kind]
             print(f"check-slow-path: {path}: {n} {what}, allowed {a}", file=sys.stderr)
     if failed:
         print(__doc__.split("\n\n", 2)[1], file=sys.stderr)
