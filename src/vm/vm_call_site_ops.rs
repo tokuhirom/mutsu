@@ -160,6 +160,11 @@ impl Interpreter {
         if let Some(result) = self.try_scalar_row_front(code, ip) {
             return result;
         }
+        // A slot frame's `self.bless` on a class the bless lane holds
+        // (`vm_bless_lane`).
+        if let Some(result) = self.try_slot_frame_bless_lane(code, ip) {
+            return result;
+        }
         // A site whose last call the accessor lane answered replays it in
         // front of every layer below (`vm_method_site_ic`).
         if let Some(result) = self.try_method_site_ic(code, ip) {
