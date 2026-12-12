@@ -474,7 +474,9 @@ impl Interpreter {
             cc,
             owner.as_str(),
             target,
-            attributes.as_ref().map_or(CallAttrs::Empty, CallAttrs::Cell),
+            attributes
+                .as_ref()
+                .map_or(CallAttrs::Empty, CallAttrs::Cell),
             args,
         );
         if !gate.fast || gate.has_rw_params || gate.has_attr_aliases {
@@ -537,9 +539,12 @@ impl Interpreter {
             private,
             named_slurpy: Self::method_has_light_named_slurpy(def),
             // A kernel reads the receiver's attribute cell.
-            kernel: slot_body.as_deref().filter(|_| attributes.is_some()).and_then(|body| {
-                super::vm_method_kernel::MethodKernel::compile(def, cc, body, owner)
-            }),
+            kernel: slot_body
+                .as_deref()
+                .filter(|_| attributes.is_some())
+                .and_then(|body| {
+                    super::vm_method_kernel::MethodKernel::compile(def, cc, body, owner)
+                }),
             slot_body,
             facts,
         }))
