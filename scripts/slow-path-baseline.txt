@@ -45,10 +45,8 @@ vm   src/vm/vm_lvalue_object_subscript.rs          1
 vm   src/vm/vm_misc_coerce.rs                      2
 vm   src/vm/vm_native_json.rs                      1
 vm   src/vm/vm_smart_match.rs                      1
-vm   src/vm/vm_subscript_protocol.rs               1
 vm   src/vm/vm_typedecl_ops.rs                     1
-vm   src/vm/vm_var_assign_index_named.rs           7
-vm   src/vm/vm_var_assign_ops.rs                   1
+vm   src/vm/vm_var_assign_index_named.rs           2
 vm   src/vm/vm_var_delete_ops.rs                   3
 vm   src/vm/vm_var_index_ops.rs                    1
 vmw  src/vm/vm_baggy_subclass_delegate.rs          2

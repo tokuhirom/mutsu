@@ -55,7 +55,11 @@ impl Interpreter {
         } else {
             idx_arg
         };
-        Some(self.call_method_with_values(object.clone(), method, vec![idx_arg, val.clone()]))
+        Some(self.try_compiled_method_or_interpret(
+            object.clone(),
+            method,
+            vec![idx_arg, val.clone()],
+        ))
     }
 
     /// A slice assignment to an object with its own `ASSIGN-POS`
