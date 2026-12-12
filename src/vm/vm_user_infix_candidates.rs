@@ -6,7 +6,6 @@ use super::*;
 use crate::runtime::native_infix_dispatch::CoreInfixVerdict;
 
 impl Interpreter {
-
     /// When the user has overloaded the list-associative comma operator
     /// (`sub infix:<,> {...}`), a bare value-list expression (`5, 5`) dispatches
     /// to that sub with ALL comma operands at once (raku's `infix:<,>` is
