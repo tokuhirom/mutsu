@@ -15,7 +15,9 @@ impl<'a> Visit<'a> for SigillessPredecls<'a> {
             }
             // The parser wraps a sigilless declaration in a one-statement
             // synthetic block without giving it a separate lexical scope.
-            Stmt::SyntheticBlock(inner) if inner.len() == 1 => {
+            Stmt::SyntheticBlock(inner)
+                if crate::ast::sigilless_decl::is_single_statement_wrapper(inner) =>
+            {
                 self.visit_stmts(inner);
             }
             _ => {}

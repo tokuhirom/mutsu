@@ -750,24 +750,7 @@ pub(crate) fn is_known_pragma_name(module: &str) -> bool {
     )
 }
 
-/// `my $x will begin { ... }` parses to a `SyntheticBlock` of the declaration
-/// followed by its trait phasers. Its `begin` phaser is a BEGIN-time effect.
-pub(crate) fn is_will_begin_group(inner: &[Stmt]) -> bool {
-    matches!(inner.first(), Some(Stmt::VarDecl { .. }))
-        && inner
-            .iter()
-            .skip(1)
-            .all(|s| matches!(s, Stmt::Phaser { .. }))
-        && inner.iter().any(|s| {
-            matches!(
-                s,
-                Stmt::Phaser {
-                    kind: PhaserKind::Begin,
-                    ..
-                }
-            )
-        })
-}
+pub(crate) use crate::ast::var_will::is_will_begin_group;
 
 /// Split a `will begin` group: the declaration's static half and each `begin`
 /// phaser go to the prologue, in source order, with `$_` bound to the declared

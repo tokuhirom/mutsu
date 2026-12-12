@@ -68,7 +68,9 @@ pub(crate) fn lower(node: Modified) -> Result<Stmt, RuntimeError> {
 fn is_attribute_declaration(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::HasDecl { .. } => true,
-        Stmt::SyntheticBlock(parts) => matches!(parts.first(), Some(Stmt::HasDecl { .. })),
+        Stmt::SyntheticBlock(parts) => {
+            crate::ast::decl_compound_assign::is_attribute_initializer_group(parts)
+        }
         _ => false,
     }
 }
