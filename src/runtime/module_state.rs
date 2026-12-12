@@ -183,6 +183,11 @@ pub(crate) struct ModuleWorld {
     /// Maps package names to their distribution context.
     /// Populated during module loading so OTF compilation can resolve $?DISTRIBUTION.
     pub(crate) package_distributions: WorldTable<ValueMap>,
+    /// Each loaded module source file's distribution, keyed by the file's
+    /// path: the one the repository that loaded it describes (#20658).
+    /// `%?RESOURCES` in a routine reads it by the routine's own file; a file
+    /// no repository loaded (the program, `-e`, an `EVAL`) has none.
+    pub(crate) source_distributions: WorldTable<ValueMap>,
     /// The module's other file-scope bare names — `constant`s and sigilless
     /// declarations its own routines close over — keyed the same way as
     /// `package_type_aliases`, and lost for the same reason. Consulted by
@@ -299,6 +304,7 @@ impl ModuleWorld {
             cur_repo: self.cur_repo.share(),
             module_packages: self.module_packages.share(),
             package_distributions: self.package_distributions.share(),
+            source_distributions: self.source_distributions.share(),
             module_scope_lexicals: self.module_scope_lexicals.share(),
             module_source_packages: self.module_source_packages.share(),
             unit_module_packages: self.unit_module_packages.share(),
