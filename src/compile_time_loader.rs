@@ -235,12 +235,16 @@ pub(crate) struct LoadedDeclarator {
 
 /// What a loaded unit provides to the parse of the `use` that loaded it
 /// (ADR-17558 §2.2): the routines it exports under the tags the `use`
-/// imports, and the declarators of its `EXPORTHOW` (`DECLARE`/`SUPERSEDE`),
-/// a BEGIN-time merge included.
+/// imports, the declarators of its `EXPORTHOW` (`DECLARE`/`SUPERSEDE`),
+/// a BEGIN-time merge included, and the types its own body declared.
 #[derive(Default)]
 pub(crate) struct LoadedFacts {
     pub(crate) exports: Vec<LoadedExport>,
     pub(crate) declarators: Vec<LoadedDeclarator>,
+    /// The fully qualified names of the types (packages, classes, roles,
+    /// enums, subsets) the module's own body declared, not its
+    /// dependencies'. Sorted.
+    pub(crate) types: Vec<String>,
 }
 
 /// Implemented by the interpreter that compiles and will run a unit.
