@@ -42,6 +42,45 @@ impl SeqBody {
         Some((self.live_generation().to_vec(), source))
     }
 
+    /// `.list` on a not-yet-run `.map`/`.grep` Seq: Rakudo's `Seq.list`
+    /// consumes the Seq and returns a List that reifies from its iterator as
+    /// it is read, so a `for` over it still interleaves the callback with the
+    /// loop body (#21063). Moves the source into a fresh cached body and
+    /// returns that body's List view, leaving this one `Taken` as
+    /// [`SeqBody::take_gather_as_list`] does for a gather. `None` once a
+    /// prefix pull stored elements here, once `.cache` was requested or a
+    /// touch retained the body, and for every other source.
+    // Cost: O(1).
+    pub(crate) fn take_map_grep_as_list(&self) -> Option<std::sync::Arc<SeqBody>> {
+        let source = {
+            let mut state = self.lock_state();
+            if state.cache_requested
+                || state.retained
+                || !matches!(state.source, SeqSource::MapGrep { .. })
+                || !self.live_generation().is_empty()
+            {
+                return None;
+            }
+            std::mem::replace(&mut state.source, SeqSource::Taken)
+        };
+        let fresh = SeqBody::deferred_with_items(
+            source,
+            self.core.element_containers,
+            self.core.bare_values,
+        );
+        fresh.mark_cache_requested();
+        Some(fresh.as_list_view())
+    }
+
+    /// Whether this is a cached, not-yet-finished `.map`/`.grep` List (see
+    /// [`SeqBody::take_map_grep_as_list`]): a `for` loop pulls it a prefix at
+    /// a time through the body itself, which keeps what it pulled.
+    // Cost: O(1).
+    pub(crate) fn is_cached_map_grep_source(&self) -> bool {
+        let state = self.lock_state();
+        state.cache_requested && matches!(state.source, SeqSource::MapGrep { .. })
+    }
+
     /// Whether [`SeqBody::take_map_grep_stream_source`] would hand this
     /// body's source out — a `.map`/`.grep` called on this Seq chains onto
     /// it (`MapGrepItems::Chain`) instead of reifying it first (#11176).

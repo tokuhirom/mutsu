@@ -404,8 +404,13 @@ impl Interpreter {
             }
             _ => return Ok(()),
         };
-        // A plain gather becomes a List that keeps pulling its coroutine.
-        if let Some(view) = body.take_gather_as_list() {
+        // A plain gather becomes a List that keeps pulling its coroutine, and
+        // a not-yet-run `.map`/`.grep` one that keeps pulling its source
+        // (#21063).
+        if let Some(view) = body
+            .take_gather_as_list()
+            .or_else(|| body.take_map_grep_as_list())
+        {
             if let Some(top) = self.stack.last_mut() {
                 *top = Value::seq_body(view);
             }
