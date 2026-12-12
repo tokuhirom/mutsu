@@ -466,7 +466,8 @@ fn admits_row(row: &PackedRow, args: &[Value]) -> bool {
         let junctions_bind = row.flags.contains(RowFlags::JUNCTION_ARGS);
         args.iter().all(|arg| {
             arg.is_plain_argument()
-                || (junctions_bind && matches!(arg.view(), crate::value::ValueView::Junction { .. }))
+                || (junctions_bind
+                    && matches!(arg.view(), crate::value::ValueView::Junction { .. }))
         })
     } else {
         args.iter().all(is_plain_scalar)
