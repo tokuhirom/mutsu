@@ -716,17 +716,11 @@ fn is_positional_pragma(stmt: &Stmt) -> bool {
     is_known_pragma_name(module)
 }
 
-/// The lowercase names mutsu applies as positional run-time state, plus a
-/// language version (`v6.d`, `v6.*`). Any other lowercase name is an ordinary
+/// The lowercase names mutsu applies as positional run-time state. Any other lowercase name is an ordinary
 /// module that happens to be spelled like a pragma (`use vars <$x @y>`, whose
 /// `sub EXPORT` a later BEGIN observes), so it is a BEGIN-time load.
 // Cost: O(1), a fixed set of names compared against one string.
 pub(crate) fn is_known_pragma_name(module: &str) -> bool {
-    if let Some(rest) = module.strip_prefix('v')
-        && rest.starts_with(|c: char| c.is_ascii_digit())
-    {
-        return true;
-    }
     matches!(
         module,
         "strict"

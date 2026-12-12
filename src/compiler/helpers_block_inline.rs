@@ -243,7 +243,9 @@ impl Compiler {
         // says `0` on every call).
         let state_reset = self.emit_nested_block_state_reset(stmts);
         self.code.emit(OpCode::PushBlockFrame);
+        let top = self.enter_inner_block_if(true);
         self.compile_tail_block_inline(stmts);
+        self.routine_top_stmt = top;
         self.code.emit(OpCode::PopBlockFrame);
         self.patch_nested_block_state_reset(state_reset);
     }
@@ -286,7 +288,9 @@ impl Compiler {
     /// Bracketing unconditionally would break those callers.
     pub(super) fn compile_phaser_block_literal_inline(&mut self, stmts: &[Stmt]) {
         let state_reset = self.emit_nested_block_state_reset(stmts);
+        let top = self.enter_inner_block_if(true);
         self.compile_real_phaser_block_scope(stmts);
+        self.routine_top_stmt = top;
         self.patch_nested_block_state_reset(state_reset);
     }
 

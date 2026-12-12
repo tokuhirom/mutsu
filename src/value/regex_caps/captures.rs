@@ -71,6 +71,8 @@ pub(crate) struct RareCaps {
     /// the compiled engine's frame; carried onto the stored node by
     /// [`RegexCaptures::into_cap_node`].
     pub(crate) cursor: Option<Value>,
+    /// A Match returned by a grammar method as the entire captured value.
+    pub(crate) returned_match: Option<Value>,
     /// The cursor's own span `(start, end)` when a `<(` / `)>` marker
     /// narrowed the match's `.from`/`.to` (see
     /// [`RegexCaptures::finish_span`]). `None` when no marker fired, so the
@@ -89,6 +91,7 @@ impl RareCaps {
             && self.target.is_none()
             && self.outer_backref.is_none()
             && self.cursor.is_none()
+            && self.returned_match.is_none()
             && self.cursor_span.is_none()
     }
 }

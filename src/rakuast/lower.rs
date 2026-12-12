@@ -1113,10 +1113,11 @@ fn class_traits(names: &NameScope, node: &RakuAstNode) -> Result<ClassTraits, Ru
                             };
                             custom_traits.push((s.to_string(), argument));
                         }
-                        // `is NAME` with no argument: the parser lists it with
-                        // the parents, whatever NAME is.
+                        // A class can spell a parent as a bare name here.
+                        // On a grammar, written parents are already type nodes.
                         ValueView::Str(s)
-                            if super::decl_traits::is_class_trait(&s)
+                            if node.class != RakuAstClass::Grammar
+                                && super::decl_traits::is_class_trait(&s)
                                 && named_child(t, "argument").is_err() =>
                         {
                             parents.push(s.to_string());
@@ -1763,7 +1764,7 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeE
         trusts,
     } = class_traits(names, node)?;
     prepend_trusts(&mut body, trusts);
-    if is_rw || is_hidden || !hidden_parents.is_empty() || !written_traits.is_empty() {
+    if is_rw || is_hidden || !hidden_parents.is_empty() {
         return Err(unsupported(node));
     }
     // With no written parent a grammar inherits `Grammar`, which the parser
@@ -1796,7 +1797,7 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeE
         repr: None,
         body,
         language_version: crate::parser::current_language_version(),
-        custom_traits: Vec::new(),
+        custom_traits: written_traits,
         is_unit: head.is_unit,
         is_native: false,
         export_tags: None,

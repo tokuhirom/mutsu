@@ -840,6 +840,7 @@ impl Interpreter {
         let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
+        let mut explicit_origin = crate::value::ReturnOrigin::Routine;
         let mut fail_bypass = false;
         let polls = crate::vm::vm_poll::DispatchPolls::enter(cc);
         let frame_caller_code = self.current_code;
@@ -898,6 +899,7 @@ impl Interpreter {
                         result = Err(e);
                         break;
                     }
+                    explicit_origin = e.return_origin();
                     let ret_val = e.return_value.unwrap();
                     explicit_return = Some(ret_val.clone());
                     self.stack.truncate(saved_stack_depth);
@@ -1243,6 +1245,7 @@ impl Interpreter {
         let final_result = self.method_body_result(
             result,
             explicit_return,
+            explicit_origin,
             ret_val,
             method_def,
             effective_return_spec.is_some(),
@@ -2554,6 +2557,7 @@ impl Interpreter {
         let super::vm_method_body_run::MethodBodyOutcome {
             result,
             explicit_return,
+            explicit_origin,
             fail_bypass,
         } = match prologue {
             Ok(()) => self.run_compiled_method_body(
@@ -2572,6 +2576,7 @@ impl Interpreter {
             Err(error) => super::vm_method_body_run::MethodBodyOutcome {
                 result: Err(error),
                 explicit_return: None,
+                explicit_origin: crate::value::ReturnOrigin::Routine,
                 fail_bypass: false,
             },
         };
@@ -2745,6 +2750,7 @@ impl Interpreter {
         let final_result = self.method_body_result(
             result,
             explicit_return,
+            explicit_origin,
             ret_val,
             method_def,
             method_def.return_type.is_some(),

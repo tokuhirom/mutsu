@@ -8,9 +8,15 @@ pub(crate) fn given_stmt(input: &str) -> PResult<'_, Stmt> {
     let (rest, _) = ws(rest)?;
     // Check for pointy block: given EXPR -> $param { ... }
     let start = rest;
-    let (rest, params) = if let Some(r) = rest.strip_prefix("->") {
+    // `<->` makes the parameter `is rw` (#20643).
+    let (rw_block, arrow) = match rest.strip_prefix("<->") {
+        Some(r) => (true, Some(r)),
+        None => (false, rest.strip_prefix("->")),
+    };
+    let (rest, params) = if let Some(r) = arrow {
         let (r, _) = ws(r)?;
         let (r, pd) = parse_pointy_param(r)?;
+        let pd = super::conditionals::rw_block_param(pd, rw_block);
         let (r, _) = ws(r)?;
         let params = crate::ast::parsed::BlockParams::Topic {
             name: Some(pd.name.clone()),

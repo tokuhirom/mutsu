@@ -63,7 +63,7 @@ pub(super) fn assign_pos(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let target = place.value().deref_container().descalarize().clone();
-    let ValueView::Array(items, _) = target.view() else {
+    let ValueView::Array(items, kind) = target.view() else {
         return None;
     };
     let (idx, value) = (&args[0], &args[1]);
@@ -130,9 +130,12 @@ pub(super) fn assign_pos(
     // SAFETY: audited aliased in-place container write (see value::aliased_mut);
     // no borrow into the node is live.
     let data = unsafe { crate::value::gc_contents_mut(&items) };
-    data.store_element(
+    // A `Nil` decays to the array's default (ADR-0049, ADR-19506).
+    data.store_elem(
         index,
         Interpreter::itemize_value_for_element_store(value.clone()),
+        kind,
+        |t| interp.nominal_element_type_object(t),
     );
     place.reseat(interp);
     Some(Ok(value.clone()))

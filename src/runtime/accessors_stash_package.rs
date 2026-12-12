@@ -429,7 +429,7 @@ impl Interpreter {
                 .collect(),
             None => registry
                 .functions
-                .iter()
+                .iter_all()
                 .map(|(key, def)| (*key, def.clone()))
                 .collect(),
         };
@@ -614,6 +614,13 @@ impl Interpreter {
                 && (self.module.world.need_hidden_classes.read().contains(class_name)
                     || self.module.world.need_hidden_classes.read().contains(class_short))
             {
+                continue;
+            }
+            // A plain role's pun (`R\0pun<id>`, #20789) is reached through
+            // the role, never by name: neither it nor the packages its name
+            // implies are stash members (`role A::R`'s pun must not make `A`
+            // a GLOBAL member where the module declaring it is not merged).
+            if Self::plain_role_pun_source(class_name).is_some() {
                 continue;
             }
             // Skip classes hidden from package stash lookups (transitive deps)
@@ -861,7 +868,7 @@ impl Interpreter {
             None => self
                 .routines()
                 .functions
-                .iter()
+                .iter_all()
                 .filter(|(key, _)| {
                     super::dispatch_key::key_is_candidate_of(key.as_str(), pkg_str, name)
                 })

@@ -160,6 +160,45 @@ pub(crate) fn trait_argument(input: &str) -> (&str, Result<Option<TraitArgument>
     (after, Ok(Some(TraitArgument::Parentheses(expr))))
 }
 
+/// Record a custom `is` trait in both its source and executable forms.
+pub(super) fn parse_custom_is_trait<'a>(
+    input: &'a str,
+    name: &str,
+    written: &mut Vec<RoutineTrait>,
+    custom_traits: &mut Vec<(String, Option<Expr>)>,
+) -> PResult<'a, ()> {
+    if input.starts_with('<') {
+        let (rest, words) = parse_trait_angle_arg(input)?;
+        let value = crate::parser::helpers::trait_angle_arg_expr(&words);
+        note_is(written, name, Some(TraitArgument::Words(words)));
+        custom_traits.push((name.to_string(), Some(value)));
+        return Ok((rest, ()));
+    }
+    let (rest, argument) = trait_argument(input);
+    let value = match argument {
+        Ok(argument) => {
+            // `is name()` passes the trait no argument.
+            let value = match &argument {
+                Some(TraitArgument::Parentheses(Expr::ArrayLiteral(items))) if items.is_empty() => {
+                    None
+                }
+                Some(TraitArgument::Parentheses(expr)) => Some(expr.clone()),
+                _ => None,
+            };
+            note_is(written, name, argument);
+            value
+        }
+        Err(()) => {
+            routine_trait::note(written, || {
+                RoutineTrait::Unsupported(format!("is {name}(...)"))
+            });
+            None
+        }
+    };
+    custom_traits.push((name.to_string(), value));
+    Ok((rest, ()))
+}
+
 /// Attempt to parse the inside of an `is`/`does`/`hides` bracket suffix
 /// (`[Int, "a,b", { $_ * 2 }]`, as returned by [`parse_optional_bracket_suffix`])
 /// as a real, comma-separated expression list (ADR-0019 D4-1). Returns
@@ -679,49 +718,9 @@ pub(crate) fn class_decl_body_opt(
                     | "repr"
                     | "open"
             ) {
-                // Check for an angle-bracket argument: `is trait-name<arg>`
-                // (e.g. `is ctype<long>`), as used by NativeCall-style traits.
-                if r2.starts_with('<') {
-                    let (r3, arg) = parse_trait_angle_arg(r2)?;
-                    note_is(
-                        &mut written,
-                        &parent,
-                        Some(TraitArgument::Words(arg.clone())),
-                    );
-                    custom_traits.push((
-                        parent.clone(),
-                        Some(crate::parser::helpers::trait_angle_arg_expr(&arg)),
-                    ));
-                    let (r3, _) = ws(r3)?;
-                    r = r3;
-                    continue;
-                }
-                // Check for parenthesized argument: `is trait-name('arg')`
-                // This indicates a custom trait_mod:<is> call.
-                if r2.starts_with('(') {
-                    let (r3, argument) = trait_argument(r2);
-                    match argument {
-                        Ok(argument) => {
-                            // `is name()` passes the trait no argument.
-                            let executed = match &argument {
-                                Some(TraitArgument::Parentheses(Expr::ArrayLiteral(items)))
-                                    if items.is_empty() =>
-                                {
-                                    None
-                                }
-                                Some(TraitArgument::Parentheses(expr)) => Some(expr.clone()),
-                                _ => None,
-                            };
-                            note_is(&mut written, &parent, argument);
-                            custom_traits.push((parent.clone(), executed));
-                        }
-                        Err(()) => {
-                            routine_trait::note(&mut written, || {
-                                RoutineTrait::Unsupported(format!("is {parent}(...)"))
-                            });
-                            custom_traits.push((parent.clone(), None));
-                        }
-                    }
+                if r2.starts_with(['<', '(']) {
+                    let (r3, ()) =
+                        parse_custom_is_trait(r2, &parent, &mut written, &mut custom_traits)?;
                     let (r3, _) = ws(r3)?;
                     r = r3;
                     continue;

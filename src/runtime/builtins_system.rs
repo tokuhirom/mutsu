@@ -57,6 +57,13 @@ pub(crate) fn refused_thread_error(e: std::io::Error) -> RuntimeError {
 ///
 /// Panics when no thread can be created at all; code that runs on behalf of a
 /// Raku program uses [`try_spawn_user_thread`] and raises instead.
+#[cfg_attr(
+    not(any(target_arch = "wasm32", all(unix, feature = "native"))),
+    expect(
+        dead_code,
+        reason = "called by the wasm32 pool and the crash-report self-test only"
+    )
+)]
 pub(crate) fn spawn_user_thread<F, T>(name: &str, f: F) -> crate::thread_compat::JoinHandle<T>
 where
     F: FnOnce() -> T + Send + 'static,

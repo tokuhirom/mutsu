@@ -105,7 +105,8 @@ fn can(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
 }
 
 /// `Mu.does($type)`: whether the receiver does the type, named by a type
-/// object, a string or an instance.
+/// object or an instance. Any other value stands for its type -- a string
+/// too: `42.does("Int")` asks `Int` about `Str`, as in rakudo (#20631).
 // Cost: O(m), m = classes and roles in the receiver's type.
 fn does(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
     // A mixin does the roles and enum values mixed into it.
@@ -114,7 +115,6 @@ fn does(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer 
     }
     let type_name = match args[0].view() {
         ValueView::Package(name) => name.resolve(),
-        ValueView::Str(name) => name.to_string(),
         ValueView::Instance { class_name, .. } => class_name.resolve(),
         // A curried role names its positional arguments only (#15715).
         ValueView::ParametricRole {
@@ -125,7 +125,7 @@ fn does(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer 
             &crate::value::positional_role_args(type_args),
         ),
         // A plain value stands for its type: `2.does(2)` asks `Int` about
-        // `Int` (Test's `does-ok($x, 2, ...)`).
+        // `Int` (Test's `does-ok($x, 2, ...)`), `"x".does("y")` asks `Str`.
         _ => crate::runtime::value_type_name(&args[0]).to_string(),
     };
     Some(Ok(Value::truth(i.type_matches_value(&type_name, t))))

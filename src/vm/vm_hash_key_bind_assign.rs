@@ -136,9 +136,12 @@ impl Interpreter {
         let ValueView::ContainerRef(cell) = slot.view() else {
             return None;
         };
+        // A QuantHash `.values` weight cell routes the store to the
+        // QuantHash's weight (#20890).
         (cell.is_readonly()
             || crate::value::lookup_cell_constraint(&cell).is_some()
-            || cell.default_value().is_some())
+            || cell.default_value().is_some()
+            || (cell.may_have_side_edges() && crate::value::quanthash_weight_ref(&cell).is_some()))
         .then(|| cell.clone())
     }
 

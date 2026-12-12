@@ -96,7 +96,7 @@ pub(crate) fn export_stash_entries(
     functions: &FunctionTable,
 ) -> Vec<(Symbol, Arc<FunctionDef>)> {
     current
-        .iter()
+        .iter_all()
         .filter(|(key, _)| !functions.contains_key(key))
         .filter(|(key, _)| {
             crate::qualified::package_ancestors(**key)

@@ -195,6 +195,7 @@ impl Encode for CompiledCode {
             numeric_operand_names,
             interp_part_names,
             free_var_rebinds,
+            static_info,
             free_var_sym_set: _,
             local_sym_set: _,
             mentioned_name_set: _,
@@ -379,6 +380,13 @@ impl Encode for CompiledCode {
         numeric_operand_names.encode(encoder)?;
         interp_part_names.encode(encoder)?;
         free_var_rebinds.encode(encoder)?;
+        // The descriptor chain, innermost first (ADR-21159); its ids are kept,
+        // so a decoded chunk keeps its identity.
+        static_info
+            .as_ref()
+            .map(crate::static_code_info::StaticCodeInfo::chain)
+            .unwrap_or_default()
+            .encode(encoder)?;
         Ok(())
     }
 }
@@ -568,6 +576,14 @@ impl Decode<DecodeCtx> for CompiledCode {
             numeric_operand_names: Decode::decode(decoder)?,
             interp_part_names: Decode::decode(decoder)?,
             free_var_rebinds: Decode::decode(decoder)?,
+            static_info: crate::static_code_info::StaticCodeInfo::from_chain(&<Vec<(
+                u64,
+                crate::symbol::Symbol,
+            )> as Decode<
+                DecodeCtx,
+            >>::decode(
+                decoder
+            )?),
             free_var_sym_set: Default::default(),
             local_sym_set: Default::default(),
             mentioned_name_set: Default::default(),

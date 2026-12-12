@@ -1111,6 +1111,7 @@ impl Compiler {
             stmt,
             Stmt::SetLine(..)
                 | Stmt::Trace { .. }
+                | Stmt::LanguageVersion { .. }
                 | Stmt::Use { .. }
                 | Stmt::No { .. }
                 | Stmt::Need { .. }

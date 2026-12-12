@@ -522,7 +522,7 @@ impl Interpreter {
             let registry = self.routines();
             registry
                 .functions
-                .iter()
+                .iter_all()
                 .filter_map(|(key, def)| {
                     let key = key.resolve();
                     let name = packages.iter().find_map(|package| {

@@ -94,19 +94,54 @@ impl Interpreter {
         Some(out)
     }
 
-    /// The sigil-stripped keys of a hook's returned map, walking the shapes
-    /// `install_export_map` installs from (a Hash, an Array of them, a stash).
+    /// The routine names (`&` stripped) the maps a `sub EXPORT` hook of
+    /// `module` returned for the parse-time load of the `use` at parse site
+    /// `site` bind: names the hook computed (`"&infix:<$n>"`) included, which
+    /// no source scan can see (#21118). Empty for site `0` or no recorded map.
+    // Cost: O(m + k), m = maps recorded for the site, k = their keys.
+    pub(crate) fn parse_time_hook_routine_names(&self, module: &str, site: u32) -> Vec<String> {
+        if site == 0 {
+            return Vec::new();
+        }
+        let key = Self::parse_time_hook_key(module, &[], site);
+        let mut keys = Vec::new();
+        for (_, map, _) in self
+            .module
+            .parse_time_hook_results
+            .get(&key)
+            .into_iter()
+            .flatten()
+        {
+            Self::raw_hook_map_keys(map, &mut keys);
+        }
+        keys.iter()
+            .filter_map(|key| key.strip_prefix('&'))
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// The sigil-stripped keys of a hook's returned map (see
+    /// [`Self::raw_hook_map_keys`]).
     // Cost: O(k), k = keys.
     fn hook_map_keys(map: &Value, out: &mut Vec<String>) {
+        let mut raw = Vec::new();
+        Self::raw_hook_map_keys(map, &mut raw);
+        out.extend(
+            raw.iter()
+                .map(|k| k.trim_start_matches(['&', '$', '@', '%']).to_string()),
+        );
+    }
+
+    /// The keys of a hook's returned map as written, walking the shapes
+    /// `install_export_map` installs from (a Hash, an Array of them, a stash).
+    // Cost: O(k), k = keys.
+    fn raw_hook_map_keys(map: &Value, out: &mut Vec<String>) {
         match map.view() {
-            ValueView::Hash(gc) => out.extend(
-                gc.map
-                    .keys()
-                    .map(|k| k.trim_start_matches(['&', '$', '@', '%']).to_string()),
-            ),
+            ValueView::Hash(gc) => out.extend(gc.map.keys().map(|k| k.to_string())),
             ValueView::Array(items, ..) => {
                 for item in items.iter() {
-                    Self::hook_map_keys(item, out);
+                    Self::raw_hook_map_keys(item, out);
                 }
             }
             ValueView::Instance {
@@ -115,7 +150,7 @@ impl Interpreter {
                 ..
             } if crate::value::types::is_stash_class_name(&class_name.resolve()) => {
                 if let Some(symbols) = attributes.as_map().get("symbols") {
-                    Self::hook_map_keys(symbols, out);
+                    Self::raw_hook_map_keys(symbols, out);
                 }
             }
             _ => {}

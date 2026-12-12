@@ -153,13 +153,24 @@ impl Interpreter {
                 "X::IO::Null: Found null byte in pathname",
             ));
         }
-        let mut attrs = HashMap::new();
+        let mut attrs = self.io_path_subclass_slots(class_name, cn_resolved);
         attrs.insert("path".to_string(), Value::str(path));
         if let Some(cwd) = cwd_attr {
             attrs.insert("cwd".to_string(), Value::str(cwd));
         }
-        if cn_resolved.starts_with("IO::Path::") {
-            let spec_name = format!("IO::Spec::{}", cn_resolved.trim_start_matches("IO::Path::"));
+        // A SPEC-variant class (`IO::Path::Win32`), or a user subclass of one,
+        // fixes its SPEC (`IO::Spec::Win32`); the nearest variant in the MRO
+        // decides.
+        let variant = if cn_resolved.starts_with("IO::Path::") {
+            Some(cn_resolved.to_string())
+        } else {
+            self.class_mro(cn_resolved)
+                .iter()
+                .map(|c| c.resolve())
+                .find(|c| Self::is_io_path_spec_variant(c))
+        };
+        if let Some(variant) = variant {
+            let spec_name = format!("IO::Spec::{}", variant.trim_start_matches("IO::Path::"));
             attrs.insert(
                 "SPEC".to_string(),
                 Value::package(Symbol::intern(&spec_name)),
