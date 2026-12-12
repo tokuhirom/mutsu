@@ -607,11 +607,9 @@ impl Interpreter {
     /// unhandled `Failure` before anything is stored (#21295).
     // Cost: O(1), plus the message for a handled Failure key.
     pub(super) fn failure_key_on_top(&mut self) -> Result<(), RuntimeError> {
-        if !self
-            .stack
-            .last()
-            .is_some_and(|key| crate::value::failure_class::is_failure_value(&key.deref_container()))
-        {
+        if !self.stack.last().is_some_and(|key| {
+            crate::value::failure_class::is_failure_value(&key.deref_container())
+        }) {
             return Ok(());
         }
         let key = self.stack.pop().unwrap_or(Value::NIL);
