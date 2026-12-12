@@ -136,3 +136,67 @@ Implementation order:
   likely makes the entry uncacheable at first.
 - Whether a module's `BEGIN` should see the importer's dynamic variables (`$*FOO`) at its parse,
   as rakudo's compile does. The closedness analysis refuses dynamics today, so this is deferred.
+
+## Amendment 2026-12-12: a BEGIN whose effects the entry cannot record runs again on a hit (Proposed)
+
+- **Status**: Proposed (B38 session, 2026-12-12).
+
+### A1. Context
+
+§3 step 3 records the static values a parse-time `BEGIN` left in the unit's variables. Slice 1
+(#21097) and step 2 (#21156) already do that: the replay, a `BEGIN` of bindings to literal
+containers, is part of the cached tree, and a value the codec refuses makes the entry
+uncacheable. What the entry cannot record is a `BEGIN`'s other effects: a stash binding
+(`OUR::<&f> := &f`), a metamodel call (`Text::CSV.^add_method`, in `modules/Text-CSV`), an object
+a constructor registers in a class-level table (`HTTP::Status.new: ...`, in
+`modules/HTTP-Status`), a call into a routine with its own effects. A cache hit replays no such
+effect. So today `module_begin_effects` lets only a `BEGIN` whose body is plain variable writes
+and output run at the module's parse; every other one waits for the prologue, on a miss as on a
+hit. Its later `use`s then load in the prologue too (§1, "Order"), which is the shape this ADR
+retires.
+
+Recording each such effect is ADR-18012 §2.2-3 (registry deltas, its slice S3): one typed record
+per kind of effect, with a replay for each. Most kinds are not designed yet.
+
+### A2. Decision
+
+A closed module `BEGIN` runs at the module's parse whatever its effects. The analysis
+(`module_begin_effects`) no longer decides *whether* the `BEGIN` runs at the parse. It decides
+*what a hit does*:
+
+- **Replay-safe** (its effects are all in the unit's variables, as the allow-list checks today):
+  the tree holds its replay, as now. A hit replays the values and runs no `BEGIN` code.
+- **Replay-unsafe** (any other effect): the tree holds a node with both forms: the `BEGIN` as
+  written, and, in this process only, the replay of its parse-time run. The replay is not
+  serialized. A compile in the process whose parse ran it emits the replay. The phaser does not
+  run a second time, and that compile is not written to the bytecode cache. A compile from the
+  cached AST has no replay. It emits the `BEGIN` as written, which the prologue runs on that
+  load, as it does today for every declined `BEGIN`.
+
+This is ADR-18012 §2.3's replay-unsafe fallback at the grain of one `BEGIN` (as its S1
+amendment does for a value-position `BEGIN`). An effect the entry cannot record costs a run per
+load, never a missing effect.
+
+The run count per load does not change for any `BEGIN`: a replay-unsafe one runs once on every
+load, at the parse on a miss and in the prologue on a hit. The order does change on a miss: the
+`BEGIN` runs in source order with the module's `use`s, and a later `use` or `BEGIN` is no longer
+held in the prologue behind it. A hit has no parse, so it has no order to keep.
+
+A replay-unsafe `BEGIN` stops being one when ADR-18012 S3 records its kind of effect.
+
+### A3. Consequences
+
+- The `module_begin_effects` gate in `run_parse_time_begin` goes. The `BEGIN`s it held back
+  run at the parse and stop holding later statements in the prologue.
+- The miss that ran a replay-unsafe `BEGIN` caches the module's AST but not its bytecode. The
+  next load compiles from the cached AST and writes the bytecode. Later loads are full hits.
+- `prologue_effects` does not count the two-form node as an effect at the parse, as it does not
+  count `Stmt::BeginRan`.
+- The prologue lifts the node as it lifts a `BEGIN` (ADR-0134).
+
+### A4. Alternative
+
+Make the whole entry uncacheable when a replay-unsafe `BEGIN` ran, as §2 does for an
+unserializable value. Every load would then parse and compile the module. That is a large
+regression for modules such as `Text::CSV`, whose `BEGIN` calls `^add_method` and whose entry is
+cached today. Rejected.
