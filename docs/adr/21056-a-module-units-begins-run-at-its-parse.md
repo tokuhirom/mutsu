@@ -137,9 +137,9 @@ Implementation order:
 - Whether a module's `BEGIN` should see the importer's dynamic variables (`$*FOO`) at its parse,
   as rakudo's compile does. The closedness analysis refuses dynamics today, so this is deferred.
 
-## Amendment 2026-12-12: a BEGIN whose effects the entry cannot record runs again on a hit (Proposed)
+## Amendment 2026-12-12: a BEGIN whose effects the entry cannot record runs again on a hit
 
-- **Status**: Proposed (B38 session, 2026-12-12).
+- **Status**: Accepted (maintainer decision, 2026-12-12, [comment on #21157](https://github.com/tokuhirom/mutsu/pull/21157#issuecomment-7644727436)).
 
 ### A1. Context
 
