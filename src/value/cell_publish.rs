@@ -20,9 +20,9 @@
 //! # The protocol
 //!
 //! - `published` holds either the bits of `slot`'s current value (when that is
-//!   payload-free), [`PUB_EMPTY`] (it is not, or nobody has published it yet),
-//!   or [`PUB_ESCAPED`] (see below). Page 0 of a NaN-box word is never a
-//!   value, so neither sentinel can be mistaken for one.
+//!   payload-free), a snapshot word (`cell_snapshot`), or [`PUB_EMPTY`] (it is
+//!   not, or nobody has published it yet). Page 0 of a NaN-box word is never a
+//!   value, so the sentinel cannot be mistaken for one.
 //! - **Only a holder of `slot`'s mutex writes `published`** (or a holder of
 //!   `&mut ContainerCell`). [`ContainerCell::lock`] returns a [`CellGuard`]
 //!   whose drop re-syncs `published` from the slot it is about to release, so
@@ -32,12 +32,15 @@
 //!   the write, which is a legal outcome of an unsynchronized race
 //!   (ADR-12814) and the same one a reader blocked on the mutex would allow.
 //! - A writer that mutates the slot **after releasing the mutex** cannot be
-//!   followed by a re-sync. Only a single-threaded store does that now
-//!   (`value::cell_edit`, ADR-18667); once a second mutator exists a store
-//!   edits a held reference and publishes under the mutex. [`CellGuard::escape_slot`] therefore marks the
-//!   cell [`PUB_ESCAPED`] under the mutex before handing the pointer out, and
-//!   an escaped cell is never published again: its readers keep ADR-0068's
-//!   stripe-and-mutex path, exactly as before this module existed.
+//!   followed by a re-sync. Only a store made while no second mutator thread
+//!   exists does that ([`CellGuard::single_mutator_slot`], `value::cell_edit`,
+//!   #18667); once a second mutator exists a store edits a held reference and
+//!   publishes under the mutex. Such a write needs no mark on the cell:
+//!   nothing is published before the second mutator appears (below), so
+//!   `published` is still [`PUB_EMPTY`] when it does, and the first locked
+//!   access after that publishes the slot as the store left it. Marking the
+//!   cell instead kept every later reader of it on the locked path for good
+//!   (#20098).
 //! - Nothing is published until a second VM mutator thread exists
 //!   (`multi_mutator_threads_live`, sticky), so a single-threaded program's
 //!   guards do one relaxed load more and its readers find [`PUB_EMPTY`] and
@@ -55,10 +58,6 @@ use super::{ContainerCell, Value};
 /// `published` holds no value: the slot's value is not payload-free, or no
 /// locked access has published it since the second mutator thread appeared.
 pub(crate) const PUB_EMPTY: u64 = 0;
-
-/// The slot was handed out as a raw pointer and may change with the mutex
-/// released, so `published` can never be trusted again for this cell.
-pub(crate) const PUB_ESCAPED: u64 = 1;
 
 /// Exclusive access to a cell's slot. Derefs to the held `Value`; dropping it
 /// publishes what the slot holds then (see the module docs).
@@ -108,16 +107,18 @@ impl Drop for CellGuard<'_> {
 
 impl CellGuard<'_> {
     /// Hand out a raw pointer to the slot that its caller will write through
-    /// after this guard (and the mutex) is released. The cell is marked
-    /// [`PUB_ESCAPED`] first, so no reader trusts `published` for it again.
+    /// after this guard (and the mutex) is released, while no second mutator
+    /// thread exists. `published` is then [`PUB_EMPTY`] (nothing publishes
+    /// before that thread appears) and no other thread runs code that reads
+    /// the slot, so the cell needs no mark: the first locked access once the
+    /// second mutator exists publishes the slot as the write left it (#20098).
+    ///
+    /// The caller must not use the pointer once a second mutator thread may
+    /// exist, which holds when nothing between here and the write starts one.
     // Cost: O(1).
-    pub(crate) fn escape_slot(mut self) -> *mut Value {
-        // Only the first escape writes the line: an element-store loop
-        // escapes the same cell on every iteration.
-        if self.published.load(Ordering::Relaxed) != PUB_ESCAPED {
-            let unlinked = self.published.swap(PUB_ESCAPED, Ordering::AcqRel);
-            cell_snapshot::retire_word(unlinked);
-        }
+    pub(crate) fn single_mutator_slot(mut self) -> *mut Value {
+        debug_assert!(!multi_mutator_threads_live());
+        debug_assert_eq!(self.published.load(Ordering::Relaxed), PUB_EMPTY);
         std::ptr::from_mut::<Value>(&mut self.guard)
     }
 }
@@ -132,9 +133,6 @@ impl CellGuard<'_> {
 #[inline]
 fn sync_published(published: &AtomicU64, value: &Value) {
     let current = published.load(Ordering::Relaxed);
-    if current == PUB_ESCAPED {
-        return;
-    }
     let bits = value.nanbox_bits();
     let next = if payload_free_word(bits).is_some() {
         bits
@@ -168,13 +166,11 @@ impl ContainerCell {
 
     /// The slot, through exclusive access to the whole cell. No reader can
     /// exist meanwhile, but every later one must not see the word published
-    /// before this write, so it is cleared (an escaped cell stays escaped).
+    /// before this write, so it is cleared.
     // Cost: O(1).
     pub fn get_mut(&mut self) -> LockResult<&mut Value> {
         let published = self.published.get_mut();
-        if *published != PUB_ESCAPED {
-            cell_snapshot::free_word_now(std::mem::replace(published, PUB_EMPTY));
-        }
+        cell_snapshot::free_word_now(std::mem::replace(published, PUB_EMPTY));
         self.slot.get_mut()
     }
 
@@ -216,16 +212,8 @@ mod tests {
     }
 
     #[test]
-    fn escaped_word_is_never_republished() {
-        let word = AtomicU64::new(PUB_ESCAPED);
-        sync_published(&word, &Value::Int(7));
-        assert_eq!(word.load(Ordering::Relaxed), PUB_ESCAPED);
-    }
-
-    #[test]
-    fn sentinels_are_not_values() {
+    fn sentinel_is_not_a_value() {
         assert!(payload_free_word(PUB_EMPTY).is_none());
-        assert!(payload_free_word(PUB_ESCAPED).is_none());
     }
 
     #[test]
@@ -241,12 +229,21 @@ mod tests {
     }
 
     #[test]
-    fn escape_marks_the_cell_for_good() {
+    fn a_single_mutator_write_leaves_the_cell_publishable() {
+        // A unit test runs with no second mutator thread: the write through the
+        // handed-out slot marks nothing, and a later guard (which publishes once
+        // that thread exists) finds the plain empty word. The latch is
+        // process-wide and sticky, so a sibling test that spawned a mutator
+        // thread leaves nothing for this one to check.
+        if multi_mutator_threads_live() {
+            return;
+        }
         let cell = ContainerCell::new(Value::Int(1));
-        let guard = cell.lock().unwrap();
-        let _ = guard.escape_slot();
-        assert_eq!(published_bits(&cell), PUB_ESCAPED);
-        drop(cell.lock().unwrap());
-        assert_eq!(published_bits(&cell), PUB_ESCAPED);
+        let slot = cell.lock().unwrap().single_mutator_slot();
+        // SAFETY: the cell outlives the write, and nothing else touches it.
+        unsafe { *slot = Value::Int(2) };
+        assert_eq!(published_bits(&cell), PUB_EMPTY);
+        sync_published(&cell.published, &cell.lock().unwrap());
+        assert!(matches!(cell.published_value(), Some(v) if v == Value::Int(2)));
     }
 }

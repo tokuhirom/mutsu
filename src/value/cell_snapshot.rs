@@ -43,7 +43,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use super::cell_publish::{PUB_EMPTY, PUB_ESCAPED};
+use super::cell_publish::PUB_EMPTY;
 use super::container_lock::{ContainerStructGuard, multi_mutator_threads_live};
 use super::{ArrayData, ArrayKind, ContainerCell, HashData, Value, ValueView};
 
@@ -338,9 +338,7 @@ impl ContainerCell {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let current = self.published.load(Ordering::Relaxed);
-        // An escaped slot can change without the mutex (`cell_publish`), and
-        // the first implementation publishes nothing for it (ADR-18637 S4).
-        if current == PUB_ESCAPED || is_snapshot_word(current) {
+        if is_snapshot_word(current) {
             return;
         }
         debug_assert_eq!(current, PUB_EMPTY);
@@ -447,7 +445,6 @@ mod tests {
     #[test]
     fn snapshot_words_are_not_values_or_sentinels() {
         assert!(!is_snapshot_word(PUB_EMPTY));
-        assert!(!is_snapshot_word(PUB_ESCAPED));
         assert!(!is_snapshot_word(Value::Int(7).nanbox_bits()));
         assert!(is_snapshot_word(0x1000 | ARRAY_TAG));
         assert!(is_snapshot_word(0x1000 | HASH_TAG));
