@@ -28,6 +28,8 @@ $script.spurt: qq:to/PROBE/;
         use DeferredMultiProbe :extra;
         say tagged(2), ' ', tagged-multi(3);
     \}
+    say ::('&kind')('z');
+    say ::('DeferredMultiProbe::EXPORT::DEFAULT').WHO<&tally>.name;
     say &never-called.name;
     PROBE
 
