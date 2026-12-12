@@ -4,7 +4,7 @@ use Test;
 # that object sees the role, whichever variable `does` went through
 # (ADR-20967).
 
-plan 37;
+plan 40;
 
 role Q { has $.n is rw = 1; method q { 42 } }
 role R { method r { 7 } }
@@ -89,6 +89,15 @@ my $cl-alias = $cl;
 is $cl-alias.^name, 'Array+{Q}', 'and a holder of the clone sees it';
 @o.push(3);
 is $cl.elems, 2, 'the clone is its own node';
+# Rakudo's Array.clone/Hash.clone is a shallow nqp::clone: the role
+# attribute's container is shared with the original.
+$cl.n = 3;
+is @o.n, 3, 'the clone shares the role attribute with the original';
+my %ho = a => 1; %ho does Q;
+my $hcl = %ho.clone;
+is $hcl.^name, 'Hash+{Q}', 'a hash clone keeps the composition';
+$hcl.n = 4;
+is %ho.n, 4, 'and shares the role attribute';
 
 # Identity is unchanged.
 my @w = 1, 2; my $before = @w.WHICH; my $wa = @w;

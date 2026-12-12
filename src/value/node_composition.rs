@@ -84,17 +84,17 @@ impl NodeComposition {
         Some(view)
     }
 
-    /// The composition a Raku `.clone` of the node carries: the same layers,
-    /// each a fresh copy (`MixinOverrides::clone` deep-copies the role
-    /// cell), so the clone's role attributes are its own (ADR-20967 §3.1).
-    // Cost: O(l * (m + a)), l = layers, m = markers, a = role attributes.
+    /// The composition a Raku `.clone` of the node carries: the same layers.
+    /// Rakudo's `Array.clone`/`Hash.clone` is a shallow `nqp::clone`, so the
+    /// clone is the same type and shares the role attributes' containers with
+    /// the original (`$clone.n = 3` is read back through the original).
+    // Cost: O(l), l = layers.
     pub(crate) fn copy_for_clone(&self) -> Self {
-        let Some(layers) = self.0.as_deref() else {
-            return Self(None);
-        };
-        Self(Some(Box::new(Layers(
-            layers.0.iter().map(|l| Gc::new((**l).clone())).collect(),
-        ))))
+        Self(
+            self.0
+                .as_deref()
+                .map(|layers| Box::new(Layers(layers.0.clone()))),
+        )
     }
 
     /// Drop the composition: the collector breaking the edges, or a node

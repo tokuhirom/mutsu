@@ -165,21 +165,19 @@ impl Interpreter {
         Some(Ok((*composed_inner).clone()))
     }
 
-    /// Record a freshly built Mixin over a plain aggregate node as that
-    /// node's composition: what `.clone` of a composed aggregate returns, a
-    /// new node of the same type (ADR-20967 §3.1). The clone's composition is
-    /// its own copy, so its role attributes are its own, and it replaces the
-    /// copy the inner `.clone` already made: the Mixin carries the clone's
-    /// `:attr(...)` overrides. A value that is not such a Mixin is left alone.
-    // Cost: O(l), l = layers.
-    pub(crate) fn note_aggregate_composition(value: &Value) {
-        if !matches!(value.view(), ValueView::Mixin(..)) {
-            return;
-        }
-        let (inner, layers) = crate::value::peel_mixins(value);
-        let Some(node) = AggregateNode::of(&inner) else {
-            return;
+    /// `.clone` of a view of a composed aggregate: the aggregate's own
+    /// `.clone`, which carries the node's composition (ADR-20967 §3.1).
+    /// Rakudo's `Array.clone`/`Hash.clone` takes no attribute twiddles, so
+    /// none are applied. `None` for any other receiver.
+    // Cost: O(n), n = elements copied.
+    pub(crate) fn clone_composed_aggregate(target: &Value) -> Option<Value> {
+        let ValueView::Mixin(..) = target.view() else {
+            return None;
         };
-        node.store(&inner, layers);
+        let (inner, _) = crate::value::peel_mixins(target);
+        if AggregateNode::of(&inner)?.layers().is_empty() {
+            return None;
+        }
+        crate::builtins::method_table::collections::clone::container_clone(&inner)
     }
 }

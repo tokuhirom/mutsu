@@ -77,6 +77,9 @@ impl Interpreter {
         // `%!h does R` / `@!a does R` mixes the role into the attribute's own
         // container, which lives in `self`'s attribute cell, not in `env`
         // (#16014): publish it there so a later `%!h = ...` sees the role.
+        // A role composition no longer reaches here (it went onto the node
+        // above, ADR-20967); a value mixin (`@!a does 5`) still builds a
+        // wrapper until ADR-20967 slice 3.
         if Self::is_array_hash_attr_twigil(&name) {
             self.write_self_attr_cell(&name, stored.clone());
         }
