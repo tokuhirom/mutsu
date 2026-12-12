@@ -16,12 +16,16 @@ use super::InlineModuleExport;
 
 /// Register in the current scope what the loaded unit of `module` (its bare
 /// name, no dist selectors) provides to a `use` importing `import_tags`
-/// (`None`: every tag, the `use`'s arguments go to a `sub EXPORT`). Does
-/// nothing when no loader is reachable.
+/// (`None`: every tag, the `use`'s arguments go to a `sub EXPORT`) at parse
+/// site `site`. Does nothing when no loader is reachable.
 // Cost: O(e * n + d), e = exported routines, n = built-in operator count,
 // d = declarators.
-pub(crate) fn register_loaded_unit_facts(module: &str, import_tags: Option<&[String]>) {
-    let Some(facts) = crate::compile_time_loader::loaded_facts(module, import_tags) else {
+pub(crate) fn register_loaded_unit_facts(
+    module: &str,
+    import_tags: Option<&[String]>,
+    site: u32,
+) {
+    let Some(facts) = crate::compile_time_loader::loaded_facts(module, import_tags, site) else {
         return;
     };
     apply_loaded_exports(facts.exports);

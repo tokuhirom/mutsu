@@ -246,8 +246,15 @@ pub(crate) trait CompileTimeLoader {
 
     /// The facts of `module`, which this loader has loaded, that a `use` of
     /// it with `import_tags` imports (`None`: the `use`'s arguments go to a
-    /// `sub EXPORT`, so every tag counts).
-    fn loaded_facts(&mut self, module: &str, import_tags: Option<&[String]>) -> LoadedFacts;
+    /// `sub EXPORT`, so every tag counts). `site` is the `use`'s parse site
+    /// (`0`: none): the map a `sub EXPORT` returned for that site adds the
+    /// routines it binds, whatever names it computed.
+    fn loaded_facts(
+        &mut self,
+        module: &str,
+        import_tags: Option<&[String]>,
+        site: u32,
+    ) -> LoadedFacts;
 
     /// The slang `module` activated when this loader loaded it for a `use`
     /// with the literal arguments `args` (ADR-17558 slice 4): what its
@@ -441,10 +448,15 @@ pub(crate) fn load_use(request: &UseRequest<'_>) -> LoadOutcome {
 }
 
 /// The facts of `module`, which this thread's current loader loaded for the
-/// `use` being parsed; `None` when no loader is reachable.
+/// `use` being parsed at parse site `site` (`0`: none); `None` when no loader
+/// is reachable.
 // Cost: O(1) when there is no loader; the loader's fact read otherwise.
-pub(crate) fn loaded_facts(module: &str, import_tags: Option<&[String]>) -> Option<LoadedFacts> {
-    with_loader(|loader| loader.loaded_facts(module, import_tags))
+pub(crate) fn loaded_facts(
+    module: &str,
+    import_tags: Option<&[String]>,
+    site: u32,
+) -> Option<LoadedFacts> {
+    with_loader(|loader| loader.loaded_facts(module, import_tags, site))
 }
 
 /// The slang this thread's current loader activated for a `use` of `module`

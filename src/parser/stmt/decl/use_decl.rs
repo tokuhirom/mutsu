@@ -438,8 +438,11 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
             }
             crate::compile_time_loader::LoadOutcome::Loaded if !empty_import => {
                 site = candidate_site;
-                for name in super::super::simple::register_loaded_use_exports(&module, import_tags)
-                {
+                for name in super::super::simple::register_loaded_use_exports(
+                    &module,
+                    import_tags,
+                    candidate_site,
+                ) {
                     if !imports.contains(&name) {
                         imports.push(name);
                     }

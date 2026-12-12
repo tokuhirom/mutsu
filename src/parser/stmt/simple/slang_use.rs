@@ -249,7 +249,7 @@ pub(in crate::parser) fn activate_slang_module(
         crate::compile_time_loader::slang_activation(module, use_args.as_deref())
     {
         // The loaded unit supplies the exports of an in-process activation.
-        let loaded = crate::compile_time_loader::loaded_facts(module, import_tags.as_deref())
+        let loaded = crate::compile_time_loader::loaded_facts(module, import_tags.as_deref(), 0)
             .map(|facts| facts.exports)
             .unwrap_or_default();
         crate::slang_replay::record_activation(module, use_args.as_deref(), &activation, loaded);
