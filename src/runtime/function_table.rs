@@ -35,9 +35,10 @@
 //!    returns with the pre-excursion content and memos tagged with it become
 //!    live again. Nothing has to notice that a restore happened.
 //!
-//! Reads are unaffected: [`FunctionTable`] derefs to the map, so
-//! `registry.functions.get(&key)` and friends read exactly as they did when the
-//! field was a bare `Arc<HashMap<..>>`.
+//! Reads go through named accessors -- [`FunctionTable::get`] for one key,
+//! [`FunctionTable::iter_all`] and kin for the whole table -- rather than a
+//! `Deref` to the map, so that every read passes a point where ADR-19845's
+//! deferred registrations can be materialized first.
 //!
 //! # Recognising a state the map has been in before
 //!
@@ -72,7 +73,6 @@
 //! rather than trusting the bare address to keep meaning the same thing after
 //! every other owner drops it.
 
-use std::ops::Deref;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::runtime::FunctionDef;
@@ -161,6 +161,60 @@ impl FunctionTable {
     #[inline]
     pub(crate) fn renew_version(&mut self) {
         self.version = next_version();
+    }
+
+    // ----- reads --------------------------------------------------------
+    //
+    // There is deliberately no `Deref` to the map (ADR-19845 §3.1). Every
+    // read names what it reads: one key (`get`, `contains_key`) or the whole
+    // table (`iter_all`, `keys_all`, `values_all`, `len_all`). ADR-19845 adds
+    // a pending layer of routines whose registration is deferred to the first
+    // lookup of their name; these accessors are where a read is guaranteed to
+    // see them, so a raw access to the map that bypasses them is a compile
+    // error rather than a silent miss.
+
+    /// The definition registered under `key`.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn get(&self, key: &Symbol) -> Option<&std::sync::Arc<FunctionDef>> {
+        self.map.get(key)
+    }
+
+    /// Whether anything is registered under `key`.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn contains_key(&self, key: &Symbol) -> bool {
+        self.map.contains_key(key)
+    }
+
+    /// Every `(key, definition)` of the table, in no particular order.
+    // Cost: O(n), n = entries in the table.
+    #[inline]
+    pub(crate) fn iter_all(
+        &self,
+    ) -> impl Iterator<Item = (&Symbol, &std::sync::Arc<FunctionDef>)> + '_ {
+        self.map.iter()
+    }
+
+    /// Every key of the table, in no particular order.
+    // Cost: O(n), n = entries in the table.
+    #[inline]
+    pub(crate) fn keys_all(&self) -> impl Iterator<Item = &Symbol> + '_ {
+        self.map.keys()
+    }
+
+    /// Every definition of the table, in no particular order.
+    // Cost: O(n), n = entries in the table.
+    #[inline]
+    pub(crate) fn values_all(&self) -> impl Iterator<Item = &std::sync::Arc<FunctionDef>> + '_ {
+        self.map.values()
+    }
+
+    /// The number of entries in the table.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn len_all(&self) -> usize {
+        self.map.len()
     }
 
     /// Re-stamp the table with a version that has already named this exact
@@ -335,7 +389,7 @@ impl FunctionTableTransitions {
     fn audit(&mut self, table: &FunctionTable) {
         use std::hash::{Hash, Hasher};
         let mut content = 0u64;
-        for (key, def) in table.iter() {
+        for (key, def) in table.iter_all() {
             // XOR of per-entry hashes: order-independent, which a HashMap
             // iteration order demands.
             let mut hasher = rustc_hash::FxHasher::default();
@@ -362,15 +416,6 @@ impl FunctionTableTransitions {
     #[cfg(not(debug_assertions))]
     #[inline]
     fn audit(&mut self, _table: &FunctionTable) {}
-}
-
-impl Deref for FunctionTable {
-    type Target = FunctionMap;
-
-    #[inline]
-    fn deref(&self) -> &Self::Target {
-        &self.map
-    }
 }
 
 impl FromIterator<(Symbol, std::sync::Arc<FunctionDef>)> for FunctionTable {

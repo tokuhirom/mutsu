@@ -607,7 +607,7 @@ impl Interpreter {
         let routines: Vec<(Symbol, Arc<FunctionDef>)> = self
             .routines()
             .functions
-            .iter()
+            .iter_all()
             .filter(|(key, def)| before.get(*key).is_none_or(|old| !Arc::ptr_eq(old, def)))
             .map(|(key, def)| (*key, def.clone()))
             .collect();

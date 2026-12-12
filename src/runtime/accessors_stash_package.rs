@@ -429,7 +429,7 @@ impl Interpreter {
                 .collect(),
             None => registry
                 .functions
-                .iter()
+                .iter_all()
                 .map(|(key, def)| (*key, def.clone()))
                 .collect(),
         };
@@ -861,7 +861,7 @@ impl Interpreter {
             None => self
                 .routines()
                 .functions
-                .iter()
+                .iter_all()
                 .filter(|(key, _)| {
                     super::dispatch_key::key_is_candidate_of(key.as_str(), pkg_str, name)
                 })
