@@ -891,7 +891,8 @@ say nqp::p6capturelexwhere(&b)(3);
   trying to get a value`.
 - mutsu: `3` (a bound `my &b := ...` gives `3` on both).
 - Reason: rakudo artefact. The refusal follows from the op's missing decont,
-  not from any rule roast or raku-doc states.
+  not from any rule roast or raku-doc states. Kept by maintainer decision
+  ([2026-12-12](https://github.com/tokuhirom/mutsu/pull/21315#issuecomment-7649591366)).
 - Refs: [#11505](https://github.com/tokuhirom/mutsu/issues/11505),
   `t/routines/call/nqp-p6capturelexwhere.t`.
 
