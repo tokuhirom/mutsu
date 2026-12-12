@@ -88,6 +88,11 @@ pub(super) struct Scan {
     pub(super) bail: bool,
     /// The `EVAL` flavour of the check (`ScanMode::Eval`).
     pub(super) eval: bool,
+    /// The unit's top-level unconditional `use`s that the parse loaded
+    /// (`Stmt::Use::site` set): instead of ending the check, they are judged
+    /// by the interpreter that loaded them, which knows what they import
+    /// ([`LoadedUse`]).
+    pub(super) loaded_uses: Vec<LoadedUse>,
     /// The unit's top-level conditional `use`s (see [`conditional`]).
     pub(super) conditional_uses: Vec<conditional::ConditionalUse>,
     /// The scope of each class or package body walked so far, by name: the
@@ -100,6 +105,17 @@ pub(super) struct Scan {
     /// body's routine is reachable in more ways (an `import`, an exported
     /// symbol, a closure handed out) than a call's scope rules model.
     pub(super) code_vars: Vec<(String, i64)>,
+}
+
+/// A top-level `use` the parse loaded (ADR-17558): what the check needs to ask
+/// the loading interpreter what it imports (#21406).
+#[derive(Clone)]
+pub(crate) struct LoadedUse {
+    pub(crate) module: String,
+    pub(crate) tags: Vec<String>,
+    pub(crate) site: u32,
+    /// The routine names the loaded unit imported (`Stmt::Use::imports`).
+    pub(crate) imports: Vec<String>,
 }
 
 impl Scan {
@@ -290,8 +306,25 @@ impl<'ast> Visit<'ast> for Scan {
         }
         match stmt {
             Stmt::SetLine(n, _) => self.line = *n,
-            Stmt::Use { module, .. } if !self.eval => {
-                if !conditional::imports_no_routines(module) {
+            Stmt::Use {
+                module,
+                tags,
+                site,
+                imports,
+                ..
+            } if !self.eval => {
+                if conditional::imports_no_routines(module) {
+                    // Nothing imported.
+                } else if self.current.is_none() && *site != 0 {
+                    // The parse loaded it: the interpreter that did knows
+                    // what it imports (#21406).
+                    self.loaded_uses.push(LoadedUse {
+                        module: module.clone(),
+                        tags: tags.clone(),
+                        site: *site,
+                        imports: imports.clone(),
+                    });
+                } else {
                     // A `use` below the unit's top level imports into its own
                     // statement list only: the calls there are not judged, the
                     // rest of the unit still is (#13441).
