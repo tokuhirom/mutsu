@@ -137,12 +137,12 @@ impl Interpreter {
         if !self.routines().functions.has_pending() {
             return;
         }
-        let mut end = 0;
-        while let Some(i) = name[end..].find("::") {
-            end += i;
-            if end > 0 {
-                self.materialize_pending_under(&name[..end]);
-            }
+        let packages: Vec<Symbol> =
+            crate::qualified::package_ancestors(Symbol::intern(name)).collect();
+        for package in packages {
+            self.materialize_pending_under(package.as_str());
+        }
+    }
             end += 2;
         }
     }
