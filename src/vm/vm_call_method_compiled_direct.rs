@@ -102,6 +102,20 @@ impl Interpreter {
             .compiled_code
             .clone()
             .expect("compiled_code set above");
+        // A multi winner whose body is a straight line of local reads and
+        // `nqp::` ops runs without a method frame, as on a mixin (#16215):
+        // `CArray[num64]`'s `ASSIGN-POS` on the composed class
+        // `CArray+{NumTypedCArray[num64]}`. Resolution has just bound this
+        // winner against these arguments, and a type-cacheable candidate set
+        // has no coercion, `where`, subset or literal for the binder to apply.
+        if method_def.is_multi
+            && self.pending_raw_invocant.is_none()
+            && cc.ignores_role_context()
+            && self.multi_dispatch_type_cacheable(class_sym, method_sym, cn, method)
+            && let Some(result) = self.run_straight_line_method(&method_def, target, args)
+        {
+            return Some(result);
+        }
         Some(self.dispatch_compiled_method(
             class_sym,
             owner_class,
