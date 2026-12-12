@@ -92,6 +92,9 @@ enum DeclReach {
     /// name in the package store (`%h` of `GLOBAL`, `@M::a` of `M`), which
     /// the declaration adopts when it runs (ADR-20414 B1).
     Our(String),
+    /// A term constant of a literal value (`my constant b = 7`): a `BEGIN`
+    /// reads its value, which the declaration fixed at parse time (#20758).
+    Constant(Value),
     /// Anything else: the `BEGIN` waits.
     Blocked,
 }
@@ -121,6 +124,10 @@ pub(crate) enum ScopeVarReach {
     /// stash entry's name in the package store: the run binds the entry,
     /// and the declaration adopts what it leaves there (ADR-20414 B1).
     Our(String),
+    /// A term constant of a literal value a scope inside the unit's top
+    /// level declares (`{ my constant b = 7; BEGIN say b }`), with that
+    /// value: the run reads it, and leaves nothing for it (#20758).
+    Constant(Value),
     /// A variable that is not plain: the `BEGIN` waits.
     Blocked,
 }
@@ -218,7 +225,9 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         match stmt {
             Stmt::VarDecl { name, .. } => {
-                let reach = if super::begin_at_parse::plain_var_decl_name(stmt).is_some() {
+                let reach = if let Some(value) = literal_term_constant(stmt) {
+                    DeclReach::Constant(value.clone())
+                } else if super::begin_at_parse::plain_var_decl_name(stmt).is_some() {
                     DeclReach::Plain
                 } else if let Some((_, ty)) = super::begin_at_parse::typed_var_decl(stmt) {
                     let definite = matches!(
@@ -248,6 +257,24 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
     }
 
     fn visit_expr(&mut self, _expr: &'ast crate::ast::Expr) {}
+}
+
+/// The value of the term constant `stmt` declares, when it is a literal and
+/// the declaration carries nothing that runs (`my constant b = 7`).
+// Cost: O(1).
+fn literal_term_constant(stmt: &Stmt) -> Option<&Value> {
+    match stmt {
+        Stmt::VarDecl {
+            constant: Some(crate::ast::ConstantSigil::Term),
+            expr: crate::ast::Expr::Literal(value),
+            type_constraint: None,
+            is_export: false,
+            custom_traits,
+            where_constraint: None,
+            ..
+        } if custom_traits.is_empty() => Some(value),
+        _ => None,
+    }
 }
 
 /// Note the variables `stmt`, a finished statement of the current scope,
@@ -349,6 +376,7 @@ pub(in crate::parser) fn scope_vars_snapshot(
                         .find(|(var, _)| var == name)
                         .map(|(_, value)| value.clone());
                     match decl {
+                        DeclReach::Constant(value) => ScopeVarReach::Constant(value.clone()),
                         DeclReach::Typed(ty, _) => ScopeVarReach::Typed(ty.clone(), left),
                         DeclReach::Defaulted(cell) => ScopeVarReach::Defaulted(cell.clone(), left),
                         _ => ScopeVarReach::Plain(left),
