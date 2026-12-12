@@ -77,7 +77,7 @@ pub(crate) fn compile_time_cu(
             parsed_compunit_or_replay(&source, stmts, docs, records, imported, imported_type)?
         }
     };
-    let cu = parse_time_cu::fill(pending, full);
+    let cu = parse_time_cu::fill(pending, super::strip_cli_uses(full));
     let fingerprint = tree_fingerprint(&cu);
     UNITS.with(|units| {
         let mut units = units.borrow_mut();
