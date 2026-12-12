@@ -170,6 +170,29 @@ fn handle(target: &Value, _args: &[Value]) -> Answer {
     )))
 }
 
+/// The unit of a handle built over a `Stash` (`CompUnit::Handle.from-unit`).
+// Cost: O(1).
+fn stash_unit(target: &Value) -> Option<Value> {
+    let unit = attr(target, "unit")??;
+    match unit.view() {
+        ValueView::Instance { class_name, .. } if class_name.resolve() == "Stash" => Some(unit),
+        _ => None,
+    }
+}
+
+/// The `.WHO` of the package a stash unit binds under `key` (`EXPORT`,
+/// `EXPORTHOW`), `Nil` when it binds none.
+// Cost: O(s), s = symbols in that package.
+fn stash_unit_package_who(interp: &mut Interpreter, unit: &Value, key: &str) -> Value {
+    match Interpreter::stash_lookup_symbol(unit, key).map(|v| v.deref_container()) {
+        Some(package) => match package.view() {
+            ValueView::Package(name) => interp.package_stash_value(&name.resolve()),
+            _ => Value::NIL,
+        },
+        None => Value::NIL,
+    }
+}
+
 /// `CompUnit::Handle.export-package`: the unit's `EXPORT` stash, a `Stash` of
 /// the `EXPORT::<tag>` packages.
 // Cost: O(s), s = symbols in the unit's `EXPORT` package.
@@ -179,6 +202,9 @@ fn export_package(
     _args: &[Value],
     _named: Named<'_>,
 ) -> Answer {
+    if let Some(unit) = stash_unit(target) {
+        return Some(Ok(stash_unit_package_who(interp, &unit, "EXPORT")));
+    }
     let unit = attr(target, "unit-name")?.map(|v| v.to_string_value())?;
     Some(Ok(interp.package_stash_value(&format!("{unit}::EXPORT"))))
 }
@@ -192,6 +218,9 @@ fn export_how_package(
     _args: &[Value],
     _named: Named<'_>,
 ) -> Answer {
+    if let Some(unit) = stash_unit(target) {
+        return Some(Ok(stash_unit_package_who(interp, &unit, "EXPORTHOW")));
+    }
     let unit = attr(target, "unit-name")?.map(|v| v.to_string_value())?;
     Some(Ok(interp
         .exporthow_stash_of_unit(&unit)
@@ -207,6 +236,10 @@ fn globalish_package(
     _args: &[Value],
     _named: Named<'_>,
 ) -> Answer {
+    // A unit built over a stash contributes the stash itself.
+    if let Some(unit) = stash_unit(target) {
+        return Some(Ok(unit));
+    }
     let symbols = attr(target, "globalish-symbols")?;
     let package = interp.make_globalish_package(symbols.as_ref());
     // A file-system unit's GLOBAL is the program's: the stash also names the
@@ -251,6 +284,9 @@ fn export_sub(
     _args: &[Value],
     _named: Named<'_>,
 ) -> Answer {
+    if let Some(unit) = stash_unit(target) {
+        return Some(Ok(Interpreter::stash_lookup_symbol(&unit, "&EXPORT").unwrap_or(Value::NIL)));
+    }
     if let Some(Some(pad)) = attr(target, "unit") {
         return Some(Ok(pad.hash_get_str("&EXPORT").unwrap_or(Value::NIL)));
     }

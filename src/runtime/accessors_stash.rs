@@ -642,49 +642,7 @@ impl Interpreter {
             self.env_mut().insert(name.clone(), binding.clone());
             self.record_runtime_name_write(&name);
         } else {
-            let package = Self::normalize_stash_package(&package);
-            let (sigil, bare) = match raw_key.chars().next() {
-                Some(sigil @ ('$' | '@' | '%' | '&')) => (Some(sigil), &raw_key[1..]),
-                _ => (None, raw_key),
-            };
-            let qualified = Self::qualify_stash_name(&package, bare);
-            let env_name = match sigil {
-                Some('$') | None => qualified,
-                Some(sigil) => format!("{sigil}{qualified}"),
-            };
-            let env_sym = Symbol::intern(&env_name);
-            if sigil.is_none() {
-                // An unsigiled key is the stash entry itself, not a `$` scalar.
-                self.our_table_mark_term(env_sym, true);
-            } else if sigil == Some('$') {
-                // `$Baz` is stored as `Pkg::Baz`; record that it is the scalar
-                // and not a term of that spelling (#17364).
-                self.our_table_mark_term(env_sym, false);
-            }
-            self.env_mut().insert(env_name.clone(), binding.clone());
-            self.set_our_var_exact(env_name, binding.clone());
-            // A routine bound into a module's own export stash
-            // (`OUR.WHO.BIND-KEY: .key, .value for Other::` inside `package
-            // EXPORT::MANDATORY`) is one of its exports, as for `OUR::{'&name'}
-            // := &name`.
-            if sigil == Some('&') {
-                self.publish_our_pseudo_stash_symbol(&format!("&OUR::{bare}"), &binding);
-                // A routine bound into an export tag's stash through its
-                // `.WHO` (`$WHO<DEFAULT>.WHO<&foo> := ...`, CompUnit::Util's
-                // `set-unit('EXPORT::DEFAULT::&foo', ...)`) is also an export of
-                // that tag, as `EXPORT::DEFAULT::<&foo> := ...` makes it (#15371).
-                if Self::export_stash_tag(&package).is_some() {
-                    self.publish_package_stash_symbol(package.clone(), "&", bare, &binding);
-                }
-            } else if Self::export_stash_tag(&package).is_some() {
-                // A type or variable copied across (`ANN`, `$var`) is an export
-                // of the module just the same.
-                let sigil = match sigil {
-                    Some(sigil @ ('@' | '%')) => sigil.to_string(),
-                    _ => String::new(),
-                };
-                self.publish_package_stash_symbol(package.clone(), &sigil, bare, &binding);
-            }
+            self.bind_package_stash_entry(&package, raw_key, &binding);
         }
 
         // Keep the already-materialized stash coherent for an immediate read.
