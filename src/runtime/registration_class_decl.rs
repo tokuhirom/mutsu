@@ -273,7 +273,21 @@ impl Interpreter {
         // Source order of every parent, header and `also is` alike, before the
         // deferred ones are split off below.
         let source_parents = parents;
-        let does_parents: Vec<String> = does_parents.iter().map(|p| strip_colons(p)).collect();
+        // `does` names resolve as `parents` do above, so the two lists name
+        // the same role and composition is not taken for an `is` pun: a
+        // `does WC` through an exported constant (`our constant WC = K::WC`)
+        // whose `parents` entry resolved to `K::WC` (Wheel, #21442).
+        let does_parents: Vec<String> = does_parents
+            .iter()
+            .map(|p| {
+                let p = strip_colons(p);
+                if pun_source == Some(p.as_str()) {
+                    p
+                } else {
+                    self.resolved_type_capture_name(&p)
+                }
+            })
+            .collect();
         let does_parents = does_parents.as_slice();
         let hidden_parents: Vec<String> = hidden_parents.iter().map(|p| strip_colons(p)).collect();
         let hidden_parents = hidden_parents.as_slice();
