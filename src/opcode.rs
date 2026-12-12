@@ -10827,10 +10827,19 @@ impl CompiledCode {
         // A block nested in this one that reads `$_` without binding its own
         // reads this one's, so its read counts here too (a nested routine owns
         // its own), as `uses_routine_state` folds in nested blocks.
+        // A regex literal that captures the frame's `$_` (`LoadRegexClosure`
+        // with a topic) reads it too, although it names no `"_"`: without
+        // this, a routine whose body is `/x/` got no topic shadow and its
+        // regex captured the caller's `$_`, and a block `{ /a/ }` did not
+        // share its creator's topic container (#21463).
         self.reads_topic = self
             .constants
             .iter()
             .any(|c| matches!(c.view(), crate::value::ValueView::Str(s) if s.as_str() == "_"))
+            || self
+                .ops
+                .iter()
+                .any(|op| matches!(op, OpCode::LoadRegexClosure { topic: Some(_), .. }))
             || self
                 .closure_compiled_codes
                 .iter()
