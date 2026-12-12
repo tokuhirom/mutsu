@@ -169,13 +169,15 @@ fn argument_items(value: &Value) -> Result<Vec<Value>, RuntimeError> {
         // TODO: an instance of a `P6opaque` subclass of `IterationBuffer`
         // passes rakudo's type check and fails on `nqp::elems` instead; this
         // narrow row has no class registry to tell it from any other object.
-        _ => Err(crate::runtime::utils::typecheck_binding_parameter_with_hint(
-            "$buffer",
-            "IterationBuffer",
-            value,
-            &crate::runtime::utils::value_short_repr(value),
-            None,
-        )),
+        _ => Err(
+            crate::runtime::utils::typecheck_binding_parameter_with_hint(
+                "$buffer",
+                "IterationBuffer",
+                value,
+                &crate::runtime::utils::value_short_repr(value),
+                None,
+            ),
+        ),
     }
 }
 
