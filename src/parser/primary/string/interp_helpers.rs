@@ -150,6 +150,17 @@ fn chain_call(
     quoted: bool,
     hyper: &mut bool,
 ) -> Expr {
+    // A pending paren-less `.&name` of the chain: a call of `&name` with
+    // the chain's value as its first argument.
+    if modifier == Some('&') {
+        return Expr::DynamicMethodCall {
+            target: Box::new(target),
+            name_expr: Box::new(Expr::CodeVar(name.resolve())),
+            args,
+            modifier: None,
+            quoted: false,
+        };
+    }
     if std::mem::take(hyper) {
         Expr::HyperMethodCall {
             target: Box::new(target),
@@ -264,6 +275,13 @@ fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (E
                         chain_rest = after_parens;
                         continue;
                     }
+                } else {
+                    // A paren-less `.&name` commits only with a later
+                    // parenthesized call (`"$v.&p.subst('a', 'b')"`), as a
+                    // paren-less `.method` does.
+                    chain.push((name.to_string(), false, Some('&')));
+                    chain_rest = after_name;
+                    continue;
                 }
             }
             break;

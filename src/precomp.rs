@@ -193,7 +193,12 @@ pub(crate) fn interpreter_version() -> String {
     // (ADR-20992 B.6).
     // 88: `Stmt` gained `LanguageVersion` (#21127), which shifts
     // the discriminants after it.
-    const CACHE_FORMAT_VERSION: u32 = 88;
+    // 89: `Stmt` gained `WillGroup` (ADR-21128 slice 2), which shifts the
+    // discriminants after `SyntheticBlock`.
+    // 90: `SigParam` gained `target` (#21126).
+    // 91: `OpCode::KeyUpvalueAt` (#21212) shifts the `OpCode` discriminants
+    // after `KeyUpvalue`.
+    const CACHE_FORMAT_VERSION: u32 = 91;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -507,6 +512,24 @@ pub(crate) fn decode_stmts(bytes: &[u8]) -> Option<Vec<Stmt>> {
     bincode::serde::decode_from_slice(bytes, decode_config())
         .ok()
         .map(|(stmts, _)| stmts)
+}
+
+/// A unit's retained source-syntax parser tree and its declarator docs (what
+/// `$*CU` is built from), as a module's precompilation entry stores it.
+pub(crate) type RetainedUnit = (Vec<Stmt>, Vec<crate::decl_doc::DocComment>);
+
+/// Encode a retained unit for [`decode_retained_unit`].
+// Cost: O(n), n = size of the tree.
+pub(crate) fn encode_retained_unit(unit: &RetainedUnit) -> Option<Vec<u8>> {
+    bincode::serde::encode_to_vec(unit, bincode::config::standard()).ok()
+}
+
+/// Decode a retained unit written by [`encode_retained_unit`].
+// Cost: O(n), n = size of the encoding.
+pub(crate) fn decode_retained_unit(bytes: &[u8]) -> Option<RetainedUnit> {
+    bincode::serde::decode_from_slice(bytes, decode_config())
+        .ok()
+        .map(|(unit, _)| unit)
 }
 
 /// Save a parsed compilation unit — the AST *and* the parse effects to replay —

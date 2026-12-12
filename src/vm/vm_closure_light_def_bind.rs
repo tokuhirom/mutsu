@@ -93,7 +93,11 @@ impl Interpreter {
             // shadows a same-named typed lexical, so its inherited constraint
             // entry is dropped. When no constraint was ever registered under
             // this name there is no entry to drop.
-            if Self::env_type_constraint_seen_for(param.sym()) {
+            if param.mu_typed() {
+                // `bind_param_type_constraint_sym(.., Some("Mu"))`, as the
+                // general binder records it for a declared `Mu $x`.
+                self.bind_param_type_constraint_sym(&pd.name, param.sym(), Some("Mu"));
+            } else if Self::env_type_constraint_seen_for(param.sym()) {
                 self.env_mut()
                     .remove_sym(Self::type_meta_key_for_sym(param.sym()));
             }

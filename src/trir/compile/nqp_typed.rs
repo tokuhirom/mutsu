@@ -76,6 +76,7 @@ impl TrirCompiler<'_> {
                     self.ops.push(TrOp::ConstObj(idx));
                 } else {
                     let got = self.compile_nqp_operand(&args[1])?;
+                    let got = self.nqp_native_operand_kind_fix("push_s", 1, &args[1], got)?;
                     if got == TrKind::Int {
                         self.ops.push(TrOp::IntToStr);
                     } else {

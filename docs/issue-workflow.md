@@ -84,7 +84,7 @@ the blocking file changes.
 Like `ecosystem`, an **independent** label added on top of the kind/tier labels: put `roast` on
 every issue whose fix makes a `roast/*.t` file pass more subtests or stop aborting — a file
 in the non-whitelisted table of `docs/roast-compatibility.md`, a regression found by re-measuring
-that table, a finding filed while running the `roast-triage` skill (user decision, 2026-10-14). The test is "would
+that table, a finding filed while triaging a failing roast file (user decision, 2026-10-14). The test is "would
 closing this move a roast file?", and the issue body names the file. It is how the roast work is
 listed (`label:roast`); it never replaces `todo:*`. The filer sets it; anyone may add it later to
 an older issue that turns out to qualify.
@@ -211,7 +211,7 @@ branch name you will push — unique, and it turns up again on the eventual PR.
 #### You do not add the label — the claim comment does
 
 `.github/workflows/claim-label.yml` derives the label from the log: it replays
-an issue's comments on every new one and makes the label agree — any live claim
+an issue's comments whenever a comment starting with `Claiming:` or `Releasing:` is posted, edited or deleted (and every three hours) and makes the label agree — any live claim
 and the issue carries `working`, none and it does not. Adding or removing it by
 hand is harmless (the run is idempotent) but unnecessary, and forgetting it no
 longer costs anything.
@@ -318,9 +318,7 @@ something else — an `ecosystem/` distribution picked off
 issue whose body carries an `eco-dist: <Dist::Name>` marker line) and claimed
 there like any other. A dedicated lock-board issue (`Locking:` / `Unlocking:`
 lines, last #17702) served this until 2026-11-23; it was retired with the
-ecosystem dashboard (#15488) once the queue had shrunk to sweep fallout. The
-procedure is
-[`.agents/skills/ecosystem-dist-queue/SKILL.md`](../.agents/skills/ecosystem-dist-queue/SKILL.md).
+ecosystem dashboard (#15488) once the queue had shrunk to sweep fallout.
 
 ### Losing a claim late
 
@@ -410,13 +408,25 @@ gh issue comment <n> --repo tokuhirom/mutsu --body 'Releasing: <branch>'
 gh pr list --repo tokuhirom/mutsu --state all --search '<n> in:body' --json number,state,title
 ```
 
-Otherwise use the GitHub MCP tools (`list_issues`, `issue_write`,
-`add_issue_comment`, `issue_read`), always with `owner: tokuhirom`,
-`repo: mutsu`. Claiming needs only `add_issue_comment` there, which is the
-other reason the label is derived now: **`issue_write` with `method: "update"`
-*replaces* the whole label set**, so adding `working` through MCP meant reading
-the issue's existing labels and passing them back, and getting that wrong
-silently dropped its kind and tier. A one-call claim has no such hazard.
+In a remote container `gh issue`/`gh pr` are refused (the session proxy serves
+REST only), so use `gh api` (the full mapping is in
+[agent-environments.md](agent-environments.md#github-operations)):
+
+```sh
+R=repos/tokuhirom/mutsu
+gh api "$R/issues?state=open&labels=todo:ticket&per_page=100&page=1"   # drop entries with pull_request
+gh api "$R/issues" -f title='...' -F body=@tmp/issue.md -f 'labels[]=todo:ticket' -f 'labels[]=lane:core'
+gh api "$R/issues/<n>/comments?per_page=100"                     # check for a live claim
+gh api "$R/issues/<n>/comments" -f body='Claiming: <branch>'
+gh api "$R/issues/<n>/comments" -f body='Releasing: <branch>'
+gh api -X GET search/issues -f q='repo:tokuhirom/mutsu is:pr <n> in:body'
+```
+
+Claiming needs only a comment, which is the other reason the label is derived
+now: a label write that *replaces* the set (`PATCH …/issues/<n>` with `labels`,
+`PUT …/labels`, the MCP `issue_write` `update`) meant reading the issue's
+existing labels and passing them back, and getting that wrong silently dropped
+its kind and tier. A one-call claim has no such hazard.
 
 If a label ever does need fixing by hand — an expiry you disagree with, a label
 left by an agent that bypassed the protocol — the sync is authoritative and will

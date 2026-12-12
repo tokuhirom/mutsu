@@ -13,13 +13,11 @@ sides, and publish the difference.
   deliberately: the remaining work is **per distribution and per root cause**, and it is
   tracked as one issue per cause (§9) rather than as one issue for the ecosystem.
 - **Acting on a record**: this file measures; taking one distribution from red
-  to green is
-  [`.agents/skills/ecosystem-dist-fix/SKILL.md`](../.agents/skills/ecosystem-dist-fix/SKILL.md),
-  which consumes §1-§3 below and adds the per-distribution debugging loop and the
-  fix-versus-file-an-issue rule;
-  [`.agents/skills/ecosystem-dist-queue/SKILL.md`](../.agents/skills/ecosystem-dist-queue/SKILL.md)
-  wraps that in a fixed-order queue over every actionable record
-  (`scripts/ecosystem-tickets.py --queue`: most dependents first), each
+  to green starts with `scripts/checkout-dist.py <Dist::Name>` (the dependency
+  closure laid out under `tmp/ecosystem/`, with the commands to run each side),
+  rakudo first, then mutsu, fixing the interpreter where the gap is bounded and
+  filing an issue where it is not. `scripts/ecosystem-tickets.py --queue` gives
+  a fixed-order queue over every actionable record (most dependents first), each
   distribution claimed through its tracking issue (an `eco-dist:` marker line),
   so parallel agents neither collide nor bias the work by cherry-picking cheap
   records.
@@ -39,10 +37,8 @@ sides, and publish the difference.
 > slots, and a second batch twelve more covering ~110 (§9).
 >
 > **What to do with this now: pick work, not phases.** Either take a root cause
-> from the clustered issues (§9), or take a distribution with the
-> [`ecosystem-dist-fix`](../.agents/skills/ecosystem-dist-fix/SKILL.md) /
-> [`ecosystem-dist-queue`](../.agents/skills/ecosystem-dist-queue/SKILL.md)
-> skills. Prefer a root cause when one covers several distributions; take the
+> from the clustered issues (§9), or take a distribution (named, or the next
+> entry of `scripts/ecosystem-tickets.py --queue`). Prefer a root cause when one covers several distributions; take the
 > queue's next entry rather than cherry-picking a cheap record, which games the figure.
 
 ## 1. What gets measured
@@ -594,9 +590,8 @@ the night: `.github/workflows/ecosystem-sweep.yml`, **Run workflow** (or
 runbook: plan, build, measure, roll up, and commit the records to the
 `ecosystem-data` branch. Nothing else has to happen for the numbers to land:
 there is no pull request, and `pages.yml` redeploys `site/ecosystem.html` when the
-run completes. Filing issues for new root-cause clusters (§9) is the separate
-[`ecosystem-cluster-filing`](../.agents/skills/ecosystem-cluster-filing/SKILL.md)
-skill.
+run completes. Filing issues for new root-cause clusters (§9) is a separate
+step (`scripts/ecosystem-tickets.py --issue <id>`).
 
 A dispatched run and the nightly one never overlap (`concurrency:
 ecosystem-sweep`, queued rather than cancelled — a cancelled sweep throws away

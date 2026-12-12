@@ -23,12 +23,17 @@ pub(crate) use fingerprint::tree_fingerprint;
 pub(crate) use parse_time_cu::{
     UnitParseGuard, fill_pending_cu, parse_time_cu, refresh_cu_resolution,
 };
-pub(crate) use parsed::{capturing_unit_syntax, publish_parsed_unit};
+pub(crate) use parsed::{
+    capturing_unit_syntax, encoded_parsed_unit, publish_encoded_unit, publish_parsed_unit,
+};
 
 pub(crate) struct Unit {
     pub(crate) source: Rc<str>,
     /// The original, unfinalized parser tree, retained for `$*CU` conversion.
     parsed: Option<(Vec<crate::ast::Stmt>, Vec<crate::decl_doc::DocComment>)>,
+    /// The retained tree a precompilation hit's entry carried, still encoded
+    /// (`publish_encoded_unit`); decoded when `$*CU` is built.
+    parsed_encoded: Option<Rc<[u8]>>,
     /// The tree of a unit that is an EVAL'd RakuAST (it has no source text):
     /// `$*CU` is this tree wrapped as a `CompUnit`.
     tree: Option<Value>,
@@ -105,6 +110,7 @@ impl UnitSourceTextGuard {
             units.borrow_mut().push(Unit {
                 source: Rc::from(source),
                 parsed: None,
+                parsed_encoded: None,
                 tree: None,
                 compiled: false,
                 cu: None,

@@ -162,7 +162,7 @@ impl Stmt {
         match self {
             Stmt::VarDecl { .. } => crate::term_names::stmt_decl_storage_name(self),
             Stmt::Assign { name, .. } => Some(name.clone()),
-            Stmt::SyntheticBlock(stmts) => {
+            crate::ast::sequence!(stmts) => {
                 let mut keys = stmts.iter().filter_map(Stmt::declared_var_key);
                 let key = keys.next()?;
                 keys.next().is_none().then_some(key)
@@ -243,7 +243,7 @@ impl std::ops::BitOr for LvaluePeel {
 pub(crate) fn decl_target_var_name(stmt: &Stmt) -> Option<String> {
     match stmt {
         Stmt::VarDecl { name, .. } => Some(name.clone()),
-        Stmt::SyntheticBlock(inner) => inner.iter().find_map(|s| match s {
+        crate::ast::sequence!(inner) => inner.iter().find_map(|s| match s {
             Stmt::VarDecl { name, .. } => Some(name.clone()),
             _ => None,
         }),

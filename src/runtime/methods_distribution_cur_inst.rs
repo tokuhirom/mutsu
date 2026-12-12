@@ -288,6 +288,17 @@ impl Interpreter {
         if let Some(answer) = self.consulting_repo_need(repo, &depspec) {
             return answer;
         }
+        self.outside_repo_consultation(|interp| interp.cur_inst_need_load(prefix, repo, depspec))
+    }
+
+    /// [`Self::cur_inst_need`] past a consultation: pick the best candidate
+    /// and load it.
+    fn cur_inst_need_load(
+        &mut self,
+        prefix: &str,
+        repo: &Value,
+        depspec: Value,
+    ) -> Result<Value, RuntimeError> {
         let (short_name, ..) = self.extract_depspec_fields(&depspec);
         if short_name.is_empty() {
             return Err(RuntimeError::new(

@@ -62,6 +62,35 @@ impl Interpreter {
         }
     }
 
+    /// Whether `repo` is a link of `$*REPO`'s chain itself, not merely a
+    /// repository of the same class and prefix: a repository a user link
+    /// builds over its own storage is off the chain.
+    // Cost: O(c), c = links ahead of the bundled tail.
+    pub(crate) fn repo_is_chain_link(&self, repo: &Value) -> bool {
+        let ValueView::Instance { id: wanted, .. } = repo.view() else {
+            return false;
+        };
+        let mut cursor = self.repo_chain_head();
+        // Bounded as `repo_links_from` is: a program can bind any `next-repo`.
+        for _ in 0..10_000usize {
+            let Some(link) = cursor.take() else {
+                return false;
+            };
+            let ValueView::Instance { id, attributes, .. } = link.view() else {
+                return false;
+            };
+            if id == wanted {
+                return true;
+            }
+            cursor = attributes
+                .as_map()
+                .get("next-repo")
+                .filter(|next| next.truthy())
+                .map(Value::deref_container);
+        }
+        false
+    }
+
     /// The links module resolution searches, head first. The default head
     /// (not a search location) is left out, and the walk stops at the
     /// bundled batteries, which `resolve_module_path` searches as the
@@ -112,6 +141,26 @@ impl Interpreter {
             cursor = attrs.get("next-repo").filter(|next| next.truthy()).cloned();
         }
         links
+    }
+
+    /// `X::CompUnit::UnsatisfiedDependency` for `module`, listing the chain
+    /// from the head as rakudo does: a built-in link by its prefix, a user
+    /// link by its `Str` (`Masker<42>`). The bundled tail, not a visible
+    /// link, is not listed.
+    // Cost: O(c), c = links ahead of the bundled tail.
+    pub(crate) fn module_not_found(&self, module: &str) -> RuntimeError {
+        let repos: Vec<String> = self
+            .repo_chain_links()
+            .into_iter()
+            .map(|link| match link {
+                RepoLink::FileSystem(prefix) => std::path::absolute(&prefix)
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .unwrap_or(prefix),
+                RepoLink::Installation(prefix) => prefix,
+                RepoLink::User(repo) => repo.to_string_value(),
+            })
+            .collect();
+        RuntimeError::unsatisfied_dependency_in(module, &repos)
     }
 
     /// The chain's built-in links as path specs (`<dir>` for a FileSystem

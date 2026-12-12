@@ -185,4 +185,21 @@ impl Interpreter {
         }
         crate::builtins::method_table::collection_clone::container_clone(&inner)
     }
+
+    /// `left but ...` when `left` holds an Array or Hash node: rakudo's
+    /// `left.clone.does(...)`. The copy is a fresh node (the original keeps
+    /// its own elements and type) that starts with the original's
+    /// composition, and the role is composed onto it in place (ADR-20967
+    /// slice 3). `None` when `left` is not an aggregate.
+    // Cost: O(n) to copy the elements, plus the composition.
+    pub(crate) fn but_on_aggregate(
+        &mut self,
+        left: &Value,
+        compose: impl FnOnce(&mut Self, Value) -> Result<Value, RuntimeError>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let (inner, _) = crate::value::peel_mixins(left);
+        AggregateNode::of(&inner)?;
+        let copy = crate::builtins::method_table::collection_clone::container_clone(&inner)?;
+        self.does_on_aggregate(&copy, compose)
+    }
 }

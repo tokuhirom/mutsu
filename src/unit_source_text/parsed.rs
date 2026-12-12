@@ -1,8 +1,9 @@
 //! Retain a source-syntax tree only where the executing parse can prove it kept one.
 
-use super::UNITS;
+use super::{UNITS, Unit};
 use crate::ast::{Expr, PhaserKind, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt};
+use std::rc::Rc;
 
 /// Retain the executing unit's own parse before frontend lowering changes it.
 /// Nested parses have separate unit guards; only the matching source is saved.
@@ -20,6 +21,51 @@ pub(crate) fn publish_parsed_unit(source: &str, stmts: &[Stmt]) {
             unit.parsed = Some((stmts.to_vec(), crate::parser::decl_doc::clone_unit_docs()));
         }
     });
+}
+
+/// The retained parser tree of the unit compiling `source`, encoded for the
+/// module's precompilation entry, so a load that hits the entry builds `$*CU`
+/// from it instead of parsing the source again (#17558 plan B.5). `None`
+/// when the unit retained no tree (its parse ran a `BEGIN`) or the tree does
+/// not encode.
+// Cost: O(n), n = size of the retained tree.
+pub(crate) fn encoded_parsed_unit(source: &str) -> Option<Vec<u8>> {
+    UNITS.with(|units| {
+        let units = units.borrow();
+        let unit = units
+            .iter()
+            .rev()
+            .find(|unit| unit.source.as_ref() == source)?;
+        let parsed = unit_parsed(unit)?;
+        crate::precomp::encode_retained_unit(&parsed)
+    })
+}
+
+/// The innermost unit, compiling `source`, is a precompilation hit whose
+/// entry carries the retained tree `encoded` ([`encoded_parsed_unit`]): its
+/// `$*CU` is built from that tree, decoded only if something reads it.
+// Cost: O(n), n = source length (one comparison).
+pub(crate) fn publish_encoded_unit(source: &str, encoded: Rc<[u8]>) {
+    UNITS.with(|units| {
+        if let Some(unit) = units
+            .borrow_mut()
+            .last_mut()
+            .filter(|unit| unit.source.as_ref() == source)
+        {
+            unit.parsed_encoded = Some(encoded);
+        }
+    });
+}
+
+/// The unit's retained tree: the one its parse published, or the one its
+/// precompilation entry carried, decoded.
+// Cost: O(n), n = size of the tree (a clone or a decode).
+pub(super) fn unit_parsed(unit: &Unit) -> Option<crate::precomp::RetainedUnit> {
+    match (&unit.parsed, &unit.parsed_encoded) {
+        (Some(parsed), _) => Some(parsed.clone()),
+        (None, Some(encoded)) => crate::precomp::decode_retained_unit(encoded),
+        (None, None) => None,
+    }
 }
 
 /// The executing parser tree can stand for source syntax when no BEGIN

@@ -69,7 +69,7 @@ fn collect_top_level_decls(stmts: &[Stmt], out: &mut HashMap<String, usize>) {
         for stmt in list {
             if let Stmt::VarDecl { name, .. } = stmt {
                 *out.entry(declared_var_name(name).to_string()).or_default() += 1;
-            } else if let Stmt::SyntheticBlock(inner) = stmt {
+            } else if let crate::ast::sequence!(inner) = stmt {
                 pending.push(inner);
             }
         }

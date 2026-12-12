@@ -27,7 +27,7 @@ impl Interpreter {
     /// (`my $h = {...}; f($h)` binding `\c`), so the assignment replaces the
     /// Scalar's value instead.
     // Cost: O(1).
-    pub(super) fn is_sigilless_assignable_aggregate(value: &Value) -> bool {
+    pub(crate) fn is_sigilless_assignable_aggregate(value: &Value) -> bool {
         match value.view() {
             ValueView::Array(_, kind) => {
                 !kind.is_itemized()

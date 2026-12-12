@@ -618,10 +618,13 @@ mod bareword_site;
 pub(crate) mod buf_class_names;
 pub(crate) mod call_args;
 pub(crate) mod capture_text;
+pub(crate) mod cell_bound;
+pub(crate) mod cell_descriptor_hook;
 pub(crate) mod cell_edit;
 pub(crate) use cell_edit::PlaceMut;
 pub(crate) mod cell_publish;
 pub(crate) mod cell_snapshot;
+pub(crate) mod cell_snapshot_stats;
 pub(crate) mod compare;
 pub(crate) mod container_lock;
 pub(crate) mod container_read;
@@ -1224,6 +1227,10 @@ pub struct ContainerCell {
     /// A lock-free copy of `slot` for cross-thread readers, when the value is
     /// a payload-free word (ADR-8069 slice 1, `cell_publish`).
     published: std::sync::atomic::AtomicU64,
+    /// The bits of `slot`'s word, whatever it holds, so a holder of a value
+    /// can ask "does the cell still hold this?" without the mutex
+    /// (`cell_bound`). Only ever compared, never turned back into a value.
+    bound: std::sync::atomic::AtomicU64,
     /// When to publish a snapshot of the array this cell holds (ADR-18637 S3,
     /// `cell_snapshot`).
     snapshot_counters: cell_snapshot::SnapshotCounters,
@@ -1273,11 +1280,12 @@ pub struct ContainerCell {
     /// `constraint` lock, so the dispatcher's per-argument probe is one relaxed
     /// atomic load for every cell that is not native.
     native_typed: std::sync::atomic::AtomicBool,
-    /// Set (never cleared) before `quanthash_weight` or `default` is first
-    /// given a value. While it is unset both are `None`, so the cycle
+    /// Set (never cleared) before `quanthash_weight`, `default` or the
+    /// constraint's descriptor hook (ADR-20492) is first given a value. While
+    /// it is unset all three are `None`, so the cycle
     /// collector's per-drop acyclicity check
-    /// (`<ContainerCell as Trace>::currently_acyclic`) skips their two locks:
-    /// almost no cell ever has either (#19323).
+    /// (`<ContainerCell as Trace>::currently_acyclic`) skips their locks:
+    /// almost no cell ever has any (#19323).
     side_edges: std::sync::atomic::AtomicBool,
 }
 
@@ -1318,6 +1326,10 @@ pub struct CellConstraint {
     /// descriptor carries the whole constraint, so a store through the cell
     /// checks the clause as well as `ty`.
     pub where_check: Option<std::sync::Arc<CellWhere>>,
+    /// A custom `$!descriptor` bound onto the cell (ADR-20492): an object that
+    /// is not one of the standard descriptor classes. Every store through the
+    /// cell runs the descriptor protocol against it (`cell_descriptor_hook`).
+    pub hook: Option<Value>,
 }
 
 /// A `where` predicate a cell enforces, with the scope it was written in (the
@@ -1331,9 +1343,11 @@ pub struct CellWhere {
 
 impl ContainerCell {
     pub fn new(value: Value) -> Self {
+        let bound = std::sync::atomic::AtomicU64::new(value.nanbox_bits());
         Self {
             slot: Mutex::new(value),
             published: std::sync::atomic::AtomicU64::new(cell_publish::PUB_EMPTY),
+            bound,
             snapshot_counters: cell_snapshot::SnapshotCounters::default(),
             constraint: Mutex::new(None),
             quanthash_weight: Mutex::new(None),
@@ -1594,6 +1608,7 @@ pub fn register_container_constraint(
         element_of: None,
         assign_to: None,
         where_check: None,
+        hook: None,
     }));
 }
 
@@ -1612,6 +1627,7 @@ pub fn register_container_where(
         element_of: None,
         assign_to: None,
         where_check: Some(std::sync::Arc::new(check)),
+        hook: None,
     }));
 }
 
@@ -1629,6 +1645,7 @@ pub fn register_container_constraint_named(
         element_of: None,
         assign_to: Some(name.to_string()),
         where_check: None,
+        hook: None,
     }));
 }
 
@@ -1647,6 +1664,7 @@ pub fn register_element_constraint(
         element_of: Some(owner.to_string()),
         assign_to: None,
         where_check: None,
+        hook: None,
     }));
 }
 
@@ -1702,7 +1720,7 @@ pub fn lookup_cell_constraint_unless_trivial(
 ) -> Option<Arc<CellConstraint>> {
     let guard = cell.constraint.lock().unwrap_or_else(|e| e.into_inner());
     let c = guard.as_ref()?;
-    if matches!(c.ty.as_str(), "Any" | "Mu") && c.where_check.is_none() {
+    if matches!(c.ty.as_str(), "Any" | "Mu") && c.where_check.is_none() && c.hook.is_none() {
         return None;
     }
     Some(Arc::clone(c))
@@ -2409,8 +2427,19 @@ impl SubData {
     /// `is export` method installs) answers from its own declaration instead
     /// of the "unknown means container" default, which made every call of
     /// such a dispatcher run its callee under `rw_return_context` (#15094).
-    // Cost: O(1) for a compiled routine; as [`Self::declares_container_return`] otherwise.
+    //
+    // A method's callable (a `Method` object's candidate, as a primed
+    // `.assuming` dispatcher lists them) is a routine whose body is compiled as
+    // a method, not as a `Routine` body: the block shapes below would call it
+    // container-returning, and the caller then ran the whole call, every nested
+    // call included, under `rw_return_context` (a bare type name read inside
+    // it answered its env cell). Its own `is rw` / `is raw` / `return-rw` decide.
+    // Cost: O(1) for a compiled routine or a declared-rw / raw method; otherwise
+    // as [`Self::declares_container_return`] (a method: O(b), b = body AST nodes).
     pub(crate) fn candidate_returns_container(&self) -> bool {
+        if self.routine_cell.method_owner().is_some() {
+            return self.is_raw || self.is_rw || crate::opcode::body_uses_return_rw(&self.body);
+        }
         if self.compiled_routine.is_some() {
             self.returns_container()
         } else {

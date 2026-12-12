@@ -24,15 +24,12 @@ lane's next item is chosen (below). *Slots* is how many agents may work the lane
 | 2 | `lane:rakuast` | campaign | #7564 | 1 | ADR-10723: RakuAST as the frontend IR (`src/rakuast/`, `t/rakuast/`) |
 | 3 | `lane:threads` | queue | | 1 | Cross-thread sharing, atomics, Promise/Channel/Supply, GC refcount races |
 | 4 | `lane:roles` | queue | | 1 | Role composition and role-body timing, the MOP, `Metamodel::*` |
-| 5 | `lane:multi` | queue | | 1 | Multi dispatch: candidate ranking, `callsame`/`nextsame`, `X::Multi::*` |
-| 6 | `lane:modules` | queue | | 1 | `use`/`need`/`import`, `EXPORT`, `CompUnit::*`, packages and stashes |
-| 7 | `lane:begin` | queue | | 1 | `BEGIN`/compile-time execution (ADR-0134), hoisting, `EVAL` unit semantics |
-| 8 | `lane:regex` | queue | | 1 | Regex/grammar engine correctness and speed |
-| 9 | `lane:core` | queue | | 2 | Self-contained core-semantics bugs (values, containers, Seq/List, formatting, IO), and the remainder of the built-in method-table work (#11276; `lane:method-table` was retired on 2026-10-22, the bulk being done) |
-| 10 | `lane:parser` | queue | | 1 | Parser gaps; fixes land here even during RakuAST Stage 2 (see below) |
-| 11 | `lane:nqp` | campaign | #11488 | 1 | `nqp::` op coverage and representation fidelity |
-| 12 | `lane:arch` | campaign | #10779 | 1 | Interpreter decomposition, slow-path ratchets, compiler carriers |
-| 13 | `lane:tooling` | queue | | 1 | LSP, profiler, REPL, precompilation store, crash reporting, NativeCall storage |
+| 5 | `lane:modules` | queue | | 1 | `use`/`need`/`import`, `EXPORT`, `CompUnit::*`, packages and stashes |
+| 6 | `lane:begin` | queue | | 1 | `BEGIN`/compile-time execution (ADR-0134), hoisting, `EVAL` unit semantics |
+| 7 | `lane:regex` | queue | | 1 | Regex/grammar engine correctness and speed |
+| 8 | `lane:core` | queue | | 2 | Self-contained core-semantics bugs (values, containers, Seq/List, formatting, IO); the remainder of the built-in method-table work (#11276; `lane:method-table` was retired on 2026-10-22, the bulk being done); `nqp::` representation fidelity (`lane:nqp` was retired on 2026-12-12 when its campaign #11488 closed with every `nqp::` op implemented; an `nqp::` issue now takes the lane of the code it touches); and multi dispatch (candidate ranking, `callsame`/`nextsame`, `X::Multi::*`; `lane:multi` was retired on 2026-12-12 with no open issue left) |
+| 9 | `lane:arch` | campaign | #10779 | 1 | Interpreter decomposition, slow-path ratchets, compiler carriers |
+| 10 | `lane:tooling` | queue | | 1 | LSP, profiler, REPL, precompilation store, crash reporting, NativeCall storage |
 | — | `lane:perf` | perf | | 1 | Every `todo:perf` issue not absorbed by a campaign. Always exactly one solo agent (`perf-tuning` skill), independent of rank |
 
 ## How a lane's next item is chosen
@@ -76,7 +73,8 @@ drift. Its next item follows the queue rule.
 RakuAST Stage 2 (the parser emits RakuAST directly) will take a long time, and freezing the
 parser for that long is not realistic (user decision, 2026-10-11). So a parser fix may land
 from any lane, before and during Stage 2, and `lane:rakuast` absorbs it: the campaign rebases
-over parser changes rather than serializing them. A parser fix keeps the RakuAST frontend
+over parser changes rather than serializing them. A parser issue therefore carries
+`lane:rakuast` (`lane:parser` was retired on 2026-12-12 once its last open issue was fixed). A parser fix keeps the RakuAST frontend
 green (the default, which `prove t/` runs, and the files in `ci/rakuast-ast-eval-passing.txt`) so the two frontends do not drift
 apart, and a fix to a construct Stage 2 has already moved is made in the new path.
 
@@ -99,11 +97,11 @@ scripts/next-issue --lane env   # one lane's whole ordered queue
 scripts/next-issue --input issues.json   # read issues from a file instead of `gh`
 ```
 
-On the local box it reads the open issues through `gh`, including each issue's parent. In a
-remote container (no `gh`), save the open issues with the GitHub MCP `list_issues` tool
-(`state: OPEN`, `fields: [number, title, labels, created_at]`, every page) to one JSON file
-and pass it with `--input`. That listing has no parent information, so the script then cannot
-skip sub-issues; check `has_parent` with `issue_read` on the issue it names before claiming.
+It reads the open issues through `gh`, including each issue's parent: `gh api graphql` on the
+local box, and the REST `issues` endpoint (`parent_issue_url`) in a remote container, where the
+session proxy refuses GraphQL. Both sub-issue skipping and the busy/free report therefore work
+in either environment. `--input` still takes a saved JSON dump (REST pages or MCP
+`list_issues` pages) for offline use.
 
 A lane is busy when one of its issues carries `working`; `Slots` above says how many may.
 Claiming is unchanged: the `Claiming:` comment protocol in

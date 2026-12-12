@@ -3,6 +3,36 @@ use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
 impl Interpreter {
+    /// The value an `@`/`%` assignment stores from `raw`: a Seq that still
+    /// has elements to produce is reified (a lazy user iterator becomes a
+    /// lazy array), as the statement-form `SetLocal` does. Anything else is
+    /// returned as it is.
+    // Cost: O(1) for a non-Seq or a reified Seq; otherwise the Seq's pull.
+    fn reify_seq_for_aggregate_assign(
+        &mut self,
+        name: &str,
+        raw: Value,
+    ) -> Result<Value, RuntimeError> {
+        if !(name.starts_with('@') || name.starts_with('%')) {
+            return Ok(raw);
+        }
+        let ValueView::Seq(body) = raw.view() else {
+            return Ok(raw);
+        };
+        if !body.needs_touch() {
+            return Ok(raw);
+        }
+        crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
+        if name.starts_with('@')
+            && let Some(lazy_array) = self.lazy_array_from_seq(&body)?
+        {
+            return Ok(lazy_array);
+        }
+        let body = std::sync::Arc::clone(&body);
+        self.reify_seq_body(&body)?;
+        Ok(raw)
+    }
+
     pub(crate) fn exec_assign_expr_local_op_inner(
         &mut self,
         code: &CompiledCode,
@@ -146,6 +176,10 @@ impl Interpreter {
             self.stack.push(stored);
             return Ok(());
         }
+        // A not-yet-run Seq (a gather, a `.map`) is read here, as the
+        // statement-form `SetLocal` reads it: the coercions below read stored
+        // elements only, so `(@a = gather { take 1 })` stored nothing (#21365).
+        let raw_val = self.reify_seq_for_aggregate_assign(name, raw_val)?;
         let mut val = if name.starts_with('%') {
             let decl = self.local_store_decl(code, idx);
             self.coerce_hash_var_value(decl, name, raw_val, None)?
@@ -505,7 +539,9 @@ impl Interpreter {
         Ok(())
     }
 
-    pub(super) fn add_visible_routines_to_pseudo_stash(&self, entries: &mut ValueMap) {
+    pub(super) fn add_visible_routines_to_pseudo_stash(&mut self, entries: &mut ValueMap) {
+        // A pseudo-stash lists every visible routine (ADR-21203).
+        self.materialize_all_pending();
         let packages = self.bare_name_packages();
         // The pad this stash represents belongs to ONE compunit, and the
         // registry is shared across all of them. A routine declared in another
@@ -595,7 +631,7 @@ impl Interpreter {
     /// (which already scopes members by package) with the current package's
     /// scoped `our` variables overlaid so a var stored only in the `our` store
     /// (not mirrored in env) is still present.
-    pub(crate) fn our_pseudo_stash(&self) -> Value {
+    pub(crate) fn our_pseudo_stash(&mut self) -> Value {
         let cur = self.current_package();
         loan_env!(self, package_stash_value(&cur))
     }
@@ -906,7 +942,9 @@ impl Interpreter {
         // `env`, not `self.locals[idx]`. Resolve the instance from either place and
         // remember where it came from so the bound result is written back there.
         let (raw, from_local) = match self.locals[idx].clone() {
-            v if Self::is_tie_bindable(&v) => (v, true),
+            v if Self::is_tie_bindable(&v) || Self::array_quanthash_type(&name, &v).is_some() => {
+                (v, true)
+            }
             _ => match self.tied_candidate_outside_slot(&name) {
                 Some(v) => (v, false),
                 None => return Ok(None),
@@ -916,10 +954,12 @@ impl Interpreter {
         // `tied_instance_type_name`); dispatch on the instance, publish through
         // the cell.
         let instance = raw.deref_container();
-        if !self.instance_is_tied(&instance) {
+        if Self::array_quanthash_type(&name, &instance).is_none()
+            && !self.instance_is_tied(&instance)
+        {
             return Ok(None);
         }
-        let bound = self.tied_store_dispatch(instance)?;
+        let bound = self.tied_store_dispatch(&name, instance)?;
         let slot = from_local.then_some(idx);
         if self.publish_tied_bound(slot, &name, &bound) {
             self.write_self_attr_cell(&name, bound.clone());
@@ -946,11 +986,12 @@ impl Interpreter {
     /// assignment made it disappear.
     fn tied_candidate_outside_slot(&mut self, name: &str) -> Option<Value> {
         if let Some(v) = self.get_env_with_main_alias(name)
-            && Self::is_tie_bindable(&v)
+            && (Self::is_tie_bindable(&v) || Self::array_quanthash_type(name, &v).is_some())
         {
             return Some(v);
         }
-        self.read_self_attr_cell(name).filter(Self::is_tie_bindable)
+        self.read_self_attr_cell(name)
+            .filter(|v| Self::is_tie_bindable(v) || Self::array_quanthash_type(name, v).is_some())
     }
 
     /// The `env`-named twin of `maybe_tied_store_reassign`: `%h = ...` where the
@@ -994,10 +1035,12 @@ impl Interpreter {
             return Ok(None);
         };
         let instance = raw.deref_container();
-        if !self.instance_is_tied(&instance) {
+        if Self::array_quanthash_type(name, &instance).is_none()
+            && !self.instance_is_tied(&instance)
+        {
             return Ok(None);
         }
-        let bound = self.tied_store_dispatch(instance)?;
+        let bound = self.tied_store_dispatch(name, instance)?;
         if !self.publish_tied_bound(None, name, &bound) {
             self.set_env_with_main_alias(name, bound.clone());
         }
@@ -1180,8 +1223,17 @@ impl Interpreter {
     /// Pop the RHS and route it through the tied instance's `STORE`, returning
     /// the bound instance (the STORE result if it is itself an instance, else the
     /// original instance).
-    fn tied_store_dispatch(&mut self, instance: Value) -> Result<Value, RuntimeError> {
+    fn tied_store_dispatch(&mut self, name: &str, instance: Value) -> Result<Value, RuntimeError> {
+        if let Some(error) = Self::immutable_associative_assignment(name, &instance) {
+            return Err(error);
+        }
         let rhs = self.stack.pop().unwrap_or(Value::NIL);
+        if let Some(constraint) = self.array_quanthash_constraint(name, &instance)
+            && let Some(stored) =
+                self.typed_quanthash_store(&instance, &[rhs.deref_container()], &constraint)?
+        {
+            return Ok(instance.store_quanthash_in_place(&stored).unwrap_or(stored));
+        }
         // Pass the RHS as ONE positional argument, shaped the way raku shapes it:
         // an aggregate becomes a single list (STORE's slurpy `*@values` flattens
         // it; separate args would bind Pairs as *named*), while a plain scalar

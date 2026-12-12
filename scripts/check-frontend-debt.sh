@@ -9,6 +9,9 @@
 #   param-placeholder-spellings  quoted placeholder-name spellings outside src/ast.rs (ADR-15761)
 #   lvalue-call-spellings  quoted `__mutsu_*lvalue` call spellings outside src/lvalue_call.rs (ADR-17198)
 #   view-lines           lines of src/rakuast/view.rs
+#   synthetic-block-consumers  code lines outside src/ast naming `SyntheticBlock`, other than one
+#                        building it (`SyntheticBlock(vec![`) or a comment: ADR-21128, a consumer learns which
+#                        desugaring a block is from a reader or a typed variant in src/ast
 #
 # ADR-15334 Amendment 5: the counts are executable IR and the .AST view, not debt; the ceilings are
 # pinned at their 2026-10-31 values and may only fall. The check stays.
@@ -28,6 +31,11 @@ count_lvalue_call_spellings() {
     { git grep -nE '"__mutsu_(assign|incdec|index_assign|index_delete)_[a-z_]*lvalue"' -- src ':!src/lvalue_call.rs' || true; } | wc -l
 }
 count_view_lines() { wc -l <src/rakuast/view.rs; }
+# Lines outside src/ast that name `SyntheticBlock` other than to build one (ADR-21128).
+count_synthetic_block_consumers() {
+    { git grep -n 'SyntheticBlock' -- src ':!src/ast' ':!src/ast.rs' || true; } \
+        | { grep -vE 'SyntheticBlock\(vec!\[|^[^:]+:[0-9]+:[[:space:]]*//' || true; } | wc -l
+}
 
 # check_metric NAME COUNT -> 0 ok, 1 above ceiling
 check_metric() {
@@ -61,4 +69,5 @@ check_metric internal-name-literals "$(count_internal_name_literals)" || rc=1
 check_metric param-placeholder-spellings "$(count_param_placeholder_spellings)" || rc=1
 check_metric lvalue-call-spellings "$(count_lvalue_call_spellings)" || rc=1
 check_metric view-lines "$(count_view_lines)" || rc=1
+check_metric synthetic-block-consumers "$(count_synthetic_block_consumers)" || rc=1
 exit $rc

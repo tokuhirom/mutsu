@@ -432,6 +432,7 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
             }
             crate::compile_time_loader::LoadOutcome::Loaded if !empty_import => {
                 site = candidate_site;
+                super::super::simple::trace_scan_gap(&module, import_tags, site, &imports);
                 for name in super::super::simple::register_loaded_use_exports(
                     &module,
                     import_tags,

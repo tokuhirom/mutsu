@@ -1101,6 +1101,12 @@ impl Interpreter {
             return;
         }
         let sym = code.const_sym(name_idx);
+        // The same topic read by name from a nested block (`for (1, 2) { try
+        // r($_) }`: the `try` block reaches the loop's `$_` through the env,
+        // so it is no slot of this code), #20827.
+        if self.env_topic_is_readonly_value(slot, sym) {
+            return;
+        }
         // The same for a term bound at run time to a plain value (`my \h =
         // $map<a>`, whose bind took a non-writable verdict and left the
         // readonly marker): an `is rw` parameter must refuse it, not box

@@ -199,7 +199,7 @@ fn later_core_types(body: &[Stmt]) -> Vec<HashSet<String>> {
         let mut pending = vec![stmt];
         while let Some(stmt) = pending.pop() {
             match stmt {
-                Stmt::SyntheticBlock(inner) => pending.extend(inner.iter()),
+                crate::ast::sequence!(inner) => pending.extend(inner.iter()),
                 _ => {
                     if let Some(name) = lexical_type(stmt)
                         && is_core_type(name)
@@ -355,7 +355,7 @@ impl Qualify<'_> {
                             .or_insert_with(|| format!("{prefix}::{name}\u{0}{decl_id}"));
                     }
                     // A traited declaration is wrapped with its metadata.
-                    Stmt::SyntheticBlock(inner) => pending.extend(inner.iter().rev()),
+                    crate::ast::sequence!(inner) => pending.extend(inner.iter().rev()),
                     _ => {}
                 }
             }

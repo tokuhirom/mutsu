@@ -65,7 +65,7 @@ impl<'a> Iterator for ScopeMembers<'a> {
     fn next(&mut self) -> Option<&'a Stmt> {
         loop {
             match self.cur.next() {
-                Some(Stmt::SyntheticBlock(inner))
+                Some(Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner))
                     if !self.keep_whole.is_some_and(|keep| keep(inner)) =>
                 {
                     self.enter(inner)
@@ -104,7 +104,7 @@ impl<'a> Iterator for ScopeMembersMut<'a> {
     fn next(&mut self) -> Option<&'a mut Stmt> {
         loop {
             match self.cur.next() {
-                Some(Stmt::SyntheticBlock(inner)) => {
+                Some(crate::ast::sequence!(inner)) => {
                     let parent = std::mem::replace(&mut self.cur, inner.iter_mut());
                     self.outer.push(parent);
                 }

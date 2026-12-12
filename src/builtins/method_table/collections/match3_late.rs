@@ -40,6 +40,8 @@ pub(super) static ROWS: &[MethodRow] = &[
     late!("DateTime", "DateTime", 0, TYPE_LATE, to_datetime),
     late!("Thread", "run", 0, LATE, thread_run),
     late!("List", "Str", 0, LATE, list_str),
+    // `Pair.Str` calls its key's and value's own `Str` (#21221).
+    late!("Pair", "Str", 0, LATE, list_str),
     late!("Seq", "Str", 0, LATE, list_str),
     late!("Seq", "Stringy", 0, LATE, list_str),
     late!("Any", "AT-KEY", 1, LATE, at_key),

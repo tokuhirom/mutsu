@@ -15,7 +15,9 @@ impl<'a> Visit<'a> for SigillessPredecls<'a> {
             }
             // The parser wraps a sigilless declaration in a one-statement
             // synthetic block without giving it a separate lexical scope.
-            Stmt::SyntheticBlock(inner) if inner.len() == 1 => {
+            Stmt::SyntheticBlock(inner)
+                if crate::ast::sigilless_decl::is_single_statement_wrapper(inner) =>
+            {
                 self.visit_stmts(inner);
             }
             _ => {}
@@ -1253,7 +1255,7 @@ impl Compiler {
                 // redeclaration. Forward references only need the type shape
                 // (attributes/methods), so they are dropped from the shell.
                 Stmt::DoesDecl { .. } | Stmt::TrustsDecl { .. } => shell.push(s.clone()),
-                Stmt::SyntheticBlock(inner) => {
+                crate::ast::sequence!(inner) => {
                     // `has ($a, $b)` list form arrives as a SyntheticBlock of
                     // HasDecls; keep the declaration subset of it.
                     let inner_shell = Self::type_decl_shell_body(inner);

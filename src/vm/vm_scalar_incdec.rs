@@ -348,7 +348,11 @@ impl Interpreter {
             .may_have_side_edges()
             .then(|| crate::value::quanthash_weight_ref(arc))
             .flatten();
+        // A cell with a custom descriptor (ADR-20492) stores the step through
+        // the descriptor protocol, which the in-place atomic step would skip.
+        let hooked = crate::value::cell_descriptor_hook::is_hooked(arc);
         if weight.is_none()
+            && !hooked
             && self.atomic_container_incdec(arc, name, name_sym, k.increment, !k.prefix)?
         {
             return Ok(());
@@ -360,6 +364,11 @@ impl Interpreter {
         if let Some(weight) = weight {
             Self::quanthash_set_weight_in_cell(&weight.source, &weight.key, &new)?;
         }
+        let new = if hooked {
+            self.coerce_container_cell_store(arc, new)?
+        } else {
+            new
+        };
         arc.lock().unwrap().clone_from(&new);
         self.stack.push(k.result(old, new));
         Ok(())

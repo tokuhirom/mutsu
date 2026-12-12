@@ -603,6 +603,7 @@ mod inline_remap;
 mod method;
 mod nqp;
 mod nqp_local_str;
+mod nqp_native_operand;
 mod nqp_typed;
 mod params;
 mod ret;

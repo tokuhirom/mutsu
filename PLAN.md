@@ -228,9 +228,8 @@ work; see `docs/mzef-install-pipeline.md`. The **REPL** (`--repl`,
       corpus is measured nightly and published, with per-distribution records and the chart
       `ecosystem/history.svg` on the `ecosystem-data` branch (`scripts/ecosystem-ledger.sh pull`). Pick work one of two ways — by **root cause** from the clustered
       issues (`scripts/ecosystem-tickets.py`, see docs/ecosystem-parity.md §9; the ten largest
-      clusters are filed as `todo:*` issues), or by **distribution** with
-      [`ecosystem-dist-fix`](.agents/skills/ecosystem-dist-fix/SKILL.md) (named) /
-      [`ecosystem-dist-queue`](.agents/skills/ecosystem-dist-queue/SKILL.md) (the next entry of
+      clusters are filed as `todo:*` issues), or by **distribution** (named, checked out with
+      `scripts/checkout-dist.py`, or the next entry of
       `scripts/ecosystem-tickets.py --queue`, a fixed order over every failing distribution, each
       claimed through its tracking issue so parallel agents do not collide; what a sweep made worse
       is the "Regressed since the previous ledger" section of `ecosystem/summary.md`). Prefer a root cause when one covers several distributions; working the whole queue

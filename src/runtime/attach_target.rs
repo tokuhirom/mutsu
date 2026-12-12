@@ -459,6 +459,12 @@ impl Interpreter {
                 _ => None,
             })
             .unwrap_or(Value::NIL);
+        // A celled scalar declaration (ADR-20492 §5.3): `.var` is its Scalar
+        // container itself, so `nqp::getattr` / `bindattr` of its
+        // `'$!descriptor'` reach the cell every later store goes through.
+        if !source_name.starts_with(['@', '%', '&']) && source_value.is_container_ref() {
+            return Some(source_value);
+        }
         // A variable a parse-time trait reaches lives in a shared cell (the
         // unit pad's container, a nested scope's copy, #20166): the VarRef
         // holds what the cell holds, as for a variable held in place.

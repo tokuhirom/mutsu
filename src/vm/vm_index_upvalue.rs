@@ -15,6 +15,12 @@
 //! `OpCode::KeyUpvalue` is the hash twin, `%h{$k}` in a closure (ADR-18637's
 //! S4 extended to hashes, #19975): a present `Str`/`Int` key is read from the
 //! cell's hash snapshot (`ContainerCell::snapshot_key`).
+//!
+//! `OpCode::KeyUpvalueAt` is `KeyUpvalue` with a one-op key (`%h{$k}`,
+//! `%h<k>`) folded in, read where it lives (#21212): pushing a `Str` key
+//! clones it, and the clone of a constant's string -- or of a local that holds
+//! one -- bumps a reference count every thread running the code shares, which
+//! serialized the threads reading one hash on that count's cache line.
 
 use super::*;
 
@@ -56,6 +62,29 @@ impl Interpreter {
         self.index_upvalue_unfused(code, index, name_idx, false)
     }
 
+    /// Execute `KeyUpvalueAt { index, name_idx, key }`.
+    // Cost: O(1) expected for a snapshot hit; otherwise as the skipped
+    // `GetLocal` / `LoadConst`, then `GetUpvalue` and `Index`.
+    pub(super) fn exec_key_upvalue_at_op(
+        &mut self,
+        code: &CompiledCode,
+        index: u32,
+        name_idx: u32,
+        key: crate::opcode::UpvalueKey,
+    ) -> Result<(), RuntimeError> {
+        if let Some(value) = self.key_upvalue_at_snapshot_value(code, index, key) {
+            self.stack.push(value);
+            return Ok(());
+        }
+        match key {
+            crate::opcode::UpvalueKey::Local(slot) => self.exec_get_local_op(code, slot)?,
+            crate::opcode::UpvalueKey::Const(idx) => {
+                self.stack.push(code.constants[idx as usize].clone());
+            }
+        }
+        self.index_upvalue_unfused(code, index, name_idx, false)
+    }
+
     /// The unfused pair: push the upvalue's value under the subscript, index
     /// it exactly as `Index { is_positional }` does, and count the slow read,
     /// so a read-mostly container earns a snapshot.
@@ -84,7 +113,11 @@ impl Interpreter {
             self.decont_native_pos_ref_on_top()?;
         }
         self.with_shared_upvalue_cell(index, |cell| {
-            cell.note_slow_indexed_read();
+            cell.note_slow_indexed_read(if is_positional {
+                crate::value::cell_snapshot_stats::Kind::Array
+            } else {
+                crate::value::cell_snapshot_stats::Kind::Hash
+            });
             Some(())
         });
         Ok(())
@@ -150,6 +183,36 @@ impl Interpreter {
         })?;
         // A user `postcircumfix:<{ }>` candidate outranks the core subscript
         // for the hashes it accepts: leave the read to the general path.
+        if self.user_subscript_routine_may_answer(false) {
+            return None;
+        }
+        Some(value)
+    }
+
+    /// [`Self::key_upvalue_snapshot_value`] for a key read in place: a
+    /// constant, or a local whose `GetLocal` would push a plain clone of its
+    /// slot (`get_local_fast_slot`), so the borrowed word is exactly the key
+    /// the unfused read would index with.
+    // Cost: O(1) expected.
+    #[inline]
+    fn key_upvalue_at_snapshot_value(
+        &self,
+        code: &CompiledCode,
+        index: u32,
+        key: crate::opcode::UpvalueKey,
+    ) -> Option<Value> {
+        if self.rw_return_context || self.dispatch.skip_postcircumfix_overload {
+            return None;
+        }
+        let key = match key {
+            crate::opcode::UpvalueKey::Local(slot) => self
+                .get_local_fast_slot(code, slot as usize)
+                .filter(|v| v.is_plain_local_read())?,
+            crate::opcode::UpvalueKey::Const(idx) => code.constants.get(idx as usize)?,
+        };
+        let value = self.with_shared_upvalue_cell(index, |cell| {
+            super::vm_decimal_key::with_plain_key_text(key, |text| cell.snapshot_key(text))
+        })?;
         if self.user_subscript_routine_may_answer(false) {
             return None;
         }

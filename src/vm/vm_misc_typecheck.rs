@@ -854,6 +854,7 @@ impl Interpreter {
     pub(super) fn exec_indirect_type_lookup_op(&mut self) {
         let name_val = self.stack.pop().unwrap_or(Value::NIL);
         let name = name_val.to_string_value();
+        self.materialize_pending_for_indirect(&name);
         self.stack
             .push(loan_env!(self, resolve_indirect_type_name(&name)));
     }

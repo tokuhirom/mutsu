@@ -427,8 +427,23 @@ impl crate::value::ContainerCell {
     /// locks as [`Self::load`]. A caller that keeps a loaded copy can skip a
     /// reload (a clone plus a release of the copy it replaces) when the cell
     /// still holds the value it already has.
+    ///
+    /// The cell's `bound` word answers most asks without a lock
+    /// (`cell_bound`); only a cell whose word it cannot vouch for takes the
+    /// locks.
     // Cost: O(1).
+    #[inline]
     pub(crate) fn holds_binding(&self, current: &crate::value::Value) -> bool {
+        match self.bound_holds(current) {
+            Some(answer) => answer,
+            None => self.holds_binding_locked(current),
+        }
+    }
+
+    /// [`Self::holds_binding`] under the cell's locks.
+    // Cost: O(1).
+    #[inline(never)]
+    fn holds_binding_locked(&self, current: &crate::value::Value) -> bool {
         if let Some(published) = self.published_value() {
             return published.same_binding(current);
         }

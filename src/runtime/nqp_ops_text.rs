@@ -227,8 +227,8 @@ impl Interpreter {
 pub(crate) fn nqp_push_typed(op: &str, target: &Value, val: &Value) -> Result<Value, RuntimeError> {
     let val = match op {
         "push_s" => nqp_native_str_operand(val)?,
-        "push_n" => Value::num(val.to_f64()),
-        _ => Value::int(crate::runtime::to_int(val)),
+        "push_n" => crate::runtime::nqp_native_operand::nqp_native_num_operand(val)?,
+        _ => crate::runtime::nqp_native_operand::nqp_native_int_operand(val)?,
     };
     push_elem(op, target, val)
 }

@@ -28,6 +28,14 @@ impl Interpreter {
                 .clone();
             return Err(Self::readonly_binding_error(kind, &bound));
         }
+        // A custom descriptor bound onto the cell runs the descriptor
+        // protocol instead of the checks below (ADR-20492); only a cell with a
+        // noted side edge can carry one.
+        if cell.may_have_side_edges()
+            && let Some(hook) = crate::value::cell_descriptor_hook::descriptor_hook(cell)
+        {
+            return self.cell_store_descriptor_hook(cell, hook, val);
+        }
         // A mutable QuantHash's `.values` weight cell: the store is a weight
         // change of the QuantHash it came from (a zero weight removes the
         // key), whichever assignment path reached the cell (#20890).

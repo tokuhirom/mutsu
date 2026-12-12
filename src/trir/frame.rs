@@ -262,6 +262,26 @@ impl TrStacks {
             .map(|s| s.bindings.clone())
     }
 
+    /// Re-check the loaded slots of the free-variable region at `base`
+    /// against the region's own bindings (see [`refresh_outer_slots`]),
+    /// answering whether there is such a region.
+    // Cost: O(r + f), r = regions above it (usually 0), f = its free
+    // variables.
+    #[inline]
+    pub(crate) fn refresh_own_region(&mut self, base: usize) -> bool {
+        let Some(src) = self
+            .outer_srcs
+            .iter()
+            .rev()
+            .take_while(|s| s.base as usize >= base)
+            .find(|s| s.base as usize == base)
+        else {
+            return false;
+        };
+        refresh_outer_slots(&mut self.outers, base, &src.bindings);
+        true
+    }
+
     /// Drop the free-variable slots from `len` up, with their regions'
     /// sources.
     // Cost: O(k), k = slots and regions dropped.
@@ -329,5 +349,35 @@ impl TrStacks {
 fn drop_above<T>(v: &mut Vec<T>, len: usize) {
     if v.len() > len {
         v.truncate(len);
+    }
+}
+
+/// Bring the loaded slots of the free-variable region at `base` up to date
+/// with `bindings`.
+///
+/// Most calls write none of the free variables, so a slot usually still
+/// holds what its binding holds: leave it, rather than clone the same word
+/// again and release the copy it replaces (#19537). Asking a cell is one
+/// atomic load in the common case (`value::cell_bound`). A slot not read yet
+/// stays empty: its first read loads the binding as it is then.
+// Cost: O(f), f = the region's free variables.
+#[inline]
+pub(crate) fn refresh_outer_slots(outers: &mut [Option<Value>], base: usize, bindings: &[Value]) {
+    for (slot, v) in outers[base..].iter_mut().zip(bindings) {
+        let Some(slot) = slot else {
+            continue;
+        };
+        match v.as_container_ref() {
+            Some(cell) => {
+                if !cell.holds_binding(slot) {
+                    *slot = cell.load();
+                }
+            }
+            None => {
+                if !v.same_binding(slot) {
+                    *slot = v.clone();
+                }
+            }
+        }
     }
 }

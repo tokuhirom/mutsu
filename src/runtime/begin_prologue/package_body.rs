@@ -32,7 +32,7 @@ pub(super) fn split_unit_bodies(stmts: &mut Vec<Stmt>) {
                     Stmt::VarDecl { .. }
                         | Stmt::ClassDecl { .. }
                         | Stmt::Package { .. }
-                        | Stmt::SyntheticBlock(_)
+                        | crate::ast::sequence!(_)
                 )
             }),
             _ => false,
@@ -110,22 +110,20 @@ pub(super) fn split_package_decl(stmt: Stmt) -> (Stmt, Option<Stmt>) {
         }
         // An exported type (`class C is export { }`) is the declaration plus
         // its `__MUTSU_EXPORT_TYPE__` marker.
-        Stmt::SyntheticBlock(inner) => {
+        mut stmt @ crate::ast::sequence!(_) => {
             let mut runtime = Vec::new();
-            let inner = inner
-                .into_iter()
-                .map(|member| {
-                    let (member, member_runtime) = split_package_decl(member);
-                    runtime.extend(member_runtime);
-                    member
-                })
-                .collect();
+            for member in stmt.sequence_mut().expect("a statement sequence") {
+                let taken = std::mem::replace(member, Stmt::SyntheticBlock(Vec::new()));
+                let (taken, member_runtime) = split_package_decl(taken);
+                *member = taken;
+                runtime.extend(member_runtime);
+            }
             let runtime = match runtime.len() {
                 0 => None,
                 1 => runtime.pop(),
                 _ => Some(Stmt::SyntheticBlock(runtime)),
             };
-            (Stmt::SyntheticBlock(inner), runtime)
+            (stmt, runtime)
         }
         other => (other, None),
     }
@@ -180,7 +178,7 @@ fn split_body_stmt(stmt: Stmt, decls: &mut Vec<Stmt>, runtime: &mut Vec<Stmt>) {
                 split_body_stmt(member, decls, runtime);
             }
         }
-        Stmt::ClassDecl { .. } | Stmt::Package { .. } | Stmt::SyntheticBlock(_) => {
+        Stmt::ClassDecl { .. } | Stmt::Package { .. } | crate::ast::sequence!(_) => {
             let (decl, decl_runtime) = split_package_decl(stmt);
             decls.push(decl);
             runtime.extend(decl_runtime);

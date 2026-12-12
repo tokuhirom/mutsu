@@ -224,6 +224,32 @@ impl Interpreter {
         // the duration of its force (see `push_captured_samewith_context`), so
         // this stack is correct there too.
         if let Some(ctx) = self.dispatch.samewith_context_stack.last().cloned() {
+            if let Some(owner) = ctx.proto_method_owner {
+                let (invocant, rest) = args.split_first().ok_or_else(|| {
+                    RuntimeError::new("Too few positionals passed; expected an invocant")
+                })?;
+                if !self.type_matches_value(owner.as_str(), invocant) {
+                    return Err(self.typecheck_binding_parameter_failure(
+                        "<anon>",
+                        owner.as_str(),
+                        invocant,
+                    ));
+                }
+                let proto = self
+                    .registry()
+                    .method_entry_proto_sym(owner, crate::symbol::Symbol::intern(&ctx.name))
+                    .ok_or_else(|| RuntimeError::new("samewith lost its proto method"))?;
+                let invocant = invocant.deref_container();
+                let receiver = self.dispatch_owner_name(&invocant);
+                return self.run_proto_method(
+                    invocant,
+                    receiver,
+                    owner.as_str(),
+                    &ctx.name,
+                    rest.to_vec(),
+                    proto,
+                );
+            }
             if let Some(callable) = ctx.callable {
                 return self.call_sub_value(callable, args.to_vec());
             }
@@ -265,6 +291,14 @@ impl Interpreter {
         if let Some(inv) = &ctx.invocant {
             env.insert_sym(crate::symbol::wk::samewith_lexical_invocant(), inv.clone());
         }
+        if let Some(owner) = ctx.proto_method_owner {
+            env.insert_sym(
+                crate::symbol::wk::samewith_lexical_proto_owner(),
+                Value::package(owner),
+            );
+        } else {
+            env.remove_sym(crate::symbol::wk::samewith_lexical_proto_owner());
+        }
     }
 
     /// Re-push the samewith context `env` captured (see
@@ -286,6 +320,15 @@ impl Interpreter {
             .get_sym(crate::symbol::wk::samewith_lexical_invocant())
             .cloned();
         self.push_samewith_context(&name, invocant, None);
+        if let Some(context) = self.dispatch.samewith_context_stack.last_mut() {
+            context.proto_method_owner = match env
+                .get_sym(crate::symbol::wk::samewith_lexical_proto_owner())
+                .map(Value::view)
+            {
+                Some(ValueView::Package(owner)) => Some(owner),
+                _ => None,
+            };
+        }
         true
     }
 
@@ -1348,7 +1391,17 @@ impl Interpreter {
                             frame.receiver_class.clone(),
                         )
                     };
+                    // An exception's `callsame` from a user `gist`/`Str`
+                    // reaches `Exception`'s, not `Mu`'s (#21255).
+                    let exception_text = if args.is_empty()
+                        && matches!(name.as_str(), "gist" | "Str" | "Stringy")
+                    {
+                        self.exception_default_render(&invocant, &name, false)
+                    } else {
+                        None
+                    };
                     let bridge = match base {
+                        _ if exception_text.is_some() => exception_text,
                         NativeBase::GrammarParse => {
                             self.native_grammar_parse_base(&invocant, &name, &args)
                         }

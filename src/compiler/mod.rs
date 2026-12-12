@@ -593,14 +593,14 @@ mod declaration_plan_tests {
             .body_plan
             .iter()
             .filter(|op| {
-                matches!(op, ClassBodyOp::Other { raw: Stmt::SyntheticBlock(inner), .. }
+                matches!(op, ClassBodyOp::Other { raw: Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner), .. }
                     if crate::ast::var_marks::is_bind_group(inner))
             })
             .count();
         assert_eq!(bind_groups, 1);
         assert!(!plan_a.body_plan.iter().any(|op| matches!(
             op,
-            ClassBodyOp::Other { raw: Stmt::SyntheticBlock(inner), .. }
+            ClassBodyOp::Other { raw: Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner), .. }
                 if !crate::ast::var_marks::is_bind_group(inner)
         )));
     }
@@ -1193,6 +1193,7 @@ pub(crate) mod nqp_forms;
 mod nqp_istype_site;
 mod nqp_lexical_forms;
 mod nqp_loop_control;
+mod nqp_native_operand;
 mod nqp_object_forms;
 mod nqp_p6_forms;
 mod nqp_storage_adopt;
@@ -1241,6 +1242,11 @@ pub(crate) enum AmpBinding {
 #[derive(Clone)]
 pub(crate) struct Compiler {
     code: CompiledCode,
+    /// This compiler only hosts the closure body that becomes its code (a
+    /// method body, `compile_method_closure_body`): that body *is* the code
+    /// this compiler's static descriptor names, so it shares the descriptor
+    /// instead of nesting under it (ADR-21159).
+    static_vessel: bool,
     local_map: HashMap<String, u32>,
     /// Open `Stmt::LoopExitGuard` regions: the guard op's index and the
     /// NEXT / UNDO+LEAVE queues `Stmt::LoopExitGuardEnd` lays out after it.
@@ -2399,6 +2405,7 @@ impl Compiler {
         decl_reset::note_compiler_created();
         Self {
             code: Self::new_chunk(),
+            static_vessel: false,
             local_map: HashMap::new(),
             loop_exit_guards: Vec::new(),
             fatal_pragma_active: false,
@@ -5891,6 +5898,17 @@ impl Compiler {
                             self.emit_unit_tail_result();
                             continue;
                         }
+                        // An `EVAL`'d unit ending in an assignment statement
+                        // (`EVAL q[my $q; $q = 5]`) is the assigned variable's
+                        // value, as a routine body's tail assignment is. The
+                        // statement leaves nothing on the stack, so the unit
+                        // used to answer whatever `$_` held (#20797).
+                        Stmt::Assign { name, .. } if self.unit_tail_on_stack => {
+                            self.compile_stmt(stmt);
+                            self.emit_tail_var_stmt_value(stmt, name, true);
+                            self.emit_unit_tail_result();
+                            continue;
+                        }
                         Stmt::Call { name, args, .. } => {
                             // Tail call: its value is the body result, whether
                             // the args are positional-only or carry named/slip
@@ -5899,7 +5917,7 @@ impl Compiler {
                             self.emit_unit_tail_result();
                             continue;
                         }
-                        Stmt::Block(body) | Stmt::SyntheticBlock(body) => {
+                        Stmt::Block(body) | crate::ast::sequence!(body) => {
                             // ADR-0048 D3/D6: a tail bare `{ ... }` statement is
                             // still a Block invoked with zero arguments, so it
                             // gets raku's arity failure -- retiring the ad-hoc

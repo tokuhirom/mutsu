@@ -252,7 +252,7 @@ opcode operand (`code` is not borrowed from `self`, so `&str` works); `PError::e
 &str)` doing `vec![what.to_string()]` when 434 of 442 call sites pass a literal;
 `current_package()` cloning a `String` the atomic symbol mirror already answers as `&'static
 str`. Also `str::contains("::")` / `split_once('[')`, which build a `StrSearcher`/`CharSearcher`
-for a fixed two-byte needle — `src/runtime/utils/str_scan.rs` has the byte scans.
+for a fixed two-byte needle — `src/str_scan.rs` has the byte scans.
 
 ## 5. Slice it, and do not close the issue
 

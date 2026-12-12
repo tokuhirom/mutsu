@@ -165,10 +165,12 @@ pub(crate) struct ModuleWorld {
     /// answered by `repository-for-name` ahead of the built-in names.
     pub(crate) named_repositories: WorldTable<HashMap<String, Value>>,
     pub(crate) need_hidden_classes: WorldTable<HashSet<String>>,
-    /// Per loaded module, the classes and roles registered while it loaded
-    /// (its own declarations plus those of the modules it pulled in). The
-    /// stash-hiding pass subtracts these, for every *other* module, to tell a
-    /// module's own declarations from its transitive dependencies'.
+    /// Per loaded module, the classes, roles, enums and subsets registered
+    /// while it loaded (its own declarations plus those of the modules it
+    /// pulled in). The stash-hiding pass subtracts these, for every *other*
+    /// module, to tell a module's own classes and roles from its transitive
+    /// dependencies'; the importer's parse reads them as the global types the
+    /// load made visible (ADR-17558 §2.2).
     pub(crate) module_registered_types: WorldTable<HashMap<String, HashSet<String>>>,
     /// CompUnit::Repository::Installation state (`.loaded` units and the symbols
     /// pulled in by `.need` but not yet merged into GLOBAL).
@@ -183,6 +185,11 @@ pub(crate) struct ModuleWorld {
     /// Maps package names to their distribution context.
     /// Populated during module loading so OTF compilation can resolve $?DISTRIBUTION.
     pub(crate) package_distributions: WorldTable<ValueMap>,
+    /// Each loaded module source file's distribution, keyed by the file's
+    /// path: the one the repository that loaded it describes (#20658).
+    /// `%?RESOURCES` in a routine reads it by the routine's own file; a file
+    /// no repository loaded (the program, `-e`, an `EVAL`) has none.
+    pub(crate) source_distributions: WorldTable<ValueMap>,
     /// The module's other file-scope bare names — `constant`s and sigilless
     /// declarations its own routines close over — keyed the same way as
     /// `package_type_aliases`, and lost for the same reason. Consulted by
@@ -299,6 +306,7 @@ impl ModuleWorld {
             cur_repo: self.cur_repo.share(),
             module_packages: self.module_packages.share(),
             package_distributions: self.package_distributions.share(),
+            source_distributions: self.source_distributions.share(),
             module_scope_lexicals: self.module_scope_lexicals.share(),
             module_source_packages: self.module_source_packages.share(),
             unit_module_packages: self.unit_module_packages.share(),
@@ -335,6 +343,17 @@ pub(crate) struct ModuleState {
     /// preseed the parser when EVAL is called so that imported operators
     /// remain visible, but non-exported operators from loaded modules do not.
     pub(crate) imported_operator_names: std::sync::Arc<HashSet<String>>,
+    /// ADR-21203 prototype: the cache-served unit mainline whose plain
+    /// routine registrations are being deferred, while it runs.
+    pub(crate) registration_deferral:
+        Option<crate::runtime::function_table_pending::RegistrationDeferral>,
+    /// Nesting depth of deferred-registration materializations in progress;
+    /// nothing defers while it is non-zero.
+    pub(crate) registration_materializing: u32,
+    /// The routine names (`&name`) the module about to run its mainline
+    /// documents with declarator docs; consumed by that mainline's
+    /// registration deferral (ADR-21203).
+    pub(crate) next_mainline_doc_names: rustc_hash::FxHashSet<String>,
     /// The compilation units that imported an operator candidate family,
     /// keyed by operator name and then by the candidates' declaring unit. An
     /// operator candidate that a `use` imported is visible only to its
@@ -860,6 +879,9 @@ impl ModuleState {
         Self {
             world: ModuleWorld::default(),
             imported_operator_names: Default::default(),
+            registration_deferral: None,
+            registration_materializing: 0,
+            next_mainline_doc_names: Default::default(),
             operator_import_units: Default::default(),
             unscoped_import_units: Default::default(),
             operator_import_gen: 0,
@@ -953,6 +975,9 @@ impl ModuleState {
         Self {
             world: self.world.share(),
             imported_operator_names: self.imported_operator_names.clone(),
+            registration_deferral: None,
+            registration_materializing: 0,
+            next_mainline_doc_names: Default::default(),
             operator_import_units: self.operator_import_units.clone(),
             unscoped_import_units: self.unscoped_import_units.clone(),
             operator_import_gen: self.operator_import_gen,

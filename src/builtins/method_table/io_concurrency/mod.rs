@@ -26,6 +26,7 @@ mod lock_rows;
 pub(crate) mod proc_async;
 pub(crate) mod promise_channel;
 mod promise_class;
+mod rakudo_internals_time;
 mod socket_rows;
 pub(crate) mod supplier_scheduler;
 pub(crate) mod systemic;
@@ -55,6 +56,7 @@ pub(super) static FAMILIES: &[&[MethodRow]] = &[
     cathandle::ROWS,
     supplier_scheduler::ROWS,
     class_methods::ROWS,
+    rakudo_internals_time::ROWS,
 ];
 
 /// The methods the handle class `owner` declares: the native methods

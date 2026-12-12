@@ -87,7 +87,7 @@ impl<'ast> Visit<'ast> for MirrorScan {
             | Stmt::Next(_)
             | Stmt::Last(_)
             | Stmt::Block(_)
-            | Stmt::SyntheticBlock(_) => true,
+            | crate::ast::sequence!(_) => true,
             Stmt::If {
                 binding_var: None, ..
             } => true,

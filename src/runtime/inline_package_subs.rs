@@ -576,7 +576,7 @@ impl<'ast> Visit<'ast> for InlinePackageSubCollector {
             | Stmt::RoleDecl { .. }
             | Stmt::EnumDecl { .. }
             | Stmt::AugmentClass { .. } => {}
-            Stmt::SyntheticBlock(inner) => walk_stmts(self, inner),
+            crate::ast::sequence!(inner) => walk_stmts(self, inner),
             Stmt::SubDecl {
                 scope, is_export, ..
             } => {

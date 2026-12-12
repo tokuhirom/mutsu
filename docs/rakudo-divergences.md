@@ -824,7 +824,9 @@ The routine stays, with its own tests. It has no method form.
 ([ADR-21159](adr/21159-p6staticouter-static-code-descriptor-chain.md)). Above the
 program's `<unit>` rakudo continues into its setting's units; mutsu has none, so
 the chain ends there. A bare block mutsu compiles inline into its enclosing code
-has no chunk, so it does not appear in the chain either. And an anonymous
+has no chunk, so it does not appear in the chain either, and neither does a
+class body, which mutsu compiles into its enclosing code (a method's static
+outer is that code, where rakudo names the class body block `""` first). And an anonymous
 block or closure's `$!do` is a code object mutsu answers for, where rakudo's is
 not a code ref (`p6staticouter requires a CodeRef`).
 
@@ -844,6 +846,57 @@ while !nqp::isnull($s) { say nqp::getcodename($s); $s := nqp::p6staticouter($s) 
 - Refs: [ADR-21159](adr/21159-p6staticouter-static-code-descriptor-chain.md),
   [#11505](https://github.com/tokuhirom/mutsu/issues/11505),
   `t/vm/nqp-p6staticouter.t`.
+
+### D8. `nqp::forceouterctx` refuses a context outside the code's static outer
+
+`nqp::forceouterctx($do, $ctx)` re-points a routine's outer at a frame. Rakudo
+does not check that the frame belongs to the routine's static outer, and the
+next call then fails MoarVM's bytecode validation. mutsu compares the
+context's code with the routine's static outer
+([ADR-21159](adr/21159-p6staticouter-static-code-descriptor-chain.md)) and
+raises a catchable error at the op.
+
+```raku
+use nqp;
+sub mk($v) { my $x = $v; my &f = sub () { $x }; my $c := nqp::ctx(); [&f, $c] }
+my $a := mk(1);
+sub other() { my $x = 5; nqp::ctx() }
+nqp::forceouterctx(nqp::getattr(nqp::decont($a[0]), Code, q|$!do|), other());
+say nqp::decont($a[0])();
+```
+
+- raku: `Bytecode validation error at offset 12, instruction 3: lexical operand
+  index 3 out of range 0.. 0` (on the call).
+- mutsu: `nqp::forceouterctx: the context is not a frame of the code's static
+  outer` (on the op).
+- Reason: safety. A validation crash is not behaviour worth copying (maintainer
+  decision on ADR-11504 §2.1, option A).
+- Refs: [ADR-11504](adr/11504-the-last-four-nqp-ops.md) §2.1,
+  [decision](https://github.com/tokuhirom/mutsu/pull/21116#issuecomment-7644524005),
+  [#11504](https://github.com/tokuhirom/mutsu/issues/11504),
+  `t/vm/nqp-forceouterctx.t`.
+
+### D9. `nqp::p6capturelex` / `nqp::p6capturelexwhere` see through a `Scalar`
+
+Rakudo hands these two ops their operand without decontainerizing it, so a
+block held in a `Scalar` (`my &b = { ... }`) is refused. mutsu's `nqp::` ops
+receive decontainerized operands, so the block is answered like any other code
+object.
+
+```raku
+use nqp;
+my &b = -> $a { $a };
+say nqp::p6capturelexwhere(&b)(3);
+```
+
+- raku: `P6opaque: no such attribute '$!do' on type Code in a Scalar when
+  trying to get a value`.
+- mutsu: `3` (a bound `my &b := ...` gives `3` on both).
+- Reason: rakudo artefact. The refusal follows from the op's missing decont,
+  not from any rule roast or raku-doc states. Kept by maintainer decision
+  ([2026-12-12](https://github.com/tokuhirom/mutsu/pull/21315#issuecomment-7649591366)).
+- Refs: [#11505](https://github.com/tokuhirom/mutsu/issues/11505),
+  `t/routines/call/nqp-p6capturelexwhere.t`.
 
 ## E. Ecosystem test files graded `accepted`
 

@@ -1,5 +1,5 @@
 use Test;
-plan 5;
+plan 7;
 
 # ".&sub()" (call-as-sub postfix) inside string interpolation, threading the
 # chain's current value through as the invocant -- same contract as ".method()"
@@ -23,5 +23,13 @@ is "$needle.uc.&double()", "ABAB", '.&sub() chains after a paren-less .method';
 # Arguments besides the invocant are passed through too.
 my sub join-with(Str:D $s, Str:D $sep) { $s ~ $sep ~ $s }
 is "$needle.&join-with('-')", "ab-ab", '.&sub() forwards explicit arguments';
+
+# A paren-less .&sub commits with a later parenthesized call: the call's
+# result is what the next method sees (Trait::Traced's
+# "$e.result.&prettify.subst(...)", #21332).
+is "$needle.&double.subst('b', 'x', :g)", "axax",
+    'a paren-less .&sub followed by .method(...) calls the sub first';
+is "$needle.&double.uc.subst('A', 'y')", "yBAB",
+    'a paren-less .&sub and a paren-less .method commit together';
 
 # vim: expandtab shiftwidth=4

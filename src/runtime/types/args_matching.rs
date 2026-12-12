@@ -1158,7 +1158,12 @@ impl Interpreter {
             let has_named_slurpy = has_capture_subsignature
                 || param_defs
                     .iter()
-                    .any(|pd| pd.slurpy && (pd.name.starts_with('%') || pd.sigilless));
+                    .any(|pd| {
+                        pd.slurpy
+                            && (pd.sigilless
+                                || (pd.name.starts_with('%')
+                                    && !pd.sub_signature.as_ref().is_some_and(Vec::is_empty)))
+                    });
             if !has_named_slurpy {
                 for arg in args {
                     let arg = unwrap_varref_value(arg.clone());
@@ -1275,18 +1280,22 @@ impl Interpreter {
                     && let Some(ref val) = arg_val
                 {
                     let resolved_constraint = self.resolved_type_capture_name(constraint);
-                    if pd.name.starts_with('@') || pd.name.starts_with('%') {
+                    // An aliased named parameter (`Str :f(:@foo)`) carries the
+                    // sigil on the alias, as for the sigil checks below
+                    // (Getopt::Long's `Str :fooo(:f(:@foo))`).
+                    let sigil_name = pd.sigil_carrying_name();
+                    if sigil_name.starts_with('@') || sigil_name.starts_with('%') {
                         // The constraint on a named aggregate param applies to
                         // the ELEMENTS (`Str:D :@alpha` binds an array of
                         // defined Strs), same as the positional branch above.
                         if !self.typed_container_param_matches(
-                            &pd.name,
+                            sigil_name,
                             &resolved_constraint,
                             val,
                             None,
                             None,
                         ) && self
-                            .typed_container_param_expected(&pd.name, &resolved_constraint)
+                            .typed_container_param_expected(sigil_name, &resolved_constraint)
                             .is_some()
                         {
                             return Ok(false);

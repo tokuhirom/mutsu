@@ -95,6 +95,10 @@ fn list(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
     if matches!(t.view(), ValueView::Channel(_)) {
         return None;
     }
+    // Like .list, a Supply's List coercion pulls the values it emits.
+    if let Some(list) = i.supply_materialize(t, false) {
+        return Some(list);
+    }
     // A shaped array flattens all its dimensions, an uninitialized slot read
     // as the container's type default.
     if let Some(flat) = i.shaped_flatten_with_default(t) {

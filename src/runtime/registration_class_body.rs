@@ -218,7 +218,7 @@ impl Interpreter {
         let saved_functions_keys: HashSet<String> = self
             .routines()
             .functions
-            .keys_all()
+            .keys_materialized()
             .map(|k| k.resolve())
             .collect();
         // Hoist every `sub` this class body declares before running any of

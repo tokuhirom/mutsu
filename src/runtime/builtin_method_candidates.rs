@@ -225,45 +225,36 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<bool, RuntimeError> {
         let mro = self.class_mro(class_name);
-        let mut builtin: Vec<(usize, Symbol, MethodDef)> = Vec::new();
-        for (level, owner) in mro.iter().enumerate() {
+        let folded_owner = |owner: &Symbol| -> &'static str {
             let folded =
                 crate::builtins::builtin_type_methods::canonical_builtin_owner(owner.as_str());
-            let owner_name = if folded.is_empty() {
+            if folded.is_empty() {
                 owner.as_str()
             } else {
                 folded
-            };
-            let Some(candidates) = table().get(&(owner_name, method)) else {
-                continue;
-            };
-            for candidate in candidates {
-                if let Some(def) = self.builtin_candidate_method(owner_name, candidate) {
-                    builtin.push((level, *owner, def));
-                }
             }
-        }
-        if builtin.is_empty() {
+        };
+        // No built-in candidate anywhere in the MRO: nothing can outrank the
+        // program's winner. A table probe per level, before any candidate is
+        // materialized.
+        if !mro
+            .iter()
+            .any(|owner| table().contains_key(&(folded_owner(owner), method)))
+        {
             return Ok(false);
         }
-        // The level of the most derived class that declares the method: a
-        // user candidate above it is not a candidate of the receiver's
-        // dispatcher at all.
-        let declared_level = mro.iter().position(|owner| {
-            let folded =
-                crate::builtins::builtin_type_methods::canonical_builtin_owner(owner.as_str());
-            let owner = if folded.is_empty() {
-                owner.as_str()
-            } else {
-                folded
-            };
-            crate::builtins::method_introspection::native_method_declared(owner, method)
-        });
+        // The program's own candidates, scanned before the built-in ones are
+        // materialized: a class the program declares owns its method, so the
+        // common case -- a user class's `multi method new` / `ASSIGN-POS`
+        // called on every construction or store -- answers here without
+        // building (and dropping) one synthetic `MethodDef` per built-in
+        // candidate on each call.
+        //
+        // Only the levels up to the most derived class that declares the
+        // method natively are scanned: a user candidate above it is not a
+        // candidate of the receiver's dispatcher at all.
         let mut user: Vec<(usize, Symbol, MethodDef)> = Vec::new();
         for (level, owner) in mro.iter().enumerate() {
-            if declared_level.is_some_and(|declared| level > declared) {
-                continue;
-            }
             let overloads = self
                 .registry()
                 .get_method_overloads(owner.as_str(), method);
@@ -279,8 +270,29 @@ impl Interpreter {
                     user.push((level, *owner, def.clone()));
                 }
             }
+            if crate::builtins::method_introspection::native_method_declared(
+                folded_owner(owner),
+                method,
+            ) {
+                break;
+            }
         }
         if user.is_empty() {
+            return Ok(false);
+        }
+        let mut builtin: Vec<(usize, Symbol, MethodDef)> = Vec::new();
+        for (level, owner) in mro.iter().enumerate() {
+            let owner_name = folded_owner(owner);
+            let Some(candidates) = table().get(&(owner_name, method)) else {
+                continue;
+            };
+            for candidate in candidates {
+                if let Some(def) = self.builtin_candidate_method(owner_name, candidate) {
+                    builtin.push((level, *owner, def));
+                }
+            }
+        }
+        if builtin.is_empty() {
             return Ok(false);
         }
         let bound = |this: &mut Self,

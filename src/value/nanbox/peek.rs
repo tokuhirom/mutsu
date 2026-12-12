@@ -345,6 +345,30 @@ impl NanBox {
         }
     }
 
+    /// Whether this word can hold no `Gc` edge at all: an inline `Int` or
+    /// `Num`, or an `Arc` payload of plain data (`Str`, a boxed or big `Int`,
+    /// the `Rat` family, `Complex`, `Version`). `gc_trace` yields
+    /// nothing for these; asking first spares the cycle collector the
+    /// node, shared-box and regex probes for every string in a large array.
+    // Cost: O(1).
+    #[inline]
+    pub(in crate::value) fn is_gc_leaf(&self) -> bool {
+        match classify(self.0.get()) {
+            Classified::Int(_) | Classified::Num(_) => true,
+            Classified::Kind(kind) => matches!(
+                kind,
+                Kind::Str
+                    | Kind::BigInt
+                    | Kind::IntBoxed
+                    | Kind::Rat
+                    | Kind::FatRat
+                    | Kind::BigRat
+                    | Kind::Complex
+                    | Kind::Version
+            ),
+        }
+    }
+
     /// Whether this word's `Arc` payload — for the kinds whose payload is an
     /// `Arc`-shared wrapper that can hold `Value`s (and therefore `Gc` edges)
     /// — is uniquely owned. `true` for every other kind.

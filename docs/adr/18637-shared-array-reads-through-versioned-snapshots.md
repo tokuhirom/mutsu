@@ -174,5 +174,42 @@ arrays, just as rakudo does not without a lock.
 
 - Escaped cells (S4): which `descend_container_ref` callers can replace the whole slot, and
   whether they can re-sync the cell's word through a guard instead of a raw pointer.
+  *Answered by the 2026-12-12 amendment below.*
 - Whether the `len / 16` threshold should be measured on ParaSeq and on the Supply dists
-  before it is fixed.
+  before it is fixed. *Measured for #20098 (2026-12-12): `MUTSU_VM_STATS` now reports
+  `cell-snapshot-array`/`-hash` slow reads, rebuilds, copied entries and rebuild time.
+  ParaSeq's 41 test files and the Supply tests under `t/concurrency` made no snapshot-eligible
+  read at all (ParaSeq hands work to its workers through buffers, not captured containers).
+  The races that do, `t/concurrency/concurrent-*-snapshot-read.t`, `concurrent-celled-element-store.t`
+  and `concurrent-whole-array-assign-vs-readers.t`, spend at most 1.9 ms per file copying,
+  about 30 ns per copied entry, against a locked read that costs over 100x a snapshot read. No
+  workload argues for another threshold or for separate array and hash thresholds, so
+  `len / 16 + 1` stays. The measurement did find a defect: a snapshot made stale by an
+  in-place write that did not go through the cell (an element store through a routine
+  parameter) was never replaced, because the slot still held its node and the rebuild saw a
+  snapshot word and stopped. One such write left every later read on the locked path
+  (1.65 s instead of 0.009 s for 1.2M reads). A stale snapshot is now rebuilt under the same
+  threshold.*
+
+## Amendment (2026-12-12, [#20098](https://github.com/tokuhirom/mutsu/issues/20098)): no cell is escaped
+
+*Accepted (2026-12-12, by the maintainer: [decision](https://github.com/tokuhirom/mutsu/pull/21230#issuecomment-7646900431)).*
+
+Since #18667, `descend_container_ref` no longer escapes a cell once a second mutator thread
+exists. A store from then on edits a held reference and writes the slot back under the mutex
+(`value::cell_edit`). One raw-pointer write remained: a store made while no second mutator
+exists (`PlaceMut::new`'s direct path). It still marked the cell `PUB_ESCAPED`, and the mark
+was permanent.
+
+That mark guarded nothing. Nothing is published before the second mutator appears
+(`multi_mutator_threads_live`, sticky), so `published` is still `PUB_EMPTY` when it does. No
+other thread runs code that reads the slot meanwhile. The first locked access after the latch
+publishes the slot as the store left it. But the mark kept every later cross-thread read of the
+cell on the locked path. A `:=`-aliased array filled through its alias before any `start`
+(`my $r := @a; $r[$_] = ... for ^256`), then read by four workers, ran 1.74 s instead of
+0.011 s on a release build.
+
+The direct write now marks nothing (`CellGuard::single_mutator_slot`), and `PUB_ESCAPED` is
+removed. S4's escaped-cell exclusion therefore no longer has a case to exclude: every celled
+array or hash is eligible for a snapshot. The open question about whole-slot replacement is
+moot, because no writer holds a slot pointer once a second mutator exists.

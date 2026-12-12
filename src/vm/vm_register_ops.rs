@@ -1370,6 +1370,7 @@ impl Interpreter {
             // Attribute-twigil keys are per-frame materializations of `self`'s
             // attributes — never snapshot them (see the filtered branch below).
             flat.retain(|k, _| !k.is_attr_twigil_env_key());
+            self.materialize_bare_callees(cc);
             self.capture_bare_callees(cc, &mut flat);
             // Taken while the program scope itself runs: the closure's frame
             // links to the live program scope when it is called (ADR-12529),
@@ -1478,6 +1479,7 @@ impl Interpreter {
         // create later) actually references. This is the escape gate for an
         // imported sub installed by `use` inside EVAL: closing its ImportScope may remove
         // the registry alias, while the escaping closure still owns `&name`.
+        self.materialize_bare_callees(cc);
         self.capture_bare_callees(cc, env);
     }
 
@@ -1545,6 +1547,21 @@ impl Interpreter {
             if let Some(cell) = sym.with_str(|s| mainline.get(s).cloned()) {
                 env.insert_sym(*sym, cell);
             }
+        }
+    }
+
+    /// Register the deferred routines among `cc`'s bare callees, which
+    /// [`Self::capture_bare_callees`] resolves through a `&self` read
+    /// (ADR-21203).
+    // Cost: O(1) when nothing is pending; otherwise O(c), c = bare callees.
+    fn materialize_bare_callees(&mut self, cc: &CompiledCode) {
+        if !self.routines().functions.has_pending() {
+            return;
+        }
+        for name in cc.bare_callee_names() {
+            self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
+                name,
+            ));
         }
     }
 

@@ -155,6 +155,9 @@ impl Interpreter {
         name: &str,
         name_sym: Symbol,
     ) -> bool {
+        self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
+            name_sym,
+        ));
         // With a spliced prelude the answer also depends on which compunit is
         // executing (`prelude_visible_here`), which the key does not carry —
         // answer uncached then rather than leak one unit's answer into another.

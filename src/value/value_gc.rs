@@ -111,7 +111,19 @@ impl Value {
     /// yield the node; non-node wrappers that own/share `Value`s recurse so a
     /// `Gc` node nested inside them is still reached (otherwise the wrapper is an
     /// invisible edge and a cycle through it is missed — an under-collect).
+    #[inline]
     pub(crate) fn gc_trace(&self, visit: &mut dyn FnMut(&ErasedGc)) {
+        // Plain data (a string, a number) has no edge to yield: answered
+        // inline, so a collect over a large array of strings makes no call
+        // per element.
+        if !self.0.is_gc_leaf() {
+            self.gc_trace_edges(visit);
+        }
+    }
+
+    /// [`Self::gc_trace`] for a value that may hold edges.
+    #[inline(never)]
+    fn gc_trace_edges(&self, visit: &mut dyn FnMut(&ErasedGc)) {
         // A lazy Match is a `Gc<MatchNode>` node: yield the handle WITHOUT
         // going through `view()`, which would materialize the match (allocate)
         // in the middle of a collect.
@@ -608,6 +620,14 @@ impl Trace for super::ContainerCell {
         {
             d.gc_trace(visit);
         }
+        // A custom descriptor bound onto the cell (ADR-20492); only a cell
+        // with a noted side edge can carry one.
+        if self.may_have_side_edges()
+            && let Ok(c) = self.constraint.lock()
+            && let Some(hook) = c.as_ref().and_then(|c| c.hook.as_ref())
+        {
+            hook.gc_trace(visit);
+        }
     }
 
     /// A cell holding an immediate (a small Int, a Num, a Bool, `Nil`, a
@@ -636,6 +656,7 @@ impl Trace for super::ContainerCell {
         }
         matches!(self.quanthash_weight.try_lock(), Ok(w) if w.is_none())
             && matches!(self.default.try_lock(), Ok(d) if d.is_none())
+            && matches!(self.constraint.try_lock(), Ok(c) if c.as_ref().is_none_or(|c| c.hook.is_none()))
     }
 
     fn drop_gc_edges(&mut self) {
@@ -648,6 +669,11 @@ impl Trace for super::ContainerCell {
         }
         if let Ok(d) = self.default.get_mut() {
             *d = None;
+        }
+        if let Ok(c) = self.constraint.get_mut()
+            && c.as_ref().is_some_and(|c| c.hook.is_some())
+        {
+            *c = None;
         }
     }
 }

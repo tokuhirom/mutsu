@@ -14,12 +14,20 @@ use crate::value::{RuntimeError, Value, ValueView};
 
 /// Whether a store key's element object has a user-definable stringifier: an
 /// object, or a `Pair` holding one (`mix(E.new => 0.5)` keeps the pair as its
-/// element, and `Pair.gist` renders the key and value through their own).
+/// element, and `Pair.gist` renders the key and value through their own;
+/// `Pair.Str` calls its key's and value's own `Str`, #21221, which also
+/// reaches an object inside a list value or further down a Pair chain).
 fn is_object_element(v: &Value) -> bool {
     match v.view() {
         ValueView::Instance { .. } | ValueView::Mixin(..) => true,
-        ValueView::Pair(_, value) => is_object_element(value),
-        ValueView::ValuePair(key, value) => is_object_element(key) || is_object_element(value),
+        ValueView::Pair(_, value) => {
+            is_object_element(value) || crate::Interpreter::list_str_needs_interpreter(v)
+        }
+        ValueView::ValuePair(key, value) => {
+            is_object_element(key)
+                || is_object_element(value)
+                || crate::Interpreter::list_str_needs_interpreter(v)
+        }
         _ => false,
     }
 }

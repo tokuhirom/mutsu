@@ -662,7 +662,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             Some(Ok(match arg.view() {
                 ValueView::Array(items, ..) => {
                     let mut reversed = (**items).clone();
-                    reversed.reverse();
+                    reversed.live_mut().reverse();
                     Value::seq(reversed.into_items())
                 }
                 ValueView::Seq(items) => {
@@ -715,7 +715,9 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             Some(Ok(match arg.view() {
                 ValueView::Array(items, ..) => {
                     let mut sorted = (**items).clone();
-                    sorted.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
+                    sorted
+                        .live_mut()
+                        .sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
                     Value::seq(sorted.into_items())
                 }
                 ValueView::Seq(items) => {

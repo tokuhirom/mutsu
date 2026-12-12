@@ -87,7 +87,7 @@ impl Mover<'_> {
     fn take_from_decl(&mut self, stmt: &mut Stmt) {
         match stmt {
             // An exported type is the declaration plus its export marker.
-            Stmt::SyntheticBlock(inner) => {
+            crate::ast::sequence!(inner) => {
                 for member in inner.iter_mut() {
                     self.take_from_decl(member);
                 }
@@ -512,7 +512,7 @@ fn unshared_names(body: &[Stmt], lexicals: &[String]) -> HashSet<String> {
             Stmt::VarDecl { name, .. } => {
                 declared.insert(bare(name).to_string());
             }
-            Stmt::SyntheticBlock(inner) => pending.extend(inner),
+            crate::ast::sequence!(inner) => pending.extend(inner),
             _ => {}
         }
     }

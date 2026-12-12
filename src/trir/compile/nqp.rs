@@ -309,6 +309,7 @@ impl TrirCompiler<'_> {
                 self.ops.push(TrOp::ConstObj(idx));
             } else {
                 let got = self.compile_nqp_operand(a)?;
+                let got = self.nqp_native_operand_kind_fix(op, i, a, got)?;
                 if ((op == "push_s" && i == 1) || (op == "bindpos_s" && i == 2))
                     && got == TrKind::Int
                 {
@@ -365,6 +366,7 @@ impl TrirCompiler<'_> {
                 };
                 let val_at = self.ops.len();
                 let val = self.compile_nqp_operand(&args[1])?;
+                let val = self.nqp_native_operand_kind_fix("push_i", 1, &args[1], val)?;
                 // The slot is read when the push runs, after the value is
                 // computed rather than before it; that is the same answer
                 // only when computing the value cannot write the slot.

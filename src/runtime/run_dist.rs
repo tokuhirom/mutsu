@@ -28,8 +28,7 @@ impl Interpreter {
         &self,
         source_file: Option<crate::symbol::Symbol>,
     ) -> Option<Value> {
-        let source_file = source_file.map(|file| file.resolve())?;
-        let dist = Self::find_real_distribution_meta6(Path::new(&source_file))?;
+        let dist = self.source_distribution(source_file?)?;
         Some(self.build_resources_from_dist(&dist))
     }
 
@@ -71,10 +70,11 @@ impl Interpreter {
             // then resolves `%?RESOURCES` against the wrong one (seen with
             // Cro::HTTP::Router's `resources-from %?RESOURCES` inside a
             // caller-defined `sub` exported from its own distribution).
-            // Resolving straight from the routine's own source file
-            // sidesteps the shared-key collision entirely.
+            // Resolving straight from the routine's own source file -- the
+            // distribution its repository described when it loaded the file
+            // (#20658) -- sidesteps the shared-key collision entirely.
             if let Some(file) = frame.def_file
-                && let Some(dist) = Self::find_real_distribution_meta6(Path::new(file.as_str()))
+                && let Some(dist) = self.source_distribution(file)
             {
                 return self.build_resources_from_dist(&dist);
             }
@@ -168,9 +168,40 @@ impl Interpreter {
                     result.insert(key, self.make_resource_instance(&actual_path));
                 }
             }
+            // A synthesized distribution's resources: each file found under
+            // its `resources/`, keyed by its path below it.
             ValueView::Hash(map) => {
                 for (k, v) in map.iter() {
-                    result.insert(k.clone(), v.clone());
+                    let entry = match v.view() {
+                        ValueView::Str(_) => self.make_resource_instance(&v.to_string_value()),
+                        _ => v.clone(),
+                    };
+                    result.insert(k.clone(), entry);
+                }
+                // `libraries/<name>` names a native library by its
+                // platform-neutral name (`%?RESOURCES<libraries/pdf>` for
+                // `libraries/pdf.dll`), as for a declared resource.
+                for (k, v) in map.iter() {
+                    let Some(file) = k.strip_prefix("libraries/") else {
+                        continue;
+                    };
+                    let path = v.to_string_value();
+                    let Some(libraries_dir) = Path::new(&path).parent() else {
+                        continue;
+                    };
+                    let stem = file.split('.').next().unwrap_or(file);
+                    for name in [Some(stem), stem.strip_prefix("lib")].into_iter().flatten() {
+                        let alias = format!("libraries/{name}");
+                        if name != file
+                            && !result.contains_key(&alias)
+                            && super::methods_distribution_helpers::library_resource_file_name(
+                                libraries_dir,
+                                name,
+                            ) == file
+                        {
+                            result.insert(alias, self.make_resource_instance(&path));
+                        }
+                    }
                 }
             }
             _ => {}
@@ -206,54 +237,35 @@ impl Interpreter {
         self.module.current_distribution.clone()
     }
 
-    /// Walk up from `source_path` looking for an actual `META6.json` on disk —
-    /// the strict half of [`Self::detect_distribution`], without its synthetic
-    /// fallback. `None` means no real distribution metadata was found (the
-    /// caller decides what "no real dist" should mean for it); unlike
-    /// `detect_distribution`, this never fabricates one from the lib directory.
-    /// Used where a false-positive synthetic match would be worse than a miss
-    /// — e.g. `build_resources_for_package`'s def_file-based lookup must not
-    /// out-rank an already-registered `package_distributions` entry (which
-    /// could be an *installed* module's `LazyDistribution`, whose
-    /// resources come from a `files` hash, not a plain-filesystem META6.json)
-    /// just because some frame's source file happens to sit under an
-    /// unrelated directory tree with no META6.json anywhere above it.
-    pub(super) fn find_real_distribution_meta6(source_path: &Path) -> Option<Value> {
-        let mut dir = source_path.parent()?;
-        loop {
-            let meta_path = dir.join("META6.json");
-            if meta_path.exists()
-                && let Ok(content) = fs::read_to_string(&meta_path)
-            {
-                // Pass the distribution prefix (dir containing META6.json) so
-                // %?RESOURCES can resolve absolute paths.
-                // Absolute, fixed at load time: a relative `-I lib` / `use lib
-                // 'lib'` source path would otherwise resolve against whatever
-                // the cwd is when `%?RESOURCES<x>` is read (`indir`, a test
-                // that `chdir`s), and the resource would vanish.
-                let dist_dir = if dir.as_os_str().is_empty() {
-                    Path::new(".")
-                } else {
-                    dir
-                };
-                let dist_prefix = std::path::absolute(dist_dir)
-                    .unwrap_or_else(|_| dist_dir.to_path_buf())
-                    .to_string_lossy()
-                    .to_string();
-                return Self::build_distribution_from_meta(&content, &dist_prefix);
-            }
-            dir = dir.parent()?;
-        }
+    /// The distribution of the loaded module file `source_file`, as the
+    /// repository that loaded it described it (#20658). `None` for a file no
+    /// repository loaded: the program, `-e`, an `EVAL`.
+    // Cost: O(1), one table probe.
+    fn source_distribution(&self, source_file: crate::symbol::Symbol) -> Option<Value> {
+        self.module
+            .world
+            .source_distributions
+            .read()
+            .get(source_file.as_str())
+            .cloned()
     }
 
-    /// Detect a distribution (META6.json) for the given module source path.
-    pub(super) fn detect_distribution(source_path: &Path) -> Option<Value> {
-        if let Some(dist) = Self::find_real_distribution_meta6(source_path) {
-            return Some(dist);
+    /// The distribution a FileSystem repository rooted at `root` describes,
+    /// as rakudo's does: the `META6.json` at its root when there is one
+    /// (`-I dist`), whose declared resources sit under `root/resources`
+    /// whether or not they exist; otherwise one synthesized from the root
+    /// (`-I dist/lib`), whose resources are the files under
+    /// `root/../resources`. A `META6.json` outside the root is never read.
+    // Cost: O(m) to read the root's `META6.json`, m = its size; the
+    // synthesized one is O(f), f = files under the lib and resources dirs.
+    pub(super) fn distribution_at_repo_root(root: &Path) -> Value {
+        if let Ok(content) = fs::read_to_string(root.join("META6.json"))
+            && let Some(dist) =
+                Self::build_distribution_from_meta(&content, &root.to_string_lossy())
+        {
+            return dist;
         }
-        // No META6.json found; build a minimal auto-generated distribution
-        let lib_dir = source_path.parent()?;
-        Some(Self::build_distribution_from_lib_dir(lib_dir))
+        Self::build_distribution_from_lib_dir(root)
     }
 
     fn build_distribution_from_meta(json_content: &str, dist_prefix: &str) -> Option<Value> {
@@ -322,19 +334,36 @@ impl Interpreter {
         Value::hash_with_data(Value::hash_arc(provides))
     }
 
+    /// The files under a synthesized distribution's `resources/`, keyed by
+    /// their path below it (`libraries/x.so`), each to its absolute path.
+    // Cost: O(f), f = files under the directory.
     fn scan_resources(resources_dir: &Path) -> Value {
-        let mut files = ValueMap::default();
-        if let Ok(entries) = std::fs::read_dir(resources_dir) {
+        fn walk(dir: &Path, base: &Path, files: &mut ValueMap, depth: usize) {
+            // Bounded: a resources tree is shallow, and a link cycle must not
+            // recurse without end.
+            if depth > 16 {
+                return;
+            }
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_file()
-                    && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                if path.is_dir() {
+                    walk(&path, base, files, depth + 1);
+                } else if path.is_file()
+                    && let Ok(key) = path.strip_prefix(base)
                 {
-                    let key = format!("resources/{}", name);
-                    files.insert(key.clone(), Value::str(key));
+                    let absolute = std::path::absolute(&path).unwrap_or(path.clone());
+                    files.insert(
+                        key.to_string_lossy().to_string(),
+                        Value::str(absolute.to_string_lossy().to_string()),
+                    );
                 }
             }
         }
+        let mut files = ValueMap::default();
+        walk(resources_dir, resources_dir, &mut files, 0);
         Value::hash_with_data(Value::hash_arc(files))
     }
 

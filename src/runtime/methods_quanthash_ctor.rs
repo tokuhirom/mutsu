@@ -69,7 +69,7 @@ impl Interpreter {
     /// and lowercase (type-capture) parameters are no-ops. A `Pair`
     /// element is an ordinary element checked as a whole (`.new` never reads
     /// Pairs as key/weight; only `.new-from-pairs` does).
-    fn apply_quanthash_element_param(
+    pub(super) fn apply_quanthash_element_param(
         &mut self,
         type_args: &Option<Vec<String>>,
         items: Vec<Value>,

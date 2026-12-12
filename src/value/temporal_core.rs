@@ -207,6 +207,18 @@ pub(crate) fn leap_seconds_at(posix: f64) -> i64 {
     result
 }
 
+/// Whether the POSIX second `posix` falls in is the one right after an
+/// inserted leap second (the leap second shares its POSIX time).
+// Cost: O(L), L = leap-second table entries.
+pub(crate) fn follows_leap_second(posix: f64) -> bool {
+    let posix_i = posix.floor() as i64;
+    // The first entry is the 1972 base offset, not an inserted leap second.
+    LEAP_SECONDS
+        .iter()
+        .skip(1)
+        .any(|&(threshold, _)| threshold == posix_i)
+}
+
 /// Convert POSIX timestamp to Raku Instant value (TAI-like, includes leap seconds).
 pub(crate) fn posix_to_instant(posix: f64) -> f64 {
     posix + leap_seconds_at(posix) as f64

@@ -172,6 +172,8 @@ pub(crate) fn list_type(target: &Value, _args: &[Value]) -> Option<Result<Value,
         return Some(Ok(list));
     }
     match target.view() {
+        // Reading a Supply may register a tap or drain live events.
+        ValueView::Instance { class_name, .. } if class_name == crate::sym!("Supply") => None,
         ValueView::Instance {
             class_name,
             attributes,

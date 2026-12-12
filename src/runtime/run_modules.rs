@@ -1,6 +1,11 @@
 use super::*;
 use crate::value::ValueMap;
 
+/// A resolved module: its source file, the dist JSON of the Installation
+/// that holds it, and the distribution root of the FileSystem repository
+/// that found it (`Interpreter::resolve_module_source`).
+pub(crate) type ResolvedModule = (std::path::PathBuf, Option<String>, Option<std::path::PathBuf>);
+
 impl Interpreter {
     /// Resolve a module name to a file path by searching `$*REPO`'s chain.
     /// Returns (source_path, optional_dist_json) where optional_dist_json is Some for
@@ -11,6 +16,16 @@ impl Interpreter {
         &self,
         module: &str,
     ) -> Option<(std::path::PathBuf, Option<String>)> {
+        self.resolve_module_source(module)
+            .map(|(path, dist_json, _)| (path, dist_json))
+    }
+
+    /// [`Self::resolve_module_path`], with the distribution root of the
+    /// FileSystem repository that found the file: its prefix (a bundled
+    /// battery's is the distribution directory above its `lib/`). `None` for
+    /// an Installation, whose dist JSON describes the distribution.
+    // Cost: as `resolve_module_path`.
+    pub(crate) fn resolve_module_source(&self, module: &str) -> Option<ResolvedModule> {
         // Walk `$*REPO`'s chain ONCE, from the head (ADR-20604). `use lib`,
         // `-I`, `MUTSULIB`, `RAKULIB`, the installed repositories and any link
         // the program bound itself share that single precedence chain, exactly
@@ -19,10 +34,27 @@ impl Interpreter {
         // path, which is the one thing the flag exists to prevent. A user
         // link was asked through its own `need` before the load came here
         // (`consult_repo_chain`); this native walk passes over it.
-        self.repo_chain_links()
-            .iter()
-            .find_map(|link| self.probe_repo_link(link, module))
-            .or_else(|| self.probe_bundled(module).map(|p| (p, None)))
+        for link in self.repo_chain_links() {
+            if let Some((path, dist_json)) = self.probe_repo_link(&link, module) {
+                let prefix = match &link {
+                    super::repo_chain::RepoLink::FileSystem(prefix) => {
+                        Some(std::path::absolute(prefix).unwrap_or_else(|_| prefix.into()))
+                    }
+                    _ => None,
+                };
+                return Some((path, dist_json, prefix));
+            }
+        }
+        let path = self.probe_bundled(module)?;
+        // A battery is a source distribution whose `META6.json` sits one level
+        // above the `lib/` it is searched under: it carries its declared
+        // resources as an installed distribution would (BATTERIES.md).
+        let root = path
+            .ancestors()
+            .find(|dir| dir.file_name().is_some_and(|n| n == "lib"))
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        Some((path, None, root))
     }
 
     /// Whether the built-in `link` holds `module`: its source file and, for
@@ -649,7 +681,7 @@ impl Interpreter {
         // holding the version/auth metadata call and the package itself: look
         // one level into it (it is never nested further).
         let flat = stmts.iter().flat_map(|s| match s {
-            crate::ast::Stmt::SyntheticBlock(inner) => inner.iter().collect::<Vec<_>>(),
+            crate::ast::sequence!(inner) => inner.iter().collect::<Vec<_>>(),
             other => vec![other],
         });
         for s in flat {
@@ -816,7 +848,7 @@ impl Interpreter {
             || self
                 .routines()
                 .functions
-                .keys_all()
+                .keys_including_pending()
                 .any(|k| k.as_str().starts_with(&prefix))
             || Symbol::lookup(module).is_some_and(|module| {
                 self.module
@@ -849,6 +881,18 @@ impl Interpreter {
         module: &str,
         source_path: std::path::PathBuf,
     ) -> Result<bool, RuntimeError> {
+        self.load_module_from_repo(module, source_path, None)
+    }
+
+    /// [`Self::load_module_from_path`] for a file a FileSystem repository
+    /// rooted at `repo_root` found: the module belongs to that repository's
+    /// distribution (#20658).
+    pub(crate) fn load_module_from_repo(
+        &mut self,
+        module: &str,
+        source_path: std::path::PathBuf,
+        repo_root: Option<std::path::PathBuf>,
+    ) -> Result<bool, RuntimeError> {
         // `need` of a unit a `use` (or an earlier `need`) already loaded
         // hands back the same compunit: running its body again redeclares
         // its routines (#14539, CompUnit::Util `load('NativeCall')`).
@@ -872,9 +916,9 @@ impl Interpreter {
         // imported into the caller's scope.
         let saved_suppress = std::mem::replace(&mut self.module.suppress_exports, false);
         let saved_no_import = std::mem::replace(&mut self.module.loading_without_import, true);
-        let func_keys_before: HashSet<Symbol> = self.routines().functions.keys_all().copied().collect();
+        let func_keys_before: HashSet<Symbol> = self.routines().functions.keys_materialized().copied().collect();
         let proto_keys_before = std::sync::Arc::clone(&self.routines().proto_functions);
-        let result = self.load_module_inner(module, Some((source_path, None)));
+        let result = self.load_module_inner(module, Some((source_path, None, repo_root)));
         self.module.suppress_exports = saved_suppress;
         self.module.loading_without_import = saved_no_import;
         if result.is_ok() {
@@ -888,7 +932,7 @@ impl Interpreter {
             let module_funcs: Vec<Symbol> = self
                 .routines()
                 .functions
-                .keys_all()
+                .keys_materialized()
                 .filter(|k| !func_keys_before.contains(k))
                 .filter(|k| crate::qualified::is_qualified_str(k.as_str()))
                 .copied()
@@ -906,7 +950,7 @@ impl Interpreter {
     fn load_module_inner(
         &mut self,
         module: &str,
-        resolved: Option<(std::path::PathBuf, Option<String>)>,
+        resolved: Option<ResolvedModule>,
     ) -> Result<bool, RuntimeError> {
         // Whoever's `use`/`need` triggered this load, so newly-declared
         // classes/roles can also be made resolvable bare from the
@@ -936,11 +980,11 @@ impl Interpreter {
         // the module body: a transitive `use` inside the body would otherwise
         // overwrite the field. Handed to the module's `sub EXPORT`, if any.
         let export_args = self.module.pending_use_export_args.take();
-        let (source_path, inst_dist_json) = match resolved {
+        let (source_path, inst_dist_json, repo_root) = match resolved {
             Some(found) => found,
             None => self
-                .resolve_module_path(module)
-                .ok_or_else(|| RuntimeError::unsatisfied_dependency(module))?,
+                .resolve_module_source(module)
+                .ok_or_else(|| self.module_not_found(module))?,
         };
         crate::runtime::bump_unit_scope_epoch();
         crate::runtime::cow_table_mut(&mut self.module.world.module_source_packages.write_guard())
@@ -976,7 +1020,22 @@ impl Interpreter {
         // The same set is what the module's imported type aliases are recorded
         // against (`package_type_aliases`), so snapshot the pre-load names
         // unconditionally.
-        let module_dist = inst_dist.or_else(|| Self::detect_distribution(&source_path));
+        // A file the repository loaded belongs to the distribution that
+        // repository describes (#20658): the one rooted at its prefix, never a
+        // `META6.json` found by walking up from the file. A file loaded by
+        // path, with no repository, belongs to the one its directory roots.
+        let module_dist = inst_dist.or_else(|| {
+            let root = repo_root.or_else(|| {
+                source_path
+                    .parent()
+                    .map(|dir| std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf()))
+            })?;
+            Some(Self::distribution_at_repo_root(&root))
+        });
+        if let Some(dist) = &module_dist {
+            crate::runtime::cow_table_mut(&mut self.module.world.source_distributions.write_guard())
+                .insert(source_path.to_string_lossy().to_string(), dist.clone());
+        }
         // Copies of the type tables (reference-count bumps), not of their
         // ~1,000 names: `ClassTable::keys_added_since` diffs against them.
         let (before_class_names, before_role_names) = (
@@ -1045,6 +1104,14 @@ impl Interpreter {
                 // deferral builtin is noted (`parser::parse_program`).
                 crate::opcode::note_dispatcher_mention(&source_text);
                 crate::parser::static_outer_latch::note_mention(&source_text);
+                // The tree the compile retained builds this unit's `$*CU`,
+                // as the parse's own tree would have (#17558 plan B.5).
+                if let Some(tree) = &entry.cu_tree {
+                    crate::unit_source_text::publish_encoded_unit(
+                        &source_text,
+                        std::rc::Rc::from(tree.as_slice()),
+                    );
+                }
                 self.replay_parse_effects(&source_path, &entry.effects);
                 let ast = super::module_load_facts::ModuleAst::encoded(
                     entry.ast.clone(),
@@ -1356,7 +1423,7 @@ impl Interpreter {
             // leaks these the same way. See `collect_module_own_dynamic_names`.
             let module_own_dynamic_names = facts.own_dynamic_names.clone();
             let before_function_keys: std::collections::HashSet<crate::symbol::Symbol> =
-                self.routines().functions.keys_all().copied().collect();
+                self.routines().functions.keys_materialized().copied().collect();
             // Capture the module's compiled sub bodies (keyed by fingerprint) so a
             // caller can dispatch a `state`-bearing module sub through one shared
             // body across threads instead of re-OTF-compiling it per thread (which
@@ -1465,6 +1532,11 @@ impl Interpreter {
             // `parse_module_source` left the module's declarator docs behind
             // (from its parse, or replayed from the precompilation cache).
             let module_docs = crate::parser::decl_doc::take_unit_docs();
+            self.module.next_mainline_doc_names = module_docs
+                .iter()
+                .filter(|doc| doc.wherefore_name.starts_with('&'))
+                .map(|doc| doc.wherefore_name.clone())
+                .collect();
             // `$=finish` is the module's own data section, not the importer's:
             // an absent one reads as undefined, never as the caller's.
             let importer_had_finish = self.env.contains_key("=finish");

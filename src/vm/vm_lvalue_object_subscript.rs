@@ -75,7 +75,8 @@ impl Interpreter {
         index: &Value,
         next_positional: bool,
     ) -> Result<Option<Value>, RuntimeError> {
-        let returned = self.call_method_with_values(target, accessor, vec![index.clone()])?;
+        let returned =
+            self.try_compiled_method_or_interpret(target, accessor, vec![index.clone()])?;
         // An `is rw` accessor hands its location back as a `Proxy`: the next
         // subscript addresses what it FETCHes to -- a container, or another
         // object serving its own `AT-KEY`/`AT-POS` (Red's JSON items).

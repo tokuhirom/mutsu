@@ -26,6 +26,7 @@ mod role_body_outer_refs;
 mod sigilless_given_tag;
 mod stmt_pool_closures;
 mod upvalue_index_fuse;
+pub use upvalue_index_fuse::UpvalueKey;
 
 pub(crate) use attribute_decl::{AttrDeclChunks, CompiledAttrDecl};
 
@@ -1024,6 +1025,13 @@ pub(crate) enum VarTraitCtl {
     SeedStash,
     /// Pops the pushed value and restores it when it is defined.
     SeedRestore,
+    /// Copies the custom descriptor of the static cell named by constant
+    /// `from_idx` (its slot `from_slot`) onto the variable's container
+    /// (ADR-20492 §5.4).
+    CloneDescriptor {
+        from_idx: u32,
+        from_slot: Option<u32>,
+    },
 }
 
 /// What a call site knows statically about its arguments (`CallFunc`'s
@@ -3457,6 +3465,22 @@ pub(crate) enum OpCode {
     /// #19975); anything else reads the upvalue and indexes it exactly as the
     /// unfused pair does.
     KeyUpvalue { index: u32, name_idx: u32 },
+    /// [`Self::KeyUpvalue`] whose key is one local read or one constant,
+    /// `%var{$k}` / `%var<k>`, fused in too: the op reads the key where it
+    /// lives instead of having it pushed. Stack: `[] → [value]`.
+    ///
+    /// A pushed `Str` key is a clone, and a clone of a constant's (or of a
+    /// local holding a constant's) string bumps one reference count that every
+    /// thread running the same code shares, so threads reading one captured
+    /// hash serialized on that count's cache line (#21212). Reading the key in
+    /// place leaves it untouched. Whenever the key is not read in place the op
+    /// pushes it exactly as the skipped `GetLocal` / `LoadConst` would and
+    /// continues as `KeyUpvalue`.
+    KeyUpvalueAt {
+        index: u32,
+        name_idx: u32,
+        key: UpvalueKey,
+    },
     /// Preserve an existing scalar cell in a List when indexing for `.VAR`.
     /// Other subscripts use the ordinary Index semantics.
     IndexVarRef { is_positional: bool },
@@ -6708,7 +6732,7 @@ fn body_bind_source_slots<'a>(
 ) -> Vec<u32> {
     let mut slots = Vec::new();
     for stmt in body_stmts {
-        let Stmt::SyntheticBlock(inner) = stmt else {
+        let (Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner)) = stmt else {
             continue;
         };
         if !crate::ast::var_marks::is_bind_group(inner) {
@@ -11924,6 +11948,7 @@ impl CompiledCode {
             OpCode::GetUpvalue { name_idx: idx, .. }
             | OpCode::IndexUpvalue { name_idx: idx, .. }
             | OpCode::KeyUpvalue { name_idx: idx, .. }
+            | OpCode::KeyUpvalueAt { name_idx: idx, .. }
             | OpCode::GetGlobal(idx)
             | OpCode::GetLexFree { name_idx: idx, .. }
             | OpCode::GetGlobalDeferred(idx)

@@ -31,7 +31,8 @@ impl Interpreter {
                     wildcard_handles: Vec::new(),
                     alias_attributes: HashSet::new(),
                     class_level_attrs: ValueMap::default(),
-                }.into(),
+                }
+                .into(),
             );
         }
         Some(
@@ -488,7 +489,10 @@ impl Interpreter {
             let mut attrs = HashMap::new();
             attrs.insert(
                 "value".to_string(),
-                crate::builtins::arith::posix_to_tai(&posix),
+                crate::builtins::arith::posix_to_tai(
+                    &posix,
+                    args.get(1).is_some_and(Value::truthy),
+                ),
             );
             return Some(Ok(Value::make_instance(Symbol::intern("Instant"), attrs)));
         }

@@ -483,6 +483,14 @@ impl Interpreter {
                 ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } => {
                     native_kind.is_none()
                 }
+                // An `@`/`%` variable holds an Array/Hash, no Scalar: the
+                // general binder refuses it with `X::Parameter::RW` (#20838).
+                _ if Self::is_sigilless_assignable_aggregate(
+                    &arg.unwrap_varref().deref_container(),
+                ) =>
+                {
+                    false
+                }
                 _ => match arg.varref_slot() {
                     Some(slot) if slot != u32::MAX => match native_kind {
                         Some("int") => {
