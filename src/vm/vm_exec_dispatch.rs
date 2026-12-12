@@ -1712,6 +1712,16 @@ impl Interpreter {
                     )
                 };
                 if let Some(constraint) = scalar_constraint {
+                    // A native scalar holds no type object: a `Nil` or type
+                    // object stored from a closure fails the unbox, as the
+                    // SetLocal store does (#21396).
+                    if !is_bind_ctx
+                        && !is_rebind
+                        && !self.vardecl_context().get()
+                        && let Some(err) = self.native_store_unbox_refusal(&constraint, &val)
+                    {
+                        return Err(err);
+                    }
                     // A Nil ASSIGNED to a typed scalar resets it to its type
                     // object (`my Str $x = "a"; $x = Nil` leaves `$x === Str`),
                     // mirroring `exec_set_local_op`'s STORE-time reset. This
