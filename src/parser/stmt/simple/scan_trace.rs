@@ -21,8 +21,11 @@ pub(in crate::parser) fn trace_scan_gap(
     let Some(facts) = crate::compile_time_loader::loaded_facts(module, import_tags, site) else {
         return;
     };
-    let loaded: std::collections::HashSet<String> =
-        facts.exports.into_iter().map(|export| export.name).collect();
+    let loaded: std::collections::HashSet<String> = facts
+        .exports
+        .into_iter()
+        .map(|export| export.name)
+        .collect();
     for name in scanned.iter().filter(|name| !loaded.contains(*name)) {
         crate::trace::trace_log!("scan", "scan-only export of {module}: {name}");
     }
