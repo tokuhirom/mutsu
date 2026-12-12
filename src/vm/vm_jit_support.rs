@@ -84,6 +84,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             // a captured array in a loop (`@alias[$i +& 255]`) ran interpreted.
             | OpCode::IndexUpvalue { .. }
             | OpCode::KeyUpvalue { .. }
+            | OpCode::KeyUpvalueAt { .. }
             | OpCode::GetLexFree { .. }
             // Variable writes / declarations
             | OpCode::SetGlobal(_)

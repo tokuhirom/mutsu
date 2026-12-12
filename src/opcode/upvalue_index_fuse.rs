@@ -5,6 +5,16 @@
 //! container.
 use super::*;
 
+/// Where [`OpCode::KeyUpvalueAt`] reads its key: the one op the subscript
+/// was, folded into the subscript op.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub enum UpvalueKey {
+    /// `GetLocal(slot)`.
+    Local(u32),
+    /// `LoadConst(idx)`.
+    Const(u32),
+}
+
 /// The most ops a fused subscript may span. A subscript that long is no
 /// longer the hot shape this fusion is for.
 const MAX_SUBSCRIPT_OPS: usize = 8;
@@ -29,10 +39,13 @@ impl CompiledCode {
     /// `GetUpvalue { index, name_idx }` at `p`, and whose subscript up to the
     /// `Index` at `q` is pure subscript ops only, into `Jump(p + 1)` at `p`
     /// and `IndexUpvalue { index, name_idx }` (positional) or
-    /// `KeyUpvalue { index, name_idx }` (associative) at `q`. The rewrite is in
-    /// place, so no op moves and no jump target changes. The compiler records
-    /// a candidate only for a single-op variable read, so control enters the
-    /// span only at `p`; the pure ops hold no jump either.
+    /// `KeyUpvalue { index, name_idx }` (associative) at `q`. An associative
+    /// subscript that is a single `GetLocal` / `LoadConst` is folded in too:
+    /// `Jump(q)` at `p` skips it and `q` becomes `KeyUpvalueAt`, which reads
+    /// the key in place (#21212). The rewrite is in place, so no op moves and
+    /// no jump target changes. The compiler records a candidate only for a
+    /// single-op variable read, so control enters the span only at `p`; the
+    /// pure ops hold no jump either.
     // Cost: O(c * MAX_SUBSCRIPT_OPS), c = candidates.
     pub(crate) fn fuse_upvalue_index_reads(&mut self) {
         let candidates = std::mem::take(&mut self.upvalue_index_candidates);
@@ -57,15 +70,29 @@ impl CompiledCode {
                     Some(d.checked_sub(pops)? + pushes)
                 });
             }
-            let fused_at = (depth == Some(1)).then_some(q);
-            if let Some(q) = fused_at {
-                self.ops[p] = OpCode::Jump((p + 1) as i32);
-                self.ops[q] = if is_positional {
-                    OpCode::IndexUpvalue { index, name_idx }
-                } else {
-                    OpCode::KeyUpvalue { index, name_idx }
-                };
+            if depth != Some(1) {
+                continue;
             }
+            let key = match (is_positional, q - p, &self.ops[p + 1]) {
+                (false, 2, OpCode::GetLocal(slot)) => Some(UpvalueKey::Local(*slot)),
+                (false, 2, OpCode::LoadConst(idx)) => Some(UpvalueKey::Const(*idx)),
+                _ => None,
+            };
+            if let Some(key) = key {
+                self.ops[p] = OpCode::Jump(q as i32);
+                self.ops[q] = OpCode::KeyUpvalueAt {
+                    index,
+                    name_idx,
+                    key,
+                };
+                continue;
+            }
+            self.ops[p] = OpCode::Jump((p + 1) as i32);
+            self.ops[q] = if is_positional {
+                OpCode::IndexUpvalue { index, name_idx }
+            } else {
+                OpCode::KeyUpvalue { index, name_idx }
+            };
         }
     }
 }
@@ -119,9 +146,49 @@ mod tests {
                 is_positional: false,
             },
         ]);
-        assert!(matches!(ops[0], OpCode::Jump(1)));
+        assert!(matches!(ops[0], OpCode::Jump(2)));
         assert!(matches!(
             ops[2],
+            OpCode::KeyUpvalueAt {
+                index: 0,
+                name_idx: 4,
+                key: UpvalueKey::Local(1),
+            }
+        ));
+        let ops = fused(vec![
+            OpCode::GetUpvalue {
+                index: 0,
+                name_idx: 4,
+            },
+            OpCode::LoadConst(7),
+            OpCode::Index {
+                is_positional: false,
+            },
+        ]);
+        assert!(matches!(ops[0], OpCode::Jump(2)));
+        assert!(matches!(
+            ops[2],
+            OpCode::KeyUpvalueAt {
+                key: UpvalueKey::Const(7),
+                ..
+            }
+        ));
+        // A computed key keeps the key on the stack.
+        let ops = fused(vec![
+            OpCode::GetUpvalue {
+                index: 0,
+                name_idx: 4,
+            },
+            OpCode::GetLocal(1),
+            OpCode::LoadConst(5),
+            OpCode::Add,
+            OpCode::Index {
+                is_positional: false,
+            },
+        ]);
+        assert!(matches!(ops[0], OpCode::Jump(1)));
+        assert!(matches!(
+            ops[4],
             OpCode::KeyUpvalue {
                 index: 0,
                 name_idx: 4

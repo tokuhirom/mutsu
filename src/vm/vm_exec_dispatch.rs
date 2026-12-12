@@ -5002,6 +5002,17 @@ impl Interpreter {
                 self.exec_key_upvalue_op(code, *index, *name_idx)?;
                 *ip += 1;
             }
+            // Cost: O(1) expected for a snapshot hit (#21212); otherwise as
+            // the key's `GetLocal` / `LoadConst`, then `GetUpvalue` and
+            // `Index`.
+            OpCode::KeyUpvalueAt {
+                index,
+                name_idx,
+                key,
+            } => {
+                self.exec_key_upvalue_at_op(code, *index, *name_idx, *key)?;
+                *ip += 1;
+            }
             // Cost: O(1).
             OpCode::WrapGroupedRoleArg => {
                 self.exec_wrap_grouped_role_arg_op();

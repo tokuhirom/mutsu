@@ -260,6 +260,7 @@ impl Interpreter {
             | OpCode::IndexUpvalue { .. }
             | OpCode::IndexVarRef { .. }
             | OpCode::KeyUpvalue { .. }
+            | OpCode::KeyUpvalueAt { .. }
             | OpCode::Last(..)
             | OpCode::LastValue
             | OpCode::LoopControlLabelArg(..)

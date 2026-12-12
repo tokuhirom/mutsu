@@ -91,7 +91,8 @@ impl LightClosureShape {
             match op {
                 OpCode::GetUpvalue { index, .. }
                 | OpCode::IndexUpvalue { index, .. }
-                | OpCode::KeyUpvalue { index, .. } => upvalues.push(*index),
+                | OpCode::KeyUpvalue { index, .. }
+                | OpCode::KeyUpvalueAt { index, .. } => upvalues.push(*index),
                 OpCode::LexImportBuiltinOp { .. } => lex_import_ops = true,
                 OpCode::GetLocal(idx) if (*idx as usize) < cc.locals.len() => {}
                 OpCode::GetLocalDeferred(idx) if (*idx as usize) < cc.locals.len() => {
