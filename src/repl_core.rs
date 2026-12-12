@@ -90,7 +90,7 @@ pub(crate) fn process_line(
     // re-display the *previous* line's result as if the declaration had
     // returned it. Only the REPL re-enters `run` on one interpreter, so this
     // reset belongs here rather than in `run` itself.
-    interpreter.last_value.take();
+    interpreter.eval.last_value.take();
     interpreter.topic_state.last_topic_value.take();
     // The line's final statement is what the prompt displays, so it is a value
     // position rather than sink context — the same rule EVAL follows. Without
@@ -103,7 +103,7 @@ pub(crate) fn process_line(
             let display = if !output.is_empty() {
                 Some(output)
             } else if !had_output
-                && let Some(value) = interpreter.last_value.take()
+                && let Some(value) = interpreter.eval.last_value.take()
                 && !value.is_nil()
             {
                 let text = if let Ok(gist) =

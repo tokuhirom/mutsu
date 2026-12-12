@@ -404,7 +404,7 @@ impl Repl {
             Ok(_) => {
                 let output = self.interpreter.output().to_string();
                 self.interpreter.clear_output();
-                self.interpreter.last_value.take();
+                self.interpreter.eval.last_value.take();
                 output
             }
             Err(err) => {

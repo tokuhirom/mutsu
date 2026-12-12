@@ -265,7 +265,7 @@ impl Interpreter {
     pub(crate) fn emit_stderr(&mut self, text: &str) {
         let exposed = crate::grapheme_break::unescape_literal_marker(text);
         let text: &str = &exposed;
-        if self.nested_mode {
+        if self.eval.nested_mode {
             self.output_sink_mut().stderr_output.push_str(text);
         } else {
             eprint!("{}", text);
@@ -377,7 +377,7 @@ impl Interpreter {
         // `stderr_output` so the caller can inspect captured stderr.
         // Otherwise emit directly to the real stderr; if we also pushed
         // into `stderr_output`, the final flush would duplicate it.
-        if self.nested_mode {
+        if self.eval.nested_mode {
             self.output_sink_mut().stderr_output.push_str(&msg);
         } else {
             eprint!("{}", msg);

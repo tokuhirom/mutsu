@@ -68,9 +68,7 @@ impl Interpreter {
             env: flat_env.unwrap_or_else(|| self.env.clone()),
             io: self.io.fork_for_thread(),
             control: self.control.fork_for_thread(),
-            main_hidden_from_usage: self.main_hidden_from_usage.clone(),
-            explicit_run_main: self.explicit_run_main,
-            nested_mode: self.nested_mode,
+            eval: self.eval.fork_for_thread(),
             module: self.module.fork_for_thread(),
             dispatch: self.dispatch.fork_for_thread(),
             current_unit: self.current_unit,
@@ -100,7 +98,6 @@ impl Interpreter {
             regex_state: self.regex_state.fork_for_thread(),
             caches: self.caches.fork_for_thread(),
             pending_eval_context_routine: None,
-            repl_compiler: Default::default(),
             pending_runtime_name_writes: Vec::new(),
             threads: self.threads.fork_for_thread(),
             lexicals: self.lexicals.fork_for_thread(),
@@ -111,7 +108,6 @@ impl Interpreter {
             trait_mod_attr_writeback_value: None,
             caller_env_stack: Vec::new(),
             raku_cycle_guards: self.raku_cycle_guards.fork_for_thread(),
-            last_value: None,
             pending_local_updates: Vec::new(),
 
             // Merged VM execution registers (CP-3 collapse): a thread clone starts

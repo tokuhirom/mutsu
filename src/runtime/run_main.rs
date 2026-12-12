@@ -23,7 +23,7 @@ impl Interpreter {
     pub(crate) fn builtin_run_main(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // Program manages MAIN itself: suppress mutsu's implicit end-of-program
         // dispatch so MAIN is not run a second time.
-        self.explicit_run_main = true;
+        self.eval.explicit_run_main = true;
         let main = args.first().cloned().unwrap_or(Value::NIL);
         let mainline = args.get(1).cloned().unwrap_or(Value::NIL);
 
