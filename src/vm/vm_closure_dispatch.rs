@@ -931,6 +931,7 @@ impl Interpreter {
                         crate::runtime::types::CalleeArgsUsage {
                             reads: Some((cc.reads_args_array, cc.reads_args_hash)),
                             is_block: !cc.is_routine,
+                            caller_topic_readonly: false,
                         }
                     )
                 )

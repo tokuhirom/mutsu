@@ -111,6 +111,11 @@ fn legacy_has_plain_positional_param(params: &[String]) -> bool {
 pub(crate) struct CalleeArgsUsage {
     pub(crate) reads: Option<(bool, bool)>,
     pub(crate) is_block: bool,
+    /// The caller's `$_` was marked read-only when the call was made (a
+    /// `for` loop's topic over plain values), read before the callee's frame
+    /// cleared the mark: an `is rw` parameter refuses the bare topic value a
+    /// call site hands over for it (#20827).
+    pub(crate) caller_topic_readonly: bool,
 }
 
 struct FunctionBindingOptions<'a> {
@@ -124,6 +129,8 @@ struct FunctionBindingOptions<'a> {
     /// otherwise the call writes none, and an `@_` its nested code reads is
     /// the enclosing routine's (#14024).
     is_block: bool,
+    /// See [`CalleeArgsUsage::caller_topic_readonly`].
+    caller_topic_readonly: bool,
 }
 
 
@@ -1016,6 +1023,7 @@ impl Interpreter {
             CalleeArgsUsage {
                 reads: reads_args_array.zip(reads_args_hash),
                 is_block: false,
+                caller_topic_readonly: false,
             },
             &[],
             &[],
@@ -1073,6 +1081,7 @@ impl Interpreter {
         let CalleeArgsUsage {
             reads: args_usage,
             is_block,
+            caller_topic_readonly,
         } = usage;
         self.bind_function_args_values_inner(
             param_defs,
@@ -1085,6 +1094,7 @@ impl Interpreter {
                 params_syms,
                 bind_self_lexical: false,
                 is_block,
+                caller_topic_readonly,
             },
         )
     }
@@ -1126,6 +1136,7 @@ impl Interpreter {
                 params_syms: &[],
                 bind_self_lexical: true,
                 is_block: false,
+                caller_topic_readonly: false,
             },
         )
     }
@@ -1176,6 +1187,7 @@ impl Interpreter {
             params_syms,
             bind_self_lexical,
             is_block,
+            caller_topic_readonly,
         } = options;
         let owns_args_array = !is_block
             || reads_args_array != Some(false)
@@ -3514,6 +3526,7 @@ impl Interpreter {
                         // writable topic always arrives as a `VarRef` or a cell.
                         if is_rw
                             && !arg_is_container_ref
+                            && caller_topic_readonly
                             && arg_source_name.as_deref() == Some("_")
                             && !args[positional_idx].is_varref()
                             && !matches!(args[positional_idx].view(), ValueView::Proxy { .. })
