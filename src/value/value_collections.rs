@@ -256,7 +256,7 @@ impl ArrayData {
     /// [`ArrayData::prepend_values`] and [`ArrayData::splice_live`].
     // Cost: O(1) when no front head offset is pending; otherwise O(e), e = live
     // elements (`compact_head` drains the dead prefix).
-    pub(crate) fn items_mut(&mut self) -> &mut Vec<Value> {
+    pub(in crate::value) fn items_mut(&mut self) -> &mut Vec<Value> {
         // Sync first: if native-side code wrote the buffer since the last
         // read, `items` is stale. Marking dirty without syncing would make
         // the next sync encode that stale cache back over the native bytes,

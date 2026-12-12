@@ -257,7 +257,7 @@ impl Interpreter {
             if let Some(()) = arr.with_array_mut(|gc, _| {
                 let data = crate::value::gc_data_mut(gc);
                 Self::autoviv_resize_tracking(data, idx, Value::package(Symbol::intern("Any")))
-                    .map(|()| data.items_mut()[idx] = value.clone())
+                    .map(|()| data.items_raw_mut()[idx] = value.clone())
                     .ok()
             }).flatten() {
                 self.env.insert_through(var_name.to_string(), arr);

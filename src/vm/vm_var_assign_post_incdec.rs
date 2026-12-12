@@ -933,7 +933,7 @@ impl Interpreter {
                             let fill = data.gap_fill(Self::native_fill_for_constraint(
                                 element_constraint_incdec.as_deref(),
                             ));
-                            Self::autoviv_resize(data.items_mut(), i + 1, fill)?;
+                            Self::autoviv_grow(data, i + 1, fill)?;
                             Value::assign_element_slot(&mut data[i], new_val.clone());
                             // Materialize the "all present" range before
                             // recording `i` as present, so a skipped
@@ -1179,7 +1179,7 @@ impl Interpreter {
                         // Record the write before growing, so only the grown
                         // gaps read as holes (`store_element`'s rule).
                         a.mark_initialized(i);
-                        Self::autoviv_resize(a.items_mut(), i + 1, fill)?;
+                        Self::autoviv_grow(a, i + 1, fill)?;
                         Value::assign_element_slot(&mut a[i], new_val.clone());
                         Ok(true)
                     } else {

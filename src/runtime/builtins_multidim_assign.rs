@@ -390,8 +390,8 @@ impl Interpreter {
                 }
                 ValueView::Array(array, _) => {
                     if let Ok(index) = index.to_string_value().parse::<usize>() {
-                        let items = unsafe { crate::value::gc_contents_mut(&array) }.items_mut();
-                        Self::autoviv_resize(
+                        let items = unsafe { crate::value::gc_contents_mut(&array) };
+                        Self::autoviv_grow(
                             items,
                             index + 1,
                             Value::package(crate::symbol::wk::any()),

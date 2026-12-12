@@ -58,8 +58,8 @@ impl Interpreter {
                     // autoviv-resize call site) instead of a raw `Value::NIL`
                     // -- `Nil` is no longer a hole sentinel, only
                     // `ArrayData::initialized` is.
-                    Self::autoviv_resize(
-                        data.items_mut(),
+                    Self::autoviv_grow(
+                        data,
                         i + 1,
                         Self::native_fill_for_constraint(None),
                     )?;

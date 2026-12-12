@@ -220,10 +220,10 @@ impl Interpreter {
             ValueView::Array(data, kind) => {
                 let mut rebuilt = ArrayData::clone(&data);
                 let items = rebuilt.take_items();
-                *rebuilt.items_mut() = items
+                rebuilt.replace_items_raw(items
                     .iter()
                     .map(|item| self.expand_raku_leaves(item, active, depth + 1))
-                    .collect();
+                    .collect());
                 Value::array_with_kind(crate::gc::Gc::new(rebuilt), kind)
             }
             ValueView::Hash(map) => {
