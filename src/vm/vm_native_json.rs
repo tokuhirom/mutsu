@@ -118,7 +118,8 @@ impl Interpreter {
                 if !assoc && !positional {
                     return Ok(val.clone());
                 }
-                let Ok(listed) = self.call_method_with_values(val.clone(), "list", vec![]) else {
+                let Ok(listed) = self.try_compiled_method_or_interpret(val.clone(), "list", vec![])
+                else {
                     return Ok(val.clone());
                 };
                 let items: Vec<Value> = match listed.view() {
