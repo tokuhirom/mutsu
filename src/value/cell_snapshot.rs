@@ -43,7 +43,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use super::cell_publish::PUB_EMPTY;
 use super::container_lock::{ContainerStructGuard, multi_mutator_threads_live};
 use super::{ArrayData, ArrayKind, ContainerCell, HashData, Value, ValueView};
 
@@ -338,7 +337,7 @@ impl ContainerCell {
             return;
         }
         super::cell_snapshot_stats::record_slow_read(kind);
-        let counters = &self.snapshot_counters;
+        let counters = &self.extras_or_init().snapshot_counters;
         let reads = counters.slow_reads.fetch_add(1, Ordering::Relaxed) + 1;
         if reads < counters.next_attempt.load(Ordering::Relaxed) {
             return;
@@ -368,7 +367,6 @@ impl ContainerCell {
         if is_snapshot_word(current) && !snapshot_is_stale(current) {
             return;
         }
-        debug_assert!(current == PUB_EMPTY || is_snapshot_word(current));
         // Each arm checks eligibility and the threshold before copying.
         // `seen` is read before the copy is taken: the stripes held above
         // exclude every writer of the node anyway, but a bump that raced in
@@ -443,12 +441,9 @@ impl ContainerCell {
         }
         let unlinked = self.published.swap(addr | N::TAG, Ordering::AcqRel);
         retire_word(unlinked);
-        self.snapshot_counters
-            .slow_reads
-            .store(0, Ordering::Relaxed);
-        self.snapshot_counters
-            .next_attempt
-            .store(0, Ordering::Relaxed);
+        let counters = &self.extras_or_init().snapshot_counters;
+        counters.slow_reads.store(0, Ordering::Relaxed);
+        counters.next_attempt.store(0, Ordering::Relaxed);
     }
 
     /// Whether `reads` slow reads pay for copying a node of `len` entries;
@@ -457,7 +452,8 @@ impl ContainerCell {
     fn threshold_met(&self, reads: u32, len: usize) -> bool {
         let threshold = rebuild_threshold(len);
         if reads < threshold {
-            self.snapshot_counters
+            self.extras_or_init()
+                .snapshot_counters
                 .next_attempt
                 .store(threshold, Ordering::Relaxed);
             return false;
@@ -484,7 +480,7 @@ mod tests {
 
     #[test]
     fn snapshot_words_are_not_values_or_sentinels() {
-        assert!(!is_snapshot_word(PUB_EMPTY));
+        assert!(!is_snapshot_word(super::super::cell_publish::PUB_EMPTY));
         assert!(!is_snapshot_word(Value::Int(7).nanbox_bits()));
         assert!(is_snapshot_word(0x1000 | ARRAY_TAG));
         assert!(is_snapshot_word(0x1000 | HASH_TAG));

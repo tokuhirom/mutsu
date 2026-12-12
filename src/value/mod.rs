@@ -622,6 +622,7 @@ pub(crate) mod capture_text;
 pub(crate) mod cell_bound;
 pub(crate) mod cell_descriptor_hook;
 pub(crate) mod cell_edit;
+mod cell_meta;
 pub(crate) use cell_edit::PlaceMut;
 pub(crate) mod cell_publish;
 pub(crate) mod cell_snapshot;
@@ -1225,69 +1226,44 @@ pub struct ContainerCell {
     /// [`ContainerCell::lock`] / [`ContainerCell::get_mut`], which keep
     /// `published` in step with it (ADR-8069, `cell_publish`).
     slot: Mutex<Value>,
-    /// A lock-free copy of `slot` for cross-thread readers, when the value is
-    /// a payload-free word (ADR-8069 slice 1, `cell_publish`).
+    /// The bits of `slot`'s word, a snapshot word or a sentinel (ADR-8069
+    /// and its `bound` amendment, folded into one word by #21146;
+    /// `cell_publish`). A payload-free word is read back as the cell's value
+    /// once a second mutator thread exists; any other value's bits are only
+    /// compared, so a holder of a value can ask "does the cell still hold
+    /// this?" without the mutex (`cell_bound`).
     published: std::sync::atomic::AtomicU64,
-    /// The bits of `slot`'s word, whatever it holds, so a holder of a value
-    /// can ask "does the cell still hold this?" without the mutex
-    /// (`cell_bound`). Only ever compared, never turned back into a value.
-    bound: std::sync::atomic::AtomicU64,
-    /// When to publish a snapshot of the array this cell holds (ADR-18637 S3,
-    /// `cell_snapshot`).
-    snapshot_counters: cell_snapshot::SnapshotCounters,
-    constraint: Mutex<Option<Arc<CellConstraint>>>,
-    /// A mutable QuantHash weight is lvalue-like but not an ordinary stored
-    /// element: zero removes its key.  Views such as `.values` use this marker
-    /// so generic consumers can retain the lvalue without flattening that
-    /// operation into a normal cell store.
-    quanthash_weight: Mutex<Option<QuantHashWeightRef>>,
-    /// Why assignment through this cell is refused, encoded by
-    /// [`encode_readonly_kind`]; 0 when it is writable.
+    /// The cell's name, readonly code and flags, and the side box holding
+    /// the fields almost no cell gives a value: the `of`-constraint, the
+    /// QuantHash weight, the `is default` value and the snapshot counters
+    /// (ADR-19505 option C, #21146; `cell_meta`).
     ///
-    /// Two shapes set it. An element BOUND to a bare value rather than to a
-    /// container (`%h.BIND-KEY($k, 42)`): raku stores the value itself there,
-    /// so a later assignment to that element dies with "Cannot assign to an
-    /// immutable value". And a *binding cell* (ADR-11142 §2.3): a variable
-    /// bound straight to a value (`my $x := 42`, `my $t := Int`) whose
-    /// readonly kind has to reach a writer in another frame, so it travels
-    /// with the binding instead of living in a name-keyed registry. Either way
-    /// the kind lives on the cell, so it travels with every holder of the cell
-    /// and disappears with it on delete/rebind. A captured variable's cell may
-    /// also hold [`DECIDED_WRITABLE`]: its declaring frame decided the binding
-    /// is writable (see [`Self::set_binding_decision`]).
-    readonly: std::sync::atomic::AtomicU8,
-    /// The container's `is default(...)` value, when it has one: what a `Nil`
-    /// store through this cell decays to (ADR-0049). Like the `of`-type, it is
-    /// part of rakudo's `$!descriptor`, so it belongs to the container rather
-    /// than to whichever name -- the declared variable, an `is rw` parameter, a
-    /// `for` alias -- a write happens to arrive through (#9831).
-    default: Mutex<Option<Value>>,
-    /// The variable the container was declared as (`$a`), when a promotion
-    /// site knew it: rakudo's `$!descriptor.name`, which `.VAR.name` reports
-    /// through every alias of the container -- an `is rw` / `is raw` / `\x`
-    /// parameter included (#11196). Set once, by the first site that names it.
-    name: std::sync::OnceLock<crate::symbol::Symbol>,
-    /// Set by the site that created this cell from a variable's own slot, once
-    /// it had looked at the variable's declaration and found it untyped: the
-    /// container is a plain boxed Scalar, never a native-integer one (#12007).
-    /// Unset means *unknown*, not *native* -- a cell made anywhere else, or
-    /// from an alias, says nothing, because "no `of`-type" is what an untyped
-    /// variable's cell and a native variable's cell both look like. Only the
-    /// integer atomics read it ([`ContainerCell::is_declared_untyped`]).
-    declared_untyped: std::sync::atomic::AtomicBool,
-    /// Set when the cell's `of`-type is a native one (`byte`, `int`, `num`,
-    /// `str`, ...): a native variable's container is distinguishable from a
-    /// boxed one for multi dispatch (ADR-15309). Read without taking the
-    /// `constraint` lock, so the dispatcher's per-argument probe is one relaxed
-    /// atomic load for every cell that is not native.
-    native_typed: std::sync::atomic::AtomicBool,
-    /// Set (never cleared) before `quanthash_weight`, `default` or the
-    /// constraint's descriptor hook (ADR-20492) is first given a value. While
-    /// it is unset all three are `None`, so the cycle
-    /// collector's per-drop acyclicity check
-    /// (`<ContainerCell as Trace>::currently_acyclic`) skips their locks:
-    /// almost no cell ever has any (#19323).
-    side_edges: std::sync::atomic::AtomicBool,
+    /// The readonly code says why assignment through this cell is refused
+    /// ([`encode_readonly_kind`]; 0 when it is writable). Two shapes set it.
+    /// An element BOUND to a bare value rather than to a container
+    /// (`%h.BIND-KEY($k, 42)`): raku stores the value itself there, so a later
+    /// assignment to that element dies with "Cannot assign to an immutable
+    /// value". And a *binding cell* (ADR-11142 §2.3): a variable bound straight
+    /// to a value (`my $x := 42`, `my $t := Int`) whose readonly kind has to
+    /// reach a writer in another frame, so it travels with the binding instead
+    /// of living in a name-keyed registry. A captured variable's cell may also
+    /// hold [`DECIDED_WRITABLE`] (see [`Self::set_binding_decision`]).
+    ///
+    /// The `is default(...)` value is what a `Nil` store through this cell
+    /// decays to (ADR-0049); like the `of`-type it is part of rakudo's
+    /// `$!descriptor`, so it belongs to the container (#9831). The name is the
+    /// variable the container was declared as (`$a`), rakudo's
+    /// `$!descriptor.name`, which `.VAR.name` reports through every alias
+    /// (#11196); the first site that names it wins. A QuantHash weight cell is
+    /// lvalue-like but zero removes its key, so `.values` views keep the
+    /// marker. `DECLARED_UNTYPED` is set by the site that made the cell from a
+    /// variable's own slot after finding it untyped (#12007); unset means
+    /// unknown. `NATIVE_TYPED` is set when the `of`-type is native
+    /// (ADR-15309). `SIDE_EDGES` is set (never cleared) before the QuantHash
+    /// weight, the default or the constraint's descriptor hook (ADR-20492) is
+    /// first given a value, so the cycle collector's acyclicity check skips
+    /// their locks (#19323).
+    meta: cell_meta::CellMeta,
 }
 
 #[derive(Debug, Clone)]
@@ -1344,36 +1320,58 @@ pub struct CellWhere {
 
 impl ContainerCell {
     pub fn new(value: Value) -> Self {
-        let bound = std::sync::atomic::AtomicU64::new(value.nanbox_bits());
+        let published = std::sync::atomic::AtomicU64::new(value.nanbox_bits());
         Self {
             slot: Mutex::new(value),
-            published: std::sync::atomic::AtomicU64::new(cell_publish::PUB_EMPTY),
-            bound,
-            snapshot_counters: cell_snapshot::SnapshotCounters::default(),
-            constraint: Mutex::new(None),
-            quanthash_weight: Mutex::new(None),
-            readonly: std::sync::atomic::AtomicU8::new(0),
-            default: Mutex::new(None),
-            name: std::sync::OnceLock::new(),
-            declared_untyped: std::sync::atomic::AtomicBool::new(false),
-            native_typed: std::sync::atomic::AtomicBool::new(false),
-            side_edges: std::sync::atomic::AtomicBool::new(false),
+            published,
+            meta: cell_meta::CellMeta::new(),
         }
     }
 
-    /// Whether `quanthash_weight` or `default` may hold a value (see
-    /// `side_edges`).
+    /// The side box, if the cell has one (`cell_meta`).
+    // Cost: O(1).
+    #[inline]
+    fn extras(&self) -> Option<&cell_meta::CellExtras> {
+        self.meta.extras()
+    }
+
+    /// The word holding the side box, through `&mut`.
+    // Cost: O(1).
+    fn meta_mut(&mut self) -> &mut cell_meta::CellMeta {
+        &mut self.meta
+    }
+
+    /// The side box, allocated first if the cell has none.
+    // Cost: O(1); one allocation the first time.
+    fn extras_or_init(&self) -> &cell_meta::CellExtras {
+        self.meta.extras_or_init()
+    }
+
+    /// The cell's `of`-constraint record, if it has one.
+    // Cost: O(1); one lock when the cell has a side box.
+    fn constraint_arc(&self) -> Option<Arc<CellConstraint>> {
+        self.extras()?.constraint.lock().unwrap().clone()
+    }
+
+    /// Store `constraint` as the cell's `of`-constraint record.
+    // Cost: O(1); one allocation when the cell has no side box yet.
+    fn set_constraint(&self, constraint: CellConstraint) {
+        self.note_constraint_type(&constraint.ty);
+        *self.extras_or_init().constraint.lock().unwrap() = Some(Arc::new(constraint));
+    }
+
+    /// Whether the QuantHash weight or the default may hold a value (see
+    /// `meta`'s `SIDE_EDGES`).
     // Cost: O(1).
     #[inline]
     pub(crate) fn may_have_side_edges(&self) -> bool {
-        self.side_edges.load(std::sync::atomic::Ordering::Acquire)
+        self.meta.bits() & cell_meta::SIDE_EDGES != 0
     }
 
     // Cost: O(1).
     #[inline]
     fn note_side_edge(&self) {
-        self.side_edges
-            .store(true, std::sync::atomic::Ordering::Release);
+        self.meta.set_flag(cell_meta::SIDE_EDGES, true);
     }
 
     /// Record that this cell was made from a variable declared without a type
@@ -1381,22 +1379,20 @@ impl ContainerCell {
     /// is not an `of` constraint and no store path consults it.
     // Cost: O(1).
     pub fn mark_declared_untyped(&self) {
-        self.declared_untyped
-            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.meta.set_flag(cell_meta::DECLARED_UNTYPED, true);
     }
 
     /// Whether the site that made this cell saw its variable declared untyped.
     // Cost: O(1).
     pub fn is_declared_untyped(&self) -> bool {
-        self.declared_untyped
-            .load(std::sync::atomic::Ordering::Relaxed)
+        self.meta.bits() & cell_meta::DECLARED_UNTYPED != 0
     }
 
     /// Whether this cell's `of`-type is a native type (ADR-15309).
-    // Cost: O(1), one relaxed atomic load.
+    // Cost: O(1), one atomic load (two for a cell with a side box).
     #[inline]
     pub fn is_native_typed(&self) -> bool {
-        self.native_typed.load(std::sync::atomic::Ordering::Relaxed)
+        self.meta.bits() & cell_meta::NATIVE_TYPED != 0
     }
 
     /// The native `of`-type name of this cell, `None` unless it is native.
@@ -1405,18 +1401,14 @@ impl ContainerCell {
         if !self.is_native_typed() {
             return None;
         }
-        self.constraint
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|c| c.ty.clone())
+        self.constraint_arc().map(|c| c.ty.clone())
     }
 
     /// Record the native marker for the `of`-type just stored on this cell.
     fn note_constraint_type(&self, type_name: &str) {
-        self.native_typed.store(
+        self.meta.set_flag(
+            cell_meta::NATIVE_TYPED,
             crate::native_types::native_family(type_name).is_some(),
-            std::sync::atomic::Ordering::Relaxed,
         );
     }
 
@@ -1425,23 +1417,20 @@ impl ContainerCell {
     /// any alias it later reaches).
     // Cost: O(1).
     pub fn name_once(&self, name: crate::symbol::Symbol) {
-        let _ = self.name.set(name);
+        self.meta.name_once(name);
     }
 
     /// The declared name of the variable this cell is the container of.
     // Cost: O(1).
     pub fn descriptor_name(&self) -> Option<crate::symbol::Symbol> {
-        self.name.get().copied()
+        cell_meta::name_of(self.meta.bits())
     }
 
     /// A cell holding a bare value bound into an element (see `readonly`).
     pub fn new_readonly(value: Value) -> Self {
         READONLY_CELL_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
         let cell = Self::new(value);
-        cell.readonly.store(
-            encode_readonly_kind(crate::ast::ReadonlyKind::Immutable),
-            std::sync::atomic::Ordering::Relaxed,
-        );
+        cell.store_readonly_code(encode_readonly_kind(crate::ast::ReadonlyKind::Immutable));
         cell
     }
 
@@ -1451,10 +1440,7 @@ impl ContainerCell {
     pub(crate) fn new_readonly_binding(value: Value, kind: crate::ast::ReadonlyKind) -> Self {
         READONLY_BINDING_CELL_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
         let cell = Self::new(value);
-        cell.readonly.store(
-            encode_readonly_kind(kind),
-            std::sync::atomic::Ordering::Relaxed,
-        );
+        cell.store_readonly_code(encode_readonly_kind(kind));
         cell
     }
 
@@ -1472,8 +1458,21 @@ impl ContainerCell {
     pub(crate) fn set_binding_decision(&self, kind: Option<crate::ast::ReadonlyKind>) {
         READONLY_BINDING_CELL_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
         let code = kind.map_or(DECIDED_WRITABLE, encode_readonly_kind);
-        self.readonly
-            .store(code, std::sync::atomic::Ordering::Relaxed);
+        self.store_readonly_code(code);
+    }
+
+    /// Store the readonly code (see `meta`).
+    // Cost: O(1) expected.
+    fn store_readonly_code(&self, code: u8) {
+        self.meta
+            .update(|bits| cell_meta::with_readonly(bits, code));
+    }
+
+    /// The readonly code (see `meta`).
+    // Cost: O(1).
+    #[inline]
+    fn readonly_code(&self) -> u8 {
+        cell_meta::readonly_of(self.meta.bits())
     }
 
     /// The writability this cell's declaring frame decided for the binding:
@@ -1481,7 +1480,7 @@ impl ContainerCell {
     /// readonly for `kind`. See [`Self::set_binding_decision`].
     // Cost: O(1).
     pub(crate) fn binding_decision(&self) -> Option<Option<crate::ast::ReadonlyKind>> {
-        match self.readonly.load(std::sync::atomic::Ordering::Relaxed) {
+        match self.readonly_code() {
             0 => None,
             DECIDED_WRITABLE => Some(None),
             code => Some(decode_readonly_kind(code)),
@@ -1492,7 +1491,7 @@ impl ContainerCell {
     /// writable.
     // Cost: O(1).
     pub(crate) fn readonly_kind(&self) -> Option<crate::ast::ReadonlyKind> {
-        decode_readonly_kind(self.readonly.load(std::sync::atomic::Ordering::Relaxed))
+        decode_readonly_kind(self.readonly_code())
     }
 
     /// Record the container's `is default(...)` value (see `default`).
@@ -1500,13 +1499,13 @@ impl ContainerCell {
     pub fn set_default(&self, value: Value) {
         CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
         self.note_side_edge();
-        *self.default.lock().unwrap() = Some(value);
+        *self.extras_or_init().default.lock().unwrap() = Some(value);
     }
 
     /// The container's `is default(...)` value, if it has one.
     // Cost: O(1).
     pub fn default_value(&self) -> Option<Value> {
-        self.default.lock().unwrap().clone()
+        self.extras()?.default.lock().unwrap().clone()
     }
 }
 
@@ -1550,7 +1549,7 @@ pub fn readonly_binding_cells_possible() -> bool {
     READONLY_BINDING_CELL_SEEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// [`ContainerCell::readonly`]'s code for a binding its declaring frame
+/// The cell's readonly code (kept in `ContainerCell::meta`) for a binding its declaring frame
 /// decided is writable (see [`ContainerCell::set_binding_decision`]). Not a
 /// `ReadonlyKind`: [`decode_readonly_kind`] maps it to `None`.
 const DECIDED_WRITABLE: u8 = 6;
@@ -1587,14 +1586,15 @@ pub fn register_quanthash_weight_ref(
 ) {
     CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
     cell.note_side_edge();
-    *cell.quanthash_weight.lock().unwrap() = Some(QuantHashWeightRef { source, key });
+    *cell.extras_or_init().quanthash_weight.lock().unwrap() =
+        Some(QuantHashWeightRef { source, key });
 }
 
 /// Return the dedicated QuantHash writeback information for `cell`, if any.
 pub fn quanthash_weight_ref(
     cell: &crate::gc::Gc<crate::value::ContainerCell>,
 ) -> Option<QuantHashWeightRef> {
-    cell.quanthash_weight.lock().unwrap().clone()
+    cell.extras()?.quanthash_weight.lock().unwrap().clone()
 }
 
 /// Record that the `ContainerRef` cell `cell` has the `of`-type `type_name`.
@@ -1603,14 +1603,13 @@ pub fn register_container_constraint(
     type_name: &str,
 ) {
     CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
-    cell.note_constraint_type(type_name);
-    *cell.constraint.lock().unwrap() = Some(Arc::new(CellConstraint {
+    cell.set_constraint(CellConstraint {
         ty: type_name.to_string(),
         element_of: None,
         assign_to: None,
         where_check: None,
         hook: None,
-    }));
+    });
 }
 
 /// Like [`register_container_constraint`], and the cell also enforces `check`,
@@ -1622,14 +1621,13 @@ pub fn register_container_where(
     check: CellWhere,
 ) {
     CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
-    cell.note_constraint_type(type_name);
-    *cell.constraint.lock().unwrap() = Some(Arc::new(CellConstraint {
+    cell.set_constraint(CellConstraint {
         ty: type_name.to_string(),
         element_of: None,
         assign_to: None,
         where_check: Some(std::sync::Arc::new(check)),
         hook: None,
-    }));
+    });
 }
 
 /// Like [`register_container_constraint`], but records the variable name the
@@ -1640,14 +1638,13 @@ pub fn register_container_constraint_named(
     name: &str,
 ) {
     CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
-    cell.note_constraint_type(type_name);
-    *cell.constraint.lock().unwrap() = Some(Arc::new(CellConstraint {
+    cell.set_constraint(CellConstraint {
         ty: type_name.to_string(),
         element_of: None,
         assign_to: Some(name.to_string()),
         where_check: None,
         hook: None,
-    }));
+    });
 }
 
 /// Record that `cell` is an ELEMENT of a container whose `of`-type is
@@ -1659,20 +1656,22 @@ pub fn register_element_constraint(
     owner: &str,
 ) {
     CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
-    cell.note_constraint_type(type_name);
-    *cell.constraint.lock().unwrap() = Some(Arc::new(CellConstraint {
+    cell.set_constraint(CellConstraint {
         ty: type_name.to_string(),
         element_of: Some(owner.to_string()),
         assign_to: None,
         where_check: None,
         hook: None,
-    }));
+    });
 }
 
 /// Name the container `cell` is an element of, when it is one and the promotion
 /// site recorded a better name than the bare sigil.
 pub fn retag_element_owner(cell: &crate::gc::Gc<crate::value::ContainerCell>, owner: &str) {
-    if let Some(c) = cell.constraint.lock().unwrap().as_mut()
+    let Some(extras) = cell.extras() else {
+        return;
+    };
+    if let Some(c) = extras.constraint.lock().unwrap().as_mut()
         && c.element_of.is_some()
     {
         Arc::make_mut(c).element_of = Some(owner.to_string());
@@ -1683,11 +1682,7 @@ pub fn retag_element_owner(cell: &crate::gc::Gc<crate::value::ContainerCell>, ow
 pub fn lookup_container_constraint(
     cell: &crate::gc::Gc<crate::value::ContainerCell>,
 ) -> Option<String> {
-    cell.constraint
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map(|c| c.ty.clone())
+    cell.constraint_arc().map(|c| c.ty.clone())
 }
 
 /// The class `.VAR` reports for a reflected cell: `Scalar`, or the native
@@ -1707,7 +1702,7 @@ pub(crate) fn container_view_class(
 pub fn lookup_cell_constraint(
     cell: &crate::gc::Gc<crate::value::ContainerCell>,
 ) -> Option<CellConstraint> {
-    cell.constraint.lock().unwrap().as_deref().cloned()
+    cell.constraint_arc().as_deref().cloned()
 }
 
 /// [`lookup_cell_constraint`] for a store, shared rather than copied: the
@@ -1719,7 +1714,11 @@ pub fn lookup_cell_constraint(
 pub fn lookup_cell_constraint_unless_trivial(
     cell: &crate::gc::Gc<crate::value::ContainerCell>,
 ) -> Option<Arc<CellConstraint>> {
-    let guard = cell.constraint.lock().unwrap_or_else(|e| e.into_inner());
+    let guard = cell
+        .extras()?
+        .constraint
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let c = guard.as_ref()?;
     if matches!(c.ty.as_str(), "Any" | "Mu") && c.where_check.is_none() && c.hook.is_none() {
         return None;
@@ -1727,26 +1726,23 @@ pub fn lookup_cell_constraint_unless_trivial(
     Some(Arc::clone(c))
 }
 
-/// Cells that have been made read-only via `Pair.freeze`. A frozen `ContainerRef`
-/// still reads its value normally but rejects any assignment with
+/// Mark a `ContainerRef` cell as frozen (read-only) — see `Pair.freeze`. A
+/// frozen cell still reads its value normally but rejects any assignment with
 /// `X::Assignment::RO`, matching `Pair.freeze`'s "removes the value from its
 /// Scalar container" semantics (the value can no longer be reassigned).
-static FROZEN_CONTAINER_CELLS: OnceLock<Mutex<HashSet<usize>>> = OnceLock::new();
-
-fn frozen_container_cells() -> &'static Mutex<HashSet<usize>> {
-    FROZEN_CONTAINER_CELLS.get_or_init(|| Mutex::new(HashSet::new()))
-}
-
-/// Mark a `ContainerRef` cell as frozen (read-only) — see `Pair.freeze`.
+///
+/// The mark lives on the cell (`meta`'s `FROZEN`). It used to be the cell's
+/// address in a process-wide set, which a later cell allocated at a freed
+/// frozen cell's address inherited (#21146).
+// Cost: O(1).
 pub fn mark_container_frozen(cell: &crate::gc::Gc<crate::value::ContainerCell>) {
-    let ptr = crate::gc::Gc::as_ptr(cell) as usize;
-    frozen_container_cells().lock().unwrap().insert(ptr);
+    cell.meta.set_flag(cell_meta::FROZEN, true);
 }
 
 /// Whether the given `ContainerRef` cell has been frozen (read-only).
+// Cost: O(1).
 pub fn is_container_frozen(cell: &crate::gc::Gc<crate::value::ContainerCell>) -> bool {
-    let ptr = crate::gc::Gc::as_ptr(cell) as usize;
-    frozen_container_cells().lock().unwrap().contains(&ptr)
+    cell.meta.bits() & cell_meta::FROZEN != 0
 }
 
 /// Build a fresh read-only (frozen) `ContainerRef` holding `value`, optionally

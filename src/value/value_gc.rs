@@ -609,13 +609,16 @@ impl Trace for super::ContainerCell {
         if let Ok(inner) = self.lock() {
             inner.gc_trace(visit);
         }
-        if let Ok(weight) = self.quanthash_weight.lock()
+        let Some(extras) = self.extras() else {
+            return;
+        };
+        if let Ok(weight) = extras.quanthash_weight.lock()
             && let Some(weight) = weight.as_ref()
         {
             weight.key.gc_trace(visit);
             weight.source.gc_trace(visit);
         }
-        if let Ok(d) = self.default.lock()
+        if let Ok(d) = extras.default.lock()
             && let Some(d) = d.as_ref()
         {
             d.gc_trace(visit);
@@ -623,7 +626,7 @@ impl Trace for super::ContainerCell {
         // A custom descriptor bound onto the cell (ADR-20492); only a cell
         // with a noted side edge can carry one.
         if self.may_have_side_edges()
-            && let Ok(c) = self.constraint.lock()
+            && let Ok(c) = extras.constraint.lock()
             && let Some(hook) = c.as_ref().and_then(|c| c.hook.as_ref())
         {
             hook.gc_trace(visit);
@@ -650,13 +653,16 @@ impl Trace for super::ContainerCell {
         }
         drop(inner);
         // Neither side field has ever been given a value: both are `None`
-        // without taking their locks (`ContainerCell::side_edges`).
+        // without taking their locks (`ContainerCell::meta`'s `SIDE_EDGES`).
         if !self.may_have_side_edges() {
             return true;
         }
-        matches!(self.quanthash_weight.try_lock(), Ok(w) if w.is_none())
-            && matches!(self.default.try_lock(), Ok(d) if d.is_none())
-            && matches!(self.constraint.try_lock(), Ok(c) if c.as_ref().is_none_or(|c| c.hook.is_none()))
+        let Some(extras) = self.extras() else {
+            return true;
+        };
+        matches!(extras.quanthash_weight.try_lock(), Ok(w) if w.is_none())
+            && matches!(extras.default.try_lock(), Ok(d) if d.is_none())
+            && matches!(extras.constraint.try_lock(), Ok(c) if c.as_ref().is_none_or(|c| c.hook.is_none()))
     }
 
     fn drop_gc_edges(&mut self) {
@@ -664,16 +670,18 @@ impl Trace for super::ContainerCell {
         if let Ok(inner) = self.get_mut() {
             *inner = Value::Nil;
         }
-        if let Ok(weight) = self.quanthash_weight.get_mut() {
-            *weight = None;
-        }
-        if let Ok(d) = self.default.get_mut() {
-            *d = None;
-        }
-        if let Ok(c) = self.constraint.get_mut()
-            && c.as_ref().is_some_and(|c| c.hook.is_some())
-        {
-            *c = None;
+        if let Some(extras) = self.meta_mut().extras_mut() {
+            if let Ok(weight) = extras.quanthash_weight.get_mut() {
+                *weight = None;
+            }
+            if let Ok(d) = extras.default.get_mut() {
+                *d = None;
+            }
+            if let Ok(c) = extras.constraint.get_mut()
+                && c.as_ref().is_some_and(|c| c.hook.is_some())
+            {
+                *c = None;
+            }
         }
     }
 }
