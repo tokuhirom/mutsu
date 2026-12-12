@@ -17,14 +17,17 @@ impl Interpreter {
                 self.resolve_code_var(crate::qualified::qualified_text("CORE", bare).as_str());
             return (!routine.is_nil()).then_some(routine);
         }
-        if matches!(rest, "Nil" | "IterationEnd")
-            || Self::is_builtin_type(rest)
-            || crate::known_types::is_known_type_constraint(rest)
-            || crate::rakuast::is_registered_type_object(rest)
-        {
-            return Some(self.resolve_indirect_type_name(rest));
+        // The setting's own object, never a program binding that shadows the
+        // name (`constant Int = 5` leaves `CORE::Int` the type).
+        match rest {
+            "Nil" => return Some(Value::NIL),
+            "IterationEnd" => return Some(Value::iteration_end()),
+            _ => {}
         }
-        None
+        (Self::is_builtin_type(rest)
+            || crate::known_types::is_known_type_constraint(rest)
+            || crate::rakuast::is_registered_type_object(rest))
+        .then(|| Value::package(Symbol::intern(rest)))
     }
 
     pub(crate) fn resolve_indirect_type_name(&self, name: &str) -> Value {
