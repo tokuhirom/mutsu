@@ -3057,6 +3057,7 @@ impl Interpreter {
                     inner.view(),
                     ValueView::Array(..)
                         | ValueView::LazyList(_)
+                        | ValueView::Seq(_)
                         | ValueView::Slip(_)
                         | ValueView::Range(..)
                         | ValueView::RangeExcl(..)
@@ -3185,6 +3186,7 @@ impl Interpreter {
                     inner.view(),
                     ValueView::Array(..)
                         | ValueView::LazyList(_)
+                        | ValueView::Seq(_)
                         | ValueView::Slip(_)
                         | ValueView::Range(..)
                         | ValueView::RangeExcl(..)
