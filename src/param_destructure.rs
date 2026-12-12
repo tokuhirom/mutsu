@@ -291,9 +291,9 @@ pub(crate) fn destructure_binds(
                         method_result
                     };
                     bind_stmts.push(crate::ast::var_marks::bound_decl_group(decl_stmt(
-                            sub.name.clone(),
-                            target_expr,
-                        )));
+                        sub.name.clone(),
+                        target_expr,
+                    )));
                 } else if sub.name.starts_with('@') {
                     bind_stmts.push(positional_bind_stmt(&sub.name, method_result));
                 } else {
@@ -524,10 +524,7 @@ fn positional_decl_stmt(sub: &crate::ast::ParamDef, value_expr: Expr) -> Stmt {
         || sub.sigilless
         || sub.traits.iter().any(|t| t == "rw" || t == "raw");
     if binds_container {
-        crate::ast::var_marks::bound_decl_group(decl_stmt(
-            name.clone(),
-            value_expr,
-        ))
+        crate::ast::var_marks::bound_decl_group(decl_stmt(name.clone(), value_expr))
     } else {
         decl_stmt(name.clone(), value_expr)
     }

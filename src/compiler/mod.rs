@@ -593,7 +593,13 @@ mod declaration_plan_tests {
             .body_plan
             .iter()
             .filter(|op| {
-                matches!(op, ClassBodyOp::Other { raw: Stmt::BindGroup(_), .. })
+                matches!(
+                    op,
+                    ClassBodyOp::Other {
+                        raw: Stmt::BindGroup(_),
+                        ..
+                    }
+                )
             })
             .count();
         assert_eq!(bind_groups, 1);
@@ -5007,10 +5013,7 @@ impl Compiler {
                         .get(i)
                         .is_some_and(|d| d.sigilless || d.traits.iter().any(|t| t == "rw")));
             let stmt = if actual_name.starts_with(['@', '%']) || rw_scalar_alias {
-                crate::ast::var_marks::bound_decl_group(decl_stmt(
-                    actual_name.clone(),
-                    value_expr,
-                ))
+                crate::ast::var_marks::bound_decl_group(decl_stmt(actual_name.clone(), value_expr))
             } else if actual_name == "_" {
                 bind_stmt(actual_name.clone(), value_expr)
             } else {

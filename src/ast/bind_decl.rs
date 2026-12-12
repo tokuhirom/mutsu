@@ -252,14 +252,28 @@ mod tests {
         ));
         // `my $x := $y`, `my @a := @b`, `my %h := %s`: a bound declaration.
         assert_eq!(
-            kind(decl("x", Expr::Var("y".to_string()), Some(BindKind::Scalar))),
+            kind(decl(
+                "x",
+                Expr::Var("y".to_string()),
+                Some(BindKind::Scalar)
+            )),
             "bind"
         );
-        assert_eq!(kind(decl("@a", Expr::ArrayVar("b".to_string()), None)), "bind");
-        assert_eq!(kind(decl("%h", Expr::HashVar("s".to_string()), None)), "bind");
+        assert_eq!(
+            kind(decl("@a", Expr::ArrayVar("b".to_string()), None)),
+            "bind"
+        );
+        assert_eq!(
+            kind(decl("%h", Expr::HashVar("s".to_string()), None)),
+            "bind"
+        );
         // `my $x := f`: neither, the declaration alone.
         assert_eq!(
-            kind(decl("x", Expr::BareWord("f".to_string()), Some(BindKind::Scalar))),
+            kind(decl(
+                "x",
+                Expr::BareWord("f".to_string()),
+                Some(BindKind::Scalar)
+            )),
             "decl"
         );
     }

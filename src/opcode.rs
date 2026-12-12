@@ -6718,9 +6718,7 @@ pub(crate) enum ClassBodyOp {
 /// line of its own (see [`CompiledTokenDeclPlan::source_line`]), only the
 /// `SetLine` marker immediately preceding it in the body does.
 pub(crate) fn class_body_plan(body: &[Stmt]) -> Vec<ClassBodyOp> {
-    let mut flattened: Vec<&Stmt> = crate::ast::scope_members(body)
-        .keep_bind_groups()
-        .collect();
+    let mut flattened: Vec<&Stmt> = crate::ast::scope_members(body).keep_bind_groups().collect();
     collect_nested_has_decl_stmts(body, &mut flattened);
     let mut decl_line: Option<i64> = None;
     flattened

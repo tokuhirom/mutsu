@@ -663,9 +663,8 @@ impl Compiler {
         // In particular, `$r := 0..2` is a bare Range slice selector; a plain
         // `=` store here would turn the temporary into a Scalar-wrapped Range
         // and misclassify the bound range as a single element.
-        let idx_decl = crate::ast::var_marks::bound_decl_group(
-            Self::init_decl(&idx_tmp, (**index).clone()),
-        );
+        let idx_decl =
+            crate::ast::var_marks::bound_decl_group(Self::init_decl(&idx_tmp, (**index).clone()));
         // A literal subscript can never turn into a slice selector at
         // runtime, so the `$idx ~~ Iterable` half folds to `False` and only
         // the element-itemization check remains live.
@@ -3786,7 +3785,9 @@ impl Compiler {
                 };
                 let pointy_param_name = match body.first() {
                     Some(Stmt::BindGroup(inner)) => param_name_of(inner),
-                    Some(crate::ast::sequence!(inner)) if inner.iter().any(is_pointy_native_decl) => {
+                    Some(crate::ast::sequence!(inner))
+                        if inner.iter().any(is_pointy_native_decl) =>
+                    {
                         param_name_of(inner)
                     }
                     Some(s @ Stmt::VarDecl { name, .. }) if is_pointy_native_decl(s) => {

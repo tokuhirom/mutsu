@@ -184,6 +184,9 @@ mod tests {
         assert!(matches!(members[0], Stmt::BindGroup(_)));
         // Without the request, the group is looked through like any sequence.
         assert_eq!(scope_members(&stmts).count(), 2);
-        assert!(matches!(scope_members(&stmts).next(), Some(Stmt::VarDecl { .. })));
+        assert!(matches!(
+            scope_members(&stmts).next(),
+            Some(Stmt::VarDecl { .. })
+        ));
     }
 }

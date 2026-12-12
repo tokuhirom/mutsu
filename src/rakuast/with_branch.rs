@@ -164,9 +164,7 @@ pub(crate) fn with_then_branch(
                 // An aggregate-sigil pattern (`-> % (:$k is rw)`) BINDS the value,
                 // so its elements alias the source rather than a copy.
                 with_body.push(if pname.starts_with(['@', '%']) {
-                    crate::ast::var_marks::bound_decl_group(
-                        unpack_target,
-                    )
+                    crate::ast::var_marks::bound_decl_group(unpack_target)
                 } else {
                     unpack_target
                 });
