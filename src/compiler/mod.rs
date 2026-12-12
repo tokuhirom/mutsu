@@ -1193,6 +1193,7 @@ pub(crate) mod nqp_forms;
 mod nqp_istype_site;
 mod nqp_lexical_forms;
 mod nqp_loop_control;
+mod nqp_native_operand;
 mod nqp_object_forms;
 mod nqp_p6_forms;
 mod nqp_storage_adopt;

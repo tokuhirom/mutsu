@@ -716,6 +716,42 @@ pub(crate) fn nqp_op_returns_int(op: &str) -> bool {
         )
 }
 
+/// Whether an `nqp::` op answers a native `num` (`add_n`, `atpos_n`,
+/// `numify`, ...).
+// Cost: O(n), n = bytes of the op name.
+pub(crate) fn nqp_op_returns_num(op: &str) -> bool {
+    !nqp_op_returns_int(op)
+        && (op.ends_with("_n") || matches!(op, "coerce_in" | "numify" | "nan" | "inf" | "neginf"))
+}
+
+/// The operand of a typed list op that is a native, and its kind: `'i'`,
+/// `'n'` or `'s'` (#21124).
+// Cost: O(1).
+pub(crate) fn nqp_value_operand_native(op: &str) -> Option<(usize, char)> {
+    match op {
+        "push_i" | "unshift_i" => Some((1, 'i')),
+        "push_n" | "unshift_n" => Some((1, 'n')),
+        "push_s" => Some((1, 's')),
+        "bindpos_i" => Some((2, 'i')),
+        "bindpos_n" => Some((2, 'n')),
+        "bindpos_s" => Some((2, 's')),
+        _ => None,
+    }
+}
+
+/// The `nqp::` op NQP converts a native of kind `from` to an `int` or `num`
+/// operand with; `None` when no conversion applies.
+// Cost: O(1).
+pub(crate) fn nqp_native_coerce_op(from: char, to: char) -> Option<&'static str> {
+    match (from, to) {
+        ('i', 'n') => Some("coerce_in"),
+        ('n', 'i') => Some("coerce_ni"),
+        ('s', 'i') => Some("coerce_si"),
+        ('s', 'n') => Some("numify"),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

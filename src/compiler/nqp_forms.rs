@@ -667,26 +667,6 @@ impl Compiler {
         }
     }
 
-    /// Whether a `str` operand of `push_s` / `bindpos_s` holds a native int
-    /// or num the op stringifies: an `nqp::` op returning a native int, or a
-    /// variable declared with a native int / num type.
-    // Cost: O(1) (one local-type lookup).
-    fn is_native_numeric_str_operand(&self, arg: &Expr) -> bool {
-        match arg {
-            Expr::Call { name, .. } => name
-                .as_str()
-                .strip_prefix("nqp::")
-                .is_some_and(crate::nqp_op_ids::nqp_op_returns_int),
-            Expr::Var(var) => self.local_types.get(var).is_some_and(|t| {
-                matches!(
-                    super::nqp_container_test::native_kind_of_type(t),
-                    Some('i' | 'n')
-                )
-            }),
-            _ => false,
-        }
-    }
-
     fn try_compile_nqp_value_op_plain(&mut self, name: &str, args: &[Expr]) -> bool {
         let Some(op) = name.strip_prefix(crate::symbol::NQP_OP_PREFIX) else {
             return false;
@@ -732,15 +712,9 @@ impl Compiler {
                 self.code.emit(OpCode::LoadConst(idx));
             } else {
                 self.with_call_arg_decl_slot(arg, |c| c.compile_expr(arg));
-                // NQP coerces a native int or num register to a native str
-                // for a `str` operand: an int-returning op's result, and a
-                // variable declared `int` / `num` (#21017), as TRIR does with
-                // `IntToStr`. A boxed `Int` stays an unboxing error.
-                if ((op == "push_s" && i == 1) || (op == "bindpos_s" && i == 2))
-                    && self.is_native_numeric_str_operand(arg)
-                {
-                    self.code.emit(OpCode::StrCoerce);
-                }
+                // NQP converts a typed list op's native operand of another
+                // kind at the call site (#21017, #21124).
+                self.emit_nqp_native_operand_coercion(op, i, arg);
             }
             // `nqp::bindpos($list, $i, $var)` binds the variable's container
             // itself, so a later assignment to `$var` shows in the slot
