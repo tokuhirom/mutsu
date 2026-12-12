@@ -71,6 +71,8 @@ fn an_alternation_of_literals_prefilters_on_first_characters() {
 
 #[test]
 fn identifier_and_name_are_lexeme_tokens_of_their_own_category() {
+    use super::{slang_hook_rule, slang_lexeme_rule};
+    use crate::parser::stmt::simple::{SlangModes, apply_slang_rule_override};
     for rule in ["identifier", "name"] {
         assert!(slang_lexeme_rule(rule));
         assert_eq!(slang_hook_rule(rule), Some(rule));
