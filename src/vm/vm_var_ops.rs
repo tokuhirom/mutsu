@@ -586,7 +586,10 @@ impl Interpreter {
     /// unless it was already handled, when a key subscript keys by its `.Str`
     /// (rakudo answers the message once handled). Any other index as is.
     // Cost: O(1), plus the message for a handled Failure key.
-    pub(super) fn failure_subscript(index: Value, is_positional: bool) -> Result<Value, RuntimeError> {
+    pub(super) fn failure_subscript(
+        index: Value,
+        is_positional: bool,
+    ) -> Result<Value, RuntimeError> {
         let probe = index.deref_container();
         if !crate::value::failure_class::is_failure_value(&probe) {
             return Ok(index);
