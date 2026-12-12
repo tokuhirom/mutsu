@@ -1031,7 +1031,11 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
 /// `tail_var` is the variable its body ends with, whose container is the
 /// value; `scope_container`, whether that is a scope variable's copy.
 // Cost: O(r), r = statements of `replay`.
-fn value_replay(mut replay: Vec<Stmt>, tail_var: Option<&str>, scope_container: bool) -> crate::ast::Expr {
+fn value_replay(
+    mut replay: Vec<Stmt>,
+    tail_var: Option<&str>,
+    scope_container: bool,
+) -> crate::ast::Expr {
     use crate::ast::Expr;
     // The unit variable it ends with: its pad container, which the
     // replay binds, is the value.
