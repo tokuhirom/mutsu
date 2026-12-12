@@ -636,6 +636,8 @@ impl Compiler {
                 }
             }
             Expr::PseudoStash(name) => {
+                let rewritten = self.block_relative_caller_stash(name);
+                let name = rewritten.as_ref().unwrap_or(name);
                 if !self.emit_lexical_stash(name) {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     self.code.emit(OpCode::GetPseudoStash(name_idx));
