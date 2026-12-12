@@ -8,7 +8,7 @@ use Slang::Tuxic;
 # overrides flip the parser's spaced-call / spaced-methodop modes for the
 # rest of this compilation unit — and only this unit.
 
-plan 11;
+plan 12;
 
 sub foo($a, $b) { $a * $b }
 is foo (3, 5), 15, 'spaced call passes the paren contents as an arg list';
@@ -46,3 +46,10 @@ is WithPrivate.new.pub, 42, 'spaced private methodop (self!m (args))';
 # applied to one parenthesized List (every Text::CSV test line).
 is (3 + 4, 7, 'imported function spaced call binds the arg list');
 ok (1, 'imported ok spaced call keeps its description');
+
+# A heredoc argument of a spaced method call: the slang's methodop reads the
+# arguments through the core parser, which cuts the heredoc's body out of the
+# text it continues in (Text::CSV's `Text::IO::String.new (q:to/EOC/)`).
+is "x".fmt (q:to/EOC/), "<x>\n", 'a spaced method call takes a heredoc argument';
+<%s>
+EOC

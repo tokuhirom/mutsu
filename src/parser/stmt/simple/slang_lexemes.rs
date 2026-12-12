@@ -116,3 +116,25 @@ pub(crate) fn extend_slang_name<'a>(
         Some(Err(e)) => Err(e),
     }
 }
+
+/// Whether the slang's overriding `methodop` token, run where a method name
+/// starts (`name_start`, after the `.` or `!`), takes the parenthesized
+/// arguments at `paren` (the `(` after whitespace): Slang::Tuxic's lets
+/// `.method (args)` be a call. `false` with no override, which leaves the stock
+/// "no space allowed" error; the core parser parses the arguments either way.
+// Cost: O(r), r = registered hook rules (none without a slang); plus
+// [`run_category`] when the token is overridden.
+pub(crate) fn slang_methodop_takes_spaced_args(
+    name_start: &str,
+    paren: &str,
+) -> Result<bool, PError> {
+    if !overrides("methodop") {
+        return Ok(false);
+    }
+    let paren_at = name_start.len() - paren.len();
+    match run_category(&["methodop"], name_start) {
+        Some(Ok((after, _))) => Ok(name_start.len() - after.len() > paren_at),
+        None => Ok(false),
+        Some(Err(e)) => Err(e),
+    }
+}

@@ -52,7 +52,7 @@ pub(crate) fn parse_production(rule: &str, text: &str) -> Result<Option<(usize, 
         Err(e) => return fatal_or_no_match(&e),
     };
     let node = production_node(&stmt).map_err(|e| e.message.to_string())?;
-    Ok(Some((text.len() - rest.len(), node)))
+    Ok(Some((crate::parser::consumed_len(text, rest), node)))
 }
 
 /// The `<blockoid>` core rule: the braces and statements at the start of `text`
@@ -85,7 +85,7 @@ fn statementlist_production(text: &str) -> Result<Option<(usize, Value)>, String
     let node =
         super::statements::statement_list(&names, &stmts).map_err(|e| e.message.to_string())?;
     Ok(Some((
-        text.len() - rest.len(),
+        crate::parser::consumed_len(text, rest),
         Value::rakuast(Box::new(node)),
     )))
 }
@@ -119,7 +119,10 @@ fn statement_production(text: &str) -> Result<Option<(usize, Value)>, String> {
     let Some(RakuAstFieldValue::Node(first)) = list.fields.first().map(|f| &f.value) else {
         return Err("slang shim: the statement has no node".to_string());
     };
-    Ok(Some((text.len() - rest.len(), first.clone())))
+    Ok(Some((
+        crate::parser::consumed_len(text, rest),
+        first.clone(),
+    )))
 }
 
 /// The `<arglist>` core rule: the arguments at the start of `text` as a
@@ -137,7 +140,7 @@ fn arglist_production(text: &str) -> Result<Option<(usize, Value)>, String> {
     let node = super::view::arg_list(&names, &exprs).map_err(|e| e.message.to_string())?;
     let mut node = Value::rakuast(Box::new(node));
     super::annotate_slang_production(&mut node, &shadowed_by_unit);
-    Ok(Some((text.len() - rest.len(), node)))
+    Ok(Some((crate::parser::consumed_len(text, rest), node)))
 }
 
 /// Whether the code around a production declares the routine `name`
@@ -168,7 +171,7 @@ fn for_expr_production(text: &str) -> Result<Option<(usize, Value)>, String> {
     let node = super::view::view_expr(&names, &expr).map_err(|e| e.message.to_string())?;
     let mut node = Value::rakuast(Box::new(node));
     super::annotate_slang_production(&mut node, &shadowed_by_unit);
-    Ok(Some((text.len() - rest.len(), node)))
+    Ok(Some((crate::parser::consumed_len(text, rest), node)))
 }
 
 /// The `<pointy-block>` core rule: a pointy block (`-> $x { ... }`) or a bare
@@ -181,7 +184,7 @@ fn pointy_block_production(text: &str) -> Result<Option<(usize, Value)>, String>
     let names = NameScope::default();
     let node = super::view::view_expr(&names, &expr).map_err(|e| e.message.to_string())?;
     Ok(Some((
-        text.len() - rest.len(),
+        crate::parser::consumed_len(text, rest),
         Value::rakuast(Box::new(node)),
     )))
 }
@@ -196,7 +199,7 @@ fn variable_production(text: &str) -> Result<Option<(usize, Value)>, String> {
     let names = NameScope::default();
     let node = super::view::view_expr(&names, &expr).map_err(|e| e.message.to_string())?;
     Ok(Some((
-        text.len() - rest.len(),
+        crate::parser::consumed_len(text, rest),
         Value::rakuast(Box::new(node)),
     )))
 }
@@ -212,7 +215,7 @@ fn trait_production(text: &str) -> Result<Option<(usize, Value)>, String> {
     let node =
         super::routine_source::trait_node(&names, &item).map_err(|e| e.message.to_string())?;
     Ok(Some((
-        text.len() - rest.len(),
+        crate::parser::consumed_len(text, rest),
         Value::rakuast(Box::new(node)),
     )))
 }
@@ -228,7 +231,7 @@ fn signature_production(text: &str) -> Result<Option<(usize, Value)>, String> {
     let node = super::routine_origins::anon_signature(&names, &params, returns.as_deref())
         .map_err(|e| e.message.to_string())?;
     Ok(Some((
-        text.len() - rest.len(),
+        crate::parser::consumed_len(text, rest),
         Value::rakuast(Box::new(node)),
     )))
 }
