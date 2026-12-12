@@ -960,7 +960,8 @@ impl ParamDef {
                 .as_ref()
                 .and_then(|aliases| aliases.iter().find(|a| !a.slurpy))
         {
-            return &alias.name;
+            // A nested alias (`:fooo(:f(:@foo))`) carries it one level down.
+            return alias.sigil_carrying_name();
         }
         &self.name
     }
