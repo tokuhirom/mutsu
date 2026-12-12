@@ -69,6 +69,32 @@ fn snapshot_with_topic(
     })
 }
 
+/// A record holding only the creation scope's topic mark. Shared per mark,
+/// so creating a block that merely reads `$_` allocates nothing.
+// Cost: O(1).
+fn topic_only_snapshot(topic: Option<ReadonlyKind>) -> CapturedReadonly {
+    static RECORDS: LazyLock<[CapturedReadonly; 6]> = LazyLock::new(|| {
+        [
+            None,
+            Some(ReadonlyKind::Alias),
+            Some(ReadonlyKind::Immutable),
+            Some(ReadonlyKind::ImmutableValue),
+            Some(ReadonlyKind::ImmutableDeep),
+            Some(ReadonlyKind::TypeObject),
+        ]
+        .map(|kind| snapshot_with_topic(Vec::new(), false, Some(kind)))
+    });
+    let index = match topic {
+        None => 0,
+        Some(ReadonlyKind::Alias) => 1,
+        Some(ReadonlyKind::Immutable) => 2,
+        Some(ReadonlyKind::ImmutableValue) => 3,
+        Some(ReadonlyKind::ImmutableDeep) => 4,
+        Some(ReadonlyKind::TypeObject) => 5,
+    };
+    Arc::clone(&RECORDS[index])
+}
+
 /// Is `sym` a variable whose readonly state is decided by the bare-name
 /// registry and is not one of the names the call machinery manages itself?
 ///
@@ -102,18 +128,24 @@ impl Interpreter {
     // Cost: O(w), w = scalar free variables `code` writes; O(1) when nothing is readonly.
     pub(crate) fn capture_readonly_state(&self, code: &CompiledCode) -> Option<CapturedReadonly> {
         // A block that writes `$_` and is called with no argument writes the
-        // topic of the scope it was created in (#19067).
-        let topic = (code.writes_topic && !code.is_routine)
-            .then(|| self.readonly_kind_sym(crate::symbol::wk::topic()));
+        // topic of the scope it was created in (#19067). One that only reads
+        // it, and has no `$_` of its own, sees that topic too: handing it to
+        // an `is rw` parameter, or asking for its `.VAR`, must find the loop
+        // topic as readonly as it is there, whoever runs the block (a routine
+        // with its own `$_` in between unmarks the name, #21216).
+        let topic_sym = crate::symbol::wk::topic();
+        let topic_is_outer = !code.is_routine
+            && (code.writes_topic || (code.reads_topic && !code.locals_sym.contains(&topic_sym)));
+        let topic = topic_is_outer.then(|| self.readonly_kind_sym(topic_sym));
         if code.free_var_writes.is_empty()
             && code.free_var_container_writes.is_empty()
             && code.nested_sub_written_free.is_empty()
         {
-            return topic.map(|topic| snapshot_with_topic(Vec::new(), false, Some(topic)));
+            return topic.map(topic_only_snapshot);
         }
         if self.no_readonly_vars() {
             return Some(match topic {
-                Some(topic) => snapshot_with_topic(Vec::new(), false, Some(topic)),
+                Some(topic) => topic_only_snapshot(topic),
                 None => Arc::clone(&NO_READONLY_CAPTURES),
             });
         }
