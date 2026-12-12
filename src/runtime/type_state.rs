@@ -4,6 +4,7 @@
 //! defaults, lexical and package-scoped type names, reblessing).
 
 use super::*;
+pub(crate) use super::type_state_memos::{ClassDoesRoleMemo, NominalBindMemo, PredictiveSeqIter};
 
 pub(crate) struct TypeState {
     pub(crate) method_class_stack: Vec<MethodClassFrame>,
@@ -54,6 +55,11 @@ pub(crate) struct TypeState {
     /// (an explicit `$!x = Any` counts, exactly like rakudo's null check).
     /// Interior mutability: the write path takes `&self`.
     pub(crate) build_attr_writes: std::cell::RefCell<Vec<BuildWriteFrame>>,
+    /// Attribute cells of the instances whose user `BUILDALL`/`POPULATE` runs
+    /// after the native build (`run_user_buildall_hook`): `Mu.BUILDALL`
+    /// reached by its `callsame` hands such an instance back unchanged, and
+    /// builds any other receiver from its `%attrinit`.
+    pub(crate) buildall_hook_cells: Vec<usize>,
     /// The class whose body is currently being registered, set only while
     /// executing `BEGIN`/`EVAL` code inside a class body (see
     /// `register_class_decl`). Lets a `has`-attribute declaration that reaches
@@ -339,6 +345,7 @@ impl TypeState {
             deferred_trait_class_rollback: None,
             last_registered_role_key: None,
             build_attr_writes: std::cell::RefCell::new(Vec::new()),
+            buildall_hook_cells: Vec::new(),
             defining_class: None,
             type_metadata: Default::default(),
             registry: super::world_cell::WorldCell::from_arc(Interpreter::shared_builtin_registry()),
@@ -404,6 +411,7 @@ impl TypeState {
             deferred_trait_class_rollback: None,
             last_registered_role_key: None,
             build_attr_writes: std::cell::RefCell::new(Vec::new()),
+            buildall_hook_cells: Vec::new(),
             defining_class: None,
             type_metadata: self.type_metadata.clone(),
             // The world registry is shared, never copied (ADR-17216 §2.1).
@@ -482,26 +490,4 @@ impl TypeState {
             user_declared_classes: self.user_declared_classes.clone(),
         }
     }
-}
-
-/// See [`TypeState::nominal_bind_memo`].
-#[derive(Default)]
-pub(crate) struct NominalBindMemo {
-    pub(crate) generation: Option<u64>,
-    pub(crate) answers: rustc_hash::FxHashMap<crate::symbol::Symbol, bool>,
-}
-
-/// See [`TypeState::class_does_role_memo`].
-#[derive(Default)]
-pub(crate) struct ClassDoesRoleMemo {
-    pub(crate) generation: Option<u64>,
-    pub(crate) answers: rustc_hash::FxHashMap<(crate::symbol::Symbol, crate::symbol::Symbol), bool>,
-}
-
-/// The `PredictiveIterator` a `Seq.new($iterator)` was built from (see
-/// `TypeState::predictive_seq_iters`).
-#[derive(Clone)]
-pub(crate) struct PredictiveSeqIter {
-    pub(crate) life: crate::value::seq_body::SeqLife,
-    pub(crate) iterator: Value,
 }

@@ -358,13 +358,35 @@ impl Interpreter {
         target: &Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        self.dispatch_bless_with(target, args, true)
+    }
+
+    /// [`Self::dispatch_bless`] without running a user `BUILDALL`/`POPULATE`
+    /// on the result: the build `Mu.BUILDALL` itself performs, which a user
+    /// `BUILDALL` reaches through `callsame`.
+    // Cost: as `dispatch_bless`.
+    pub(crate) fn dispatch_bless_without_user_buildall(
+        &mut self,
+        target: &Value,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        self.dispatch_bless_with(target, args, false)
+    }
+
+    // Cost: as `dispatch_bless`.
+    fn dispatch_bless_with(
+        &mut self,
+        target: &Value,
+        args: Vec<Value>,
+        user_hook: bool,
+    ) -> Result<Value, RuntimeError> {
         // An `is repr<Uninstantiable>` type has no instances.
         if let ValueView::Package(name) = target.view()
             && let Some(err) = self.uninstantiable_error(name.as_str())
         {
             return Err(err);
         }
-        let mut instance = self.dispatch_bless_unallocated(target, args)?;
+        let mut instance = self.dispatch_bless_unallocated(target, args, user_hook)?;
         // `self.bless` inside a role's method, called on the role's type
         // object: the pun class already exists (the method call made it), so
         // the pun branch below is skipped and the instance is a bare class
@@ -396,6 +418,7 @@ impl Interpreter {
         &mut self,
         target: &Value,
         args: Vec<Value>,
+        user_hook: bool,
     ) -> Result<Value, RuntimeError> {
         crate::alloc_scope!("bless");
         // self.bless(:attr1($val1), :attr2($val2), ...)
@@ -407,7 +430,7 @@ impl Interpreter {
             // object (`(Color but CSS::Units[...]).new(...)`): bless the base
             // class, then compose the mixed-in roles, as `.new` does.
             ValueView::Mixin(inner, mixins) if matches!(inner.view(), ValueView::Package(_)) => {
-                let base_instance = self.dispatch_bless_unallocated(inner.as_ref(), args)?;
+                let base_instance = self.dispatch_bless_unallocated(inner.as_ref(), args, user_hook)?;
                 return self.compose_mixin_type_roles(base_instance, mixins);
             }
             // `self.bless` inside a role's own `method new`, called on a
@@ -423,6 +446,7 @@ impl Interpreter {
                     return self.dispatch_bless_unallocated(
                         &Value::package(Symbol::intern(&punned)),
                         args,
+                        user_hook,
                     );
                 }
                 return Err(RuntimeError::new(
@@ -460,7 +484,7 @@ impl Interpreter {
                 // calling `self.bless` on `Heap` made every later
                 // `Heap[-*].new` run with the default comparator.
                 self.ensure_role_punned_to_class(&cn)?;
-                let constructed = self.dispatch_bless_unallocated(target, args);
+                let constructed = self.dispatch_bless_unallocated(target, args, user_hook);
                 self.withdraw_role_pun(&cn);
                 return Ok(self.mark_punned_role_instance(
                     class_name,
@@ -1034,7 +1058,9 @@ impl Interpreter {
         }
         // `bless` also runs a user BUILDALL/POPULATE (Rakudo: bless calls
         // BUILDALL) — see `run_user_buildall_hook` for the semantics.
-        self.run_user_buildall_hook(class_name, &inv, &args)?;
+        if user_hook {
+            self.run_user_buildall_hook(class_name, &inv, &args)?;
+        }
         // And so is `is required`: Rakudo enforces it in `BUILDALL`, which
         // `bless` runs, so a class whose own `method new { self.bless: |%h }`
         // replaces the default constructor — the commonest custom-constructor
@@ -1129,8 +1155,27 @@ impl Interpreter {
         else {
             return Ok(());
         };
-        self.call_method_with_values(instance.clone(), method, args.to_vec())?;
-        Ok(())
+        // Mark the instance as built, so the hook's `callsame` reaching
+        // `Mu.BUILDALL` hands it back instead of building it again.
+        let cell = Self::self_instance_attrs(instance).map(|c| crate::gc::Gc::as_ptr(&c) as usize);
+        if let Some(addr) = cell {
+            self.types.buildall_hook_cells.push(addr);
+        }
+        let result = self.call_method_with_values(instance.clone(), method, args.to_vec());
+        if cell.is_some() {
+            self.types.buildall_hook_cells.pop();
+        }
+        result.map(|_| ())
+    }
+
+    /// Whether `instance` is one whose user `BUILDALL` hook is running after
+    /// the native build (see [`Self::run_user_buildall_hook`]).
+    // Cost: O(d), d = nested user-BUILDALL hooks in flight.
+    pub(crate) fn in_user_buildall_hook(&self, instance: &Value) -> bool {
+        Self::self_instance_attrs(instance).is_some_and(|c| {
+            let addr = crate::gc::Gc::as_ptr(&c) as usize;
+            self.types.buildall_hook_cells.contains(&addr)
+        })
     }
 
     /// Native `bless` entry for the VM: dispatch straight to `dispatch_bless`,

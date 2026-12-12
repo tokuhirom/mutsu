@@ -6,7 +6,8 @@
 //! installed by a custom HOW's `add_method`, as OO::Monitors does) that defers
 //! with `callsame`/`nextsame` ends at them. mutsu builds the instance natively
 //! before the user hook runs (`run_user_buildall_hook`), so the base candidate
-//! answers the already-built instance. The rows are reached as the base of a
+//! answers the already-built instance; a `BUILDALL` receiver nothing built yet
+//! is built from its `%attrinit`. The rows are reached as the base of a
 //! deferral by [`crate::builtins::method_table::invoke_base`], the receiver first.
 //!
 //! `clone` is the native attribute-copying clone of an instance with the call's
@@ -165,7 +166,22 @@ pub(super) static ROWS: &[MethodRow] = &[
     // Cost: as `Interpreter::mu_create`.
     base_row!("CREATE", |interp, target, _args, _named| interp
         .mu_create(target)),
-    row!("BUILDALL"),
+    // `Mu.BUILDALL(@autovivs, %attrinit)` as the base of a user `BUILDALL`'s
+    // `callsame`. Inside `bless` mutsu built the instance before the user hook
+    // ran, so the base hands it back; any other receiver (a hand-written
+    // `.CREATE` + `.BUILDALL`, #20621) is built from `%attrinit` here.
+    // Cost: O(d) for a hooked instance, d = hooks in flight; otherwise as
+    // `buildall_from_attrinit`.
+    base_row!("BUILDALL", |interp, target, args, _named| {
+        if interp.in_user_buildall_hook(target) {
+            return Some(Ok(target.clone()));
+        }
+        match args.get(2) {
+            Some(init) => super::ctor_late::buildall_from_attrinit(interp, target, init)
+                .or_else(|| Some(Ok(target.clone()))),
+            None => Some(Ok(target.clone())),
+        }
+    }),
     row!("POPULATE"),
     MethodRow {
         owner: "Mu",
