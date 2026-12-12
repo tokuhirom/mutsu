@@ -106,7 +106,7 @@ impl Interpreter {
         crate::vm::vm_stats_slow_path_sites::record(site, method);
         // A routine receiver answers with the roles composed into the routine
         // so far, whichever alias of it this is (ADR-11827).
-        let target = Self::composed_current_view(&target).unwrap_or(target);
+        let target = Self::routine_current_view(&target).unwrap_or(target);
         // A by-name handle of a setting routine (`CORE::<&DEFINITE>`) answers
         // as its compiled `Sub` (ADR-20164).
         let target = self.setting_sub_of_handle(target)?;

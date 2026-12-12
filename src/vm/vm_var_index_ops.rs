@@ -965,10 +965,6 @@ impl Interpreter {
         let ValueView::Array(items, kind) = target.view() else {
             return None;
         };
-        // A role `does` put on the node may supply `AT-POS` (ADR-20967).
-        if items.composition.is_composed() {
-            return None;
-        }
         // Another thread's `push`/`shift` can be restructuring the node; read
         // under its stripe (ADR-0068, #13016). One relaxed load until a second
         // mutator thread exists.
@@ -988,10 +984,6 @@ impl Interpreter {
         let ValueView::Hash(items) = target.view() else {
             return None;
         };
-        // A role `does` put on the node may supply `AT-KEY` (ADR-20967).
-        if items.composition.is_composed() {
-            return None;
-        }
         super::vm_decimal_key::with_plain_key_text(index, |key| {
             // Another thread can be inserting into (and rehashing) the table
             // or refilling it in place, which rewrites every field of the
@@ -1035,7 +1027,6 @@ impl Interpreter {
         // any early return, so the suppression covers exactly this dispatch and
         // never leaks onto a later, unrelated subscript.
         let core_subscript_call = std::mem::take(&mut self.dispatch.skip_postcircumfix_overload);
-        self.view_composed_subscript_target();
         let mut index = self.stack.pop().unwrap();
         // Aggregate parameters bind their elements through shared scalar cells.
         // A cell can therefore reach a later subscript as the index itself
@@ -1049,7 +1040,12 @@ impl Interpreter {
         index = self.fetch_proxy_operand(index)?;
         // A Failure used as the index (`@a[1 div 0]`) sinks here like any
         // other read of it, propagating the exception it wraps instead of
-        // silently subscripting with it.
+        // silently subscripting with it. A key subscript of a Failure already
+        // handled (`my $k = @a.shift; $k ?? ... !! ...; %h{$k}`) keys by its
+        // `.Str`, which rakudo answers with the message once handled.
+        if !is_positional && index.is_failure_handled() {
+            index = Value::str(index.to_string_value());
+        }
         Self::throw_if_failure(&index)?;
         // An object used as a QuantHash / object-hash key is keyed by its
         // `.WHICH` (a user `WHICH`, also one a HOW added): resolve it first.
@@ -3066,6 +3062,7 @@ impl Interpreter {
                     inner.view(),
                     ValueView::Array(..)
                         | ValueView::LazyList(_)
+                        | ValueView::Seq(_)
                         | ValueView::Slip(_)
                         | ValueView::Range(..)
                         | ValueView::RangeExcl(..)
@@ -3194,6 +3191,7 @@ impl Interpreter {
                     inner.view(),
                     ValueView::Array(..)
                         | ValueView::LazyList(_)
+                        | ValueView::Seq(_)
                         | ValueView::Slip(_)
                         | ValueView::Range(..)
                         | ValueView::RangeExcl(..)

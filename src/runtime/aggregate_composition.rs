@@ -185,18 +185,4 @@ impl Interpreter {
         }
         crate::builtins::method_table::collection_clone::container_clone(&inner)
     }
-
-    /// A subscript whose target (one below the index on the stack) is an
-    /// Array/Hash a `does` composed onto subscripts the composed view, so the
-    /// role's `AT-KEY`/`AT-POS`/`EXISTS-KEY`/... answer, as they do for the
-    /// variable `does` went through (ADR-20967).
-    // Cost: O(1) for a plain node; O(l) otherwise, l = layers.
-    pub(crate) fn view_composed_subscript_target(&mut self) {
-        let Some(at) = self.stack.len().checked_sub(2) else {
-            return;
-        };
-        if let Some(view) = Self::aggregate_current_view(&self.stack[at]) {
-            self.stack[at] = view;
-        }
-    }
 }
