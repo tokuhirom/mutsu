@@ -96,9 +96,13 @@ mod tests {
 
     fn compunit(source: &str) -> crate::value::Value {
         let (stmts, _) = crate::parse_dispatch::parse_source_unfinalized(source).unwrap();
-        crate::rakuast::compile_time_compunit_of_stmts(source, stmts, Vec::new(), &|_| false, &|_| {
-            false
-        })
+        crate::rakuast::compile_time_compunit_of_stmts(
+            source,
+            stmts,
+            Vec::new(),
+            &|_| false,
+            &|_| false,
+        )
         .unwrap()
     }
 
