@@ -2688,6 +2688,17 @@ impl Interpreter {
             && !name.starts_with('%')
             && !name.starts_with('@')
         {
+            // A native scalar holds no type object: storing `Nil` or one
+            // (`my int $x = 1; $x = Nil`) fails the unbox, as in rakudo,
+            // instead of decaying to the native zero (#21396).
+            // A bare `my MyByte $x;` (no initializer) seeds the slot instead.
+            if !is_bind
+                && !scalar_bind
+                && (!is_vardecl || has_explicit_initializer)
+                && let Some(err) = self.native_store_unbox_refusal(constraint, &val)
+            {
+                return Err(err);
+            }
             if val.is_nil() && self.is_definite_constraint(constraint) {
                 // A plain reassignment (not a `my` declaration at all) or a `my`
                 // declaration whose explicit initializer evaluated to Nil is a
