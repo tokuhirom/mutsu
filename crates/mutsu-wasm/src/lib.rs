@@ -89,4 +89,3 @@ fn json_result(output: &str, incomplete: bool) -> String {
         incomplete
     )
 }
-
