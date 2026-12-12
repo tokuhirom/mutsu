@@ -347,7 +347,32 @@ fn leading_literal(body: &str, sym: Option<&str>) -> Option<String> {
     let inner = &body[1..];
     let end = inner.find(quote)?;
     let literal = &inner[..end];
+    // A top-level alternation (`'->' | 'λ'`) may start with any branch's
+    // literal, not only the first one's.
+    if has_top_level_alternation(&inner[end + 1..]) {
+        return None;
+    }
     (!literal.is_empty() && !literal.contains('\\')).then(|| literal.to_string())
+}
+
+/// Whether the regex source `rest` holds a `|` outside every quote and
+/// bracket.
+// Cost: O(n), n = `rest` length.
+fn has_top_level_alternation(rest: &str) -> bool {
+    let mut depth = 0usize;
+    let mut quote = None;
+    for c in rest.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '[' | '(' | '<' | '{') => depth += 1,
+            (None, ']' | ')' | '>' | '}') => depth = depth.saturating_sub(1),
+            (None, '|') if depth == 0 => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Register the hook for the override `name` with token source `body`.
@@ -880,55 +905,5 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
 }
 
 #[cfg(test)]
-mod prefix_tests {
-    use super::leading_literal;
-
-    #[test]
-    fn the_literal_after_regex_adverbs_is_the_prefix() {
-        assert_eq!(
-            leading_literal("'mold' <.end-keyword>", None),
-            Some("mold".into())
-        );
-        assert_eq!(
-            leading_literal(":ratchet 'aggsub'\n\t\t<.end-keyword>", None),
-            Some("aggsub".into())
-        );
-        assert_eq!(
-            leading_literal(":!s :ratchet \"x\"", None),
-            Some("x".into())
-        );
-    }
-
-    #[test]
-    fn a_leading_sym_is_the_candidates_own_symbol() {
-        assert_eq!(
-            leading_literal("<.sym><.kok> <longname>", Some("bnf-grammar")),
-            Some("bnf-grammar".into())
-        );
-        assert_eq!(
-            leading_literal(":ratchet <sym> <.ws>", Some("twice")),
-            Some("twice".into())
-        );
-    }
-
-    #[test]
-    fn a_leading_plain_group_starts_with_its_first_atom() {
-        assert_eq!(
-            leading_literal(
-                "[ <sym> {} <.in-plug-class( 'for' )> ] <ptype-name-list>",
-                Some("for")
-            ),
-            Some("for".into())
-        );
-        assert_eq!(leading_literal("[ 'a' | 'b' ] <x>", None), None);
-    }
-
-    #[test]
-    fn no_prefix_when_the_first_atom_is_not_a_plain_literal() {
-        assert_eq!(leading_literal(":ratchet <.ws> 'a'", None), None);
-        assert_eq!(leading_literal(":my $x = 1; 'a'", None), None);
-        // A case-insensitive literal is not matched by `starts_with`.
-        assert_eq!(leading_literal(":i 'abc'", None), None);
-        assert_eq!(leading_literal("<sym> 'a'", None), None);
-    }
-}
+#[path = "slang_hooks_tests.rs"]
+mod prefix_tests;
