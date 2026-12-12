@@ -1,6 +1,6 @@
 # ADR-20604: Module resolution walks a chain of repository objects
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-12, option A; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21115#issuecomment-7644523768)
 - **Issue**: [#20604](https://github.com/tokuhirom/mutsu/issues/20604)
 - **Related**: [ADR-17558](17558-compile-time-use-loads-in-the-program-interpreter.md) (a `use` loads
   at parse time through the loader seam), [#20658](https://github.com/tokuhirom/mutsu/issues/20658)
