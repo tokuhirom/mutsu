@@ -4,7 +4,7 @@ use Test;
 # renders through its own `Str` (#21221), on every string path, and a quant
 # hash's Pair element follows.
 
-plan 13;
+plan 15;
 
 class E { method Str { "e-str" } }
 class G { method gist { "g-gist" }; method Str { "g-str" } }
@@ -22,3 +22,10 @@ is set(E.new => 1).Str, "e-str\t1", 'a Set element calls the Pair\'s Str';
 is set(G.new => 1).Str, "g-str\t1", 'Setty.Str uses the element\'s Str, not gist';
 is set(G.new => 1).gist, 'Set(g-gist => 1)', 'a quant hash gist uses the element gist';
 is (G.new => 1).gist, 'g-gist => 1', 'Pair.gist is unchanged';
+is (a => b => E.new).Str, "a\tb\te-str", 'a Pair chain renders every link';
+
+my $c = 1;
+for ^3 { $c = E.new => $c }
+my $r = try $c.Str;
+ok !$r.defined && $!.message ~~ /'Too deep recursion'/,
+    'a cyclic Pair holding an object raises a catchable error';

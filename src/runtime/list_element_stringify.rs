@@ -21,6 +21,31 @@
 
 use crate::value::{RuntimeError, Value, ValueView};
 
+/// Identity of the `Pair` a chain step stands on: the address of its key,
+/// which lives in the Pair's own heap object. Stable while the chain's root is
+/// held (the root owns every later link), so a repeat means a cycle
+/// (`$a = 1 => $a`), which `.Str` never finishes on rakudo.
+// Cost: O(1).
+fn pair_link_id(value: &Value) -> Option<usize> {
+    match value.view() {
+        ValueView::Pair(k, _) => Some(std::ptr::from_ref(k) as usize),
+        ValueView::ValuePair(k, _) => Some(std::ptr::from_ref(k) as usize),
+        _ => None,
+    }
+}
+
+/// Records the links a chain walk has stood on; a revisit is a cycle.
+#[derive(Default)]
+struct PairChainSeen(std::collections::HashSet<usize>);
+
+impl PairChainSeen {
+    /// False when `value` is a link already walked.
+    // Cost: O(1) expected.
+    fn first_visit(&mut self, value: &Value) -> bool {
+        pair_link_id(value).is_none_or(|id| self.0.insert(id))
+    }
+}
+
 impl crate::Interpreter {
     /// Whether stringifying this value needs the interpreter: it is a list
     /// (at any nesting depth) or a `Pair` holding an `Instance` element. Everything else
@@ -52,10 +77,7 @@ impl crate::Interpreter {
                 .as_list_items_with_hyper()
                 .is_some_and(|items| items.iter().any(Self::element_needs_interpreter)),
             // `Pair.Str` is `$!key.Str ~ "\t" ~ $!value.Str` (#21221).
-            ValueView::Pair(_, v) => Self::element_needs_interpreter(v),
-            ValueView::ValuePair(k, v) => {
-                Self::element_needs_interpreter(k) || Self::element_needs_interpreter(v)
-            }
+            ValueView::Pair(..) | ValueView::ValuePair(..) => Self::pair_chain_needs_interpreter(&value),
             _ => false,
         }
     }
@@ -74,6 +96,33 @@ impl crate::Interpreter {
             self.resolve_proxies_in_value(&value)
         } else {
             Ok(value)
+        }
+    }
+
+    /// Whether a `Pair` chain (`a => b => c`, nested on the value side) holds
+    /// an element whose `Str` needs the interpreter. Walked iteratively, so a
+    /// deep chain costs no native stack. A cyclic chain (`$a = 1 => $a`)
+    /// answers false: the pure renderer then raises the catchable "Too deep
+    /// recursion" error on it (#11217).
+    // Cost: O(d), d = the chain's depth, plus the key/terminal element probes.
+    fn pair_chain_needs_interpreter(value: &Value) -> bool {
+        let mut seen = PairChainSeen::default();
+        let mut cur = value.clone();
+        loop {
+            if !seen.first_visit(&cur) {
+                return false;
+            }
+            let next = match cur.view() {
+                ValueView::Pair(_, v) => v.deref_container().descalarize().clone(),
+                ValueView::ValuePair(k, v) => {
+                    if Self::element_needs_interpreter(k) {
+                        return true;
+                    }
+                    v.deref_container().descalarize().clone()
+                }
+                _ => return Self::element_needs_interpreter(&cur),
+            };
+            cur = next;
         }
     }
 
@@ -142,21 +191,43 @@ impl crate::Interpreter {
                     .unwrap_or_default();
                 Ok(Value::seq(self.resolve_elements(items.iter())?))
             }
-            // A Pair renders as its key's and value's `Str`, tab-separated.
-            ValueView::Pair(k, v) => {
-                let r = self.resolve_elements(std::iter::once(v))?;
-                Ok(Value::str(format!("{}\t{}", k, r[0].to_string_value())))
-            }
-            ValueView::ValuePair(k, v) => {
-                let r = self.resolve_elements([k, v].into_iter())?;
-                Ok(Value::str(format!(
-                    "{}\t{}",
-                    r[0].to_string_value(),
-                    r[1].to_string_value()
-                )))
-            }
+            ValueView::Pair(..) | ValueView::ValuePair(..) => self.resolve_pair_chain_str(&value),
             _ => Ok(value.clone()),
         }
+    }
+
+    /// `Pair.Str` of a `Pair` chain: every key's `Str` and the terminal value's
+    /// `Str`, tab-separated (`a => b => E` is `a\tb\t` ~ `E.Str`). Iterative,
+    /// like [`Self::pair_chain_needs_interpreter`]; a cyclic chain raises the
+    /// catchable "Too deep recursion" error, as the pure renderer does.
+    // Cost: O(d), d = the chain's depth, plus one `Str` call per object.
+    fn resolve_pair_chain_str(&mut self, value: &Value) -> Result<Value, RuntimeError> {
+        let mut seen = PairChainSeen::default();
+        let mut parts: Vec<String> = Vec::new();
+        let mut cur = value.clone();
+        loop {
+            if !seen.first_visit(&cur) {
+                return Err(crate::value::render_guard::render_overflow_error());
+            }
+            let next = match cur.view() {
+                ValueView::Pair(k, v) => {
+                    parts.push(k.clone());
+                    v.deref_container().descalarize().clone()
+                }
+                ValueView::ValuePair(k, v) => {
+                    let r = self.resolve_elements(std::iter::once(k))?;
+                    parts.push(r[0].to_string_value());
+                    v.deref_container().descalarize().clone()
+                }
+                _ => {
+                    let r = self.resolve_elements(std::iter::once(&cur))?;
+                    parts.push(r[0].to_string_value());
+                    break;
+                }
+            };
+            cur = next;
+        }
+        Ok(Value::str(parts.join("\t")))
     }
 
     fn resolve_elements<'a>(
