@@ -290,7 +290,7 @@ pub struct RuntimeError {
     /// `leave_callable_id`/`leave_routine`/`label`), so it cannot live in the
     /// single-signal `control` enum and stays a separate flag.
     pub is_leave: bool,
-    /// Where a return signal came from (see [`ReturnOrigin`]). Kept inline
+    /// Where a return signal came from (see `ReturnOrigin`). Kept inline
     /// (it fits the padding beside the flags) so stamping one costs nothing.
     pub return_origin: ReturnOrigin,
     pub label: Option<String>,
