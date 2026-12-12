@@ -189,7 +189,9 @@ pub(crate) fn interpreter_version() -> String {
     // 85: `TrOp` gained `ForInit` and `ForNext` (ADR-20992 B.2).
     // 86: `TrOp` gained `CallDefined` (ADR-20992 B.1), which shifts the
     // discriminants after `TruthyDefined`.
-    const CACHE_FORMAT_VERSION: u32 = 86;
+    // 87: `TrOp` gained `MakeClosure` and `TrChunk` gained `closures`
+    // (ADR-20992 B.6).
+    const CACHE_FORMAT_VERSION: u32 = 87;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

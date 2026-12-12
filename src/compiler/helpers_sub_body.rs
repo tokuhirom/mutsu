@@ -735,6 +735,7 @@ impl Compiler {
             std::mem::take(&mut sub_compiler.compiled_functions),
         );
         sub_compiler.code.package = Some(sub_compiler.compile_time_package_sym());
+        let whatever_sites = std::mem::take(&mut sub_compiler.whatever_closure_sites);
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(sub_compiler.code),
             source_file: None,
@@ -823,7 +824,7 @@ impl Compiler {
             && !is_rw
             && !is_raw
             && !is_cached
-            && !cf.has_inner_subs
+            && (!cf.has_inner_subs || crate::trir::compile::admits_inner_closures(&cf))
             && !cf.code.uses_capture
             // A body that reads its caller's frame (`CALLER::`,
             // `nqp::getlexcaller`) needs the frame-pushing call path, which a
@@ -842,6 +843,7 @@ impl Compiler {
                     fns: Some(&self.compiled_functions),
                     frame_lexicals: &frame_lexicals,
                     captured_fatal_mode: cf.captured_fatal_mode,
+                    closure_templates: Some((&cf.code, &whatever_sites)),
                 },
             );
             // ADR-19656: its generic calls wait for the scope that declares

@@ -1946,6 +1946,11 @@ pub(crate) struct Compiler {
     /// The source text of the WhateverCode closure about to be compiled
     /// (`Expr::WhateverCurry`'s second field); the closure takes it first.
     pending_wc_source: Option<String>,
+    /// Each WhateverCode literal this body compiled to a `MakeLambda`, keyed
+    /// by its `Expr::WhateverCurry` node's address: the templates a TRIR
+    /// compile of the same body builds its capture-free closures from
+    /// (ADR-20992 B.6).
+    pub(crate) whatever_closure_sites: crate::trir::compile::WhateverSites,
     /// The variable the `my` declaration being compiled declares after its
     /// initializer: raku's pad holds it from the start of the statement, so a
     /// `MY::` read in the initializer lists it (`my @n = MY::.keys`, #15607).
@@ -2408,6 +2413,7 @@ impl Compiler {
             top_level_is_block_body: false,
             pending_scope_frame: None,
             pending_wc_source: None,
+            whatever_closure_sites: Default::default(),
             retired_loop_param_slots: HashMap::new(),
             static_half_amp: std::collections::HashSet::new(),
             prologue_ended: false,

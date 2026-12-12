@@ -64,6 +64,23 @@ impl TrirCompiler<'_> {
         if matches!(op, TokenKind::AndAnd | TokenKind::OrOr) {
             return self.compile_short_circuit(*op == TokenKind::AndAnd, left, right);
         }
+        // `=:=` between two operands that are never containers (a zen
+        // slice, a literal, `True`/`False`) is object identity: the bytecode
+        // compiler's `ContainerEq(0)` (ADR-20992 B.6). Any operand that names
+        // a variable needs the container-aware forms, which TRIR does not
+        // model.
+        if matches!(op, TokenKind::Ident(name) if name == "=:=") {
+            if !(is_bare_value(left) && is_bare_value(right)) {
+                self.note_decline(|| "`=:=` on an operand that may be a container".to_string());
+                return None;
+            }
+            let lk = self.compile_expr(left)?;
+            self.coerce(lk, TrKind::Obj)?;
+            let rk = self.compile_expr(right)?;
+            self.coerce(rk, TrKind::Obj)?;
+            self.ops.push(TrOp::SameObject);
+            return Some(TrKind::Obj);
+        }
         // `~` goes through the interpreter's own `Concat`, which is where a
         // user `infix:<~>` override is honoured — so TRIR neither reproduces
         // that rule nor has to prove nobody declared one.
@@ -158,4 +175,15 @@ impl TrirCompiler<'_> {
 fn is_wide_int_literal(e: &Expr) -> bool {
     matches!(e, Expr::Literal(v)
         if matches!(v.view(), crate::value::ValueView::Int(i) if i32::try_from(i).is_err()))
+}
+
+/// An operand of `=:=` that is never a container: a zen slice (`$x<>`), a
+/// literal, or `True` / `False`.
+// Cost: O(1).
+fn is_bare_value(e: &Expr) -> bool {
+    match e.peel_parens() {
+        Expr::ZenSlice(_) | Expr::Literal(_) => true,
+        Expr::BareWord(name) => matches!(name.as_str(), "True" | "False"),
+        _ => false,
+    }
 }

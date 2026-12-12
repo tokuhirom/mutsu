@@ -131,6 +131,10 @@ impl Compiler {
                 }
                 self.compile_expr(&closure);
                 self.pending_wc_source = None;
+                if let Some(OpCode::MakeLambda(idx, Some(cc), true)) = self.code.ops.last() {
+                    let (idx, cc) = (*idx, *cc);
+                    self.whatever_closure_sites.record(expr, body, idx, cc);
+                }
             }
             // `todo/tickets/chained-compare-ast-node.md`: expand the marker
             // into the same `&&`-conjunction shape the parser used to build

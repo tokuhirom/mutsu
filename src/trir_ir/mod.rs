@@ -319,6 +319,24 @@ pub(crate) struct TrChunk {
     /// in place, once: the chunk is already shared (the forward-link queue
     /// holds it) when the pass runs.
     pub(crate) lexical_routines: std::sync::OnceLock<Vec<crate::opcode::FrameLexicalRef>>,
+    /// The closure templates [`TrOp::MakeClosure`] builds from (ADR-20992
+    /// B.6), indexed by its operand. Empty for almost every chunk.
+    pub(crate) closures: Vec<TrClosure>,
+}
+
+/// A capture-free closure literal of a TRIR body (ADR-20992 B.6).
+///
+/// `code` is a self-contained mini chunk: `stmt_pool[0]` is the closure's
+/// `Stmt::SubDecl` and `closure_compiled_codes[0]` its compiled body, both
+/// copied from the template the routine's bytecode compile produced. It
+/// holds no reference back into that compile, so the precomp cache encodes
+/// it whole and a cache hit restores it.
+#[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub(crate) struct TrClosure {
+    pub(crate) code: std::sync::Arc<crate::opcode::CompiledCode>,
+    /// The closure is a WhateverCode (`*.key`), not a pointy block.
+    pub(crate) is_whatever_code: bool,
 }
 
 /// One callee inlined into a TRIR body (ADR-8673 D2).

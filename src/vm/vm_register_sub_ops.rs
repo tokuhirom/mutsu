@@ -110,7 +110,7 @@ impl Interpreter {
 
     /// `OpCode::MakeLambda`: a pointy block or a WhateverCode. See
     /// [`Interpreter::build_closure`].
-    pub(super) fn exec_make_lambda_op(
+    pub(crate) fn exec_make_lambda_op(
         &mut self,
         code: &CompiledCode,
         idx: u32,

@@ -3074,13 +3074,7 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::DeitemizeZen => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                // A lazy match is itself (`$/<>`); its `view()` would build it.
-                let deitemized = if val.is_lazy_match_value() {
-                    val
-                } else {
-                    Self::deitemize_zen(val)
-                };
-                self.stack.push(deitemized);
+                self.stack.push(Self::zen_slice_value(val));
                 *ip += 1;
             }
             // Cost: O(1) for a typed/contained aggregate; otherwise one `.list` method call.

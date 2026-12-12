@@ -159,6 +159,14 @@ impl TrirCompiler<'_> {
                 quoted: false,
                 ..
             } => self.compile_method_call(target, &format!("^{}", name.resolve()), args),
+            // ADR-20992 B.6: `$sorted-keys<>`.
+            Expr::ZenSlice(inner) => {
+                let k = self.compile_expr(inner)?;
+                self.coerce(k, TrKind::Obj)?;
+                self.ops.push(TrOp::ZenSlice);
+                Some(TrKind::Obj)
+            }
+            Expr::WhateverCurry(body, _) => self.compile_whatever_closure(e, body),
             Expr::AssignExpr {
                 name,
                 expr,
