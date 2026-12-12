@@ -385,9 +385,14 @@ impl Interpreter {
         );
         // `grammar G is marked`: every `is` name was a trait, so the grammar
         // takes the default parent the parser adds only when no `is` clause is
-        // written (#21410). A top-level `grammar Grammar` stays out of it: it
+        // written (#21410). Not while an `also is` parent waits for the body
+        // (it is the parent), and not for a top-level `grammar Grammar`, which
         // IS that default.
-        if is_grammar && class_def.parents.is_empty() && name != "Grammar" {
+        if is_grammar
+            && class_def.parents.is_empty()
+            && deferred_body_parents.is_empty()
+            && name != "Grammar"
+        {
             class_def.parents.push("Grammar".to_string());
         }
         // ADR-0019 F4c-9b: composition writes methods straight to the
