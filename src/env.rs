@@ -1594,6 +1594,20 @@ impl Env {
         self.frame_writes.as_ref().map(|w| w.as_slice())
     }
 
+    /// Whether `key` belongs to this env's own frame tier when the env is a
+    /// collapsed scope (see [`Self::flattened_for_frame`]): `Some(false)`
+    /// for a name the frame never wrote, which the flatten merged in from a
+    /// caller's tier. `None` when the env is scoped (its overlay is the frame
+    /// tier) or records no writes, and the overlay answers as it is.
+    // Cost: O(1), one hash probe (or a scan of at most 16 logged names).
+    #[inline]
+    pub(crate) fn collapsed_frame_wrote(&self, key: Symbol) -> Option<bool> {
+        if self.is_scoped() {
+            return None;
+        }
+        self.frame_writes.as_ref().map(|w| w.contains(key))
+    }
+
     /// [`Self::flattened`] for the guard a full method dispatch runs before it
     /// can capture or iterate the env (`Interpreter::flatten_scoped_env`): the
     /// result is the same flat env, but it carries the collapsed tier's own
