@@ -946,3 +946,27 @@ string reads it from the source, as for any unit (slice B.1, #20166).
 
 rakudo does not run a precompiled module's CHECK phaser again; mutsu still
 does on every warm load (#21345).
+
+### 7.26 Plan A.3, routines: a loaded `use` registers the loaded unit's routines only (2026-12-12)
+
+The measurement for plan A.1 (`MUTSU_TRACE=scan` over the 1252 `t/` files
+that `use` a non-core module) found no routine the loaded facts miss: every
+routine name that only the scan supplies is a scan artifact (the declarator
+or category word before a name, or a word from a comment) or an
+over-approximation (a `my sub`, a name the `use`'s tags do not select). So a
+`use` the parse loaded no longer registers the routines the scan of the
+module's source found. `register_use_exports_deferring_routines` registers
+everything else the scan found and holds the routines back. They are
+registered only when no load answers for them: an analysis parse, a `use`
+after a unit compile-time effect, or a load that did not happen.
+
+An operator a `sub EXPORT` binds from a routine lexical to the hook (the
+Understitch idiom) keeps its precedence: the loaded facts read it from the
+routine the hook's map binds (`parse_time_hook_op_prec`), which no registry
+lookup by name finds. The scan's other families (types, variables, enum
+values, terms, declarators) are still registered from the scan.
+
+The undeclared-routine check still gives up on a unit with a top-level
+`use`. Trusting a loaded `use`'s imports there needs the imported terms
+too (constants, enum values), which `Stmt::Use::imports` does not carry
+(#21406).
