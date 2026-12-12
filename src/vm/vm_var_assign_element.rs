@@ -642,6 +642,12 @@ impl Interpreter {
         self.fetch_proxy_on_top()?;
         // A user `postcircumfix` candidate decides which element is addressed.
         self.remap_index_through_user_postcircumfix(code, name_idx, is_positional, target_slot)?;
+        // A `Failure` key is coerced with `.Str` by `postcircumfix:<{ }>`,
+        // which throws an unhandled one before anything is stored (#21295),
+        // as the read side does (`failure_subscript`).
+        if !is_positional {
+            self.failure_key_on_top()?;
+        }
         // A user object key of a `Str`-keyed hash is stored under its `.Str`
         // (#13293), the key the read side looks up.
         if !is_positional

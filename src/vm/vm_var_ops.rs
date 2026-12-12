@@ -601,6 +601,23 @@ impl Interpreter {
         Ok(index)
     }
 
+    /// [`Self::failure_subscript`] for the key on top of the stack of a hash
+    /// element store (`%h{$f} = v`, `%h{$f} := v`, `%h{$f}++`):
+    /// `postcircumfix:<{ }>` coerces the key with `.Str`, which throws an
+    /// unhandled `Failure` before anything is stored (#21295).
+    // Cost: O(1), plus the message for a handled Failure key.
+    pub(super) fn failure_key_on_top(&mut self) -> Result<(), RuntimeError> {
+        if !self.stack.last().is_some_and(|key| {
+            crate::value::failure_class::is_failure_value(&key.deref_container())
+        }) {
+            return Ok(());
+        }
+        let key = self.stack.pop().unwrap_or(Value::NIL);
+        let key = Self::failure_subscript(key, false)?;
+        self.stack.push(key);
+        Ok(())
+    }
+
     pub(super) fn throw_if_failure(value: &Value) -> Result<(), RuntimeError> {
         match value.view() {
             ValueView::Instance {
