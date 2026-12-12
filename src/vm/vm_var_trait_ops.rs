@@ -103,7 +103,7 @@ impl Interpreter {
     /// same-named variable (#19887); anything else takes the full by-name
     /// write.
     // Cost: as `set_env_with_main_alias`.
-    fn var_trait_env_mirror(
+    pub(super) fn var_trait_env_mirror(
         &mut self,
         code: &CompiledCode,
         slot: Option<u32>,
@@ -150,6 +150,13 @@ impl Interpreter {
                 {
                     self.var_trait_env_mirror(code, slot, &name, seeded);
                 }
+            }
+            VarTraitCtl::CloneDescriptor {
+                from_idx,
+                from_slot,
+            } => {
+                let from = Self::const_str(code, from_idx);
+                self.clone_static_descriptor(code, from, from_slot, &name, slot);
             }
             VarTraitCtl::Replay { site_idx, kind_idx } => {
                 let site = Self::const_str(code, site_idx).to_string();

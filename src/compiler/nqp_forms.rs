@@ -766,7 +766,26 @@ impl Compiler {
         let Some(site) = crate::runtime::nqp_attr::NqpAttrSite::of_op(op, args.len(), &name) else {
             return false;
         };
-        self.compile_expr(&args[0]);
+        // A Scalar's `'$!descriptor'` belongs to the container, not to the
+        // value it holds: a celled `$` variable reaches the op as its
+        // `ContainerRef`, as `nqp::iscont` takes its operand (ADR-20492 §5.3).
+        // A plain slot holds the value itself, which has no Scalar to hook.
+        // Only with the class `Scalar`: another class's `$!descriptor` is an
+        // attribute of the object the variable holds.
+        if name.as_str() == "$!descriptor"
+            && match &args[1] {
+                Expr::BareWord(class) => class == "Scalar",
+                Expr::Literal(class) => matches!(class.view(),
+                    crate::value::ValueView::Package(c) if c == crate::sym!("Scalar")),
+                _ => false,
+            }
+            && let Expr::Var(var) = &args[0]
+            && let Some(&slot) = self.local_map.get(var.as_str())
+        {
+            self.code.emit(OpCode::GetLocalRaw(slot));
+        } else {
+            self.compile_expr(&args[0]);
+        }
         let before = self.code.ops.len();
         self.compile_expr(&args[1]);
         let class = self

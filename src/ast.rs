@@ -2616,6 +2616,11 @@ pub(crate) enum VarTraitOp {
     /// Pops the value [`VarTraitOp::SeedStash`] pushed and puts it back when it
     /// is defined.
     SeedRestore,
+    /// Gives the variable, just declared from its static cell `from`, that
+    /// cell's custom descriptor, if it has one: the variable's container is
+    /// then a cell of its own carrying it (ADR-20492 §5.4). Rakudo's
+    /// per-entry Scalar is a clone of the static one, descriptor included.
+    CloneDescriptor { from: String },
 }
 
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
