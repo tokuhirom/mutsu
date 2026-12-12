@@ -574,7 +574,9 @@ mod tests {
                         if let Some(v) = cell.snapshot_element((i % 8) as i64) {
                             assert!(matches!(v.view(), ValueView::Int(_)));
                         } else {
-                            cell.note_slow_indexed_read(crate::value::cell_snapshot_stats::Kind::Array);
+                            cell.note_slow_indexed_read(
+                                crate::value::cell_snapshot_stats::Kind::Array,
+                            );
                         }
                     }
                 });
