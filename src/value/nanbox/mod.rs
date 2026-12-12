@@ -47,6 +47,8 @@ pub(crate) use peek_typed::{ElementStoreShape, InstancePeek};
 mod peek_typed_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod gc_leaf_tests;
 
 pub(in crate::value) use boxes::*;
 
