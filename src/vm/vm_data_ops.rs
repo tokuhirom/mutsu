@@ -64,12 +64,9 @@ impl Interpreter {
         }
         let decayed_array = value
             .with_array_mut(|items, _kind| {
-                let data = crate::gc::Gc::make_mut(items);
-                for item in data.live_mut() {
-                    if item.is_nil() {
-                        *item = default.clone();
-                    }
-                }
+                // `default` is the node's own (`typed_container_default`
+                // answers an Array from the store primitive).
+                crate::gc::Gc::make_mut(items).decay_nil_elems_to(&default);
             })
             .is_some();
         if !decayed_array {

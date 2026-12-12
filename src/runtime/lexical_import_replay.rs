@@ -97,7 +97,7 @@ impl Interpreter {
         let reg = self.registry();
         let routines = self.routines();
         ImportEffectProbe {
-            functions: routines.functions.len(),
+            functions: routines.functions.len_all(),
             proto_functions: std::sync::Arc::as_ptr(&routines.proto_functions) as usize,
             proto_subs: std::sync::Arc::as_ptr(&routines.proto_subs_snapshot()) as usize,
             classes_shared: reg.classes.clone(),
@@ -205,7 +205,7 @@ impl Interpreter {
         }
         let routines_same = !probe.had_export_args
             && only_function_writes
-            && routines.functions.len() == probe.functions + added
+            && routines.functions.len_all() == probe.functions + added
             && std::sync::Arc::as_ptr(&routines.proto_functions) as usize == probe.proto_functions
             && std::sync::Arc::as_ptr(&routines.proto_subs_snapshot()) as usize == probe.proto_subs;
         let classes_same = probe.classes_shared.shares_with(&reg.classes);

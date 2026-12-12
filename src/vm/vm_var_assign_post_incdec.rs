@@ -517,6 +517,21 @@ impl Interpreter {
                 crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(op, Some(&current)),
             );
         }
+        // A QuantHash `.values` weight cell held in a list: the step is a
+        // weight change of its QuantHash (#20890).
+        if let Some(cell) = Self::quanthash_weight_element(container.as_ref(), &idx_val) {
+            let effective = Self::normalize_incdec_source(cell.load().deref_container());
+            let new_val = if increment {
+                self.increment_value_smart(&effective)?
+            } else {
+                self.decrement_value_smart(&effective)?
+            };
+            let new_val = self.coerce_container_cell_store(&cell, new_val)?;
+            Value::store_through_cell(&cell, &new_val);
+            self.stack
+                .push(if return_new { new_val } else { effective });
+            return Ok(());
+        }
         // QuantHash element stores are `.WHICH`-keyed (a plain hash/array keeps
         // the display-string key); the element object goes into `original_keys`
         // on the write side below.

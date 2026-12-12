@@ -290,7 +290,15 @@ impl Interpreter {
         // Bind by PEEKING, so a declined argument leaves every operand where
         // the generic path expects it.
         let mut callee_frame = self.trir.push_frame(callee.n_native, callee.n_obj);
-        callee_frame.frame_lexical = frame_lexical;
+        // A frame-lexical callee here is a sibling the caller names by bare
+        // name (`try_trir_frame_lexical_link`): it runs in the caller's
+        // declaring activation when the caller is itself a frame-lexical
+        // frame (`TrChunk::lexical_routines` lists only the routines its
+        // declaring routine declares).
+        if frame_lexical {
+            let inherited = frame.frame_lexical.then_some(frame.activation);
+            self.trir.enter_activation(&mut callee_frame, inherited);
+        }
         let cnb = callee_frame.nbase as usize;
         let mut next_value = os_first;
         for (i, p) in callee.params.iter().enumerate() {

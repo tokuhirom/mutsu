@@ -337,6 +337,9 @@ impl Interpreter {
                     // param write, only `$_`/`_`).
                     let mut rw_cell: Option<crate::gc::Gc<crate::value::ContainerCell>> = None;
                     let mut seed_topic: Option<Value> = None;
+                    // The element this iteration bound to `$_` by value, to
+                    // tell whether a callee's rw writeback re-seated it.
+                    let mut bound_topic: Option<Value> = None;
                     if lean_topic {
                         let topic = super::resolution_map_grep::unobservable_topic(&src.buf[i]);
                         if !topic_env_free {
@@ -392,6 +395,9 @@ impl Interpreter {
                                     keeps_outer_topic,
                                     &outer_topic,
                                 );
+                                if !keeps_outer_topic && rw_param.is_none() {
+                                    bound_topic = Some(item.clone());
+                                }
                             }
                         } else {
                             // The topic is the first element; a `$_` parameter among the
@@ -427,6 +433,18 @@ impl Interpreter {
                             // rw-aliases it; when `$_` is the caller's topic a
                             // write to it must not reach the source array.
                             list_items[i] = mutated;
+                            wrote_back.set(true);
+                        } else if let Some(bound) = &bound_topic
+                            && let Some(now) = vm.env().get_sym(crate::symbol::wk::topic())
+                            && !crate::runtime::values_identical(now, bound)
+                        {
+                            // A call that bound `$_` to an `is rw` / `is raw`
+                            // / sigilless parameter (`r($_)`) wrote it back
+                            // into the block's `_` by name, which the
+                            // assignment mirror above never sees: the element
+                            // is the block's topic, so its write reaches the
+                            // source too (#20826).
+                            list_items[i] = now.deref_container();
                             wrote_back.set(true);
                         }
                     };

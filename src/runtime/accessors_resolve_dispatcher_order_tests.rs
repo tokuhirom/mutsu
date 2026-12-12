@@ -33,7 +33,7 @@ fn captured_candidates_are_in_declaration_order() {
     let mut defs: Vec<std::sync::Arc<crate::runtime::FunctionDef>> = i
         .routines()
         .functions
-        .iter()
+        .iter_all()
         .filter(|(key, _)| key.as_str().starts_with("GLOBAL::f/"))
         .map(|(_, def)| def.clone())
         .collect();

@@ -122,7 +122,7 @@ impl Interpreter {
             proto_markers: registry.proto_subs_snapshot(),
             functions: registry
                 .functions
-                .iter()
+                .iter_all()
                 .filter(|(key, _)| wanted(key))
                 .map(|(key, def)| (*key, def.clone()))
                 .collect(),
@@ -161,7 +161,7 @@ impl Interpreter {
             names.iter().any(|name| name == base)
         };
         let stale_functions: Vec<Symbol> =
-            self.routines().functions.keys().filter(|key| wanted(key)).copied().collect();
+            self.routines().functions.keys_all().filter(|key| wanted(key)).copied().collect();
         let stale_protos: Vec<Symbol> =
             self.routines().proto_functions.keys().filter(|key| wanted(key)).copied().collect();
         {

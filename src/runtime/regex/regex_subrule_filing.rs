@@ -186,6 +186,9 @@ impl Interpreter {
             // A silent call that carries a node (a core production a slang shim
             // parsed) keeps it for an alias over the call (`$<x>=<.pointy-block>`).
             || inner_caps.ast.is_some()
+            || inner_caps
+                .rare()
+                .is_some_and(|rare| rare.returned_match.is_some())
             || self
                 .silent_subrule_has_action(spec, inner_caps.sym().or(sym_key).map(|s| s.as_str()))
             || inner_caps

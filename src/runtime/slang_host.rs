@@ -215,7 +215,7 @@ impl Interpreter {
     /// production. Asks the parser (a back-call) to parse `$rule` at the
     /// cursor's position and answers a cursor spanning it whose `.ast` is the
     /// node the parser built.
-    // Cost: the parser's own parse of the production.
+    // Cost: the parser's own parse of the production plus O(n), n = subject length.
     pub(super) fn builtin_slang_shim(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let rule = args.first().map(Value::to_string_value).unwrap_or_default();
         let cursor = args.get(1).cloned().unwrap_or(Value::NIL);
@@ -249,6 +249,12 @@ impl Interpreter {
             Some((end, node)) => {
                 let cursor = Self::make_cursor_value(&class, &orig, pos as i64, end as i64, false);
                 if let ValueView::Instance { attributes, .. } = cursor.view() {
+                    let matched = orig
+                        .chars()
+                        .skip(pos)
+                        .take(end.saturating_sub(pos))
+                        .collect::<String>();
+                    attributes.insert("str", Value::str(matched));
                     // The match's own nodes: an action may edit them in place.
                     attributes.insert("ast", crate::rakuast::fresh_copy::fresh_copy(&node));
                 }

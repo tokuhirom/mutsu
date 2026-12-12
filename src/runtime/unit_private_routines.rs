@@ -154,7 +154,7 @@ impl Interpreter {
         let candidates: Vec<(Symbol, String)> = self
             .routines()
             .functions
-            .keys()
+            .keys_all()
             .filter_map(|k| {
                 let ks = k.resolve();
                 let name = Self::toplevel_global_routine_name(&ks)?;
@@ -305,7 +305,7 @@ impl Interpreter {
         let multi_names: std::collections::HashSet<String> = self
             .routines()
             .functions
-            .keys()
+            .keys_all()
             .filter_map(|k| {
                 let ks = k.resolve();
                 let (head, _) = ks.split_once('/')?;

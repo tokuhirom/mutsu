@@ -131,18 +131,25 @@ impl Interpreter {
         if !is_unit_own_parse() && !is_ast_unit_parse() && !is_eval_parse() {
             return BeginOutcome::NotTaken;
         }
-        // A module's `BEGIN` whose effects a cache hit would not replay waits
-        // for the module's prologue (see
-        // `module_begin_effects`). One in a block or a routine is taken as
-        // its top-level one is: its replay is lifted into the module's
-        // prologue as the program's is (ADR-21056 §3 step 2).
-        // TODO: record the state it left in the cache entry (ADR-21056 §3
-        // step 3) and take every closed one.
-        if parse_kind() == Some(ParseKind::Module)
+        // A module's `BEGIN` runs at its parse whatever its effects
+        // (ADR-21056 A2); one in a block or a routine as its top-level one
+        // does (§3 step 2). One with an effect a cache hit would not replay
+        // (`module_begin_effects`) keeps its body as written beside its
+        // replay, which a compile from the cached tree runs again.
+        let replay_unsafe = parse_kind() == Some(ParseKind::Module)
             && !matches!(begin, Stmt::Phaser { body, .. }
-                if super::module_begin_effects::module_begin_effects_replay(body))
+                if super::module_begin_effects::module_begin_effects_replay(body));
+        // Its replay alone stands where it was when it declares, gives a
+        // value, or is no statement-form phaser (a `will begin`, a trait's
+        // application): no form there also keeps the body.
+        // TODO: keep both forms for those too.
+        if replay_unsafe
+            && (unit.wants_value
+                || !unit.both_forms
+                || Self::begin_declares_one_var(begin)
+                || !Self::begin_declared_vars(begin, true).is_empty())
         {
-            return not_taken("a module's BEGIN has an effect a cache hit would not replay");
+            return not_taken("a module's replay-unsafe BEGIN declares or gives a value");
         }
         let nested = unit.nested;
         // An `EVAL` unit's nested one reaches what a `Str.AST` unit's does:
@@ -240,7 +247,8 @@ impl Interpreter {
                         Some(
                             crate::parser::ScopeVarReach::Plain(_)
                             | crate::parser::ScopeVarReach::Typed(..)
-                            | crate::parser::ScopeVarReach::Defaulted(..),
+                            | crate::parser::ScopeVarReach::Defaulted(..)
+                            | crate::parser::ScopeVarReach::Constant(_),
                         ) => true,
                         Some(crate::parser::ScopeVarReach::Param(ty)) => !(name.starts_with('&') && ty.is_some()),
                         _ => false,
@@ -451,7 +459,11 @@ impl Interpreter {
         let scope_declares_var = |name: &str| {
             program_nested && unit.inner_names.iter().any(|inner| inner == name)
         };
+        let scope_constant = |name: &str| {
+            program_nested && matches!(scope_var(name), Some(crate::parser::ScopeVarReach::Constant(_)))
+        };
         let reach = crate::runtime::begin_prologue::UnitReach {
+            scope_constant: &scope_constant,
             imported: &imported,
             package_sub: &package_sub,
             package_var: &package_var,
@@ -784,9 +796,11 @@ impl Interpreter {
         // the containers it ran against, ahead of its declaration, so a
         // closure it leaves may capture one.)
         let copies: Vec<String> = pad_vars.iter().filter(|name| scope_copy(name)).cloned().collect();
+        // Read from the lowered fragment: the analysis compiles each closure
+        // on its own, and the parser's tree still holds `Expr::Ast` nodes
+        // only the lowering resolves (#21117).
         if !copies.is_empty()
-            && let Stmt::Phaser { body, .. } = begin
-            && crate::runtime::begin_prologue::closure_captures_any(body, &copies)
+            && crate::runtime::begin_prologue::closure_captures_any(&program, &copies)
         {
             drop(suspended);
             return not_taken("a closure keeps a parse-time copy of a block variable");
@@ -828,6 +842,8 @@ impl Interpreter {
                 } else if (nested && !program_nested) || scope_copy(name) {
                     match scope_var(name) {
                         Some(crate::parser::ScopeVarReach::Plain(left)) => left.clone(),
+                        // A term constant holds its value (#20758).
+                        Some(crate::parser::ScopeVarReach::Constant(value)) => Some(value.clone()),
                         // A typed one starts from its typed container, which
                         // what a `BEGIN` leaves in it keeps.
                         Some(crate::parser::ScopeVarReach::Typed(ty, left)) => {
@@ -1253,8 +1269,12 @@ impl Interpreter {
             // `GLOBAL::<$x>` names it (ADR-20414 B1).
             // (An `our @a` or `%h` publishes the container the unit adopts
             // when its declaration runs.)
-            // A constant is the unit's to declare: nothing is left for it.
-            if !nested && is_unit_own_parse() && crate::parser::unit_constant(&name) {
+            // A constant is the unit's (or its scope's) to declare: nothing
+            // is left for it.
+            if (!nested && is_unit_own_parse() && crate::parser::unit_constant(&name))
+                || (program_nested
+                    && matches!(scope_var(&name), Some(crate::parser::ScopeVarReach::Constant(_))))
+            {
                 match previous {
                     Some(previous) => {
                         self.env.insert(name, previous);
@@ -1326,6 +1346,7 @@ impl Interpreter {
                 value
                     .filter(|_| program_nested || is_eval_parse() || unit.wants_value)
                     .filter(|value| !value.is_nil()),
+                replay_unsafe,
             ),
             Err(err) => BeginOutcome::Failed(err),
         }

@@ -118,7 +118,13 @@ impl Interpreter {
                         .iter()
                         .any(|md| md.role_origin.is_none() || !md.is_my)
                 });
-            if has_non_submethod {
+            // A `TWEAK` declared as a method (not a submethod) is inherited:
+            // rakudo's BUILDPLAN looks it up on every class of the MRO, so a
+            // class that inherits it runs it once more for itself (#20791).
+            let inherits_method = !has_non_submethod
+                && method_name == "TWEAK"
+                && self.inherits_phase_method(&mro, mro_class, method_name);
+            if has_non_submethod || inherits_method {
                 let pinned = self.try_pin_phase_candidate(mro_class, method_name);
                 let bind_only = pinned
                     .as_ref()
@@ -144,6 +150,21 @@ impl Interpreter {
             }
         }
         steps
+    }
+
+    /// Whether `class` inherits a non-submethod `method_name` from a class
+    /// after it in `mro` (submethods are not inherited).
+    // Cost: O(m), m = MRO length, one registry probe per ancestor.
+    fn inherits_phase_method(&self, mro: &[Symbol], class: &str, method_name: &str) -> bool {
+        mro.iter()
+            .skip_while(|c| c.as_str() != class)
+            .skip(1)
+            .filter(|c| !matches!(c.as_str(), "Any" | "Mu"))
+            .any(|ancestor| {
+                self.registry()
+                    .user_method_overloads(ancestor.as_str(), method_name)
+                    .is_some_and(|defs| defs.iter().any(|d| !d.is_submethod && !d.is_private))
+            })
     }
 
     /// Pin the phase candidate for a `Class` step when full method resolution

@@ -162,6 +162,10 @@ impl Interpreter {
             (target, idxs)
         } else {
             let mut idx = self.stack.pop().unwrap_or(Value::NIL);
+            // A handled Failure key is its `.Str` (see exec_index_op_with_positional).
+            if kind != SubscriptKind::Positional && idx.is_failure_handled() {
+                idx = Value::str(idx.to_string_value());
+            }
             Self::throw_if_failure(&idx)?;
             // An *itemized* list subscript (`@a[$(7,8,9)]:exists`) is a SINGLE
             // subscript, not a slice. Only a POSITIONAL one numifies (to its

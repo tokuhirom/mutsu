@@ -16,8 +16,9 @@
 //! (BATTERIES.md §6) rather than read as already installed.
 //!
 //! The links are built lazily, on the first read of the chain tail's
-//! `next-repo` ([`Interpreter::repo_next_link`]): module loading never walks
-//! the chain, so most programs never need them.
+//! `next-repo` ([`Interpreter::repo_next_link`]): module resolution walks the
+//! chain only up to them and searches the batteries as its implicit tail
+//! (ADR-20604), so most programs never need them.
 
 use super::*;
 
@@ -28,7 +29,7 @@ const CORE_DIST_DIR: &str = "Rakudo-Core";
 
 /// Marks a chain link as a bundled battery; the value is the distribution's
 /// directory name under the bundle.
-const BUNDLED_DIST_ATTR: &str = "__mutsu_bundled_dist";
+pub(crate) const BUNDLED_DIST_ATTR: &str = "__mutsu_bundled_dist";
 
 /// Marks the link the bundled batteries hang off until they are built: the
 /// tail of the default chain. Its presence means "`next-repo` is the bundled
@@ -39,9 +40,9 @@ impl Interpreter {
     /// Reserve the tail of `$*REPO`'s chain for the bundled batteries, without
     /// building them.
     ///
-    /// Module loading never walks this chain -- `use` finds a battery through
-    /// `resolve_module_path`'s fallback -- so only a program that introspects
-    /// the repository API reads these links. Building one FileSystem
+    /// Module resolution stops its chain walk at this tail and searches the
+    /// batteries natively (`resolve_module_path`), so only a program that
+    /// introspects the repository API reads these links. Building one FileSystem
     /// repository per distribution at every start (a `canonicalize` and an
     /// `IO::Path` each) was ~9% of `say "hello"`'s instructions; the links are
     /// built on the first read of the tail's `next-repo` instead (see
