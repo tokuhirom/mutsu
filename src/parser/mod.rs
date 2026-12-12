@@ -62,7 +62,7 @@ pub(crate) use stmt::simple::{
 };
 pub(crate) use stmt::sub::placeholder_signature_exception;
 pub(crate) use stmt::sub::{DEFERRED_NAME_MARK, resolve_deferred_name};
-pub(crate) use stmt::sub::{INDIRECT_DECL_NAME, op_prec_trait};
+pub(crate) use stmt::sub::{INDIRECT_DECL_NAME, anon_routine_prec_trait, op_prec_trait};
 
 /// Lowered RakuAST blocks need the same lexical user-sub view the parser had
 /// while it rewrote syntax such as `emit` inside a `supply` body.

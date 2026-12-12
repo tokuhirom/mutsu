@@ -322,7 +322,14 @@ pub(crate) fn parse_anon_sub_rest(
     let (r, _) = ws(input)?;
     let (r, _) = parse_char(r, ')')?;
     let (r, _) = ws(r)?;
-    let (r, traits) = crate::parser::stmt::parse_sub_traits_pub(r)?;
+    let (r, mut traits) = crate::parser::stmt::parse_sub_traits_pub(r)?;
+    // `sub ($a, $b) is equiv(&infix:<~>) { }` records its `.prec` (#21405).
+    if let Some(prec) = crate::parser::stmt::sub::anon_routine_prec_trait(
+        traits.associativity.as_deref(),
+        traits.precedence_trait.as_ref(),
+    ) {
+        traits.custom_traits.push(prec);
+    }
     // An anonymous routine can declare its return constraint as a trait after
     // the signature (`sub (..) returns Str { ... }`), just like a named sub.
     // The signature parser only sees the `-->` form inside the parentheses,
