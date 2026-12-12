@@ -4577,10 +4577,11 @@ pub(crate) enum OpCode {
     },
     /// Register a package name so it's accessible as a Package value.
     RegisterPackage { name_idx: u32 },
-    /// Apply an `is` trait to an already registered module/package object.
-    /// The evaluated trait argument is on the stack.
+    /// Apply an `is` trait to an already registered type object.
+    /// Pop the argument. With no package index, read the registered subset
+    /// object beneath it, leaving it for the next trait.
     ApplyPackageTrait {
-        package_idx: u32,
+        package_idx: Option<u32>,
         trait_idx: u32,
         explicit_argument: bool,
     },
@@ -5098,10 +5099,12 @@ pub(crate) enum OpCode {
     /// lexicals) and the type check calls it (#10868). With
     /// `with_refinement` the stack carries the predicate as a callable for
     /// `.^refinement` (`with_closure` implies it: one value serves both).
+    /// With `keep_target`, push the registered type for its trait applications.
     RegisterSubset {
         idx: u32,
         with_closure: bool,
         with_refinement: bool,
+        keep_target: bool,
     },
     /// `react { ... }`. Stack: `[] → []`.
     ///

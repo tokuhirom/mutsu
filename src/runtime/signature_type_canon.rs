@@ -88,9 +88,10 @@ impl Interpreter {
             }
             self.resolve_type_alias_chain(base)?
         };
-        // A lexical type's mangled storage name (ADR-0047) is resolved where
-        // the type is asked for, by its source spelling; keep that.
-        if target.contains('\u{0}')
+        // Preserve subset identity across signature reflection: a lexical
+        // subset's predicate and HOW live under its declaration-site key.
+        // Other lexical types still resolve by their source spelling.
+        if (target.contains('\u{0}') && !self.registry().subsets.contains_key(&target))
             || !(self.has_type(&target)
                 || self.native_decl(&target).is_some()
                 || crate::runtime::utils::is_known_type_constraint(&target)

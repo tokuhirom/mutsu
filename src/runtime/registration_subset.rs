@@ -16,7 +16,7 @@ impl Interpreter {
         version: &str,
         is_my: bool,
         decl_id: u64,
-    ) {
+    ) -> Symbol {
         // When the predicate is `* ~~ <expr>` (Whatever on LHS of SmartMatch),
         // the parser doesn't wrap it as WhateverCode (to avoid breaking other
         // smartmatch semantics). Convert it here to a Lambda so the subset
@@ -230,10 +230,12 @@ impl Interpreter {
         if crate::runtime::types::is_core_scalar_check_name(name) {
             self.types.core_scalar_name_subset = true;
         }
-        if !self.qualified_identity_binding_is_redundant(name, &canonical) {
+        let canonical = Symbol::intern(&canonical);
+        if !self.qualified_identity_binding_is_redundant(name, canonical.as_str()) {
             self.env
-                .insert(name.to_string(), Value::package(Symbol::intern(&canonical)));
+                .insert(name.to_string(), Value::package(canonical));
         }
+        canonical
     }
 
     /// Whether `name` is an `our`-scoped subset by that exact spelling: a
