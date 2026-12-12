@@ -424,7 +424,8 @@ impl ContainerCell {
     }
 
     /// Publish a snapshot of `node` taken at version `seen` of `version`. The
-    /// caller holds the cell's mutex and stripes, and the word is empty or names a stale snapshot, which this retires.
+    /// caller holds the cell's mutex and stripes, and the word is empty or
+    /// names a stale snapshot, which this retires.
     // Cost: O(1).
     fn publish<N: SnapshotNode>(&self, node: N, version: Arc<AtomicU64>, seen: u64) {
         let ptr = Box::into_raw(Box::new(CellSnapshot {
@@ -500,7 +501,7 @@ mod tests {
         crate::value::container_lock::note_mutator_thread_spawned();
         let cell = ContainerCell::new(array_value(4));
         for _ in 0..2 {
-            cell.note_slow_indexed_read(super::cell_snapshot_stats::Kind::Array);
+            cell.note_slow_indexed_read(crate::value::cell_snapshot_stats::Kind::Array);
         }
         assert!(is_snapshot_word(cell.published.load(Ordering::Relaxed)));
         assert!(matches!(cell.snapshot_element(2), Some(v) if v == Value::Int(2)));
@@ -517,10 +518,40 @@ mod tests {
     }
 
     #[test]
+    fn a_stale_snapshot_is_rebuilt_once_reads_pay_for_it() {
+        crate::value::container_lock::note_mutator_thread_spawned();
+        let cell = ContainerCell::new(array_value(4));
+        for _ in 0..2 {
+            cell.note_slow_indexed_read(crate::value::cell_snapshot_stats::Kind::Array);
+        }
+        let first = cell.published.load(Ordering::Relaxed);
+        assert!(is_snapshot_word(first));
+        {
+            let slot = cell.lock().unwrap();
+            let ValueView::Array(node, _) = slot.view() else {
+                unreachable!()
+            };
+            // SAFETY: the test thread is the only one touching the node.
+            let data = unsafe { crate::gc::gc_contents_mut(&node) };
+            data.items_mut()[2] = Value::Int(20);
+        }
+        // The slot still holds the node, so nothing unlinked the stale
+        // snapshot; the slow reads replace it (#20098).
+        assert!(cell.snapshot_element(2).is_none());
+        for _ in 0..2 {
+            cell.note_slow_indexed_read(crate::value::cell_snapshot_stats::Kind::Array);
+        }
+        let second = cell.published.load(Ordering::Relaxed);
+        assert!(is_snapshot_word(second));
+        assert_ne!(first, second, "the stale snapshot was replaced");
+        assert!(matches!(cell.snapshot_element(2), Some(v) if v == Value::Int(20)));
+    }
+
+    #[test]
     fn replacing_the_slot_unlinks_the_snapshot() {
         crate::value::container_lock::note_mutator_thread_spawned();
         let cell = ContainerCell::new(array_value(2));
-        cell.note_slow_indexed_read(super::cell_snapshot_stats::Kind::Array);
+        cell.note_slow_indexed_read(crate::value::cell_snapshot_stats::Kind::Array);
         assert!(is_snapshot_word(cell.published.load(Ordering::Relaxed)));
         *cell.lock().unwrap() = array_value(3);
         assert!(!is_snapshot_word(cell.published.load(Ordering::Relaxed)));
@@ -543,7 +574,7 @@ mod tests {
                         if let Some(v) = cell.snapshot_element((i % 8) as i64) {
                             assert!(matches!(v.view(), ValueView::Int(_)));
                         } else {
-                            cell.note_slow_indexed_read(super::cell_snapshot_stats::Kind::Array);
+                            cell.note_slow_indexed_read(crate::value::cell_snapshot_stats::Kind::Array);
                         }
                     }
                 });
