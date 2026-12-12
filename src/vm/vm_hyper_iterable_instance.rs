@@ -52,9 +52,9 @@ impl Interpreter {
     /// lone `Iterable` instance is the list it iterates (`sum Series.new(...)`,
     /// #21443). Every instance among several arguments (`sum C.new, 1`) is
     /// one addend read through its `Numeric`, as is a lone non-`Iterable`,
-    /// non-`Positional` instance. `None` for a lone built-in list-like
-    /// instance (a `Buf`, an `is Array` subclass), left to the general
-    /// routine path.
+    /// non-`Positional` instance. A lone instance of a built-in list-like base
+    /// (an `is Array` subclass, a `Buf`/`Blob`) sums the elements it stores
+    /// (#21479); `None` for any other, left to the general routine path.
     // Cost: O(n) additions, n = elements summed, plus the instances' `iterator`
     // or `Numeric` calls.
     pub(super) fn sum_with_instance_args(
@@ -76,7 +76,11 @@ impl Interpreter {
                         Err(e) => Some(Err(e)),
                     }
                 }
-                Ok(None) => None,
+                // A built-in list-like base (an `is Array` subclass, a `Buf`)
+                // sums the elements it stores, as its `.sum` does (#21479).
+                Ok(None) => Self::builtin_list_instance_items(only).and_then(|items| {
+                    crate::builtins::native_function(name_sym, &[Value::seq(items)])
+                }),
                 Err(e) => Some(Err(e)),
             };
         }
@@ -92,5 +96,21 @@ impl Interpreter {
             });
         }
         crate::builtins::native_function(name_sym, &addends)
+    }
+
+    /// The elements an instance of a built-in list-like type stores: the
+    /// backing array of an `is Array` / `is List` subclass, the elements of a
+    /// `Buf`/`Blob`. `None` for any other value.
+    // Cost: O(n), n = elements copied out.
+    fn builtin_list_instance_items(value: &Value) -> Option<Vec<Value>> {
+        let ValueView::Instance { attributes, .. } = value.view() else {
+            return None;
+        };
+        if let Some(storage) = attributes.as_map().get(crate::symbol::wk::array_storage()) {
+            return Some(crate::runtime::utils::value_to_list(
+                &storage.deref_container(),
+            ));
+        }
+        crate::value::value_buf::buf_elems(&attributes)
     }
 }
