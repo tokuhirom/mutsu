@@ -1068,6 +1068,22 @@ impl Interpreter {
                     .map(|name| Value::str(format!("({})", name.to_string_value()))),
             );
         }
+        if method == "gist"
+            && args.is_empty()
+            && let ValueView::Package(base) = inner.view()
+            && crate::value::role_mixin_suffix(mixins).is_some()
+        {
+            if self.has_user_method_sym(base.as_str(), crate::sym!("gist"))
+                && let Some(answer) =
+                    self.try_dispatch_compiled_method_direct_as(base, target, method, &args)
+            {
+                return Some(answer);
+            }
+            return Some(
+                self.dispatch_classhow_method("shortname", vec![target.clone()])
+                    .map(|name| Value::str(format!("({})", name.to_string_value()))),
+            );
+        }
         // `Numeric.gist` and `Dateish.gist` stringify through the invocant's
         // virtual `.Str`. Keep that dispatch on the Mixin wrapper: delegating
         // `.gist` straight to `inner` would skip a `method Str` supplied by a
