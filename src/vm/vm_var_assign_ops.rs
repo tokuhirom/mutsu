@@ -248,7 +248,7 @@ impl Interpreter {
                 } else {
                     idx.clone()
                 };
-                self.call_method_with_values(
+                self.try_compiled_method_or_interpret(
                     target.clone(),
                     "ASSIGN-KEY",
                     vec![key, Self::itemize_value(val.clone())],

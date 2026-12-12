@@ -658,8 +658,11 @@ impl Interpreter {
                 ValueView::Pair(k, v) => Value::value_pair(Value::str(k.clone()), v.clone()),
                 _ => val.clone(),
             };
-            let result =
-                self.call_method_with_values(target, assign_method, vec![idx_arg, val_arg])?;
+            let result = self.try_compiled_method_or_interpret(
+                target,
+                assign_method,
+                vec![idx_arg, val_arg],
+            )?;
             self.apply_pending_rw_writeback(code);
             self.stack.push(result);
             return Ok(());
@@ -692,7 +695,7 @@ impl Interpreter {
                 _ => val.clone(),
             };
             let result =
-                self.call_method_with_values(target, bind_method, vec![idx_arg, val_arg])?;
+                self.try_compiled_method_or_interpret(target, bind_method, vec![idx_arg, val_arg])?;
             self.apply_pending_rw_writeback(code);
             self.stack.push(result);
             return Ok(());
@@ -1010,7 +1013,7 @@ impl Interpreter {
                 let args = vec![idx_arg, val_arg];
                 let result = match self.try_class_straight_line_method(&target, method, &args) {
                     Some(result) => result?,
-                    None => self.call_method_with_values(target, method, args)?,
+                    None => self.try_compiled_method_or_interpret(target, method, args)?,
                 };
                 // Drain the writes the callee made into the CALLER's lexicals —
                 // an `is rw` parameter, a `$CALLER::x` write, or (the case that
@@ -4343,7 +4346,11 @@ impl Interpreter {
                     if self.has_user_method(&icn, assign)
                         || (mixed && self.mixin_composes_method(&inner, assign))
                     {
-                        self.call_method_with_values(inner, assign, vec![outer_idx, val.clone()])?;
+                        self.try_compiled_method_or_interpret(
+                            inner,
+                            assign,
+                            vec![outer_idx, val.clone()],
+                        )?;
                         self.stack.push(val);
                         return Ok(());
                     }
@@ -7230,7 +7237,7 @@ impl Interpreter {
                     ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
                     _ => idx.clone(),
                 };
-                self.call_method_with_values(
+                self.try_compiled_method_or_interpret(
                     target.clone(),
                     "ASSIGN-KEY",
                     vec![key_value, val.clone()],
