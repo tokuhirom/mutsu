@@ -14,4 +14,4 @@ readers are deleted.
 
 A temporary tripwire ran over every `t/` file and the whitelisted roast. It found three producers
 the first pass had missed, and they now build the variant too. The `synthetic-block-consumers`
-ratchet drops from 61 to 51.
+ratchet drops from 61 to 53.

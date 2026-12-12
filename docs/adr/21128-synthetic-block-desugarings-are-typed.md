@@ -182,4 +182,4 @@ Before the readers were removed, a temporary check in the compiler's sequence ar
 `SyntheticBlock` that still held a bound declaration or the readonly-literal layout. Every `t/`
 file and every whitelisted roast file ran with it. This found the producers the first pass had
 missed (the pointy `given` parameter, imported terms, type captures), and they now build the
-variants too. `synthetic-block-consumers` is 51.
+variants too. `synthetic-block-consumers` is 53.

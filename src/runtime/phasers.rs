@@ -222,10 +222,8 @@ fn flatten_synthetic_blocks(stmts: &mut Vec<Stmt>) {
                 trait_exits.extend(exits);
                 stmts.extend(rest);
             }
-            // The typed bind groups took their arm above; the macro still names
-            // them, as it names every sequence.
-            #[allow(unreachable_patterns)]
-            crate::ast::sequence!(inner) => stmts.extend(inner),
+            // The other sequences: the typed bind groups took their arm above.
+            Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner) => stmts.extend(inner),
             other => stmts.push(other),
         }
     }
