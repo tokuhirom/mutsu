@@ -747,6 +747,15 @@ impl Interpreter {
         }
         // A `Positional`-but-not-`Iterable` object (a NativeCall `CArray`) hypers as
         // its `.list`: a unary hyper has no second operand for the candidates to tie on.
+        // A `Buf`/`Blob` rebuilds the result with its own type (#21538).
+        if let Some((class, elems)) = crate::value::value_buf::buf_hyper_operand(&args[1]) {
+            let routine = format!("prefix:<{}>", args[0].to_string_value());
+            let mut results = Vec::with_capacity(elems.len());
+            for elem in elems {
+                results.push(self.call_function(&routine, vec![elem])?);
+            }
+            return Ok(crate::value::value_buf::buf_hyper_result(class, results));
+        }
         let mut expanded;
         let args = if self.is_positional_non_iterable_instance(&args[1]) {
             expanded = args.to_vec();
