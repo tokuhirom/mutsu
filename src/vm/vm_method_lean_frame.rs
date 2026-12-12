@@ -109,7 +109,10 @@ pub(crate) fn lean_frame_eligible_with(
         && def.role_origin.is_none()
         && !interp.is_role(owner_name)
         && !interp.method_has_role_bindings(def, owner_name, receiver.as_str())
-        && interp.attr_default_classes(owner_name, receiver.as_str()) == (false, false)
+        // A planned call registers attribute defaults on entry
+        // (`vm_method_attr_defaults`); a phase step's entry does not.
+        && (shapes == LeanShapes::Method
+            || interp.attr_default_classes(owner_name, receiver.as_str()) == (false, false))
         && def.param_defs.iter().all(|pd| {
             (lean_param_ok(pd) || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(pd)))
                 && pd.type_constraint.as_deref().is_none_or(|tc| {

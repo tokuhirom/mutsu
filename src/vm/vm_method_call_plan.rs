@@ -73,6 +73,10 @@ pub(crate) struct MethodCallPlan {
     /// The lean frame may run as a slot frame (ADR-18393 stage 1,
     /// `vm_method_slot_frame`): decided once per plan from the body's ops.
     pub(crate) slot_frame: bool,
+    /// `attr_default_classes` for the owner and receiver class: whether the
+    /// lean and slot frames register attribute defaults on entry
+    /// (`vm_method_attr_defaults`).
+    pub(crate) attr_defaults: (bool, bool),
     /// A parameter may alias the caller's container (sigilless, `is raw`,
     /// `is rw`): whether this call binds it on the fast binder depends on
     /// where each argument came from, so a replay re-checks the argument
@@ -518,6 +522,7 @@ impl Interpreter {
             can_skip_merge: gate.can_skip_merge,
             lean,
             slot_frame,
+            attr_defaults: self.attr_default_classes(owner.as_str(), receiver.as_str()),
             container_params: def.has_container_params(),
             private,
             named_slurpy: Self::method_has_light_named_slurpy(def),
@@ -629,6 +634,14 @@ impl Interpreter {
         let empty_fns = CompiledFns::default();
         let fns_ref = def.compiled_fns.as_deref().unwrap_or(&empty_fns);
         let method_result = if plan.lean && self.lean_args_ok(def, &args) {
+            // The fast binder's attribute-default registration, for the
+            // frames below (`vm_method_attr_defaults`).
+            self.register_method_attr_var_defaults(
+                owner.as_str(),
+                class_sym.as_str(),
+                plan.attr_defaults,
+                &attrs_cell,
+            );
             let call = super::vm_method_lean_frame::LeanMethodCall {
                 receiver_class: class_sym,
                 owner_sym: owner,

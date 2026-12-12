@@ -491,6 +491,7 @@ mod vm_instance_native_owner_rows;
 mod vm_lazy_pipe_stage;
 mod vm_map_grep_pure;
 pub(crate) mod vm_meta_ops;
+mod vm_method_attr_defaults;
 pub(crate) mod vm_method_body_package;
 pub(crate) mod vm_method_body_run;
 pub(crate) mod vm_method_call_attrs;
