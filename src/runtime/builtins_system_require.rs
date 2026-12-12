@@ -135,7 +135,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let path = self
             .resolve_require_file_path(file)
-            .ok_or_else(|| RuntimeError::unsatisfied_dependency(file))?;
+            .ok_or_else(|| self.module_not_found(file))?;
 
         // Try loading from precompilation cache. A hit skips the parse, so replay
         // the parser state it would have produced (see `precomp::ParseEffects`).

@@ -226,7 +226,7 @@ impl Interpreter {
                 attrs.insert("precompiled".to_string(), Value::FALSE);
                 Ok(Value::make_instance(Symbol::intern("CompUnit"), attrs))
             }
-            Ok(false) => Err(RuntimeError::unsatisfied_dependency(&short_name)),
+            Ok(false) => Err(self.module_not_found(&short_name)),
             Err(err) => Err(err),
         })
     }

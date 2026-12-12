@@ -984,7 +984,7 @@ impl Interpreter {
             Some(found) => found,
             None => self
                 .resolve_module_source(module)
-                .ok_or_else(|| RuntimeError::unsatisfied_dependency(module))?,
+                .ok_or_else(|| self.module_not_found(module))?,
         };
         crate::runtime::bump_unit_scope_epoch();
         crate::runtime::cow_table_mut(&mut self.module.world.module_source_packages.write_guard())

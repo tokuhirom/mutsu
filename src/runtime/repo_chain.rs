@@ -114,6 +114,26 @@ impl Interpreter {
         links
     }
 
+    /// `X::CompUnit::UnsatisfiedDependency` for `module`, listing the chain
+    /// from the head as rakudo does: a built-in link by its prefix, a user
+    /// link by its `Str` (`Masker<42>`). The bundled tail, not a visible
+    /// link, is not listed.
+    // Cost: O(c), c = links ahead of the bundled tail.
+    pub(crate) fn module_not_found(&self, module: &str) -> RuntimeError {
+        let repos: Vec<String> = self
+            .repo_chain_links()
+            .into_iter()
+            .map(|link| match link {
+                RepoLink::FileSystem(prefix) => std::path::absolute(&prefix)
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .unwrap_or(prefix),
+                RepoLink::Installation(prefix) => prefix,
+                RepoLink::User(repo) => repo.to_string_value(),
+            })
+            .collect();
+        RuntimeError::unsatisfied_dependency_in(module, &repos)
+    }
+
     /// The chain's built-in links as path specs (`<dir>` for a FileSystem
     /// link, `inst#<dir>` for an Installation one), head first: the derived
     /// view the parser's module scan, the script runner and `require` of a
