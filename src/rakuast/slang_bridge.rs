@@ -119,7 +119,10 @@ fn statement_production(text: &str) -> Result<Option<(usize, Value)>, String> {
     let Some(RakuAstFieldValue::Node(first)) = list.fields.first().map(|f| &f.value) else {
         return Err("slang shim: the statement has no node".to_string());
     };
-    Ok(Some((crate::parser::consumed_len(text, rest), first.clone())))
+    Ok(Some((
+        crate::parser::consumed_len(text, rest),
+        first.clone(),
+    )))
 }
 
 /// The `<arglist>` core rule: the arguments at the start of `text` as a
