@@ -4,6 +4,29 @@ use crate::value::ValueView;
 use crate::value::types::is_stash_class_name;
 
 impl Interpreter {
+    /// The symbol `rest` names in the setting, for a `CORE::rest` lookup: a
+    /// core type, `Nil`, `IterationEnd`, or a core routine (`&say`). `None`
+    /// for a name the setting does not hold, such as a program's own class.
+    // Cost: O(1) expected: a few name-table probes and one type resolution.
+    pub(crate) fn core_setting_symbol(&self, rest: &str) -> Option<Value> {
+        if let Some(bare) = rest.strip_prefix('&') {
+            if !crate::builtin_functions::is_builtin_function(bare) {
+                return None;
+            }
+            let routine =
+                self.resolve_code_var(crate::qualified::qualified_text("CORE", bare).as_str());
+            return (!routine.is_nil()).then_some(routine);
+        }
+        if matches!(rest, "Nil" | "IterationEnd")
+            || Self::is_builtin_type(rest)
+            || crate::known_types::is_known_type_constraint(rest)
+            || crate::rakuast::is_registered_type_object(rest)
+        {
+            return Some(self.resolve_indirect_type_name(rest));
+        }
+        None
+    }
+
     pub(crate) fn resolve_indirect_type_name(&self, name: &str) -> Value {
         if name.is_empty() {
             return Self::no_such_symbol_failure(name);
@@ -35,21 +58,9 @@ impl Interpreter {
         if let Some(rest) = name.strip_prefix("CORE::")
             && !rest.is_empty()
         {
-            if let Some(bare) = rest.strip_prefix('&') {
-                let routine = self.resolve_code_var(
-                    crate::qualified::qualified_text("CORE", bare).as_str(),
-                );
-                if !routine.is_nil() && crate::builtin_functions::is_builtin_function(bare) {
-                    return routine;
-                }
-            } else if matches!(rest, "Nil" | "IterationEnd")
-                || Self::is_builtin_type(rest)
-                || crate::known_types::is_known_type_constraint(rest)
-                || crate::rakuast::is_registered_type_object(rest)
-            {
-                return self.resolve_indirect_type_name(rest);
-            }
-            return Self::no_such_symbol_failure(name);
+            return self
+                .core_setting_symbol(rest)
+                .unwrap_or_else(|| Self::no_such_symbol_failure(name));
         }
         // The core `IterationEnd` sentinel term (as the bareword resolves it
         // in `vm_var_get_ops`), so `::('IterationEnd') =:= IterationEnd`.

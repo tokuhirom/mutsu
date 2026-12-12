@@ -91,6 +91,21 @@ impl Interpreter {
             }
         }
         let name = Self::const_str(code, name_idx);
+        // `CORE::Name` is the setting's Name (`CORE::IterationEnd` is the
+        // sentinel term), and a program's own type is not in the setting:
+        // the stash lookup misses and the term is `Nil` (#21346).
+        if let Some(rest) = name.strip_prefix("CORE::")
+            && !rest.is_empty()
+        {
+            if let Some(value) = self.core_setting_symbol(rest) {
+                self.stack.push(value);
+                return Ok(());
+            }
+            if !crate::qualified::is_qualified_str(rest) && self.has_type(rest) {
+                self.stack.push(Value::NIL);
+                return Ok(());
+            }
+        }
         // A `my enum` key this code lexically sees (declared here or in an
         // enclosing scope it was written in) is that key, ahead of a nested
         // package type of the same spelling: `my enum <Header Body>` in a
