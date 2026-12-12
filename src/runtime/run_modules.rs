@@ -518,7 +518,12 @@ impl Interpreter {
             && (parse_session.is_none() || unit.effects.parse_session == parse_session)
         {
             self.replay_parse_effects(source_path, &unit.effects);
-            return Ok((unit.stmts, true, unit.effects, false));
+            let mut stmts = unit.stmts;
+            // The cached tree holds a module `BEGIN` that ran at its parse
+            // with an effect it cannot record as written: this load runs it
+            // again (ADR-21056 A2).
+            super::module_begin_effects::settle_begins_ran_at_parse(&mut stmts);
+            return Ok((stmts, true, unit.effects, false));
         }
 
         let preprocessed = Self::maybe_preprocess_roast_directives(&code);
@@ -627,8 +632,13 @@ impl Interpreter {
         if precomp_eligible {
             crate::precomp::save_cached_unit(source_path, &stmts, &effects);
         }
+        // A module `BEGIN` that ran at the parse with an effect the cache
+        // cannot record compiles as its replay here, which no bytecode entry
+        // may keep: a later load compiles the cached tree, which runs the
+        // `BEGIN` again, and caches that (ADR-21056 A2).
+        let ran_replay_unsafe = super::module_begin_effects::settle_begins_ran_at_parse(&mut stmts);
 
-        Ok((stmts, precomp_eligible, effects, parse_effects))
+        Ok((stmts, precomp_eligible, effects, parse_effects || ran_replay_unsafe))
     }
 
     /// Return the name of a top-level `unit module/package/class` statement

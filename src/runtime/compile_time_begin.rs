@@ -131,18 +131,25 @@ impl Interpreter {
         if !is_unit_own_parse() && !is_ast_unit_parse() && !is_eval_parse() {
             return BeginOutcome::NotTaken;
         }
-        // A module's `BEGIN` whose effects a cache hit would not replay waits
-        // for the module's prologue (see
-        // `module_begin_effects`). One in a block or a routine is taken as
-        // its top-level one is: its replay is lifted into the module's
-        // prologue as the program's is (ADR-21056 §3 step 2).
-        // TODO: record the state it left in the cache entry (ADR-21056 §3
-        // step 3) and take every closed one.
-        if parse_kind() == Some(ParseKind::Module)
+        // A module's `BEGIN` runs at its parse whatever its effects
+        // (ADR-21056 A2); one in a block or a routine as its top-level one
+        // does (§3 step 2). One with an effect a cache hit would not replay
+        // (`module_begin_effects`) keeps its body as written beside its
+        // replay, which a compile from the cached tree runs again.
+        let replay_unsafe = parse_kind() == Some(ParseKind::Module)
             && !matches!(begin, Stmt::Phaser { body, .. }
-                if super::module_begin_effects::module_begin_effects_replay(body))
+                if super::module_begin_effects::module_begin_effects_replay(body));
+        // Its replay alone stands where it was when it declares, gives a
+        // value, or is no statement-form phaser (a `will begin`, a trait's
+        // application): no form there also keeps the body.
+        // TODO: keep both forms for those too.
+        if replay_unsafe
+            && (unit.wants_value
+                || !unit.both_forms
+                || Self::begin_declares_one_var(begin)
+                || !Self::begin_declared_vars(begin, true).is_empty())
         {
-            return not_taken("a module's BEGIN has an effect a cache hit would not replay");
+            return not_taken("a module's replay-unsafe BEGIN declares or gives a value");
         }
         let nested = unit.nested;
         // An `EVAL` unit's nested one reaches what a `Str.AST` unit's does:
@@ -1326,6 +1333,7 @@ impl Interpreter {
                 value
                     .filter(|_| program_nested || is_eval_parse() || unit.wants_value)
                     .filter(|value| !value.is_nil()),
+                replay_unsafe,
             ),
             Err(err) => BeginOutcome::Failed(err),
         }

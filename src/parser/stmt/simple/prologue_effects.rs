@@ -47,6 +47,19 @@ impl<'ast> Visit<'ast> for Finder {
         if matches!(stmt, Stmt::BeginRan { .. }) {
             return;
         }
+        // Nor did a module's that ran at its parse (ADR-21056 A2): the
+        // parse keeps its replay, which a later one starts from.
+        if let Stmt::Phaser { body, .. } = stmt
+            && matches!(
+                body.as_slice(),
+                [Stmt::BeginRanAtParse {
+                    replay: Some(_),
+                    ..
+                }]
+            )
+        {
+            return;
+        }
         self.found = match stmt {
             // A `BEGIN` of bindings of literal containers is the replay of
             // one that ran at parse time (`Stmt::is_begin_bind_replay`).
