@@ -56,12 +56,15 @@ EXIT_LOST = 70
 EXIT_RUNNING = 75
 
 DEFAULT_WAIT_MAX = 540
-GATE_STAGES = ("branch", "checks", "lint", "test", "roast")
+GATE_STAGES = ("branch", "checks", "lint", "test", "ast-eval", "roast")
+AST_EVAL_LIST = "ci/rakuast-ast-eval-passing.txt"
 STAGE_COMMANDS = {
     "branch": ["scripts/dev", "branch-check"],
     "checks": ["make", "-k", "checks"],
     "lint": ["make", "lint"],
     "test": ["make", "test"],
+    "ast-eval": ["env", "MUTSU_BIN=target/release/mutsu", "MUTSU_T_TIMEOUT=45", "JOBS=4",
+                 "scripts/rakuast-frontend.sh", "eval-check"],
     "roast": ["make", "roast"],
 }
 # Formatting is not a stage. `gate` applies the formatter to the working tree
@@ -85,7 +88,8 @@ BLOCKING_STAGES = ("branch", "checks", "lint", "clippy")
 # debug test build -- and runs only the t/ and roast files the change touches
 # (or `--focus` names) on the debug binary that `cargo test` already left
 # behind. CI's full matrix stays the net for the rest.
-QUICK_STAGES = ("branch", "checks", "clippy", "cargo-test", "t-focus", "roast-focus")
+QUICK_STAGES = ("branch", "checks", "clippy", "cargo-test", "t-focus", "ast-eval-focus",
+                "roast-focus")
 STAGE_COMMANDS.update({
     "clippy": ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
     "cargo-test": ["bash", "-o", "pipefail", "-c",
@@ -649,13 +653,20 @@ def focus_files(root: str, extra: list[str]) -> tuple[list[str], list[str]]:
     return sorted(t_files), sorted(roast_files)
 
 
-def focus_commands(t_files: list[str], roast_files: list[str]) -> dict:
+def ast_eval_focus(t_files: list[str], ratchet: str) -> list[str]:
+    listed = set(ratchet.splitlines())
+    return [path for path in t_files if path in listed]
+
+
+def focus_commands(t_files: list[str], roast_files: list[str], eval_files: list[str]) -> dict:
     """prove over the debug binary; an empty selection is a no-op that passes."""
     jobs = str(max(1, min(4, os.cpu_count() or 1)))
     commands = {}
     for stage, files, runner, env in (
             ("t-focus", t_files, "scripts/run-t-test.sh",
              [f"MUTSU_T_TIMEOUT={30 * DEBUG_TIMEOUT_SCALE}"]),
+            ("ast-eval-focus", eval_files, "scripts/run-t-ast-eval.sh",
+             [f"MUTSU_T_TIMEOUT={45 * DEBUG_TIMEOUT_SCALE}"]),
             ("roast-focus", roast_files, "scripts/run-roast-test.sh",
              [f"MUTSU_ROAST_TIMEOUT_SCALE={DEBUG_TIMEOUT_SCALE}"])):
         commands[stage] = (["env", "MUTSU_BIN=target/debug/mutsu", *env, "prove", "-j", jobs,
@@ -692,10 +703,13 @@ def cmd_gate(root: str, args) -> int:
     meta = {"kind": "gate", "profile": "quick" if quick else "full", "stages": stages}
     if quick:
         t_files, roast_files = focus_files(root, args.focus or [])
+        with open(os.path.join(root, AST_EVAL_LIST), encoding="utf-8") as handle:
+            eval_files = ast_eval_focus(t_files, handle.read())
         meta["focus"] = {"t": t_files, "roast": roast_files}
-        meta["commands"] = focus_commands(t_files, roast_files)
+        meta["commands"] = focus_commands(t_files, roast_files, eval_files)
         print(f"dev gate: quick profile (debug build; {len(t_files)} t/ and "
-              f"{len(roast_files)} roast file(s) in focus; --full for the whole gate)",
+              f"{len(roast_files)} roast file(s) in focus, {len(eval_files)} for AST evaluation; "
+              f"--full for the whole gate)",
               file=sys.stderr)
     if not args.fresh:
         for job_id in reversed(list_jobs(root)):
@@ -895,8 +909,11 @@ def self_test(root: str) -> int:
           and {"branch", "checks"} <= set(BLOCKING_STAGES))
     check("quick gate: the branch check and static guards run first and block, clippy blocks",
           QUICK_STAGES[:2] == ("branch", "checks") and "clippy" in BLOCKING_STAGES)
+    t_files = ["t/a/x.t", "t/a/y.t"]
+    eval_files = ast_eval_focus(t_files, "# AST eval ratchet\nt/a/x.t\nt/a/z.t\n")
+    cmds = focus_commands(t_files, [], eval_files)
     check("quick gate: every stage has a command",
-          all(s in STAGE_COMMANDS or s in ("t-focus", "roast-focus") for s in QUICK_STAGES))
+          all(s in STAGE_COMMANDS or s in cmds for s in QUICK_STAGES))
     check("gate: quick is the default in every environment",
           quick_profile_selected(False, False) and not quick_profile_selected(False, True)
           and quick_profile_selected(True, False))
@@ -904,9 +921,20 @@ def self_test(root: str) -> int:
           "fmt" not in GATE_STAGES + QUICK_STAGES + BLOCKING_STAGES
           and "fmt" not in STAGE_COMMANDS
           and FORMAT_COMMAND == ["cargo", "fmt", "--all"])
-    cmds = focus_commands(["t/a/x.t"], [])
     check("quick gate: focus runs prove on the debug binary",
-          "MUTSU_BIN=target/debug/mutsu" in cmds["t-focus"] and cmds["t-focus"][-1] == "t/a/x.t")
+          "MUTSU_BIN=target/debug/mutsu" in cmds["t-focus"] and cmds["t-focus"][-2:] == t_files)
+    check("quick gate: AST evaluation runs only focused ratchet entries on the debug binary",
+          "MUTSU_BIN=target/debug/mutsu" in cmds["ast-eval-focus"]
+          and cmds["ast-eval-focus"][-2:] == ["scripts/run-t-ast-eval.sh", "t/a/x.t"])
+    check("full gate: AST evaluation runs the CI command after the release build",
+          GATE_STAGES.index("test") < GATE_STAGES.index("ast-eval")
+          and "MUTSU_BIN=target/release/mutsu" in STAGE_COMMANDS["ast-eval"]
+          and STAGE_COMMANDS["ast-eval"][-2:] == ["scripts/rakuast-frontend.sh", "eval-check"])
+    eval_failure = "Test Summary Report\n-------------------\nt/a/x.t (Wstat: 256 Tests: 1 Failed: 1)\n"
+    for stage in ("ast-eval", "ast-eval-focus"):
+        result = judge_stage(stage, 1, eval_failure, [], set())
+        check(f"{stage}: the failing file is unexpected",
+              result["status"] == "fail" and result["unexpected"][0].startswith("t/a/x.t"))
     check("quick gate: an empty focus is a passing no-op", cmds["roast-focus"] == ["true"])
     check("quick gate: a built-in method change widens the focus",
           wide_focus(["src/builtins/method_table/scalars/render.rs"]) == list(WIDE_FOCUS_DIRS)
