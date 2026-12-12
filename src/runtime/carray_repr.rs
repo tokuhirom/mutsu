@@ -224,9 +224,18 @@ impl Interpreter {
             let registered = self.mixin_class_of_type_object(ty).map(Some);
             match registered.map_or_else(|| self.mixin_type_object_class(inner, mixins), Ok) {
                 Ok(Some(mixin_class)) => {
+                    // The composed class records the array type its roles
+                    // set (`record_carray_mixin_array_type`): read it there
+                    // instead of re-resolving every role candidate per
+                    // allocation, as the mixin type object would.
+                    let storage_ty = if self.recorded_array_type(&mixin_class).is_some() {
+                        Value::package(Symbol::intern(&mixin_class))
+                    } else {
+                        ty.clone()
+                    };
                     let mixin_class = Symbol::intern(&mixin_class);
                     return Some(if self.is_carray_repr_class(class.as_str()) {
-                        self.create_carray_instance(mixin_class, ty)
+                        self.create_carray_instance(mixin_class, &storage_ty)
                     } else {
                         self.nqp_create(Value::package(mixin_class))
                     });

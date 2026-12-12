@@ -57,3 +57,17 @@ fn carray_int_store_from_a_sub_takes_the_straight_line_lane() {
         "only {n} of 200 stores took the straight-line lane"
     );
 }
+
+#[test]
+fn carray_str_store_takes_the_straight_line_lane() {
+    // `TypedCArray.ASSIGN-POS(::?CLASS:D: Int:D $pos, \value)`: an untyped
+    // sigilless parameter binds its argument as it is.
+    let n = straight_line_calls(
+        "use NativeCall; my $c = CArray[Str].new; \
+         $c[$_] = ~$_ for ^200; say $c[199] eq '199' ?? 'done' !! 'bad'",
+    );
+    assert!(
+        n >= 200,
+        "only {n} of 200 stores took the straight-line lane"
+    );
+}

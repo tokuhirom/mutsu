@@ -700,6 +700,15 @@ pub(crate) struct ResolutionCaches {
     /// functions-map version it was computed under
     /// (`Interpreter::has_assign_form_postcircumfix`).
     pub(crate) assign_form_postcircumfix: rustc_hash::FxHashMap<Symbol, (u64, bool)>,
+    /// The straight-line multi winner a user protocol method call on a
+    /// class instance runs (`None`: the call takes the general funnel), by
+    /// `(class, method, receiver is defined, argument type keys)`, tagged
+    /// with the registry write generation it was decided under
+    /// (`Interpreter::try_class_straight_line_method`).
+    pub(crate) class_straight_front: rustc_hash::FxHashMap<
+        (Symbol, Symbol, bool, Vec<Symbol>),
+        (u64, Option<std::sync::Arc<crate::runtime::MethodDef>>),
+    >,
     pub(crate) mixin_straight_front: rustc_hash::FxHashMap<
         crate::runtime::MixinFrontKey,
         crate::runtime::MixinFrontEntry,

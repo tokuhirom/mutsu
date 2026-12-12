@@ -1,10 +1,10 @@
-# `CArray[Str]` stores run about four times faster
+# `CArray[Str]` stores run about nine times faster
 
 The Raku-Application-Benchmarks `Trie-creation-native` benchmark (#21074)
 spends most of its time filling a fresh `CArray[Str]` per word through
 upstream NativeCall's `TypedCArray` role. Building and filling those arrays
 for 10,000 dictionary words took 13.2 s on mutsu, against 0.30 s on rakudo.
-It now takes 2.9 s. Four changes, none specific to NativeCall:
+It now takes 1.5 s. The changes are general; none is specific to NativeCall:
 
 - **A mixin type object's instances are its composed class.** `CArray[Str]` is
   `CArray.^mixin(TypedCArray[Str])` renamed by `^set_name`, and
@@ -32,6 +32,18 @@ It now takes 2.9 s. Four changes, none specific to NativeCall:
   typed `CArray:D` kept its multi out of the type-keyed dispatch program, and
   every call re-ranked the candidates.
 
-The whole benchmark (100,000 words) is still about 45 times slower than
-rakudo. The remaining cost is the `ASSIGN-POS` method call behind each
-element store.
+- **A straight-line multi winner on a class runs without a method frame.**
+  The by-value mixin path already ran a role method whose body is only local
+  reads and `nqp::` ops (`nqp::bindpos(self, $pos, nqp::decont(value))`)
+  without building a method frame (#16215). Now that `CArray[T]` instances
+  are class instances, the class path does the same. The lane also accepts an
+  untyped sigilless parameter such as `\value`. A subscript assignment that
+  hands the store to the class's own `ASSIGN-POS` asks the lane directly, with
+  the verdict memoized by class, method and argument types. It skips the
+  general method funnel's by-name probes, which cost more than the store.
+- **A new composed `CArray` reads its recorded array type.** It no longer
+  re-resolves the role candidate on every allocation to find the element type.
+
+The benchmark's 100,000-word creation went from 55.4 s to 38.0 s; rakudo
+takes 1.3 s. The remaining per-word costs are the `--> CArray[Str]` return
+type check, argument binding and the method funnel behind the other calls.

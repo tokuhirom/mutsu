@@ -1002,7 +1002,7 @@ impl Interpreter {
                 // as in rakudo: `my ($node, $v) = $list[0] = 9` gets
                 // Functional::LinkedList's `ASSIGN-POS` pair.
                 let result =
-                    self.call_method_with_values(target, method, vec![idx_arg, val_arg])?;
+                    self.call_user_protocol_method(target, method, vec![idx_arg, val_arg])?;
                 // Drain the writes the callee made into the CALLER's lexicals —
                 // an `is rw` parameter, a `$CALLER::x` write, or (the case that
                 // exposed the gap) a resumed `CATCH` handler that ran inline at
