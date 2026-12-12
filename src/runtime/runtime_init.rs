@@ -311,7 +311,7 @@ impl Interpreter {
             attrs.insert("short-id".to_string(), Value::str_from("file"));
             attrs.insert("__mutsu_precomp_enabled".to_string(), Value::TRUE);
             attrs.insert(
-                super::run_modules_bound_repo::DEFAULT_REPO_HEAD_ATTR.to_string(),
+                super::repo_chain::DEFAULT_REPO_HEAD_ATTR.to_string(),
                 Value::TRUE,
             );
             let repo =

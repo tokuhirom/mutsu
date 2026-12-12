@@ -30,7 +30,7 @@ mod run_dist;
 mod run_dist_meta6;
 mod run_main;
 mod run_modules;
-mod run_modules_bound_repo;
+mod repo_chain;
 mod run_modules_bundled_repo;
 mod run_modules_unit_bound;
 mod run_modules_scans;
