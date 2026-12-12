@@ -92,5 +92,5 @@ impl<'ast> Visit<'ast> for AllowList {
 /// the unit's variables would not carry.
 // Cost: O(n), n = length of `name`.
 fn plain_name(name: &str) -> bool {
-    !name.contains("::") && !name.contains(['*', '!', '?', '.', '^', '='])
+    !crate::qualified::is_qualified_str(name) && !name.contains(['*', '!', '?', '.', '^', '='])
 }
