@@ -1091,6 +1091,9 @@ impl Interpreter {
                 // argument for an `is raw` parameter, a `|` spread) reaches
                 // only this gate.
                 let plan = self.method_call_plan_for_hit(&lane_key);
+                if let Some(plan) = &plan {
+                    self.note_late_gate_site_plan(&lane_key, &target, args.len(), want_ref, plan);
+                }
                 // Hand the key's buffer back: the next call's key reuses it.
                 let mut arg_keys = lane_key.2;
                 arg_keys.clear();

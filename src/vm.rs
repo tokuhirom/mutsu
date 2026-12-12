@@ -511,6 +511,7 @@ mod vm_method_role_bindings;
 pub(crate) mod vm_method_site_ic;
 mod vm_method_site_ic_answer;
 pub(crate) mod vm_method_site_ic_kernel;
+mod vm_method_site_ic_late;
 pub(crate) mod vm_method_slot_frame;
 mod vm_method_straight;
 pub(crate) mod vm_misc_assign;
