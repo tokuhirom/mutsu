@@ -9,182 +9,260 @@
   "dist": "_",
   "files": [
     {
-      "cmp": "no_baseline",
-      "path": "t/01-selective-imports.rakutest",
-      "raku": {
-        "first_failure": "Could not find Self::Recursion in:",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.38,
+      "cmp": "partial",
+      "mutsu": {
+        "first_failure": "Selective imports of single fn",
+        "nok": 2,
+        "ok": 2,
+        "plan": 4,
+        "secs": 0.1,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "fail"
+      },
+      "path": "t/01-selective-imports.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 5.46,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/PatternMatch/01-import.rakutest",
-      "raku": {
-        "first_failure": "Could not find Self::Recursion in:",
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Cannot import '&choose' from _.",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.36,
+        "secs": 0.04,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
+      },
+      "path": "t/PatternMatch/01-import.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 3.83,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
       "cmp": "no_baseline",
       "path": "t/PatternMatch/02-basic.rakutest",
       "raku": {
-        "first_failure": "Could not find Pattern::Match in:",
+        "first_failure": "Cannot match the pattern",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.2,
+        "ok": 1,
+        "plan": 2,
+        "secs": 0.88,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/PrintDbg/01-import.rakutest",
-      "raku": {
-        "first_failure": "Could not find Self::Recursion in:",
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Cannot import '&dbg' from _.",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.37,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
+      },
+      "path": "t/PrintDbg/01-import.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 3.67,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
       "cmp": "no_baseline",
       "path": "t/PrintDbg/02-basic.rakutest",
       "raku": {
-        "first_failure": "Could not find Self::Recursion in:",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.37,
+        "first_failure": "Prints an IntStr",
+        "nok": 1,
+        "ok": 9,
+        "plan": 10,
+        "secs": 3.55,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "fail"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/SelfRecursion/01-import.rakutest",
       "raku": {
-        "first_failure": "Could not find Self::Recursion in:",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.37,
+        "ok": 2,
+        "plan": 2,
+        "secs": 5.26,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Unknown function: _",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
       "path": "t/SelfRecursion/02-basic.rakutest",
       "raku": {
-        "first_failure": "Could not find Self::Recursion in:",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.38,
-        "skip": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 6.74,
+        "skip": 1,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/TestDoctestMarkdown/02-basic.rakutest",
       "raku": {
-        "first_failure": "Could not find Self::Recursion in:",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.31,
+        "ok": 2,
+        "plan": 2,
+        "secs": 2.92,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "regression",
+      "mutsu": {
+        "nok": 0,
+        "ok": 0,
+        "plan": 7,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
       "path": "t/TestFluent/02-basic.rakutest",
       "raku": {
-        "first_failure": "Could not find Self::Recursion in:",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.32,
+        "ok": 7,
+        "plan": 7,
+        "secs": 2.88,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/TextParagraphs/01-import.rakutest",
-      "raku": {
-        "first_failure": "Could not find Self::Recursion in:",
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Cannot import '&paragraphs' from _.",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.4,
+        "secs": 0.04,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
+      },
+      "path": "t/TextParagraphs/01-import.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 3.85,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
       "cmp": "no_baseline",
       "path": "t/TextParagraphs/02-basic.rakutest",
       "raku": {
-        "first_failure": "Could not find Self::Recursion in:",
+        "first_failure": "Failed to open file /tmp/test-data.from.TextParagraphs.02-basic.rakutest.ln34.txt: Read-only file system",
         "nok": 0,
         "ok": 0,
-        "plan": null,
-        "secs": 0.32,
+        "plan": 3,
+        "secs": 3.68,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/TextWrap/01-import.rakutest",
-      "raku": {
-        "first_failure": "Could not find Self::Recursion in:",
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Cannot import '&wrap-words' from _.",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.38,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
+      },
+      "path": "t/TextWrap/01-import.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 4.55,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
       "cmp": "no_baseline",
       "path": "t/TextWrap/02-basic.rakutest",
       "raku": {
-        "first_failure": "Could not find Self::Recursion in:",
+        "first_failure": "in test::fluent::block <unit> at /home/runner/.cache/mutsu-ecosystem/run/ecosweep-69v49lh7/dist/dist/t/TextWrap/02-basic.rakutest line 38",
         "nok": 0,
         "ok": 0,
-        "plan": null,
-        "secs": 0.36,
+        "plan": 4,
+        "secs": 3.74,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -194,11 +272,11 @@
       "cmp": "no_baseline",
       "path": "t/TextWrap/03-intermediate.rakutest",
       "raku": {
-        "first_failure": "Could not find Self::Recursion in:",
+        "first_failure": "&wrap-words",
         "nok": 0,
         "ok": 0,
-        "plan": null,
-        "secs": 0.36,
+        "plan": 1,
+        "secs": 3.4,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -206,21 +284,21 @@
     }
   ],
   "load": {
-    "Pattern::Match": "raku_also_fails",
-    "Print::Dbg": "raku_also_fails",
-    "Self::Recursion": "raku_also_fails",
+    "Pattern::Match": "ok",
+    "Print::Dbg": "ok",
+    "Self::Recursion": "ok",
     "Test::Doctest::Markdown": "ok",
     "Test::Fluent": "ok",
-    "Text::Paragraphs": "raku_also_fails",
-    "Text::Wrap": "raku_also_fails",
-    "_": "raku_also_fails"
+    "Text::Paragraphs": "ok",
+    "Text::Wrap": "ok",
+    "_": "ok"
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-06",
-    "harness": 3,
+    "date": "2026-12-12",
+    "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "419caec8",
+    "mutsu_commit": "5601c465",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -231,13 +309,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/_/_/8dd4f26016c40477ba5b7883e9329b555b455f87.tar.gz"
   },
-  "status": "no_baseline",
+  "status": "partial",
   "totals": {
-    "baseline_assertions": 0,
-    "baseline_files": 0,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
-    "regressed_files": 0
+    "baseline_assertions": 27,
+    "baseline_files": 9,
+    "mutsu_assertions": 6,
+    "parity_files": 2,
+    "regressed_files": 7
   },
   "version": "0.0.2"
 }

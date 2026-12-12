@@ -21,14 +21,36 @@
   "dist": "BDD::Behave",
   "files": [
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 14,
+        "plan": 14,
+        "secs": 0.35,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/classes/class.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
+        "ok": 14,
+        "plan": 14,
         "secs": 0.51,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/cli/benchmark-format.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/behave-fmt-test-2-1797069744827654.json: No such file or directory",
+        "nok": 0,
+        "ok": 4,
+        "plan": 7,
+        "secs": 11.43,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -36,69 +58,71 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/cli/benchmark-format.rakutest",
-      "raku": {
-        "first_failure": "--benchmark renders an aligned text table",
-        "nok": 3,
-        "ok": 1,
-        "plan": 7,
-        "secs": 21.38,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "fail"
-      }
-    },
-    {
-      "cmp": "no_baseline",
       "path": "t/cli/benchmark.rakutest",
       "raku": {
-        "first_failure": "Benchmarks section is opt-in",
-        "nok": 4,
-        "ok": 3,
+        "first_failure": "Failed to open file /tmp/behave-baseline-test-2-1797069798936180.txt: No such file or directory",
+        "nok": 0,
+        "ok": 7,
         "plan": 11,
-        "secs": 33.57,
+        "secs": 23.72,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "die"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 27,
+        "plan": 27,
+        "secs": 39.91,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/cli/bisect.rakutest",
       "raku": {
-        "first_failure": "--only-example for non-polluted example exits 0",
-        "nok": 17,
-        "ok": 10,
+        "nok": 0,
+        "ok": 27,
         "plan": 27,
-        "secs": 32.31,
+        "secs": 52.4,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/cli/bisector.rakutest",
-      "raku": {
-        "first_failure": "the initial pass found failures",
-        "nok": 1,
-        "ok": 0,
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 4,
         "plan": 4,
-        "secs": 2.4,
+        "secs": 10.26,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
+      },
+      "path": "t/cli/bisector.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 9.69,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
       "cmp": "no_baseline",
       "path": "t/cli/fail-fast.rakutest",
       "raku": {
-        "first_failure": "failing fixture reports all 3 failures by default",
-        "nok": 8,
-        "ok": 8,
+        "first_failure": "cross-suite --fail-fast stops at threshold",
+        "nok": 1,
+        "ok": 15,
         "plan": 16,
-        "secs": 18.83,
+        "secs": 16.36,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -108,165 +132,259 @@
       "cmp": "no_baseline",
       "path": "t/cli/file-filtering.rakutest",
       "raku": {
-        "first_failure": "single positional FILE runs every example",
-        "nok": 2,
-        "ok": 0,
+        "first_failure": "multiple positional FILEs run as the union of all examples",
+        "nok": 1,
+        "ok": 1,
         "plan": 4,
-        "secs": 8.42,
+        "secs": 7.98,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 5,
+        "plan": 5,
+        "secs": 7.55,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/cli/file-line-shorthand.rakutest",
       "raku": {
-        "first_failure": "FILE:LINE runs only the targeted example",
-        "nok": 4,
-        "ok": 1,
+        "nok": 0,
+        "ok": 5,
         "plan": 5,
-        "secs": 10.45,
+        "secs": 8.02,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/cli/file-line-snap.rakutest",
-      "raku": {
-        "first_failure": "exact `it` line runs that example only",
-        "nok": 10,
-        "ok": 0,
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 10,
         "plan": 10,
-        "secs": 19.77,
+        "secs": 15.27,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
+      },
+      "path": "t/cli/file-line-snap.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 10,
+        "plan": 10,
+        "secs": 15.67,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
       "cmp": "no_baseline",
       "path": "t/cli/files.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/files-2-1796517238526457' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/files-2-1797070088230403' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 11,
-        "secs": 0.43,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 4.69,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/cli/format-documentation.rakutest",
       "raku": {
-        "first_failure": "all-passing run exits 0",
-        "nok": 7,
-        "ok": 4,
+        "nok": 0,
+        "ok": 11,
         "plan": 11,
-        "secs": 6.51,
+        "secs": 5.0,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 4.77,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/cli/format-html.rakutest",
       "raku": {
-        "first_failure": "passing run exits 0",
-        "nok": 9,
-        "ok": 3,
+        "nok": 0,
+        "ok": 12,
         "plan": 12,
-        "secs": 6.41,
+        "secs": 5.16,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 17,
+        "plan": 17,
+        "secs": 4.64,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/cli/format-json.rakutest",
       "raku": {
-        "first_failure": "passing run exits 0",
-        "nok": 2,
-        "ok": 1,
+        "nok": 0,
+        "ok": 17,
         "plan": 17,
-        "secs": 4.52,
+        "secs": 5.05,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 4.76,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/cli/format-junit.rakutest",
       "raku": {
-        "first_failure": "passing run exits 0",
-        "nok": 9,
-        "ok": 3,
+        "nok": 0,
+        "ok": 12,
         "plan": 12,
-        "secs": 6.51,
+        "secs": 5.04,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 7.91,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/cli/format-progress.rakutest",
       "raku": {
-        "first_failure": "all-passing run with --format progress exits 0",
-        "nok": 8,
-        "ok": 5,
+        "nok": 0,
+        "ok": 13,
         "plan": 13,
-        "secs": 10.53,
+        "secs": 8.29,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 4.7,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/cli/format-tap.rakutest",
       "raku": {
-        "first_failure": "passing run exits 0",
-        "nok": 7,
-        "ok": 3,
+        "nok": 0,
+        "ok": 11,
         "plan": 11,
-        "secs": 6.46,
+        "secs": 5.02,
         "skip": 0,
-        "todo": 1,
-        "verdict": "fail"
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/cli/format.rakutest",
-      "raku": {
-        "first_failure": "default run (no --format) exits 0",
-        "nok": 5,
-        "ok": 6,
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 11,
         "plan": 11,
-        "secs": 12.18,
+        "secs": 9.5,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
+      },
+      "path": "t/cli/format.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 9.85,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 4.61,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/cli/load-error-warnings.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 4.89,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
       "cmp": "no_baseline",
       "path": "t/cli/load-errors.rakutest",
       "raku": {
-        "first_failure": "passing spec file exits 0",
-        "nok": 3,
-        "ok": 6,
+        "first_failure": "mixed batch still reports passing examples from the good file",
+        "nok": 1,
+        "ok": 8,
         "plan": 9,
-        "secs": 12.25,
+        "secs": 11.89,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -276,11 +394,11 @@
       "cmp": "no_baseline",
       "path": "t/cli/missing-specs-dir.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-no-specs-t-2-HOT8PSN8XV' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-no-specs-t-2-HP0ANT9F6D' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 0.38,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -290,42 +408,58 @@
       "cmp": "no_baseline",
       "path": "t/cli/only-failures.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-only-failures-test-2-HOT8PTDH30' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-only-failures-test-2-HP0ANTUJ83' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 15,
-        "secs": 0.47,
+        "secs": 0.38,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/cli/order.rakutest",
-      "raku": {
-        "first_failure": "default run exits successfully",
-        "nok": 5,
-        "ok": 6,
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 11,
         "plan": 11,
-        "secs": 16.39,
+        "secs": 13.31,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
+      },
+      "path": "t/cli/order.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 13.54,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/cli/profile.rakutest",
-      "raku": {
-        "first_failure": "baseline run succeeds",
-        "nok": 6,
-        "ok": 6,
-        "plan": 12,
-        "secs": 12.56,
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 9.61,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
+      },
+      "path": "t/cli/profile.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 10.02,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -336,7 +470,7 @@
         "nok": 1,
         "ok": 4,
         "plan": 14,
-        "secs": 6.49,
+        "secs": 4.76,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -348,7 +482,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 5.93,
+        "secs": 4.38,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -358,7 +492,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 6.38,
+        "secs": 4.66,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -368,11 +502,11 @@
       "cmp": "no_baseline",
       "path": "t/configuration/cli-features.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-cli-feat-t-2-1796517557867218.behave: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-cli-feat-t-2-1797070290701403.behave: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 7,
-        "secs": 0.48,
+        "secs": 0.38,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -382,11 +516,11 @@
       "cmp": "no_baseline",
       "path": "t/configuration/cli-precedence.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-cli-prec-t-2-1796517561321718.behave: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-cli-prec-t-2-1797070293278344.behave: Read-only file system",
         "nok": 0,
         "ok": 4,
         "plan": 14,
-        "secs": 2.48,
+        "secs": 1.85,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -408,7 +542,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.44,
+        "secs": 0.33,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -418,11 +552,25 @@
       "cmp": "no_baseline",
       "path": "t/configuration/configuration.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-load-2-1796517567482030.behave: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-load-2-1797070297815211.behave: Read-only file system",
         "nok": 0,
         "ok": 55,
         "plan": 61,
-        "secs": 0.63,
+        "secs": 0.46,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/configuration/lib-paths.rakutest",
+      "raku": {
+        "first_failure": "Could not find Behave::Test::ProjectDir in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.22,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -436,7 +584,7 @@
         "nok": 1,
         "ok": 0,
         "plan": 8,
-        "secs": 2.52,
+        "secs": 1.99,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -448,7 +596,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 0.28,
+        "secs": 0.23,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -458,7 +606,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 0.95,
+        "secs": 0.69,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -466,41 +614,13 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/core/basic.rakutest",
+      "path": "t/configuration/worker-config.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+        "first_failure": "Could not find Behave::Test::ProjectDir in:",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.42,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/core/describe.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/core/dsl-guards.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "secs": 0.21,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -510,9 +630,111 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.21,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/core/basic.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.49,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 0.21,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/core/callsite.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 0.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/core/declaration-line.rakutest",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/behave-declaration-line-t-2-1797070308347266-spec.raku: Read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.33,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 9,
+        "plan": 9,
+        "secs": 0.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/core/describe.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 9,
+        "plan": 9,
+        "secs": 0.35,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 5,
+        "plan": 5,
+        "secs": 0.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/core/dsl-guards.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 5,
+        "plan": 5,
+        "secs": 0.31,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.04,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -522,24 +744,32 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.43,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/core/example.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.29,
+        "ok": 12,
+        "plan": 12,
+        "secs": 0.18,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/core/example.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 0.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -558,7 +788,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 0.31,
+        "secs": 0.24,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -568,11 +798,11 @@
       "cmp": "no_baseline",
       "path": "t/core/files.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-files-t-2-HOT8S87KNE' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-files-t-2-HP0APCRJOE' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 8,
-        "secs": 1.03,
+        "secs": 0.8,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -594,24 +824,54 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.33,
+        "secs": 0.24,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/core/nesting.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.36,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/core/nesting.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.44,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.09,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/core/node-id.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.42,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -620,7 +880,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.4,
+        "secs": 0.33,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -630,24 +890,32 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.68,
+        "secs": 0.52,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/core/pending.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 16,
+        "plan": 16,
+        "secs": 0.24,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/core/pending.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 16,
+        "plan": 16,
+        "secs": 0.37,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -656,7 +924,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.14,
+        "secs": 0.15,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -666,7 +934,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.54,
+        "secs": 0.39,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -678,7 +946,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.13,
+        "secs": 0.12,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -688,7 +956,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.43,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -710,7 +978,7 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 0.43,
+        "secs": 0.33,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -732,24 +1000,32 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.42,
+        "secs": 0.33,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/core/specify.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.18,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/core/specify.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -758,7 +1034,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 0.02,
+        "secs": 0.03,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -768,7 +1044,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 0.38,
+        "secs": 0.28,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -790,7 +1066,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.35,
+        "secs": 0.27,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -804,7 +1080,7 @@
         "nok": 0,
         "ok": 46,
         "plan": null,
-        "secs": 0.6,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -826,7 +1102,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.35,
+        "secs": 0.28,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -848,7 +1124,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.39,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -862,7 +1138,7 @@
         "nok": 0,
         "ok": 15,
         "plan": null,
-        "secs": 0.5,
+        "secs": 0.39,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -884,7 +1160,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.34,
+        "secs": 0.27,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -894,11 +1170,11 @@
       "cmp": "no_baseline",
       "path": "t/doc-extraction/cli-doc-mode.rakutest",
       "raku": {
-        "first_failure": "--doc emits markdown without running examples",
-        "nok": 7,
-        "ok": 3,
+        "first_failure": "--doc-output writes to PATH and stdout stays clean",
+        "nok": 1,
+        "ok": 9,
         "plan": 10,
-        "secs": 18.66,
+        "secs": 14.18,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -910,7 +1186,7 @@
         "nok": 0,
         "ok": 53,
         "plan": 53,
-        "secs": 0.1,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -920,7 +1196,7 @@
         "nok": 0,
         "ok": 53,
         "plan": 53,
-        "secs": 0.74,
+        "secs": 0.54,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -930,14 +1206,14 @@
       "cmp": "no_baseline",
       "path": "t/dry-run/dry-run.rakutest",
       "raku": {
-        "first_failure": "--dry-run prints hierarchical list without running",
-        "nok": 8,
-        "ok": 1,
+        "first_failure": "Failed to open file /tmp/behave-dry-run-bad-2-1797070378490763-spec.raku: Read-only file system",
+        "nok": 0,
+        "ok": 9,
         "plan": 10,
-        "secs": 18.77,
+        "secs": 13.93,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "die"
       }
     },
     {
@@ -946,7 +1222,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 0.07,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -956,38 +1232,54 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 0.56,
+        "secs": 0.43,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/dry-run/list-examples.rakutest",
-      "raku": {
-        "first_failure": "--list-examples emits one line per example",
-        "nok": 8,
-        "ok": 2,
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 10,
         "plan": 10,
-        "secs": 20.69,
+        "secs": 15.23,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
+      },
+      "path": "t/dry-run/list-examples.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 10,
+        "plan": 10,
+        "secs": 15.4,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/example-filter/example-filter.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.3,
+        "ok": 22,
+        "plan": 22,
+        "secs": 11.1,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/example-filter/example-filter.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 22,
+        "plan": 22,
+        "secs": 11.69,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -996,7 +1288,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.17,
+        "secs": 0.14,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1006,38 +1298,54 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.75,
+        "secs": 0.56,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/expectations/aggregate-failures.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 31,
+        "plan": 31,
+        "secs": 0.22,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/expectations/aggregate-failures.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 31,
+        "plan": 31,
+        "secs": 0.6,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/expectations/all.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.29,
+        "ok": 45,
+        "plan": 45,
+        "secs": 0.19,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/expectations/all.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 45,
+        "plan": 45,
+        "secs": 0.49,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -1056,94 +1364,143 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 0.43,
+        "secs": 0.36,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "No such method 'full-description' for invocant of type",
+        "nok": 0,
+        "ok": 14,
+        "plan": 37,
+        "secs": 0.28,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
       "path": "t/expectations/auto-aggregate-failures.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
+        "ok": 37,
+        "plan": 37,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 54,
+        "plan": 54,
+        "secs": 0.2,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/expectations/be-between.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
+        "ok": 54,
+        "plan": 54,
+        "secs": 0.47,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 35,
+        "plan": 35,
+        "secs": 0.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/expectations/be-nil.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 35,
+        "plan": 35,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 37,
+        "plan": 37,
+        "secs": 0.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/expectations/be-within.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 37,
+        "plan": 37,
+        "secs": 0.42,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 56,
+        "plan": 56,
+        "secs": 0.2,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/expectations/change-by.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 56,
+        "plan": 56,
+        "secs": 0.56,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/expectations/change-from-to.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 51,
+        "plan": 51,
+        "secs": 0.17,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/expectations/change-from-to.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 51,
+        "plan": 51,
+        "secs": 0.54,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -1162,24 +1519,32 @@
         "nok": 0,
         "ok": 32,
         "plan": 32,
-        "secs": 0.52,
+        "secs": 0.39,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/expectations/change.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.26,
+        "ok": 35,
+        "plan": 35,
+        "secs": 0.2,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/expectations/change.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 35,
+        "plan": 35,
+        "secs": 0.44,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -1198,38 +1563,54 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.42,
+        "secs": 0.33,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/expectations/comparison.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
+        "ok": 91,
+        "plan": 91,
+        "secs": 0.19,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/expectations/comparison.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 91,
+        "plan": 91,
+        "secs": 0.5,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/expectations/composable-matchers.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 78,
+        "plan": 78,
+        "secs": 0.19,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/expectations/composable-matchers.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 78,
+        "plan": 78,
+        "secs": 0.57,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -1248,164 +1629,275 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.43,
+        "secs": 0.33,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 67,
+        "plan": 67,
+        "secs": 0.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/expectations/custom-matchers.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
+        "ok": 67,
+        "plan": 67,
+        "secs": 0.59,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 59,
+        "plan": 59,
+        "secs": 0.64,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/expectations/emit.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 59,
+        "plan": 59,
+        "secs": 0.99,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 73,
+        "plan": 73,
+        "secs": 0.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/expectations/eq.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
+        "ok": 73,
+        "plan": 73,
+        "secs": 0.52,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 29,
+        "plan": 29,
+        "secs": 0.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/expectations/eventually-chain.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 29,
+        "plan": 29,
+        "secs": 0.71,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 54,
+        "plan": 54,
+        "secs": 0.64,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/expectations/eventually.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.26,
+        "ok": 54,
+        "plan": 54,
+        "secs": 1.02,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 14,
+        "plan": 14,
+        "secs": 0.2,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/expectations/expect-actual-values.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.29,
+        "ok": 14,
+        "plan": 14,
+        "secs": 0.39,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.16,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/expectations/expect.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.36,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "partial",
+      "mutsu": {
+        "first_failure": "comparing against a let nothing declared is refused and names it",
+        "nok": 1,
+        "ok": 9,
+        "plan": 10,
+        "secs": 0.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      },
       "path": "t/expectations/expectation-readback.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 10,
+        "plan": 10,
+        "secs": 0.37,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 47,
+        "plan": 47,
+        "secs": 0.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/expectations/have-attributes.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 47,
+        "plan": 47,
+        "secs": 0.5,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 43,
+        "plan": 43,
+        "secs": 0.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/expectations/include.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.29,
+        "ok": 43,
+        "plan": 43,
+        "secs": 0.46,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/expectations/junction.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.26,
+        "ok": 34,
+        "plan": 34,
+        "secs": 0.18,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/expectations/junction.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 34,
+        "plan": 34,
+        "secs": 0.42,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 1.56,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/expectations/lazy-actual.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 2.08,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -1414,7 +1906,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 0.16,
+        "secs": 0.19,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1424,38 +1916,54 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 0.46,
+        "secs": 0.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/expectations/match.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.26,
+        "ok": 34,
+        "plan": 34,
+        "secs": 0.22,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/expectations/match.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 34,
+        "plan": 34,
+        "secs": 0.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/expectations/matcher.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 30,
+        "plan": 30,
+        "secs": 0.17,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/expectations/matcher.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 30,
+        "plan": 30,
+        "secs": 0.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -1474,24 +1982,32 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.35,
+        "secs": 0.27,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/expectations/promise.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
+        "ok": 76,
+        "plan": 76,
+        "secs": 0.74,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/expectations/promise.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 76,
+        "plan": 76,
+        "secs": 1.08,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -1510,159 +2026,239 @@
         "nok": 0,
         "ok": 27,
         "plan": 27,
-        "secs": 0.46,
+        "secs": 0.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 114,
+        "plan": 114,
+        "secs": 0.21,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/expectations/raise-error.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.26,
+        "ok": 114,
+        "plan": 114,
+        "secs": 0.67,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/expectations/raise.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/expectations/respond-to.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.29,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/expectations/sequence.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.29,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/expectations/string-content.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/expectations/throw.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/expectations/truthiness.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/expectations/type-checking.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/focus-skip/focus.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/focus-skip/skip.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.29,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 8,
-        "plan": 8,
-        "secs": 0.13,
+        "ok": 31,
+        "plan": 31,
+        "secs": 0.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/expectations/raise.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 31,
+        "plan": 31,
+        "secs": 0.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 38,
+        "plan": 38,
+        "secs": 0.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/expectations/respond-to.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 38,
+        "plan": 38,
+        "secs": 0.49,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 76,
+        "plan": 76,
+        "secs": 0.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/expectations/sequence.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 76,
+        "plan": 76,
+        "secs": 0.53,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 83,
+        "plan": 83,
+        "secs": 0.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/expectations/string-content.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 83,
+        "plan": 83,
+        "secs": 0.54,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 31,
+        "plan": 31,
+        "secs": 0.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/expectations/throw.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 31,
+        "plan": 31,
+        "secs": 0.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 53,
+        "plan": 53,
+        "secs": 0.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/expectations/truthiness.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 53,
+        "plan": 53,
+        "secs": 0.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 67,
+        "plan": 67,
+        "secs": 0.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/expectations/type-checking.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 67,
+        "plan": 67,
+        "secs": 0.51,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 17,
+        "plan": 17,
+        "secs": 0.31,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/focus-skip/focus.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 17,
+        "plan": 17,
+        "secs": 0.53,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 18,
+        "plan": 18,
+        "secs": 0.23,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/focus-skip/skip.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 18,
+        "plan": 18,
+        "secs": 0.42,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 0.12,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1670,9 +2266,9 @@
       "path": "t/formatter/base-formatter.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 8,
-        "plan": 8,
-        "secs": 0.42,
+        "ok": 7,
+        "plan": 7,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1682,11 +2278,11 @@
       "cmp": "no_baseline",
       "path": "t/formatter/documentation-formatter.rakutest",
       "raku": {
-        "first_failure": "Cannot resolve caller print(Failure:U: BOOTStr); none of these signatures matches:",
+        "first_failure": "Could not find Behave::Test::FakeResult in:",
         "nok": 0,
-        "ok": 3,
-        "plan": 23,
-        "secs": 0.93,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.23,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -1700,7 +2296,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 8,
-        "secs": 0.44,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -1710,8 +2306,8 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 19,
-        "plan": 19,
+        "ok": 18,
+        "plan": 18,
         "secs": 0.02,
         "skip": 0,
         "todo": 0,
@@ -1720,9 +2316,9 @@
       "path": "t/formatter/formatter-role.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 19,
-        "plan": 19,
-        "secs": 0.42,
+        "ok": 18,
+        "plan": 18,
+        "secs": 0.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1732,11 +2328,11 @@
       "cmp": "no_baseline",
       "path": "t/formatter/html-formatter.rakutest",
       "raku": {
-        "first_failure": "Cannot resolve caller print(Failure:U: BOOTStr); none of these signatures matches:",
+        "first_failure": "Could not find Behave::Test::FakeResult in:",
         "nok": 0,
-        "ok": 2,
-        "plan": 28,
-        "secs": 0.89,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.24,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -1748,7 +2344,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.11,
+        "secs": 0.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1758,7 +2354,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.49,
+        "secs": 0.36,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1768,11 +2364,11 @@
       "cmp": "no_baseline",
       "path": "t/formatter/json-formatter.rakutest",
       "raku": {
-        "first_failure": "Cannot resolve caller print(Failure:U: BOOTStr); none of these signatures matches:",
+        "first_failure": "Could not find Behave::Test::FakeResult in:",
         "nok": 0,
-        "ok": 2,
-        "plan": 31,
-        "secs": 0.77,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.24,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -1784,7 +2380,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.14,
+        "secs": 0.12,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1794,7 +2390,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.53,
+        "secs": 0.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1804,39 +2400,69 @@
       "cmp": "no_baseline",
       "path": "t/formatter/junit-formatter.rakutest",
       "raku": {
-        "first_failure": "Cannot resolve caller print(Failure:U: BOOTStr); none of these signatures matches:",
+        "first_failure": "Could not find Behave::Test::FakeResult in:",
         "nok": 0,
-        "ok": 2,
-        "plan": 21,
-        "secs": 0.7,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.23,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/formatter/junit-tap-parts.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.3,
+        "ok": 11,
+        "plan": 11,
+        "secs": 0.24,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/formatter/junit-tap-parts.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 0.44,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 0.28,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/formatter/one-liner-description.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 0.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
       "cmp": "no_baseline",
       "path": "t/formatter/progress-formatter.rakutest",
       "raku": {
-        "first_failure": "Cannot resolve caller print(Failure:U: Str:D); none of these signatures matches:",
+        "first_failure": "Could not find Behave::Test::FakeResult in:",
         "nok": 0,
-        "ok": 3,
-        "plan": 24,
-        "secs": 0.61,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.21,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -1848,7 +2474,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.06,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1858,7 +2484,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.47,
+        "secs": 0.38,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1870,7 +2496,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 0.14,
+        "secs": 0.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1880,7 +2506,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 0.53,
+        "secs": 0.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1890,11 +2516,11 @@
       "cmp": "no_baseline",
       "path": "t/formatter/tap-formatter.rakutest",
       "raku": {
-        "first_failure": "Cannot resolve caller print(Failure:U: BOOTStr); none of these signatures matches:",
+        "first_failure": "Could not find Behave::Test::FakeResult in:",
         "nok": 0,
-        "ok": 2,
-        "plan": 23,
-        "secs": 0.72,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.25,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -1904,25 +2530,11 @@
       "cmp": "no_baseline",
       "path": "t/formatter/tree-formatter.rakutest",
       "raku": {
-        "first_failure": "Cannot resolve caller print(Failure:U: Str:D); none of these signatures matches:",
-        "nok": 0,
-        "ok": 2,
-        "plan": 29,
-        "secs": 0.6,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/hooks/around-hooks.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+        "first_failure": "Could not find Behave::Test::FakeResult in:",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.26,
+        "secs": 0.21,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -1932,9 +2544,31 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
+        "ok": 22,
+        "plan": 22,
+        "secs": 0.3,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/hooks/around-hooks.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 22,
+        "plan": 22,
+        "secs": 0.52,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 0.09,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1944,7 +2578,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 0.41,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1956,7 +2590,29 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.15,
+        "secs": 0.13,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/hooks/hook-exception.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 6,
+        "plan": 6,
+        "secs": 0.39,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 0.11,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1964,48 +2620,64 @@
       "path": "t/hooks/hook-failure.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 6,
-        "plan": 6,
-        "secs": 0.47,
+        "ok": 11,
+        "plan": 11,
+        "secs": 0.37,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 7,
+        "plan": 7,
+        "secs": 0.27,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/hooks/hooks.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.26,
+        "ok": 7,
+        "plan": 7,
+        "secs": 0.38,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/hooks/metadata-keyed-hooks.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.26,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 142,
-        "plan": 142,
+        "ok": 25,
+        "plan": 25,
+        "secs": 0.33,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/hooks/metadata-keyed-hooks.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 25,
+        "plan": 25,
+        "secs": 0.54,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 146,
+        "plan": 146,
         "secs": 0.03,
         "skip": 0,
         "todo": 0,
@@ -2014,9 +2686,9 @@
       "path": "t/integration/meta-provides.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 142,
-        "plan": 142,
-        "secs": 0.45,
+        "ok": 146,
+        "plan": 146,
+        "secs": 0.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2038,7 +2710,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.33,
+        "secs": 0.24,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -2049,10 +2721,10 @@
       "path": "t/integration/spec-loader-x-import.rakutest",
       "raku": {
         "first_failure": "behave exits 0 when a sibling spec triggered DBIish.connect at load time",
-        "nok": 2,
-        "ok": 2,
+        "nok": 3,
+        "ok": 1,
         "plan": 4,
-        "secs": 6.87,
+        "secs": 6.92,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -2074,116 +2746,173 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 0.38,
+        "secs": 0.26,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 22,
+        "plan": 22,
+        "secs": 0.37,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/let/is-expected.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.29,
+        "ok": 22,
+        "plan": 22,
+        "secs": 0.68,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/let/let-bang.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/let/let-bareword.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/let/let-scoping.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/let/lets.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.29,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/let/runtime-let.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/let/subject.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 71,
-        "plan": 71,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.31,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/let/let-bang.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Confused. expected statement: expected expected statement: expected expression statement or listop argument expression after ',' or expected statement: expected expression statement or listop argument [at t/let/let-bareword.rakutest:69]",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.08,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/let/let-bareword.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 0.62,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.23,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/let/let-scoping.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.46,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/let/lets.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.37,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/let/runtime-let.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.33,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.32,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/let/subject.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.48,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 73,
+        "plan": 73,
         "secs": 0.06,
         "skip": 0,
         "todo": 0,
@@ -2192,26 +2921,34 @@
       "path": "t/meta/provides.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 71,
-        "plan": 71,
-        "secs": 1.52,
+        "ok": 73,
+        "plan": 73,
+        "secs": 1.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/mocks/allow.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
+        "ok": 34,
+        "plan": 34,
+        "secs": 0.25,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/mocks/allow.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 34,
+        "plan": 34,
+        "secs": 0.55,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -2220,7 +2957,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 0.03,
+        "secs": 0.02,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2230,108 +2967,165 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 0.35,
+        "secs": 0.26,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "partial",
+      "mutsu": {
+        "first_failure": "Call.line records the dispatch site",
+        "nok": 1,
+        "ok": 46,
+        "plan": 47,
+        "secs": 0.23,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      },
       "path": "t/mocks/double.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
+        "ok": 47,
+        "plan": 47,
+        "secs": 0.5,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 24,
+        "plan": 24,
+        "secs": 0.22,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/mocks/have-received-failures.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 24,
+        "plan": 24,
+        "secs": 0.46,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 30,
+        "plan": 30,
+        "secs": 0.21,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/mocks/have-received.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 30,
+        "plan": 30,
+        "secs": 0.5,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 21,
+        "plan": 21,
+        "secs": 0.25,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/mocks/partial-mocking.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 21,
+        "plan": 21,
+        "secs": 0.48,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 20,
+        "plan": 20,
+        "secs": 0.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/mocks/spy.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
+        "ok": 20,
+        "plan": 20,
+        "secs": 0.37,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 23,
+        "plan": 23,
+        "secs": 0.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/mocks/stub-registry.rakutest",
       "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.27,
+        "ok": 23,
+        "plan": 23,
+        "secs": 0.44,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/mocks/verified-double.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.29,
+        "ok": 18,
+        "plan": 18,
+        "secs": 0.18,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/mocks/verified-double.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 18,
+        "plan": 18,
+        "secs": 0.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -2342,7 +3136,7 @@
         "nok": 5,
         "ok": 0,
         "plan": 9,
-        "secs": 9.06,
+        "secs": 6.85,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -2352,11 +3146,11 @@
       "cmp": "no_baseline",
       "path": "t/parallel/bucket-filters.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-broken-t-2-HOT8XATLA2-spec.raku: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-broken-t-2-HP0ATI2HW5-spec.raku: Read-only file system",
         "nok": 0,
         "ok": 16,
         "plan": 18,
-        "secs": 0.69,
+        "secs": 0.52,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2366,9 +3160,31 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 10,
-        "plan": 10,
-        "secs": 1.45,
+        "ok": 5,
+        "plan": 5,
+        "secs": 3.02,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/parallel/compile-modules.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 5,
+        "plan": 5,
+        "secs": 3.5,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 2.55,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2376,26 +3192,35 @@
       "path": "t/parallel/discovery-failures.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 10,
-        "plan": 10,
-        "secs": 1.72,
+        "ok": 13,
+        "plan": 13,
+        "secs": 2.94,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/parallel/discovery-subprocess.rakutest",
-      "raku": {
-        "first_failure": "pending example flag round-trips through JSON",
+      "cmp": "partial",
+      "mutsu": {
+        "first_failure": "subprocess suite 0 matches in-process structurally",
         "nok": 3,
-        "ok": 5,
+        "ok": 22,
         "plan": 25,
-        "secs": 3.03,
+        "secs": 6.97,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
+      },
+      "path": "t/parallel/discovery-subprocess.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 25,
+        "plan": 25,
+        "secs": 7.55,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -2404,7 +3229,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 0.06,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2414,7 +3239,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 0.54,
+        "secs": 0.41,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2436,7 +3261,7 @@
         "nok": 0,
         "ok": 50,
         "plan": 50,
-        "secs": 0.53,
+        "secs": 0.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2447,10 +3272,10 @@
       "path": "t/parallel/failures-section.rakutest",
       "raku": {
         "first_failure": "--parallel run prints the Failures: header",
-        "nok": 6,
-        "ok": 2,
+        "nok": 7,
+        "ok": 1,
         "plan": 8,
-        "secs": 8.71,
+        "secs": 6.3,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -2458,13 +3283,27 @@
     },
     {
       "cmp": "no_baseline",
+      "path": "t/parallel/interleaved-groups.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/behave-interleaved-t-isolated-2-1797070624330685' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
       "path": "t/parallel/json-events-attribution.rakutest",
       "raku": {
-        "first_failure": "no workers: first failing example carries its own failure line",
-        "nok": 12,
-        "ok": 2,
+        "first_failure": "parallel: first failing example carries its own failure line",
+        "nok": 6,
+        "ok": 8,
         "plan": 14,
-        "secs": 6.56,
+        "secs": 4.84,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -2474,9 +3313,9 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 37,
-        "plan": 37,
-        "secs": 0.18,
+        "ok": 35,
+        "plan": 35,
+        "secs": 0.16,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2484,9 +3323,9 @@
       "path": "t/parallel/json-events-lifecycle.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 37,
-        "plan": 37,
-        "secs": 0.73,
+        "ok": 35,
+        "plan": 35,
+        "secs": 0.58,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2508,7 +3347,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 0.44,
+        "secs": 0.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2520,7 +3359,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.07,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2530,7 +3369,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.49,
+        "secs": 0.38,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2541,10 +3380,10 @@
       "path": "t/parallel/load-errors.rakutest",
       "raku": {
         "first_failure": "summary mentions the failed spec count",
-        "nok": 4,
-        "ok": 2,
+        "nok": 5,
+        "ok": 1,
         "plan": 6,
-        "secs": 6.81,
+        "secs": 6.62,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -2554,9 +3393,53 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/parallel/load-progress-marker.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.35,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 0.03,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/parallel/load-progress.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 0.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 0.18,
+        "secs": 0.15,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2566,7 +3449,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 0.61,
+        "secs": 0.44,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2580,7 +3463,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 9,
-        "secs": 0.42,
+        "secs": 0.3,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2590,11 +3473,11 @@
       "cmp": "no_baseline",
       "path": "t/parallel/parallel-mode.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-parallel-mode-t-2-1796517974915845' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-parallel-mode-t-2-1797070663334927' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 7,
         "plan": 9,
-        "secs": 0.48,
+        "secs": 0.37,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2604,11 +3487,11 @@
       "cmp": "no_baseline",
       "path": "t/parallel/parent-run.rakutest",
       "raku": {
-        "first_failure": "Failed to get the directory contents of '/tmp/behave-parent-run-t-2-HOT8YQGYU2': Failed to open dir: no such file or directory",
+        "first_failure": "Failed to get the directory contents of '/tmp/behave-parent-run-t-2-HP0AV6NCPN': Failed to open dir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": 17,
-        "secs": 0.58,
+        "secs": 0.43,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2618,11 +3501,11 @@
       "cmp": "no_baseline",
       "path": "t/parallel/precompile-pass.rakutest",
       "raku": {
-        "first_failure": "compile-only exits 0 when every file loads",
-        "nok": 2,
-        "ok": 7,
+        "first_failure": "a single-file parallel run passes",
+        "nok": 1,
+        "ok": 8,
         "plan": 14,
-        "secs": 9.07,
+        "secs": 6.69,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -2632,11 +3515,11 @@
       "cmp": "no_baseline",
       "path": "t/parallel/precompile-recovery.rakutest",
       "raku": {
-        "first_failure": "No such method 'cleanup' for invocant of type 'Any'",
+        "first_failure": "Could not find Behave::Test::CompilePassStub in:",
         "nok": 0,
         "ok": 0,
-        "plan": 8,
-        "secs": 1.2,
+        "plan": null,
+        "secs": 0.37,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2647,10 +3530,10 @@
       "path": "t/parallel/profile-aggregation.rakutest",
       "raku": {
         "first_failure": "profile section header is printed under --parallel",
-        "nok": 2,
-        "ok": 2,
+        "nok": 3,
+        "ok": 1,
         "plan": 4,
-        "secs": 16.94,
+        "secs": 12.56,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -2664,7 +3547,7 @@
         "nok": 5,
         "ok": 0,
         "plan": 5,
-        "secs": 4.58,
+        "secs": 3.35,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -2678,7 +3561,7 @@
         "nok": 6,
         "ok": 1,
         "plan": 7,
-        "secs": 12.98,
+        "secs": 9.45,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -2700,7 +3583,7 @@
         "nok": 0,
         "ok": 36,
         "plan": 36,
-        "secs": 0.54,
+        "secs": 0.39,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2710,9 +3593,59 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.09,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/parallel/resolve-example.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.44,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/parallel/runtime-registration.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/behave-runtime-registration-t-isolated-2-1797070763580731' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.33,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/parallel/same-line-examples.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/behave-same-line-t-isolated-2-1797070764616887' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.39,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 0.07,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2722,7 +3655,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 0.54,
+        "secs": 0.41,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2736,7 +3669,7 @@
         "nok": 7,
         "ok": 3,
         "plan": 10,
-        "secs": 12.77,
+        "secs": 9.62,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -2747,10 +3680,10 @@
       "path": "t/parallel/signal-death.rakutest",
       "raku": {
         "first_failure": "lpt: the failure names the signal death",
-        "nok": 5,
-        "ok": 5,
+        "nok": 4,
+        "ok": 6,
         "plan": 10,
-        "secs": 20.91,
+        "secs": 18.68,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -2764,7 +3697,43 @@
         "nok": 0,
         "ok": 7,
         "plan": 10,
-        "secs": 0.69,
+        "secs": 0.56,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 0.04,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/parallel/worker-event-buffer.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 0.32,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/parallel/worker-exit-mid-file.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/behave-exit-mid-file-t-isolated-2-1797070852397811' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2774,11 +3743,11 @@
       "cmp": "no_baseline",
       "path": "t/parallel/worker-pool.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-worker-pool-t-2-HOT92OQSTY' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-worker-pool-t-2-HP0AYB5H2P' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 10,
-        "secs": 0.53,
+        "secs": 0.41,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2800,7 +3769,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 0.33,
+        "secs": 0.25,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2822,7 +3791,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.34,
+        "secs": 0.27,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2834,7 +3803,7 @@
         "nok": 0,
         "ok": 36,
         "plan": 36,
-        "secs": 0.12,
+        "secs": 0.1,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2844,7 +3813,7 @@
         "nok": 0,
         "ok": 36,
         "plan": 36,
-        "secs": 0.69,
+        "secs": 0.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2856,7 +3825,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.06,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2866,7 +3835,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.45,
+        "secs": 0.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2876,11 +3845,11 @@
       "cmp": "no_baseline",
       "path": "t/retry/failure-store.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-failure-store-test-2-HOT92QUFM7.txt: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-failure-store-test-2-HP0AYCR8CZ.txt: Read-only file system",
         "nok": 0,
         "ok": 1,
         "plan": 14,
-        "secs": 0.42,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2892,7 +3861,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.18,
+        "secs": 0.15,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2902,7 +3871,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.62,
+        "secs": 0.48,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2914,7 +3883,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 0.31,
+        "secs": 0.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2924,7 +3893,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 0.66,
+        "secs": 0.63,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2946,24 +3915,32 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.41,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/shared-contexts/shared-contexts.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.29,
+        "ok": 6,
+        "plan": 6,
+        "secs": 0.28,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/shared-contexts/shared-contexts.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 6,
+        "plan": 6,
+        "secs": 0.46,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -2972,7 +3949,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.02,
+        "secs": 0.03,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2982,38 +3959,54 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.41,
+        "secs": 0.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/shared-examples/shared-examples.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.26,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.25,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/shared-examples/shared-examples.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.48,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/tags/tags.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.3,
+        "ok": 34,
+        "plan": 34,
+        "secs": 11.02,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/tags/tags.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 34,
+        "plan": 34,
+        "secs": 11.59,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -3022,7 +4015,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 0.09,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3032,7 +4025,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 0.45,
+        "secs": 0.44,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3042,11 +4035,11 @@
       "cmp": "no_baseline",
       "path": "t/timing/benchmark-mode.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/benchmark-baseline-2-1796518226265422.txt: Read-only file system",
+        "first_failure": "Failed to open file /tmp/benchmark-baseline-2-1797070884176103.txt: Read-only file system",
         "nok": 0,
         "ok": 14,
         "plan": 18,
-        "secs": 0.8,
+        "secs": 0.57,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3056,11 +4049,11 @@
       "cmp": "no_baseline",
       "path": "t/timing/benchmark-reporting.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-rep-2-1796518228558248.txt: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-rep-2-1797070885833074.txt: Read-only file system",
         "nok": 0,
         "ok": 5,
         "plan": 12,
-        "secs": 0.67,
+        "secs": 0.5,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3072,7 +4065,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.14,
+        "secs": 0.11,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3082,7 +4075,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.64,
+        "secs": 0.47,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3094,7 +4087,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.22,
+        "secs": 0.2,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3104,7 +4097,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.64,
+        "secs": 0.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3116,7 +4109,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.4,
+        "secs": 0.36,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3126,7 +4119,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.81,
+        "secs": 0.64,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3148,7 +4141,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 0.42,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3160,7 +4153,7 @@
         "nok": 0,
         "ok": 35,
         "plan": 35,
-        "secs": 0.26,
+        "secs": 0.25,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3170,7 +4163,7 @@
         "nok": 0,
         "ok": 35,
         "plan": 35,
-        "secs": 0.77,
+        "secs": 0.58,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3192,7 +4185,29 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.32,
+        "secs": 0.25,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 0.27,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/variables/variables.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3200,27 +4215,13 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/variables/variables.rakutest",
-      "raku": {
-        "first_failure": "Incompatible MROs in P6opaque rebless for types Raku::Grammar and Failure+{LetSlangActions} mixin",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.26,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
       "path": "t/version/version.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-version-test-2-1796518235766054' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-version-test-2-1797070891819104' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 9,
-        "secs": 0.44,
+        "secs": 0.33,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3230,11 +4231,11 @@
       "cmp": "no_baseline",
       "path": "t/watch/cli.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-watch-cli-2-HOT9346ZIS' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-watch-cli-2-HP0AZ0FXZS' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 4,
         "plan": 6,
-        "secs": 4.75,
+        "secs": 3.45,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3244,11 +4245,11 @@
       "cmp": "no_baseline",
       "path": "t/watch/entry-points.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-watch-entry-t-2-1796518250964932' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-watch-entry-t-2-1797070902865498' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 12,
-        "secs": 0.52,
+        "secs": 0.4,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3258,11 +4259,11 @@
       "cmp": "no_baseline",
       "path": "t/watch/session-changes.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-session-changes-t-2-HOT93AS5JK' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-session-changes-t-2-HP0AZ58MWQ' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 13,
-        "secs": 0.53,
+        "secs": 0.4,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3276,7 +4277,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 13,
-        "secs": 0.6,
+        "secs": 0.44,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3290,7 +4291,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 14,
-        "secs": 0.61,
+        "secs": 0.48,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3300,11 +4301,11 @@
       "cmp": "no_baseline",
       "path": "t/watch/ui-reader.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-watch-reader-t-2-HOT93DUH5J.txt: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-watch-reader-t-2-HP0AZ7IRQL.txt: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 6,
-        "secs": 0.43,
+        "secs": 0.33,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3318,7 +4319,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 8,
-        "secs": 0.4,
+        "secs": 0.3,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3332,7 +4333,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 12,
-        "secs": 0.46,
+        "secs": 0.38,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3345,6 +4346,7 @@
     "BDD::Behave::Benchmark::Baseline": "ok",
     "BDD::Behave::Benchmark::Format": "ok",
     "BDD::Behave::Bisect": "ok",
+    "BDD::Behave::Callsite": "ok",
     "BDD::Behave::Colors": "ok",
     "BDD::Behave::Configuration": "ok",
     "BDD::Behave::Coverage": "ok",
@@ -3368,6 +4370,7 @@
     "BDD::Behave::Formatter::TAP": "ok",
     "BDD::Behave::Formatter::Tree": "ok",
     "BDD::Behave::LetRuntime": "ok",
+    "BDD::Behave::LoadProgress": "ok",
     "BDD::Behave::Matcher": "ok",
     "BDD::Behave::Matcher::Async": "ok",
     "BDD::Behave::Matcher::Boolean": "ok",
@@ -3414,10 +4417,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-06",
-    "harness": 3,
+    "date": "2026-12-12",
+    "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "419caec8",
+    "mutsu_commit": "5601c465",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -3426,15 +4429,15 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/B/DD/BDD_BEHAVE/93fb615a1bb2bfa4fd535fb0635557ca1256d43a.tar.gz"
+    "url": "https://360.zef.pm/B/DD/BDD_BEHAVE/993d4e8a5d54a3ee8ba689186a0fed4d6cdbff27.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
-    "baseline_assertions": 1110,
-    "baseline_files": 63,
-    "mutsu_assertions": 1110,
-    "parity_files": 63,
-    "regressed_files": 0
+    "baseline_assertions": 3600,
+    "baseline_files": 156,
+    "mutsu_assertions": 3560,
+    "parity_files": 151,
+    "regressed_files": 5
   },
-  "version": "0.9.5"
+  "version": "0.9.6"
 }

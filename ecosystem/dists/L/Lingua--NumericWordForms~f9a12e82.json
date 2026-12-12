@@ -9,87 +9,135 @@
   "dist": "Lingua::NumericWordForms",
   "files": [
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 1.3,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/Automatic-language-determination.rakutest",
       "raku": {
-        "first_failure": "Could not find Lingua::NumericWordForms in:",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.35,
+        "ok": 11,
+        "plan": 11,
+        "secs": 24.8,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 6,
+        "plan": 6,
+        "secs": 0.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/Corner-cases.rakutest",
       "raku": {
-        "first_failure": "Could not find Lingua::NumericWordForms in:",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.36,
+        "ok": 6,
+        "plan": 6,
+        "secs": 18.19,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 6,
+        "plan": 6,
+        "secs": 0.15,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/Generation-Bulgarian.rakutest",
       "raku": {
-        "first_failure": "Could not find Lingua::NumericWordForms in:",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.41,
+        "ok": 6,
+        "plan": 6,
+        "secs": 15.9,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 6,
+        "plan": 6,
+        "secs": 0.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/Generation-Japanese.rakutest",
       "raku": {
-        "first_failure": "Could not find Lingua::NumericWordForms in:",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.32,
+        "ok": 6,
+        "plan": 6,
+        "secs": 17.1,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 6,
+        "plan": 6,
+        "secs": 0.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/Generation-Russian.rakutest",
       "raku": {
-        "first_failure": "Could not find Lingua::NumericWordForms in:",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.32,
+        "ok": 6,
+        "plan": 6,
+        "secs": 17.43,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/Translation.rakutest",
-      "raku": {
-        "first_failure": "Could not find Lingua::NumericWordForms in:",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.32,
+        "ok": 3,
+        "plan": 3,
+        "secs": 0.63,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/Translation.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 21.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -98,7 +146,7 @@
         "nok": 0,
         "ok": 43,
         "plan": 43,
-        "secs": 0.2,
+        "secs": 0.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -108,7 +156,7 @@
         "nok": 0,
         "ok": 43,
         "plan": 43,
-        "secs": 1.01,
+        "secs": 4.13,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -120,7 +168,7 @@
         "nok": 0,
         "ok": 43,
         "plan": 43,
-        "secs": 0.15,
+        "secs": 0.24,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -130,7 +178,7 @@
         "nok": 0,
         "ok": 43,
         "plan": 43,
-        "secs": 0.83,
+        "secs": 4.37,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -142,7 +190,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 0.21,
+        "secs": 0.29,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -152,7 +200,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 1.02,
+        "secs": 4.48,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -164,7 +212,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 0.24,
+        "secs": 0.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -174,7 +222,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 0.99,
+        "secs": 4.22,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -186,7 +234,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 0.18,
+        "secs": 0.28,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -196,7 +244,51 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 1.14,
+        "secs": 4.65,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 42,
+        "plan": 42,
+        "secs": 0.33,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/Worded-number-specs-parsing-French.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 42,
+        "plan": 42,
+        "secs": 4.99,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 43,
+        "plan": 43,
+        "secs": 0.38,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/Worded-number-specs-parsing-German.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 43,
+        "plan": 43,
+        "secs": 4.72,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -213,56 +305,12 @@
         "todo": 0,
         "verdict": "pass"
       },
-      "path": "t/Worded-number-specs-parsing-French.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 42,
-        "plan": 42,
-        "secs": 1.3,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 43,
-        "plan": 43,
-        "secs": 0.19,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/Worded-number-specs-parsing-German.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 43,
-        "plan": 43,
-        "secs": 1.13,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 42,
-        "plan": 42,
-        "secs": 0.21,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
       "path": "t/Worded-number-specs-parsing-Greek.rakutest",
       "raku": {
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 1.06,
+        "secs": 4.37,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -274,7 +322,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 0.49,
+        "secs": 0.79,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -284,7 +332,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 1.48,
+        "secs": 5.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -296,7 +344,7 @@
         "nok": 0,
         "ok": 43,
         "plan": 43,
-        "secs": 0.18,
+        "secs": 0.23,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -306,7 +354,7 @@
         "nok": 0,
         "ok": 43,
         "plan": 43,
-        "secs": 1.24,
+        "secs": 4.25,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -318,7 +366,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 0.06,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -328,7 +376,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 0.76,
+        "secs": 3.52,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -340,7 +388,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 0.07,
+        "secs": 0.14,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -350,7 +398,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 0.7,
+        "secs": 4.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -362,7 +410,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 0.18,
+        "secs": 0.28,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -372,7 +420,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 0.92,
+        "secs": 4.12,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -384,7 +432,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 0.22,
+        "secs": 0.27,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -394,7 +442,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 1.06,
+        "secs": 4.79,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -406,7 +454,7 @@
         "nok": 0,
         "ok": 43,
         "plan": 43,
-        "secs": 0.29,
+        "secs": 0.64,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -416,7 +464,7 @@
         "nok": 0,
         "ok": 43,
         "plan": 43,
-        "secs": 1.04,
+        "secs": 5.04,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -428,7 +476,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 0.23,
+        "secs": 0.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -438,7 +486,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 1.06,
+        "secs": 4.12,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -450,7 +498,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 0.2,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -460,7 +508,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 1.29,
+        "secs": 4.37,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -472,7 +520,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 0.19,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -482,29 +530,37 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 1.01,
+        "secs": 4.24,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/Worded-number-specs-parsing.rakutest",
-      "raku": {
-        "first_failure": "Could not find Lingua::NumericWordForms in:",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.37,
+        "ok": 41,
+        "plan": 41,
+        "secs": 0.48,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/Worded-number-specs-parsing.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 41,
+        "plan": 41,
+        "secs": 17.99,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     }
   ],
   "load": {
-    "Lingua::NumericWordForms": "raku_also_fails",
+    "Lingua::NumericWordForms": "ok",
     "Lingua::NumericWordForms::Actions::Armenian::WordedNumberSpec": "ok",
     "Lingua::NumericWordForms::Actions::Azerbaijani::WordedNumberSpec": "ok",
     "Lingua::NumericWordForms::Actions::Bulgarian::WordedNumberSpec": "ok",
@@ -551,10 +607,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-06",
-    "harness": 3,
+    "date": "2026-12-12",
+    "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "419caec8",
+    "mutsu_commit": "5601c465",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -567,10 +623,10 @@
   },
   "status": "green",
   "totals": {
-    "baseline_assertions": 733,
-    "baseline_files": 18,
-    "mutsu_assertions": 733,
-    "parity_files": 18,
+    "baseline_assertions": 812,
+    "baseline_files": 25,
+    "mutsu_assertions": 812,
+    "parity_files": 25,
     "regressed_files": 0
   },
   "version": "0.6.2"

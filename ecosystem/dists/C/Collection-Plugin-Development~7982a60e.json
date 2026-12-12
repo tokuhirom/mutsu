@@ -41,10 +41,10 @@
       "path": "t/05-basic.rakutest",
       "raku": {
         "first_failure": "Test::CollectionPlugin module can be use-d ok",
-        "nok": 4,
-        "ok": 0,
+        "nok": 1,
+        "ok": 3,
         "plan": 4,
-        "secs": 1.22,
+        "secs": 9.24,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -52,18 +52,18 @@
     }
   ],
   "load": {
-    "Collection::AddPlugin": "raku_also_fails",
-    "Collection::ModConfig": "raku_also_fails",
-    "Collection::PreparePlugins": "raku_also_fails",
-    "Collection::TestAllPlugins": "raku_also_fails",
+    "Collection::AddPlugin": "ok",
+    "Collection::ModConfig": "ok",
+    "Collection::PreparePlugins": "ok",
+    "Collection::TestAllPlugins": "ok",
     "Test::CollectionPlugin": "ok"
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-06",
-    "harness": 3,
+    "date": "2026-12-12",
+    "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "419caec8",
+    "mutsu_commit": "5601c465",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

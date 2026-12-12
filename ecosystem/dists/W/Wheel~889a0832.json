@@ -24,7 +24,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 1.11,
+        "secs": 4.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -36,7 +36,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.04,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -46,7 +46,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 3.93,
+        "secs": 3.77,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -58,7 +58,7 @@
         "nok": 0,
         "ok": 28,
         "plan": 28,
-        "secs": 0.07,
+        "secs": 0.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -68,29 +68,30 @@
         "nok": 0,
         "ok": 28,
         "plan": 28,
-        "secs": 3.23,
+        "secs": 3.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Method 'wheel-value' must be implemented by Wheel::Kernel::WheelConvertible because it is required by roles: Wheel::Kernel::WheelConvertible.",
         "nok": 0,
-        "ok": 1219,
-        "plan": 1219,
-        "secs": 0.85,
+        "ok": 19,
+        "plan": null,
+        "secs": 0.09,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/04-complete.rakutest",
       "raku": {
         "nok": 0,
         "ok": 1219,
         "plan": 1219,
-        "secs": 1.76,
+        "secs": 4.78,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -102,7 +103,7 @@
         "nok": 0,
         "ok": 3253,
         "plan": 3253,
-        "secs": 2.73,
+        "secs": 3.0,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -112,51 +113,53 @@
         "nok": 0,
         "ok": 3253,
         "plan": 3253,
-        "secs": 2.28,
+        "secs": 5.46,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Method 'wheel-value' must be implemented by Wheel::Kernel::WheelConvertible because it is required by roles: Wheel::Kernel::WheelConvertible.",
         "nok": 0,
-        "ok": 613,
-        "plan": 613,
-        "secs": 0.37,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/06-interop.rakutest",
       "raku": {
         "nok": 0,
         "ok": 613,
         "plan": 613,
-        "secs": 1.81,
+        "secs": 3.92,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Method 'wheel-value' must be implemented by Wheel::Kernel::WheelConvertible because it is required by roles: Wheel::Kernel::WheelConvertible.",
         "nok": 0,
-        "ok": 37,
-        "plan": 37,
-        "secs": 0.07,
+        "ok": 30,
+        "plan": null,
+        "secs": 0.09,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/07-power.rakutest",
       "raku": {
         "nok": 0,
         "ok": 37,
         "plan": 37,
-        "secs": 2.68,
+        "secs": 1.88,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -170,10 +173,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-06",
-    "harness": 3,
+    "date": "2026-12-12",
+    "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "419caec8",
+    "mutsu_commit": "5601c465",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -184,13 +187,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/W/HE/WHEEL/d6f46c74efc43ac6225fd9efb916c1a9f75bc992.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 5162,
     "baseline_files": 7,
-    "mutsu_assertions": 5162,
-    "parity_files": 7,
-    "regressed_files": 0
+    "mutsu_assertions": 3342,
+    "parity_files": 4,
+    "regressed_files": 3
   },
   "version": "0.0.1"
 }

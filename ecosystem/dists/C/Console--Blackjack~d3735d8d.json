@@ -32,10 +32,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-06",
-    "harness": 3,
+    "date": "2026-12-12",
+    "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "419caec8",
+    "mutsu_commit": "5601c465",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -44,7 +44,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/C/ON/CONSOLE_BLACKJACK/48c11557efcbd45e8d7ae9434e99da9ef0d44788.tar.gz"
+    "url": "https://360.zef.pm/C/ON/CONSOLE_BLACKJACK/15ce5409dc48e483046d8037f1be0f6ee334e6f8.tar.gz"
   },
   "status": "no_baseline",
   "totals": {
@@ -54,5 +54,5 @@
     "parity_files": 0,
     "regressed_files": 0
   },
-  "version": "1.0.10"
+  "version": "1.0.11"
 }

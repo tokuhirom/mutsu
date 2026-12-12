@@ -1,0 +1,97 @@
+{
+  "axis": "pure",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "BDD::Behave",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "License::SPDX",
+      "META6",
+      "Test::META",
+      "Test::Output",
+      "URI"
+    ],
+    "unresolved": []
+  },
+  "dist": "Text::Inflector",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 87,
+        "plan": 87,
+        "secs": 0.14,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/inflector.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 87,
+        "plan": 87,
+        "secs": 1.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 5,
+        "plan": 5,
+        "secs": 0.04,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/process-wide-overrides.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 5,
+        "plan": 5,
+        "secs": 0.64,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Text::Inflector": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-12",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "5601c465",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/T/EX/TEXT_INFLECTOR/4e68349e856ce4291107b86d3199415e0fdf4e1b.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 92,
+    "baseline_files": 2,
+    "mutsu_assertions": 92,
+    "parity_files": 2,
+    "regressed_files": 0
+  },
+  "version": "0.9.0"
+}

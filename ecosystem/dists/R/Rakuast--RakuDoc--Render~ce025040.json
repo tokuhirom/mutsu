@@ -47,7 +47,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 2.54,
+        "secs": 1.94,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -57,7 +57,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 3.46,
+        "secs": 36.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -65,7 +65,7 @@
     }
   ],
   "load": {
-    "RakuDoc-Plugin-Test": "raku_also_fails",
+    "RakuDoc-Plugin-Test": "ok",
     "RakuDoc::Citations": "ok",
     "RakuDoc::MarkupMeta": "ok",
     "RakuDoc::Numeration": "ok",
@@ -91,10 +91,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-06",
-    "harness": 3,
+    "date": "2026-12-12",
+    "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "419caec8",
+    "mutsu_commit": "5601c465",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -103,7 +103,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/R/AK/RAKUAST_RAKUDOC_RENDER/bc312a1aa116eb8234db8d106a283e2fd509e069.tar.gz"
+    "url": "https://360.zef.pm/R/AK/RAKUAST_RAKUDOC_RENDER/e2cf2288c3c4d92230ab11517cf579ba351c94f4.tar.gz"
   },
   "status": "green",
   "totals": {
@@ -113,5 +113,5 @@
     "parity_files": 1,
     "regressed_files": 0
   },
-  "version": "1.2.0"
+  "version": "1.2.1"
 }
