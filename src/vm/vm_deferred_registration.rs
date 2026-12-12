@@ -36,7 +36,6 @@ impl Interpreter {
             || plan.pass.lexical_hoist
             || !plan.signature_alternates.is_empty()
             || !plan.lexsub_free_aliases.is_empty()
-            || plan.return_type.is_some()
             || (plan.site.0 != 0 && !self.dispatch.wraps.read().site_prototypes.is_empty())
             || crate::runtime::inline_package_subs::INLINE_PACKAGE_SUB_MARKERS
                 .load(std::sync::atomic::Ordering::Relaxed)
@@ -62,13 +61,22 @@ impl Interpreter {
             // ...`, an imported type term) is resolved against that scope,
             // which a replay no longer has: only a signature whose spellings
             // name no alias defers, and its replay skips the alias pass.
-            || (plan.param_defs.iter().any(|p| p.type_constraint.is_some())
+            || ((plan.return_type.is_some()
+                || plan.param_defs.iter().any(|p| p.type_constraint.is_some()))
                 && (!self
-                    .frame_signature_type_aliases(code, &plan.param_defs, None)
+                    .frame_signature_type_aliases(
+                        code,
+                        &plan.param_defs,
+                        plan.return_type.as_deref(),
+                    )
                     .is_empty()
                     || self
                         .canonical_signature_param_types_with(&plan.param_defs, &[])
-                        .is_some()))
+                        .is_some()
+                    || plan
+                        .return_type
+                        .as_deref()
+                        .is_some_and(|rt| self.declared_type_alias_target_with(rt, &[]).is_some())))
             // An export stash body (`package EXPORT::DEFAULT { ... }`) and an
             // `our`-scoped proto export through the package itself.
             || Self::export_stash_tag(package.as_str()).is_some()

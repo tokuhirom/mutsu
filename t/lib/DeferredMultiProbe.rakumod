@@ -18,3 +18,5 @@ sub tagged($x) is export(:extra) { "tagged $x" }
 multi sub tagged-multi(Int $x) is export(:extra) { "tm $x" }
 
 sub never-called() is export { 'never' }
+
+sub ret-typed(Int $x --> Str:D) is export { "r$x" }

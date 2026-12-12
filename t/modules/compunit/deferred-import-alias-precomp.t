@@ -28,6 +28,7 @@ $script.spurt: qq:to/PROBE/;
     say &never-called.name;
     say MY::<&tally>.name;
     say in-routine(7);
+    say ret-typed(3), ' ', &ret-typed.returns.^name;
     PROBE
 
 %*ENV<XDG_CACHE_HOME> = $cache.Str;
@@ -42,7 +43,7 @@ sub run-probe(*%env) {
 
 my $expected = join "\n",
     'Int 1', 'Str s', '2', '102', 'hello, x', 'other', '3', 'never-called',
-    'tally', 'Int 7';
+    'tally', 'Int 7', 'r3 Str:D';
 
 my $cold = run-probe();
 my $warm = run-probe();
