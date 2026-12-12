@@ -746,7 +746,7 @@ impl<'ast> Visit<'ast> for Escapes {
 /// routine, a WhateverCode, a `sub`) that captures one of `unit_vars`: compiled
 /// on its own, the closure has it among its free variables.
 // Cost: O(n), n = size of `body`, plus a compile of each closure found.
-pub(super) fn closure_captures_any(body: &[Stmt], unit_vars: &[String]) -> bool {
+pub(crate) fn closure_captures_any(body: &[Stmt], unit_vars: &[String]) -> bool {
     let mut finder = ClosureFinder::default();
     for stmt in body {
         finder.visit_stmt(stmt);
