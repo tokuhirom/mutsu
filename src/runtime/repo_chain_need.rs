@@ -197,7 +197,7 @@ impl Interpreter {
             ValueView::Instance { class_name, .. } => class_name.resolve(),
             _ => "A user repository".to_string(),
         };
-        // TODO(#21211 follow-up): import from a `CompUnit` whose handle a user
+        // TODO(#21291): import from a `CompUnit` whose handle a user
         // link built itself (`CompUnit::Handle.from-unit`) or that an
         // off-chain Installation answered; only a unit loaded from a file
         // through a FileSystem repository is imported from today.
