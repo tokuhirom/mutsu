@@ -230,12 +230,15 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     while let Some(r2) = keyword("is", r) {
         let (r2, _) = ws1(r2)?;
         let (r2, parent_name) = qualified_ident(r2)?;
-        // A lowercase `is` name (`export`, `rw`, `repr('...')`, a custom trait)
-        // is a trait, NOT a parent grammar — only an uppercase/indirect name is
-        // a superclass. Without this, `grammar Foo is export { }` would try to
-        // inherit from a nonexistent `export`. Mirrors the class-decl loop.
+        // A built-in trait (`export`, `rw`, ...) or a name with an argument
+        // (`is mytrait(42)`) is a trait, NOT a parent grammar. Any other name
+        // may be a parent, as in the class-decl loop: `grammar G is _Parent`
+        // (US-ASCII's `is _US-ASCII`, #21410), resolved at registration, which
+        // hands an unknown one to a user `trait_mod:<is>`.
         if parent_name.starts_with(|c: char| c.is_ascii_uppercase())
             || parent_name.starts_with("::")
+            || (!super::class_decl::is_builtin_is_trait(&parent_name)
+                && !r2.starts_with(['<', '(']))
         {
             let (r2, bracket_suffix) =
                 crate::parser::stmt::class::parse_optional_bracket_suffix(r2)?;
