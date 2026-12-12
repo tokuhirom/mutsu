@@ -261,11 +261,19 @@ impl CompileTimeLoader for Interpreter {
                 }
             })
             .collect();
-        let types = self.loaded_type_names(bare, import_tags);
+        let mut types = self.loaded_type_names(bare, import_tags);
+        let (exported_types, mut vars) = self.loaded_symbol_names(bare, import_tags, site);
+        types.extend(exported_types);
+        types.sort();
+        types.dedup();
+        // An exported lexical type (`my class T is export`) has no registry
+        // name of its own, only the bare name its export gives it.
+        vars.retain(|name| types.binary_search(name).is_err());
         LoadedFacts {
             exports,
             declarators,
             types,
+            vars,
         }
     }
 
@@ -540,6 +548,95 @@ impl Interpreter {
         types
     }
 
+    /// Whether a `use` importing `import_tags` (`None`: every tag) imports an
+    /// export whose tags `tags` answers membership of: a `use` with no tags
+    /// imports `DEFAULT`, one with tags imports those, `MANDATORY` always
+    /// comes, and `:ALL` takes everything.
+    // Cost: O(i), i = the import's tags.
+    fn import_admits(import_tags: Option<&[String]>, tags: &dyn Fn(&str) -> bool) -> bool {
+        match import_tags {
+            None => true,
+            Some(requested) if requested.iter().any(|tag| tag == "ALL") => true,
+            Some([]) => tags("DEFAULT") || tags("MANDATORY"),
+            Some(requested) => tags("MANDATORY") || requested.iter().any(|tag| tags(tag)),
+        }
+    }
+
+    /// The sigil-less and variable symbols a `use` of `module` with
+    /// `import_tags` (`None`: every tag) at parse site `site` imports,
+    /// besides its routines: what its export table lists under those tags,
+    /// and the keys of the map its `sub EXPORT` returned for that site. A
+    /// symbol naming a type goes to the first list (its export name: a
+    /// `my enum E is export` is `E`), every other one to the second, spelled
+    /// as a module's export scan spells it: a scalar without its sigil (`x`),
+    /// an array or hash with it (`@list`), a constant or other term as
+    /// written (`K`). Code (`&name`) is a routine, left out. Sorted.
+    // Cost: O(v + k), v = the module's exported symbols, k = the hook map's
+    // keys.
+    fn loaded_symbol_names(
+        &self,
+        module: &str,
+        import_tags: Option<&[String]>,
+        site: u32,
+    ) -> (Vec<String>, Vec<String>) {
+        let mut symbols: Vec<String> = self
+            .module
+            .world
+            .exported_vars
+            .read()
+            .get(module)
+            .map(|vars| {
+                vars.iter()
+                    .filter(|(_, tags)| Self::import_admits(import_tags, &|tag| tags.contains(tag)))
+                    .map(|(name, _)| name.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        for key in self.parse_time_hook_keys(module, site) {
+            symbols.push(match key.strip_prefix('$') {
+                Some(scalar) => scalar.to_string(),
+                None => key,
+            });
+        }
+        let (mut types, mut vars) = (Vec::new(), Vec::new());
+        for symbol in symbols {
+            if symbol.starts_with('&') || symbol.is_empty() {
+                continue;
+            }
+            // A re-exported constant keeps the term key it was exported
+            // under (`\name`).
+            let symbol = symbol.strip_prefix('\\').map(str::to_string).unwrap_or(symbol);
+            if self.names_type_of(module, &symbol) {
+                types.push(symbol);
+            } else {
+                vars.push(symbol);
+            }
+        }
+        for list in [&mut types, &mut vars] {
+            list.sort();
+            list.dedup();
+        }
+        (types, vars)
+    }
+
+    /// Whether `name`, a symbol `module` exports, names a type the load
+    /// registered (a class, role, enum or subset), by itself or under the
+    /// module's package.
+    // Cost: O(1) expected: eight hash probes.
+    fn names_type_of(&self, module: &str, name: &str) -> bool {
+        let registry = self.registry();
+        let registered = |name: &str| {
+            registry.classes.contains_key(name)
+                || registry.roles.contains_key(name)
+                || registry.enum_types.contains_key(name)
+                || registry.subsets.contains_key(name)
+        };
+        registered(name)
+            || registered(
+                crate::qualified::qualified(Symbol::intern(module), Symbol::intern(name)).as_str(),
+            )
+    }
+
     /// Every routine name `module` exports under a tag `import_tags` imports
     /// (`None`: every tag): its exported subs (those a package-less compunit
     /// declared included), plus the `&`-sigiled entries of
@@ -553,12 +650,7 @@ impl Interpreter {
         module: &str,
         import_tags: Option<&[String]>,
     ) -> Vec<String> {
-        let admits = |tags: &dyn Fn(&str) -> bool| match import_tags {
-            None => true,
-            Some(requested) if requested.iter().any(|tag| tag == "ALL") => true,
-            Some([]) => tags("DEFAULT") || tags("MANDATORY"),
-            Some(requested) => tags("MANDATORY") || requested.iter().any(|tag| tags(tag)),
-        };
+        let admits = |tags: &dyn Fn(&str) -> bool| Self::import_admits(import_tags, tags);
         let mut names: Vec<String> = Vec::new();
         // A package-less compunit's exports are recorded under its package,
         // `GLOBAL`; the module the load attributed them to still names them

@@ -100,6 +100,20 @@ impl Interpreter {
     /// no source scan can see (#21118). Empty for site `0` or no recorded map.
     // Cost: O(m + k), m = maps recorded for the site, k = their keys.
     pub(crate) fn parse_time_hook_routine_names(&self, module: &str, site: u32) -> Vec<String> {
+        self.parse_time_hook_keys(module, site)
+            .iter()
+            .filter_map(|key| key.strip_prefix('&'))
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// The keys, as written, of the maps a `sub EXPORT` hook of `module`
+    /// returned for the parse-time load of the `use` at parse site `site`
+    /// (see [`Self::parse_time_hook_routine_names`]). Empty for site `0` or
+    /// no recorded map.
+    // Cost: O(r + k), r = the recorded maps, k = their keys.
+    pub(crate) fn parse_time_hook_keys(&self, module: &str, site: u32) -> Vec<String> {
         if site == 0 {
             return Vec::new();
         }
@@ -114,11 +128,7 @@ impl Interpreter {
         {
             Self::raw_hook_map_keys(map, &mut keys);
         }
-        keys.iter()
-            .filter_map(|key| key.strip_prefix('&'))
-            .filter(|name| !name.is_empty())
-            .map(str::to_string)
-            .collect()
+        keys
     }
 
     /// The sigil-stripped keys of a hook's returned map (see
