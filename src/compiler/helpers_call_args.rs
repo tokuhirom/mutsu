@@ -648,7 +648,7 @@ impl Compiler {
     fn bind_target_returns_aggregate_stmt(stmt: &Stmt) -> bool {
         match stmt {
             Stmt::Expr(expr) => Self::bind_target_returns_aggregate(expr),
-            Stmt::Block(body) | Stmt::SyntheticBlock(body) => {
+            Stmt::Block(body) | crate::ast::sequence!(body) => {
                 Self::bind_target_returns_aggregate_stmts(body)
             }
             Stmt::If {
@@ -1847,7 +1847,7 @@ impl Compiler {
                 | Stmt::While { body, .. }
                 | Stmt::Loop { body, .. }
                 | Stmt::Block(body)
-                | Stmt::SyntheticBlock(body)
+                | crate::ast::sequence!(body)
                 | Stmt::Default(body)
                 | Stmt::Catch(body)
                 | Stmt::Control(body) => {

@@ -213,7 +213,7 @@ fn is_pure_member(stmt: &Stmt) -> bool {
         Stmt::MethodDecl { custom_traits, .. } | Stmt::SubDecl { custom_traits, .. } => {
             !has_user_trait(custom_traits)
         }
-        Stmt::SyntheticBlock(inner) => inner.iter().all(is_pure_member),
+        crate::ast::sequence!(inner) => inner.iter().all(is_pure_member),
         // The written-traits record (`ast::routine_trait`) is no code at all.
         stmt if stmt.is_routine_traits() => true,
         other => declared_names(other).is_some() && is_pure_declaration(other),

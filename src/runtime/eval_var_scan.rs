@@ -468,7 +468,7 @@ impl UndeclaredVars<'_> {
                             }
                         }
                         Stmt::VarDecl { name, .. } => v.declare(name),
-                        Stmt::SyntheticBlock(inner) => pending.push(inner),
+                        crate::ast::sequence!(inner) => pending.push(inner),
                         _ => {}
                     }
                 }
@@ -606,7 +606,7 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             Stmt::Block(_) => {
                 self.in_scope(|v| v.judging(true, |v| walk_stmt(v, stmt)))
             }
-            Stmt::SyntheticBlock(_) => self.judging(true, |v| walk_stmt(v, stmt)),
+            crate::ast::sequence!(_) => self.judging(true, |v| walk_stmt(v, stmt)),
             // Every other statement with a body opens a scope for it (its
             // parameters, reported as names, are declared there).
             // A phaser's body is moved away from where the source wrote it

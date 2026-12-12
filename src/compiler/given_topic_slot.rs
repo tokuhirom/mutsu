@@ -140,7 +140,7 @@ impl<'ast> Visit<'ast> for SlotScan {
             | Stmt::Take(..)
             | Stmt::Next(_)
             | Stmt::Last(_)
-            | Stmt::SyntheticBlock(_)
+            | crate::ast::sequence!(_)
             // A bare block runs at once, and its `$_` is the enclosing one
             // (`"{.uc}"` interpolates through `DoStmt(Block)`).
             | Stmt::Block(_) => true,

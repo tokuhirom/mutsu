@@ -100,7 +100,7 @@ fn scope_body(stmt: &Stmt) -> Option<&[Stmt]> {
             is_unit: false,
             ..
         }
-        | Stmt::SyntheticBlock(body) => Some(body),
+        | crate::ast::sequence!(body) => Some(body),
         _ => None,
     }
 }
@@ -114,7 +114,7 @@ fn scope_body_mut(stmt: &mut Stmt) -> Option<&mut Vec<Stmt>> {
             is_unit: false,
             ..
         }
-        | Stmt::SyntheticBlock(body) => Some(body),
+        | crate::ast::sequence!(body) => Some(body),
         _ => None,
     }
 }

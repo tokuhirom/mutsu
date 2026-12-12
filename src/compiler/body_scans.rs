@@ -361,7 +361,7 @@ impl<'ast> Visit<'ast> for NestedOurSubScan<'ast> {
             {
                 self.out.push(stmt);
             }
-            Stmt::Block(body) | Stmt::SyntheticBlock(body) => {
+            Stmt::Block(body) | crate::ast::sequence!(body) => {
                 self.depth += 1;
                 walk_stmts(self, body);
                 self.depth -= 1;

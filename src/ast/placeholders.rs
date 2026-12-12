@@ -77,7 +77,7 @@ fn has_block_body(stmt: &Stmt) -> bool {
             | Stmt::When { .. }
             | Stmt::Whenever { .. }
             | Stmt::Block(_)
-            | Stmt::SyntheticBlock(_)
+            | crate::ast::sequence!(_)
             | Stmt::React { .. }
             | Stmt::Default(_)
             | Stmt::Catch(_)

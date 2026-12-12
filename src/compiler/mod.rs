@@ -593,14 +593,14 @@ mod declaration_plan_tests {
             .body_plan
             .iter()
             .filter(|op| {
-                matches!(op, ClassBodyOp::Other { raw: Stmt::SyntheticBlock(inner), .. }
+                matches!(op, ClassBodyOp::Other { raw: Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner), .. }
                     if crate::ast::var_marks::is_bind_group(inner))
             })
             .count();
         assert_eq!(bind_groups, 1);
         assert!(!plan_a.body_plan.iter().any(|op| matches!(
             op,
-            ClassBodyOp::Other { raw: Stmt::SyntheticBlock(inner), .. }
+            ClassBodyOp::Other { raw: Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner), .. }
                 if !crate::ast::var_marks::is_bind_group(inner)
         )));
     }
@@ -5900,7 +5900,7 @@ impl Compiler {
                             self.emit_unit_tail_result();
                             continue;
                         }
-                        Stmt::Block(body) | Stmt::SyntheticBlock(body) => {
+                        Stmt::Block(body) | crate::ast::sequence!(body) => {
                             // ADR-0048 D3/D6: a tail bare `{ ... }` statement is
                             // still a Block invoked with zero arguments, so it
                             // gets raku's arity failure -- retiring the ad-hoc

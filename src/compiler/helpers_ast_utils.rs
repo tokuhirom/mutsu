@@ -1255,7 +1255,7 @@ impl Compiler {
                 // redeclaration. Forward references only need the type shape
                 // (attributes/methods), so they are dropped from the shell.
                 Stmt::DoesDecl { .. } | Stmt::TrustsDecl { .. } => shell.push(s.clone()),
-                Stmt::SyntheticBlock(inner) => {
+                crate::ast::sequence!(inner) => {
                     // `has ($a, $b)` list form arrives as a SyntheticBlock of
                     // HasDecls; keep the declaration subset of it.
                     let inner_shell = Self::type_decl_shell_body(inner);

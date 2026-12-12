@@ -122,3 +122,33 @@ Risks:
 
 - Should `temporize` (`temp`/`let`), whose expansion has run-time semantics (restore on scope exit),
   be a typed statement even if no consumer reads it today? The census decides.
+
+## 6. Progress
+
+### 6.1 Slice 1: census and readers (#21232)
+
+The shape tests outside `src/ast` moved into readers in each desugaring's module, and
+`check-frontend-debt` gained the `synthetic-block-consumers` metric (ceiling 122).
+
+### 6.2 Slice 2: the `will` group is `Stmt::WillGroup`
+
+`my $x will PHASE { ... }` now lowers to `Stmt::WillGroup(Vec<Stmt>)`, built only by
+`ast::var_will::group(decl, phasers)`. Its readers stay in `ast::var_will`: `has_begin` (the
+BEGIN-time prologue, four sites in `runtime/begin_prologue`) and `has_exit` / `partition_exits`
+(the exit-phaser lift in `runtime/phasers.rs` and `runtime/resolution_call_sub.rs`, two sites the
+slice 1 census had not named; both recognized the group as "a `VarDecl` plus an exit phaser").
+
+Implementation notes, within option C as written:
+
+- The variant keeps its statements in one `Vec` in the producer's layout (the declaration, then
+  one phaser per trait), not in named fields, so that `Stmt::scopeless_body()` (the plan's
+  `as_sequence()`) can hand flattening code a slice. The layout is fixed by `var_will::group`, the
+  one producer, and read only by the readers next to it.
+- The pattern form of `as_sequence()` is the `ast::sequence!(stmts)` macro, which expands to
+  `Stmt::SyntheticBlock(stmts) | Stmt::WillGroup(stmts)`. Every site that only flattens or walks a
+  sequence (the `Visit` walkers, the compiler's statement arm, the declaration scans) now matches
+  with it, so the next typed desugaring adds one alternative to the macro instead of an arm at each
+  of those sites. A site that tests a sequence's shape with a guard keeps naming
+  `SyntheticBlock`, with an explicit `| Stmt::WillGroup(..)` where a `will` group can pass the
+  guard, so the ratchet still counts it. `Stmt::sequence_mut()` rewrites a sequence in place
+  without changing its variant.

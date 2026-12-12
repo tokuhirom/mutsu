@@ -35,7 +35,7 @@ impl Interpreter {
     }
 
     /// Lift the exit phasers (`LEAVE`/`KEEP`/`UNDO`) of a variable's `will`
-    /// traits out of their scopeless `SyntheticBlock` so
+    /// traits out of their [`Stmt::WillGroup`] so
     /// [`Self::split_block_phasers`] runs them with the unit's other exit
     /// phasers. They go to the FRONT of the list, in source order: the split
     /// queues phasers from the back, so the front ones run last and the
@@ -45,18 +45,8 @@ impl Interpreter {
     /// it was. A list with no such block comes back unchanged.
     // Cost: O(n), n = top-level statements plus those of each such block.
     pub(super) fn lift_will_exit_phasers(stmts: Vec<Stmt>) -> Vec<Stmt> {
-        let is_exit = |stmt: &Stmt| {
-            matches!(
-                stmt,
-                Stmt::Phaser {
-                    kind: PhaserKind::Leave | PhaserKind::Keep | PhaserKind::Undo,
-                    ..
-                }
-            )
-        };
         let holds_exit = |stmt: &Stmt| {
-            matches!(stmt, Stmt::SyntheticBlock(inner)
-                if inner.iter().any(|s| matches!(s, Stmt::VarDecl { .. })) && inner.iter().any(is_exit))
+            matches!(stmt, Stmt::WillGroup(inner) if crate::ast::var_will::has_exit(inner))
         };
         if !stmts.iter().any(holds_exit) {
             return stmts;
@@ -64,15 +54,13 @@ impl Interpreter {
         let mut lifted = Vec::new();
         let mut out = Vec::with_capacity(stmts.len());
         for stmt in stmts {
-            if holds_exit(&stmt) {
-                let Stmt::SyntheticBlock(inner) = stmt else {
-                    unreachable!("holds_exit matched a SyntheticBlock");
-                };
-                let (exits, rest): (Vec<Stmt>, Vec<Stmt>) = inner.into_iter().partition(is_exit);
-                lifted.extend(exits);
-                out.push(Stmt::SyntheticBlock(rest));
-            } else {
-                out.push(stmt);
+            match stmt {
+                Stmt::WillGroup(inner) if crate::ast::var_will::has_exit(&inner) => {
+                    let (exits, rest) = crate::ast::var_will::partition_exits(inner);
+                    lifted.extend(exits);
+                    out.push(Stmt::WillGroup(rest));
+                }
+                other => out.push(other),
             }
         }
         lifted.extend(out);

@@ -693,7 +693,7 @@ impl Finalize<'_> {
 // Cost: O(1) for a statement, O(v) for an enum, v = its values.
 fn declared_terms(stmt: &Stmt) -> Vec<String> {
     match stmt {
-        Stmt::SyntheticBlock(inner) => inner.iter().flat_map(declared_terms_one).collect(),
+        crate::ast::sequence!(inner) => inner.iter().flat_map(declared_terms_one).collect(),
         _ => declared_terms_one(stmt),
     }
 }

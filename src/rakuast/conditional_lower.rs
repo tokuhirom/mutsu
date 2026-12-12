@@ -116,7 +116,7 @@ pub(crate) fn lower_parsed(
             let mut expanded = Vec::with_capacity(declarations.len());
             for declaration in declarations {
                 match declaration {
-                    Stmt::SyntheticBlock(parts) => expanded.extend(parts),
+                    crate::ast::sequence!(parts) => expanded.extend(parts),
                     other => expanded.push(other),
                 }
             }

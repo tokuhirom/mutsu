@@ -1157,7 +1157,7 @@ impl Interpreter {
             Stmt::While { .. } | Stmt::Loop { .. } => true,
             Stmt::Expr(e) => Self::expr_is_fresh_rvalue(e),
             // A bare block's value is its own last statement's value.
-            Stmt::Block(body) | Stmt::SyntheticBlock(body) => {
+            Stmt::Block(body) | crate::ast::sequence!(body) => {
                 Self::tail_stmt_sinks_fresh_rvalue(body)
             }
             _ => false,

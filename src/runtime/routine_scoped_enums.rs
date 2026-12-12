@@ -160,7 +160,7 @@ impl<'ast> Visit<'ast> for RoutineEnumCollector {
             | Stmt::ClassDecl { .. }
             | Stmt::RoleDecl { .. }
             | Stmt::AugmentClass { .. } => {}
-            Stmt::SyntheticBlock(inner) => walk_stmts(self, inner),
+            crate::ast::sequence!(inner) => walk_stmts(self, inner),
             _ => {
                 let saved = std::mem::replace(&mut self.nested, true);
                 walk_stmt(self, stmt);

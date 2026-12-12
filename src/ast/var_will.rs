@@ -8,17 +8,25 @@
 
 use super::{PhaserKind, Stmt};
 
-/// Whether `inner`, a `SyntheticBlock`'s statements, is a `will` expansion with
-/// a `begin` trait: the declaration followed by its trait phasers, one of them
-/// `Begin`. Its `begin` phaser is a BEGIN-time effect.
+/// The lowered `will` declaration: `decl` followed by its trait phasers, in
+/// source order. The one producer of [`Stmt::WillGroup`], so its readers below
+/// can rely on the layout (ADR-21128).
+// Cost: O(1).
+pub(crate) fn group(decl: Stmt, phasers: Vec<Stmt>) -> Stmt {
+    debug_assert!(phasers.iter().all(|s| matches!(s, Stmt::Phaser { .. })));
+    let mut stmts = Vec::with_capacity(phasers.len() + 1);
+    stmts.push(decl);
+    stmts.extend(phasers);
+    Stmt::WillGroup(stmts)
+}
+
+/// Whether `group`, a [`Stmt::WillGroup`]'s statements, declares a variable
+/// (`my $x`, not an attribute) with a `begin` trait. Its `begin` phaser is a
+/// BEGIN-time effect.
 // Cost: O(s), s = statements.
-pub(crate) fn is_will_begin_group(inner: &[Stmt]) -> bool {
-    matches!(inner.first(), Some(Stmt::VarDecl { .. }))
-        && inner
-            .iter()
-            .skip(1)
-            .all(|s| matches!(s, Stmt::Phaser { .. }))
-        && inner.iter().any(|s| {
+pub(crate) fn has_begin(group: &[Stmt]) -> bool {
+    matches!(group.first(), Some(Stmt::VarDecl { .. }))
+        && group[1..].iter().any(|s| {
             matches!(
                 s,
                 Stmt::Phaser {
@@ -27,6 +35,33 @@ pub(crate) fn is_will_begin_group(inner: &[Stmt]) -> bool {
                 }
             )
         })
+}
+
+/// Whether `stmt` is a `will` trait's exit phaser (`leave`, `keep`, `undo`),
+/// which runs when the enclosing block exits.
+// Cost: O(1).
+fn is_exit(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::Phaser {
+            kind: PhaserKind::Leave | PhaserKind::Keep | PhaserKind::Undo,
+            ..
+        }
+    )
+}
+
+/// Whether `group`, a [`Stmt::WillGroup`]'s statements, declares a variable
+/// with an exit trait (`will leave`, `will keep`, `will undo`).
+// Cost: O(s), s = statements.
+pub(crate) fn has_exit(group: &[Stmt]) -> bool {
+    matches!(group.first(), Some(Stmt::VarDecl { .. })) && group[1..].iter().any(is_exit)
+}
+
+/// `group`, a [`Stmt::WillGroup`]'s statements, split into its exit phasers
+/// and the rest (the declaration and the other phasers), each in source order.
+// Cost: O(s), s = statements.
+pub(crate) fn partition_exits(group: Vec<Stmt>) -> (Vec<Stmt>, Vec<Stmt>) {
+    group.into_iter().partition(is_exit)
 }
 
 /// The `will` spelling of a phaser kind (`begin`, `leave`, ...).
@@ -97,19 +132,23 @@ mod tests {
             "x".to_string(),
             Expr::Literal(crate::value::Value::NIL),
         );
-        assert!(is_will_begin_group(&[
+        let begins = |stmt: Stmt| match stmt {
+            Stmt::WillGroup(stmts) => has_begin(&stmts),
+            _ => panic!("var_will::group builds a Stmt::WillGroup"),
+        };
+        assert!(begins(group(decl.clone(), vec![phaser(PhaserKind::Begin)])));
+        assert!(begins(group(
             decl.clone(),
-            phaser(PhaserKind::Begin)
-        ]));
-        assert!(is_will_begin_group(&[
+            vec![phaser(PhaserKind::Leave), phaser(PhaserKind::Begin)]
+        )));
+        assert!(!begins(group(
             decl.clone(),
-            phaser(PhaserKind::Leave),
-            phaser(PhaserKind::Begin)
-        ]));
-        assert!(!is_will_begin_group(&[
-            decl.clone(),
-            phaser(PhaserKind::Leave)
-        ]));
-        assert!(!is_will_begin_group(&[phaser(PhaserKind::Begin)]));
+            vec![phaser(PhaserKind::Leave)]
+        )));
+        // An attribute's `will` traits are not a BEGIN-time effect.
+        assert!(!begins(group(
+            Stmt::Block(Vec::new()),
+            vec![phaser(PhaserKind::Begin)]
+        )));
     }
 }

@@ -350,7 +350,7 @@ impl<'ast> Visit<'ast> for Scan {
                 self.walk_package_runtime_body(stmt, *name, body)
             }
             // A parser desugaring (`sub a {...} given 3`) is no lexical scope.
-            Stmt::SyntheticBlock(body) => walk_stmts(self, body),
+            crate::ast::sequence!(body) => walk_stmts(self, body),
             // The keys of an enum are terms from the declaration on.
             Stmt::EnumDecl { variants, .. } => {
                 // A computed body (`(:30SLA, slip <SLB>)`) holds its keys in the

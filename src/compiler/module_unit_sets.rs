@@ -75,7 +75,7 @@ impl UnitDeclaredNames {
 impl<'ast> crate::ast_visit::Visit<'ast> for UnitDeclaredNames {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         match stmt {
-            Stmt::SyntheticBlock(_) => crate::ast_visit::walk_stmt(self, stmt),
+            crate::ast::sequence!(_) => crate::ast_visit::walk_stmt(self, stmt),
             Stmt::VarDecl { name, .. } => {
                 self.0.insert(name.clone());
                 self.term(name);
