@@ -19,6 +19,9 @@ use crate::slang_link::HostAnswer;
 thread_local! {
     /// The entry of the Raku side of the host, evaluated on the first hook.
     static HOST_ENTRY: RefCell<Option<Value>> = const { RefCell::new(None) };
+    /// The roles the host's grammar and actions were last composed from: a
+    /// hook with the same roles reuses them without asking the Raku side.
+    static COMPOSED_ROLES: RefCell<Option<(Vec<Value>, Vec<Value>)>> = const { RefCell::new(None) };
     /// How many hooks are running inside one another (a slang production in a
     /// block another one's shim parsed).
     static HOOK_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
@@ -82,8 +85,12 @@ impl Interpreter {
 
     /// Compose (or reuse) the grammar and actions classes for the slang's
     /// current roles.
-    // Cost: O(1) when the roles are unchanged; the composition otherwise.
+    // Cost: O(r) when the roles are unchanged, r = roles; the composition
+    // otherwise.
     fn compose_slang_host(&mut self, roles: &(Vec<Value>, Vec<Value>)) -> Result<(), String> {
+        if COMPOSED_ROLES.with(|c| c.borrow().as_ref() == Some(roles)) {
+            return Ok(());
+        }
         let run = self.slang_host_entry()?;
         let args = vec![
             Value::str(String::new()),
@@ -93,8 +100,9 @@ impl Interpreter {
             Value::pair("compose-only".to_string(), Value::TRUE),
         ];
         self.call_sub_value(run, args)
-            .map(|_| ())
-            .map_err(|e| e.message.to_string())
+            .map_err(|e| e.message.to_string())?;
+        COMPOSED_ROLES.with(|c| *c.borrow_mut() = Some(roles.clone()));
+        Ok(())
     }
 
     /// Match `rule` at character offset `start` of `source` with the composed

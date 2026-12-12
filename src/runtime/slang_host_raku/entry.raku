@@ -7,22 +7,26 @@ class Mutsu::Slang::Host::OriginSource { has $.original-file }
 sub mutsu-slang-host-run(Str $rule, Str $source, @groles, @aroles, :$node, :$block, Int :$pos = 0, Int :$to, :$file, :$compose-only, Mu :$package) {
     # The composed grammar is a type object, which is never `.defined`: key the
     # cache on the roles it was composed from, so it is built once per slang
-    # registration rather than once per production.
-    my $roles = (|@groles, '|', |@aroles).map(*.WHICH).join(' ');
-    unless $Mutsu::Slang::Host::A.defined && $Mutsu::Slang::Host::Roles eq $roles {
-        $Mutsu::Slang::Host::Roles = $roles;
-        my $g = Metamodel::GrammarHOW.new_type(:name<Raku::Grammar>);
-        $g.^add_parent(Mutsu::Slang::Host::Base);
-        $g.^add_role($_) for @groles;
-        $g.^compose;
-        my $a = Metamodel::ClassHOW.new_type(:name<Raku::Actions>);
-        $a.^add_parent(Mutsu::Slang::Host::Actions);
-        $a.^add_role($_) for @aroles;
-        $a.^compose;
-        $Mutsu::Slang::Host::G = $g;
-        $Mutsu::Slang::Host::A = $a.new;
+    # registration rather than once per production. Only the compose-only call
+    # asks: the host makes it whenever the roles differ from the last ones it
+    # composed, so a production finds them composed.
+    if $compose-only {
+        my $roles = (|@groles, '|', |@aroles).map(*.WHICH).join(' ');
+        unless $Mutsu::Slang::Host::A.defined && $Mutsu::Slang::Host::Roles eq $roles {
+            $Mutsu::Slang::Host::Roles = $roles;
+            my $g = Metamodel::GrammarHOW.new_type(:name<Raku::Grammar>);
+            $g.^add_parent(Mutsu::Slang::Host::Base);
+            $g.^add_role($_) for @groles;
+            $g.^compose;
+            my $a = Metamodel::ClassHOW.new_type(:name<Raku::Actions>);
+            $a.^add_parent(Mutsu::Slang::Host::Actions);
+            $a.^add_role($_) for @aroles;
+            $a.^compose;
+            $Mutsu::Slang::Host::G = $g;
+            $Mutsu::Slang::Host::A = $a.new;
+        }
+        return;
     }
-    return if $compose-only;
     if $node.defined {
         # A numeric literal's `$/` is the text it was written as, holding the
         # capture the core grammar's `numish` has (`integer`, `decimal-number`,
