@@ -640,16 +640,17 @@ impl Compiler {
             Expr::Unary { op, expr, .. } => {
                 self.compile_expr_unary(op, expr);
             }
-            // `^$x` / `^$o.m` / `^f()`: the prefix form numifies its bound
-            // (a Seq counts its items), which the infix `0..^$x` refuses.
+            // The prefix form numifies its bound (a Seq counts its items),
+            // which the infix form refuses. Keep the direct range opcode for
+            // literal endpoints that already have their range representation.
             Expr::Binary {
                 right,
                 op: crate::token_kind::TokenKind::DotDotCaret,
                 form: crate::ast::BinaryForm::CaretPrefix,
                 ..
-            } if matches!(
+            } if !matches!(
                 right.as_ref(),
-                Expr::Var(_) | Expr::MethodCall { .. } | Expr::Call { .. }
+                Expr::Literal(value) if !matches!(value.view(), ValueView::Str(_))
             ) =>
             {
                 self.compile_expr(right);

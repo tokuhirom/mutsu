@@ -110,7 +110,7 @@ impl Interpreter {
         // value rather than fold two operands, so they cannot live in the
         // static `apply_reduction_op` table.
         if matches!(normalized_op, ".." | "..^" | "^.." | "^..^") {
-            return Self::build_range_value_for_op(normalized_op, left.clone(), right.clone());
+            return self.build_range_value_for_op(normalized_op, left.clone(), right.clone());
         }
         // Container identity (`=:=`/`!=:=`) between scalar-variable operands
         // needs `self` to resolve binding roots: `($a,$b) X=:= ($c,$d)` compiles
