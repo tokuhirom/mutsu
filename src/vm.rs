@@ -282,6 +282,7 @@ pub(crate) use vm_operator_values::StrCmp;
 mod vm_cell_scalar_store;
 mod vm_compile_diagnostics;
 mod vm_concat_assign;
+mod vm_cond_loop_take_resume;
 mod vm_control_ops;
 mod vm_core_helpers;
 mod vm_data_io_ops;
