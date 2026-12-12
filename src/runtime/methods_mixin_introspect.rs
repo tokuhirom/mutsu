@@ -30,7 +30,7 @@ impl Interpreter {
         }
         let mut parts = vec![base.as_ref().clone()];
         parts.extend(
-            Self::mixin_role_applications(&mixins)
+            Self::mixin_role_applications(mixins)
                 .into_iter()
                 .map(|(role, args)| match args {
                     Some(args) if !args.is_empty() => {
