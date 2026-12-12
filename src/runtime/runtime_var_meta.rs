@@ -457,18 +457,7 @@ impl Interpreter {
         if !matches!(declared.view(), ValueView::Str(_)) {
             return;
         }
-        // An `@`/`%` variable's declared type is its *element* type: the
-        // parameter holds the Array/Hash itself, so recording it under the
-        // parameter's name made `v = 3, 4` (for `my Int @a` bound to `\v`)
-        // type-check the whole Array against `Int` (#20802). Its element
-        // stores are checked against the aggregate's own metadata instead
-        // (`exec_sigilless_aggregate_store_op`).
-        let names: &[&str] = if source.starts_with(['@', '%']) {
-            &[source]
-        } else {
-            &[param, source]
-        };
-        for &name in names {
+        for name in [param, source] {
             let sym = Symbol::intern(name);
             self.env
                 .insert_sym(Self::type_meta_key_for_sym(sym), declared.clone());

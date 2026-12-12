@@ -15,7 +15,8 @@ say @t;          # was [no]; now [3 4], with X::TypeCheck::Assignment
                  # "Type check failed for an element of @t"
 ```
 
-The binder no longer records an `@`/`%` source's element type as the
-constraint of a sigilless parameter, and `SigillessAggregateStore` checks each
-element against the aggregate's own element type before `Array.STORE` /
-`Hash.STORE` replace its contents, as rakudo does (#20802).
+`SigillessAggregateStore` now checks each element against the aggregate's own
+element type before `Array.STORE` / `Hash.STORE` replace its contents, as
+rakudo does, and the store that re-seats the filled aggregate under the
+sigilless name no longer checks the whole Array against the element type the
+alias carries for its element stores (#20802).

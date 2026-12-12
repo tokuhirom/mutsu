@@ -3941,18 +3941,9 @@ impl Interpreter {
                     // straight out of the `ParamDef` instead of copied per
                     // bind (#8898). Only the source variable's constraint,
                     // which is read out of the env, is owned.
-                    // An `@`/`%` source's constraint is its *element* type: it
-                    // is the constraint of an `@`/`%` parameter, never the
-                    // scalar constraint of a sigilless (or `$`) one, which
-                    // holds the whole Array/Hash (`v = 3, 4` for `my Int @a`
-                    // bound to `\v` is an element store, #20802).
-                    let source_is_aggregate = source_name
-                        .as_deref()
-                        .is_some_and(|s| s.starts_with(['@', '%']));
                     let bound_type_constraint: Option<std::borrow::Cow<'_, str>> =
                         source_type_constraint
                             .clone()
-                            .filter(|_| !source_is_aggregate || pd.name.starts_with(['@', '%']))
                             .map(std::borrow::Cow::Owned)
                             .or_else(|| {
                                 pd.assignment_type_constraint()
