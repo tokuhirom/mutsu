@@ -140,7 +140,7 @@ impl TrStacks {
         match inherited.filter(|a| *a != 0) {
             Some(a) => frame.activation = a,
             None => {
-                self.next_activation = self.next_activation.wrapping_add(1).max(1);
+                self.next_activation = self.next_activation.checked_add(1).unwrap_or(1);
                 frame.activation = self.next_activation;
                 frame.lex_memo_mark = self.lex_memo.len() as u32;
             }
