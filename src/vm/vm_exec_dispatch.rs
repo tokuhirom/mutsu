@@ -7273,7 +7273,15 @@ impl Interpreter {
                     {
                         frame.superseded = true;
                     }
-                    result?;
+                    let value = result?;
+                    // An `EVAL` unit's value is its tail's, which a unit body
+                    // publishes through the topic (`OpCode::SetTopic`) and
+                    // this unit no longer reaches: the tree's value stands
+                    // for it (#21225).
+                    if !main_unit {
+                        self.topic_state.last_topic_value = Some(value.clone());
+                        self.env_mut().insert_sym(crate::symbol::wk::topic(), value);
+                    }
                     *ip = code.ops.len();
                     return Ok(());
                 }
