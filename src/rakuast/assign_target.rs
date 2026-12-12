@@ -134,7 +134,7 @@ pub(crate) fn assign_to_target_expr(target: Expr, value: Expr) -> Expr {
         Expr::LvalueCall { form, args } => {
             named_sub_lvalue_assign_expr(form.name().to_string(), args, value)
         }
-        Expr::CallOn { target, args } => crate::lvalue_call::assign_callable(*target, args, value),
+        Expr::CallOn { target, args } => crate::lvalue_call::assign_call_on(*target, args, value),
         // A compound assignment is transparent to the execution AST marker.
         // When its result is itself used as an lvalue (for example the RHS of
         // a reverse meta compound assignment), apply the writeback to the
