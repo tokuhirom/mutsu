@@ -89,3 +89,40 @@ fn with_statement_list(unit: &RakuAstNode, list_at: usize, list: RakuAstNode) ->
     unit.fields[list_at].value = RakuAstFieldValue::Node(Value::rakuast(Box::new(list)));
     Value::rakuast(Box::new(unit))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{prepend_statements, split_leading_uses, statement_list};
+
+    fn compunit(source: &str) -> crate::value::Value {
+        let (stmts, _) = crate::parse_dispatch::parse_source_unfinalized(source).unwrap();
+        crate::rakuast::compile_time_compunit_of_stmts(source, stmts, Vec::new(), &|_| false, &|_| {
+            false
+        })
+        .unwrap()
+    }
+
+    fn statement_count(cu: &crate::value::Value) -> usize {
+        statement_list(cu).map_or(0, |(_, _, list)| list.fields.len())
+    }
+
+    #[test]
+    fn leading_uses_come_out_and_go_back() {
+        let cu = compunit("use Test; say 1; say 2;");
+        let (stripped, uses) = split_leading_uses(&cu, 1).expect("a leading use");
+        assert_eq!((statement_count(&stripped), uses.len()), (2, 1));
+        let restored = prepend_statements(&stripped, &uses);
+        assert_eq!(statement_count(&restored), 3);
+        assert_eq!(
+            crate::unit_source_text::tree_fingerprint(&restored),
+            crate::unit_source_text::tree_fingerprint(&cu)
+        );
+    }
+
+    #[test]
+    fn a_statement_that_is_no_use_stays() {
+        let cu = compunit("say 1; use Test;");
+        assert!(split_leading_uses(&cu, 1).is_none());
+        assert!(split_leading_uses(&cu, 0).is_none());
+    }
+}
