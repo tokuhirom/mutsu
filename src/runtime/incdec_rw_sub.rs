@@ -186,13 +186,16 @@ impl Interpreter {
             }
         };
         if operand.is_proxy_value() {
-            let current = self.auto_fetch_proxy(operand)?;
+            let current = Self::normalize_incdec_source(self.auto_fetch_proxy(operand)?);
             let new = step(self, &current)?;
             self.store_proxy_lvalue(operand, new.clone())?;
             return Ok(if is_prefix { new } else { current });
         }
         if let ValueView::ContainerRef(cell) = operand.view() {
-            let current = operand.clone().deref_container();
+            // An undefined old value is the zero the step starts from, as for
+            // a variable operand (`my $a; $a++` is 0): `(BEGIN { $x })++`
+            // hands out the static container, which holds `Any` (#20856).
+            let current = Self::normalize_incdec_source(operand.clone().deref_container());
             let new = step(self, &current)?;
             let stored = self.coerce_container_cell_store(&cell, new.clone())?;
             cell.store(stored);
