@@ -1136,19 +1136,22 @@ decomposes on array assignment) holds a fourth `ContainerRef` flavour,
 `BoundDecont`. The bind decides it from the bound value, as the env marker's
 writer did, and then seats the slot's word under that flavour: the same cell
 when the bind already shares one (`:= @a`, or the binding cell an immutable
-value was seated in), else a fresh cell around the value. A plain store, a
-rebind and a redeclaration all store a word of their own, so nothing is left
-to clear.
+value was seated in), else a fresh cell around the value. A bare unitemized
+Array, List or Hash keeps its bare word: its own itemization tag already says
+there is no Scalar (`=` stores it itemized), and a fresh cell around it would
+be a container that a class-body frame reads instead of the store a method's
+rebind replaces. A plain store, a rebind and a redeclaration all store a word
+of their own, so nothing is left to clear.
 
 The flavour is a value tag in the sense of §18: it travels with every
 snapshot, capture and env mirror of the word. A captured lexical that is
 rebound later sits behind a binding cell (§14), whose *content* is the
 binding; the rebind re-seats that content, so readers look through binding
-cells to the holder. `ItemizeVar` reads the variable's slot when it has one
-(an env entry under the same name may be a shadowed outer binding) and the
-env entry of a free variable; a slot-authoritative local still answers by an
-unitemized aggregate's own itemization tag as well. `.VAR` and the
-scalar-share promotion read the same holder.
+cells to the holder, and at the end of the chain an unitemized aggregate (bare
+or in a plain alias cell) answers by its tag. `ItemizeVar` reads the
+variable's slot when it has one (an env entry under the same name may be a
+shadowed outer binding) and the env entry of a free variable. `.VAR`, the
+scalar-share promotion and a `Seq` element store read the same holder.
 
 The `__mutsu_bound_decont::` namespace, its `MetaNs` variant, the sticky
 `BOUND_DECONT_ACTIVE` mark-context gate and the per-name bitset that guarded
