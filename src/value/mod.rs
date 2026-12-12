@@ -2417,8 +2417,19 @@ impl SubData {
     /// `is export` method installs) answers from its own declaration instead
     /// of the "unknown means container" default, which made every call of
     /// such a dispatcher run its callee under `rw_return_context` (#15094).
-    // Cost: O(1) for a compiled routine; as [`Self::declares_container_return`] otherwise.
+    //
+    // A method's callable (a `Method` object's candidate, as a primed
+    // `.assuming` dispatcher lists them) is a routine whose body is compiled as
+    // a method, not as a `Routine` body: the block shapes below would call it
+    // container-returning, and the caller then ran the whole call, every nested
+    // call included, under `rw_return_context` (a bare type name read inside
+    // it answered its env cell). Its own `is rw` / `is raw` / `return-rw` decide.
+    // Cost: O(1) for a compiled routine or a declared-rw / raw method; otherwise
+    // as [`Self::declares_container_return`] (a method: O(b), b = body AST nodes).
     pub(crate) fn candidate_returns_container(&self) -> bool {
+        if self.routine_cell.method_owner().is_some() {
+            return self.is_raw || self.is_rw || crate::opcode::body_uses_return_rw(&self.body);
+        }
         if self.compiled_routine.is_some() {
             self.returns_container()
         } else {

@@ -1705,6 +1705,12 @@ impl Compiler {
                 if let Some(tc) = type_constraint {
                     self.local_types
                         .insert(name.clone(), self.resolve_type_alias_constraint(tc));
+                } else if !*is_our {
+                    // An untyped `my $x` shadows an outer typed `$x` for the
+                    // rest of its scope: the outer declaration's type (a
+                    // native `int`) must not decide how this one is read
+                    // (#21120). The block's exit restores the outer entry.
+                    self.local_types.remove(name.as_str());
                 }
                 if !name.starts_with(['@', '%', '&'])
                     && !marks.signature_element

@@ -820,7 +820,7 @@ impl Interpreter {
             }
             // `GLOBAL::<Name> := Name` publishes the type to every scope.
             // Last: it builds GLOBAL's stash.
-            && Self::stash_lookup_symbol(&self.package_stash_value("GLOBAL"), name).is_none()
+            && Self::stash_lookup_symbol(&self.package_stash_value_ref("GLOBAL"), name).is_none()
     }
 
     /// Whether a block-level merge live here granted the package `top`

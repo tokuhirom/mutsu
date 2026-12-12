@@ -63,6 +63,10 @@ impl Interpreter {
         functions: &mut std::sync::Arc<crate::runtime::function_table::FunctionTable>,
         include_global_aliases: bool,
     ) {
+        let current = std::sync::Arc::clone(&self.routines().functions);
+        if current.has_pending() && functions.would_carry_pending_from(&current) {
+            crate::runtime::cow_table_mut(functions).carry_pending_from(&current);
+        }
         if self.module.world.module_registered_functions.read().is_empty() {
             return;
         }
@@ -77,7 +81,7 @@ impl Interpreter {
         {
             return;
         }
-        if tracked.iter().all(|key| functions.contains_key(key)) {
+        if tracked.iter().all(|key| functions.materialized_contains(*key)) {
             // Holding the set keeps its address from naming another one.
             let present = (tracked.clone(), functions.version());
             self.routines_mut().module_functions_present = Some(present);
@@ -89,7 +93,7 @@ impl Interpreter {
         let mut exported: Option<std::collections::HashSet<String>> = None;
         let registry = self.routines();
         for key in self.module.world.module_registered_functions.read().iter() {
-            if functions.contains_key(key) {
+            if functions.contains_key_or_pending(*key) {
                 continue;
             }
             // A `GLOBAL::` key is normally left out unless the EVAL rollback

@@ -97,6 +97,7 @@ pub(crate) use collections::{
     range, render as collection_render, render_names as collection_render_names,
     rotate as collection_rotate, terminals,
 };
+pub(crate) use ctors_mop::attribute::attribute_package;
 pub(crate) use ctors_mop::identity_where;
 pub(crate) use instances::archetypes::make as instances_archetypes;
 pub(crate) use instances::hyper_seq::answers_as_itself as hyper_seq_answers_as_itself;

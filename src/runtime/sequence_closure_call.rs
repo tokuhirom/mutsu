@@ -244,7 +244,8 @@ impl Interpreter {
             crate::qualified::qualified_text(package, name).as_str()
         );
         let global_prefix = format!("GLOBAL::{name}/");
-        self.routines().functions.keys_all().any(|key| {
+        // Candidate keys (`name/…`): a deferred plain routine has none.
+        self.routines().functions.keys_materialized().any(|key| {
             let ks = key.resolve();
             ks.starts_with(&local_prefix)
                 || ks.starts_with(&global_prefix)

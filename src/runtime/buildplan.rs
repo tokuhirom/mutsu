@@ -224,14 +224,20 @@ impl Interpreter {
         }
     }
 
-    /// The `BUILD`/`TWEAK` submethod `class` declares itself, as a `Code`
-    /// task (`Submethod`), or `None`.
+    /// The `BUILD`/`TWEAK` submethod `class` declares itself, or the
+    /// `method BUILD`/`TWEAK` it inherits, as a `Code` task, or `None`.
     // Cost: O(1) plus one method lookup.
     fn own_phase_submethod(&mut self, class: &str, name: &str) -> Option<Value> {
         let declared = self
             .registry()
             .user_method_overloads(class, name)
-            .is_some_and(|defs| defs.iter().any(|def| def.role_origin.is_none()));
+            .is_some_and(|defs| defs.iter().any(|def| def.role_origin.is_none()))
+            || {
+                // An inherited `method BUILD`/`TWEAK` is found on this class
+                // too, as rakudo's BUILDPLAN does (#21182).
+                let mro = self.class_mro(class);
+                self.inherits_phase_method(&mro, class, name)
+            };
         if !declared {
             return None;
         }

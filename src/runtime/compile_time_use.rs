@@ -261,9 +261,11 @@ impl CompileTimeLoader for Interpreter {
                 }
             })
             .collect();
+        let types = self.loaded_type_names(bare, import_tags);
         LoadedFacts {
             exports,
             declarators,
+            types,
         }
     }
 
@@ -500,6 +502,42 @@ impl Interpreter {
                 .get(key)
                 .and_then(|def| def.op_prec.clone())
         })
+    }
+
+    /// The type names a `use` of `module` with `import_tags` (`None`: every
+    /// tag) makes visible to its importer: the global types the load
+    /// registered -- the module's own body's (`module_owned_types`), the
+    /// classes, roles, enums and subsets registered while it loaded, its dependencies'
+    /// included (`module_registered_types`), and the packages its chain
+    /// declared (`module_packages`) -- and the bare names of the types it
+    /// exports under those tags. A lexical type (its key holds a NUL) and an
+    /// anonymous one have no global name. Sorted and deduplicated.
+    // Cost: O(t + a * k), t = the types the load registered, a and k as
+    // [`Interpreter::exported_type_aliases`].
+    fn loaded_type_names(&self, module: &str, import_tags: Option<&[String]>) -> Vec<String> {
+        let world = &self.module.world;
+        let mut types: Vec<String> = world
+            .module_owned_types
+            .read()
+            .get(module)
+            .map(|owned| owned.declared.iter().cloned().collect())
+            .unwrap_or_default();
+        for table in [&world.module_registered_types, &world.module_packages] {
+            if let Some(names) = table.read().get(module) {
+                types.extend(names.iter().cloned());
+            }
+        }
+        types.retain(|name| !name.contains('\u{0}') && !name.contains("__ANON_"));
+        let all = ["ALL".to_string()];
+        let tags = import_tags.unwrap_or(&all);
+        types.extend(
+            self.exported_type_aliases(module, tags)
+                .into_iter()
+                .map(|(short, _)| short),
+        );
+        types.sort();
+        types.dedup();
+        types
     }
 
     /// Every routine name `module` exports under a tag `import_tags` imports

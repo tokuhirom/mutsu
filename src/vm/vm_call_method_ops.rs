@@ -3,116 +3,6 @@ use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use crate::value::types::is_stash_class_name;
 
-/// True when a method call on `Nil` is absorbed by Raku's `Nil.FALLBACK` — i.e.
-/// `Nil` does not actually define it, so the call yields `Nil` instead of a
-/// "No such method" error (`Nil.ast` is `Nil`).
-///
-/// The listed names are the ones `Nil` really answers (or answers specially):
-/// they must reach normal dispatch / their own handling instead of being
-/// absorbed. This mirrors, and is kept in sync with, the `target.is_nil()`
-/// match in the `MethodCall` opcode handler below; the hyper-method leaf
-/// (`».foo`) consults it so `(Nil,)».ast` agrees with `Nil.ast`.
-pub(crate) fn nil_absorbs_method(method: &str) -> bool {
-    !matches!(
-        method,
-        // Mutators that error on a Nil invocant.
-        "BIND-POS"
-            | "BIND-KEY"
-            | "ASSIGN-POS"
-            | "ASSIGN-KEY"
-            | "STORE"
-            // Any:U autovivification.
-            | "push"
-            | "append"
-            | "unshift"
-            | "prepend"
-            // Introspection/coercion Nil genuinely defines.
-            // Cool's Unicode methods: a Nil invocant fails their signature.
-            | "uniprop"
-            | "uniprops"
-            | "unival"
-            | "univals"
-            | "unimatch"
-            | "uniname"
-            | "defined"
-            | "Bool"
-            | "so"
-            | "not"
-            | "gist"
-            | "Str"
-            | "raku"
-            | "WHAT"
-            | "WHICH"
-            | "WHERE"
-            | "HOW"
-            | "WHY"
-            | "VAR"
-            | "DEFINITE"
-            | "isa"
-            | "does"
-            | "can"
-            | "^name"
-            | "^mro"
-            | "^pun"
-            | "new"
-            | "bless"
-            | "clone"
-            | "item"
-            | "self"
-            | "sink"
-            | "take"
-            | "pending"
-            // `Mu.Capture`: `Nil.Capture` is `\()` (#18778).
-            | "Capture"
-            // List/iteration methods inherited from Any.
-            | "grep"
-            | "map"
-            | "first"
-            | "sort"
-            | "reverse"
-            | "list"
-            | "List"
-            | "Slip"
-            | "flat"
-            | "Seq"
-            | "cache"
-            | "head"
-            | "tail"
-            | "elems"
-            // `.hash` is `Any`'s Associative coercion: `Nil.hash` is the empty
-            // Hash `{}`, not an absorbed Nil (raku: `Nil.hash.WHAT` is `(Hash)`).
-            | "hash"
-            // Any's key/value views: on an undefined invocant they are the
-            // empty List (raku: `Nil.keys` is `()`), not an absorbed Nil.
-            | "keys"
-            | "values"
-            | "kv"
-            | "pairs"
-            | "antipairs"
-            | "invert"
-            // Numeric/string coercions that warn rather than absorb.
-            | "Rat"
-            | "FatRat"
-            | "Int"
-            | "Num"
-            | "Complex"
-            | "ords"
-            | "chrs"
-            // `Nil` is `Cool`: `Nil.IO` is the `IO::Path` type object.
-            | "IO"
-            // `Any:U`'s subscript existence tests: `Nil.EXISTS-POS(0)` is `False`.
-            | "EXISTS-POS"
-            | "EXISTS-KEY"
-    )
-    // NOTE: the numify-to-0 Real methods (abs/floor/ceiling/round/truncate/sign)
-    // are deliberately NOT listed above. Their warn+resume handling lives only in
-    // the scalar `MethodCall` opcode path, not in `try_native_method`, so the
-    // hyper leaf (`».abs`) would raise "No such method" if it declined to absorb
-    // them. Absorbing to Nil in the hyper path keeps the pre-existing behavior
-    // (the same gap the Int/Rat/Num coercions above have for `(Nil,)».Int`);
-    // making the hyper path warn+resume is a separate follow-up.
-}
-
 /// The pre-dispatch verdicts for a method call on a `Nil` invocant that resolve
 /// to an error or a warn-and-resume rather than normal dispatch, shared by the
 /// scalar `MethodCall` opcode and the named-receiver `CallMethodMut` opcode
@@ -243,9 +133,10 @@ pub(crate) fn nil_predispatch_verdict(
 /// Whether the scalar `MethodCall` dispatch absorbs a call of `method` on a
 /// `Nil` invocant (answers `Nil`) once `Nil`'s own rows, its refused calls
 /// and the Cool-coercion verdicts (`nil_predispatch_verdict`) have declined:
-/// `false` for the names `Nil` answers through normal dispatch. Shared by that
-/// dispatch and its early lane (`try_nil_absorb_lane`), so the two cannot
-/// drift.
+/// `false` for the names `Nil` answers through normal dispatch. The one list:
+/// the protocol's `nil-absorb` step (`Interpreter::nil_protocol_step`, which
+/// the scalar call and the hyper-method leaf share) and the early lane
+/// (`try_nil_absorb_lane`) both read it, so they cannot drift.
 // Cost: O(1).
 pub(crate) fn nil_dispatch_absorbs(method: &str, args: &[Value]) -> bool {
     match method {
@@ -272,12 +163,12 @@ pub(crate) fn nil_dispatch_absorbs(method: &str, args: &[Value]) -> bool {
         | "Seq" | "cache" | "head" | "tail" | "elems" => false,
         // `.hash` is `Any`'s Associative coercion: `Nil.hash` is
         // the empty Hash `{}` (raku: `Nil.hash.WHAT` is `(Hash)`),
-        // not an absorbed Nil. Mirrors `nil_absorbs_method` above.
+        // not an absorbed Nil.
         "hash" => false,
         // Any's key/value views (`keys`, `values`, `kv`, `pairs`,
         // `antipairs`, `invert`) on an undefined invocant are the
         // empty List — raku: `Nil.keys` is `()` — not an absorbed
-        // Nil. Mirrors `nil_absorbs_method` above.
+        // Nil.
         "keys" | "values" | "kv" | "pairs" | "antipairs" | "invert" if args.is_empty() => false,
         // I/O routines print rather than absorb: `Nil.say` /
         // `Nil.note` emit the gist "Nil" (and return True), while
@@ -289,11 +180,10 @@ pub(crate) fn nil_dispatch_absorbs(method: &str, args: &[Value]) -> bool {
         // X::Multi::NoMatch case handled by the catch-all below.)
         "say" | "note" | "put" | "print" if args.is_empty() => false,
         // `Nil` is `Cool`, so `.IO` is a real method: `Nil.IO`
-        // is the `IO::Path` type object (#9495). Mirrors
-        // `nil_absorbs_method` above.
+        // is the `IO::Path` type object (#9495).
         "IO" if args.is_empty() => false,
         // `Any:U`'s `EXISTS-POS`/`EXISTS-KEY` answer `False`
-        // (#13294). Mirrors `nil_absorbs_method` above.
+        // (#13294).
         "EXISTS-POS" | "EXISTS-KEY" => false,
         _ => true,
     }
@@ -1490,6 +1380,22 @@ impl Interpreter {
         } else {
             target
         };
+        // The dispatch protocol steps (junction autothreading, `Failure`,
+        // `Nil`) run before any method is chosen (ADR-21132 D2).
+        if let Some(answer) = self.dispatch_protocol_steps(
+            crate::vm::vm_dispatch_protocol::ProtocolEntry::CallMethod(code),
+            &crate::vm::vm_dispatch_protocol::ProtocolCall {
+                target: &target,
+                method,
+                method_sym,
+                args: &args,
+                modifier,
+                quoted,
+            },
+        )? {
+            self.stack.push(answer);
+            return Ok(());
+        }
         // `.hash` / `.Hash` on a bare positional list (`(Int, 1).hash`, and the
         // `%(...)` literal, which compiles to `MakeArray(...).hash`) builds a
         // plain Hash from the flattened elements. A bare type-object key
@@ -1601,64 +1507,6 @@ impl Interpreter {
         // a closure built from it captures up to its frame root
         // (`layered_capture`), and the callee chains its own frame over it
         // (#12882).
-        // A junction's own methods are `Junction`'s rows (ADR-11276 §9.151).
-        if let Some(result) = self.junction_own_method(&target, method, &args) {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "junction-row");
-            self.stack.push(result?);
-            return Ok(());
-        }
-        // Junction auto-threading: thread method calls over junction values
-        if target.is_junction_value()
-            && let ValueView::Junction { kind, values } = target.view()
-            && Interpreter::junction_invocant_autothreads(method)
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "junction-invocant");
-            let mut results = Vec::new();
-            // Accumulate EVERY eigenstate's by-name caller write (see the matching
-            // CallMethodMut junction path for the full rationale).
-            for v in values.iter() {
-                let r = if let Some(threaded) =
-                    self.maybe_autothread_method_args(v, method, &args)?
-                {
-                    threaded
-                } else if let Some(nr) = self.try_native_method(v, method_sym, &args) {
-                    nr?
-                } else {
-                    self.try_compiled_method_or_interpret_sym(v.clone(), method_sym, args.clone())?
-                };
-                results.push(r);
-                let pending: Vec<String> = self
-                    .pending_rw_writeback_sources
-                    .drain(..)
-                    .chain(
-                        self.pending_caller_var_writeback
-                            .drain()
-                            .map(|sym| sym.resolve()),
-                    )
-                    .collect();
-                for name in pending {
-                    self.record_caller_var_writeback(&name);
-                }
-            }
-            let junction_result = Value::junction(kind, results);
-            self.stack.push(junction_result);
-            // Slice F (env<->locals coherence): see the matching CallMethodMut
-            // junction path. An invocant junction threading a user method that
-            // mutates a captured-outer / `our` variable accumulates into env, but
-            // only the last eigenstate's pending writeback reaches the caller's
-            // slots; drain the accumulated writeback into the caller's local slots
-            // (env already holds every eigenstate's value).
-            self.apply_pending_caller_var_writeback(code);
-            return Ok(());
-        }
-
-        // Junction auto-threading for method arguments:
-        // If any method arg is a Junction, auto-thread over it.
-        if let Some(result) = self.maybe_autothread_method_args(&target, method, &args)? {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "junction-args");
-            self.stack.push(result);
-            return Ok(());
-        }
 
         // `Lock.protect` / `Lock::Async.protect` require a defined invocant and a
         // single Callable block. Calling on the *type object* (`Lock.protect: …`)
@@ -1968,28 +1816,6 @@ impl Interpreter {
             }
             return Ok(());
         }
-        // `.print(arg)` / `.say(arg)` / `.put(arg)` / `.note(arg)` on a Failure
-        // invocant: the default Mu candidates for these routines take only a
-        // slurpy named hash (`(Mu: *%_)`), so a positional argument fails to
-        // resolve and Raku throws X::Multi::NoMatch (rather than exploding the
-        // Failure). IO::Handle / user classes override these with a positional
-        // signature and are dispatched normally before reaching this point.
-        if let Some(err) = Self::failure_print_no_match(method, &target, &args) {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethod",
-                "failure-print-nomatch",
-            );
-            return Err(err);
-        }
-        // A `Failure`'s own methods, and the throw of an unhandled one
-        // (`failure_calls.rs`).
-        if modifier.is_none()
-            && let Some(result) = self.failure_own_method(&target, method, &args)
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "failure-own");
-            self.stack.push(result?);
-            return Ok(());
-        }
         // Pseudo-methods (WHAT, WHICH, etc.) cannot be used with .* or .+
         if matches!(modifier, Some("*") | Some("+"))
             && matches!(
@@ -2143,60 +1969,6 @@ impl Interpreter {
                     crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "native");
                     self.stack.push(result?);
                     return Ok(());
-                }
-                // Nil method fallback: in Raku, calling most methods on Nil returns Nil.
-                // Certain mutating methods throw exceptions.
-                // This must be in the Interpreter path (not the interpreter's call_method_with_values)
-                // to avoid affecting internal dispatch (e.g. max :by comparators).
-                //
-                // The method categories below are mirrored by `nil_absorbs_method`,
-                // which lets the hyper-method path (`».foo`) reach the same
-                // Nil-absorbing verdict without duplicating this dispatch.
-                if target.is_nil() {
-                    // `Nil`'s own methods are its rows (`nil_own.rs`).
-                    if let Some(result) = Self::nil_own_row(self, method, &args) {
-                        crate::vm::vm_stats::record_dispatch_entry_intercept(
-                            "callmethod",
-                            "nil-own-row",
-                        );
-                        self.stack.push(result?);
-                        return Ok(());
-                    }
-                    if let Some(err) = Self::nil_refused_call(method, &args) {
-                        return Err(err);
-                    }
-                    // The warn-and-resume coercions `Nil` inherits from `Cool`
-                    // live in `nil_predispatch_verdict`, shared with the
-                    // named-receiver opcode (`exec_call_method_mut_op_impl`)
-                    // so `my $v := Nil; $v.Num` reaches the same verdict.
-                    match nil_predispatch_verdict(method, &args) {
-                        Some(NilPredispatchVerdict::Error(err)) => {
-                            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                                "callmethod",
-                                "nil-predispatch",
-                            );
-                            return Err(err);
-                        }
-                        Some(NilPredispatchVerdict::Warn { message, resume }) => {
-                            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                                "callmethod",
-                                "nil-predispatch",
-                            );
-                            let resumed = self.raise_resumable_warning(&message, resume)?;
-                            self.stack.push(resumed);
-                            return Ok(());
-                        }
-                        None => {}
-                    }
-                    if !skip_native && nil_dispatch_absorbs(method, &args) {
-                        // Nil-absorbing method returns Nil and touches no env.
-                        crate::vm::vm_stats::record_dispatch_entry_intercept(
-                            "callmethod",
-                            "nil-absorb",
-                        );
-                        self.stack.push(Value::NIL);
-                        return Ok(());
-                    }
                 }
                 // If we have a pending Proxy subclass attribute reference and this
                 // is a mutating array method, delegate to the shared storage mutator
@@ -2394,7 +2166,8 @@ impl Interpreter {
     /// `CallMethodMut` dispatches, read off the receiver below the `arity`
     /// arguments on the stack. A modified call (`.^perl`, `.+perl`) keeps its
     /// name.
-    // Cost: O(1) for every name but `perl`; see `Interpreter::perl_as_raku`.
+    // Cost: O(1) for every name but `perl` and `raku`; see
+    // `Interpreter::perl_as_raku`.
     pub(super) fn perl_as_raku_name<'a>(
         &mut self,
         name: MethodName<'a>,
@@ -2402,7 +2175,9 @@ impl Interpreter {
         arity: u32,
     ) -> MethodName<'a> {
         if modifier_idx.is_some()
-            || (name.sym != crate::symbol::wk::perl() && name.raw != "Mu::perl")
+            || (name.sym != crate::symbol::wk::perl()
+                && name.sym != crate::symbol::wk::raku()
+                && name.raw != "Mu::perl")
         {
             return name;
         }

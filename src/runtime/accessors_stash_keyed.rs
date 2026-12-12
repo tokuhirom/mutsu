@@ -496,7 +496,7 @@ impl Interpreter {
             // The per-key answer must agree with the whole build (presence).
             // Off by default (it builds the whole stash on every read); run
             // the suite with `MUTSU_CHECK_GLOBAL_STASH=1` to verify it.
-            let whole = self.package_stash_value(package);
+            let whole = self.package_stash_value_ref(package);
             let expected = match whole.view() {
                 ValueView::Instance { attributes, .. } => {
                     attributes.as_map().get("symbols").and_then(|sym| match sym.view() {

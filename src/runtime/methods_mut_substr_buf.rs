@@ -196,6 +196,18 @@ impl Interpreter {
         // and a variable one arrives wrapped in its element container.
         let method_args: Vec<Value> = method_args.iter().map(Value::deref_container).collect();
         Self::check_subbuf_rw_from(method_args.first(), "Numeric")?;
+        // The store unboxes `$elems` to a native int, as rakudo's does: a
+        // Callable count (`*-2`, a block) is refused, not read as 0 (which
+        // made the store an insertion at `$from`, #21229). The read form
+        // resolves a Callable end instead (`resolve_subbuf_callable_args`).
+        if let Some(elems) = method_args.get(1)
+            && matches!(elems.view(), ValueView::Sub(_))
+        {
+            return Err(RuntimeError::new(format!(
+                "This type cannot unbox to a native integer: P6opaque, {}",
+                crate::value::type_name::unbox_debug_name(elems)
+            )));
+        }
 
         // Splice `new_bytes` over the `[from, from+len)` window. Shared by the
         // in-place and the rebuild path below, so the two cannot drift.

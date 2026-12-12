@@ -67,12 +67,11 @@ recorded under "Not applicable" with its reason, never stubbed.
 | Type / Conversion | 53 / 53 | 0 | #11553 |
 | Unicode Properties | 8 / 8 | 0 | #11495 |
 | Miscellaneous | 4 / 4 | 0 | #11499 |
-| Rakudo p6* (HLL) | 26 / 27 | 1 | #11505 |
-| **Total** | **573 / 574** | **1** | |
+| Rakudo p6* (HLL) | 27 / 27 | 0 | #11505 |
+| **Total** | **574 / 574** | **0** | |
 
 ## Missing ops by category
 
-- **Rakudo p6* (HLL)** (#11505): `p6capturelexwhere`
 
 Out of scope (JS/JVM-only, `const` as a call, or rejected by Rakudo itself): `push_o`, `shift_o`, `captureamedshash`, `coerce_sn`, `stringify`, `bindkey_o`, `falsey`, `heap`, `instrumented`, `rindexfromend`, `substr2`, `substr3`, `RUSAGE_MSGRCVA`, `jvmclasspaths`, `jvmgetproperties`, `jvmgetunicodeversion`, `const`, `debugnoop`, `p6invokehandler`
 

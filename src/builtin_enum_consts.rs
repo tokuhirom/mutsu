@@ -21,20 +21,10 @@ use std::sync::OnceLock;
 use crate::symbol::{Symbol, SymbolMemo};
 use crate::value::{EnumValue, Value};
 
-/// How an enum's type name reads as a term.
-#[derive(Clone, Copy)]
-enum TypeTerm {
-    /// The type name as a `Str`.
-    Str,
-    /// A package object (`ProtocolFamily`).
-    Package,
-}
-
-/// A core enum: its name, how its type name reads, and its variants in
-/// declaration order.
+/// A core enum: its name and its variants in declaration order. Its type
+/// name reads as the enum's type object (`::('Order') === Order`, #21197).
 pub(crate) struct BuiltinEnum {
     pub(crate) name: &'static str,
-    type_term: TypeTerm,
     pub(crate) variants: &'static [(&'static str, i64)],
 }
 
@@ -71,28 +61,22 @@ impl BuiltinEnum {
 
     // Cost: O(1).
     fn type_value(&self) -> Value {
-        match self.type_term {
-            TypeTerm::Str => Value::str_from(self.name),
-            TypeTerm::Package => Value::package(Symbol::intern(self.name)),
-        }
+        Value::package(Symbol::intern(self.name))
     }
 }
 
 pub(crate) const ORDER: BuiltinEnum = BuiltinEnum {
     name: "Order",
-    type_term: TypeTerm::Str,
     variants: &[("Less", -1), ("Same", 0), ("More", 1)],
 };
 
 pub(crate) const ENDIAN: BuiltinEnum = BuiltinEnum {
     name: "Endian",
-    type_term: TypeTerm::Str,
     variants: &[("NativeEndian", 0), ("LittleEndian", 1), ("BigEndian", 2)],
 };
 
 pub(crate) const PROTOCOL_FAMILY: BuiltinEnum = BuiltinEnum {
     name: "ProtocolFamily",
-    type_term: TypeTerm::Package,
     variants: &[
         ("PF_UNSPEC", 0),
         ("PF_INET", 1),
@@ -107,7 +91,6 @@ pub(crate) const PROTOCOL_FAMILY: BuiltinEnum = BuiltinEnum {
 /// 0), so `Signal.keys` is complete as in Rakudo.
 pub(crate) const SIGNAL: BuiltinEnum = BuiltinEnum {
     name: "Signal",
-    type_term: TypeTerm::Str,
     variants: &crate::signal_table::SIGNALS,
 };
 
@@ -116,7 +99,6 @@ pub(crate) const SIGNAL: BuiltinEnum = BuiltinEnum {
 /// and default type checks pass and the values smartmatch `SeekType`.
 pub(crate) const SEEK_TYPE: BuiltinEnum = BuiltinEnum {
     name: "SeekType",
-    type_term: TypeTerm::Str,
     variants: &[
         ("SeekFromBeginning", 0),
         ("SeekFromCurrent", 1),
@@ -126,7 +108,6 @@ pub(crate) const SEEK_TYPE: BuiltinEnum = BuiltinEnum {
 
 pub(crate) const FILE_CHANGE_EVENT: BuiltinEnum = BuiltinEnum {
     name: "FileChangeEvent",
-    type_term: TypeTerm::Str,
     variants: &[("FileChanged", 1), ("FileRenamed", 2)],
 };
 
@@ -134,7 +115,6 @@ pub(crate) const FILE_CHANGE_EVENT: BuiltinEnum = BuiltinEnum {
 /// enum values numerically and `when Kept` smartmatches the enum.
 pub(crate) const PROMISE_STATUS: BuiltinEnum = BuiltinEnum {
     name: "PromiseStatus",
-    type_term: TypeTerm::Str,
     variants: &[("Planned", 0), ("Kept", 1), ("Broken", 2)],
 };
 

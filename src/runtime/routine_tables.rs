@@ -305,7 +305,7 @@ impl RoutineTables {
         // real candidate and is still visible through `has_multi_candidates`.
         let has_plain_declaration = packages.iter().any(|package| {
             dispatch_key::qualified_lookup(package.as_str(), name)
-                .is_some_and(|key| self.functions.contains_key(&key))
+                .is_some_and(|key| self.functions.contains_key_or_pending(key))
         });
         let matches = |ks: &str| {
             packages.iter().any(|p| {
@@ -316,12 +316,22 @@ impl RoutineTables {
                     return true;
                 }
                 Symbol::lookup(ks)
-                    .and_then(|key| self.functions.get(&key))
+                    .and_then(|key| self.functions.get_materialized(key))
                     .is_none_or(|def| def.declarator != crate::ast::RoutineDeclarator::Method)
             })
         };
-        let full_scan = || self.functions.keys_all().any(|k| matches(k.as_str()));
+        // Only keys of `name`'s base name can match. With `base_keys` the
+        // caller came through `fn_keys_for_base`, which materialized that base
+        // name's deferred registrations (ADR-21203), so the materialized keys
+        // are all of them.
+        let full_scan = || self.functions.keys_materialized().any(|k| matches(k.as_str()));
         let Some(base_keys) = base_keys else {
+            debug_assert!(
+                !self.functions.has_pending_base(Symbol::intern(
+                    crate::runtime::dispatch_resolve::function_key_base_name(name)
+                )),
+                "a `&self` candidate probe of {name:?} while its registration is deferred"
+            );
             return full_scan();
         };
         let narrowed = base_keys.iter().any(|k| matches(k.as_str()));
@@ -342,9 +352,10 @@ impl RoutineTables {
     /// or as a bare global name. Pure registry+scope read, shared by
     /// `Interpreter::has_declared_function` and the VM's native dispatch path.
     pub(crate) fn has_declared_function(&self, current_package: &str, name: &str) -> bool {
+        // Existence only: a deferred registration counts (ADR-21203).
         dispatch_key::qualified_lookup(current_package, name)
-            .is_some_and(|fq| self.functions.contains_key(&fq))
-            || Symbol::lookup(name).is_some_and(|n| self.functions.contains_key(&n))
+            .is_some_and(|fq| self.functions.contains_key_or_pending(fq))
+            || Symbol::lookup(name).is_some_and(|n| self.functions.contains_key_or_pending(n))
     }
 
     /// Whether a `multi`-dispatched function `name` exists at any arity, visible

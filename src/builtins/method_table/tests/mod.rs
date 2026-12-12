@@ -484,6 +484,9 @@ fn rows_are_declared_by_rakudo() {
         .filter(|row| !(row.owner == "Rakudo::Internals" && row.name == "IS-MACOS"))
         // `DESTROY` is a submethod: Rakudo's `.^method_table` does not list it.
         .filter(|row| row.name != "DESTROY")
+        // `CompUnit::Handle.from-unit` is a submethod too: the snapshot's
+        // `methods` line lists it, its `declared` line does not.
+        .filter(|row| !(row.owner == "CompUnit::Handle" && row.name == "from-unit"))
         // Rakudo declares `platform-library-name` on `Distribution::Resource`,
         // which mutsu serves from the IoPath rows it shares with `IO::Path`.
         .filter(|row| !(row.owner == "IO::Path" && row.name == "platform-library-name"))

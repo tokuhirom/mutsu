@@ -33,6 +33,13 @@ impl Interpreter {
         if name == "IterationEnd" {
             return Value::iteration_end();
         }
+        // `Nil` is its own type object, the value the bareword `Nil` is: the
+        // `Package("Nil")` a type lookup would give is not `Nil` to an
+        // assignment, which resets a scalar for `Nil` (`my $x = ::('Nil')` is
+        // `Any`, #21198).
+        if name == "Nil" {
+            return Value::NIL;
+        }
         // A core RakuAST type object or namespace (`::('RakuAST::IntLiteral')`).
         if crate::rakuast::is_registered_type_object(name) {
             return Value::package(Symbol::intern(name));
@@ -267,7 +274,7 @@ impl Interpreter {
         for part in parts {
             current = match current.view() {
                 ValueView::Package(package) => {
-                    let stash = self.package_stash_value(&package.resolve());
+                    let stash = self.package_stash_value_ref(&package.resolve());
                     if let Some(value) = Self::stash_lookup_symbol(&stash, part) {
                         value
                     } else {

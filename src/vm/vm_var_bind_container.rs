@@ -1,6 +1,57 @@
 use super::*;
 
 impl Interpreter {
+    /// A QuantHash used as an `@` variable's container through an `is` trait.
+    // Cost: O(1), checking the current container tag.
+    pub(super) fn array_quanthash_type(name: &str, value: &Value) -> Option<&'static str> {
+        if !name.starts_with('@') {
+            return None;
+        }
+        value.with_deref(|value| match value.view() {
+            ValueView::Bag(_, true) => Some("BagHash"),
+            ValueView::Bag(_, false) => Some("Bag"),
+            ValueView::Set(_, true) => Some("SetHash"),
+            ValueView::Set(_, false) => Some("Set"),
+            ValueView::Mix(_, true) => Some("MixHash"),
+            ValueView::Mix(_, false) => Some("Mix"),
+            _ => None,
+        })
+    }
+
+    /// Keep an explicit key parameter when using the container's declared type.
+    // Cost: O(k), k = the declared type's name length.
+    pub(super) fn array_quanthash_constraint(
+        &self,
+        name: &str,
+        value: &Value,
+    ) -> Option<std::borrow::Cow<'static, str>> {
+        let base = Self::array_quanthash_type(name, value)?;
+        Some(
+            self.container_type_metadata(&value.deref_container())
+                .and_then(|info| info.declared_type)
+                .filter(|ty| ty.split('[').next() == Some(base))
+                .map_or(std::borrow::Cow::Borrowed(base), std::borrow::Cow::Owned),
+        )
+    }
+
+    /// Validate a bind to an explicitly typed aggregate container.
+    // Cost: as the type check, plus a Proxy FETCH when applicable.
+    pub(super) fn bind_declared_container_value(
+        &mut self,
+        expected: &str,
+        value: &Value,
+    ) -> Result<Value, RuntimeError> {
+        let candidate = if value.is_proxy_value() {
+            self.auto_fetch_proxy(value)?
+        } else {
+            value.deref_container()
+        };
+        if !self.type_matches_value(expected, &candidate) {
+            return Err(self.type_check_binding_failure(expected, &candidate));
+        }
+        Ok(value.clone())
+    }
+
     /// The element (and, for a hash, key) type a `:=`-bound `@`/`%` container
     /// carries, in the format [`Interpreter::set_var_type_constraint`] expects
     /// (`"ValueType"` or `"ValueType{KeyType}"`), or `None` when it is untyped.
@@ -31,6 +82,15 @@ impl Interpreter {
         value: &Value,
     ) -> Result<(), RuntimeError> {
         if name.starts_with('@') {
+            if !self.vardecl_context().get()
+                && self
+                    .get_env_with_main_alias(name)
+                    .is_some_and(|current| Self::array_quanthash_type(name, &current).is_some())
+            {
+                // The store already checked the container type. It is neither
+                // an element type nor something to replace on a rebind.
+                return Ok(());
+            }
             self.check_array_bind_value_type(name, value)?;
         } else {
             self.check_hash_bind_value_type(name, value)?;

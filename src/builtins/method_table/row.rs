@@ -242,6 +242,12 @@ impl RowFlags {
     /// the method's name: any call of it takes the early walk, which tries
     /// every late row of the name the receiver's owners declare.
     pub(crate) const MRO_EARLY: RowFlags = RowFlags(1 << 23);
+    /// With [`Self::ANY_ARGS`]: a positional argument may also be a scalar
+    /// container (`ContainerRef`), which the row writes into as an `is rw`
+    /// parameter would (`Range.int-bounds($from is rw, $to is rw)` given
+    /// `@arr[0]`, #20855). The native entry hands such a row its arguments'
+    /// containers instead of reading them first.
+    pub(crate) const CONTAINER_ARGS: RowFlags = RowFlags(1 << 24);
 
     /// The flags of both.
     // Cost: O(1).
