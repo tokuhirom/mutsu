@@ -49,6 +49,7 @@ pub(crate) mod nqp_attr;
 pub(crate) mod nqp_backing;
 mod nqp_create;
 mod nqp_descriptor;
+pub(crate) mod nqp_scalar_descriptor;
 mod nqp_istype;
 pub(crate) mod nqp_istype_site;
 mod nqp_iter;

@@ -594,8 +594,13 @@ impl Interpreter {
         {
             return Ok(());
         }
-        if attr_key == "descriptor" && Self::has_container_descriptor(obj) {
-            return Self::nqp_bind_container_descriptor(obj, &val);
+        if attr_key == "descriptor" {
+            if Self::has_container_descriptor(obj) {
+                return Self::nqp_bind_container_descriptor(obj, &val);
+            }
+            if let Some(cell) = super::nqp_scalar_descriptor::scalar_descriptor_cell(obj) {
+                return Self::nqp_bind_scalar_descriptor(&cell, &val);
+            }
         }
         if Self::nqp_bind_container_storage(attr_key, obj, &val) {
             return Ok(());
@@ -702,10 +707,13 @@ impl Interpreter {
         {
             return Some(table);
         }
-        if Self::nqp_attr_bare(name) == "descriptor"
-            && let Some(desc) = Self::nqp_container_descriptor(obj)
-        {
-            return Some(desc);
+        if Self::nqp_attr_bare(name) == "descriptor" {
+            if let Some(desc) = Self::nqp_container_descriptor(obj) {
+                return Some(desc);
+            }
+            if let Some(cell) = super::nqp_scalar_descriptor::scalar_descriptor_cell(obj) {
+                return Some(Self::nqp_scalar_descriptor(&cell));
+            }
         }
         let bare = Self::nqp_attr_bare(name);
         // `nqp::getattr(%h, Map, '$!storage')` / `nqp::getattr(@a, List,

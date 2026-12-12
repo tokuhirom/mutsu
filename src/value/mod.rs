@@ -619,6 +619,7 @@ pub(crate) mod buf_class_names;
 pub(crate) mod call_args;
 pub(crate) mod capture_text;
 pub(crate) mod cell_bound;
+pub(crate) mod cell_descriptor_hook;
 pub(crate) mod cell_edit;
 pub(crate) use cell_edit::PlaceMut;
 pub(crate) mod cell_publish;
@@ -1279,11 +1280,12 @@ pub struct ContainerCell {
     /// `constraint` lock, so the dispatcher's per-argument probe is one relaxed
     /// atomic load for every cell that is not native.
     native_typed: std::sync::atomic::AtomicBool,
-    /// Set (never cleared) before `quanthash_weight` or `default` is first
-    /// given a value. While it is unset both are `None`, so the cycle
+    /// Set (never cleared) before `quanthash_weight`, `default` or the
+    /// constraint's descriptor hook (ADR-20492) is first given a value. While
+    /// it is unset all three are `None`, so the cycle
     /// collector's per-drop acyclicity check
-    /// (`<ContainerCell as Trace>::currently_acyclic`) skips their two locks:
-    /// almost no cell ever has either (#19323).
+    /// (`<ContainerCell as Trace>::currently_acyclic`) skips their locks:
+    /// almost no cell ever has any (#19323).
     side_edges: std::sync::atomic::AtomicBool,
 }
 
@@ -1324,6 +1326,10 @@ pub struct CellConstraint {
     /// descriptor carries the whole constraint, so a store through the cell
     /// checks the clause as well as `ty`.
     pub where_check: Option<std::sync::Arc<CellWhere>>,
+    /// A custom `$!descriptor` bound onto the cell (ADR-20492): an object that
+    /// is not one of the standard descriptor classes. Every store through the
+    /// cell runs the descriptor protocol against it (`cell_descriptor_hook`).
+    pub hook: Option<Value>,
 }
 
 /// A `where` predicate a cell enforces, with the scope it was written in (the
@@ -1602,6 +1608,7 @@ pub fn register_container_constraint(
         element_of: None,
         assign_to: None,
         where_check: None,
+        hook: None,
     }));
 }
 
@@ -1620,6 +1627,7 @@ pub fn register_container_where(
         element_of: None,
         assign_to: None,
         where_check: Some(std::sync::Arc::new(check)),
+        hook: None,
     }));
 }
 
@@ -1637,6 +1645,7 @@ pub fn register_container_constraint_named(
         element_of: None,
         assign_to: Some(name.to_string()),
         where_check: None,
+        hook: None,
     }));
 }
 
@@ -1655,6 +1664,7 @@ pub fn register_element_constraint(
         element_of: Some(owner.to_string()),
         assign_to: None,
         where_check: None,
+        hook: None,
     }));
 }
 
@@ -1710,7 +1720,7 @@ pub fn lookup_cell_constraint_unless_trivial(
 ) -> Option<Arc<CellConstraint>> {
     let guard = cell.constraint.lock().unwrap_or_else(|e| e.into_inner());
     let c = guard.as_ref()?;
-    if matches!(c.ty.as_str(), "Any" | "Mu") && c.where_check.is_none() {
+    if matches!(c.ty.as_str(), "Any" | "Mu") && c.where_check.is_none() && c.hook.is_none() {
         return None;
     }
     Some(Arc::clone(c))
