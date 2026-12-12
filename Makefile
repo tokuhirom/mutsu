@@ -76,8 +76,8 @@ lint:
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo clippy --no-default-features --features native --all-targets -- -D warnings
 	@if rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then \
-	  echo "cargo clippy -p mutsu --target wasm32-unknown-unknown --no-default-features --features wasm --lib -- -D warnings"; \
-	  cargo clippy -p mutsu --target wasm32-unknown-unknown --no-default-features --features wasm --lib -- -D warnings; \
+	  echo "cargo clippy -p mutsu-wasm --target wasm32-unknown-unknown --lib -- -D warnings"; \
+	  cargo clippy -p mutsu-wasm --target wasm32-unknown-unknown --lib -- -D warnings; \
 	else \
 	  echo "lint: wasm32-unknown-unknown target not installed; skipping the wasm32 clippy pass (CI lint-configs runs it)"; \
 	fi
