@@ -1317,16 +1317,22 @@ impl Registry {
     }
 
     /// Whether `(owner, name)` declares a public non-multi (`only`) method,
-    /// which overrides a proto inherited from further up the MRO.
-    // Cost: O(c), c = candidates in the row.
+    /// which overrides a proto inherited from further up the MRO. A role's
+    /// stub (`method m(|) { ... }`) composed into the class is a requirement,
+    /// not a method: the inherited proto is what satisfies it (Rakudo does
+    /// not compose the stub when the MRO already finds the name), so it does
+    /// not override (#21423, CSS::Module's `Gen::External` roles).
+    // Cost: O(c * s), c = candidates in the row, s = statements of a body.
     pub(crate) fn has_only_method_sym(&self, owner: Symbol, name: Symbol) -> bool {
         self.method_entries
             .get(&MethodEntryKey { owner, name })
             .is_some_and(|entry| {
-                entry
-                    .user_candidates
-                    .iter()
-                    .any(|m| !m.is_multi && !m.is_private)
+                entry.user_candidates.iter().any(|m| {
+                    !m.is_multi
+                        && !m.is_private
+                        && !(m.role_origin.is_some()
+                            && super::Interpreter::is_stub_routine_body(&m.body))
+                })
             })
     }
 
