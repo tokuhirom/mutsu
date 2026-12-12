@@ -277,9 +277,26 @@ impl Interpreter {
                     want_container: false,
                 });
             }
+            // A built-in class between the user's classes and `Any` that
+            // declares the method (`Exception.gist` under `class X::P is
+            // Base is Exception`) is the next candidate before `Mu`'s base,
+            // as in rakudo's MRO (X::Protocol's `gist { callsame }`). The
+            // construction names keep their own `Mu` bridges.
+            let builtin_ancestor_first = builtin_ancestor_override
+                && !matches!(
+                    method_name,
+                    "new" | "bless" | "BUILDALL" | "POPULATE" | "clone" | "CREATE"
+                )
+                && {
+                    let mro = self.class_mro(receiver_class);
+                    Self::builtin_method_level(&mro, method_name)
+                        .is_some_and(|level| !matches!(mro[level].as_str(), "Mu" | "Any"))
+                };
             // The bridge, in the order the former advance-time probe tried them.
             let native_base = if grammar_parse_override {
                 Some(super::NativeBase::GrammarParse)
+            } else if builtin_ancestor_first {
+                Some(super::NativeBase::BuiltinAncestor)
             } else if mu_base_override || new_base_override {
                 Some(super::NativeBase::MuBase)
             } else if how_receiver {
