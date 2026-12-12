@@ -1284,13 +1284,13 @@ impl Interpreter {
                         // the ELEMENTS (`Str:D :@alpha` binds an array of
                         // defined Strs), same as the positional branch above.
                         if !self.typed_container_param_matches(
-                            &sigil_name,
+                            sigil_name,
                             &resolved_constraint,
                             val,
                             None,
                             None,
                         ) && self
-                            .typed_container_param_expected(&sigil_name, &resolved_constraint)
+                            .typed_container_param_expected(sigil_name, &resolved_constraint)
                             .is_some()
                         {
                             return Ok(false);
