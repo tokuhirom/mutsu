@@ -201,4 +201,4 @@ variant:
 
 `split_compound_decl` rebuilds the variant it split. The same temporary tripwire as slice 3, over
 every `t/` file and the whitelisted roast, checked that no `SyntheticBlock` still held the
-destructuring layout. `synthetic-block-consumers` is 49.
+destructuring layout. `synthetic-block-consumers` is 50.

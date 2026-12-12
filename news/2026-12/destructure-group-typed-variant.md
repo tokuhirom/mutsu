@@ -8,4 +8,4 @@ looked for that layout.
 
 The declaration now lowers to `Stmt::DestructureGroup`, built only by
 `ast::signature_decl::destructure_group`. The four consumers match the variant, and the layout
-reader `is_destructure_block` is gone. The `synthetic-block-consumers` ratchet drops from 53 to 49.
+reader `is_destructure_block` is gone. The `synthetic-block-consumers` ratchet drops from 53 to 50.
