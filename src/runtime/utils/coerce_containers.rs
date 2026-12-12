@@ -39,7 +39,7 @@ fn hash_stored_value(v: Value) -> Value {
     // containers, storing the pair value as-is aliased the two hashes together,
     // so a later in-place mutation of one silently rewrote the other
     // (roast/S03-metaops/infix.t's `%a = %reset.pairs` reset lines).
-    decay_nil_hash_value(v)
+    decay_nil_hash_value(v.without_readonly_cell())
         .deitemize_element()
         .itemize_for_element_store()
 }

@@ -226,11 +226,13 @@ fn items_to_hash(items: &[Value], check_odd: bool) -> Result<Value, RuntimeError
     let mut iter = items.iter();
     while let Some(item) = iter.next() {
         match item.view() {
+            // A routine's read-only parameter cell (`sub id($v) { $v }`) is a
+            // value, not a container the new Hash may share.
             ValueView::Pair(k, v) => {
-                map.insert(k.clone(), v.clone());
+                map.insert(k.clone(), v.clone().without_readonly_cell());
             }
             ValueView::ValuePair(k, v) => {
-                map.insert(k.to_string_value(), v.clone());
+                map.insert(k.to_string_value(), v.clone().without_readonly_cell());
             }
             // A non-itemized Hash/Map/Stash item contributes its pairs, as in
             // list assignment to a hash (`sub EXPORT(--> Map()) { Foo::, ... }`).
@@ -242,7 +244,7 @@ fn items_to_hash(items: &[Value], check_odd: bool) -> Result<Value, RuntimeError
             _ => {
                 let key = item.to_string_value();
                 let value = iter.next().cloned().unwrap_or(Value::NIL);
-                map.insert(key, value);
+                map.insert(key, value.without_readonly_cell());
             }
         }
     }

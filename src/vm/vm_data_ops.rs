@@ -294,7 +294,9 @@ impl Interpreter {
             return Ok(());
         }
         let result = if is_real_array {
-            Value::real_array(elems)
+            // A real `[...]` element is a fresh container holding a copy:
+            // a read-only parameter cell (`[id("w")]`) is its value (#21444).
+            Value::real_array(elems.into_iter().map(Value::without_readonly_cell).collect())
         } else if spliced_slip {
             Value::array(elems)
         } else {
@@ -333,7 +335,7 @@ impl Interpreter {
                 // ADR-0049 slice 1: a bare `Nil` is a real element here, not a
                 // List-context no-op -- it decays to the array's own default
                 // below (`[Nil,].elems` is `1`, not a silently dropped `0`).
-                _ => elems.push(val.hllize_operand()),
+                _ => elems.push(val.hllize_operand().without_readonly_cell()),
             }
         }
         let result = Value::real_array(elems);
@@ -364,7 +366,10 @@ impl Interpreter {
             };
             // ADR-0040 slice 2: a `%(...)` literal's values are `Scalar`
             // containers, so an aggregate value itemizes on the way in.
-            let val = pair[1].clone().itemize_for_element_store();
+            let val = pair[1]
+                .clone()
+                .without_readonly_cell()
+                .itemize_for_element_store();
             map.insert(key, val);
         }
         let result = self.decay_nil_container_elements(Value::hash(map));
@@ -386,13 +391,14 @@ impl Interpreter {
                 // ADR-0040 slice 2: a `%(...)` literal's values are `Scalar`
                 // containers, so an aggregate value itemizes on the way in.
                 ValueView::Pair(k, v) => {
-                    map.insert(k.clone(), v.clone().itemize_for_element_store());
+                    let v = v.clone().without_readonly_cell();
+                    map.insert(k.clone(), v.itemize_for_element_store());
                 }
                 // A Junction key (`%( "a"|"b" => 1 )`) threads: it stores the value
                 // under each member key (`%h<a> == %h<b> == 1`), not under the
                 // junction's stringification. Matches Rakudo.
                 ValueView::ValuePair(k, v) => {
-                    let v = v.clone().itemize_for_element_store();
+                    let v = v.clone().without_readonly_cell().itemize_for_element_store();
                     for kk in crate::runtime::utils::hash_pair_keys(k) {
                         map.insert(kk.to_string_value(), v.clone());
                     }
