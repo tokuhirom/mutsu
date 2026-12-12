@@ -172,6 +172,11 @@ impl Interpreter {
             .collect();
         let mut undo: RegistryUndo = Vec::new();
         for entry in records.into_iter().flatten() {
+            // A registration deferred under the key's base (ADR-21203) is
+            // materialized before the table is read.
+            self.materialize_pending_base(
+                crate::runtime::function_table_pending::pending_base_of(entry.key),
+            );
             let live = self.routines().functions.get(&entry.key).cloned();
             // Staleness guard: only roll back a key the hoist still owns.
             let still_owned = match (&live, &entry.installed) {
