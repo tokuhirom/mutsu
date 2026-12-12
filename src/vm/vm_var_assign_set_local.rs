@@ -2536,7 +2536,20 @@ impl Interpreter {
             && self
                 .self_attr_bound_cell_constraint(&code.locals[idx])
                 .is_some_and(|tc| self.is_definite_constraint(&tc));
-        if !val.is_nil() || stores_into_proxy || nil_into_definite_attr_cell {
+        // A container with a custom descriptor (ADR-20492) maps the `Nil` to
+        // `$desc.default` itself, in its store protocol
+        // (`cell_store_descriptor_hook`), so none of the resets below apply.
+        let stores_into_hooked_cell = val.is_nil()
+            && !is_bind
+            && !is_rebind
+            && !is_vardecl
+            && matches!(self.locals[idx].view(),
+                ValueView::ContainerRef(cell) if crate::value::cell_descriptor_hook::is_hooked(&cell));
+        if !val.is_nil()
+            || stores_into_proxy
+            || nil_into_definite_attr_cell
+            || stores_into_hooked_cell
+        {
         } else if !is_bind
             && !is_rebind
             && !is_vardecl
@@ -2727,6 +2740,7 @@ impl Interpreter {
             if val.is_nil()
                 && !is_bind
                 && !scalar_bind
+                && !stores_into_hooked_cell
                 && constraint != "Nil"
                 && self.var_default(name).is_none()
             {
@@ -2829,6 +2843,7 @@ impl Interpreter {
             && !scalar_bind
             && !param_raw_bind
             && !stores_into_proxy
+            && !stores_into_hooked_cell
             && (!is_vardecl || has_explicit_initializer)
         {
             // Untyped scalar: assigning Nil resets it to the default type
