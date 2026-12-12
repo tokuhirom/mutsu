@@ -74,9 +74,15 @@ impl Interpreter {
                 self.ensure_type_object_mixin_class(&left, std::slice::from_ref(&right))?;
             }
         }
-        let role_composed = self
-            .is_role_application(&right)
-            .then(|| loan_env!(self, eval_does_values(left.clone(), right.clone())));
+        // `@a but R` is `@a.clone.does(R)`: a fresh node that carries the
+        // composition, so the copy's elements are its own (ADR-20967).
+        let role_composed = self.is_role_application(&right).then(|| {
+            let rhs = right.clone();
+            self.but_on_aggregate(&left, |this, view| {
+                loan_env!(this, eval_does_values(view, rhs))
+            })
+            .unwrap_or_else(|| loan_env!(self, eval_does_values(left.clone(), right.clone())))
+        });
         if let Some(composed) = role_composed {
             // A role type object invocant has a ParametricRoleGroupHOW with no
             // `mixin` metamethod (X::Method::NotFound). A *class* type object
@@ -111,7 +117,12 @@ impl Interpreter {
                 return Err(self.but_on_type_object_error(tn));
             }
             let roles: Vec<Value> = items.iter().cloned().collect();
-            let composed = loan_env!(self, eval_does_values_list(left, &roles))?;
+            let composed = match self.but_on_aggregate(&left, |this, view| {
+                loan_env!(this, eval_does_values_list(view, &roles))
+            }) {
+                Some(composed) => composed?,
+                None => loan_env!(self, eval_does_values_list(left, &roles))?,
+            };
             self.apply_pending_caller_var_writeback(code);
             self.stack.push(composed);
             return Ok(());
