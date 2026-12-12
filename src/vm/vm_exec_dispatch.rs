@@ -2268,6 +2268,33 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                // A `:=` of an outer lexical this code captured (not one of its
+                // own locals) whose binding cell it shares with the declaring
+                // frame: a method rebinding a class-body `my $b := 42` while the
+                // body is still running (#21494). Seating the new binding in
+                // the shared cell is what the declaring frame's later reads
+                // see; replacing the env entry would change only this code's
+                // copy of the binding.
+                if is_rebind
+                    && !bound_a_container
+                    && !code.locals.iter().any(|l| l.as_str() == name)
+                    && let Some(cell) = self.env().get(&name).and_then(|v| match v.view() {
+                        // A binding cell, or the cell a `:=` of an immutable
+                        // value seated (it carries the bind's decision).
+                        ValueView::ContainerRef(cell) if cell.binding_decision().is_some() => {
+                            Some(cell.clone())
+                        }
+                        _ => Self::binding_cell_of(v),
+                    })
+                {
+                    let source_kind = bind_source
+                        .as_deref()
+                        .and_then(|source| self.readonly_kind(source));
+                    let scalar = !name.starts_with(['@', '%', '&']);
+                    Self::seat_in_binding_cell(val.clone(), cell, scalar, source_kind);
+                    *ip += 1;
+                    return Ok(());
+                }
                 // A `:=` of a block/mainline `my` lexical captured by an escaped
                 // `our` sub: reads resolve through the persisted binding cell
                 // (`escaping_our_read`), so seat the new binding in it (#12130).
