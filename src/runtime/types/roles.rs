@@ -346,6 +346,12 @@ impl Interpreter {
         {
             return Ok(reblessed);
         }
+        // An Array/Hash composes onto its shared node (ADR-20967).
+        if let Some(result) =
+            self.does_on_aggregate(&left, |this, view| this.eval_does_values(view, right.clone()))
+        {
+            return result;
+        }
         // A routine composes in place (ADR-11827): onto its current
         // composition, which the result then becomes.
         let earlier = Self::routine_cell_of(&left).and_then(|cell| cell.get());
@@ -373,6 +379,11 @@ impl Interpreter {
             && let Some(reblessed) = self.does_rebless_instance(&left, &applications)?
         {
             return Ok(reblessed);
+        }
+        if let Some(result) =
+            self.does_on_aggregate(&left, |this, view| this.eval_does_values_list(view, roles))
+        {
+            return result;
         }
         let earlier = Self::routine_cell_of(&left).and_then(|cell| cell.get());
         let left = Self::routine_current_view(&left).unwrap_or(left);

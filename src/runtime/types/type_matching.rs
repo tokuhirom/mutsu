@@ -830,7 +830,7 @@ impl Interpreter {
         }
         // A routine does the roles composed into it, through every alias
         // (ADR-11827).
-        match Self::routine_current_view(value) {
+        match Self::composed_current_view(value) {
             Some(current) => self.type_matches_value_unviewed_why(constraint, &current, why),
             None => self.type_matches_value_unviewed_why(constraint, value, why),
         }

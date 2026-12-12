@@ -35,6 +35,10 @@ impl Interpreter {
         let ValueView::Mixin(inner, mixins) = target.view() else {
             return None;
         };
+        // A composed Array/Hash is cloned as the aggregate it is (ADR-20967).
+        if let Some(cloned) = Self::clone_composed_aggregate(target) {
+            return Some(Ok(cloned));
+        }
         // `.clone` on a role mixin. A punned role's `__mutsu_attr__*` entries are
         // construction seeds for the Mixin-owned role cell, not the live state.
         // The generic instance clone unwraps to the inner value and drops the

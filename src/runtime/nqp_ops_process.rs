@@ -93,7 +93,7 @@ impl Interpreter {
             "can" => {
                 let target = args.first().cloned().unwrap_or(Value::NIL);
                 // A routine answers with the roles composed into it (ADR-11827).
-                let target = Self::routine_current_view(&target).unwrap_or(target);
+                let target = Self::composed_current_view(&target).unwrap_or(target);
                 let name = args.get(1).map(|v| v.to_string_value()).unwrap_or_default();
                 // A type made by `Metamodel::Primitives.create_type` has no
                 // methods of its own: `nqp::can` asks its HOW's
