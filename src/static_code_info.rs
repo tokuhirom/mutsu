@@ -9,18 +9,15 @@
 //! shares its descriptor, so the identity survives `Arc::make_mut` and the
 //! compiler's post-passes.
 
-use std::hash::{BuildHasher, Hasher};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use crate::symbol::Symbol;
 
 /// One code's static descriptor.
 #[derive(Debug)]
 pub(crate) struct StaticCodeInfo {
-    /// Unique to this code across processes: a precompiled chunk keeps the id
-    /// it was compiled with, so it is drawn from a per-process random base,
-    /// not a counter every process restarts at the same value.
+    /// Unique to this code: minted per compile session, and kept by the
+    /// precompilation codec.
     pub(crate) id: u64,
     /// `nqp::getcodename` of the code: the routine's name, `""` for a block,
     /// `<unit>` for a unit's mainline.
@@ -30,17 +27,13 @@ pub(crate) struct StaticCodeInfo {
     pub(crate) outer: Option<Arc<StaticCodeInfo>>,
 }
 
-/// A fresh identity: a per-process random base (std's `RandomState` is seeded
-/// from the OS) mixed with a counter.
+/// A fresh identity, minted like every other compile-unique value
+/// (`compile_session::mint`): unique within the process, and the same for the
+/// same code when a cacheable module compile runs under its content-addressed
+/// session, so a cached chunk verifies against a fresh compile of it.
 // Cost: O(1).
 fn mint_id() -> u64 {
-    static BASE: OnceLock<std::collections::hash_map::RandomState> = OnceLock::new();
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let mut hasher = BASE
-        .get_or_init(std::collections::hash_map::RandomState::new)
-        .build_hasher();
-    hasher.write_u64(NEXT.fetch_add(1, Ordering::Relaxed));
-    hasher.finish()
+    crate::compile_session::mint()
 }
 
 impl StaticCodeInfo {

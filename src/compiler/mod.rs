@@ -5592,6 +5592,18 @@ impl Compiler {
     /// the second pass.
     pub(crate) fn compile(mut self, stmts: &[Stmt]) -> (CompiledCode, CompiledFns) {
         let _session = compile_session::enter();
+        // A unit's own descriptor is minted inside its session, so a cached
+        // module's `<unit>` keeps the id a fresh compile gives it
+        // (ADR-21159). A nested chunk compiler keeps the descriptor its
+        // parent gave it.
+        if self
+            .code
+            .static_info
+            .as_ref()
+            .is_none_or(|info| info.outer.is_none())
+        {
+            self.code.static_info = Some(crate::static_code_info::StaticCodeInfo::unit());
+        }
         // An `EVAL`'d unit's own `use v6.x` is in force only from here on.
         self.code.caller_topic_dynamic = Self::caller_topic_dynamic_now();
         self.code.unit_mainline = self.is_mainline;
