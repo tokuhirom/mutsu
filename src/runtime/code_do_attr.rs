@@ -82,6 +82,16 @@ pub(crate) fn is_direct(data: &SubData) -> bool {
     data.is_direct_code
 }
 
+/// The code object a `$!do` copy was taken from (its name and wrap-chain
+/// owner), or `None` for a code object that is not such a copy.
+// Cost: O(1).
+pub(crate) fn do_owner(data: &SubData) -> Option<Value> {
+    if !is_direct(data) {
+        return None;
+    }
+    data.env.get(DO_OWNER_KEY).cloned()
+}
+
 /// The `(class, method, candidate)` slot of a method code object -- one a
 /// method trait handler or a `.^lookup(...).candidates[N]` holds -- whose
 /// `$!do` is the body method dispatch runs (ADR-11827 §2.4). `None` for a

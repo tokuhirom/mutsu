@@ -79,6 +79,7 @@ mod nqp_ops_numeric;
 mod nqp_ops_object;
 pub(crate) mod nqp_ops_p6;
 pub(crate) mod nqp_static_outer;
+mod nqp_forceouterctx;
 mod nqp_ops_process;
 mod nqp_ops_str;
 mod nqp_ops_string;
