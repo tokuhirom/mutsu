@@ -1246,7 +1246,9 @@ impl Compiler {
                 self.code
                     .patch_loop_exit_guard(idx, LoopExitGuardField::End);
             }
-            crate::ast::sequence!(stmts) => self.compile_synthetic_stmt(stmts),
+            crate::ast::sequence!(stmts) => {
+                self.compile_synthetic_stmt(stmts, matches!(stmt, Stmt::DestructureGroup(_)))
+            }
             Stmt::MarkReadonly(name, kind) => {
                 let idx = self.code.add_constant(Value::str(name.clone()));
                 self.code.emit(OpCode::MarkVarReadonly(idx, *kind));

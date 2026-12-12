@@ -55,8 +55,8 @@ impl Compiler {
         true
     }
 
-    /// Whether `stmt`, the last statement of a list-assigning declaration's
-    /// synthetic block (`stmts`), is the block's result list made of plain
+    /// Whether `stmt`, the last statement of a destructuring declaration's
+    /// [`Stmt::DestructureGroup`] (`stmts`), is the group's result list made of plain
     /// reads of the declared variables, so that evaluating and sinking it is
     /// unobservable and the sunk form may omit it.
     // Cost: O(1) for any statement but a block's trailing list; O(n) for that
@@ -67,9 +67,7 @@ impl Compiler {
         let Stmt::Expr(Expr::ArrayLiteral(items)) = stmt else {
             return false;
         };
-        if !stmts.last().is_some_and(|last| std::ptr::eq(last, stmt))
-            || !crate::ast::signature_decl::is_destructure_block(stmts)
-        {
+        if !stmts.last().is_some_and(|last| std::ptr::eq(last, stmt)) {
             return false;
         }
         items.iter().all(|item| match item {

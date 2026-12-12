@@ -51,15 +51,14 @@ pub(crate) fn lower_pending(stmt: Stmt) -> Result<Stmt, crate::value::RuntimeErr
 /// The whole expansion of `decl`.
 pub(crate) fn signature_decl(decl: SignatureDecl) -> Result<Stmt, crate::value::RuntimeError> {
     crate::parser::check_signature(&decl)?;
-    let stmts = match &decl.init {
-        None => expand_bare(&decl),
+    Ok(match &decl.init {
+        None => Stmt::SyntheticBlock(expand_bare(&decl)),
         Some(_) => {
             let (mut stmts, result) = expand_with_rhs(&decl)?;
             stmts.push(Stmt::Expr(result));
-            stmts
+            crate::ast::signature_decl::destructure_group(stmts)
         }
-    };
-    Ok(Stmt::SyntheticBlock(stmts))
+    })
 }
 
 /// The statements of an initialized declaration and the expression its block
@@ -496,3 +495,41 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
     };
     (stmts, result)
 }
+
+#[cfg(test)]
+mod destructure_group_tests {
+    use crate::ast::{Expr, SignatureDecl, SignatureInit, SignatureVar, Stmt};
+
+    fn decl(init: Option<SignatureInit>) -> SignatureDecl {
+        SignatureDecl {
+            vars: vec![SignatureVar::plain("$a"), SignatureVar::plain("$b")],
+            group_shape: None,
+            is_state: false,
+            is_our: false,
+            type_constraint: None,
+            group_default: None,
+            has_nested_group: false,
+            init,
+            group_traits: Default::default(),
+        }
+    }
+
+    #[test]
+    fn an_initialized_declarator_list_is_a_destructure_group() {
+        for is_binding in [false, true] {
+            let init = SignatureInit {
+                is_binding,
+                rhs: Expr::ArrayLiteral(Vec::new()),
+            };
+            let expanded = super::signature_decl(decl(Some(init))).unwrap();
+            assert!(
+                matches!(expanded, Stmt::DestructureGroup(_)),
+                "binding {is_binding}: {expanded:?}"
+            );
+        }
+        // `my ($a, $b);` declares and destructures nothing.
+        let bare = super::signature_decl(decl(None)).unwrap();
+        assert!(matches!(bare, Stmt::SyntheticBlock(_)), "{bare:?}");
+    }
+}
+

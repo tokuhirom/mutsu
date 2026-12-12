@@ -183,3 +183,22 @@ Before the readers were removed, a temporary check in the compiler's sequence ar
 file and every whitelisted roast file ran with it. This found the producers the first pass had
 missed (the pointy `given` parameter, imported terms, type captures), and they now build the
 variants too. `synthetic-block-consumers` is 53.
+
+### 6.4 Slice 4: the destructuring declaration is `Stmt::DestructureGroup`
+
+`my ($a, $b) = RHS` and `my ($a, $b) := RHS` lower to `Stmt::DestructureGroup(Vec<Stmt>)`, built
+only by `ast::signature_decl::destructure_group`. Its callers are `signature_expand::signature_decl`
+for an initialized declarator list, and the BEGIN-prologue split for the run-time half it leaves.
+The bare `my ($a, $b);` stays a plain sequence. Its reader `signature_decl::is_destructure_block`
+(the staging temporary found after the predeclared targets) is gone, and its consumers match the
+variant:
+
+- the expression arm of `compile_block_stmt_value`;
+- the result-list elision in `compile_synthetic_stmt`, which the statement arm now tells whether it
+  compiles a destructuring group;
+- the BEGIN-prologue split (`runtime/begin_prologue/destructure.rs`);
+- the statement-modifier rebind in `decl_modifier_split`.
+
+`split_compound_decl` rebuilds the variant it split. The same temporary tripwire as slice 3, over
+every `t/` file and the whitelisted roast, checked that no `SyntheticBlock` still held the
+destructuring layout. `synthetic-block-consumers` is 49.

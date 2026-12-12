@@ -510,6 +510,7 @@ fn split_compound_decl(stmt: Stmt) -> (Option<Stmt>, Stmt) {
     let (mut stmts, rebuild): (Vec<Stmt>, Rebuild) = match stmt {
         Stmt::SyntheticBlock(stmts) => (stmts, Stmt::SyntheticBlock),
         Stmt::BindGroup(stmts) => (stmts, Stmt::BindGroup),
+        Stmt::DestructureGroup(stmts) => (stmts, Stmt::DestructureGroup),
         other => return (None, other),
     };
     if stmts.len() < 2 || !matches!(stmts.first(), Some(Stmt::VarDecl { .. })) {

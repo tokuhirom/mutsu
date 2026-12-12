@@ -1435,9 +1435,7 @@ impl Compiler {
             // compile it inline rather than scope-isolated. Otherwise the targets
             // are confined to the synthetic block and read as undeclared in the
             // `if`/`while` body.
-            Stmt::SyntheticBlock(inner)
-                if crate::ast::signature_decl::is_destructure_block(inner) =>
-            {
+            Stmt::DestructureGroup(inner) => {
                 self.compile_synthetic_block_inline(inner);
             }
             // An uninitialized grouped declaration (`my ($a, $b)`) is a List

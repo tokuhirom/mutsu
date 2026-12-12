@@ -8,7 +8,8 @@ use std::hash::{Hash, Hasher};
 /// The pattern for a statement that runs its statements in order in the
 /// enclosing scope: a plain [`Stmt::SyntheticBlock`] or a typed desugaring
 /// stored the same way ([`Stmt::WillGroup`], [`Stmt::BindGroup`],
-/// [`Stmt::ReadonlyBindGroup`]), binding the statements. Code that
+/// [`Stmt::ReadonlyBindGroup`], [`Stmt::DestructureGroup`]), binding the
+/// statements. Code that
 /// only flattens or walks a sequence matches with this, so a desugaring that
 /// gets a typed variant (ADR-21128) is seen by every such site at once; code
 /// that needs to know *which* desugaring a block is matches its variant.
@@ -18,6 +19,7 @@ macro_rules! sequence {
             | $crate::ast::Stmt::WillGroup($stmts)
             | $crate::ast::Stmt::BindGroup($stmts)
             | $crate::ast::Stmt::ReadonlyBindGroup($stmts)
+            | $crate::ast::Stmt::DestructureGroup($stmts)
     };
 }
 pub(crate) use sequence;
@@ -2975,6 +2977,12 @@ pub(crate) enum Stmt {
     /// declaration (`[MarkReadonly, VarDecl { bind: Scalar }]`), run in order in
     /// the enclosing scope. Built only by [`bind_decl::expand`] (ADR-21128).
     ReadonlyBindGroup(Vec<Stmt>),
+    /// A destructuring declaration, `my ($a, $b) = RHS` / `my ($a, $b) := RHS`,
+    /// lowered: the predeclared targets, the staging temporary holding the
+    /// right-hand side (a [`Stmt::BindGroup`] in binding mode), one step per
+    /// target, and the result list last. Run in order in the enclosing scope.
+    /// Built only by [`signature_decl::destructure_group`] (ADR-21128).
+    DestructureGroup(Vec<Stmt>),
     /// Opens the region of a loop iteration whose early exit runs the loop's
     /// exit phasers; closed by the matching [`Stmt::LoopExitGuardEnd`] later in
     /// the same statement list. Emitted only by `expand_loop_phasers`.
