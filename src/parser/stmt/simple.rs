@@ -186,12 +186,12 @@ pub(in crate::parser) use registry::{
     restore_declare_keywords, set_eval_language_version_preseed,
 };
 pub(crate) use slang_hooks::{
-    NameSite, extend_slang_name, slang_methodop_takes_spaced_args, parse_slang_arglist, parse_slang_for_expr,
+    NameSite, extend_slang_name, parse_slang_arglist, parse_slang_for_expr,
     parse_slang_pointy_block, parse_slang_shim_production, parse_slang_signature,
     parse_slang_statementlist, parse_slang_trait, parse_slang_variable, pointy_starter,
     run_slang_action, run_slang_action_at, slang_action_activator, slang_action_rule,
-    slang_hook_rule, slang_host_wrapped_rule, slang_lexeme_rule, slang_overrides_action,
-    slang_wrapper_rule, statement_action_keyword,
+    slang_hook_rule, slang_host_wrapped_rule, slang_lexeme_rule, slang_methodop_takes_spaced_args,
+    slang_overrides_action, slang_wrapper_rule, statement_action_keyword,
 };
 pub(in crate::parser) use slang_hooks::{
     hooks_snapshot, note_slang_activation, numish_hook, register_action, register_hook,
