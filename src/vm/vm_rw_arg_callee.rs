@@ -66,6 +66,27 @@ impl Interpreter {
                 {
                     return true;
                 }
+                // `Range.int-bounds($from is rw, $to is rw)` (a native row,
+                // `range_int_bounds_rw`) writes both bounds into the caller's
+                // containers: an element argument (`@arr[0]`) must arrive as
+                // its container, not its value (#20855).
+                if positional <= 1
+                    && Self::const_str(code, *name_idx) == "int-bounds"
+                    && self
+                        .rw_arg_callee_stack_value(stack_offset)
+                        .is_some_and(|invocant| {
+                            matches!(
+                                invocant.deref_container().view(),
+                                ValueView::Range(..)
+                                    | ValueView::RangeExcl(..)
+                                    | ValueView::RangeExclStart(..)
+                                    | ValueView::RangeExclBoth(..)
+                                    | ValueView::GenericRange { .. }
+                            )
+                        })
+                {
+                    return true;
+                }
                 // The MRO walk below is the only expensive branch, and a
                 // container-binding method parameter is rare; skip it whole
                 // when no program-wide declaration could satisfy it. The filter
