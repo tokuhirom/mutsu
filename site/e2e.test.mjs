@@ -365,7 +365,7 @@ try {
   assert(new URL(page.url()).hash === '#view=table',
          'an old link sorted by the retired single-commit delta falls back to the name');
 
-  await page.goto(`${BASE}/bench-trend.html?lang=en#metric=ratio&window=50`,
+  await page.goto(`${BASE}/bench-trend.html?lang=en#metric=ratio&window=1000`,
                   { waitUntil: 'networkidle' });
   assert(await page.locator('.bench-card line.refchange').count() === 3,
          'a reopened link to the rakudo ratio marks the rakudo change on every chart');
