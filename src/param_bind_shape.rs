@@ -162,6 +162,10 @@ pub(crate) struct LightDefParam {
     /// no caller container behind it (the only kind
     /// `Interpreter::closure_light_def_bind` accepts) is an immutable value.
     readonly: ReadonlyKind,
+    /// Declared `Mu $x`: the type admits every value and never autothreads,
+    /// so the only thing the general binder does for it beyond an untyped
+    /// parameter is record the `Mu` container constraint.
+    mu_typed: bool,
 }
 
 /// The [`LightDefParam`]s of `param_defs`, or `None` when the light bind may
@@ -188,6 +192,10 @@ impl LightDefParam {
     pub(crate) fn readonly(&self) -> ReadonlyKind {
         self.readonly
     }
+
+    pub(crate) fn mu_typed(&self) -> bool {
+        self.mu_typed
+    }
 }
 
 pub(crate) fn light_def_params(param_defs: &[ParamDef]) -> Option<Box<[LightDefParam]>> {
@@ -200,7 +208,12 @@ pub(crate) fn light_def_params(param_defs: &[ParamDef]) -> Option<Box<[LightDefP
 // Cost: O(t + n), t = the parameter's trait count, n = its name length.
 fn light_def_param(pd: &ParamDef) -> Option<LightDefParam> {
     // A `$self` parameter binds the reserved lexical, not its own name.
-    if !def_is_plain_positional(pd)
+    // `Mu $x` is accepted as well: `Mu` admits every value (a type object, a
+    // Junction, `Nil`) without a check, coercion or autothreading, so binding
+    // it is binding an untyped parameter plus recording its constraint
+    // (`LightDefParam::mu_typed`).
+    let mu_typed = pd.type_constraint.as_deref() == Some("Mu");
+    if !plain_positional_shape(pd, mu_typed)
         || !is_plain_scalar_param_name(&pd.name)
         || pd.declares_self_lexical()
     {
@@ -215,6 +228,7 @@ fn light_def_param(pd: &ParamDef) -> Option<LightDefParam> {
         } else {
             ReadonlyKind::Alias
         },
+        mu_typed,
     })
 }
 
@@ -242,6 +256,13 @@ pub(crate) fn placeholder_defs_are_plain(param_defs: &[ParamDef]) -> bool {
 /// signature or shape, and with no trait but `is raw`.
 // Cost: O(t), t = the parameter's trait count.
 pub(crate) fn def_is_plain_positional(pd: &ParamDef) -> bool {
+    plain_positional_shape(pd, false)
+}
+
+/// [`def_is_plain_positional`], with the type constraint ignored when
+/// `type_checked_elsewhere` (the caller has vetted it).
+// Cost: O(t), t = the parameter's trait count.
+fn plain_positional_shape(pd: &ParamDef, type_checked_elsewhere: bool) -> bool {
     let ParamDef {
         trait_meta: _,
         name: _,
@@ -289,7 +310,7 @@ pub(crate) fn def_is_plain_positional(pd: &ParamDef) -> bool {
         && !is_invocant
         && !does_target
         && default.is_none()
-        && type_constraint.is_none()
+        && (type_checked_elsewhere || type_constraint.is_none())
         && type_capture.is_none()
         && literal_value.is_none()
         && sub_signature.is_none()
