@@ -1190,6 +1190,11 @@ impl Interpreter {
                 self.env.insert(name.clone(), value);
             }
         }
+        // The run is under the `no strict` that let it reach them, which has
+        // not run yet: a method call on an undeclared `@a` (`@a.push(3)`)
+        // auto-declares it only under the pragma's mark (#21249).
+        let strict_mark = (!closed.package_vars.is_empty())
+            .then(|| self.swap_strict_pragma_mark(Some(Value::FALSE)));
         // An `our` variable of a package it reaches by a qualified name: its
         // stash entry, from its static state (an empty array or hash; a
         // scalar's undefined value needs no entry) unless an earlier `BEGIN`
@@ -1241,6 +1246,9 @@ impl Interpreter {
             if let Some(left) = left {
                 self.set_our_var(key, left);
             }
+        }
+        if let Some(previous) = strict_mark {
+            self.swap_strict_pragma_mark(previous);
         }
         for name in package_env {
             if let Some(value) = self.env.remove(&name) {
