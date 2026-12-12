@@ -524,7 +524,8 @@ release targets (Linux/macOS × x64/arm64) are required; do not weaken one to pa
   (one per finding), not a `PLAN.md` line. Label it `todo:ticket` (small, no design needed),
   `todo:deep` (needs design/an ADR) or `todo:perf` (correct but slow; **must state its close
   condition** — a ratio against rakudo, a return to a prior speed, or the right complexity order —
-  announced to the user when work starts, and closed exactly when met). A perf finding that also
+  announced to the user when work starts, and closed exactly when met; it also gets one of
+  `perf:record` / `perf:structural` / `perf:bottleneck`, see `docs/issue-workflow.md`). A perf finding that also
   fixes a wrong answer is `ticket`/`deep`. Also give it one `lane:*` label ([docs/lanes.md](docs/lanes.md)),
   and make it a sub-issue of an open root-cause issue it is a symptom of. `tier:*` labels come from
   triage, not the filer. The body
