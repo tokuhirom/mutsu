@@ -344,6 +344,9 @@ impl Interpreter {
                             plan.multi,
                             plan.source_line,
                         )?;
+                        // A nested `my grammar` the rule names (`<.In::t>`)
+                        // stays reachable after the body's scope (#21471).
+                        self.note_token_lexical_types(&plan.raw_body);
                         if plan.is_our {
                             self.note_our_token(&plan.name.resolve());
                         }
