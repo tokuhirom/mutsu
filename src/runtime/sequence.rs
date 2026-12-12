@@ -104,7 +104,8 @@ impl Interpreter {
     }
 
     /// Endpoint equality for a value-terminated `...`: numeric operands compare
-    /// by value, strings by content, everything else by structural equality.
+    /// by value, a Str endpoint by the element's string form, everything else
+    /// by structural equality.
     fn seq_endpoint_value_matches(elem: &Value, endpoint: &Value) -> bool {
         match (
             Self::seq_value_to_f64(elem),
@@ -113,6 +114,8 @@ impl Interpreter {
             (Some(a), Some(b)) => a == b,
             _ => match (elem.view(), endpoint.view()) {
                 (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
+                // `Str.ACCEPTS`: a Str endpoint compares the element's string form.
+                (_, ValueView::Str(b)) => **b == elem.to_string_value(),
                 _ => elem == endpoint,
             },
         }
