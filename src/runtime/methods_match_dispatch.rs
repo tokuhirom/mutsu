@@ -255,6 +255,10 @@ impl Interpreter {
             let from = captures.from as i64;
             let to = captures.to as i64;
             let mtarget = captures.target_or_new(&text);
+            // A `make` of an earlier match must not answer this one's `.made`.
+            if self.env.get_sym(crate::symbol::wk::made()).is_some() {
+                self.env.remove_sym(crate::symbol::wk::made());
+            }
             // Reduce-time inline actions (children first) commit per-node `.made`.
             self.reduce_regex_captures_made(&mut captures, Some(&mtarget));
             let match_obj = Value::make_match_object_full_visible(
@@ -265,6 +269,15 @@ impl Interpreter {
                 mtarget,
             )
             .with_match_cursor_pos(captures.narrowed_pos());
+            // The top level's own `make` (`/a { make 3 }/`), as the smartmatch
+            // path attaches it (`smart_match_regex_single.rs`): `.match` and
+            // `Regex.ACCEPTS` answered `.made` Nil (#21388, Uni63).
+            let match_obj = match self.env.get_sym(crate::symbol::wk::made()).cloned() {
+                Some(made) => match_obj
+                    .match_with_attrs_keeping_id(vec![("ast", made)])
+                    .unwrap_or(match_obj),
+                None => match_obj,
+            };
             // Set positional capture env vars ($0, $1, ...) from match object
             let list_v = match_obj.match_list();
             if let Some(ValueView::Array(list, _)) = list_v.as_ref().map(Value::view) {
