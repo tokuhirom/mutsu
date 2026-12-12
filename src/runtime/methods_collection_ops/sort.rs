@@ -899,7 +899,7 @@ pub(crate) fn sort_value_generic(
                         arity,
                     )?))
                 } else {
-                    sort_items_generic(caller, items_mut, callable_ref, arity)?;
+                    sort_items_generic(caller, items_mut.live_mut(), callable_ref, arity)?;
                     Ok(Value::seq(items_mut.to_vec()))
                 }
             }

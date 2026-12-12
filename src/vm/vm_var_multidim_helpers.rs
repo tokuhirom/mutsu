@@ -298,7 +298,7 @@ impl Interpreter {
             let arr = crate::value::gc_data_mut(items);
             if indices.len() == 1 {
                 if bind_leaf {
-                    arr[i] = val;
+                    arr.live_mut()[i] = val;
                 } else {
                     if shape.is_some()
                         && let ValueView::ContainerRef(cell) = arr[i].view()
@@ -306,7 +306,7 @@ impl Interpreter {
                     {
                         return Err(RuntimeError::assignment_ro_value(cell.load()));
                     }
-                    Value::assign_element_slot(&mut arr[i], val);
+                    Value::assign_element_slot(&mut arr.live_mut()[i], val);
                 }
                 // Record the write in the embedded `initialized` set so
                 // `ArrayData::hole_at` (ADR-0049 §1.6/§4 slice 5) can tell an
@@ -316,7 +316,13 @@ impl Interpreter {
                 // write path bypasses entirely.
                 arr.mark_initialized(i);
             } else {
-                Self::array_multidim_store(&mut arr[i], &indices[1..], val, bind_leaf, dim + 1)?;
+                Self::array_multidim_store(
+                    &mut arr.live_mut()[i],
+                    &indices[1..],
+                    val,
+                    bind_leaf,
+                    dim + 1,
+                )?;
             }
             if let Some(shape) = shape.as_deref() {
                 crate::runtime::utils::mark_shaped_array_items(items, Some(shape));
@@ -369,13 +375,14 @@ impl Interpreter {
                 let prev = if was_hole { Value::NIL } else { arr[i].clone() };
                 // An `is default(...)` array stores its default in the hole
                 // (#10360); the caller records the hole in `initialized`.
-                arr[i] = arr.gap_fill(hole_value());
+                arr.live_mut()[i] = arr.gap_fill(hole_value());
                 if let Some(shape) = shape.as_deref() {
                     crate::runtime::utils::mark_shaped_array_items(items, Some(shape));
                 }
                 return Ok(prev);
             }
-            let deleted = Self::delete_array_multidim(&mut arr[i], &indices[1..], hole_type)?;
+            let deleted =
+                Self::delete_array_multidim(&mut arr.live_mut()[i], &indices[1..], hole_type)?;
             if let Some(shape) = shape.as_deref() {
                 crate::runtime::utils::mark_shaped_array_items(items, Some(shape));
             }

@@ -40,7 +40,7 @@ impl Value {
                 // borrow into the items is live across it.
                 let data = unsafe { crate::value::gc_contents_mut(&arc) };
                 if idx < data.len() {
-                    retag(&mut data[idx]);
+                    retag(&mut data.live_mut()[idx]);
                 }
             }
             ValueView::Hash(arc) => {

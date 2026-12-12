@@ -131,7 +131,7 @@ pub(super) fn multidim_delete(target: &mut Value, indices: &[Value]) -> Value {
                 let is_leaf_dim = indices.len() == 1;
                 let len = items.len();
                 let mut out = Vec::with_capacity(len);
-                for item in items.iter_mut() {
+                for item in items.live_mut().iter_mut() {
                     out.push(multidim_delete(item, &indices[1..]));
                 }
                 if is_leaf_dim {
@@ -219,7 +219,7 @@ pub(super) fn multidim_delete(target: &mut Value, indices: &[Value]) -> Value {
                 } else {
                     items[i].clone()
                 };
-                items[i] = default();
+                items.live_mut()[i] = default();
                 // Record the deletion in the embedded `initialized` set
                 // (materializing it first if this array never tracked gaps)
                 // so `ArrayData::hole_at` recognizes the freshly-emptied slot
@@ -245,7 +245,7 @@ pub(super) fn multidim_delete(target: &mut Value, indices: &[Value]) -> Value {
                 }
                 old
             } else {
-                multidim_delete(&mut items[i], &indices[1..])
+                multidim_delete(&mut items.live_mut()[i], &indices[1..])
             }
         })
         .unwrap_or_else(default)

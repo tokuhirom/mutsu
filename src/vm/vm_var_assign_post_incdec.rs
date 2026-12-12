@@ -934,7 +934,7 @@ impl Interpreter {
                                 element_constraint_incdec.as_deref(),
                             ));
                             Self::autoviv_grow(data, i + 1, fill)?;
-                            Value::assign_element_slot(&mut data[i], new_val.clone());
+                            Value::assign_element_slot(&mut data.live_mut()[i], new_val.clone());
                             // Materialize the "all present" range before
                             // recording `i` as present, so a skipped
                             // intermediate slot from the resize above is
@@ -1180,7 +1180,7 @@ impl Interpreter {
                         // gaps read as holes (`store_element`'s rule).
                         a.mark_initialized(i);
                         Self::autoviv_grow(a, i + 1, fill)?;
-                        Value::assign_element_slot(&mut a[i], new_val.clone());
+                        Value::assign_element_slot(&mut a.live_mut()[i], new_val.clone());
                         Ok(true)
                     } else {
                         Ok(false)

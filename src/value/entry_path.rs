@@ -231,7 +231,7 @@ impl EntryTerminal {
                 while data.len() <= *idx {
                     data.push(hole.clone());
                 }
-                Value::assign_element_slot(&mut data[*idx], val);
+                Value::assign_element_slot(&mut data.live_mut()[*idx], val);
             }
         }
     }

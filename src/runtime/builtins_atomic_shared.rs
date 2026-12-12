@@ -698,9 +698,9 @@ impl Interpreter {
                 new_elements.push(Value::int(0));
             }
             if dims.len() == 1 {
-                Value::assign_element_slot(&mut new_elements[idx], value);
+                Value::assign_element_slot(&mut new_elements.live_mut()[idx], value);
             } else {
-                new_elements[idx] = Self::multidim_set(&new_elements[idx], &dims[1..], value);
+                new_elements.live_mut()[idx] = Self::multidim_set(&new_elements[idx], &dims[1..], value);
             }
             Value::array_with_kind(crate::gc::Gc::new(new_elements), kind)
         } else {
