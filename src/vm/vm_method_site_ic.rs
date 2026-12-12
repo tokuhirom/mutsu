@@ -22,8 +22,9 @@
 //! would have replayed:
 //!
 //! * **the call shape**: the op's method name and arity (re-read from the op
-//!   at the hit), no modifier, not quoted, not `.VAR`/`throw`, and a receiver
-//!   that is not an attribute aggregate slot;
+//!   at the hit), no modifier but `!` (`vm_method_site_ic_late`), not
+//!   quoted, not `.VAR`/`throw`, and a receiver that is not an attribute
+//!   aggregate slot;
 //! * **the receiver's class** and, for a plan, **the arguments' type keys**
 //!   (recomputed per hit and compared, as the plain-method lane does);
 //! * **the registry**: the method generation (which clears the accessor and
@@ -115,7 +116,7 @@ pub(super) fn site_shape(code: &CompiledCode, ip: usize) -> Option<(Symbol, usiz
             name_idx,
             arity,
             target_slot,
-            modifier_idx: None,
+            modifier_idx,
             quoted: false,
             ..
         } => {
@@ -123,15 +124,21 @@ pub(super) fn site_shape(code: &CompiledCode, ip: usize) -> Option<(Symbol, usiz
             if target_slot.is_some_and(|slot| code.local_attr_key(slot as usize).is_some()) {
                 return None;
             }
-            Some((code.const_sym(*name_idx), *arity as usize, true))
+            let method =
+                super::vm_method_site_ic_late::site_method_sym(code, *name_idx, *modifier_idx)?;
+            Some((method, *arity as usize, true))
         }
         OpCode::CallMethod {
             name_idx,
             arity,
-            modifier_idx: None,
+            modifier_idx,
             quoted: false,
             ..
-        } => Some((code.const_sym(*name_idx), *arity as usize, false)),
+        } => Some((
+            super::vm_method_site_ic_late::site_method_sym(code, *name_idx, *modifier_idx)?,
+            *arity as usize,
+            false,
+        )),
         _ => None,
     }
 }
