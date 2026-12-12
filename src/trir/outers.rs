@@ -293,7 +293,7 @@ impl Interpreter {
     /// does not change: the activation is suspended in the call that runs
     /// this frame, so nothing rebinds its aliases, and a rebind elsewhere
     /// stores the new cell through the old one. So bindings that are all
-    /// cells are memoized per activation, and a sibling called by bare name
+    /// the activation's own are memoized per activation, and a sibling called by bare name
     /// again (`jsonify` from each `pretty-*` helper, per element) seeds from
     /// the memo instead of walking the env once per free variable.
     // Cost: O(m) on a memo hit, m = memo entries of live activations;
@@ -305,7 +305,7 @@ impl Interpreter {
             self.trir.seed_lazy(&bindings);
             return true;
         }
-        let Some((bindings, all_cells)) = self.trir_frame_lexical_bindings(chunk) else {
+        let Some((bindings, activation_own)) = self.trir_frame_lexical_bindings(chunk) else {
             return false;
         };
         // The region keeps the bindings (`outer_src_at`), so a reseed after a
@@ -314,9 +314,9 @@ impl Interpreter {
         // program-scope routine. A written free variable is always a cell
         // (`trir_frame_lexical_bindings` refuses one that is not).
         let bindings: std::sync::Arc<[Value]> = bindings.into();
-        // A plain value is the binding's value when it was read; only a cell
-        // is the binding itself, current whenever it is read.
-        if all_cells && activation != 0 {
+        // A value the by-name fallback found may be another scope's binding,
+        // which can change while this activation is suspended.
+        if activation_own && activation != 0 {
             self.trir.lex_memo.push(super::frame::LexMemo {
                 activation,
                 chunk: chunk.id,
@@ -329,26 +329,30 @@ impl Interpreter {
     }
 
     /// The bindings of a frame-lexical routine's free variables (see
-    /// [`Self::trir_seed_frame_lexical_outers`]), and whether all of them are
-    /// cells.
+    /// [`Self::trir_seed_frame_lexical_outers`]), and whether every one of
+    /// them is the declaring activation's own: a cell, or the value an alias
+    /// of the activation holds (a read-only parameter of the declaring
+    /// routine is bound by value). Neither changes while the activation is
+    /// suspended in the call; a name the by-name fallback found may be some
+    /// other scope's, which can.
     // Cost: O(f * d), as `trir_seed_frame_lexical_outers`.
     fn trir_frame_lexical_bindings(&self, chunk: &TrChunk) -> Option<(Vec<Value>, bool)> {
         let owner = (self.current_package_sym(), chunk.def_file.get().copied());
         let mut bindings = Vec::with_capacity(chunk.outers.len());
-        let mut all_cells = true;
+        let mut activation_own = true;
         for o in &chunk.outers {
             let name = o.name.as_str();
-            let v = match self.lexsub_alias_binding_for(chunk.name, owner, name) {
-                Some(v) => v,
-                None => self.trir_outer_binding(chunk, name)?.0,
+            let (v, aliased) = match self.lexsub_alias_binding_for(chunk.name, owner, name) {
+                Some(v) => (v, true),
+                None => (self.trir_outer_binding(chunk, name)?.0, false),
             };
             if o.written && !v.is_container_ref() {
                 return None;
             }
-            all_cells &= v.is_container_ref();
+            activation_own &= aliased || v.is_container_ref();
             bindings.push(v);
         }
-        Some((bindings, all_cells))
+        Some((bindings, activation_own))
     }
 
     /// The BINDING (the `unit_lexicals` cell, or the environment entry) a
