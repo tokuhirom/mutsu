@@ -479,8 +479,11 @@ impl Interpreter {
             {
                 // A plain role blesses its one persistent pun class (#20789).
                 if let Some(pun) = self.ensure_plain_role_pun_class(&cn)? {
-                    return self
-                        .dispatch_bless_unallocated(&Value::package(Symbol::intern(&pun)), args);
+                    return self.dispatch_bless_unallocated(
+                        &Value::package(Symbol::intern(&pun)),
+                        args,
+                        user_hook,
+                    );
                 }
                 // The pun is withdrawn after the bless and the instance marked
                 // as the role's, exactly as `.new`'s pun does: a class left
