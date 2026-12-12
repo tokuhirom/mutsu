@@ -296,7 +296,12 @@ impl Interpreter {
         let result = if is_real_array {
             // A real `[...]` element is a fresh container holding a copy:
             // a read-only parameter cell (`[id("w")]`) is its value (#21444).
-            Value::real_array(elems.into_iter().map(Value::without_readonly_cell).collect())
+            Value::real_array(
+                elems
+                    .into_iter()
+                    .map(Value::without_readonly_cell)
+                    .collect(),
+            )
         } else if spliced_slip {
             Value::array(elems)
         } else {
@@ -398,7 +403,10 @@ impl Interpreter {
                 // under each member key (`%h<a> == %h<b> == 1`), not under the
                 // junction's stringification. Matches Rakudo.
                 ValueView::ValuePair(k, v) => {
-                    let v = v.clone().without_readonly_cell().itemize_for_element_store();
+                    let v = v
+                        .clone()
+                        .without_readonly_cell()
+                        .itemize_for_element_store();
                     for kk in crate::runtime::utils::hash_pair_keys(k) {
                         map.insert(kk.to_string_value(), v.clone());
                     }
