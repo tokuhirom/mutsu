@@ -9,10 +9,42 @@
 use super::super::*;
 
 impl Interpreter {
+    /// Capture the Match returned by a plain grammar method. A method
+    /// delegating to its own rule still files the rule's captures so its
+    /// action fires under the delegated rule name (#17179).
+    // Cost: O(1) apart from looking up the delegated rule's saved captures.
+    pub(super) fn grammar_method_captures(
+        pos: usize,
+        end: usize,
+        returned_match: Option<Value>,
+    ) -> RegexCaptures {
+        let ast = returned_match.as_ref().and_then(Value::match_ast);
+        if let Some(rule) = super::regex_token_method::last_token_delegate_for(pos, end) {
+            let mut inner =
+                super::regex_token_method::take_delegate_caps(&rule, pos, end).unwrap_or_default();
+            if ast.is_some() {
+                inner.ast = ast;
+            }
+            inner.set_action_name(Some(Symbol::intern(&rule)));
+            return inner;
+        }
+
+        // A separate match returned by the method has its own capture tree
+        // and actions. The empty name suppresses the caller's method action.
+        let mut inner = RegexCaptures {
+            ast,
+            ..RegexCaptures::default()
+        };
+        inner.set_action_name(Some(Symbol::intern("")));
+        if returned_match.is_some() {
+            inner.rare_mut().returned_match = returned_match;
+        }
+        inner
+    }
+
     /// Call the grammar method `name` of `pkg` on `invocant` (the cursor of the
     /// rule invocation making the call) at `pos` of `chars`, with `args`. The
-    /// end it answers with the `.ast` of the Match it returned, or `None` for no
-    /// match.
+    /// end it answers with any Match it returned, or `None` for no match.
     ///
     /// The method's exception (`die` inside it) does not read as a silent
     /// non-match: the first one raised in the match is kept in
@@ -146,6 +178,6 @@ impl Interpreter {
         } else {
             pos + to as usize
         };
-        (end <= chars.len()).then_some((end, v.match_ast()))
+        (end <= chars.len()).then(|| (end, v.is_match_instance().then_some(v)))
     }
 }

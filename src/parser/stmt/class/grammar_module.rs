@@ -219,6 +219,7 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     let mut parents = Vec::new();
     let mut parent_args: Vec<(String, Vec<Expr>)> = Vec::new();
     let mut export_tags: Vec<String> = Vec::new();
+    let mut custom_traits = Vec::new();
     let mut is_export = false;
     // The header traits as written, for a parse that keeps spellings.
     let mut written: Vec<RoutineTrait> = Vec::new();
@@ -258,15 +259,13 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
             let r2 = if parent_name == "export" {
                 crate::parser::helpers::skip_balanced_parens(r2)
             } else {
-                let (r2, argument) = super::class_decl::trait_argument(r2);
-                routine_trait::note(&mut written, || match argument {
-                    Ok(argument) => RoutineTrait::Is {
-                        name: parent_name.clone(),
-                        argument,
-                    },
-                    Err(()) => RoutineTrait::Unsupported(format!("is {parent_name}(...)")),
-                });
-                r2
+                super::class_decl::parse_custom_is_trait(
+                    r2,
+                    &parent_name,
+                    &mut written,
+                    &mut custom_traits,
+                )?
+                .0
             };
             let (r2, _) = ws(r2)?;
             r = r2;
@@ -329,7 +328,6 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     super::super::simple::register_user_type(&name);
     // `grammar G { ... }.parse($s)` is one expression; see `reject_trailing_postfix`.
     super::reject_trailing_postfix(rest)?;
-    let custom_traits = Vec::new();
     // See `class_decl`: a lexical type records its export tags on the node instead
     // of the synthetic export statement, which would make it block-local.
     let lexical_export_tags = (is_export && is_lexical).then(|| export_tags.clone());

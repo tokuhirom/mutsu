@@ -609,9 +609,16 @@ impl Interpreter {
                 self.evaluate_definite_return_value(spec)
             }
             Err(e) if e.return_value.is_some() => {
-                let from_method = e.from_method_return();
+                let origin = e.return_origin();
+                let from_method = origin == crate::value::ReturnOrigin::Method;
                 let explicit = e.return_value.unwrap();
+                // Only the routine's own bare `return` yields the definite
+                // value; a nested one is the `return` sub returning `Nil`
+                // (#20539).
                 if explicit.is_nil() {
+                    if origin == crate::value::ReturnOrigin::Nested {
+                        return Ok(explicit);
+                    }
                     return self.evaluate_definite_return_value(spec);
                 }
                 // `27.return` checks the pinned value; a `return 27` that got

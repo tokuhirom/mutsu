@@ -2071,7 +2071,7 @@ impl Interpreter {
             let keys: Vec<Symbol> = self
                 .routines()
                 .functions
-                .keys()
+                .keys_all()
                 .filter(|k| k.as_str().starts_with(&prefix))
                 .copied()
                 .collect();

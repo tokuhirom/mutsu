@@ -441,7 +441,7 @@ impl Interpreter {
     /// A parse-time `use` has a unique site even when its argument's run-time
     /// value differs from the value a preceding `BEGIN` left at parse time.
     // Cost: O(|module| + log(site)) for a site, else O(|module| + arguments).
-    fn parse_time_hook_key(module: &str, args: &[Value], site: u32) -> String {
+    pub(super) fn parse_time_hook_key(module: &str, args: &[Value], site: u32) -> String {
         if site == 0 {
             return Self::hook_replay_key(module, args);
         }

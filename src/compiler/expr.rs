@@ -1692,14 +1692,20 @@ impl Compiler {
             // `compile_try_region` after it is extracted.
             Expr::Try { body, .. } if self.emit_block_placeholder_die(body) => {}
             Expr::Try { body, catch } => {
+                let top = self.enter_inner_block_if(true);
                 self.compile_try(body, catch);
+                self.routine_top_stmt = top;
             }
             Expr::DoBlock {
                 body,
                 label,
                 origin,
             } => {
+                // Real braces open an inner block (#20539); a desugar does not.
+                let top =
+                    self.enter_inner_block_if(*origin == crate::ast::DoBlockOrigin::SourceBlock);
                 self.compile_do_block_node(body, label, *origin);
+                self.routine_top_stmt = top;
             }
             Expr::DoStmt(stmt) => {
                 self.compile_expr_do_stmt(stmt);
