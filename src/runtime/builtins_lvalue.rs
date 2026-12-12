@@ -911,6 +911,23 @@ impl Interpreter {
                     None, invocant, &method, call_args, value, false,
                 )
             }
+            // An object called as a routine (`$mv('key') = 1, 2`) runs its
+            // `CALL-ME`; an `is rw` one hands back the container to assign
+            // through (Hash::MultiValue's Proxy), as `$obj.CALL-ME('key') = ...`
+            // does. TODO: compile to bytecode -- reached through the
+            // `__mutsu_assign_callable_lvalue` builtin, like the arm above.
+            ValueView::Instance { class_name, .. }
+                if self.has_user_method(&class_name.resolve(), "CALL-ME") =>
+            {
+                self.assign_method_lvalue_with_values(
+                    None,
+                    callable.clone(),
+                    "CALL-ME",
+                    call_args,
+                    value,
+                    false,
+                )
+            }
             // `(1 + $x) = 3`, `@a[1]:v = 3`, `(1, 2) = 3`: the LHS is an
             // expression's value, not a routine to call. Assign to that value
             // the way Rakudo does (#9811).
