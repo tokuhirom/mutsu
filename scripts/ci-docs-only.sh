@@ -296,6 +296,7 @@ is_wasm_e2e_path() {
   case "$1" in
     site/*) return 0 ;;
     src/lib.rs|src/thread_compat.rs|src/wasm_*) return 0 ;;
+    src/repl_session.rs|crates/mutsu-wasm/*) return 0 ;;
     Cargo.toml|Cargo.lock) return 0 ;;
     scripts/build-npm-package.sh|scripts/prepare-npm-package.mjs) return 0 ;;
     .github/scripts/install-wasm-pack.sh) return 0 ;;
@@ -527,6 +528,8 @@ self_test() {
   check_wasm true  'the e2e test'           site/e2e.test.mjs
   check_wasm true  'the wasm bridge'        src/lib.rs
   check_wasm true  'the wasm scheduler'     src/wasm_sched.rs
+  check_wasm true  'the wasm crate'         crates/mutsu-wasm/src/lib.rs
+  check_wasm true  'the session it wraps'   src/repl_session.rs
   check_wasm true  'dependencies'           Cargo.lock
   check_wasm true  'the npm package build'  scripts/build-npm-package.sh
   check_wasm true  'the bench dashboard'    scripts/bench-visualize.py

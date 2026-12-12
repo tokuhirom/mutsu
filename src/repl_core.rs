@@ -1,7 +1,8 @@
 //! I/O-free core of the REPL loop.
 //!
 //! This lives outside the `native` feature gate so that both the rustyline
-//! CLI REPL (`crate::repl`) and the WASM playground (`crate::WasmRepl`) drive
+//! CLI REPL (`crate::repl`) and the host-driven session
+//! (`crate::repl_session`, which the WASM playground wraps) drive
 //! the exact same line-accumulation and value-display semantics.
 
 use crate::Interpreter;

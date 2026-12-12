@@ -1028,12 +1028,13 @@ jobs:
         run: cargo clippy --no-default-features --features native --all-targets -- -D warnings
 
       - name: Clippy (wasm32 browser build)
-        # `--lib` because that is all the browser package builds (see
-        # scripts/build-npm-package.sh). This is the configuration where the
+        # The browser crate (`crates/mutsu-wasm`, ADR-20842) and with it the
+        # library with only its `wasm` feature: what the browser package builds
+        # (see scripts/build-npm-package.sh). This is the configuration where the
         # platform-gated paths (`#[cfg(unix)]` filesystem calls, the worker
         # pool, NativeCall) compile out, and where unused locals and dead helpers
         # pile up unseen.
-        run: cargo clippy -p mutsu --target wasm32-unknown-unknown --no-default-features --features wasm --lib -- -D warnings
+        run: cargo clippy -p mutsu-wasm --target wasm32-unknown-unknown --lib -- -D warnings
 
       - name: Clippy (alloc-stats measurement build)
         # The opt-in `alloc-stats` feature installs a counting
