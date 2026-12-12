@@ -34,6 +34,8 @@ mod begin_strict;
 mod begin_trace;
 mod begin_var_traits;
 mod compile_consts;
+mod scan_trace;
+pub(in crate::parser) use scan_trace::trace_scan_gap;
 mod compose_at_parse;
 pub(in crate::parser) use begin_scope_enums::note_lexical_enum;
 pub(in crate::parser) use begin_scope_vars::note_composed_lexical_type;
