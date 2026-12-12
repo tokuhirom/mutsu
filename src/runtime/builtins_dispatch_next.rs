@@ -1415,8 +1415,28 @@ impl Interpreter {
                         NativeBase::Storage => {
                             self.native_storage_base_entry(&invocant, &name, &args)
                         }
+                        // A class whose instances carry their state
+                        // (`Proc::Async`) answers through its rows' owner; the
+                        // by-name call would re-enter the subclass's own
+                        // override (#21492).
                         NativeBase::BuiltinAncestor => {
-                            Some(self.run_core_type_builtin(invocant.clone(), &name, args.clone()))
+                            crate::builtins::method_table::carried_state::owners_of(&invocant)
+                                .and_then(|owners| {
+                                    crate::builtins::method_table::invoke_owner(
+                                        self,
+                                        owners,
+                                        &name,
+                                        &args,
+                                        || invocant.clone(),
+                                    )
+                                })
+                                .or_else(|| {
+                                    Some(self.run_core_type_builtin(
+                                        invocant.clone(),
+                                        &name,
+                                        args.clone(),
+                                    ))
+                                })
                         }
                         NativeBase::Value => None,
                     };
