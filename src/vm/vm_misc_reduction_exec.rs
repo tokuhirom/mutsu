@@ -91,12 +91,15 @@ impl Interpreter {
         } else if let ValueView::LazyList(ll) = list_value.view() {
             self.force_lazy_list_vm(&ll)?
         } else if !spec.item_operand
-            && crate::builtins::native_base::has_iterable_payload(&list_value)
+            && matches!(list_value.view(), ValueView::Instance { .. })
             && let Some(items) = self.try_iterable_instance_items(&list_value)?
         {
-            // An instance of an `is Range` / `is Seq` subclass is the list it
-            // carries (`[+] Q.new(1, 3)` is `1 + 2 + 3`); a user class that
-            // merely does `Iterable` stays one operand (#15322).
+            // The single-argument rule: one non-itemized `Iterable` operand is
+            // the list it iterates. That covers an `is Range` / `is Seq`
+            // subclass (`[+] Q.new(1, 3)` is `1 + 2 + 3`, #15322) and a user
+            // class that does `Iterable` with its own `iterator` or `list`
+            // (`[+] Series.new(...)`, #21443). A `$`-variable operand is one
+            // item (`item_operand`), as is a class that is not `Iterable`.
             items
         } else {
             runtime::value_to_list(&list_value)

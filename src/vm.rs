@@ -354,6 +354,7 @@ mod vm_helpers_lazy_seq_is_lazy;
 mod vm_helpers_lazy_window;
 mod vm_hoist_capture_cells;
 pub(crate) mod vm_hyper_func;
+mod vm_hyper_iterable_instance;
 mod vm_hyper_method_ops;
 pub(crate) mod vm_hyper_ops;
 pub(crate) mod vm_hyper_quanthash;
