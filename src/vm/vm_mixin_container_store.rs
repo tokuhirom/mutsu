@@ -9,7 +9,8 @@
 use super::*;
 
 impl Interpreter {
-    /// The `Mixin` over a native Hash/Array that `value` holds, if any.
+    /// The `Mixin` over a native Hash/Array that `value` holds, if any: a
+    /// wrapper, or the view of a node a `does` composed onto.
     fn mixin_container(value: &Value) -> Option<Value> {
         let value = value.deref_container();
         match value.view() {
@@ -18,6 +19,8 @@ impl Interpreter {
             {
                 Some(value.clone())
             }
+            // `does` put the role on the shared node itself (ADR-20967).
+            ValueView::Hash(_) | ValueView::Array(..) => Self::aggregate_current_view(&value),
             _ => None,
         }
     }
