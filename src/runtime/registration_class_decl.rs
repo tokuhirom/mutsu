@@ -240,17 +240,21 @@ impl Interpreter {
         // the running scope binds (`my role R` in the block that first calls a
         // method on the outer `R`, #18233).
         let pun_source = Self::plain_role_pun_source(name);
-        let parents: Vec<String> = parents
-            .iter()
-            .map(|p| {
-                let p = strip_colons(p);
-                if pun_source == Some(p.as_str()) {
-                    p
-                } else {
-                    self.resolved_type_capture_name(&p)
-                }
-            })
-            .collect();
+        let resolve_header_parent = |p: &String| {
+            let p = strip_colons(p);
+            if pun_source == Some(p.as_str()) {
+                p
+            } else {
+                self.resolved_type_capture_name(&p)
+            }
+        };
+        let parents: Vec<String> = parents.iter().map(resolve_header_parent).collect();
+        // `does_parents` tells composition from punning by name equality with
+        // `parents`, so it is resolved the same way: `does WC` of an imported
+        // `constant WC = K::WC` names `K::WC` in both lists, or the role is
+        // taken for an `is WC` pun and its stubs demand the class's own
+        // methods (#21442).
+        let does_parents: Vec<String> = does_parents.iter().map(resolve_header_parent).collect();
         // A declared class (not an `augment`) that shadows a built-in type's
         // name and names no parent class is an ordinary class: it inherits
         // from `Any`, not from the built-in's own parent, which the catalog
@@ -272,7 +276,6 @@ impl Interpreter {
         // Source order of every parent, header and `also is` alike, before the
         // deferred ones are split off below.
         let source_parents = parents;
-        let does_parents: Vec<String> = does_parents.iter().map(|p| strip_colons(p)).collect();
         let does_parents = does_parents.as_slice();
         let hidden_parents: Vec<String> = hidden_parents.iter().map(|p| strip_colons(p)).collect();
         let hidden_parents = hidden_parents.as_slice();
