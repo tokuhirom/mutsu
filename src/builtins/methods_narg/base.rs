@@ -26,8 +26,6 @@ pub(crate) fn parse_radix_checked(arg: &Value) -> Option<Result<u32, RuntimeErro
 pub(crate) enum BaseDigits {
     /// Auto-detect: scale to denominator size, minimum 6 (default for 1-arg .base)
     Auto,
-    /// Round at this precision, stopping early when the fraction terminates.
-    AutoLimit(u32),
     /// Exact number of digits (from explicit integer argument)
     Fixed(u32),
     /// Whatever: produce digits until remainder is 0 (no rounding)
@@ -99,7 +97,7 @@ pub(crate) fn rat_to_base_wide(n: i128, d: i128, radix: u32, digits_mode: BaseDi
     }
 
     let limit = match digits_mode {
-        BaseDigits::Fixed(d) | BaseDigits::AutoLimit(d) => d,
+        BaseDigits::Fixed(d) => d,
         BaseDigits::Auto => {
             // For Rat without explicit digits, scale to denominator size with minimum of 6
             let log_den = (den as f64).log(radix as f64).ceil() as u32;
@@ -126,7 +124,7 @@ pub(crate) fn rat_to_base_wide(n: i128, d: i128, radix: u32, digits_mode: BaseDi
     result.push('.');
     let digit_chars = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     let mut frac_digits = Vec::new();
-    let is_auto = matches!(digits_mode, BaseDigits::Auto | BaseDigits::AutoLimit(_));
+    let is_auto = matches!(digits_mode, BaseDigits::Auto);
     for _ in 0..limit {
         num *= radix;
         let digit = num / den;
@@ -288,7 +286,7 @@ fn int_to_base(mut n: u64, radix: u32) -> String {
 pub(crate) fn num_to_base(f: f64, radix: u32, digits: Option<u32>) -> String {
     use num_traits::FromPrimitive;
     debug_assert!(f.is_finite() && (2..=36).contains(&radix));
-    let prec = digits.unwrap_or_else(|| (1e8f64.ln() / f64::from(radix).ln()) as u32);
+    let prec = digits.unwrap_or_else(|| 100_000_000u32.ilog(radix));
     let base = f64::from(radix);
     let mut int_part = num_bigint::BigInt::from_f64(f.trunc()).unwrap_or_default();
     let mut frac = (f - f.trunc()).abs();

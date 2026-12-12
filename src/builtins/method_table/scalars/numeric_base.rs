@@ -404,12 +404,6 @@ pub(crate) fn base_of(
         (None, ValueView::Int(_) | ValueView::Bool(_)) => {
             crate::builtins::int_to_base(&Value::int(n), radix)
         }
-        (None | Some(BaseDigits::Whatever), ValueView::Num(_)) => rat_to_base(
-            n,
-            d,
-            radix,
-            BaseDigits::AutoLimit(100_000_000u32.ilog(radix)),
-        ),
         (mode, _) => rat_to_base(n, d, radix, mode.unwrap_or(BaseDigits::Auto)),
     };
     Some(Ok(Value::str(text)))
