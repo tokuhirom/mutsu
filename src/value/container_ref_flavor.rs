@@ -6,6 +6,11 @@ pub(super) enum ContainerRefFlavor {
     Plain,
     SharedItemized,
     BoundItemized,
+    /// A `$` name `:=`-bound to a container that is not a Scalar (`my $x :=
+    /// @a`, `:= 1..3`, `:= set(1)`): the binding itself says that reading the
+    /// name does not itemize (ADR-0097 §18). It travels with the word through
+    /// snapshots, captures and env mirrors, and a rebind replaces it.
+    BoundDecont,
 }
 
 impl Value {
@@ -16,6 +21,24 @@ impl Value {
             cell,
             ContainerRefFlavor::BoundItemized,
         ))
+    }
+
+    /// The holder of a `$` name `:=`-bound to a non-Scalar container
+    /// ([`ContainerRefFlavor::BoundDecont`]).
+    // Cost: O(1).
+    pub(crate) fn container_ref_bound_decont(cell: Gc<ContainerCell>) -> Self {
+        Self::from_repr(ValueRepr::ContainerRef(
+            cell,
+            ContainerRefFlavor::BoundDecont,
+        ))
+    }
+
+    /// Whether this word is the holder of a `$` name `:=`-bound to a
+    /// non-Scalar container, so a read of the name does not itemize.
+    // Cost: O(1), a tag probe.
+    #[inline]
+    pub(crate) fn is_bound_decont_holder(&self) -> bool {
+        self.0.is_container_ref_bound_decont()
     }
 }
 

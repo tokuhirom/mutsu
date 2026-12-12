@@ -482,7 +482,7 @@ fn split_signature_decl(
 /// `None` for an element form this rewrite does not cover (sigilless or
 /// `is rw` binds), which keeps the generic modifier wrapping.
 fn rebind_staged_decls(decl: &SignatureDecl) -> Result<Option<Vec<Stmt>>, RuntimeError> {
-    let Stmt::SyntheticBlock(stmts) =
+    let Stmt::DestructureGroup(stmts) =
         crate::rakuast::signature_expand::signature_decl(decl.clone())?
     else {
         return Ok(None);
@@ -538,7 +538,7 @@ fn rebind_staged_decls(decl: &SignatureDecl) -> Result<Option<Vec<Stmt>>, Runtim
                     target_is_sigilless: false,
                 });
             }
-            Stmt::SyntheticBlock(inner) => match inner.as_slice() {
+            Stmt::BindGroup(inner) => match inner.as_slice() {
                 [
                     Stmt::VarDecl {
                         name,

@@ -261,6 +261,26 @@ impl Interpreter {
         pkg: Symbol,
         arg_values: &[Value],
     ) -> (std::sync::Arc<TokenCandidates>, bool) {
+        let (candidates, raw_empty) = self.parsed_registry_subrule_candidates(spec, pkg, arg_values);
+        // No rule of the name: a `my regex` of the executing method's class
+        // body is the lexical `<name>` calls (#21432).
+        if raw_empty
+            && let Some(amp) = self.frame_lexical_spec(spec)
+            && let Some(hit) = self.lexical_regex_subrule_candidates(&amp, pkg, arg_values)
+        {
+            return (hit, false);
+        }
+        (candidates, raw_empty)
+    }
+
+    /// [`Self::parsed_subrule_candidates`] without the executing method's
+    /// lexical rules.
+    fn parsed_registry_subrule_candidates(
+        &mut self,
+        spec: &NamedRegexLookupSpec,
+        pkg: Symbol,
+        arg_values: &[Value],
+    ) -> (std::sync::Arc<TokenCandidates>, bool) {
         // `<&$re('a')>` / `<&re: 'a'>` may name a *lexical* holding a Regex
         // value rather than a registry rule. That resolution reads the
         // caller's scope, so it runs ahead of — and never enters — the memos
@@ -420,8 +440,11 @@ impl Interpreter {
             // Walk the MRO of pkg, merging proto candidates from every class:
             // a derived grammar adding `rule statement:sym<repeat>` keeps the
             // base grammar's candidates (advent2009-day24).
+            // A scope's body-lexical rule (`my token name`) comes before its
+            // own rules of that name (`crate::runtime::lexical_tokens`).
             let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
             for scope in self.mro_readonly(pkg.as_str()) {
+                self.collect_lexical_token_defs(&scope, name, &mut out, &mut seen);
                 self.collect_token_defs_for_scope_dedup(&scope, name, &mut out, &mut seen);
             }
             if !out.is_empty() {
@@ -431,6 +454,7 @@ impl Interpreter {
             // represented in a role/class MRO. A method in `X::RR` must be
             // able to resolve the `my regex nr` registered under `X`.
             for scope in crate::qualified::package_ancestors(pkg).skip(1) {
+                self.collect_lexical_token_defs(scope.as_str(), name, &mut out, &mut seen);
                 self.collect_token_defs_for_scope_dedup(scope.as_str(), name, &mut out, &mut seen);
                 if !out.is_empty() {
                     return out;
@@ -679,6 +703,27 @@ impl Interpreter {
     }
 
     pub(super) fn resolve_named_regex_candidates_in_pkg(
+        &mut self,
+        spec: &NamedRegexLookupSpec,
+        pkg: Symbol,
+        arg_values: &[Value],
+    ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
+        let out = self.resolve_registry_regex_candidates_in_pkg(spec, pkg, arg_values);
+        // No rule of the name: a `my regex` of the executing method's class
+        // body is the lexical `<name>` calls (#21432).
+        if out.is_empty()
+            && let Some(amp) = self.frame_lexical_spec(spec)
+            && let Some(value) = self.frame_lexical_regex(&amp.lookup_name[1..])
+            && let Some(pattern) = self.instantiate_regex_value_with_args(&value, arg_values)
+        {
+            return vec![(pattern, pkg, pkg, None)];
+        }
+        out
+    }
+
+    /// [`Self::resolve_named_regex_candidates_in_pkg`] without the executing
+    /// method's lexical rules.
+    fn resolve_registry_regex_candidates_in_pkg(
         &mut self,
         spec: &NamedRegexLookupSpec,
         pkg: Symbol,

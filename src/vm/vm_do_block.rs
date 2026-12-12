@@ -307,7 +307,6 @@ impl Interpreter {
         decls.contains(name)
             || name
                 .strip_prefix("__mutsu_type::")
-                .or_else(|| name.strip_prefix("__mutsu_hash_key_type::"))
                 .is_some_and(|base| decls.contains(base))
             || crate::runtime::utils::twigil_dynamic_alias(name)
                 .is_some_and(|alias| decls.contains(alias.as_str()))

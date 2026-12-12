@@ -474,11 +474,17 @@ impl Interpreter {
     /// generic stringification, which for a plain instance key rendered
     /// `U.new` as `U()`. The stored VALUE already dispatches this way
     /// (`call_method_with_values(v, "raku", ...)`); the key must match.
+    ///
+    /// A type-object key renders by its name (`(P) => 1`), even when its class
+    /// declares `raku`/`perl`, as rakudo's `Pair.raku` does.
     fn object_hash_key_raku(&mut self, typed: &Value) -> String {
-        let inner = self
-            .call_method_with_values(typed.clone(), "raku", vec![])
-            .map(|r| r.to_string_value())
-            .unwrap_or_else(|_| crate::builtins::methods_0arg::raku_repr::raku_value(typed));
+        let inner = if matches!(typed.view(), ValueView::Package(_)) {
+            crate::builtins::methods_0arg::raku_repr::raku_value(typed)
+        } else {
+            self.call_method_with_values(typed.clone(), "raku", vec![])
+                .map(|r| r.to_string_value())
+                .unwrap_or_else(|_| crate::builtins::methods_0arg::raku_repr::raku_value(typed))
+        };
         match typed.view() {
             ValueView::Package(_)
             | ValueView::ParametricRole { .. }

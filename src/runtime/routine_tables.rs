@@ -95,6 +95,11 @@ pub(crate) struct RoutineTables {
     /// the rule's qualified name: the shared cells of the declaring frame's
     /// variables its body names, re-captured on every entry of that frame.
     pub(crate) token_captures: HashMap<Symbol, std::sync::Arc<Vec<(String, Value)>>>,
+    /// The lexical types a package body's rules name as a qualified subrule
+    /// head (`my grammar In` of `grammar NG`, called as `<.In::t>`), keyed by
+    /// `NG::In`: the type's declaration-specific storage name, which only the
+    /// body's lexical binding knows (`Interpreter::note_token_lexical_types`).
+    pub(crate) token_lexical_types: HashMap<Symbol, Symbol>,
     /// The `our token`/`our rule` declarations, by qualified name: each is a
     /// `&name` member of its package's stash (`G::<&t>`), as an `our sub` is.
     pub(crate) our_tokens: std::sync::Arc<HashSet<Symbol>>,

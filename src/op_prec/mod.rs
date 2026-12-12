@@ -141,6 +141,17 @@ pub(crate) fn trait_target_name(arg: &str) -> String {
     format!("infix:<{op}>")
 }
 
+/// The hash an anonymous routine's [`PREC_TRAIT`] custom trait carries, if it
+/// has one (a named routine reads it from its declaration traits in
+/// `registration_sub.rs`).
+// Cost: O(t + k), t = traits, k = entries decoded.
+pub(crate) fn declared_in(traits: &[(String, Option<crate::ast::Expr>)]) -> Option<OpPrec> {
+    traits.iter().find_map(|(t, arg)| match arg {
+        Some(crate::ast::Expr::Literal(v)) if t == PREC_TRAIT => v.as_str().map(OpPrec::decode),
+        _ => None,
+    })
+}
+
 /// An owned precedence hash, sorted by key.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct OpPrec(Vec<(String, String)>);
@@ -190,6 +201,13 @@ impl OpPrec {
         }
         base.set("assoc", "left".to_string());
         base
+    }
+
+    /// The hash without `key`.
+    // Cost: O(k), k = entry count.
+    pub(crate) fn without(mut self, key: &str) -> OpPrec {
+        self.0.retain(|(k, _)| k != key);
+        self
     }
 
     /// Apply an `is assoc<...>` trait.

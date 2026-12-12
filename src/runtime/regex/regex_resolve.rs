@@ -19,8 +19,13 @@ impl Interpreter {
         {
             return crate::qualified::qualified(identity, member);
         }
-        self.registry()
-            .compound_binding_identities
+        if let Some(identity) = self.registry().compound_binding_identities.get(&owner) {
+            return crate::qualified::qualified(*identity, member);
+        }
+        // A lexical type a package body's rule names (`<.In::t>` for the
+        // body's `my grammar In`), tried under the declaring package (#21471).
+        self.routines()
+            .token_lexical_types
             .get(&owner)
             .map(|identity| crate::qualified::qualified(*identity, member))
             .unwrap_or(name)
@@ -467,6 +472,9 @@ impl Interpreter {
                 if scope.as_str() != pkg.as_str() && own.is_none() {
                     own = Some(out.len());
                 }
+                // A scope's body-lexical rule comes before its own rules of
+                // that name (`crate::runtime::lexical_tokens`).
+                self.collect_lexical_token_patterns(&scope, name, &mut out, &mut seen);
                 self.collect_token_patterns_for_scope_dedup(&scope, name, &mut out, &mut seen);
             }
             // Ancestors dispatch virtually; their declaration package stays put.
@@ -482,7 +490,10 @@ impl Interpreter {
             // represented in an MRO: `my regex nr` declared in `X` is stored
             // as `X::nr`, while a role method resolves in `X::RR`.
             for scope in crate::qualified::package_ancestors(pkg).skip(1) {
-                self.collect_token_patterns_for_scope(scope.as_str(), name, &mut out);
+                self.collect_lexical_token_patterns(scope.as_str(), name, &mut out, &mut seen);
+                if out.is_empty() {
+                    self.collect_token_patterns_for_scope(scope.as_str(), name, &mut out);
+                }
                 if !out.is_empty() {
                     return out;
                 }

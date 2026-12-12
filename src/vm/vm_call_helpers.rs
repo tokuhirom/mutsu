@@ -695,6 +695,32 @@ impl Interpreter {
         }
     }
 
+    /// The symbol of `name` as the dispatcher names it under `modifier`:
+    /// `!name` for a private call, `^name` for a meta call, `name` itself
+    /// otherwise. The prefixed spelling is built and interned once per
+    /// (modifier, name) and remembered, instead of a `format!` plus an intern
+    /// on every `self!helper(...)` call.
+    // Cost: O(1) expected after the first call for a (modifier, name).
+    pub(super) fn modified_method_sym(modifier: Option<&str>, name: Symbol) -> Symbol {
+        let tag = match modifier {
+            Some("^") => b'^',
+            Some("!") => b'!',
+            _ => return name,
+        };
+        thread_local! {
+            static MODIFIED: std::cell::RefCell<rustc_hash::FxHashMap<(u8, Symbol), Symbol>> =
+                std::cell::RefCell::new(rustc_hash::FxHashMap::default());
+        }
+        MODIFIED.with(|cache| {
+            if let Some(sym) = cache.borrow().get(&(tag, name)) {
+                return *sym;
+            }
+            let sym = Symbol::intern(&format!("{}{}", tag as char, name.as_str()));
+            cache.borrow_mut().insert((tag, name), sym);
+            sym
+        })
+    }
+
     pub(super) fn rewrite_method_name_cow<'a>(
         method_raw: &'a str,
         modifier: Option<&str>,

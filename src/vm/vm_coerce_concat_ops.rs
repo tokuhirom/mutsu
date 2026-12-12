@@ -62,9 +62,8 @@ impl Interpreter {
         };
         // `|$obj` is `$obj.Slip`, which `Any` derives from `self.list`: an
         // instance whose class supplies `list` (and no `Slip` of its own)
-        // slips that list's elements, not itself as one item.
-        // TODO: compile to bytecode -- this reaches the user `list` through
-        // `call_method_with_values`, like `try_any_list_view_method`.
+        // slips that list's elements, not itself as one item. The `list`
+        // and `iterator` calls dispatch through the compiled resolver.
         if let ValueView::Instance { class_name, .. } = val.view() {
             let cn = class_name.resolve();
             // A `Range`/`Seq`/`List` subclass with its own `iterator` (and no
@@ -100,7 +99,8 @@ impl Interpreter {
                 || crate::builtins::native_base::has_iterable_payload(&val))
                 && !self.has_user_method(&cn, "Slip")
             {
-                let list = self.call_method_with_values(val.clone(), "list", Vec::new())?;
+                let list =
+                    self.try_compiled_method_or_interpret(val.clone(), "list", Vec::new())?;
                 if !matches!(list.view(), ValueView::Instance { .. }) {
                     self.stack.push(list);
                     return self.exec_make_slip_op();
@@ -601,7 +601,7 @@ impl Interpreter {
         // stringifier fell back to the opaque `(...)` placeholder
         // (`value/display.rs`) or to an empty join over a still-unfilled body.
         // Route it through the very guard `.Str` itself uses: `"Str"` is not a
-        // `seq_method_consumes` entry, so this REIFIES (marking the body
+        // `seq_consumes` entry, so this REIFIES (marking the body
         // retained) without consuming it — matching rakudo's
         // `multi method Str(Seq:D:) { self.cache.Str }`, where `~$s; ~$s` both
         // answer the elements and a later `.List` still works.

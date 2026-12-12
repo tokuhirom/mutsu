@@ -143,8 +143,8 @@ pub(crate) struct LexicalState {
     /// `__mutsu_type::` entry is restored with its binding when the body is
     /// left, so a second class with a same-named static no longer imposes its
     /// type on the first class's methods (#10524). An `@`/`%` static's lanes
-    /// are kept here under their own `__mutsu_type::` /
-    /// `__mutsu_hash_key_type::` keys, which method entry re-injects (#12903).
+    /// are kept here under their own `__mutsu_type::` keys, which method entry
+    /// re-injects (#12903); a key type travels on the hash itself (#21148).
     /// World state like `package_lexicals` (ADR-17216 slice 4a).
     pub(crate) class_body_static_types:
         crate::runtime::world_cell::WorldCell<HashMap<String, HashMap<String, String>>>,
@@ -167,9 +167,9 @@ pub(crate) struct LexicalState {
     /// snapshot keeping a module's bare names reachable once the loading frame is
     /// gone; this store is authoritative and consulted BEFORE `env`.
     pub(crate) unit_lexicals: crate::runtime::world_cell::WorldCell<PackageLexicals>,
-    /// The declared element/key types of a unit's own file-scope `@`/`%`
+    /// The declared element types of a unit's own file-scope `@`/`%`
     /// lexicals, keyed by unit and then by the env metadata lane
-    /// (`__mutsu_type::%h`, `__mutsu_hash_key_type::%h`), each a `Str`.
+    /// (`__mutsu_type::%h`), each a `Str`; a key type travels on the hash.
     /// The module body runs in its loader's env, so those lanes are taken out
     /// of it when the load ends, like the values moving into `unit_lexicals`;
     /// the unit's routines read them here (#13086, `vm_unit_lexical_meta_lanes`).

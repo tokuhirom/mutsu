@@ -40,7 +40,7 @@ impl Interpreter {
         let name_sym = code.const_sym(name_idx);
         let raw_constraint: &str = Self::const_str(code, tc_idx);
         let type_key = Interpreter::type_meta_key_for_sym(name_sym);
-        self.save_type_meta_for_scope_exit(name, name_sym, type_key);
+        self.save_type_meta_for_scope_exit(type_key);
         // Empty constraint = CLEAR: an untyped expression-position
         // declaration dropping a stale same-named constraint (the
         // compiler never emits an empty string for a real type).
@@ -153,6 +153,9 @@ impl Interpreter {
         } else {
             self.loan_env_for(|i| i.set_var_type_constraint_decl(name, name_sym, &constraint));
         }
+        // An object hash's declaration tags its slot's hash last (below).
+        let decl_hash_constraint = (!hoisted && name.starts_with('%') && constraint.contains('{'))
+            .then(|| constraint.to_string());
         // For scalar variables, if the current value is Nil, set it to the type object.
         // Exception: if the constraint is "Nil", keep the value as Nil
         // (the Nil type object is Nil itself, not the Package "Nil").
@@ -309,14 +312,15 @@ impl Interpreter {
             .then(|| self.get_env_with_main_alias(name))
             .flatten()
         {
+            // The declaration's own key part: the key type has no name-keyed
+            // record to read back (#21148).
+            let key_type = Interpreter::container_constraint_parts(name, &constraint)
+                .key_type
+                .map(str::to_string);
             let info = crate::runtime::ContainerTypeInfo {
                 value_type: loan_env!(self, var_type_constraint(name))
                     .unwrap_or_else(|| constraint.into_owned()),
-                key_type: if name.starts_with('%') {
-                    loan_env!(self, var_hash_key_constraint(name))
-                } else {
-                    None
-                },
+                key_type,
                 declared_type: None,
             };
             // Hashes embed metadata in `HashData`; write the tagged value
@@ -326,6 +330,12 @@ impl Interpreter {
             let tagged = self.tag_container_metadata(value, info);
             self.set_env_with_main_alias(name, tagged.clone());
             self.update_local_if_exists(code, name, &tagged);
+        }
+        // Last, after the container tagging above: that step can put the
+        // binding a by-name lookup found (an outer scope's same-named hash)
+        // into the slot, and the declaration's own hash replaces it here.
+        if let Some(constraint) = decl_hash_constraint {
+            self.seed_decl_hash_key_type(code, *ip, name_idx, name, &constraint);
         }
         *ip += 1;
         Ok(())
@@ -391,7 +401,7 @@ impl Interpreter {
     }
 
     /// Record this name's PRE-declaration env-scoped constraint metadata
-    /// (`__mutsu_type::<name>`, `__mutsu_hash_key_type::<name>`) into the
+    /// (`__mutsu_type::<name>`) into the
     /// innermost branch/loop-body scope, so `pop_loop_local_scope` puts it back
     /// — or removes it — when that body exits.
     ///
@@ -416,34 +426,21 @@ impl Interpreter {
     /// First write wins (`or_insert`), so a loop body that re-declares on every
     /// iteration still restores the value from before the loop, matching how the
     /// surrounding shadow-restore records a name once per scope.
-    ///
-    /// Only a `%` name can carry hash-key metadata
-    /// (`Interpreter::may_carry_hash_key_meta`), so only it records that key.
-    fn save_type_meta_for_scope_exit(&mut self, name: &str, name_sym: Symbol, type_key: Symbol) {
-        if self.topic_state.loop_local_saved_env.is_empty() {
+    fn save_type_meta_for_scope_exit(&mut self, type_key: Symbol) {
+        // First write wins, so once this scope has recorded the key there is
+        // nothing left to do — and in particular no reason to clone the env
+        // value that `or_insert` would drop again. A loop body that
+        // re-declares on every iteration takes this exit on all but the
+        // first, which is the shape the save exists for (#8898).
+        let Some(scope) = self.topic_state.loop_local_saved_env.last() else {
+            return;
+        };
+        if scope.contains_key(&type_key) {
             return;
         }
-        let hash_key = Interpreter::may_carry_hash_key_meta(name)
-            .then(|| Interpreter::hash_key_meta_key_for_sym(name_sym));
-        for key in std::iter::once(type_key).chain(hash_key) {
-            // First write wins, so once this scope has recorded the key there
-            // is nothing left to do — and in particular no reason to copy the
-            // key's bytes to build the `entry()` argument, nor to clone the
-            // env value that `or_insert` would drop again. A loop body that
-            // re-declares on every iteration takes this exit on all but the
-            // first, which is the shape the save exists for (#8898).
-            if self
-                .topic_state
-                .loop_local_saved_env
-                .last()
-                .is_some_and(|scope| scope.contains_key(&key))
-            {
-                continue;
-            }
-            let prev = self.env().get_sym(key).cloned();
-            if let Some(scope) = self.topic_state.loop_local_saved_env.last_mut() {
-                scope.insert(key, prev);
-            }
+        let prev = self.env().get_sym(type_key).cloned();
+        if let Some(scope) = self.topic_state.loop_local_saved_env.last_mut() {
+            scope.insert(type_key, prev);
         }
     }
 

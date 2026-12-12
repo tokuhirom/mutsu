@@ -684,7 +684,7 @@ impl Interpreter {
         // Seq reification/consumption (ADR-0034 §2.3): reify (in place) or
         // consume a deferred/already-taken Seq body as `method` requires.
         // `take` (inside `reify_or_consume_seq_target`, for every
-        // `seq_method_consumes` entry including `.iterator`/`.skip`) steals
+        // `seq_consumes` entry including `.iterator`/`.skip`) steals
         // the body's single read even when it was already `Reified` at birth
         // (`Value::seq(vec)`) — rakudo's `Seq` wraps a single-use iterator by
         // default regardless of how eagerly its data was known, and only an
@@ -721,7 +721,7 @@ impl Interpreter {
         let target = match target.view() {
             ValueView::Seq(ref body)
                 if body.unpulled_iterator().is_some()
-                    && crate::value::seq_method_consumes(method)
+                    && crate::builtins::method_table::seq_consumes(method)
                     && crate::builtins::method_table::lazy_stream::stream_of(&target, method)
                         .is_some() =>
             {

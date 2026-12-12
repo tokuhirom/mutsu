@@ -202,6 +202,7 @@ fn container_ref_cell_identity_survives() {
         ContainerRefFlavor::Plain,
         ContainerRefFlavor::SharedItemized,
         ContainerRefFlavor::BoundItemized,
+        ContainerRefFlavor::BoundDecont,
     ] {
         match roundtrip(ValueRepr::ContainerRef(cell.clone(), flavor)) {
             ValueRepr::ContainerRef(back, back_flavor) => {
@@ -494,6 +495,7 @@ pub(super) fn every_variant_samples() -> Vec<ValueRepr> {
             samecase: false,
             samespace: false,
             source_adverbs: None,
+            display_pattern: None,
             captured: None,
             topic: None,
             source_tree: None,

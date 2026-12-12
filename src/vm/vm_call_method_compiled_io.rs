@@ -46,7 +46,7 @@ impl Interpreter {
         bytes: Vec<u8>,
     ) -> Result<Value, RuntimeError> {
         let buf = Self::make_uint8_buf(bytes);
-        self.call_method_with_values(target.clone(), "WRITE", vec![buf])
+        self.try_compiled_method_or_interpret(target.clone(), "WRITE", vec![buf])
     }
 
     /// Call a user-subclassed `IO::Handle`'s `EOF` predicate.
@@ -72,7 +72,7 @@ impl Interpreter {
             return Ok(false);
         }
         Ok(self
-            .call_method_with_values(target.clone(), "EOF", vec![])?
+            .try_compiled_method_or_interpret(target.clone(), "EOF", vec![])?
             .truthy())
     }
 
@@ -88,8 +88,11 @@ impl Interpreter {
     /// against such a handle at all.
     fn call_user_io_read(&mut self, target: &Value, n: usize) -> Result<Vec<u8>, RuntimeError> {
         let Some(id) = Self::user_io_handle_id(target) else {
-            let r =
-                self.call_method_with_values(target.clone(), "READ", vec![Value::int(n as i64)])?;
+            let r = self.try_compiled_method_or_interpret(
+                target.clone(),
+                "READ",
+                vec![Value::int(n as i64)],
+            )?;
             return Ok(Self::extract_buf_bytes(&r));
         };
         while self
@@ -100,7 +103,7 @@ impl Interpreter {
         {
             let buffered = self.io.user_io_read_buffers.get(&id).map_or(0, Vec::len);
             let want = n - buffered;
-            let r = self.call_method_with_values(
+            let r = self.try_compiled_method_or_interpret(
                 target.clone(),
                 "READ",
                 vec![Value::int(want as i64)],
@@ -497,7 +500,11 @@ impl Interpreter {
                         Ok(text) => Value::str(text),
                         Err(e) => return Some(Err(e)),
                     };
-                    return Some(self.call_method_with_values(text, method, args.to_vec()));
+                    return Some(self.try_compiled_method_or_interpret(
+                        text,
+                        method,
+                        args.to_vec(),
+                    ));
                 }
                 _ => {}
             }

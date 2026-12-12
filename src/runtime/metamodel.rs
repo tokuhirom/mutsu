@@ -697,15 +697,7 @@ impl Interpreter {
         role_name: &str,
         target: Value,
     ) -> Result<(), RuntimeError> {
-        let visible = role_name.split('\u{0}').next().unwrap_or(role_name);
-        let how = [key, role_name, visible]
-            .into_iter()
-            .filter_map(|k| self.registry().class_how_values.get(k).cloned())
-            .find(|how| self.mixin_has_hook(how, "specialize"));
-        if let Some(how) = how {
-            let role_obj = Value::package(Symbol::intern(role_name));
-            self.call_method_with_values(how, "specialize", vec![role_obj, target])?;
-        }
+        self.call_role_how_hook(key, role_name, "specialize", vec![target])?;
         Ok(())
     }
 

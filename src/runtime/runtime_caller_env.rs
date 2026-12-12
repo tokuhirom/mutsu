@@ -20,13 +20,55 @@ impl Interpreter {
     /// [`Self::push_caller_env`] for a call whose callee frame is already open:
     /// the calling frame is the one `caller_code` / `caller_base` name (the
     /// callee's `VmCallFrame`), not the executing top of the slot stack.
-    pub(crate) fn push_caller_env_of_frame(&mut self, caller_code: usize, caller_base: usize) {
-        let flushed = if crate::opcode::caller_frame_read_possible() {
-            self.flush_calling_frame_slots(caller_code, caller_base)
+    ///
+    /// `callee_reads_caller` is the callee's `uses_callframe`: whether it reads
+    /// its immediate caller's frame by name (`CALLER::`, `&CALLER::LEXICAL::`).
+    /// When it does not, this entry is only ever a deeper frame to a reader,
+    /// as a light call's is (`push_light_call_caller_frame`): unless some code
+    /// reads deeper frames' lexicals by name, the calling frame's slot-only
+    /// locals are not copied now, and `callframe(N)` copies them if it builds
+    /// this frame's `.my` (#7565).
+    // Cost: O(1) unless the copy runs; then O(k), k = the calling frame's
+    // slot-only locals.
+    pub(crate) fn push_caller_env_of_frame(
+        &mut self,
+        caller_code: usize,
+        caller_base: usize,
+        callee_reads_caller: bool,
+    ) {
+        let frame = (caller_code, caller_base);
+        let (flushed, deferred) = self.caller_frame_copy(frame, callee_reads_caller);
+        self.push_caller_env_entry(None, flushed, frame, deferred);
+    }
+
+    /// [`Self::push_caller_env_of_frame`] for the executing frame.
+    // Cost: as `push_caller_env_of_frame`.
+    pub(crate) fn push_caller_env_for_callee(&mut self, callee_reads_caller: bool) {
+        let frame = (self.current_code, self.locals.base());
+        let (flushed, deferred) = self.caller_frame_copy(frame, callee_reads_caller);
+        self.push_caller_env_entry(None, flushed, frame, deferred);
+    }
+
+    /// The calling frame's slot-only locals a caller-frame entry needs now,
+    /// and whether the copy was deferred to `callframe(N)` instead (see
+    /// [`Self::push_caller_env_of_frame`]).
+    // Cost: O(1), or O(k) when it copies.
+    fn caller_frame_copy(
+        &self,
+        frame: (usize, usize),
+        callee_reads_caller: bool,
+    ) -> (Vec<(crate::symbol::Symbol, Value)>, bool) {
+        if !crate::opcode::caller_frame_read_possible() {
+            return (Vec::new(), false);
+        }
+        if callee_reads_caller
+            || crate::opcode::deep_caller_read_possible()
+            || crate::opcode::non_eval_reflective_possible()
+        {
+            (self.flush_calling_frame_slots(frame.0, frame.1), false)
         } else {
-            Vec::new()
-        };
-        self.push_caller_env_entry(None, flushed, (caller_code, caller_base), false);
+            (Vec::new(), true)
+        }
     }
 
     pub(super) fn push_caller_env_entry(
@@ -334,6 +376,39 @@ impl Interpreter {
         }
         // The caller's file-scope and package routines are not in its env
         // snapshot (#17733).
+        self.add_caller_scope_routines(&mut entries, depth);
+        entries
+    }
+
+    /// Snapshot the names of one caller frame's compilation unit for
+    /// `CALLER::UNIT::` (Data::Section::Simple reads its caller's
+    /// `CALLER::UNIT::<$=finish>`): the flat scope the caller's env chain
+    /// bottoms out at, plus the unit's routines.
+    ///
+    /// TODO: a caller whose env is already flat (a routine's frame) answers
+    /// with its whole pad, its own locals included, where rakudo's `UNIT::`
+    /// shows only the unit's names. `UNIT::` itself has the same limit;
+    /// answering exactly needs a per-unit symbol table.
+    // Cost: O(v), v = entries in the selected caller's unit scope.
+    pub(crate) fn caller_unit_stash_entries(&self, depth: usize) -> ValueMap {
+        let stack_len = self.caller_env_stack.len();
+        let Some(env) = depth
+            .checked_sub(1)
+            .and_then(|offset| stack_len.checked_sub(1 + offset))
+            .and_then(|index| self.caller_env_stack.get(index))
+        else {
+            return ValueMap::default();
+        };
+        let mut entries = ValueMap::default();
+        for (key, value) in env.chain_tail().iter() {
+            let key = key.resolve();
+            if key.starts_with(crate::env::BLOCK_LEXICAL_SUB_PREFIX)
+                || self.should_hide_from_my_global_stash(&key)
+            {
+                continue;
+            }
+            entries.insert(Self::add_sigil_prefix(&key), value.clone());
+        }
         self.add_caller_scope_routines(&mut entries, depth);
         entries
     }

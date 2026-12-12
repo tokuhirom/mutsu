@@ -78,7 +78,7 @@ impl Interpreter {
         // serves, as the name-keyed cache's hit path does, so its calls never
         // alternate between the two tiers (#18080).
         if Self::zero_param_trir_ok(cf)
-            && !self.any_routine_wrapped()
+            && !self.any_scope_routine_prototype()
             && let Some(result) = self.try_call_trir(cf, self.stack.len(), Some(code), compiled_fns)
         {
             self.stack.push(result?);

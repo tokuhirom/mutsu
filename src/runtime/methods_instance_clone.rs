@@ -105,7 +105,10 @@ impl Interpreter {
                 } else {
                     checked
                 };
-                let coerced = Self::coerce_attr_value_by_sigil(checked, sigil);
+                // The twiddle is assigned into the clone's own container, as
+                // `new` does: a later write through the clone's `@`/`%`
+                // attribute must not reach the caller's Array/Hash (#21522).
+                let coerced = Self::coerce_provided_attr_value_by_sigil(checked, sigil);
                 attrs.insert(key.clone(), coerced);
             }
         }

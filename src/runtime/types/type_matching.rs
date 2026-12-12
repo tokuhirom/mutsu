@@ -1614,7 +1614,9 @@ impl Interpreter {
         {
             return true;
         }
-        if constraint == "UInt" {
+        // A subset this unit declared under the core name (`subset UInt of
+        // Int where * > 5`) decides by its own `where` (#21450).
+        if constraint == "UInt" && !self.core_name_subset_applies(constraint) {
             return match value.view() {
                 ValueView::Int(i) => i >= 0,
                 ValueView::BigInt(n) => n.sign() != num_bigint::Sign::Minus,
@@ -2850,7 +2852,8 @@ impl Interpreter {
     }
 }
 
-/// Whether `value`, a plain `Int` / `Num` / `Str` / `Bool` (or a built-in
+/// Whether `value`, a plain `Int` / `Num` / `Str` / `Bool` / `Rat` / `FatRat` /
+/// `Complex` (or a built-in
 /// aggregate, pair or code value, for the few names those always are),
 /// trivially satisfies
 /// `constraint` because the constraint names one of the value's own core types
@@ -2865,8 +2868,8 @@ impl Interpreter {
 pub(crate) fn is_core_scalar_check_name(name: &str) -> bool {
     matches!(
         name,
-        "Int" | "Num" | "Str" | "Bool" | "Numeric" | "Real" | "Cool" | "Any" | "Mu" | "int" | "num"
-            | "Callable" | "Pair"
+        "Int" | "UInt" | "Num" | "Str" | "Bool" | "Rat" | "FatRat" | "Rational" | "Complex"
+            | "Numeric" | "Real" | "Cool" | "Any" | "Mu" | "int" | "num" | "Callable" | "Pair"
     )
 }
 
@@ -2875,10 +2878,14 @@ fn core_scalar_satisfies(constraint: &str, value: &Value) -> bool {
     match value.view() {
         // `int` / `num` are the 64-bit native types: every `Int` view is an
         // `i64`, and a `Num` is a double.
-        ValueView::Int(_) => matches!(
-            name,
-            "Int" | "Numeric" | "Real" | "Cool" | "Any" | "Mu" | "int"
-        ),
+        // Core's `UInt` is `subset UInt of Int where { not .DEFINITE or $_ >= 0 }`:
+        // a non-negative `Int` satisfies it without running the `where`.
+        ValueView::Int(i) => {
+            matches!(
+                name,
+                "Int" | "Numeric" | "Real" | "Cool" | "Any" | "Mu" | "int"
+            ) || (i >= 0 && name == "UInt")
+        }
         ValueView::Num(_) => matches!(
             name,
             "Num" | "Numeric" | "Real" | "Cool" | "Any" | "Mu" | "num"
@@ -2889,8 +2896,19 @@ fn core_scalar_satisfies(constraint: &str, value: &Value) -> bool {
         // both), so those take the full check.
         ValueView::Bool(_) => matches!(
             name,
-            "Bool" | "Int" | "Numeric" | "Real" | "Cool" | "Any" | "Mu"
+            "Bool" | "Int" | "UInt" | "Numeric" | "Real" | "Cool" | "Any" | "Mu"
         ),
+        // A `Rat` / `FatRat` does `Rational`, hence `Real` and `Numeric`; a
+        // `Complex` is `Numeric` but not `Real`.
+        ValueView::Rat(..) => matches!(
+            name,
+            "Rat" | "Rational" | "Numeric" | "Real" | "Cool" | "Any" | "Mu"
+        ),
+        ValueView::FatRat(..) => matches!(
+            name,
+            "FatRat" | "Rational" | "Numeric" | "Real" | "Cool" | "Any" | "Mu"
+        ),
+        ValueView::Complex(..) => matches!(name, "Complex" | "Numeric" | "Cool" | "Any" | "Mu"),
         // A built-in aggregate, pair or code value is a concrete `Any` (never a
         // `Junction`, which has its own view); a code value is `Callable`.
         // These are what a binder asks of an untyped or `&`-sigil parameter.

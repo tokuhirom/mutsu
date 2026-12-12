@@ -94,7 +94,6 @@ pub(crate) fn inject_implicit_rule_ws(pattern: &str) -> String {
                 | ('{', _)
                 | (_, '}')
                 | ('^', _)
-                | (_, '$')
                 | ('<', _)
                 | (_, '>')
                 | (_, '*')
@@ -428,32 +427,17 @@ pub(crate) fn inject_implicit_rule_ws(pattern: &str) -> String {
             });
             let next = chars[j..].iter().copied().find(|ch| !ch.is_whitespace());
             if let Some(p) = prev {
-                // A `$` that begins a capture alias / variable (`$<name>=…`,
-                // `$0=…`, `$var`, `${…}`, or a twigilled `$*dyn` / `$?COMPILE`
-                // / `$^placeholder` / `$.accessor`) is a term, not the
-                // end-of-string anchor, so whitespace before it IS significant
-                // and must become `<.ws>`. Normalize such a `$` to a plain term char so
-                // `should_insert`'s `(_, '$')` anchor suppression does not fire
-                // (while its prev-based rules — after `(`/`[`/`|` — still do).
+                // Whitespace before any `$` is significant and becomes `<.ws>`:
+                // before a term (`$<name>=…`, `$0`, `$var`) as before any atom,
+                // and before the `$`/`$$` anchors too (rakudo: `rule { ^ 'a' $ }`
+                // matches "a\n", `rule { ^ 'a'$ }` does not; #21483).
                 // A trailing whitespace run with no following atom (right
                 // before the closing `}`) maps to a sentinel that matches
                 // none of `should_insert`'s `(_, X)` arms, so only the
                 // prev-based restrictions apply — `rule r { 'a' 'b' }` must
                 // consume trailing input whitespace exactly like the `<.ws>`
                 // between 'a' and 'b' does.
-                let n = match next {
-                    Some(n)
-                        if n == '$'
-                            && chars.get(j + 1).is_some_and(|c| {
-                                c.is_alphanumeric()
-                                    || matches!(c, '_' | '<' | '{' | '*' | '?' | '^' | '.')
-                            }) =>
-                    {
-                        'x'
-                    }
-                    Some(n) => n,
-                    None => '\0',
-                };
+                let n = next.unwrap_or('\0');
                 if after_comment.is_none()
                     && super::rule_ws_quantified::is_quantifier_start(next)
                     && super::rule_ws_quantified::wrap_last_atom_with_ws(&mut out)

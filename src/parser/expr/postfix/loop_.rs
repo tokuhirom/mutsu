@@ -1461,6 +1461,7 @@ fn postfix_expr_loop_from<'a>(
             // Parse method name
             // Allow whitespace between dot and method name: `$x . abs` or `$x. abs`
             let r = ws(r).map_or(r, |(r_ws, _)| r_ws);
+            let name_start = r;
             if let Ok((r, parsed_name)) = crate::parser::primary::var::parse_ident_with_hyphens(r) {
                 let mut method_name = parsed_name.to_string();
                 if let Some(canonical) = crate::parser::stmt::simple::l10n_alias(&method_name) {
@@ -1521,10 +1522,12 @@ fn postfix_expr_loop_from<'a>(
                             after_ws,
                         );
                     if after_ws.starts_with('(') && !is_set_infix_op {
-                        // Slang spaced-methodop mode (ADR-0026 §2.3,
-                        // Slang::Tuxic's `methodop` override): `.method (args)`
-                        // is a method call with the parenthesized arguments.
-                        if crate::parser::stmt::simple::slang_spaced_methodop() {
+                        // A slang's `methodop` token (Slang::Tuxic's) may take
+                        // `.method (args)` as a call with the parenthesized
+                        // arguments: it runs on the slang host.
+                        if crate::parser::stmt::simple::slang_methodop_takes_spaced_args(
+                            name_start, after_ws,
+                        )? {
                             r = after_ws;
                         } else {
                             return Err(PError::expected_at(
@@ -1845,16 +1848,17 @@ fn postfix_expr_loop_from<'a>(
             let after_bang = &rest[1..];
             if let Some((r, name)) = parse_private_method_name(after_bang) {
                 let name = Symbol::intern(&name);
-                // Slang spaced-methodop mode (ADR-0026 §2.3): `self!method (args)`
-                // is a private method call with the parenthesized args — Tuxic's
-                // methodop override covers the `!` dotty too (Text::CSV's
-                // `self!ready (0, $cf)`).
-                let r = if !r.starts_with('(')
-                    && (r.starts_with(' ') || r.starts_with('\t'))
-                    && crate::parser::stmt::simple::slang_spaced_methodop()
-                {
+                // A slang's `methodop` token covers the `!` dotty too (rakudo's
+                // `privop` is `'!' <methodop>`): `self!method (args)` may be a
+                // private method call with the parenthesized args (Text::CSV's
+                // `self!ready (0, $cf)` under Slang::Tuxic).
+                let r = if !r.starts_with('(') && (r.starts_with(' ') || r.starts_with('\t')) {
                     let after_ws = r.trim_start_matches([' ', '\t']);
-                    if after_ws.starts_with('(') {
+                    if after_ws.starts_with('(')
+                        && crate::parser::stmt::simple::slang_methodop_takes_spaced_args(
+                            after_bang, after_ws,
+                        )?
+                    {
                         after_ws
                     } else {
                         r

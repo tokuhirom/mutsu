@@ -96,8 +96,17 @@ pub(super) fn grow(
     // Storing `Nil` into a fresh element resets it to the element default:
     // `is default(...)` first, then the native element zero, then the declared
     // element type object, else `Any` (ADR-0049).
-    let values = if values.iter().any(Value::is_nil) {
-        let default = interp.assign_store_nil_default(None, key, &target);
+    // A native element refuses a `Nil` (#21189) and a type object (#21395).
+    let values = if values.iter().any(crate::value::native_store_refuses) {
+        let default = interp
+            .assign_store_nil_default(None, key, &target)
+            .map_err(|native| {
+                native.with_first_refused(&values).into_error(match op {
+                    Op::Push => crate::value::NativeNilStoreOp::Push,
+                    Op::Unshift => crate::value::NativeNilStoreOp::Unshift,
+                    _ => crate::value::NativeNilStoreOp::Grow,
+                })
+            })?;
         values
             .into_iter()
             .map(|v| if v.is_nil() { default.clone() } else { v })

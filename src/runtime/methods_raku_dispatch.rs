@@ -289,7 +289,14 @@ impl Interpreter {
             }
             ValueView::ValuePair(k, v) => {
                 let (k, v) = (k.clone(), v.clone());
-                let k = self.expand_raku_leaves(&k, active, depth + 1);
+                // A type-object key renders by its name in parens (`(P) => 7`)
+                // even when its class declares `raku`/`perl`, as in rakudo; the
+                // pure renderer adds the parens (`object_hash_key_repr`).
+                let k = if matches!(k.view(), ValueView::Package(_)) {
+                    k
+                } else {
+                    self.expand_raku_leaves(&k, active, depth + 1)
+                };
                 let v = self.expand_raku_leaves(&v, active, depth + 1);
                 Value::value_pair(k, v)
             }

@@ -877,7 +877,11 @@ impl Interpreter {
             return accepted;
         }
         if right_has_user_accepts && !matches!(left.view(), ValueView::Junction { .. }) {
-            match self.call_method_with_values(right.clone(), "ACCEPTS", vec![left.clone()]) {
+            match self.try_compiled_method_or_interpret(
+                right.clone(),
+                "ACCEPTS",
+                vec![left.clone()],
+            ) {
                 Ok(v) => return v.truthy(),
                 Err(e) => {
                     err.get_or_insert(e);

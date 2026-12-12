@@ -119,6 +119,36 @@ fn without_first_begins(code: &str, lifted: usize) -> String {
     out
 }
 
+/// The pattern text and code-block edits that take the `BEGIN`s the walk
+/// lifted out of `lifted` (whose code blocks were `before`) out of `pattern`,
+/// or `None` when nothing was lifted or the text cannot follow the tree.
+// Cost: O(n), n = size of the tree and pattern text.
+fn lifted_text(
+    pattern: &str,
+    before: &[(String, usize)],
+    lifted: &RegexTree,
+) -> Option<(String, Edits)> {
+    let mut after = Blocks::default();
+    after.visit_regex_node(&lifted.body);
+    if after.0.len() != before.len() {
+        return None;
+    }
+    let mut changed = false;
+    let edits: Edits = before
+        .iter()
+        .zip(&after.0)
+        .map(|((code, was), (_, now))| {
+            let gone = was.saturating_sub(*now);
+            changed |= gone > 0;
+            (gone > 0).then(|| (code.clone(), without_first_begins(code, gone)))
+        })
+        .collect();
+    if !changed {
+        return None;
+    }
+    Some((rewrite_pattern(pattern, &edits)?, edits))
+}
+
 impl Walker<'_> {
     /// Lift the `BEGIN`s out of the code blocks of the `token`/`rule`/`regex`
     /// declaration `stmt`, if the tree and the text can be edited together.
@@ -160,25 +190,7 @@ impl Walker<'_> {
         self.visit_regex_node_mut(&mut lifted.body);
         self.frames.pop();
 
-        let mut after = Blocks::default();
-        after.visit_regex_node(&lifted.body);
-        if after.0.len() != before.len() {
-            return;
-        }
-        let mut changed = false;
-        let edits: Edits = before
-            .iter()
-            .zip(&after.0)
-            .map(|((code, was), (_, now))| {
-                let gone = was.saturating_sub(*now);
-                changed |= gone > 0;
-                (gone > 0).then(|| (code.clone(), without_first_begins(code, gone)))
-            })
-            .collect();
-        if !changed {
-            return;
-        }
-        let Some(new_pattern) = rewrite_pattern(&pattern, &edits) else {
+        let Some((new_pattern, edits)) = lifted_text(&pattern, &before, &lifted) else {
             return;
         };
         CodeRewriter::new(&edits).visit_regex_node_mut(&mut lifted.body);
@@ -188,5 +200,50 @@ impl Walker<'_> {
         }
         *literal = value;
         *source_regex = Some(lifted);
+    }
+
+    /// Lift the `BEGIN`s out of the code blocks of a regex literal's tree,
+    /// and out of the pattern text its value carries when the two can be
+    /// edited together (#20868): the `:g` matcher and an `<$r>`
+    /// interpolation compile the code blocks from the text, which would
+    /// otherwise run a lifted `BEGIN` again on every match.
+    // Cost: O(n), n = size of the literal's tree and pattern text.
+    pub(super) fn lift_literal_begins(&mut self, value: &mut Value, tree: &mut RegexTree) {
+        let pattern = match value.view() {
+            ValueView::Regex(pattern) => pattern.to_string(),
+            ValueView::RegexWithAdverbs(adverbs) => adverbs.pattern.to_string(),
+            _ => String::new(),
+        };
+        let before = liftable_blocks(tree, &pattern);
+        self.visit_regex_node_mut(&mut tree.body);
+        let Some(before) = before else {
+            return;
+        };
+        let Some((new_pattern, edits)) = lifted_text(&pattern, &before, tree) else {
+            return;
+        };
+        CodeRewriter::new(&edits).visit_regex_node_mut(&mut tree.body);
+        *value = match value.view() {
+            ValueView::RegexWithAdverbs(adverbs) => {
+                let mut adverbs = adverbs.clone();
+                // `.gist`/`.raku` still show the pattern as written.
+                if adverbs.display_pattern.is_none() {
+                    adverbs.display_pattern = Some(std::sync::Arc::from(pattern.as_str()));
+                }
+                adverbs.pattern = std::sync::Arc::new(new_pattern);
+                adverbs.source_tree = Some(std::sync::Arc::new(tree.clone()));
+                Value::regex_with_adverbs(adverbs)
+            }
+            _ => {
+                // `.gist`/`.raku` show the declared source, which is the
+                // pattern as written.
+                let declared = value
+                    .regex_declared_source()
+                    .map_or_else(|| format!("/{pattern}/"), str::to_string);
+                Value::regex(new_pattern)
+                    .with_regex_source_tree(tree.clone())
+                    .with_regex_declared_source(&declared)
+            }
+        };
     }
 }

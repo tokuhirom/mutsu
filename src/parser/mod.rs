@@ -22,6 +22,7 @@ pub(crate) use stmt::simple::{
 // `but`-mixing a plain value composes an anonymous role at RUNTIME, and it must
 // draw its `<anon|N>` id from the same counter the parser uses for a `role { }`
 // literal (see `Interpreter::apply_single_mixin`).
+pub(crate) use primary::consumed_len;
 pub(crate) use primary::ident::fold_line_in_code_blocks;
 pub(crate) use primary::ident::slipped_control_stmt;
 pub(crate) use primary::ident::{
@@ -61,7 +62,7 @@ pub(crate) use stmt::simple::{
 };
 pub(crate) use stmt::sub::placeholder_signature_exception;
 pub(crate) use stmt::sub::{DEFERRED_NAME_MARK, resolve_deferred_name};
-pub(crate) use stmt::sub::{INDIRECT_DECL_NAME, op_prec_trait};
+pub(crate) use stmt::sub::{INDIRECT_DECL_NAME, anon_routine_prec_trait, op_prec_trait};
 
 /// Lowered RakuAST blocks need the same lexical user-sub view the parser had
 /// while it rewrote syntax such as `emit` inside a `supply` body.

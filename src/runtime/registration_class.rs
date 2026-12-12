@@ -214,6 +214,10 @@ fn delegation_double_slurpy_param() -> ParamDef {
 }
 
 pub(crate) struct ClassDeclModifiers<'a> {
+    /// A `grammar` declaration (`CompiledClassDeclPlan::is_grammar`): with no
+    /// inheritance parent left once its `is` traits are set aside, it
+    /// inherits `Grammar` (#21410). `false` on the synthesized paths.
+    pub(crate) is_grammar: bool,
     pub(crate) class_is_rw: bool,
     pub(crate) is_hidden: bool,
     pub(crate) is_lexical: bool,

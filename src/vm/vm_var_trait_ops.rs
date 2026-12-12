@@ -1114,6 +1114,8 @@ impl Interpreter {
         } else {
             Value::TRUE
         };
+        // The handler's `$v.var` is the scalar's container (#21391).
+        self.cell_scalar_for_user_trait(code, slot, name);
         // Gather the declaration's own initializer value BEFORE any trait
         // dispatch below can replace it (the compiler always emits the
         // initializer's `SetLocal` before this trait op runs — see
@@ -1160,12 +1162,17 @@ impl Interpreter {
         // where the relay actually gets armed-into).
         let saved_writeback_key = self.trait_mod_writeback_key.take();
         self.trait_mod_writeback_key = Some(name.to_string());
+        // The handler runs as at compile time, where `$*PACKAGE` is the
+        // package the declaration is in (`GLOBAL` at the top level).
+        let package = self.current_package();
+        let saved_package_var = self.bind_trait_package(&package);
         let call_result = match self
             .try_imported_trait_mod("trait_mod:<is>", &[var_obj.clone(), named_arg.clone()])
         {
             Some(result) => result,
             None => self.vm_call_function("trait_mod:<is>", vec![var_obj, named_arg]),
         };
+        self.restore_trait_package(saved_package_var);
         self.trait_mod_writeback_key = saved_writeback_key;
         let mixin_writeback = self.trait_mod_writeback_value.take();
         match call_result {

@@ -26,12 +26,9 @@ use crate::ast::{AssignOp, Stmt};
 /// `our` target).
 // Cost: O(s), s = statements of the expansion.
 pub(super) fn split(stmt: &Stmt, prologue: &mut Vec<Stmt>) -> Option<Stmt> {
-    let Stmt::SyntheticBlock(inner) = stmt else {
+    let Stmt::DestructureGroup(inner) = stmt else {
         return None;
     };
-    if !crate::ast::signature_decl::is_destructure_block(inner) {
-        return None;
-    }
     let predecl_count = inner.iter().take_while(|s| is_target_decl(s)).count();
     let mut statics = Vec::with_capacity(predecl_count);
     for member in &inner[..predecl_count] {
@@ -65,7 +62,8 @@ pub(super) fn split(stmt: &Stmt, prologue: &mut Vec<Stmt>) -> Option<Stmt> {
         }
     }
     prologue.extend(statics);
-    Some(Stmt::SyntheticBlock(runtime))
+    // The run-time half is the same declaration with its targets declared.
+    Some(crate::ast::signature_decl::destructure_group(runtime))
 }
 
 /// A target declaration of the expansion: any declaration but the staging

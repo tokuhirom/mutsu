@@ -1,6 +1,6 @@
 //! The rows of `Proc::Async` (ADR-11276 §9.128): `start`, `kill`, `write`,
 //! `print`, `put`, `say`, `close-stdin`, `bind-stdin`, `bind-stdout`,
-//! `bind-stderr`, `ready`, `stdout`, `stderr`, `Supply`, `command`, `started`,
+//! `bind-stderr`, `ready`, `stdout`, `stderr`, `Supply`, `command`, `path`, `started`,
 //! `w`, `pid`, `pty` and `resize-pty`.
 //!
 //! A `Proc::Async` is an instance whose state is its shared attribute cell, so
@@ -83,6 +83,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("stderr", Stderr),
     row!("Supply", Supply),
     row!("command", Command),
+    row!("path", Path),
     row!("started", Started),
     row!("w", W),
     row!("pid", Pid),

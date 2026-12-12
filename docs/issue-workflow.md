@@ -126,6 +126,31 @@ Rules that follow from it:
   you meet the stated goal and see a further worthwhile target, close the issue
   and file a new one for the new goal.
 
+### `perf:*` — what kind of slowness a `todo:perf` issue records
+
+The `todo:perf` queue mixes three different things (user decision, 2026-12-12):
+a measured fact kept for the record, a symptom that broad structural work will
+remove, and a hot spot that needs its own fix. Treating them alike makes the
+queue look like ~120 independent jobs when only part of it is. So every open
+`todo:perf` issue carries **exactly one** of these labels, in addition to
+`todo:perf` (never instead of it):
+
+| Label | Meaning | How it is worked |
+| --- | --- | --- |
+| `perf:record` | **A record of a measured fact**, usually "this distribution's test file is N× slower than rakudo". It names no single cause; it exists so the gap is not forgotten and can be re-measured. | Not worked directly. Re-measure it now and then; close it when its goal is met (often as a side effect of other work), or relabel it once profiling finds a concrete cause: file that cause as its own `perf:bottleneck` / `perf:structural` issue and link it. |
+| `perf:structural` | **Absorbed by structural work.** The cost comes from a broad property of the VM or the call path — instructions per opcode (#8819 and its kin), the general binder / call-path work, env mirroring, container layout — and is expected to vanish as that work lands, without a fix of its own. | Do not fix it in isolation (a local patch would be a band-aid on a path that is being rebuilt). Make it a sub-issue of the carrier issue where one exists, and re-measure it after each carrier slice; close it when its goal is met. |
+| `perf:bottleneck` | **A real, individual bottleneck**: profiling points at one specific mechanism (a per-call re-derivation, an O(n) step, a cache that never hits) that a targeted change can remove. | The `lane:perf` agent's work items. Pick these before the other two. |
+
+- **Classify by the next step, as with the kinds.** Ask "what would close this?":
+  only re-measuring → `perf:record`; finishing a named structural campaign →
+  `perf:structural`; a targeted change at a known spot → `perf:bottleneck`.
+- **The filer sets it.** A new `todo:perf` issue gets its `perf:*` label when it
+  is filed; anyone may relabel as profiling or structural work changes the
+  picture (a `perf:record` that is diagnosed, a `perf:structural` whose
+  carrier landed without fixing it, which makes it a `perf:bottleneck`).
+- It does not replace the goal: a `perf:*` issue of any kind still needs its
+  `## Goal (close condition)` section and closes exactly when that is met.
+
 ### Tier — how much it matters
 
 Assigned by a triage pass over the open backlog, not by the filer. Leave it off
