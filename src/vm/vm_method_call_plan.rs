@@ -44,7 +44,9 @@
 //!   ordinary instance (a user class's, or a runtime mixin type's the lane
 //!   admits: `plain_method_lane_mixin_eligible`), whose only per-instance
 //!   gate input, sigilless-alias metadata on the attribute cell, is
-//!   re-checked on every replay.
+//!   re-checked on every replay; or such a class's type object
+//!   (`vm_method_call_plan_type_object`), which has no attribute cell and
+//!   whose lane key carries `type_object_marker`.
 //! * **Both gates replay it**: the early lane, and the late gate a call the
 //!   early lane refuses reaches (a `VarRef` argument, a `|` spread), whose
 //!   arguments are exactly the tail's.
@@ -358,9 +360,13 @@ impl Interpreter {
         if !args.is_empty() && !self.plain_lane_arg_keys_into(args, &mut arg_keys) {
             return;
         }
-        // The container-request marker is the gate's, not the arguments'.
-        if key.2.last() == Some(&want_ref_marker()) {
+        // The container-request and type-object markers are the gate's, not
+        // the arguments'.
+        if key.2.contains(&want_ref_marker()) {
             arg_keys.push(want_ref_marker());
+        }
+        if target.is_package_value() {
+            arg_keys.push(type_object_marker());
         }
         if arg_keys != key.2 {
             return;
@@ -413,10 +419,11 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<std::sync::Arc<MethodCallPlan>> {
-        let ValueView::Instance { attributes, .. } = target.view() else {
-            return None;
+        let attributes = match target.view() {
+            ValueView::Instance { attributes, .. } => Some(attributes.clone()),
+            ValueView::Package(_) => None,
+            _ => return None,
         };
-        let attributes = attributes.clone();
         // The entry of the tail's prefix that a hit skips and that is not a
         // probe: a native array's retyped answer and `.new` on a built-in
         // instance. A private call is planned by its own dispatch arm
@@ -467,7 +474,7 @@ impl Interpreter {
             cc,
             owner.as_str(),
             target,
-            CallAttrs::Cell(&attributes),
+            attributes.as_ref().map_or(CallAttrs::Empty, CallAttrs::Cell),
             args,
         );
         if !gate.fast || gate.has_rw_params || gate.has_attr_aliases {
@@ -475,6 +482,7 @@ impl Interpreter {
         }
         let receiver = match target.view() {
             ValueView::Instance { class_name, .. } => class_name,
+            ValueView::Package(name) => name,
             _ => return None,
         };
         let lean = super::vm_method_lean_frame::lean_frame_eligible(
@@ -496,8 +504,10 @@ impl Interpreter {
             && super::vm_method_slot_frame::slot_frame_body_ok(def, cc, owner)
             // A CStruct keeps its fields in native memory, which the slot
             // frame's attribute-cell read does not reach.
+            // A type object has no attribute cell: its attribute reads take
+            // the general ops, which raise the type object's error.
             && (!super::vm_method_slot_frame::slot_body_reads_attrs(cc)
-                || self.cstruct_class_name(owner.as_str()).is_none());
+                || (attributes.is_some() && self.cstruct_class_name(owner.as_str()).is_none()));
         // A mixin owner another thread may publish is asked anew per call
         // (`method_body_package` reads `published_mixins`, which no registry
         // write of this interpreter moves).
@@ -526,173 +536,12 @@ impl Interpreter {
             container_params: def.has_container_params(),
             private,
             named_slurpy: Self::method_has_light_named_slurpy(def),
-            kernel: slot_body.as_deref().and_then(|body| {
+            // A kernel reads the receiver's attribute cell.
+            kernel: slot_body.as_deref().filter(|_| attributes.is_some()).and_then(|body| {
                 super::vm_method_kernel::MethodKernel::compile(def, cc, body, owner)
             }),
             slot_body,
             facts,
         }))
-    }
-
-    /// Replay `plan` for a lane hit: the dispatch tail's per-call effects
-    /// around the fast binder, with the resolution and the gate taken from
-    /// the plan. Pushes the call's result.
-    // Cost: O(1) beyond the method body and its binding.
-    pub(super) fn run_method_call_plan(
-        &mut self,
-        code: &CompiledCode,
-        target_name: &str,
-        target: Value,
-        method_sym: Symbol,
-        plan: &MethodCallPlan,
-        args: Vec<Value>,
-    ) -> Result<(), RuntimeError> {
-        let ValueView::Instance {
-            class_name: class_sym,
-            attributes,
-            id: target_id,
-        } = target.view()
-        else {
-            unreachable!("a method-call plan is only looked up for an instance receiver");
-        };
-        let attrs_cell = attributes.clone();
-        // The one per-instance input of the gate (see the module docs), and
-        // a private method's per-call permission check: a caller the private
-        // dispatch arm would refuse takes the whole path, as it did unplanned.
-        if CallAttrs::Cell(&attrs_cell).has_alias_meta()
-            || (plan.private && !self.can_fast_dispatch_private_method_vm(plan.owner.as_str()))
-        {
-            return self.run_plain_method_lane(code, target_name, target, method_sym, args);
-        }
-        // The per-call half of the gate for a container parameter: an
-        // argument this replay cannot bind on the fast binder (a source the
-        // promotion cannot serve) takes the dispatch tail, as the first call
-        // with that shape did.
-        let def = &*plan.def;
-        let cc = def
-            .compiled_code
-            .as_ref()
-            .expect("a planned method is compiled");
-        let mut args = args;
-        if plan.container_params {
-            if !self.method_container_args_light(def, cc, &args) {
-                return self.run_plain_method_lane(code, target_name, target, method_sym, args);
-            }
-            // While the caller's frame is still current, as the tail does.
-            self.promote_method_container_args(def, &mut args);
-        }
-        // An explicit `*%h`'s leftover arguments, checked per call like the
-        // container parameters above; promoted below, once the deferral
-        // frame has recorded the arguments as they arrived.
-        if plan.named_slurpy && !self.method_named_slurpy_args_light(def, &args) {
-            return self.run_plain_method_lane(code, target_name, target, method_sym, args);
-        }
-        // A method kernel answers a closed-arithmetic slot body without a
-        // frame; a bail leaves everything as it was for the frame below.
-        if let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref())
-            && plan.lean
-            && self.slot_frame_entry_ok()
-            && self.lean_args_ok(def, &args)
-            && let Some(value) = self.try_method_kernel(kernel, body, &target, &args)
-        {
-            self.discard_pending_call_arg_sources();
-            self.pending_skip_constraint_recheck = false;
-            self.pending_rw_writeback_sources.clear();
-            self.stack.push(value);
-            return Ok(());
-        }
-        self.dispatch.method_dispatch_pure = false;
-        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "user");
-        let armed = self.arm_raw_invocant_arrival(code, target_name, &target, method_sym, &args);
-        let owner = plan.owner;
-        let pushed_dispatch = loan_env!(
-            self,
-            push_method_dispatch_frame_sym_ref(
-                class_sym,
-                method_sym,
-                &args,
-                &target,
-                Some((owner, def))
-            )
-        );
-        let pushed_dispatch = match pushed_dispatch {
-            Ok(pushed) => pushed,
-            Err(e) => {
-                self.disarm_raw_invocant_arrival(armed);
-                return Err(e);
-            }
-        };
-        // While the caller's frame is still current (`vm_method_named_slurpy`).
-        if plan.named_slurpy {
-            self.promote_method_named_slurpy_args(def, &mut args);
-        }
-        // `arm_multi_method_winner_trust` for a non-multi winner, and
-        // `call_compiled_method_in_unit`'s entry, which clears the rw
-        // writeback list this call's site drains.
-        self.pending_skip_constraint_recheck = false;
-        self.pending_rw_writeback_sources.clear();
-        let empty_fns = CompiledFns::default();
-        let fns_ref = def.compiled_fns.as_deref().unwrap_or(&empty_fns);
-        let method_result = if plan.lean && self.lean_args_ok(def, &args) {
-            // The fast binder's attribute-default registration, for the
-            // frames below (`vm_method_attr_defaults`).
-            self.register_method_attr_var_defaults(
-                owner.as_str(),
-                class_sym.as_str(),
-                plan.attr_defaults,
-                &attrs_cell,
-            );
-            let call = super::vm_method_lean_frame::LeanMethodCall {
-                receiver_class: class_sym,
-                owner_sym: owner,
-                method_sym,
-                method_def: def,
-                cc,
-                compiled_fns: fns_ref,
-                body_package: plan.facts.map(|facts| facts.body_package),
-                can_skip_merge: plan.can_skip_merge,
-                slot_body: plan.slot_body.as_deref(),
-                attr_slots: None,
-            };
-            if plan.slot_frame && self.slot_frame_entry_ok() {
-                self.call_compiled_method_slot(&call, args, target)
-            } else {
-                self.call_compiled_method_lean(&call, args, target)
-            }
-        } else {
-            self.call_compiled_method_fast(
-                class_sym.as_str(),
-                owner,
-                method_sym,
-                def,
-                cc,
-                args,
-                target,
-                fns_ref,
-                MethodFastHints {
-                    can_skip_merge: plan.can_skip_merge,
-                    facts: plan.facts,
-                },
-            )
-        };
-        if pushed_dispatch {
-            self.pop_method_dispatch();
-        }
-        self.pop_method_samewith_context();
-        self.disarm_raw_invocant_arrival(armed);
-        let result = self.finish_compiled_method_mut_call(
-            class_sym,
-            Some(target_id),
-            Some(&attrs_cell),
-            def,
-            method_result,
-        );
-        if let Err(e) = &result
-            && Self::is_method_not_found_error(e)
-        {
-            crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "notfound");
-        }
-        self.stack.push(result?);
-        Ok(())
     }
 }
