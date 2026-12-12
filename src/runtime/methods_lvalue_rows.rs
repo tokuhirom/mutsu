@@ -194,6 +194,9 @@ impl Interpreter {
     /// finds. No match leaves `Nil`, which is immutable (`X::Assignment::RO`).
     // Cost: O(n) to find the element, n = elements, plus the matcher's calls.
     pub(crate) fn lvalue_first(&mut self, call: &LvalueCall<'_>) -> Answer {
+        if Self::is_lazy_tailed_array(call.target) {
+            return Some(self.lvalue_first_lazy(call));
+        }
         let ValueView::Array(items, kind) = call.target.view() else {
             return None;
         };
@@ -213,12 +216,22 @@ impl Interpreter {
     /// `@a.head = $v`: the first element.
     // Cost: O(1) in place, O(n) when the array is rebuilt, n = elements.
     pub(crate) fn lvalue_head(&mut self, call: &LvalueCall<'_>) -> Answer {
+        // A lazy Array's head is its first element once reified (#21183).
+        if Self::is_lazy_tailed_array(call.target)
+            && let Err(err) = self.reify_array_to(call.target, 1)
+        {
+            return Some(Err(err));
+        }
         self.lvalue_end_slot(call, |_| 0)
     }
 
     /// `@a.tail = $v`: the last element.
     // Cost: as [`Self::lvalue_head`].
     pub(crate) fn lvalue_tail(&mut self, call: &LvalueCall<'_>) -> Answer {
+        // A lazy Array has no end to write (rakudo: `Cannot tail a lazy list`).
+        if Self::is_lazy_tailed_array(call.target) {
+            return Some(Err(RuntimeError::cannot_lazy_action("tail")));
+        }
         self.lvalue_end_slot(call, |len| len - 1)
     }
 
@@ -236,6 +249,49 @@ impl Interpreter {
         }
         self.write_array_slot_lvalue(call.target_var, call.target, kind, idx, call.value.clone());
         Some(Ok(call.value.clone()))
+    }
+
+    /// Whether `target` is an `Array` with a not-yet-reified lazy tail
+    /// (`my @l = 1..*`).
+    // Cost: O(1).
+    fn is_lazy_tailed_array(target: &Value) -> bool {
+        target
+            .with_array_inplace(|data, _| data.is_lazy() && !data.lazy_tail_done())
+            .unwrap_or(false)
+    }
+
+    /// [`Self::lvalue_first`] on a lazy Array: reify one element at a time
+    /// until the matcher accepts one, then write it in the live array, as
+    /// `@l[i] = $v` does (#21183). No match ever is the infinite search
+    /// rakudo runs too.
+    // Cost: O(k) elements reified and tested, k = the match's index.
+    fn lvalue_first_lazy(&mut self, call: &LvalueCall<'_>) -> Result<Value, RuntimeError> {
+        let func = call.args.first().cloned();
+        let mut idx = 0;
+        loop {
+            self.reify_array_to(call.target, idx + 1)?;
+            let ValueView::Array(items, kind) = call.target.view() else {
+                return Err(RuntimeError::assignment_ro_value(Value::NIL));
+            };
+            let Some(item) = items.get(idx).cloned() else {
+                return Err(RuntimeError::assignment_ro_value(Value::NIL));
+            };
+            if self
+                .find_first_match_over_items(func.clone(), std::slice::from_ref(&item), false)?
+                .is_some()
+            {
+                Self::check_list_slot_writable(kind, &item)?;
+                self.write_array_slot_lvalue(
+                    call.target_var,
+                    call.target,
+                    kind,
+                    idx,
+                    call.value.clone(),
+                );
+                return Ok(call.value.clone());
+            }
+            idx += 1;
+        }
     }
 
     /// An element of an immutable `List` is writable only when it is a
