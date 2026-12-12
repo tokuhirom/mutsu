@@ -873,7 +873,13 @@ impl Interpreter {
         args: &[Value],
         invocant: &Value,
         boundary_owner: crate::symbol::Symbol,
-    ) -> crate::runtime::MethodResolved {
+    ) -> Result<
+        Option<(
+            crate::symbol::Symbol,
+            std::sync::Arc<crate::runtime::MethodDef>,
+        )>,
+        RuntimeError,
+    > {
         self.refresh_method_caches_for_generation();
         let class_sym = crate::symbol::Symbol::intern(class_name);
         let method_sym = crate::symbol::Symbol::intern(method);
@@ -888,32 +894,36 @@ impl Interpreter {
             let mkey = (class_sym, method_sym, arg_keys);
             if let Some(hit) = self.caches.multi_resolve_cache.get(&mkey) {
                 self.dispatch.dispatch_ambiguous = false;
-                return Ok(hit.as_ref().map(|(owner, def)| (*owner, (**def).clone())));
+                return Ok(hit.clone());
             }
-            let resolved = self.resolve_method_within_boundary(
+            let resolved = self
+                .resolve_method_within_boundary(
+                    class_name,
+                    method,
+                    args,
+                    Some(invocant),
+                    Some(boundary_owner),
+                )?
+                .map(|(owner, def)| (owner, std::sync::Arc::new(def)));
+            // The caller runs the cached `Arc` itself, so the def's lazily
+            // filled memos (`MethodDefSyms`: interned names, binder shapes,
+            // frame plan) are built once, not on a fresh clone per call.
+            if !self.dispatch.dispatch_ambiguous {
+                self.caches
+                    .multi_resolve_cache
+                    .insert(mkey, resolved.clone());
+            }
+            return Ok(resolved);
+        }
+        Ok(self
+            .resolve_method_within_boundary(
                 class_name,
                 method,
                 args,
                 Some(invocant),
                 Some(boundary_owner),
-            )?;
-            if !self.dispatch.dispatch_ambiguous {
-                self.caches.multi_resolve_cache.insert(
-                    mkey,
-                    resolved
-                        .as_ref()
-                        .map(|(owner, def)| (*owner, std::sync::Arc::new(def.clone()))),
-                );
-            }
-            return Ok(resolved);
-        }
-        self.resolve_method_within_boundary(
-            class_name,
-            method,
-            args,
-            Some(invocant),
-            Some(boundary_owner),
-        )
+            )?
+            .map(|(owner, def)| (owner, std::sync::Arc::new(def))))
     }
 
     /// Compile a resolved user method's body on demand when it lacks bytecode,

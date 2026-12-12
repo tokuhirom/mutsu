@@ -1,0 +1,124 @@
+# ADR-21128: A desugaring's identity is typed, not recovered from a `SyntheticBlock`'s shape
+
+- **Status**: Accepted (2026-12-12, option C; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21129#issuecomment-7644524682)
+- **Issue**: [#21128](https://github.com/tokuhirom/mutsu/issues/21128) (reading (A) family 3 of
+  [#15761](https://github.com/tokuhirom/mutsu/issues/15761))
+- **Related**: [ADR-15761](15761-param-placeholders-are-typed.md) (family 1),
+  [ADR-17198](17198-write-through-call-spellings-have-one-definition.md) (family 2, implemented as
+  `Expr::LvalueCall`), [ADR-15334](15334-stage-2-parser-builds-typed-rakuast-nodes.md) Amendments
+  4-5 (`SyntheticBlock` stays as lowering output), [ADR-0137](0137-typed-ast-visitor-for-analyses.md)
+
+## 1. Context
+
+`Stmt::SyntheticBlock(Vec<Stmt>)` is the lowering output for one source construct that becomes
+several statements without a scope of its own: `my $x will begin {...}`, `my ($a, $b) = ...`,
+`my $x := ...` (`[bound VarDecl]`), `my $x is readonly` (`[MarkReadonly, VarDecl]`), a declaration
+with a re-reading tail (`decl_tail`), a loop whose condition declares (`loop_cond_decl`), an
+immediately called sub (`immediate_call`), `my $x += ...` (`decl_compound_assign`), `has $.x
+if ...` (`attribute_modifier`), `temp`/`let` (`temporize`), and others. ADR-15334 keeps the variant
+as lowering output, and that part is not in question.
+
+The debt is on the consumer side. A consumer that needs to know *which* desugaring a block came from
+works it out from the block's shape. Measured on `main` (8af26215c), there are 266 references:
+79 in `src/compiler`, 59 in `src/runtime`, 56 in `src/rakuast`, 60 in `src/ast` (mostly the
+producers, already gathered into one module per desugaring), and 10 in `src/parser`. Examples of
+shape sniffing:
+
+- `[MarkReadonly, VarDecl]` and `inner.last()` checks in `compiler/expr_block.rs` and
+  `compiler/mod.rs`;
+- `[bound VarDecl]` in `compiler/stmt.rs`;
+- `is_will_begin_group` in `runtime/begin_prologue/mod.rs`;
+- `[Stmt::VarDecl { .. } | Stmt::SyntheticBlock(_)]` in `runtime/begin_prologue/nested.rs`;
+- `inner.len() == 1` unwraps in `compiler/helpers_ast_utils.rs`;
+- `SyntheticBlock([head, tail])` in `parser/sink_warn.rs`.
+
+The trouble is the same as with family 2's `__mutsu_assign_*` spellings. The layout of a
+desugaring is known separately by its producer and by each consumer. A producer that changes order
+or adds a statement silently breaks a consumer it cannot find. Two desugarings that happen to share
+a shape are also told apart by luck. Any desugaring that ends `[.., VarDecl]` looks like a
+declaration to a consumer that checks `last()`.
+
+## 2. Options
+
+### Option A: a kind tag on the one variant
+
+`Stmt::SyntheticBlock { kind: SyntheticKind, body: Vec<Stmt> }`, where `SyntheticKind` has one
+value per desugaring plus `Plain`. Consumers match on `kind`, and each producer sets its own kind.
+
+- **Pro**: a mechanical change. Generic code that only flattens a sequence (most compiler arms)
+  keeps a single arm. `Stmt` gets no bigger, apart from one byte.
+- **Con**: the body is still a bare `Vec`. That a `ReadonlyDecl` holds `[MarkReadonly, VarDecl]` is
+  still a convention each reader indexes into (`body[1]`). The kind stops the misidentification,
+  but nothing enforces the layout.
+
+### Option B: a typed variant per desugaring
+
+Each desugaring becomes its own `Stmt` variant with named fields, for example
+`Stmt::DeclTail { head, tail }` and `Stmt::LoopCondDecl { decl, loop_stmt }`, the way family 2
+became `Expr::LvalueCall`.
+
+- **Pro**: the layout is enforced by construction. The `ast_visit::Visit` walker visits the fields
+  by name, so a new field cannot be skipped.
+- **Con**: about a dozen new variants, each needing a compiler arm, a `Visit` arm, a `stable_hash`
+  arm and a RakuAST-view arm. The many sites that only flatten now need one arm per variant, or a
+  shared `as_sequence()` helper. This is the most churn.
+
+### Option C: hybrid (recommended)
+
+Give a typed variant (option B) only to the desugarings whose identity a consumer outside
+`src/ast` needs. Every other expansion stays an untagged `SyntheticBlock`: one construct, several
+statements, which no consumer looks inside except to run it in order. A shared
+`Stmt::as_sequence(&self) -> Option<&[Stmt]>` lets flattening code treat a typed desugaring and a
+plain sequence alike.
+
+- **Pro**: types exactly what is read, and leaves alone what is only executed. Matches ADR-17198's
+  outcome. The plain variant keeps the name ADR-15334 uses.
+- **Con**: the census of which desugarings are "read" must be done first, and it must be kept up:
+  a consumer that starts sniffing a plain sequence reintroduces the debt. A ratchet holds that
+  (below).
+
+### Option D: shared readers only
+
+Keep the variant untyped, but move every shape test into a reader function in the producer's
+`src/ast/<desugaring>.rs` module (`decl_tail::split(&Stmt) -> Option<(&Stmt, &Expr)>`). Consumers
+call the reader. This is ADR-17198's step 2 without its step 3.
+
+- **Pro**: the smallest change. The layout lives in one module.
+- **Con**: identity is still inferred from the shape, so two desugarings with the same shape stay
+  confused. Family 2 found step 2 was not enough and went on to the typed node.
+
+## 3. Recommendation
+
+**Option C**, implemented along ADR-17198's proven route. Option D is its first step, not the end
+state.
+
+## 4. Implementation plan
+
+1. **Census and readers** (option D as a step). For each `SyntheticBlock` match outside `src/ast`,
+   decide which desugaring it recognizes. Replace the inline pattern with a reader in that
+   desugaring's `src/ast` module. The census table (desugaring → consumers) goes in the PR body.
+   Add a ratchet in the `scripts/frontend-debt.d/` pattern: a count of `SyntheticBlock(` *pattern*
+   sites outside `src/ast`, with a lowering-only ceiling.
+2. **Typed variants for the read desugarings.** One PR per desugaring, most-read first. The census
+   should rank them; the expected first ones are the readonly declaration, the bound declaration and
+   the `will`-phaser group. Each PR: the variant with named fields, its producer, `Visit`, the
+   compiler arm (through `as_sequence()` where it only runs the statements in order), the RakuAST
+   view, `stable_hash`, and a precompilation cache-format bump.
+3. **Plain sequences stay `SyntheticBlock`.** Once every reader is gone, the ratchet from slice 1 is
+   at zero. Lower its ceiling to 0, so a new shape test outside `src/ast` fails `make checks`.
+
+Tests: no behaviour changes. Every slice is a refactor gated by the gate's focused suites over what
+it touches (`t/phasers/`, `t/lang/` declaration files, `t/rakuast/`) and by the full roast in CI.
+Each typed variant gets a `#[test]` that its producer builds it and its `.AST` view is unchanged.
+
+Risks:
+
+- A missed consumer keeps matching the old `SyntheticBlock` shape and silently stops firing,
+  because the desugaring is now a different variant. Slice 1's census and ratchet are there to
+  catch that. Grep for the old reader name after each slice.
+- Precompilation caches: each slice bumps the format.
+
+## 5. Open questions
+
+- Should `temporize` (`temp`/`let`), whose expansion has run-time semantics (restore on scope exit),
+  be a typed statement even if no consumer reads it today? The census decides.
