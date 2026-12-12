@@ -1279,7 +1279,7 @@ impl Interpreter {
         // `bind_source_is_own_frame_lexical`), kept before the wrapper is
         // stripped.
         let bind_source_slot = raw_popped.varref_slot();
-        let (mut raw_popped, bind_source) = Self::extract_varref_binding(raw_popped);
+        let (mut raw_popped, mut bind_source) = Self::extract_varref_binding(raw_popped);
         // Read the whole mark-context flag word once and clear every member a
         // store consumes in the same store (`consume_for_store`) -- the flags
         // are packed (`crate::runtime::mark_context`), so this is one load and
@@ -1304,6 +1304,10 @@ impl Interpreter {
         let scalar_bind = marks.scalar_bind();
         let param_raw_bind = marks.param_raw_bind();
         let array_share = marks.array_share();
+        // `my $x := @a[$i]` names no source variable (see the helper).
+        if Self::scalar_index_bind_names_no_source(scalar_bind, &raw_popped, &bind_source) {
+            bind_source = None;
+        }
         // ADR-0040's store boundary, Proxy half: `=` reads its RHS in value
         // context, so a `Proxy` assigned INTO a container is FETCHed and the
         // plain value is what lands. Every bind flavour is exempt — `:=`
