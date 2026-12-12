@@ -92,6 +92,40 @@ impl Interpreter {
         })
     }
 
+    /// The value `target.method()` answers when `target` is an instance and
+    /// `method` its plain generated public accessor (every gate of
+    /// [`Self::try_early_accessor_lane`] passes), read straight from the
+    /// attribute map; `None` when the general method call must run. For a
+    /// runtime builtin that calls the accessor on a value it already holds
+    /// (`$obj.h<k> = v` reads `$obj.h` first).
+    // Cost: O(1) — a few tag tests and one memo lookup, plus the read.
+    pub(crate) fn try_plain_accessor_value(
+        &mut self,
+        target: &Value,
+        method_sym: Symbol,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if self.accessor_ref_pending
+            || self.has_any_wrap_chains()
+            || crate::runtime::find_method_intercept::any_user_find_method()
+            || target.is_lazy_match_value()
+        {
+            return None;
+        }
+        let method = method_sym.as_str();
+        if matches!(method, "take" | "message") || Self::is_sequence_role_method(method) {
+            return None;
+        }
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return None;
+        };
+        if class_name == crate::sym!("Attribute")
+            || !self.accessor_read_is_plain(class_name, method_sym)
+        {
+            return None;
+        }
+        self.try_fast_accessor_read(target, method_sym, &[], false, false, false)
+    }
+
     /// A 0-arg plain call (`self.name`, `$obj.x`) whose receiver is an
     /// instance and whose name is a plain public accessor of its class, read
     /// before the general `CallMethod` preamble.

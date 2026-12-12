@@ -180,6 +180,13 @@ impl Interpreter {
                 };
             }
             selected
+        } else if method_args.is_empty()
+            && let Some(read) =
+                self.try_plain_accessor_value(&target, crate::symbol::Symbol::intern(&method))
+        {
+            // A plain generated accessor answers the attribute itself, as the
+            // general call below would after its dispatch preamble.
+            read?
         } else {
             self.call_method_with_values(target.clone(), &method, method_args.clone())?
         };
@@ -609,11 +616,16 @@ impl Interpreter {
             // `has Hash $.h` that holds a Hash constrains the attribute itself
             // (EEL's `has Hash $.captures`, #16888).
             let elements_typed = tc.is_some()
-                && self
-                    .collect_class_attributes(&class_name.resolve())
-                    .iter()
-                    .find(|attr| attr.name == method)
-                    .is_none_or(|attr| matches!(attr.sigil, '%' | '@'));
+                && match self.find_public_class_attribute(class_name.as_str(), &method) {
+                    // The accessor's own attribute, found without cloning the
+                    // class's attribute list.
+                    Some(attr) => matches!(attr.sigil, '%' | '@'),
+                    None => self
+                        .collect_class_attributes(&class_name.resolve())
+                        .iter()
+                        .find(|attr| attr.name == method)
+                        .is_none_or(|attr| matches!(attr.sigil, '%' | '@')),
+                };
             if (is_hash_attr || is_array_attr)
                 && elements_typed
                 && let Some(ref type_constraint) = elem_tc
