@@ -353,6 +353,18 @@ mod tests {
     }
 
     #[test]
+    fn native_node_refuses_type_object_store() {
+        let mut node = ArrayData::new(vec![Value::int(3)]);
+        node.value_type = Some("int".to_string());
+        let int_type = Value::package(crate::symbol::Symbol::intern("Int"));
+        let refused = node
+            .store_elem(0, int_type.clone(), ArrayKind::Array, no_nominal)
+            .unwrap_err();
+        assert_eq!(refused.got, int_type);
+        assert_eq!(node[0], Value::int(3));
+    }
+
+    #[test]
     fn store_past_end_leaves_holes_and_decays() {
         let mut node = ArrayData::new(vec![]);
         node.store_elem(2, Value::NIL, ArrayKind::Array, no_nominal)
