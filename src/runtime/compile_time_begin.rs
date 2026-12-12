@@ -244,7 +244,8 @@ impl Interpreter {
                         Some(
                             crate::parser::ScopeVarReach::Plain(_)
                             | crate::parser::ScopeVarReach::Typed(..)
-                            | crate::parser::ScopeVarReach::Defaulted(..),
+                            | crate::parser::ScopeVarReach::Defaulted(..)
+                            | crate::parser::ScopeVarReach::Constant(_),
                         ) => true,
                         Some(crate::parser::ScopeVarReach::Param(ty)) => !(name.starts_with('&') && ty.is_some()),
                         _ => false,
@@ -455,7 +456,11 @@ impl Interpreter {
         let scope_declares_var = |name: &str| {
             program_nested && unit.inner_names.iter().any(|inner| inner == name)
         };
+        let scope_constant = |name: &str| {
+            program_nested && matches!(scope_var(name), Some(crate::parser::ScopeVarReach::Constant(_)))
+        };
         let reach = crate::runtime::begin_prologue::UnitReach {
+            scope_constant: &scope_constant,
             imported: &imported,
             package_sub: &package_sub,
             package_var: &package_var,
@@ -832,6 +837,8 @@ impl Interpreter {
                 } else if (nested && !program_nested) || scope_copy(name) {
                     match scope_var(name) {
                         Some(crate::parser::ScopeVarReach::Plain(left)) => left.clone(),
+                        // A term constant holds its value (#20758).
+                        Some(crate::parser::ScopeVarReach::Constant(value)) => Some(value.clone()),
                         // A typed one starts from its typed container, which
                         // what a `BEGIN` leaves in it keeps.
                         Some(crate::parser::ScopeVarReach::Typed(ty, left)) => {
@@ -1257,8 +1264,12 @@ impl Interpreter {
             // `GLOBAL::<$x>` names it (ADR-20414 B1).
             // (An `our @a` or `%h` publishes the container the unit adopts
             // when its declaration runs.)
-            // A constant is the unit's to declare: nothing is left for it.
-            if !nested && is_unit_own_parse() && crate::parser::unit_constant(&name) {
+            // A constant is the unit's (or its scope's) to declare: nothing
+            // is left for it.
+            if (!nested && is_unit_own_parse() && crate::parser::unit_constant(&name))
+                || (program_nested
+                    && matches!(scope_var(&name), Some(crate::parser::ScopeVarReach::Constant(_))))
+            {
                 match previous {
                     Some(previous) => {
                         self.env.insert(name, previous);
