@@ -460,8 +460,9 @@ pub(in crate::parser) fn register_use_exports(
 pub(in crate::parser) fn register_loaded_use_exports(
     module: &str,
     import_tags: Option<&[String]>,
+    site: u32,
 ) -> Vec<String> {
-    capture_imported_functions(|| super::register_loaded_unit_facts(module, import_tags))
+    capture_imported_functions(|| super::register_loaded_unit_facts(module, import_tags, site))
 }
 
 /// Register the routines a slang activation reported for its `use`

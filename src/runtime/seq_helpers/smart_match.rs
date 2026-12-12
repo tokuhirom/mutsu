@@ -2408,6 +2408,10 @@ impl Interpreter {
         rhs_elem: &Value,
         err: &mut Option<RuntimeError>,
     ) -> bool {
+        // A list element written as a variable (`($, Bool)`, `($type, ...)`)
+        // is its container; the matcher is the value it holds, as for a
+        // top-level `$x ~~ $type`.
+        let rhs_elem = &rhs_elem.unwrap_varref().deref_container();
         crate::vm::vm_smart_match::pure_smart_match(lhs_elem, rhs_elem)
             .unwrap_or_else(|| self.smart_match_into(lhs_elem, rhs_elem, err))
     }

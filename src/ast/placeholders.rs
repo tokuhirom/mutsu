@@ -96,6 +96,7 @@ fn is_compile_time_declaration(stmt: &Stmt) -> bool {
         stmt,
         Stmt::EnumDecl { .. }
             | Stmt::HasDecl { .. }
+            | Stmt::LanguageVersion { .. }
             | Stmt::Use { .. }
             | Stmt::No { .. }
             | Stmt::Need { .. }

@@ -65,7 +65,7 @@ fn contains_dispatch_leaf_seen(
     if depth > MAX_DEPTH {
         return false;
     }
-    if needs_raku_dispatch(value) {
+    if needs_raku_dispatch(value) || (depth > 0 && is_typed_aggregate(value)) {
         return true;
     }
     if let Some(id) = container_id(value)
@@ -119,6 +119,19 @@ fn contains_dispatch_leaf_seen(
             None => false,
         },
     }
+}
+
+/// Whether `value` is an `Array`/`Hash` with a declared element type
+/// (`Array[Int]`, `Hash[Int]`). Nested inside another aggregate it renders
+/// with its type (`(Array[Int].new(1, 2), 1)`), which only the interpreter's
+/// typed-container rendering (`Interpreter::typed_container_raku`) knows, so
+/// it is a leaf the walk dispatches. The aggregate being rendered is not its
+/// own leaf: its `.raku` row renders it.
+// Cost: O(1), an embedded-metadata read.
+fn is_typed_aggregate(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_))
+        && crate::runtime::embedded_container_type_info(value)
+            .is_some_and(|info| !matches!(info.value_type.as_str(), "" | "Any" | "Mu"))
 }
 
 /// Whether `value` is a *container* holding a leaf whose `.raku` needs method
@@ -179,8 +192,24 @@ impl Interpreter {
         active: &mut Vec<usize>,
         depth: usize,
     ) -> Value {
+        if depth > MAX_DEPTH {
+            return value.clone();
+        }
+        // A typed container inside the one being rendered keeps its type. Its
+        // element `Scalar` adds no `$`: a typed array never shows one, and a
+        // typed hash shows one only when itemized, which its own rendering
+        // reads from the hash.
+        if depth > 0 {
+            let inner = match value.view() {
+                ValueView::Scalar(inner) => inner.clone(),
+                _ => value.clone(),
+            };
+            if let Some(text) = self.typed_aggregate_raku(&inner) {
+                return raku_raw_iterable(text);
+            }
+        }
         // A subtree with nothing to dispatch is shared as-is.
-        if depth > MAX_DEPTH || !contains_dispatch_leaf(value) {
+        if !contains_dispatch_leaf(value) {
             return value.clone();
         }
         // A container that is its own ancestor is left for `raku_value`'s cycle
@@ -220,9 +249,20 @@ impl Interpreter {
             ValueView::Array(data, kind) => {
                 let mut rebuilt = ArrayData::clone(&data);
                 let items = rebuilt.take_items();
+                // A real array's element is rendered as an element, without
+                // a hash's `$` (`raku_value_as_element`); a typed hash leaf
+                // is rendered here, so it is handed over de-itemized.
+                let real = kind.is_real_array();
                 *rebuilt.items_mut() = items
                     .iter()
-                    .map(|item| self.expand_raku_leaves(item, active, depth + 1))
+                    .map(|item| {
+                        let item = if real {
+                            Self::typed_hash_as_element(item)
+                        } else {
+                            item.clone()
+                        };
+                        self.expand_raku_leaves(&item, active, depth + 1)
+                    })
                     .collect();
                 Value::array_with_kind(crate::gc::Gc::new(rebuilt), kind)
             }
@@ -427,6 +467,11 @@ impl Interpreter {
                 &Value::scalar(raw),
             ));
         }
+        // A typed container holding another one renders with its own type;
+        // its elements go through `raku_element_repr`.
+        if let Some(text) = self.typed_aggregate_raku(target) {
+            return Some(text);
+        }
         if !container_needs_raku_dispatch(target) {
             return None;
         }
@@ -439,7 +484,41 @@ impl Interpreter {
     /// Render one element for `.raku` with leaf dispatch applied (used by the
     /// typed-container `.raku` paths, which build their own outer text).
     pub(crate) fn raku_element_repr(&mut self, value: &Value) -> String {
+        if let Some(text) = self.typed_aggregate_raku(value) {
+            return text;
+        }
         let expanded = self.expand_raku_leaves(value, &mut Vec::new(), 0);
         crate::builtins::methods_0arg::raku_repr::raku_value(&expanded)
+    }
+
+    /// A typed hash element of a real array (or its element `Scalar`),
+    /// de-itemized: an array element renders without a hash's `$`, as
+    /// `raku_value_as_element` renders an untyped one. Any other item as is.
+    // Cost: O(1).
+    fn typed_hash_as_element(item: &Value) -> Value {
+        let inner = match item.view() {
+            ValueView::Scalar(inner) => inner.clone(),
+            _ => item.clone(),
+        };
+        if matches!(inner.view(), ValueView::Hash(_))
+            && is_typed_aggregate(&inner)
+            && inner.hash_is_itemized()
+        {
+            return inner.with_hash_itemized(false);
+        }
+        item.clone()
+    }
+
+    /// The `.raku` of a typed `Array`/`Hash` ([`is_typed_aggregate`]), or
+    /// `None` for any other value.
+    // Cost: as `Interpreter::typed_container_raku`.
+    fn typed_aggregate_raku(&mut self, value: &Value) -> Option<String> {
+        if !is_typed_aggregate(value) {
+            return None;
+        }
+        match self.typed_container_raku(value)? {
+            Ok(text) => Some(text.to_string_value()),
+            Err(_) => None,
+        }
     }
 }

@@ -147,6 +147,7 @@ impl Interpreter {
             }
         };
         self.add_lib_paths(&Value::str(spec.clone()))?;
+        self.publish_repo_chain_head();
         self.module.used_repository_specs.push(spec);
         Ok(repo)
     }

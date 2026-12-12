@@ -825,15 +825,8 @@ impl Interpreter {
                 let scalar = !name.starts_with('@') && !name.starts_with('%');
                 if scalar && !self.is_value_share_slot(&name, current.as_ref()) {
                     let arc = arc.clone();
-                    // `.values` on a mutable QuantHash yields a dedicated
-                    // weight reference.  It deliberately cannot use an
-                    // ordinary element cell: setting a weight to zero removes
-                    // the key.  Keep generic callback producers (notably
-                    // `.values.map({ $_ = ... })`) on the normal cell path,
-                    // but route their store through the QuantHash operation.
-                    if let Some(weight) = crate::value::quanthash_weight_ref(&arc) {
-                        Self::quanthash_set_weight_in_cell(&weight.source, &weight.key, &val)?;
-                    }
+                    // A `.values` weight cell routes its store through the
+                    // QuantHash in `coerce_container_cell_store`.
                     let val = self.coerce_container_cell_store(&arc, val)?;
                     Value::store_through_cell(&arc, &val);
                     self.stack.push(val);

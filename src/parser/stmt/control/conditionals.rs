@@ -144,7 +144,7 @@ pub(crate) fn topic_clause_block<'a>(
 ) -> PResult<'a, ParsedBlock> {
     let start = input;
     let (rest, params) = if input.starts_with("->") || input.starts_with("<->") {
-        let (r, (name, def, params, _, _, _)) = parse_for_params(input)?;
+        let (r, (name, def, params, _, rw_block, _)) = parse_for_params(input)?;
         if let Some(several) = several
             && !params.is_empty()
         {
@@ -154,7 +154,7 @@ pub(crate) fn topic_clause_block<'a>(
             r,
             BlockParams::Topic {
                 name,
-                def: def.map(Box::new),
+                def: def.map(|pd| Box::new(rw_block_param(pd, rw_block))),
             },
         )
     } else {
@@ -194,4 +194,15 @@ pub(crate) fn unless_stmt(input: &str) -> PResult<'_, Stmt> {
     let stmt = super::parsed_block::finish(crate::ast::parsed::ParsedStmt::Conditional(node))
         .map_err(|error| PError::fatal(error.message.into_owned()))?;
     Ok((rest, stmt))
+}
+
+/// A `<->` pointy block's parameter is `is rw` unless it says `is copy` or
+/// `is rw` itself (`with $x <-> $y { $y = 7 }` writes `$x`, #20643). Shared
+/// by every control statement whose block takes one topic parameter.
+// Cost: O(t), t = traits of the parameter.
+pub(crate) fn rw_block_param(mut pd: ParamDef, rw_block: bool) -> ParamDef {
+    if rw_block && !pd.traits.iter().any(|t| t == "rw" || t == "copy") {
+        pd.traits.push("rw".to_string());
+    }
+    pd
 }

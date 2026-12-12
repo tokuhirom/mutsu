@@ -111,7 +111,7 @@ impl Interpreter {
         let scope = self.caller_scope(depth);
         let packages: Vec<Symbol> = scope.packages().collect();
         let mut names: Vec<String> = Vec::new();
-        for key in self.routines().functions.keys() {
+        for key in self.routines().functions.keys_all() {
             let Some((package, tail)) = crate::qualified::split_qualified(*key) else {
                 continue;
             };

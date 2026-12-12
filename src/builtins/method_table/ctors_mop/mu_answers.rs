@@ -29,8 +29,8 @@ macro_rules! row {
 }
 
 pub(super) static ROWS: &[MethodRow] = &[
-    row!("so", Handler::Pure(so)),
-    row!("not", Handler::Pure(not)),
+    row!("so", Handler::InterpPureFirst(so_pure, so_interp)),
+    row!("not", Handler::InterpPureFirst(not_pure, not_interp)),
     row!("is-lazy", Handler::Narrow(is_lazy)),
     row!(
         "item",
@@ -64,6 +64,47 @@ pub(crate) fn so(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError>
 pub(crate) fn not(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     handle_failure(target);
     Ok(Value::truth(!target.truthy()))
+}
+
+/// The pure half of `Mu.so`: every receiver but a regex, whose truth is a
+/// match against its topic and needs the interpreter (`Regex.Bool`).
+// Cost: O(1).
+fn so_pure(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    (!crate::runtime::Interpreter::is_boolifying_regex(target)).then(|| so(target, args))
+}
+
+/// The interpreter half of `Mu.so`: a regex asks `Regex.Bool`'s routine.
+// Cost: O(m) for a regex, m = one match against its topic; O(1) otherwise.
+fn so_interp(
+    interp: &mut crate::runtime::Interpreter,
+    target: &Value,
+    args: &[Value],
+    _named: crate::builtins::method_table::Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    if crate::runtime::Interpreter::is_boolifying_regex(target) {
+        return Some(Ok(Value::truth(interp.regex_bool(target, false))));
+    }
+    Some(so(target, args))
+}
+
+/// The pure half of `Mu.not`, as [`so_pure`].
+// Cost: O(1).
+fn not_pure(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    (!crate::runtime::Interpreter::is_boolifying_regex(target)).then(|| not(target, args))
+}
+
+/// The interpreter half of `Mu.not`, as [`so_interp`].
+// Cost: O(m) for a regex, m = one match against its topic; O(1) otherwise.
+fn not_interp(
+    interp: &mut crate::runtime::Interpreter,
+    target: &Value,
+    args: &[Value],
+    _named: crate::builtins::method_table::Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    if crate::runtime::Interpreter::is_boolifying_regex(target) {
+        return Some(Ok(Value::truth(!interp.regex_bool(target, false))));
+    }
+    Some(not(target, args))
 }
 
 /// `Mu.is-lazy`: whether the receiver produces its values on demand without

@@ -397,7 +397,7 @@ impl Interpreter {
         let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
-        let mut explicit_from_method = false;
+        let mut explicit_origin = crate::value::ReturnOrigin::Routine;
         let mut fail_bypass = false;
         let polls = crate::vm::vm_poll::DispatchPolls::enter(&cf.code);
         let frame_caller_code = self.current_code;
@@ -462,7 +462,7 @@ impl Interpreter {
                         result = Err(e);
                         break;
                     }
-                    explicit_from_method = e.from_method_return();
+                    explicit_origin = e.return_origin();
                     let ret_val = e.return_value.unwrap();
                     explicit_return = Some(ret_val.clone());
                     self.stack.truncate(saved_stack_depth);
@@ -807,9 +807,7 @@ impl Interpreter {
                 let base_result = if let Some(v) = explicit_return {
                     let mut e = RuntimeError::new("return");
                     e.return_value = Some(v);
-                    if explicit_from_method {
-                        e.set_from_method_return();
-                    }
+                    e.set_return_origin(explicit_origin);
                     Err(e)
                 } else if effective_return_spec.is_some() {
                     // An explicit `return` hands its Proxy on unfetched (rakudo

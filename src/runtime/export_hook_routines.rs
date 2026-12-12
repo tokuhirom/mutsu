@@ -24,7 +24,7 @@ impl Interpreter {
     ) -> Vec<(crate::symbol::Symbol, Arc<FunctionDef>)> {
         self.routines()
             .functions
-            .iter()
+            .iter_all()
             .filter(|(k, _)| Self::is_export_routine_key(&k.resolve()))
             .map(|(k, def)| (*k, def.clone()))
             .collect()
@@ -62,7 +62,7 @@ impl Interpreter {
         let keys: Vec<crate::symbol::Symbol> = self
             .routines()
             .functions
-            .keys()
+            .keys_all()
             .filter(|k| Self::is_export_routine_key(&k.resolve()))
             .copied()
             .collect();

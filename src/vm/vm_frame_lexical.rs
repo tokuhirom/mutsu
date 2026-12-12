@@ -393,6 +393,10 @@ impl Interpreter {
         call_has_named: bool,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
+        // The declaring activation a TRIR caller handed over is for the TRIR
+        // door below alone: taken now, so no other code that runs first (a
+        // wrap chain, an autothreaded call) can inherit it.
+        let inherited_activation = self.trir.pending_activation.take();
         // A wrapped routine runs its wrap chain, which lives on the routine
         // itself (ADR-20889 W1).
         if self.any_routine_wrapped()
@@ -428,7 +432,12 @@ impl Interpreter {
         if !call_has_named
             && cf.trir.is_some()
             && (!cf.param_defs.is_empty() || Self::zero_param_trir_ok(cf))
-            && let Some(result) = self.try_call_trir_values(cf, &args, code, compiled_fns, true)
+            && let Some(result) = {
+                self.trir.pending_activation = inherited_activation;
+                let r = self.try_call_trir_values(cf, &args, code, compiled_fns, true);
+                self.trir.pending_activation = None;
+                r
+            }
         {
             return self.maybe_fetch_rw_proxy(result?, !cf.returns_container());
         }

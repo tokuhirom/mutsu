@@ -1135,7 +1135,11 @@ impl Value {
             }
             // Rakudo's `Mu.Str` on a plain instance is `Name<identity>`: distinct
             // objects stringify (and so `eq`) differently even with equal attributes.
-            ValueView::Instance { class_name, id, .. } => format!("{}<{}>", class_name, id),
+            // A storage name (a lexical class's `K\0<id>`, a role pun's `R\0pun`)
+            // shows its user-facing spelling, as `.^name` does.
+            ValueView::Instance { class_name, id, .. } => {
+                format!("{}<{}>", user_facing_type_name(class_name.as_str()), id)
+            }
             ValueView::Junction { kind, values } => {
                 let kind_str = match kind {
                     JunctionKind::Any => "any",

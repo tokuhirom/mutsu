@@ -8805,6 +8805,11 @@ pub(crate) struct CompiledCode {
     /// binding cell, so a rebind made inside one closure is seen by the frame
     /// and by every sibling closure over the same variable.
     pub(crate) free_var_rebinds: Vec<Symbol>,
+    /// This code's static descriptor: its name, an identity, and the
+    /// descriptor of the code it was declared in (ADR-21159). `None` only for
+    /// a chunk built outside the compiler (a hand-built or decoded-empty
+    /// chunk); `nqp::p6staticouter` then answers null.
+    pub(crate) static_info: Option<std::sync::Arc<crate::static_code_info::StaticCodeInfo>>,
     /// Lazily-built `Symbol` sets over [`free_var_syms`](Self::free_var_syms)
     /// and [`locals_sym`](Self::locals_sym), for `capture_closure_env`'s
     /// membership tests. Both are pure functions of the chunk, but the capture
@@ -9586,6 +9591,7 @@ impl CompiledCode {
             numeric_operand_names: Vec::new(),
             interp_part_names: Vec::new(),
             free_var_rebinds: Vec::new(),
+            static_info: None,
             free_var_sym_set: std::sync::OnceLock::new(),
             local_sym_set: std::sync::OnceLock::new(),
             mentioned_name_set: std::sync::OnceLock::new(),
