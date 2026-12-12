@@ -135,6 +135,26 @@ impl BacktraceText {
     }
 }
 
+/// Where a return signal came from, which decides what an explicit return
+/// value means to a routine with a definite return value (`sub f(--> 42)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReturnOrigin {
+    /// A `return` statement of the routine's own block (or any return of a
+    /// routine without a definite return value). A bare one yields the
+    /// definite value.
+    #[default]
+    Routine,
+    /// A `return` nested in an inner block (or a closure): rakudo's
+    /// `return` sub, which returns its argument -- `Nil` stays `Nil` instead
+    /// of becoming the definite value, and any other value is returned as
+    /// is (#20539).
+    Nested,
+    /// The `.return` method. Only the method form checks the enclosing
+    /// routine's definite return value at run time (rakudo's `Mu.return` →
+    /// `check-signature`); a `return X` from a nested block just returns `X`.
+    Method,
+}
+
 #[derive(Debug, Default)]
 pub struct RuntimeErrorCold {
     /// The other compile-time errors reported together with this one, in
@@ -162,11 +182,6 @@ pub struct RuntimeErrorCold {
     /// routine (`OpCode::Fail`): it returns from that routine, so a CATCH
     /// between the two lets it through (`vm_try_catch_ops`).
     pub fail_in_routine_body: bool,
-    /// The return signal came from the `.return` method rather than the
-    /// `return` routine. Only the method form checks the enclosing routine's
-    /// definite return value at run time (rakudo's `Mu.return` →
-    /// `check-signature`); a `return X` from a nested block just returns `X`.
-    pub from_method_return: bool,
     /// The error was thrown by a downstream tap callback while an `emit` was
     /// delivering to it (`runtime::supply_emit_frame::emit_to_supply`). It
     /// belongs to the consumer, not to the `supply` block that emitted: the
@@ -275,6 +290,9 @@ pub struct RuntimeError {
     /// `leave_callable_id`/`leave_routine`/`label`), so it cannot live in the
     /// single-signal `control` enum and stays a separate flag.
     pub is_leave: bool,
+    /// Where a return signal came from (see `ReturnOrigin`). Kept inline
+    /// (it fits the padding beside the flags) so stamping one costs nothing.
+    pub return_origin: ReturnOrigin,
     pub label: Option<String>,
     /// Structured exception object (e.g. X::AdHoc, X::Promise::Vowed)
     pub exception: Option<Box<Value>>,
@@ -304,6 +322,7 @@ impl RuntimeError {
             control: None,
             fail_handled: false,
             is_leave: false,
+            return_origin: ReturnOrigin::Routine,
             label: None,
             exception: None,
             cold: None,
@@ -369,8 +388,9 @@ impl RuntimeError {
     pub fn from_downstream_tap(&self) -> bool {
         self.cold.as_ref().is_some_and(|c| c.from_downstream_tap)
     }
-    pub fn from_method_return(&self) -> bool {
-        self.cold.as_ref().is_some_and(|c| c.from_method_return)
+    // Cost: O(1).
+    pub fn return_origin(&self) -> ReturnOrigin {
+        self.return_origin
     }
     pub fn container_name(&self) -> Option<&str> {
         self.cold.as_ref().and_then(|c| c.container_name.as_deref())
@@ -458,8 +478,9 @@ impl RuntimeError {
     pub(crate) fn set_from_downstream_tap(&mut self) {
         self.cold_mut().from_downstream_tap = true;
     }
-    pub(crate) fn set_from_method_return(&mut self) {
-        self.cold_mut().from_method_return = true;
+    // Cost: O(1).
+    pub(crate) fn set_return_origin(&mut self, origin: ReturnOrigin) {
+        self.return_origin = origin;
     }
     pub(crate) fn set_container_ref(&mut self, v: Option<(String, Option<u32>)>) {
         let cold = self.cold_mut();
@@ -796,6 +817,7 @@ impl RuntimeError {
             control: None,
             fail_handled: false,
             is_leave: false,
+            return_origin: ReturnOrigin::Routine,
             label: None,
             exception: None,
         }

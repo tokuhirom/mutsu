@@ -244,6 +244,7 @@ impl Compiler {
             &effective_param_defs,
             body,
             is_rw,
+            return_type,
         );
         cc.compute_may_capture_outer_vars();
         cc.compute_needs_env_sync();

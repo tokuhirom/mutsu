@@ -1160,6 +1160,7 @@ mod literal_index_assign;
 mod method_body_captures;
 mod pending_dynamics;
 pub(crate) mod readonly_return_params;
+mod routine_block_return;
 mod self_reading_container_decl;
 mod short_circuit;
 mod stash_entry_var;
@@ -1684,6 +1685,15 @@ pub(crate) struct Compiler {
     /// Whether we are compiling inside a routine (sub/method). `return` outside
     /// a routine must throw X::ControlFlow::Return instead of normal return.
     pub(crate) is_routine: bool,
+    /// Whether the statement being compiled belongs to the routine's own
+    /// block rather than to an inner block (#20539). Set for a routine body's
+    /// top-level statements; a statement that opens a block clears it for
+    /// what it contains, a statement modifier (`return if $x`) keeps it.
+    pub(crate) routine_top_stmt: bool,
+    /// Whether this routine has a definite return value other than `Nil`
+    /// (`sub f(--> 42)`), so a `return` nested in an inner block must not be
+    /// read as the routine's own bare `return` (#20539).
+    pub(crate) definite_return_marks_nested: bool,
     /// Whether a compilation unit's tail value is discarded instead of being
     /// delivered through `$_` (`SetTopic`, the mainline/EVAL result
     /// convention). Set for a `gather` body: its value is its `take`s, and it
@@ -2474,6 +2484,8 @@ impl Compiler {
             hoisted_dynamic_decls: std::collections::HashSet::new(),
             callframe_block_depth: 0,
             is_routine: false,
+            routine_top_stmt: false,
+            definite_return_marks_nested: false,
             unit_tail_discards: false,
             unit_tail_on_stack: false,
             parse_time_begin_unit: false,
