@@ -39,7 +39,7 @@ impl Interpreter {
         // not its capped backing length. Route to the same coercion `.Numeric`
         // uses so `+(Inf..Inf)` is `Inf` rather than `1`.
         if val.is_range() {
-            let result = self.call_method_with_values(val, "Numeric", vec![])?;
+            let result = self.try_compiled_method_or_interpret(val, "Numeric", vec![])?;
             self.stack.push(result);
             return Ok(());
         }
