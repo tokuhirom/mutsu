@@ -1,6 +1,6 @@
 # ADR-11504: The last four `nqp::` ops — `forceouterctx`, the profiler pair and `p6staticouter`'s ownership
 
-- **Status**: Proposed (2026-12-12)
+- **Status**: Accepted (2026-12-12, 1-A, 2-A, 3-B; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21116#issuecomment-7644524005)
 
 ## 1. Context
 
