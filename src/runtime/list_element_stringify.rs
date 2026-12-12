@@ -77,7 +77,7 @@ impl crate::Interpreter {
                 .as_list_items_with_hyper()
                 .is_some_and(|items| items.iter().any(Self::element_needs_interpreter)),
             // `Pair.Str` is `$!key.Str ~ "\t" ~ $!value.Str` (#21221).
-            ValueView::Pair(..) | ValueView::ValuePair(..) => Self::pair_chain_needs_interpreter(&value),
+            ValueView::Pair(..) | ValueView::ValuePair(..) => Self::pair_chain_needs_interpreter(value),
             _ => false,
         }
     }
@@ -191,7 +191,7 @@ impl crate::Interpreter {
                     .unwrap_or_default();
                 Ok(Value::seq(self.resolve_elements(items.iter())?))
             }
-            ValueView::Pair(..) | ValueView::ValuePair(..) => self.resolve_pair_chain_str(&value),
+            ValueView::Pair(..) | ValueView::ValuePair(..) => self.resolve_pair_chain_str(value),
             _ => Ok(value.clone()),
         }
     }
