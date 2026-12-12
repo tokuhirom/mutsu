@@ -972,13 +972,19 @@ impl Interpreter {
                             && !name.starts_with(['@', '%', '&'])
                             && !crate::qualified::is_qualified_str(name) =>
                     {
-                        let cell = self.capture_rw_arg_cell(
-                            code,
-                            name.trim_start_matches('$'),
-                            val.deref_container(),
-                            None,
-                        );
+                        let bare = name.trim_start_matches('$');
+                        let cell =
+                            self.capture_rw_arg_cell(code, bare, val.deref_container(), None);
                         if cell.is_container_ref() {
+                            cell
+                        } else if !code.locals.iter().any(|n| n == bare)
+                            && let Some(cell) = self.capture_outer_scalar_cell(bare)
+                        {
+                            // A captured outer lexical (the bind runs in a
+                            // closure or sub) has no slot here: its container
+                            // is the env entry, promoted to a shared cell, so
+                            // a later write in the declaring frame shows
+                            // through the object (#21072).
                             cell
                         } else {
                             val_arg

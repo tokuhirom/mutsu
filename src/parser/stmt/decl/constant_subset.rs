@@ -555,9 +555,11 @@ fn inline_subset_term_scoped(input: &str, anon: bool) -> PResult<'_, Expr> {
 /// declaration (ADR-20414): the value it gave, or the replay of the unit
 /// variables it reached followed by that value. A literal, a type alias (a
 /// bare type name, which the compiler resolves as an alias), a variable
-/// (whose container the constant binds), a regex (whose value the RakuAST
-/// frontend does not spell as a literal yet, #20558) and an initializer the
-/// loader does not take stay as they are, for the BEGIN-time prologue.
+/// (whose container the constant binds), a regex and an initializer the
+/// loader does not take stay as they are, for the BEGIN-time prologue. (The
+/// RakuAST frontend carries a regex a parse-time run leaves since #20558;
+/// `t/control/begin-time-region-unwind.t` still uses a regex constant as its
+/// prologue effect.)
 // Cost: O(n) besides the run, n = size of `expr`.
 fn constant_value_at_parse(
     input: &str,

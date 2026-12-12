@@ -712,6 +712,12 @@ impl Interpreter {
         let ValueView::LazyList(ll) = v.view() else {
             return None;
         };
+        // A list that `.is-lazy` (the explicit `lazy` marker included, over
+        // a source that would bottom out) is never read: a lazy list does not
+        // match (#21065).
+        if ll.is_lazy_now() {
+            return None;
+        }
         let finite = if ll.lazy_pipe.is_some() {
             ll.pipe_bottoms_out_finite()
         } else {

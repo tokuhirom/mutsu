@@ -3064,8 +3064,10 @@ impl Interpreter {
                 let sources = self.stack.pop().unwrap_or(Value::NIL);
                 let value = self.stack.pop().unwrap_or(Value::NIL);
                 // The call-site `VarRef` tag is provenance; the marker carries
-                // the variable's value or cell.
-                let value = Self::unwrap_var_ref_value(value);
+                // the variable's value or cell. A sigilless term (`Mu \v`)
+                // names the container it was bound to, so the bind takes that
+                // cell, as `key => v` does (#21067).
+                let value = self.index_bind_source_value(code, value);
                 self.stack.push(Self::bind_index_marker(value, sources));
                 *ip += 1;
             }
