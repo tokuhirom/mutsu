@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet};
 mod attr_per_owner;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
-pub(crate) mod postcircumfix_assign_form;
 pub(crate) mod cmp_candidate_tie;
 mod complex_real;
 mod module_check_restart;
@@ -14,6 +13,7 @@ mod mop_macro_refute;
 #[path = "our_writeback_tests.rs"]
 mod our_writeback_tests;
 mod package_keyed;
+pub(crate) mod postcircumfix_assign_form;
 mod published_outer_package;
 mod qualified_param_type;
 mod readonly_set;
