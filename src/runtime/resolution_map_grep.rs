@@ -1466,7 +1466,7 @@ impl Interpreter {
                                 vm.pending_local_updates
                                     .push(("/".to_string(), pred.clone()));
                             }
-                            if vm.eval_predicate_truthy(&pred) {
+                            if vm.first_predicate_verdict(&pred, &item)? {
                                 found = Some((idx, item.clone()));
                             }
                             break 'body_redo;
@@ -1493,7 +1493,7 @@ impl Interpreter {
                                 vm.pending_local_updates
                                     .push(("/".to_string(), pred.clone()));
                             }
-                            if vm.eval_predicate_truthy(&pred) {
+                            if vm.first_predicate_verdict(&pred, &item)? {
                                 found = Some((idx, item.clone()));
                             }
                             break 'body_redo;
@@ -1508,7 +1508,7 @@ impl Interpreter {
                                 && e.return_target_callable_id().is_none_or(|id| id == data.id)
                             {
                                 let pred = e.return_value.unwrap_or(Value::NIL);
-                                if vm.eval_predicate_truthy(&pred) {
+                                if vm.first_predicate_verdict(&pred, &item)? {
                                     found = Some((idx, item.clone()));
                                 }
                                 break 'body_redo;
@@ -1593,7 +1593,7 @@ impl FirstMatcher for InterpFirstMatcher<'_> {
                     .push(("/".to_string(), pred.clone()));
                 writeback_current_match_locals(self.0);
             }
-            Ok(self.0.eval_predicate_truthy(&pred))
+            self.0.first_predicate_verdict(&pred, item)
         } else {
             self.0.try_smart_match(item, pattern)
         }
