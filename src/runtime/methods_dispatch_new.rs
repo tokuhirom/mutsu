@@ -453,6 +453,11 @@ impl Interpreter {
             if !self.registry().classes.contains_key(cn.as_str())
                 && self.registry().roles.contains_key(cn.as_str())
             {
+                // A plain role blesses its one persistent pun class (#20789).
+                if let Some(pun) = self.ensure_plain_role_pun_class(&cn)? {
+                    return self
+                        .dispatch_bless_unallocated(&Value::package(Symbol::intern(&pun)), args);
+                }
                 // The pun is withdrawn after the bless and the instance marked
                 // as the role's, exactly as `.new`'s pun does: a class left
                 // registered under the role's name is what a later `R[...]`
