@@ -132,10 +132,16 @@ my %cold = run-probe();
 ok $mark.e, 'cold: the file-writing BEGIN ran';
 $mark.unlink;
 my %warm = run-probe();
+# The load that parsed a module caches no bytecode when one of its
+# value-position `BEGIN`s kept both forms (ADR-21056 A2), so the second load
+# records the replay log and the third replays it: the per-load counters below
+# read the third load (maintainer decision on #20166, issuecomment-7661975813).
+$mark.unlink if $mark.e;
+my %warm2 = run-probe();
 
 is %warm<out>, %cold<out>, 'warm output is identical to the cold output';
 is replayed(%cold), 0, 'cold: nothing is replayed';
-is replayed(%warm), 2, 'warm: exactly the two replay-safe bodies are replayed';
+is replayed(%warm2), 2, 'warm: exactly the two replay-safe bodies are replayed';
 
 my @cold = %cold<out>.lines.grep(!*.starts-with('begin-ran'));
 is @cold[0], '2=4 4=8 6=12 8=16 odd=1,3,5,7', 'the table is right';
@@ -151,14 +157,14 @@ is @warm[5], 'True', 'warm: the process-specific body sees this process';
 is @warm[6], '2set', 'warm: the overwritten lexical keeps the new value';
 is @warm[7], '1', 'warm: a container reached twice is still one container';
 is @warm[8], 'True', 'warm: a body whose recorded inputs differ runs again';
-is %warm<begin>.grep(*.contains('inputs differ')).elems, 1,
+is %warm2<begin>.grep(*.contains('inputs differ')).elems, 1,
     'warm: the replay checked the inputs';
 
 ok %cold<begin>.grep(*.contains('a BEGIN body is not recorded')).elems >= 2,
     'cold: the scan refuses the routine call and the dynamic read';
 ok %cold<begin>.grep(*.contains('ran other compiled code')).elems >= 2,
     'cold: the watch refuses both bodies that reached user code';
-ok %cold<begin>.grep(*.contains('reached twice')).elems == 1,
+ok %warm<begin>.grep(*.contains('reached twice')).elems == 1,
     'cold: the shared container is refused';
 
 # A changed source is a new compiled entry: its old log is never replayed.
@@ -169,7 +175,8 @@ ok %edited<out>.contains('3set'), 'an edited module records afresh';
 is replayed(%edited), 1, 'an edited module does not replay its stale log';
 my %edited-warm = run-probe();
 is %edited-warm<out>, %edited<out>, 'the edited module replays its new log';
-is replayed(%edited-warm), 2, 'both replay-safe bodies replay again';
+my %edited-warm2 = run-probe();
+is replayed(%edited-warm2), 2, 'both replay-safe bodies replay again';
 
 # The kill switch: every body runs, nothing is recorded or replayed.
 my %off = run-probe(MUTSU_BEGIN_REPLAY => '0');
