@@ -829,7 +829,7 @@ impl Interpreter {
             let mut result = Ok(());
             let mut explicit_return: Option<Value> = None;
             let mut fail_bypass = false;
-            let mut explicit_from_method = false;
+            let mut explicit_origin = crate::value::ReturnOrigin::Routine;
             let polls = crate::vm::vm_poll::DispatchPolls::enter(&cf.code);
             let frame_caller_code = self.current_code;
             while ip < cf.code.ops.len() {
@@ -876,7 +876,7 @@ impl Interpreter {
                                 break;
                             }
                         }
-                        explicit_from_method = e.from_method_return();
+                        explicit_origin = e.return_origin();
                         let ret_val = e.return_value.unwrap();
                         explicit_return = Some(ret_val.clone());
                         self.stack.truncate(saved_stack_depth);
@@ -916,9 +916,9 @@ impl Interpreter {
             if task_frame {
                 self.leave_task_frame(&result);
             }
-            (result, explicit_return, fail_bypass, explicit_from_method)
+            (result, explicit_return, fail_bypass, explicit_origin)
         }));
-        let (result, explicit_return, fail_bypass, explicit_from_method) = match body_outcome {
+        let (result, explicit_return, fail_bypass, explicit_origin) = match body_outcome {
             Ok(triple) => triple,
             Err(panic_payload) => {
                 // Restore every piece of caller-side state this function
@@ -1038,7 +1038,7 @@ impl Interpreter {
             &explicit_return,
             &ret_val,
             fail_bypass,
-            explicit_from_method,
+            explicit_origin,
         )?;
         match result {
             Ok(()) if fail_bypass => Ok(ret_val),

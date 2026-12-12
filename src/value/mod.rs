@@ -870,7 +870,9 @@ pub(crate) use enum_display::{
 };
 pub(crate) use error::LazyBacktraceText;
 pub(crate) use error::expected_type_object;
-pub use error::{CatchInlinePayload, CatchInlineVerdict, Control, RuntimeError, RuntimeErrorCode};
+pub use error::{
+    CatchInlinePayload, CatchInlineVerdict, Control, ReturnOrigin, RuntimeError, RuntimeErrorCode,
+};
 pub(crate) use type_rename_display::{note_type_rename, type_rename_display};
 // SubData is re-exported so callers can destructure Value::Sub(data)
 
