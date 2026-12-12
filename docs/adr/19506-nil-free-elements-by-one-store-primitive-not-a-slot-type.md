@@ -1,6 +1,6 @@
 # ADR-19506: Nil-free Array elements are kept by one store primitive, not by an element slot type
 
-- **Status**: Proposed (2026-12-12)
+- **Status**: Accepted (2026-12-12, option A; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21123#issuecomment-7644524259)
 - **Reassesses**: ADR-0049 option E (deferred there, "not rejected"). ADR-0049's decision itself
   stands.
 

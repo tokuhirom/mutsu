@@ -1,6 +1,6 @@
 # ADR-19505: Array and Hash elements stay lazily promoted to cells
 
-- **Status**: Proposed (2026-12-12)
+- **Status**: Accepted (2026-12-12, option A; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21123#issuecomment-7644524259)
 - **Reassesses**: ADR-0036 option D, ADR-0040 option D, ADR-0045 option E (all deferred: "every
   element is a first-class `ContainerRef` cell"). Those ADRs' decisions stand.
 
