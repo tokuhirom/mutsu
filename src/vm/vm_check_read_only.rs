@@ -262,6 +262,24 @@ impl Interpreter {
             && self.is_readonly("_")
     }
 
+    /// [`Self::for_topic_slot_is_readonly_value`] for the topic named by a
+    /// code that has no slot for it (`slot` is `u32::MAX`): a nested block
+    /// reading the enclosing `for` loop's `$_` through the env. A plain value
+    /// there that the loop marked read-only has no container to hand on.
+    // Cost: O(1) unless `sym` is the topic; then one env probe and one
+    // readonly-set probe.
+    #[inline]
+    pub(super) fn env_topic_is_readonly_value(&self, slot: u32, sym: crate::symbol::Symbol) -> bool {
+        slot == u32::MAX
+            && sym == crate::symbol::wk::topic()
+            && self.is_readonly("_")
+            && self.env().get_sym(sym).is_some_and(|v| {
+                // The loop's captured topic cell holds the item.
+                let v = v.deref_container();
+                !v.is_proxy_value() && !v.is_varref()
+            })
+    }
+
     /// Whether the sigiled variable `sym` in local `slot` is bound straight to
     /// a value (`my $i := 5`): it has no container to hand on, so a callee
     /// receives its value, an `is rw` parameter refuses it and a multi's

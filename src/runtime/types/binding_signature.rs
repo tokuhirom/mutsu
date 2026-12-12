@@ -3505,6 +3505,24 @@ impl Interpreter {
                                 &args[positional_idx],
                             ));
                         }
+                        // A read-only `for` topic over plain values (`for (1, 2)
+                        // { try r($_) }`) is handed over bare by its `WrapVarRef`
+                        // site (`for_topic_slot_is_readonly_value`,
+                        // `env_topic_is_readonly_value`): the topic IS the value,
+                        // with no container to alias, so an `is rw` parameter
+                        // refuses it as `.&r` does (ADR-19693 D2, #20827). A
+                        // writable topic always arrives as a `VarRef` or a cell.
+                        if is_rw
+                            && !arg_is_container_ref
+                            && arg_source_name.as_deref() == Some("_")
+                            && !args[positional_idx].is_varref()
+                            && !matches!(args[positional_idx].view(), ValueView::Proxy { .. })
+                        {
+                            return Err(crate::runtime::utils::parameter_rw_not_container(
+                                &param_display_name(pd),
+                                &args[positional_idx],
+                            ));
+                        }
                         let source_name = arg_sources
                             .as_ref()
                             .and_then(|names| names.get(positional_idx))
