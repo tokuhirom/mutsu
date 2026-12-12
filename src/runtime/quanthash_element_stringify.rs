@@ -12,9 +12,13 @@
 
 use crate::value::{RuntimeError, Value, ValueView};
 
-/// Whether a store key's element object has a user-definable stringifier.
+/// Whether a store key's element object has a user-definable stringifier: an
+/// object, or a `Pair` holding one (`Pair.Str` calls its key's and value's
+/// own `Str`, #21221).
 fn is_object_element(v: &Value) -> bool {
     matches!(v.view(), ValueView::Instance { .. } | ValueView::Mixin(..))
+        || (matches!(v.view(), ValueView::Pair(..) | ValueView::ValuePair(..))
+            && crate::Interpreter::list_str_needs_interpreter(v))
 }
 
 impl crate::Interpreter {

@@ -23,7 +23,7 @@ use crate::value::{RuntimeError, Value, ValueView};
 
 impl crate::Interpreter {
     /// Whether stringifying this value needs the interpreter: it is a list
-    /// (at any nesting depth) holding an `Instance` element. Everything else
+    /// (at any nesting depth) or a `Pair` holding an `Instance` element. Everything else
     /// renders correctly from the pure `to_string_value`, so the native fast
     /// path keeps it.
     pub(crate) fn list_str_needs_interpreter(value: &Value) -> bool {
@@ -33,7 +33,7 @@ impl crate::Interpreter {
         // the `deref_container` clone below. The probe answers `false` only for
         // kinds that can neither be a list nor wrap one, so a rejection here is
         // exactly the `_ => false` arm of the match.
-        if !value.may_hide_a_stringifiable_list() {
+        if !value.may_hide_a_stringifiable_list() && !value.is_pair_or_hash_value() {
             return false;
         }
         // The list may arrive itemized (`$[...]`, e.g. bound to a `Mu $got`
@@ -51,6 +51,11 @@ impl crate::Interpreter {
             ValueView::Seq(..) | ValueView::HyperSeq(..) | ValueView::RaceSeq(..) => value
                 .as_list_items_with_hyper()
                 .is_some_and(|items| items.iter().any(Self::element_needs_interpreter)),
+            // `Pair.Str` is `$!key.Str ~ "\t" ~ $!value.Str` (#21221).
+            ValueView::Pair(_, v) => Self::element_needs_interpreter(v),
+            ValueView::ValuePair(k, v) => {
+                Self::element_needs_interpreter(k) || Self::element_needs_interpreter(v)
+            }
             _ => false,
         }
     }
@@ -136,6 +141,19 @@ impl crate::Interpreter {
                     .map(<[Value]>::to_vec)
                     .unwrap_or_default();
                 Ok(Value::seq(self.resolve_elements(items.iter())?))
+            }
+            // A Pair renders as its key's and value's `Str`, tab-separated.
+            ValueView::Pair(k, v) => {
+                let r = self.resolve_elements(std::iter::once(v))?;
+                Ok(Value::str(format!("{}\t{}", k, r[0].to_string_value())))
+            }
+            ValueView::ValuePair(k, v) => {
+                let r = self.resolve_elements([k, v].into_iter())?;
+                Ok(Value::str(format!(
+                    "{}\t{}",
+                    r[0].to_string_value(),
+                    r[1].to_string_value()
+                )))
             }
             _ => Ok(value.clone()),
         }
