@@ -173,8 +173,25 @@ impl Compiler {
         let param_idx = param
             .as_ref()
             .map(|p| self.code.add_constant(Value::str(p.clone())));
-        let bind_stmts =
-            Self::build_for_bind_stmts(param, param_def, param_idx, params, params_def, rw_block);
+        // A multi-parameter loop whose plain `$` parameters the body reaches
+        // only through their slots: the VM binds each batch into fresh slots
+        // under the parameters' names, and there is no bind prefix
+        // (`ForLoopSpec::multi_param_slot_base`).
+        let multi_slot_params = param.is_none()
+            && !rw_block
+            && block_callable_local.is_none()
+            && !matches!(mode, crate::ast::ForMode::Race | crate::ast::ForMode::Hyper)
+            && !params
+                .iter()
+                .any(|p| self.local_map.contains_key(p.as_str()))
+            && !Self::stmts_declare_routines(&loop_body)
+            && !super::body_scans::loop_param_slot_hazard(&loop_body)
+            && super::for_multi_slot::multi_params_bind_in_slots(params, params_def, &loop_body);
+        let bind_stmts = if multi_slot_params {
+            Vec::new()
+        } else {
+            Self::build_for_bind_stmts(param, param_def, param_idx, params, params_def, rw_block)
+        };
 
         // A sigilless raw binding (`-> \v`) aliases the source element directly;
         // in Raku it is writable and modifications propagate back to the source
@@ -669,8 +686,26 @@ impl Compiler {
         // prefix built by `build_for_bind_stmts`) through a local slot, not
         // the env (`ForLoopSpec::chunk_local`). A `race`/`hyper` loop runs the
         // body on other interpreters, which keep the by-name key.
-        let chunk_local =
-            (!params.is_empty() && !threaded).then(|| self.alloc_local("__mutsu_for_chunk"));
+        let chunk_local = (!params.is_empty() && !threaded && !multi_slot_params)
+            .then(|| self.alloc_local("__mutsu_for_chunk"));
+        // The slot-bound parameters' consecutive fresh slots, under hidden
+        // names as a slot-only single parameter's (`param_slot_only`): no
+        // env/slot coherence rule pairs them with the env's names, which keep
+        // whatever an enclosing scope bound there. Readonly as that slot is:
+        // a method call on one takes a value receiver.
+        let multi_param_slot_base = multi_slot_params.then(|| {
+            let base = self.code.locals.len() as u32;
+            for name in params {
+                let hidden = format!("__mutsu_for_mparam_{}", self.tmp_counter);
+                self.tmp_counter += 1;
+                let slot = self.alloc_fresh_local(&hidden);
+                if let Some(desc) = self.code.binding_descs.get_mut(slot as usize) {
+                    desc.flags.note_readonly_loop_param();
+                }
+                self.local_map.insert(name.clone(), slot);
+            }
+            base
+        });
         let loop_idx = self
             .code
             .emit(OpCode::ForLoop(Box::new(crate::opcode::ForLoopSpec {
@@ -681,6 +716,7 @@ impl Compiler {
                 topic_slot_alias,
                 param_slot_only,
                 chunk_local,
+                multi_param_slot_base,
                 source_container_local,
                 body_end: 0,
                 block_callable_local,
@@ -857,11 +893,23 @@ impl Compiler {
         // A single parameter given a slot is the body scope's own declaration:
         // a nested block's `my` of the name shadows it in a slot of its own
         // instead of reusing (and on exit restoring over) the parameter's.
-        if let Some(name) = &fresh_single_param {
+        // So are slot-bound multi-parameters, which the signature declares
+        // as the bind prefix's declarations did (`use strict` sees them).
+        let slot_params: &[String] = if multi_param_slot_base.is_some() {
+            params
+        } else {
+            &[]
+        };
+        for name in fresh_single_param.iter().chain(slot_params) {
             self.pending_scope_frame
                 .get_or_insert_with(Default::default)
                 .entry(name.clone())
                 .or_insert(None);
+        }
+        for p in slot_params {
+            if !self.code.param_bind_names.contains(p) {
+                self.code.param_bind_names.push(p.clone());
+            }
         }
         for name in param.iter().chain(params.iter()) {
             if name.starts_with('&') {
@@ -972,6 +1020,13 @@ impl Compiler {
             && !param_slot_only
         {
             self.retired_loop_param_slots.insert(name.clone(), slot);
+        }
+        // So do slot-bound multi-parameters' hidden slots: after the loop the
+        // names are the enclosing bindings again.
+        if multi_param_slot_base.is_some() {
+            for name in params {
+                self.local_map.remove(name.as_str());
+            }
         }
         // The loop's own topic slot ends with the body: a `$_` after the loop
         // is the enclosing topic, read by name again.

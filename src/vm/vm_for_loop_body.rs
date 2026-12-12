@@ -17,6 +17,9 @@ pub(super) enum LoopItemSink {
     ChunkEnv,
     /// A multi-parameter loop's batch, in this local slot.
     ChunkLocal(usize),
+    /// A multi-parameter loop's batch, bound element by element into the
+    /// parameters' own slots (`ForLoopSpec::multi_param_slot_base`).
+    ChunkSlots { base: usize, count: usize },
 }
 
 impl LoopItemSink {
@@ -37,6 +40,11 @@ impl LoopItemSink {
                     LoopItemSink::TopicSlot(slot as usize)
                 }
                 _ => LoopItemSink::Topic,
+            }
+        } else if let Some(base) = spec.multi_param_slot_base {
+            LoopItemSink::ChunkSlots {
+                base: base as usize,
+                count: spec.multi_param_names.len(),
             }
         } else if let Some(slot) = spec.chunk_local {
             LoopItemSink::ChunkLocal(slot as usize)
@@ -136,6 +144,9 @@ impl Interpreter {
     ) {
         match chunk_mode {
             LoopItemSink::Topic => {}
+            // Bound by `set_loop_item`, which can fail; a `leave` value
+            // reaching here binds nothing.
+            LoopItemSink::ChunkSlots { .. } => return,
             LoopItemSink::TopicSlot(slot) | LoopItemSink::ChunkLocal(slot) => {
                 self.locals[slot] = val;
                 return;
@@ -875,6 +886,11 @@ impl Interpreter {
             topic_readonly,
             &quanthash_bind_params,
         );
+        // A slot-bound multi-parameter batch binds through `set_loop_item`;
+        // its arity error is raised as the body's, as the bind prefix's was.
+        let multi_slots = matches!(chunk_mode, LoopItemSink::ChunkSlots { .. });
+        let mp_syms = super::vm_for_loop_slot_bind::multi_param_syms(spec, code);
+        let mut bind_error: Option<RuntimeError> = None;
         // The body's native entry, looked up once rather than per iteration.
         let mut body_entry = super::vm_loop_body_entry::LoopBodyEntry::new(
             body_start,
@@ -894,6 +910,15 @@ impl Interpreter {
                 rw_writeback = false;
                 writes_back_loop_var = false;
                 self.bind_slot_only_param(bind, item)?
+            } else if multi_slots {
+                rw_writeback = false;
+                writes_back_loop_var = false;
+                self.topic_state.topic_source_var = None;
+                Self::set_quanthash_bind_params(&mut self.topic_state, &quanthash_bind_params);
+                bind_error = self
+                    .set_loop_item(&mp_syms, topic_local, chunk_mode, item.clone())
+                    .err();
+                item
             } else {
                 // Only an `@`/`%` copy parameter owns a fresh aggregate; `-> $t is
                 // copy` copies the Scalar and keeps the same Array/Hash object
@@ -1351,7 +1376,8 @@ impl Interpreter {
                 // (`source_items_are_bare`, e.g. `for $%h, Any -> \h, \T`)
                 // qualifies only when every slot is a plain scalar value, the
                 // one shape whose unchanged binding compares equal to its slot.
-                let buffer_chunk_bare = !spec.multi_param_names.is_empty()
+                let buffer_chunk_bare = !multi_slots
+                    && !spec.multi_param_names.is_empty()
                     && matches!(item.view(), ValueView::Array(chunk, ..)
                     if !chunk.items().iter().any(Self::binding_carries_element_cell)
                         && (source_value_buffer
@@ -1367,6 +1393,7 @@ impl Interpreter {
                                 }))));
                 let quant_chunk_before: Option<Vec<Value>> = ((source_immutable_quant
                     || buffer_chunk_bare)
+                    && !multi_slots
                     && !spec.multi_param_names.is_empty())
                 .then(|| match item.view() {
                     ValueView::Array(chunk, ..) => chunk
@@ -1379,8 +1406,10 @@ impl Interpreter {
                 if let Some(slot) = spec.block_callable_local {
                     self.push_block(self.locals[slot as usize].clone());
                 }
-                let mut body_result =
-                    self.run_for_body(code, &mut body_entry, run_start, compiled_fns);
+                let mut body_result = match bind_error.take() {
+                    Some(e) => Err(e),
+                    None => self.run_for_body(code, &mut body_entry, run_start, compiled_fns),
+                };
                 if spec.block_callable_local.is_some() {
                     self.pop_block();
                 }
@@ -1401,6 +1430,7 @@ impl Interpreter {
                 // its readonly/topic cleanup before propagating.
                 if body_result.is_ok()
                     && (source_immutable_quant || buffer_chunk_bare)
+                    && !multi_slots
                     && let Some(err) = self.immutable_quant_param_mutation(
                         &param_name,
                         &spec.multi_param_names,
@@ -1561,7 +1591,12 @@ impl Interpreter {
                             // abandoned pass pushed is not part of the retry.
                             self.stack.truncate(stack_base);
                             if param_name.is_none() {
-                                self.set_loop_topic(topic_local, chunk_mode, item.clone());
+                                self.set_loop_item(
+                                    &mp_syms,
+                                    topic_local,
+                                    chunk_mode,
+                                    item.clone(),
+                                )?;
                             }
                             if let Some(ref name) = param_name
                                 && !spec.param_slot_only
