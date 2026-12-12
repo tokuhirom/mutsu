@@ -338,8 +338,18 @@ impl Interpreter {
                 let val = args.get(1).cloned().unwrap_or(Value::NIL);
                 let val = match op {
                     "unshift_s" => Value::str(val.to_string_value()),
-                    "unshift_n" => Value::num(val.to_f64()),
-                    "unshift_i" => Value::int(crate::runtime::to_int(&val)),
+                    "unshift_n" => {
+                        match crate::runtime::nqp_native_operand::nqp_native_num_operand(&val) {
+                            Ok(v) => v,
+                            Err(e) => return Some(Err(e)),
+                        }
+                    }
+                    "unshift_i" => {
+                        match crate::runtime::nqp_native_operand::nqp_native_int_operand(&val) {
+                            Ok(v) => v,
+                            Err(e) => return Some(Err(e)),
+                        }
+                    }
                     _ => val,
                 };
                 match target.view() {
