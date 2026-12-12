@@ -1458,15 +1458,7 @@ impl Interpreter {
         // `is rw` on the accessor (only a *scalar* `$!attr` needs `is rw` to
         // expose the container for rebinding).
         let rw_attr_target = Self::rw_method_attribute_target(&method_def.body);
-        let returns_rw_attr = rw_attr_target.as_ref().is_some_and(|(_, sigil)| {
-            *sigil == '@'
-                || *sigil == '%'
-                || method_def
-                    .body
-                    .iter()
-                    .any(Self::stmt_contains_return_rw_call)
-        });
-        if !Self::method_is_rw_capable(&method_def) && !returns_rw_attr {
+        if Self::method_refuses_lvalue_store(&method_def) {
             return Err(RuntimeError::new(format!(
                 "X::Assignment::RO: method '{}' is not rw",
                 method
@@ -1880,5 +1872,23 @@ impl Interpreter {
         restore(self, saved);
         self.end_scoped_fixtures(fixtures_mark);
         Ok(Some(recur?))
+    }
+
+    /// Whether a store through `method_def`'s return is refused as
+    /// `X::Assignment::RO: method 'm' is not rw`: it is not rw-capable and
+    /// its body does not hand back an `@!`/`%!` attribute or `return-rw` one.
+    // Cost: O(b), b = statements of the method body.
+    pub(crate) fn method_refuses_lvalue_store(method_def: &MethodDef) -> bool {
+        let returns_rw_attr = Self::rw_method_attribute_target(&method_def.body)
+            .as_ref()
+            .is_some_and(|(_, sigil)| {
+                *sigil == '@'
+                    || *sigil == '%'
+                    || method_def
+                        .body
+                        .iter()
+                        .any(Self::stmt_contains_return_rw_call)
+            });
+        !Self::method_is_rw_capable(method_def) && !returns_rw_attr
     }
 }
