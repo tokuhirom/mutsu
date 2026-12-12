@@ -1,7 +1,7 @@
 //! The pointy parameter of a `while` / `until` / `repeat` loop: the loop
 //! expansion `rakuast::lower` runs over a written `PointyBlock`.
 
-use crate::ast::{AssignOp, Expr, ParamDef, Stmt};
+use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 use crate::value::Value;
@@ -49,14 +49,33 @@ fn expand_loop(
         .as_deref()
         .filter(|p| p.starts_with('@') || p.starts_with('%'))
         .map(|_| "mutsu-while-cond".to_string());
+    // The parameter binds the iteration's value afresh, as a signature's
+    // `-> %r` does: a declaration in the body, bound to the temporary, so a
+    // `take %r` / `push(%r)` keeps that iteration's aggregate instead of one
+    // shared container the next iteration overwrites (#21365, DBIish's
+    // `while self.row(:hash) -> %r { take %r }`).
     if let (Some(param), Some(tmp)) = (&param_binding, &aggregate_tmp) {
         body.insert(
             0,
-            Stmt::Assign {
+            Stmt::VarDecl {
+                marks: crate::ast::var_marks::VarMarks {
+                    bound: true,
+                    ..Default::default()
+                },
+                anonymous: false,
                 name: param.clone(),
                 expr: Expr::Var(tmp.clone()),
-                op: AssignOp::Assign,
-                target_is_sigilless: false,
+                type_constraint: None,
+                is_state: false,
+                is_our: false,
+                is_dynamic: false,
+                is_export: false,
+                export_tags: Vec::new(),
+                custom_traits: Vec::new(),
+                has_initializer: true,
+                constant: None,
+                bind: None,
+                where_constraint: None,
             },
         );
     }
@@ -112,8 +131,11 @@ fn expand_loop(
     };
     let declared = if let Some(tmp) = sigilless_tmp {
         vec![tmp]
+    } else if let Some(tmp) = aggregate_tmp {
+        // The aggregate parameter itself is declared in the body (above).
+        vec![tmp]
     } else {
-        std::iter::once(param).chain(aggregate_tmp).collect()
+        vec![param]
     };
     Stmt::Block(
         declared

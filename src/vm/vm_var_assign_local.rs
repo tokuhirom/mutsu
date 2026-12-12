@@ -3,6 +3,36 @@ use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
 impl Interpreter {
+    /// The value an `@`/`%` assignment stores from `raw`: a Seq that still
+    /// has elements to produce is reified (a lazy user iterator becomes a
+    /// lazy array), as the statement-form `SetLocal` does. Anything else is
+    /// returned as it is.
+    // Cost: O(1) for a non-Seq or a reified Seq; otherwise the Seq's pull.
+    fn reify_seq_for_aggregate_assign(
+        &mut self,
+        name: &str,
+        raw: Value,
+    ) -> Result<Value, RuntimeError> {
+        if !(name.starts_with('@') || name.starts_with('%')) {
+            return Ok(raw);
+        }
+        let ValueView::Seq(body) = raw.view() else {
+            return Ok(raw);
+        };
+        if !body.needs_touch() {
+            return Ok(raw);
+        }
+        crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
+        if name.starts_with('@')
+            && let Some(lazy_array) = self.lazy_array_from_seq(&body)?
+        {
+            return Ok(lazy_array);
+        }
+        let body = std::sync::Arc::clone(&body);
+        self.reify_seq_body(&body)?;
+        Ok(raw)
+    }
+
     pub(crate) fn exec_assign_expr_local_op_inner(
         &mut self,
         code: &CompiledCode,
@@ -146,6 +176,10 @@ impl Interpreter {
             self.stack.push(stored);
             return Ok(());
         }
+        // A not-yet-run Seq (a gather, a `.map`) is read here, as the
+        // statement-form `SetLocal` reads it: the coercions below read stored
+        // elements only, so `(@a = gather { take 1 })` stored nothing (#21365).
+        let raw_val = self.reify_seq_for_aggregate_assign(name, raw_val)?;
         let mut val = if name.starts_with('%') {
             let decl = self.local_store_decl(code, idx);
             self.coerce_hash_var_value(decl, name, raw_val, None)?
