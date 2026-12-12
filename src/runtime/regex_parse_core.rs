@@ -1815,10 +1815,11 @@ impl RegexParser<'_> {
                 // `token plain { ^ .* $ { make … } }`; t/regex-end-anchor-then-atom.t).
                 if mode == RegexParseMode::Match && c == '$' {
                     let next = chars.peek().copied();
+                    // `${` is Perl 5 syntax, not a Raku variable: `$` glued to a
+                    // code block is the anchor followed by the block (#21408).
                     let is_interp = next.is_some_and(|ch| {
                         ch.is_alphabetic()
                             || ch == '_'
-                            || ch == '{'
                             || ch == '('
                             || ch == '*'
                             || ch == '?'
@@ -1896,13 +1897,12 @@ impl RegexParser<'_> {
                     }
                     if c == '$' {
                         // `$` followed by a variable-introducing char is interpolation
-                        // (`$name`, `${...}`, `$(...)`, `$*dyn`, `$.attr`, ...). `$$`,
+                        // (`$name`, `$(...)`, `$*dyn`, `$.attr`, ...; not `${`, #21408). `$$`,
                         // `$<name>`, `$0`, and trailing `$` were handled above; what
                         // remains that is NOT interpolation is the end-of-string anchor.
                         let is_var = next.is_some_and(|ch| {
                             ch.is_alphabetic()
                                 || ch == '_'
-                                || ch == '{'
                                 || ch == '('
                                 || ch == '*'
                                 || ch == '?'
