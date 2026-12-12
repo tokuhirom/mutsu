@@ -100,8 +100,34 @@ pub(crate) fn nominal_base(tc: &str) -> &str {
 /// is `None`: whether it composes `Iterable` is in the type registry, which
 /// this declaration-only predicate (precomputed per routine) does not have.
 /// The binder resolves it (`Interpreter::resolve_param_bind`, #20151).
-// Cost: O(len(tc)) plus O(m) for a catalog type, m = its MRO length.
+// Cost: O(len(tc)) expected (one probe of a per-thread memo); a first ask is
+// O(len(tc)) plus O(m) for a catalog type, m = its MRO length.
 pub(crate) fn nominal_type_skips_item_wrap(tc: &str) -> Option<bool> {
+    // The answer reads only the spelling and the static catalog, and the
+    // general binder asks it for every typed parameter on every call (a
+    // catalog MRO walk, ~1k instructions): remember it per spelling.
+    thread_local! {
+        static MEMO: std::cell::RefCell<rustc_hash::FxHashMap<Box<str>, Option<bool>>> =
+            std::cell::RefCell::new(rustc_hash::FxHashMap::default());
+    }
+    if let Some(hit) = MEMO.with(|memo| memo.borrow().get(tc).copied()) {
+        return hit;
+    }
+    let answer = nominal_type_skips_item_wrap_uncached(tc);
+    MEMO.with(|memo| {
+        let mut memo = memo.borrow_mut();
+        // Spellings are source text, so the table is bounded by the program;
+        // a generated-type flood starts it over instead of growing it.
+        if memo.len() >= 4096 {
+            memo.clear();
+        }
+        memo.insert(tc.into(), answer);
+    });
+    answer
+}
+
+// Cost: O(len(tc)) plus O(m) for a catalog type, m = its MRO length.
+fn nominal_type_skips_item_wrap_uncached(tc: &str) -> Option<bool> {
     let base = nominal_base(tc);
     // A sized buffer alias (`buf8`, `blob16`, ...) names its parameterized
     // type (`Buf[uint8]`), which is the catalog's key (#20199).

@@ -138,7 +138,16 @@ impl Interpreter {
         if name.is_empty() {
             return None;
         }
-        let name_sym = Symbol::intern(name);
+        self.type_name_binding_sym(name, Symbol::intern(name))
+    }
+
+    /// [`Self::type_name_binding`] for a caller that holds the name's symbol
+    /// (`name_sym` interns exactly `name`).
+    // Cost: as `type_name_binding`, without the intern.
+    pub(crate) fn type_name_binding_sym(&self, name: &str, name_sym: Symbol) -> Option<Value> {
+        if name.is_empty() {
+            return None;
+        }
         if name.starts_with(['$', '@', '%', '&', TERM_PREFIX]) || is_type_storage_key(name) {
             return self.env().get_sym(name_sym).cloned();
         }
