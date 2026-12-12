@@ -90,15 +90,3 @@ fn json_result(output: &str, incomplete: bool) -> String {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::json_result;
-
-    #[test]
-    fn json_result_quotes_the_output() {
-        assert_eq!(
-            json_result("a \"b\"\n", true),
-            "{\"output\":\"a \\\"b\\\"\\n\",\"incomplete\":true}"
-        );
-    }
-}

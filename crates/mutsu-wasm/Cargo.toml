@@ -16,9 +16,10 @@ rust-version.workspace = true
 license.workspace = true
 
 [lib]
-# `cdylib` is what wasm-pack links; `rlib` lets `cargo test` / `cargo clippy`
-# build the crate natively too.
-crate-type = ["cdylib", "rlib"]
+# What wasm-pack links. The crate is built for wasm32 only (the library has
+# no native build without its `native` feature); `make lint`'s workspace
+# clippy still checks it natively, with the CLI's features unified on.
+crate-type = ["cdylib"]
 
 [dependencies]
 # `wasm` is the library's JS clock bridge (`thread_compat::js_epoch_secs`).
