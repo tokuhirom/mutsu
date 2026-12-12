@@ -888,20 +888,19 @@ pub(crate) fn sort_value_generic(
                     sort_items_generic(caller, &mut leaves, callable_ref, arity)?;
                     Ok(Value::seq(leaves))
                 }
+            } else if return_indices {
+                Ok(Value::array(sort_indices_generic(
+                    caller,
+                    items_arc.as_slice(),
+                    callable_ref,
+                    arity,
+                )?))
             } else {
-                let mut items = items_arc.clone();
-                let items_mut = crate::gc::Gc::make_mut(&mut items);
-                if return_indices {
-                    Ok(Value::array(sort_indices_generic(
-                        caller,
-                        items_mut,
-                        callable_ref,
-                        arity,
-                    )?))
-                } else {
-                    sort_items_generic(caller, items_mut.live_mut(), callable_ref, arity)?;
-                    Ok(Value::seq(items_mut.to_vec()))
-                }
+                // The sorted elements become a `Seq`, not a store into the
+                // receiver: sort a copy of them.
+                let mut sorted = items_arc.as_slice().to_vec();
+                sort_items_generic(caller, &mut sorted, callable_ref, arity)?;
+                Ok(Value::seq(sorted))
             }
         }
         ValueView::Seq(_) | ValueView::Slip(_) => {
