@@ -208,11 +208,11 @@ fn flatten_synthetic_blocks(stmts: &mut Vec<Stmt>) {
     let mut trait_exits: Vec<Stmt> = Vec::new();
     for stmt in old {
         match stmt {
-            // Keep SyntheticBlocks with a readonly or bind marker intact so
-            // the compiler can detect `:=` bind context.
+            // Keep a bind group, and a sequence with a readonly marker, intact
+            // so the compiler can detect `:=` bind context.
+            Stmt::BindGroup(_) | Stmt::ReadonlyBindGroup(_) => stmts.push(stmt),
             Stmt::SyntheticBlock(ref inner) | Stmt::WillGroup(ref inner)
-                if inner.iter().any(|s| matches!(s, Stmt::MarkReadonly(..)))
-                    || crate::ast::var_marks::is_bind_group(inner) =>
+                if inner.iter().any(|s| matches!(s, Stmt::MarkReadonly(..))) =>
             {
                 stmts.push(stmt);
             }

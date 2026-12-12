@@ -6719,7 +6719,7 @@ pub(crate) enum ClassBodyOp {
 /// `SetLine` marker immediately preceding it in the body does.
 pub(crate) fn class_body_plan(body: &[Stmt]) -> Vec<ClassBodyOp> {
     let mut flattened: Vec<&Stmt> = crate::ast::scope_members(body)
-        .keep_whole(crate::ast::var_marks::is_bind_group)
+        .keep_bind_groups()
         .collect();
     collect_nested_has_decl_stmts(body, &mut flattened);
     let mut decl_line: Option<i64> = None;
@@ -6735,8 +6735,8 @@ pub(crate) fn class_body_plan(body: &[Stmt]) -> Vec<ClassBodyOp> {
 }
 
 /// The outer-lexical slots a type body's `:=` declarations bind: for each
-/// bind group kept whole by [`crate::ast::var_marks::is_bind_group`]
-/// (`[VarDecl { marks.bound }, ...]`), the slot of a `VarDecl` whose right-hand
+/// [`Stmt::BindGroup`] kept whole by
+/// [`crate::ast::ScopeMembers::keep_bind_groups`], the slot of a `VarDecl` whose right-hand
 /// side is a plain variable of the declaring frame. Shared by the class and
 /// role plans: see [`CompiledClassDeclPlan::body_bind_source_slots`] and
 /// [`CompiledRoleDeclPlan::body_bind_source_slots`].
@@ -6747,12 +6747,9 @@ fn body_bind_source_slots<'a>(
 ) -> Vec<u32> {
     let mut slots = Vec::new();
     for stmt in body_stmts {
-        let (Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner)) = stmt else {
+        let Stmt::BindGroup(inner) = stmt else {
             continue;
         };
-        if !crate::ast::var_marks::is_bind_group(inner) {
-            continue;
-        }
         for stmt in inner {
             let Stmt::VarDecl {
                 expr: Expr::Var(source),
@@ -7007,7 +7004,7 @@ pub(crate) enum RoleBodyOp {
 /// does.
 pub(crate) fn role_body_plan(body: &[Stmt]) -> Vec<RoleBodyOp> {
     crate::ast::scope_members(body)
-        .keep_whole(crate::ast::var_marks::is_bind_group)
+        .keep_bind_groups()
         .map(classify_role_body_stmt)
         .collect()
 }

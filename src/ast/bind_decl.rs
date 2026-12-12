@@ -36,17 +36,6 @@ pub(crate) enum BindKind {
     Code,
 }
 
-/// Whether `stmts`, a `SyntheticBlock`'s statements, is the expansion of a
-/// scalar bind to a readonly right-hand side (`my $c := "lit"`):
-/// `[MarkReadonly(name), VarDecl { bind: Scalar }, ..]`.
-// Cost: O(s), s = statements.
-pub(crate) fn is_readonly_scalar_bind_group(stmts: &[super::Stmt]) -> bool {
-    matches!(stmts.first(), Some(super::Stmt::MarkReadonly(..)))
-        && stmts.iter().any(
-            |s| matches!(s, super::Stmt::VarDecl { bind, .. } if *bind == Some(BindKind::Scalar)),
-        )
-}
-
 /// Whether a binding declaration of `name` (a `$` name carries no sigil) is a
 /// scalar bind, the kind recorded as [`BindKind::Scalar`].
 pub(crate) fn is_scalar_bind_name(name: &str) -> bool {
@@ -94,7 +83,7 @@ pub(crate) fn expand(mut decl: Stmt) -> Stmt {
             // list count).
             stmts.push(Stmt::Expr(Expr::Var(bound_name)));
         }
-        return Stmt::SyntheticBlock(stmts);
+        return super::var_marks::bind_group(stmts);
     }
     if matches!(expr, Expr::Literal(_)) {
         // Note: a declaration resets the bare name's readonly state (see
@@ -105,7 +94,7 @@ pub(crate) fn expand(mut decl: Stmt) -> Stmt {
         // after the declaration) because a `SyntheticBlock` yields its LAST
         // statement's value, and `my $x := 5` must still evaluate to `5` in
         // expression position.
-        return Stmt::SyntheticBlock(vec![
+        return Stmt::ReadonlyBindGroup(vec![
             Stmt::MarkReadonly(bound_name, ReadonlyKind::Immutable),
             decl,
         ]);
@@ -118,7 +107,7 @@ pub(crate) fn expand(mut decl: Stmt) -> Stmt {
     // A conditional whose every branch is such a container binds the branch
     // it selects (`my $x := $c ?? @a[0] !! @a[1]`).
     if binds_a_container(expr) {
-        return Stmt::SyntheticBlock(vec![super::var_marks::with_bound_mark(decl)]);
+        return super::var_marks::bound_decl_group(decl);
     }
     decl
 }
@@ -190,12 +179,7 @@ pub(crate) fn declared(stmt: &Stmt) -> Option<&Stmt> {
                 .filter(|_| *bind == Some(expected))
                 .map(|_| stmt)
         }
-        Stmt::SyntheticBlock(stmts) | Stmt::WillGroup(stmts) => {
-            if !matches!(stmts.first(), Some(Stmt::MarkReadonly(..)))
-                && !super::var_marks::is_bind_group(stmts)
-            {
-                return None;
-            }
+        Stmt::BindGroup(stmts) | Stmt::ReadonlyBindGroup(stmts) => {
             let mut decls = stmts.iter().filter(|s| matches!(s, Stmt::VarDecl { .. }));
             let decl = decls.next()?;
             decls.next().is_none().then_some(decl)
@@ -246,6 +230,38 @@ mod tests {
             let expanded = expand(d.clone());
             assert!(declared(&expanded).is_some(), "{expanded:?}");
         }
+    }
+
+    #[test]
+    fn each_expansion_is_its_typed_variant() {
+        let kind = |d: Stmt| match expand(d) {
+            Stmt::BindGroup(_) => "bind",
+            Stmt::ReadonlyBindGroup(_) => "readonly",
+            Stmt::VarDecl { .. } => "decl",
+            other => panic!("unexpected expansion {other:?}"),
+        };
+        // `my $x := 1`: the readonly mark, then the declaration.
+        let literal = decl("x", Expr::Literal(Value::int(1)), Some(BindKind::Scalar));
+        assert_eq!(kind(literal.clone()), "readonly");
+        let Stmt::ReadonlyBindGroup(stmts) = expand(literal) else {
+            unreachable!()
+        };
+        assert!(matches!(
+            stmts.as_slice(),
+            [Stmt::MarkReadonly(..), Stmt::VarDecl { .. }]
+        ));
+        // `my $x := $y`, `my @a := @b`, `my %h := %s`: a bound declaration.
+        assert_eq!(
+            kind(decl("x", Expr::Var("y".to_string()), Some(BindKind::Scalar))),
+            "bind"
+        );
+        assert_eq!(kind(decl("@a", Expr::ArrayVar("b".to_string()), None)), "bind");
+        assert_eq!(kind(decl("%h", Expr::HashVar("s".to_string()), None)), "bind");
+        // `my $x := f`: neither, the declaration alone.
+        assert_eq!(
+            kind(decl("x", Expr::BareWord("f".to_string()), Some(BindKind::Scalar))),
+            "decl"
+        );
     }
 
     #[test]

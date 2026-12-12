@@ -22,10 +22,10 @@ pub(crate) fn pointy_topic_bind(pd: &ParamDef) -> Stmt {
     // the compiler emits the matching `ExitPointyTopic` immediately after it, inside
     // any `BlockLocalScope` that wraps the body.
     if pd.name != "_" {
-        if !matches!(binding, Stmt::SyntheticBlock(_)) {
+        if !matches!(binding, Stmt::SyntheticBlock(_) | Stmt::BindGroup(_)) {
             binding = Stmt::SyntheticBlock(vec![binding]);
         }
-        let Stmt::SyntheticBlock(stmts) = &mut binding else {
+        let (Stmt::SyntheticBlock(stmts) | Stmt::BindGroup(stmts)) = &mut binding else {
             unreachable!()
         };
         if let Some(Stmt::VarDecl { marks, .. }) = stmts
@@ -75,9 +75,7 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
         // An aggregate-sigil pattern (`-> % (:$k is rw)`) BINDS the topic, so its
         // elements alias the source rather than a copy.
         if target.starts_with(['@', '%']) {
-            stmts = vec![Stmt::SyntheticBlock(vec![
-                crate::ast::var_marks::with_bound_mark(stmts.remove(0)),
-            ])];
+            stmts = vec![crate::ast::var_marks::bound_decl_group(stmts.remove(0))];
         }
         crate::param_destructure::destructure_declaring(target, sub_params, &mut stmts);
         return Stmt::SyntheticBlock(stmts);
@@ -231,7 +229,7 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
         {
             stmts.push(Stmt::MarkReadonly(pd.name.clone(), ReadonlyKind::Alias));
         }
-        Stmt::SyntheticBlock(stmts)
+        crate::ast::var_marks::bind_group(stmts)
     }
 }
 

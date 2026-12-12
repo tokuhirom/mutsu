@@ -593,15 +593,14 @@ mod declaration_plan_tests {
             .body_plan
             .iter()
             .filter(|op| {
-                matches!(op, ClassBodyOp::Other { raw: Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner), .. }
-                    if crate::ast::var_marks::is_bind_group(inner))
+                matches!(op, ClassBodyOp::Other { raw: Stmt::BindGroup(_), .. })
             })
             .count();
         assert_eq!(bind_groups, 1);
         assert!(!plan_a.body_plan.iter().any(|op| matches!(
             op,
-            ClassBodyOp::Other { raw: Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner), .. }
-                if !crate::ast::var_marks::is_bind_group(inner)
+            ClassBodyOp::Other { raw: crate::ast::sequence!(_), .. }
+                if !matches!(op, ClassBodyOp::Other { raw: Stmt::BindGroup(_), .. })
         )));
     }
 
@@ -5008,10 +5007,10 @@ impl Compiler {
                         .get(i)
                         .is_some_and(|d| d.sigilless || d.traits.iter().any(|t| t == "rw")));
             let stmt = if actual_name.starts_with(['@', '%']) || rw_scalar_alias {
-                Stmt::SyntheticBlock(vec![crate::ast::var_marks::with_bound_mark(decl_stmt(
+                crate::ast::var_marks::bound_decl_group(decl_stmt(
                     actual_name.clone(),
                     value_expr,
-                ))])
+                ))
             } else if actual_name == "_" {
                 bind_stmt(actual_name.clone(), value_expr)
             } else {
@@ -5040,7 +5039,7 @@ impl Compiler {
         // type object of the value its parameter received, like `my \T = $x.WHAT`.
         // A bare capture's parameter is named `__type_capture__T` by the parser.
         let capture_bind = |var: &str, cap: &str| {
-            Stmt::SyntheticBlock(vec![Stmt::VarDecl {
+            crate::ast::var_marks::bind_group(vec![Stmt::VarDecl {
                 marks: crate::ast::var_marks::VarMarks {
                     bound: true,
                     term: crate::ast::var_marks::TermMark::Bound,

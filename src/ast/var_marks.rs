@@ -183,11 +183,22 @@ pub(crate) fn is_term_decl_group(stmts: &[super::Stmt]) -> bool {
     )
 }
 
-/// Whether `stmts` is a bind group: a parser or compiler expansion with a
-/// declaration marked [`VarMarks::bound`].
-// Cost: O(s), s = statements.
-pub(crate) fn is_bind_group(stmts: &[super::Stmt]) -> bool {
-    stmts
-        .iter()
-        .any(|s| matches!(s, super::Stmt::VarDecl { marks, .. } if marks.bound))
+/// The bind group of `stmts` ([`super::Stmt::BindGroup`]), which holds a
+/// declaration marked [`VarMarks::bound`] (built with [`with_bound_mark`]) and
+/// the statements that go with it. The one producer of the variant.
+// Cost: O(1).
+pub(crate) fn bind_group(stmts: Vec<super::Stmt>) -> super::Stmt {
+    debug_assert!(
+        stmts
+            .iter()
+            .any(|s| matches!(s, super::Stmt::VarDecl { marks, .. } if marks.bound)),
+        "a bind group holds a bound declaration"
+    );
+    super::Stmt::BindGroup(stmts)
+}
+
+/// The bind group holding just `decl`, marked bound.
+// Cost: O(1).
+pub(crate) fn bound_decl_group(decl: super::Stmt) -> super::Stmt {
+    bind_group(vec![with_bound_mark(decl)])
 }

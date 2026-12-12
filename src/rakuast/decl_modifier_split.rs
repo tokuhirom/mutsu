@@ -538,7 +538,7 @@ fn rebind_staged_decls(decl: &SignatureDecl) -> Result<Option<Vec<Stmt>>, Runtim
                     target_is_sigilless: false,
                 });
             }
-            Stmt::SyntheticBlock(inner) => match inner.as_slice() {
+            Stmt::BindGroup(inner) => match inner.as_slice() {
                 [
                     Stmt::VarDecl {
                         name,

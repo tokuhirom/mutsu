@@ -210,7 +210,7 @@ impl Compiler {
                 bind: None,
                 where_constraint: None,
             };
-            return Some(Stmt::SyntheticBlock(vec![decl]));
+            return Some(crate::ast::var_marks::bind_group(vec![decl]));
         }
         let (expr, bind) = match sigil {
             Some('@') => (Expr::ArrayVar(qualified), None),
@@ -385,9 +385,7 @@ impl Compiler {
                 bind: None,
                 where_constraint: None,
             };
-            return Some(Stmt::SyntheticBlock(vec![
-                crate::ast::var_marks::with_bound_mark(decl),
-            ]));
+            return Some(crate::ast::var_marks::bound_decl_group(decl));
         }
         Self::imported_var_binding(&var)
     }

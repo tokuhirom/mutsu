@@ -504,11 +504,15 @@ fn closure_signature_as_for_params(
 /// and reset the variable on every iteration (`my $product *= $_ for @values`).
 // Cost: O(s), s = statements of a synthetic block.
 fn split_compound_decl(stmt: Stmt) -> (Option<Stmt>, Stmt) {
-    let Stmt::SyntheticBlock(mut stmts) = stmt else {
-        return (None, stmt);
+    // A bind group (`my @a := @b for ...`) splits the same way: its bound
+    // declaration is hoisted, its re-read stays in the loop.
+    let (mut stmts, rebuild): (Vec<Stmt>, fn(Vec<Stmt>) -> Stmt) = match stmt {
+        Stmt::SyntheticBlock(stmts) => (stmts, Stmt::SyntheticBlock),
+        Stmt::BindGroup(stmts) => (stmts, Stmt::BindGroup),
+        other => return (None, other),
     };
     if stmts.len() < 2 || !matches!(stmts.first(), Some(Stmt::VarDecl { .. })) {
-        return (None, Stmt::SyntheticBlock(stmts));
+        return (None, rebuild(stmts));
     }
     let declaration = stmts.remove(0);
     // `my $x = 1, $y for ...`: the trailing items' value list is headed by the
