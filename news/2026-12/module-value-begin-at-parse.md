@@ -12,3 +12,11 @@ OpenSSL's `Digest.rakumod`) keeps the phaser as written beside its replay in
 the expression's place (`Expr::PhaserExpr` holding `Stmt::BeginRanAtParse`,
 amendment A2), so a load from the cached tree runs it again, and a later
 `BEGIN` runs only at the compile.
+
+Two things the module's parse did not have yet came with it. The parse-time
+compile of a `BEGIN` now gets the module's distribution, so
+`BEGIN $?DISTRIBUTION.meta<version>` (zef's `--version`) reads its
+`META6.json` instead of `Nil`. And `constant TAGS = |(:a, :b)` keeps naming
+export tags for `is export(TAGS)` when the parse ran its initializer: the tags
+are read from the colon pairs as written, before the value takes their place.
+That one was already wrong in a program.
