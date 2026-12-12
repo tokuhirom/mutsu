@@ -11513,6 +11513,10 @@ impl CompiledCode {
         // Computed on the first `SymbolicDeref`: whether every one in this
         // chunk is the `&CALLER::LEXICAL::(..)` spelling.
         let mut derefs_read_caller_lexical: Option<bool> = None;
+        // Whether a reader of a frame past the immediate caller was seen: it
+        // needs the caller frames recorded (`caller_read`) and keeps the
+        // process-global reflective latch.
+        let mut deep_frame_read = false;
         for (i, op) in self.ops.iter().enumerate() {
             let mut is_eval = false;
             let mut op_reads_caller = false;
@@ -11533,6 +11537,20 @@ impl CompiledCode {
                 } => {
                     op_reads_caller = true;
                     deep_caller_read = true;
+                    true
+                }
+                // `$CALLER::CALLER::x` reads a frame past the immediate
+                // caller: every call between here and that frame must record
+                // its calling frame, the light calls included
+                // (`push_light_call_caller_frame`, gated on
+                // `CALLER_FRAME_READ_SEEN`), or the depth counts the wrong
+                // frame (#20517). It still latches the process-global flag
+                // below, as every deeper reader did before.
+                OpCode::GetCallerVar { depth, .. } | OpCode::GetCallersVar { depth, .. }
+                    if *depth >= 2 && *depth != CLIENT_CALLER_DEPTH =>
+                {
+                    deep_caller_read = true;
+                    deep_frame_read = true;
                     true
                 }
                 OpCode::GetPseudoStash(name_idx) | OpCode::GetPseudoStashKeyed(name_idx)
@@ -11670,6 +11688,10 @@ impl CompiledCode {
         if !latch_reflective && self.holds_indirect_regex_lookup() {
             own_reflective = true;
             latch_reflective = true;
+        }
+        if deep_frame_read {
+            latch_reflective = true;
+            CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
         }
         if deep_caller_read {
             DEEP_CALLER_READ_SEEN.store(true, Ordering::Relaxed);
