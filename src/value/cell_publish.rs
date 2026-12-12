@@ -47,6 +47,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LockResult, MutexGuard, PoisonError};
 
+use super::cell_bound;
 use super::cell_snapshot;
 use super::container_lock::multi_mutator_threads_live;
 use super::nanbox::payload_free_word;
@@ -65,6 +66,11 @@ pub(crate) const PUB_ESCAPED: u64 = 1;
 pub struct CellGuard<'a> {
     guard: MutexGuard<'a, Value>,
     published: &'a AtomicU64,
+    /// The cell's `bound` word (`cell_bound`), re-synced on drop when
+    /// [`Self::wrote`] says the slot may have changed.
+    bound: &'a AtomicU64,
+    /// Whether the slot was reached mutably through this guard.
+    wrote: bool,
 }
 
 impl std::ops::Deref for CellGuard<'_> {
@@ -78,6 +84,7 @@ impl std::ops::Deref for CellGuard<'_> {
 impl std::ops::DerefMut for CellGuard<'_> {
     #[inline]
     fn deref_mut(&mut self) -> &mut Value {
+        self.wrote = true;
         &mut self.guard
     }
 }
@@ -100,6 +107,9 @@ impl Drop for CellGuard<'_> {
     fn drop(&mut self) {
         // Runs before the `MutexGuard` field is dropped, so the slot is still
         // held: no other writer can change it between this read and the store.
+        if self.wrote {
+            cell_bound::sync_bound(self.bound, &self.guard);
+        }
         if multi_mutator_threads_live() {
             sync_published(self.published, &self.guard);
         }
@@ -112,6 +122,7 @@ impl CellGuard<'_> {
     /// [`PUB_ESCAPED`] first, so no reader trusts `published` for it again.
     // Cost: O(1).
     pub(crate) fn escape_slot(mut self) -> *mut Value {
+        cell_bound::escape_bound(self.bound);
         // Only the first escape writes the line: an element-store loop
         // escapes the same cell on every iteration.
         if self.published.load(Ordering::Relaxed) != PUB_ESCAPED {
@@ -157,11 +168,19 @@ impl ContainerCell {
     // Cost: O(1), one mutex acquisition.
     pub fn lock(&self) -> LockResult<CellGuard<'_>> {
         let published = &self.published;
+        let bound = &self.bound;
         match self.slot.lock() {
-            Ok(guard) => Ok(CellGuard { guard, published }),
+            Ok(guard) => Ok(CellGuard {
+                guard,
+                published,
+                bound,
+                wrote: false,
+            }),
             Err(poisoned) => Err(PoisonError::new(CellGuard {
                 guard: poisoned.into_inner(),
                 published,
+                bound,
+                wrote: false,
             })),
         }
     }
@@ -175,6 +194,7 @@ impl ContainerCell {
         if *published != PUB_ESCAPED {
             cell_snapshot::free_word_now(std::mem::replace(published, PUB_EMPTY));
         }
+        cell_bound::forget_bound(self.bound.get_mut());
         self.slot.get_mut()
     }
 

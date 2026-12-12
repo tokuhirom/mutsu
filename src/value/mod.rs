@@ -617,6 +617,7 @@ mod bareword_site;
 pub(crate) mod buf_class_names;
 pub(crate) mod call_args;
 pub(crate) mod capture_text;
+pub(crate) mod cell_bound;
 pub(crate) mod cell_edit;
 pub(crate) use cell_edit::PlaceMut;
 pub(crate) mod cell_publish;
@@ -1222,6 +1223,10 @@ pub struct ContainerCell {
     /// A lock-free copy of `slot` for cross-thread readers, when the value is
     /// a payload-free word (ADR-8069 slice 1, `cell_publish`).
     published: std::sync::atomic::AtomicU64,
+    /// The bits of `slot`'s word, whatever it holds, so a holder of a value
+    /// can ask "does the cell still hold this?" without the mutex
+    /// (`cell_bound`). Only ever compared, never turned back into a value.
+    bound: std::sync::atomic::AtomicU64,
     /// When to publish a snapshot of the array this cell holds (ADR-18637 S3,
     /// `cell_snapshot`).
     snapshot_counters: cell_snapshot::SnapshotCounters,
@@ -1329,9 +1334,11 @@ pub struct CellWhere {
 
 impl ContainerCell {
     pub fn new(value: Value) -> Self {
+        let bound = std::sync::atomic::AtomicU64::new(value.nanbox_bits());
         Self {
             slot: Mutex::new(value),
             published: std::sync::atomic::AtomicU64::new(cell_publish::PUB_EMPTY),
+            bound,
             snapshot_counters: cell_snapshot::SnapshotCounters::default(),
             constraint: Mutex::new(None),
             quanthash_weight: Mutex::new(None),

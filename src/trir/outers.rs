@@ -134,8 +134,7 @@ impl Interpreter {
         if frame.frame_lexical {
             // The frame's own region holds its activation's cells: re-read
             // them, as the cached path below re-reads the memo's.
-            if let Some(bindings) = self.trir.outer_src_at(base) {
-                Self::trir_refresh_outer_slots(&mut self.trir, base, &bindings);
+            if self.trir.refresh_own_region(base) {
                 return true;
             }
         } else if !self.env().runs_in_activation_frame()
@@ -147,7 +146,7 @@ impl Interpreter {
             // after a rebind), so the region loads from the cache's current
             // ones.
             self.trir.refresh_outer_src(base, bindings);
-            Self::trir_refresh_outer_slots(&mut self.trir, base, bindings);
+            super::frame::refresh_outer_slots(&mut self.trir.outers, base, bindings);
             return true;
         }
         // The memo went stale (a compunit lexical was added somewhere), so
@@ -241,38 +240,6 @@ impl Interpreter {
         drop(cell.store(stored.clone()));
         self.trir.outers[base + i] = Some(stored);
         Ok(())
-    }
-
-    /// Bring the loaded slots of the free-variable region at `base` up to
-    /// date with `bindings`.
-    ///
-    /// Most calls write none of the free variables, so a slot usually still
-    /// holds what its binding holds: leave it, rather than clone the same
-    /// word again and release the copy it replaces (#19537). A slot not read
-    /// yet stays empty: its first read loads the binding as it is then.
-    // Cost: O(f), f = the region's free variables.
-    fn trir_refresh_outer_slots(
-        trir: &mut super::frame::TrStacks,
-        base: usize,
-        bindings: &[Value],
-    ) {
-        for (i, v) in bindings.iter().enumerate() {
-            let Some(slot) = &mut trir.outers[base + i] else {
-                continue;
-            };
-            match v.as_container_ref() {
-                Some(cell) => {
-                    if !cell.holds_binding(slot) {
-                        *slot = cell.load();
-                    }
-                }
-                None => {
-                    if !v.same_binding(slot) {
-                        *slot = v.clone();
-                    }
-                }
-            }
-        }
     }
 
     /// Seed a frame-lexical routine's free variables (a [`TrFrame`] entered
