@@ -5,6 +5,19 @@ use crate::symbol::Symbol;
 use crate::value::ValueView;
 
 impl Interpreter {
+    /// The internal entry's dispatch of `method` on one eigenstate of a
+    /// junction invocant (the dispatch protocol's `junction-invocant` step,
+    /// ADR-21132 D2): the entry calls itself on the eigenstate.
+    // Cost: one dispatch of `method`.
+    pub(crate) fn call_method_on_eigenstate(
+        &mut self,
+        eigenstate: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        self.call_method_with_values(eigenstate.clone(), method, args.to_vec())
+    }
+
     /// Whether `value` is 6.e's `PseudoStash` (`Some(true)`) or 6.c's
     /// (`Some(false)`), as a type object or a stash; `None` for anything else.
     // Cost: O(1).

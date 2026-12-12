@@ -246,7 +246,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         if let ProtocolEntry::Runtime = entry {
-            return self.call_method_with_values(eigenstate.clone(), method, args.to_vec());
+            return self.call_method_on_eigenstate(eigenstate, method, args);
         }
         let result =
             if let Some(threaded) = self.maybe_autothread_method_args(eigenstate, method, args)? {
