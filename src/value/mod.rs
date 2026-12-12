@@ -620,8 +620,8 @@ pub(crate) mod call_args;
 pub(crate) mod capture_text;
 pub(crate) mod cell_bound;
 pub(crate) mod cell_descriptor_hook;
-mod cell_meta;
 pub(crate) mod cell_edit;
+mod cell_meta;
 pub(crate) use cell_edit::PlaceMut;
 pub(crate) mod cell_publish;
 pub(crate) mod cell_snapshot;
@@ -1549,7 +1549,7 @@ pub fn readonly_binding_cells_possible() -> bool {
     READONLY_BINDING_CELL_SEEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// [`ContainerCell::readonly`]'s code for a binding its declaring frame
+/// The cell's readonly code (kept in `ContainerCell::meta`) for a binding its declaring frame
 /// decided is writable (see [`ContainerCell::set_binding_decision`]). Not a
 /// `ReadonlyKind`: [`decode_readonly_kind`] maps it to `None`.
 const DECIDED_WRITABLE: u8 = 6;
