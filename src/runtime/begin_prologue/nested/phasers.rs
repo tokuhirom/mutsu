@@ -346,7 +346,7 @@ fn declared_bindings(body: &[Stmt], shared: &[String]) -> Vec<Binding> {
                     BindingKind::Opaque
                 },
             }),
-            Stmt::SyntheticBlock(inner) => pending.extend(inner),
+            crate::ast::sequence!(inner) => pending.extend(inner),
             _ => {}
         }
     }

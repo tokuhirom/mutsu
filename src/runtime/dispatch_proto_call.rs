@@ -604,7 +604,7 @@ impl Interpreter {
         let registry = self.routines();
         let mut candidates: Vec<_> = registry
             .functions
-            .iter_all()
+            .iter_materialized()
             .filter(|(key, _)| {
                 let ks = key.resolve();
                 ks.starts_with(&local_prefix)

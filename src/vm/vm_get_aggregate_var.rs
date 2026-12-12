@@ -172,7 +172,11 @@ impl Interpreter {
                         // under `no strict`): `@x[2]` is `(Any)`, `@x.end`
                         // is `-1`, `@x.raku` is `[]`. Anonymous `@`-sigil
                         // variables share this default.
-                        Ok(Value::real_array(vec![]))
+                        Ok(self.no_strict_autovivify(
+                            name,
+                            code.const_sym(name_idx),
+                            Value::real_array(vec![]),
+                        ))
                     }
                 })?;
         // A whole-container `:=` bind (`my @b := @a`) stores a shared
@@ -367,7 +371,9 @@ impl Interpreter {
                     // `no strict`): `%h<k>` is `(Any)`, `%h.raku` is
                     // `{}`. Anonymous `%`-sigil variables share this
                     // default.
-                    self.stack.push(Value::hash(ValueMap::default()));
+                    let empty =
+                        self.no_strict_autovivify(name, name_sym, Value::hash(ValueMap::default()));
+                    self.stack.push(empty);
                 }
             }
         }

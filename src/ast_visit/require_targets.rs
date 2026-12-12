@@ -64,7 +64,7 @@ impl<'ast> Visit<'ast> for ScopeRequires {
             | Stmt::Print(_)
             | Stmt::Note(_)
             // A parser desugaring that groups statements without a scope.
-            | Stmt::SyntheticBlock(_)
+            | crate::ast::sequence!(_)
             // The lowering of a postfix `if`/`unless`: it opens no block.
             | Stmt::If {
                 is_statement_modifier: true,

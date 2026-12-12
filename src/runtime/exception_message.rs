@@ -108,6 +108,10 @@ impl Interpreter {
     /// separate from the public `message` attribute: user exception classes
     /// may define a method with that name, and the cache is an interpreter
     /// detail used only to avoid re-running it outside its dynamic scope.
+    ///
+    /// Only the renderer reads it ([`Self::exception_message_text`]); it
+    /// never answers a Raku-level `.message` call, which is an ordinary
+    /// method call on the exception (ADR-21132 D2).
     pub(crate) fn stamp_thrown_exception_message(target: &Value, message: &str) -> Value {
         let ValueView::Instance {
             class_name,

@@ -82,6 +82,16 @@ pub(crate) fn is_direct(data: &SubData) -> bool {
     data.is_direct_code
 }
 
+/// The code object a `$!do` copy was taken from (its name and wrap-chain
+/// owner), or `None` for a code object that is not such a copy.
+// Cost: O(1).
+pub(crate) fn do_owner(data: &SubData) -> Option<Value> {
+    if !is_direct(data) {
+        return None;
+    }
+    data.env.get(DO_OWNER_KEY).cloned()
+}
+
 /// The `(class, method, candidate)` slot of a method code object -- one a
 /// method trait handler or a `.^lookup(...).candidates[N]` holds -- whose
 /// `$!do` is the body method dispatch runs (ADR-11827 §2.4). `None` for a
@@ -117,6 +127,24 @@ fn method_object_do_slot(obj: &Value, name: &str) -> Option<(String, String, usi
         return None;
     };
     method_instance_slot(&attributes.as_map())
+}
+
+/// The callable a `Method` object's `CALL-ME` invokes: the method's own
+/// compiled body as a `Sub` (`__mutsu_method_callable`).
+// Cost: O(1).
+fn method_object_callable(obj: &Value) -> Option<Gc<SubData>> {
+    let obj = match obj.view() {
+        ValueView::Mixin(inner, _) => inner.as_ref().clone(),
+        _ => obj.clone(),
+    };
+    let ValueView::Instance { attributes, .. } = obj.view() else {
+        return None;
+    };
+    let callable = attributes.as_map().get("__mutsu_method_callable")?.clone();
+    match callable.view() {
+        ValueView::Sub(data) => Some(data.clone()),
+        _ => None,
+    }
 }
 
 /// The `(class, method, candidate)` slot recorded in a `Method` object's
@@ -367,11 +395,15 @@ impl Interpreter {
             // `$!do` is its candidate's body for dispatch (ADR-11827 §2.4).
             let (cls, meth, idx) = method_object_do_slot(obj, name)?;
             return Some(match bind {
+                // A body bound earlier, else the method's own body as a
+                // direct code object, as rakudo's `$!do` is (#21190).
                 None => Ok(self
                     .registry()
                     .method_wrap_chain(&cls, &meth, idx)
                     .and_then(|chain| chain.into_iter().find(|(h, _)| *h == DO_BODY_HANDLE))
-                    .map_or(Value::NIL, |(_, body)| body)),
+                    .map(|(_, body)| body)
+                    .or_else(|| method_object_callable(obj).map(|data| direct_code(&data)))
+                    .unwrap_or(Value::NIL)),
                 Some(body) => self.bind_method_object_do(&cls, &meth, idx, body),
             });
         };

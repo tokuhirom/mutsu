@@ -82,6 +82,21 @@ impl Interpreter {
         true
     }
 
+    /// The value a read of an undeclared `@x` / `%x` yields: `empty`, which
+    /// under `no strict` is also auto-declared as the package variable, in
+    /// the env and in the package store. A method that mutates it in place
+    /// (`@x.push(3)`, `%y<a>.push(1)`) then mutates the variable rather than
+    /// a temporary nobody keeps (#20717).
+    // Cost: O(1) expected: one env probe, the name check, and at most one env
+    // and one `our_vars` insert.
+    pub(crate) fn no_strict_autovivify(&mut self, name: &str, sym: Symbol, empty: Value) -> Value {
+        if Self::env_is_no_strict(self.env()) && Self::is_auto_declarable_name(name, sym) {
+            self.env_mut().insert_sym(sym, empty.clone());
+            self.set_our_var(name.to_string(), empty.clone());
+        }
+        empty
+    }
+
     /// Whether `name` (the compiler's name) is a variable `no strict`
     /// auto-declares when nothing declares it (see
     /// [`Self::is_auto_declarable_name`]).

@@ -106,6 +106,17 @@ impl Interpreter {
                 if let Some(answer) = self.consulting_repo_need(repo, &depspec) {
                     return answer;
                 }
+                self.outside_repo_consultation(|interp| interp.cur_fs_need_load(repo, attributes, depspec))
+    }
+
+    /// [`Self::cur_fs_need`] past a consultation: find the module under the
+    /// prefix and load it as a compunit of this repository.
+    fn cur_fs_need_load(
+        &mut self,
+        repo: &Value,
+        attributes: &AttrMap,
+        depspec: Value,
+    ) -> Result<Value, RuntimeError> {
                 // A depspec is a `CompUnit::DependencySpecification`
                 // instance, or a bare short-name string. Extract the
                 // short-name; the FileSystem repo resolves purely by name.
@@ -149,20 +160,22 @@ impl Interpreter {
                 }
                 // Try to find the module file in the prefix directory
                 let relative = short_name_str.replace("::", "/");
-                let mut found_path = None;
+                let mut found = None;
                 for ext in [".rakumod", ".pm6", ".raku", ".pm"] {
                     let candidate = std::path::Path::new(&canonical_prefix)
                         .join(format!("{relative}{ext}"));
                     if candidate.exists() {
-                        found_path = Some(candidate);
+                        found = Some((candidate, Some(canonical_prefix.clone().into())));
                         break;
                     }
                 }
                 // If not found in prefix, try the standard module resolution
-                if found_path.is_none() {
-                    found_path = self.resolve_module_path(&short_name_str).map(|(p, _)| p);
+                if found.is_none() {
+                    found = self
+                        .resolve_module_source(&short_name_str)
+                        .map(|(path, _, root)| (path, root));
                 }
-                let Some(source_path) = found_path else {
+                let Some((source_path, repo_root)) = found else {
                     return Ok(Value::NIL);
                 };
                 let repo_precomp_enabled = attributes
@@ -177,7 +190,7 @@ impl Interpreter {
                 if !repo_precomp_enabled {
                     self.module.precomp_enabled = false;
                 }
-                let loaded = self.load_module_from_path(&short_name_str, source_path);
+                let loaded = self.load_module_from_repo(&short_name_str, source_path, repo_root);
                 self.module.precomp_enabled = saved_precomp;
                 let precompiled = loaded?;
                 crate::runtime::cow_table_mut(&mut self.module.world.loaded_modules.write_guard())

@@ -4,7 +4,7 @@
 //! An element store, `push`, key store or `:delete` on a variable that holds a
 //! `ContainerCell` mutates the container the cell holds. It used to do that
 //! through a raw pointer to the cell's slot, taken under the cell's mutex and
-//! used after the mutex was released (`CellGuard::escape_slot`). A thread
+//! used after the mutex was released (an "escaped" slot). A thread
 //! reading the slot under the mutex could then read it while the writer
 //! edited it. `Value::with_repr_mut` vacates and restores the word, so that
 //! reader saw `Nil`. Worse, if the edit re-seated the slot, the reader could
@@ -27,7 +27,7 @@
 //! The slot is therefore only ever written under its mutex. A reader that
 //! clones it under the mutex gets the old word or the new one. Each comes
 //! with a reference the reader then holds, so nothing it can see is freed. No
-//! pointer into the slot outlives the mutex, so the cell is never escaped, and
+//! pointer into the slot outlives the mutex, and
 //! ADR-8069's lock-free published read keeps working for it.
 //!
 //! Before the second mutator thread exists, nothing can read the slot
@@ -119,7 +119,7 @@ impl<'a> PlaceMut<'a> {
         let slot = cell
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .escape_slot();
+            .single_mutator_slot();
         // SAFETY: the slot lives inside the cell, which `root` keeps alive for
         // `'a` (this function's contract), and only this thread runs Raku code
         // that could reach it: no second mutator thread exists, and a store

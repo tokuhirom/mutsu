@@ -618,10 +618,12 @@ mod bareword_site;
 pub(crate) mod buf_class_names;
 pub(crate) mod call_args;
 pub(crate) mod capture_text;
+pub(crate) mod cell_bound;
 pub(crate) mod cell_edit;
 pub(crate) use cell_edit::PlaceMut;
 pub(crate) mod cell_publish;
 pub(crate) mod cell_snapshot;
+pub(crate) mod cell_snapshot_stats;
 pub(crate) mod compare;
 pub(crate) mod container_lock;
 pub(crate) mod container_read;
@@ -1224,6 +1226,10 @@ pub struct ContainerCell {
     /// A lock-free copy of `slot` for cross-thread readers, when the value is
     /// a payload-free word (ADR-8069 slice 1, `cell_publish`).
     published: std::sync::atomic::AtomicU64,
+    /// The bits of `slot`'s word, whatever it holds, so a holder of a value
+    /// can ask "does the cell still hold this?" without the mutex
+    /// (`cell_bound`). Only ever compared, never turned back into a value.
+    bound: std::sync::atomic::AtomicU64,
     /// When to publish a snapshot of the array this cell holds (ADR-18637 S3,
     /// `cell_snapshot`).
     snapshot_counters: cell_snapshot::SnapshotCounters,
@@ -1331,9 +1337,11 @@ pub struct CellWhere {
 
 impl ContainerCell {
     pub fn new(value: Value) -> Self {
+        let bound = std::sync::atomic::AtomicU64::new(value.nanbox_bits());
         Self {
             slot: Mutex::new(value),
             published: std::sync::atomic::AtomicU64::new(cell_publish::PUB_EMPTY),
+            bound,
             snapshot_counters: cell_snapshot::SnapshotCounters::default(),
             constraint: Mutex::new(None),
             quanthash_weight: Mutex::new(None),
@@ -2409,8 +2417,19 @@ impl SubData {
     /// `is export` method installs) answers from its own declaration instead
     /// of the "unknown means container" default, which made every call of
     /// such a dispatcher run its callee under `rw_return_context` (#15094).
-    // Cost: O(1) for a compiled routine; as [`Self::declares_container_return`] otherwise.
+    //
+    // A method's callable (a `Method` object's candidate, as a primed
+    // `.assuming` dispatcher lists them) is a routine whose body is compiled as
+    // a method, not as a `Routine` body: the block shapes below would call it
+    // container-returning, and the caller then ran the whole call, every nested
+    // call included, under `rw_return_context` (a bare type name read inside
+    // it answered its env cell). Its own `is rw` / `is raw` / `return-rw` decide.
+    // Cost: O(1) for a compiled routine or a declared-rw / raw method; otherwise
+    // as [`Self::declares_container_return`] (a method: O(b), b = body AST nodes).
     pub(crate) fn candidate_returns_container(&self) -> bool {
+        if self.routine_cell.method_owner().is_some() {
+            return self.is_raw || self.is_rw || crate::opcode::body_uses_return_rw(&self.body);
+        }
         if self.compiled_routine.is_some() {
             self.returns_container()
         } else {

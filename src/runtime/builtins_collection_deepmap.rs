@@ -447,7 +447,7 @@ impl Interpreter {
                 let mut result = Vec::new();
                 for item in items.iter() {
                     match self.duckmap_element(block, item, child_itemize) {
-                        Ok(v) => result.push(v),
+                        Ok(v) => push_duckmapped(&mut result, v),
                         Err(e) if e.is_next() => continue,
                         Err(e) if e.is_last() => break,
                         Err(e) => return Err(e),
@@ -463,7 +463,7 @@ impl Interpreter {
                 let mut result = Vec::new();
                 for item in items.iter() {
                     match self.duckmap_element(block, item, true) {
-                        Ok(v) => result.push(v),
+                        Ok(v) => push_duckmapped(&mut result, v),
                         Err(e) if e.is_next() => continue,
                         Err(e) if e.is_last() => break,
                         Err(e) => return Err(e),
@@ -917,5 +917,17 @@ impl Interpreter {
                 }
             }
         }
+    }
+}
+
+/// Add one duckmapped element to a list result: a `Slip` the block returned
+/// flattens into the list, as in `map` (`[[0,1],[2,3]].duckmap(|*)` is
+/// `[0, 1, 2, 3]`; ENIGMA::Machine counts its plugboard ends this way).
+// Cost: O(k), k = elements of a returned Slip; O(1) otherwise.
+fn push_duckmapped(result: &mut Vec<Value>, v: Value) {
+    if let ValueView::Slip(items) = v.view() {
+        result.extend(items.iter().cloned());
+    } else {
+        result.push(v);
     }
 }

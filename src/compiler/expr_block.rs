@@ -1,5 +1,4 @@
 use super::*;
-use crate::ast::var_marks::TermMark;
 
 impl Compiler {
     /// Whether a `with` condition is a value expression rather than a
@@ -1388,11 +1387,7 @@ impl Compiler {
                 // `DoBlockOrigin::SourceBlock` instead (GH-7635).
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);
             }
-            Stmt::SyntheticBlock(inner)
-                if inner.last().is_some_and(
-                    |s| matches!(s, Stmt::VarDecl { marks, .. } if marks.term != TermMark::No),
-                ) =>
-            {
+            Stmt::SyntheticBlock(inner) if crate::ast::var_marks::is_term_decl_group(inner) => {
                 self.compile_synthetic_block_inline(inner);
             }
             // A `my @x := LIST` / `my %h := ...` declaration used in expression
@@ -1404,7 +1399,9 @@ impl Compiler {
             // regardless of expression nesting. Scope-isolating it (the generic
             // arm below) would confine the binding to the synthetic block,
             // leaving the outer `@x` undeclared (read as Nil).
-            Stmt::SyntheticBlock(inner) if crate::ast::var_marks::is_bind_group(inner) => {
+            Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner)
+                if crate::ast::var_marks::is_bind_group(inner) =>
+            {
                 self.compile_synthetic_block_inline(inner);
             }
             // A scalar bind to a readonly RHS used in expression position
@@ -1417,11 +1414,7 @@ impl Compiler {
             // correctly and leaks) and then push the bound variable as the
             // expression's value.
             Stmt::SyntheticBlock(inner)
-                if matches!(inner.first(), Some(Stmt::MarkReadonly(..)))
-                    && inner.iter().any(|s| {
-                        matches!(s, Stmt::VarDecl { bind, .. }
-                            if *bind == Some(crate::ast::bind_decl::BindKind::Scalar))
-                    }) =>
+                if crate::ast::bind_decl::is_readonly_scalar_bind_group(inner) =>
             {
                 let bound_name = inner.iter().find_map(|s| match s {
                     Stmt::VarDecl { name, .. } => Some(name.clone()),
@@ -1473,7 +1466,7 @@ impl Compiler {
                 }
                 self.compile_expr(&Expr::ArrayLiteral(values));
             }
-            Stmt::SyntheticBlock(inner) => {
+            crate::ast::sequence!(inner) => {
                 // Synthesized by a compile site, not written as braces, so it
                 // opens no scope a save could resolve at.
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);

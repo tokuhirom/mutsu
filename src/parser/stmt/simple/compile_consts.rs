@@ -130,6 +130,9 @@ pub(crate) fn push_scope() {
             .unwrap_or_default();
         // A routine or pointy body binds the signature just parsed.
         nested.begin_scope_vars = super::begin_scope_vars::take_pending_params_for_scope();
+        // The scope opened right after a package declarator's path is pushed
+        // is that package's body.
+        nested.begin_scope_vars.package_body = super::take_package_body_next();
         s.borrow_mut().push(nested);
     });
 }

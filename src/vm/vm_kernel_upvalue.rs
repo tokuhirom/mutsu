@@ -136,7 +136,7 @@ pub(super) unsafe extern "C" fn kernel_upvalue_index_read_int(
             // The op's unfused read counts itself, so a read-mostly array
             // shared across threads earns a snapshot; so does this one.
             vm.with_shared_upvalue_cell(slot, |cell| {
-                cell.note_slow_indexed_read();
+                cell.note_slow_indexed_read(crate::value::cell_snapshot_stats::Kind::Array);
                 Some(())
             });
             elem

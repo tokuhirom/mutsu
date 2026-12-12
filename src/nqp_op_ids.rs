@@ -102,7 +102,7 @@ pub(crate) enum NqpOpTable {
 /// SORTED BY NAME — [`nqp_op_id`] binary-searches it, and an id IS an index
 /// into it. Ids are therefore not stable across edits to this list; nothing
 /// persists one (bytecode is compiled per run), but do not write one down.
-const NQP_OPS: [(&str, NqpOpTable); 537] = [
+const NQP_OPS: [(&str, NqpOpTable); 539] = [
     ("abs_I", NqpOpTable::Value),
     ("abs_i", NqpOpTable::Value),
     ("abs_n", NqpOpTable::Value),
@@ -311,6 +311,7 @@ const NQP_OPS: [(&str, NqpOpTable); 537] = [
     ("floor_n", NqpOpTable::Value),
     ("flushfh", NqpOpTable::Fs),
     ("force_gc", NqpOpTable::Builtin),
+    ("forceouterctx", NqpOpTable::P6),
     ("freemem", NqpOpTable::Sys),
     ("freshcoderef", NqpOpTable::Native),
     ("fromI_I", NqpOpTable::Native),
@@ -494,6 +495,7 @@ const NQP_OPS: [(&str, NqpOpTable); 537] = [
     ("p6box_n", NqpOpTable::Value),
     ("p6box_s", NqpOpTable::Value),
     ("p6capturelex", NqpOpTable::P6),
+    ("p6capturelexwhere", NqpOpTable::P6),
     ("p6clearpre", NqpOpTable::P6),
     ("p6decontrv", NqpOpTable::P6),
     ("p6decontrv_6c", NqpOpTable::P6),
@@ -713,6 +715,42 @@ pub(crate) fn nqp_op_returns_int(op: &str) -> bool {
                 | "cmp_s"
                 | "cmp_n"
         )
+}
+
+/// Whether an `nqp::` op answers a native `num` (`add_n`, `atpos_n`,
+/// `numify`, ...).
+// Cost: O(n), n = bytes of the op name.
+pub(crate) fn nqp_op_returns_num(op: &str) -> bool {
+    !nqp_op_returns_int(op)
+        && (op.ends_with("_n") || matches!(op, "coerce_in" | "numify" | "nan" | "inf" | "neginf"))
+}
+
+/// The operand of a typed list op that is a native, and its kind: `'i'`,
+/// `'n'` or `'s'` (#21124).
+// Cost: O(1).
+pub(crate) fn nqp_value_operand_native(op: &str) -> Option<(usize, char)> {
+    match op {
+        "push_i" | "unshift_i" => Some((1, 'i')),
+        "push_n" | "unshift_n" => Some((1, 'n')),
+        "push_s" => Some((1, 's')),
+        "bindpos_i" => Some((2, 'i')),
+        "bindpos_n" => Some((2, 'n')),
+        "bindpos_s" => Some((2, 's')),
+        _ => None,
+    }
+}
+
+/// The `nqp::` op NQP converts a native of kind `from` to an `int` or `num`
+/// operand with; `None` when no conversion applies.
+// Cost: O(1).
+pub(crate) fn nqp_native_coerce_op(from: char, to: char) -> Option<&'static str> {
+    match (from, to) {
+        ('i', 'n') => Some("coerce_in"),
+        ('n', 'i') => Some("coerce_ni"),
+        ('s', 'i') => Some("coerce_si"),
+        ('s', 'n') => Some("numify"),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

@@ -34,6 +34,8 @@ mod begin_strict;
 mod begin_trace;
 mod begin_var_traits;
 mod compile_consts;
+mod scan_trace;
+pub(in crate::parser) use scan_trace::trace_scan_gap;
 mod compose_at_parse;
 pub(in crate::parser) use begin_scope_enums::note_lexical_enum;
 pub(in crate::parser) use begin_scope_vars::note_composed_lexical_type;
@@ -163,6 +165,7 @@ pub(in crate::parser) use pragma_preseed::{
 };
 pub(in crate::parser) use pragma_preseed::{
     in_package_body, note_package_declared, note_unit_package, package_declared, statement_package,
+    take_package_body_next,
 };
 /// Crate-wide (not just `pub(in crate::parser)` like its siblings above): the
 /// compiler's `is_definite_return_spec` twin needs this parse-time enum-value
@@ -185,12 +188,12 @@ pub(in crate::parser) use registry::{
 };
 pub(in crate::parser) use slang_hooks::{
     hooks_snapshot, note_slang_activation, numish_hook, register_action, register_hook,
-    register_pointy_starters, register_wrapper, restore_hooks, set_activator,
-    set_host as set_slang_host, sigilless_variable_len, statement_control_hook,
-    statementlist_wrapper, take_wrapper_back_call, term_hook, trait_mod_hook,
+    register_wrapper, restore_hooks, set_activator, set_host as set_slang_host,
+    sigilless_variable_len, statement_control_hook, statementlist_wrapper, take_wrapper_back_call,
+    term_hook, trait_mod_hook,
 };
 pub(crate) use slang_hooks::{
-    parse_pointy_starters, parse_slang_arglist, parse_slang_for_expr, parse_slang_pointy_block,
+    parse_slang_arglist, parse_slang_for_expr, parse_slang_pointy_block,
     parse_slang_shim_production, parse_slang_signature, parse_slang_statementlist,
     parse_slang_trait, parse_slang_variable, pointy_starter, run_slang_action, run_slang_action_at,
     slang_action_activator, slang_action_rule, slang_hook_rule, slang_host_wrapped_rule,

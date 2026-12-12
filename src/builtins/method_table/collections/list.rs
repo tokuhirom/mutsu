@@ -455,7 +455,7 @@ pub(crate) fn reverse(target: &Value, _args: &[Value]) -> Option<Result<Value, R
                 )));
             }
             let mut reversed = (**items).clone();
-            reversed.reverse();
+            reversed.live_mut().reverse();
             // .reverse returns a Seq in Raku, not an Array.
             Some(Ok(Value::seq(reversed.into_items())))
         }

@@ -2591,7 +2591,10 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             && !crate::parser::stmt::simple::is_user_declared_value_term(&name)
             && starts_glued_prefix_arg(r);
         if is_user_prefix_sub {
+            // An operator's operand is positional: `s:foo` hands the Pair
+            // `:foo` to `prefix:<s>`, not a named argument (Symbol).
             if let Ok((r2, arg)) = expression_no_sequence(r) {
+                let arg = super::circumfix::positional_operand(arg);
                 return Ok((r2, make_listop_expr(call_name, input, vec![arg])));
             }
         } else if is_user_sub

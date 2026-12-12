@@ -397,12 +397,6 @@ impl std::ops::Deref for ArrayData {
     }
 }
 
-impl std::ops::DerefMut for ArrayData {
-    fn deref_mut(&mut self) -> &mut [Value] {
-        self.items_mut()
-    }
-}
-
 impl From<Vec<Value>> for ArrayData {
     fn from(items: Vec<Value>) -> Self {
         ArrayData::new(items)

@@ -93,10 +93,7 @@ impl Interpreter {
             });
             if let Some(value) = value {
                 let pd = &mut resolved.to_mut()[i];
-                pd.target = crate::ast::ParamTarget::Literal;
-                pd.name = crate::ast::LITERAL_PARAM.to_string();
-                pd.type_constraint = None;
-                pd.literal_value = Some(value);
+                pd.make_literal(value);
                 continue;
             }
             {

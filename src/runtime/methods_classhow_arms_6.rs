@@ -251,20 +251,34 @@ impl Interpreter {
             Ok(self.class_private_methods(&type_name))
     }
 
-        // `Metamodel::ClassHOW.roles_to_compose`: the roles a class
-        // still has queued for the native composer to flatten in,
-        // as opposed to `.^roles` (already-composed roles). A custom
-        // `compose` override that runs before `callsame` (AttrX::Lazy's
-        // `LazyAttributeContainerHOW.compose`, which checks this to warn
-        // about a name collision with a not-yet-composed role) observes
-        // it empty even once real composition has finished (verified
-        // against `raku`: `role R {}; class C does R {}; say
-        // C.^roles_to_compose` is `()`, same as an empty class) -- mutsu
-        // has no intermediate "queued, not yet flattened" state to
-        // report, so this always answers empty.
+    /// `Metamodel::ClassHOW.roles_to_compose`: the roles a class still has
+    /// queued for composition, as opposed to `.^roles` (the composed ones).
+    /// mutsu flattens a class's roles when it registers the class, but a
+    /// custom HOW `compose` override runs as if before that: while it runs
+    /// ahead of its `callsame` (`classes_composing_accessors`), the class's
+    /// own `does` roles are reported queued, as rakudo reports them
+    /// (AttrX::PrivateAccessor and AttrX::Lazy read this to tell a
+    /// role-provided name from a class's own). Outside that window
+    /// composition has finished and the queue is empty (`role R {}; class C
+    /// does R {}; say C.^roles_to_compose` is `()`).
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
-    pub(crate) fn mop_roles_to_compose(&mut self, _args: Vec<Value>) -> Result<Value, RuntimeError> {
-        Ok(Value::array(Vec::new()))
+    pub(crate) fn mop_roles_to_compose(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        let Some(target) = args.first() else {
+            return Ok(Value::array(Vec::new()));
+        };
+        let type_name = self.mop_receiver_owner(target);
+        if !self.types.classes_composing_accessors.contains(&type_name) {
+            return Ok(Value::array(Vec::new()));
+        }
+        // `.^roles(:local)` is last-declared-first (rakudo's `add_role`
+        // unshifts); the composition queue is in declaration order.
+        let local = self.dispatch_classhow_roles(&[
+            target.clone(),
+            Value::pair("local".to_string(), Value::truth(true)),
+        ])?;
+        let mut roles = Interpreter::value_to_list(&local);
+        roles.reverse();
+        Ok(Value::array(roles))
     }
 
     /// The multis a type's `specialize` still has to incorporate into a

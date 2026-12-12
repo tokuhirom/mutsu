@@ -237,16 +237,20 @@ impl Interpreter {
             touched_keys = keys;
         } else {
             let registry = self.routines();
-            for key in registry.functions.keys_all() {
-                if !functions.contains_key(key) {
+            for key in registry.functions.keys_materialized() {
+                if !functions.materialized_contains(*key) {
                     touched_keys.push(*key);
                 }
             }
-            for key in functions.keys_all() {
-                if !registry.functions.contains_key(key) {
+            for key in functions.keys_materialized() {
+                if !registry.functions.materialized_contains(*key) {
                     touched_keys.push(*key);
                 }
             }
+            // A deferred registration on either side counts as touched
+            // (ADR-21203): conservative, it only evicts index entries.
+            touched_keys.extend(registry.functions.pending_keys());
+            touched_keys.extend(functions.pending_keys());
         }
         // A routine declared `is export` inside a routine of the module being
         // loaded escapes that routine through the module's EXPORT stash:
@@ -275,8 +279,10 @@ impl Interpreter {
                 let registry = self.routines();
                 touched_keys
                     .iter()
-                    .filter(|key| !functions.contains_key(key))
-                    .filter_map(|key| registry.functions.get(key).map(|def| (*key, def.clone())))
+                    .filter(|key| !functions.materialized_contains(**key))
+                    .filter_map(|key| {
+                        registry.functions.get_materialized(*key).map(|def| (*key, def.clone()))
+                    })
                     .filter(|(_, def)| owned.contains_key(&def.name.resolve()))
                     .collect()
             }

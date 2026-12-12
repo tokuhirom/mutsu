@@ -5,11 +5,15 @@
 //! it locates the `mutsu` interpreter and the vendored zef tree, then runs
 //!
 //! ```text
-//! mutsu -I <zef>/lib <zef>/bin/zef <args...>
+//! mutsu -I <zef> <zef>/bin/zef <args...>
 //! ```
 //!
 //! so that `mzef install <dist>`, `mzef info <dist>`, etc. behave exactly like
-//! invoking upstream zef under mutsu. Config resolves from the vendored
+//! invoking upstream zef under mutsu. The repository is the distribution root
+//! (`-I <zef>`, as `raku -I. bin/zef` runs an uninstalled zef), so zef's own
+//! `META6.json` describes it: `$?DISTRIBUTION.meta<version>` is zef's version
+//! (#20658: under `-I <zef>/lib` the distribution is synthesized from `lib/`
+//! and has none, on rakudo as on mutsu). Config resolves from the vendored
 //! `resources/config.json` via `%?RESOURCES<config.json>` (or the usual
 //! `$XDG_CONFIG_HOME/zef/config.json` override); installs land in mutsu's
 //! default site repository under `$HOME`.
@@ -86,12 +90,11 @@ fn main() {
     });
 
     let mutsu_bin = find_mutsu_bin(&exe_dir);
-    let zef_lib = zef_home.join("lib");
     let zef_script = zef_home.join("bin").join("zef");
 
     let mut cmd = Command::new(&mutsu_bin);
     cmd.arg("-I")
-        .arg(&zef_lib)
+        .arg(&zef_home)
         .arg(&zef_script)
         .args(std::env::args_os().skip(1));
 

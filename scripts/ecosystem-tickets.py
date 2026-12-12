@@ -346,9 +346,9 @@ def issue_body(c, *, summary=None):
              f"scripts/ecosystem-tickets.py --issue {c['id']}    # this report, from the ledger",
              "```",
              "",
-             "The per-distribution workflow (check the tarball out, run both sides file by "
-             f"file, minimise) is the [`ecosystem-dist-fix`]({BLOB}/.agents/skills/"
-             "ecosystem-dist-fix/SKILL.md) skill. **Add a `t/` regression test for the "
+             "The per-distribution workflow: check the distribution out with "
+             f"[`scripts/checkout-dist.py`]({BLOB}/scripts/checkout-dist.py), run both sides "
+             "file by file, minimise. **Add a `t/` regression test for the "
              "minimised case**, not for the distribution.",
              ""]
     if summary:
@@ -359,8 +359,8 @@ def issue_body(c, *, summary=None):
 # --- the dist queue ----------------------------------------------------------
 
 QUEUE_STATUSES = ("red", "partial", "blocked_load")
-# A cluster this wide is one interpreter fix filed once (the
-# ecosystem-cluster-filing skill), not something to fix inside one dist's PR.
+# A cluster this wide is one interpreter fix filed once (`--issue`), not
+# something to fix inside one dist's PR.
 QUEUE_CLUSTER_MIN = 3
 
 
@@ -602,7 +602,7 @@ def main():
                     help="write every cluster (with --queue: every queue row) as JSON")
     ap.add_argument("--queue", action="store_true",
                     help="the failing distributions in the order to work them "
-                         "(the ecosystem-dist-queue skill)")
+                         "(docs/ecosystem-parity.md)")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
 

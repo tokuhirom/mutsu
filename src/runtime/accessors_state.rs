@@ -2096,6 +2096,7 @@ impl Interpreter {
             .push(super::SamewithContext {
                 name,
                 invocant,
+                proto_method_owner: None,
                 callable: None,
                 args,
             });
@@ -2110,6 +2111,7 @@ impl Interpreter {
             .push(super::SamewithContext {
                 name: std::borrow::Cow::Borrowed(""),
                 invocant: None,
+                proto_method_owner: None,
                 callable: Some(callable),
                 args: None,
             });

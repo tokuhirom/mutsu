@@ -140,6 +140,9 @@ pub(crate) fn quant_str(target: &Value, _args: &[Value]) -> Option<Result<Value,
         target.view(),
         ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
     ) || has_object_element(target)
+        // A `Pair` element holding an object renders through that object's
+        // own `Str`/`gist` too (#21221).
+        || crate::runtime::Interpreter::quanthash_needs_element_dispatch(target)
     {
         return None;
     }

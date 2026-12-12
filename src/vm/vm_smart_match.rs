@@ -181,8 +181,14 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
         // any value — a bare `**` pattern matches everything, like `*`).
         (_, ValueView::Whatever | ValueView::HyperWhatever) => Some(true),
 
-        // Enum VALUE (not the enum type object) on either side compares by its
-        // underlying value, exactly like Raku's `Enumeration.ACCEPTS` — even a
+        // A Str matcher uses the enum's string form, like Str.ACCEPTS on
+        // any other defined topic.
+        (ValueView::Enum { .. }, ValueView::Str(matcher)) => {
+            Some(**matcher == left.to_string_value())
+        }
+
+        // The remaining enum comparisons use the underlying value, as in
+        // Raku's `Enumeration.ACCEPTS` — even a
         // plain `Int ~~ SomeEnumConstant` matches when the numbers agree, and
         // this even crosses enum types (`Red ~~ Apple` is True when both
         // underlying values are 0). Without this, `given/when` against an enum

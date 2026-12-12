@@ -57,7 +57,7 @@ recorded under "Not applicable" with its reason, never stubbed.
 | Objects | 31 / 31 | 0 | #11499 |
 | Parametric Extensions | 5 / 5 | 0 | #11499 |
 | Profiling | 1 / 1 | 0 | #11504 |
-| Serialization context | 15 / 16 | 1 | #11504 |
+| Serialization context | 16 / 16 | 0 | #11504 |
 | Stream Decoding | 10 / 10 | 0 | #11503 |
 | String | 48 / 48 | 0 | #11495 |
 | System Introspection | 29 / 29 | 0 | #11501 |
@@ -67,13 +67,11 @@ recorded under "Not applicable" with its reason, never stubbed.
 | Type / Conversion | 53 / 53 | 0 | #11553 |
 | Unicode Properties | 8 / 8 | 0 | #11495 |
 | Miscellaneous | 4 / 4 | 0 | #11499 |
-| Rakudo p6* (HLL) | 26 / 27 | 1 | #11505 |
-| **Total** | **572 / 574** | **2** | |
+| Rakudo p6* (HLL) | 27 / 27 | 0 | #11505 |
+| **Total** | **574 / 574** | **0** | |
 
 ## Missing ops by category
 
-- **Serialization context** (#11504): `forceouterctx`
-- **Rakudo p6* (HLL)** (#11505): `p6capturelexwhere`
 
 Out of scope (JS/JVM-only, `const` as a call, or rejected by Rakudo itself): `push_o`, `shift_o`, `captureamedshash`, `coerce_sn`, `stringify`, `bindkey_o`, `falsey`, `heap`, `instrumented`, `rindexfromend`, `substr2`, `substr3`, `RUSAGE_MSGRCVA`, `jvmclasspaths`, `jvmgetproperties`, `jvmgetunicodeversion`, `const`, `debugnoop`, `p6invokehandler`
 

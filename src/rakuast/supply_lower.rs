@@ -302,7 +302,7 @@ fn split_loop_decl(stmt: Stmt) -> Vec<Stmt> {
 fn declared_names(stmt: &Stmt) -> Vec<&str> {
     match stmt {
         Stmt::VarDecl { name, .. } => vec![name.as_str()],
-        Stmt::SyntheticBlock(inner) => inner
+        crate::ast::sequence!(inner) => inner
             .iter()
             .filter_map(|s| match s {
                 Stmt::VarDecl { name, .. } => Some(name.as_str()),

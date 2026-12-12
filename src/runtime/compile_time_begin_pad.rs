@@ -61,7 +61,10 @@ impl Interpreter {
         values: &[(String, String)],
         restore: &mut Vec<(String, Option<Value>)>,
     ) {
-        for (variant, key) in values {
+        for (name, key) in values {
+            // A qualified name (`G::q`) names its last part's value.
+            let variant = crate::qualified::unqualified_part(crate::symbol::Symbol::intern(name)).resolve();
+            let variant = variant.as_str();
             let Some((index, value)) = self.registry().enum_types.get(key).and_then(|variants| {
                 variants
                     .iter()
@@ -77,7 +80,13 @@ impl Interpreter {
                 value,
                 index,
             );
-            let bare = crate::runtime::enum_bare_names::enum_bare_key_for_insert(variant);
+            // The short name goes in the enum-key namespace; a qualified one
+            // is a plain env entry, as the declaration's run binds it.
+            let bare = if variant.len() == name.len() {
+                crate::runtime::enum_bare_names::enum_bare_key_for_insert(name)
+            } else {
+                name.clone()
+            };
             let previous = self.env.insert(bare.clone(), value);
             restore.push((bare, previous));
         }
@@ -122,7 +131,7 @@ impl Interpreter {
             proto_markers: registry.proto_subs_snapshot(),
             functions: registry
                 .functions
-                .iter_all()
+                .iter_materialized()
                 .filter(|(key, _)| wanted(key))
                 .map(|(key, def)| (*key, def.clone()))
                 .collect(),
@@ -156,12 +165,18 @@ impl Interpreter {
     // Cost: O(r + p + m), r = registered routines, p = registered protos,
     // m = `proto sub` markers.
     pub(super) fn restore_routine_names(&mut self, names: &[String], snapshot: RoutineNamesSnapshot) {
+        // The restore rewrites these base names (ADR-21203: materialize first).
+        for name in names {
+            self.materialize_pending_base(Symbol::intern(
+                crate::runtime::dispatch_resolve::function_key_base_name(name),
+            ));
+        }
         let wanted = |key: &Symbol| {
             let base = crate::runtime::dispatch_resolve::function_key_base_sym(*key).as_str();
             names.iter().any(|name| name == base)
         };
         let stale_functions: Vec<Symbol> =
-            self.routines().functions.keys_all().filter(|key| wanted(key)).copied().collect();
+            self.routines().functions.keys_materialized().filter(|key| wanted(key)).copied().collect();
         let stale_protos: Vec<Symbol> =
             self.routines().proto_functions.keys().filter(|key| wanted(key)).copied().collect();
         {
@@ -436,7 +451,7 @@ impl Interpreter {
         }
         if let [Stmt::Phaser { bare, body, .. }] = lowered.as_mut_slice() {
             let statements = match body.as_mut_slice() {
-                [Stmt::SyntheticBlock(parts)] => std::mem::take(parts),
+                [crate::ast::sequence!(parts)] => std::mem::take(parts),
                 _ => std::mem::take(body),
             };
             *body = statements

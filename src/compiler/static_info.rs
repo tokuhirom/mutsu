@@ -13,4 +13,16 @@ impl Compiler {
             Symbol::intern(name),
         ));
     }
+
+    /// The descriptor a closure body's compiler gets: nested under this one,
+    /// or this one itself when this compiler only hosts that body (a method,
+    /// see `static_vessel`).
+    // Cost: O(1).
+    pub(super) fn nest_closure_static_info(&self, child: &mut Compiler) {
+        if self.static_vessel {
+            child.code.static_info = self.code.static_info.clone();
+        } else {
+            self.nest_static_info(child, "");
+        }
+    }
 }

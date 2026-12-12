@@ -144,7 +144,7 @@ impl Interpreter {
     /// `EXPORT` hook's `LEXICAL::<EXPORTHOW> := ...`), if any.
     // Cost: O(k), k = entries of the stash.
     pub(crate) fn exporthow_stash_entry(&self, directive: &str, keyword: &str) -> Option<Value> {
-        let stash = self.package_stash_value(
+        let stash = self.package_stash_value_ref(
             crate::qualified::qualified_text("EXPORTHOW", directive).as_str(),
         );
         let ValueView::Instance { attributes, .. } = stash.view() else {
@@ -164,7 +164,7 @@ impl Interpreter {
     /// modules published (a stash key keeps the `$` of its scalar binding).
     // Cost: O(k), k = entries of the stash.
     pub(super) fn exporthow_stash_keywords(&self, directive: &str) -> Vec<String> {
-        let stash = self.package_stash_value(
+        let stash = self.package_stash_value_ref(
             crate::qualified::qualified_text("EXPORTHOW", directive).as_str(),
         );
         let ValueView::Instance { attributes, .. } = stash.view() else {

@@ -40,12 +40,22 @@ pub(in crate::parser) fn note_lexical_enum(decl: &Stmt) {
     SCOPES.with(|scopes| {
         if let Some(scope) = scopes.borrow_mut().last_mut() {
             let values = &mut scope.begin_scope_vars.enum_values;
-            values.retain(|(known, _)| !variants.iter().any(|(variant, _)| variant == known));
+            // Each value goes by its short name and by its name qualified
+            // with the enum's (`G::q`), as rakudo installs both.
+            let qualified: Vec<String> = variants
+                .iter()
+                .filter(|_| !name.is_empty())
+                .map(|(variant, _)| format!("{name}::{variant}"))
+                .collect();
+            values.retain(|(known, _)| {
+                !variants.iter().any(|(variant, _)| variant == known) && !qualified.contains(known)
+            });
             values.extend(
                 variants
                     .iter()
                     .map(|(variant, _)| (variant.clone(), key.clone())),
             );
+            values.extend(qualified.into_iter().map(|q| (q, key.clone())));
         }
     });
 }
@@ -111,8 +121,13 @@ pub(in crate::parser) fn scope_lexical_enum_values() -> Vec<(String, String)> {
         let mut out = Vec::new();
         for scope in scopes.iter().rev() {
             for (name, key) in scope.begin_scope_vars.enum_values.iter().rev() {
+                // A qualified one (`G::q`) is hidden by a nearer scope's own
+                // `G`, as its short type name is.
+                let hidden_type = name
+                    .rsplit_once("::")
+                    .is_some_and(|(type_name, _)| seen.contains(type_name));
                 // An empty key is an enum the parse did not make.
-                if seen.insert(name.clone()) && !key.is_empty() {
+                if seen.insert(name.clone()) && !key.is_empty() && !hidden_type {
                     out.push((name.clone(), key.clone()));
                 }
             }

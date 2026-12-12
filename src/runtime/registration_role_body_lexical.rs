@@ -289,7 +289,7 @@ impl Interpreter {
                 }
                 // A sigilless or bind declaration arrives as the group
                 // `role_body_plan` keeps whole.
-                Stmt::SyntheticBlock(inner)
+                Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner)
                     if crate::ast::scope_members(inner).any(|s| {
                         match s {
                             Stmt::VarDecl {

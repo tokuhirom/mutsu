@@ -1,4 +1,5 @@
 pub(crate) mod attribute_core_traits;
+mod attribute_handles_trait;
 mod attribute_identity;
 mod builtin_method_wrap;
 mod class_methods_loader;
@@ -50,6 +51,7 @@ pub(crate) mod family_gen_cache;
 pub(crate) mod fn_keys_index;
 pub(crate) mod function_table;
 mod function_table_family;
+pub(crate) mod function_table_pending;
 mod gc_roots;
 mod gen_cache;
 mod handle;

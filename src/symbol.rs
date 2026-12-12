@@ -1305,6 +1305,8 @@ pub(crate) mod wk {
         samewith_lexical_name => "__mutsu_samewith_lexical_name";
         /// Companion of `samewith_lexical_name`: that routine's invocant.
         samewith_lexical_invocant => "__mutsu_samewith_lexical_invocant";
+        /// Companion of `samewith_lexical_name` for an explicit proto method body.
+        samewith_lexical_proto_owner => "__mutsu_samewith_lexical_proto_owner";
         /// The `Method` object a `.assuming`-primed method callable invokes
         /// (`$type.^lookup('m').assuming($obj)`), so the call binds its
         /// invocant the way the object's own `CALL-ME` does.

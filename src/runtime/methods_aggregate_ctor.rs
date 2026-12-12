@@ -238,7 +238,7 @@ impl Interpreter {
                             crate::value::shaped_array::mark_row_view(&mut val);
                         }
                         if i < new_items.len() {
-                            new_items[i] = val;
+                            new_items.live_mut()[i] = val;
                             // A written cell is assigned, even when it holds
                             // the `Any` marker (`my Int @a[2] = 1, Any`):
                             // only the cells the data does not reach stay

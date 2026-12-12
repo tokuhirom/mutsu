@@ -1,6 +1,7 @@
 # ADR-20492: A custom Scalar descriptor hooks the store through the cell's write-mode byte
 
 - **Status**: Accepted (2026-12-12, option A; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21130#issuecomment-7644523074)
+- **Amendment 1**: Accepted (2026-12-12; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21302#issuecomment-7649322707): corrected premises, the carrier, and the slices (§5)
 
 ## 1. Context
 
@@ -157,3 +158,104 @@ protocols, as on rakudo.
 
 **Close condition for #20492:** slice 2 merged, and `t/04-variables.t`'s scalar cases match
 rakudo. The aggregate cases are tracked by #20967.
+
+## 5. Amendment 1 (Accepted, 2026-12-12): where the descriptor lives, and how a store reaches it
+
+Option A stays the decision: a custom descriptor is a run-time property of the container, and one
+protocol function runs it on every store. Two audits on `main` @ `a9a81770` found that §1.2 and
+§2.A describe the code wrongly in three places. The carrier and the slices change because of that.
+
+### 5.1 Corrected premises
+
+1. **Writers do not test the byte.** The hot writers test the process-wide flags
+   `readonly_cells_possible()` / `readonly_binding_cells_possible()` instead of the byte
+   (`vm_check_read_only.rs`, `vm_call_light_sigilless.rs`, `vm_method_container_params.rs`,
+   `vm_var_assign_local_get.rs`, `vm_hash_key_bind_assign.rs`, `readonly_reflection.rs`). The byte
+   also has a non-zero writable code, `DECIDED_WRITABLE = 6` (ADR-11142 §2.3), and
+   `readonly_kind()` decodes any unknown code to "writable". So with a new `Hooked` code, a writer
+   that asks `readonly_kind()` stores straight past the hook. That is the silent failure §2.A said
+   could not happen. (Audit by I1: #20492 comment 7648401102.)
+2. **A plain lexical is not a cell.** A frame slot holds the value itself. A `ContainerCell`
+   exists only after a promotion: a closure capture, `:=`, `state`, an element or attribute
+   container handed out. `.VAR` on a variable answers a by-name reflection instance (class
+   `Scalar`, `__mutsu_var_target` = the variable's name). In a trait handler, `Variable.var` is the
+   same reflection plus the writeback relay (`lvalue_variable_var`). The `nqp::` layer also
+   decontainerizes its operands. Measured: `nqp::getattr($x, Scalar, '$!descriptor')` sees a plain
+   value for a plain `$x`, a closure-captured `$c`, and `@a[0]` alike (rakudo answers
+   `ContainerDescriptor::Untyped` for all three). So for Trait::Traced's
+   `nqp::bindattr($v.var, Scalar, '$!descriptor', $d)`, there is no container to put the hook on.
+3. **A nested declaration gets a fresh container on each entry.** `my $z is traced = 7` inside a
+   block or routine runs its trait once, at BEGIN time, over the declaration's static cell
+   (ADR-0134 §5, ADR-20166). Each entry then starts a new container from the static cell's
+   *value*. The identities match rakudo: one `trait` line, a new `.VAR.WHICH` per call. But rakudo's
+   per-entry container is a clone of the static Scalar and shares its descriptor, and mutsu's copies
+   only the value. Every Trait::Traced test declares its variable inside a block, so this is the
+   module's case, not an edge case.
+
+### 5.2 Corrected carrier: the cell's constraint record
+
+The hook is not a readonly code. It is a field of the cell's constraint record:
+`CellConstraint.hook`, the bound descriptor object. That record is already mutsu's
+`$!descriptor`: it holds the `of`-type, the `where` clause and the name a type-check failure
+reports.
+
+- A hooked record is never trivial (`lookup_cell_constraint_unless_trivial`). So every writer that
+  enforces a typed cell's `of` (`my Int $x` captured by a closure) sends the store to
+  `coerce_container_cell_store`, which runs the protocol for a hooked cell. The writers that test
+  `cell_metadata_possible()` see it too, because setting a hook sets that flag.
+- So a store that skips the hook is a store that skips a typed cell's type check: an existing bug
+  that a test with `my Int $x` exposes. That is the "fails loud" property §2.A wanted, on a
+  predicate the writers actually use.
+- A hooked cell stays writable: `readonly_kind()` still answers `None`. The readonly readers
+  (reflection, the binder's `is rw` admission) need no audit, and `DECIDED_WRITABLE` is untouched.
+- The protocol (§1.1 steps 2-5) runs inside the chokepoint. It binds the value before `assigned`
+  runs, so the descriptor sees the new value, and the chokepoint's caller then stores the same value
+  again, which changes nothing.
+- The hook is a `Gc` edge: the cell's `Trace` visits it once the cell's `side_edges` flag is set.
+
+Store-site classification under this carrier:
+
+| Sites | Class | Hook |
+| --- | --- | --- |
+| The 21 call sites of `coerce_container_cell_store` (`vm_var_assign_*`, `vm_misc_*`, `vm_exec_dispatch`, `vm_hash_key_bind_assign`, `incdec_rw_sub`, `lvalue_container_return`, `trir/outers`, ...) | checked assignment | runs |
+| `vm_cell_scalar_store` (the cell fast lane) | checked inline: stores directly only when `readonly_kind()` is `None` and the constraint is trivial | runs (a hooked constraint is not trivial) |
+| `vm_jit_tier_b*`, `vm_loop_kernel_*`, `vm_kernel_compile`, `vm_method_kernel_run` | Cranelift stores into the frame's word array and the kernel context. A `ContainerRef` operand falls to the interpreter shim | not a cell store |
+| Var-trait writeback, seed/restore, `our` table, bind/rebind, delete, env mirror, element/attribute share | replaces a binding or initializes a container; not an assignment | none, as on rakudo (`:=` does not consult the descriptor) |
+
+### 5.3 Container identity (new slice)
+
+A store can reach a hook only if the descriptor ops and the declaration agree on one cell:
+
+1. A declaration that applies a user variable trait (`applies_user_trait`, known when the
+   declaration is parsed) is always celled: its slot holds its `ContainerRef` from the start.
+2. `Variable.var` in the handler answers that cell, not the by-name reflection.
+3. `nqp::getattr` / `nqp::bindattr` of `'$!descriptor'` take their first operand as a container,
+   as `nqp::iscont` already does (`compiler/nqp_container_test.rs`). A celled operand reaches the op
+   as its `ContainerRef`.
+
+A run-time `nqp::bindattr($v.VAR, ...)` on a plain lexical (§1.1's second case) then has no cell
+to hook, and the store is not hooked. rakudo does not hook that case either. So **§3.1's
+divergence goes away**: mutsu matches rakudo in both of §1.1's cases, without modelling rakudo's
+optimiser.
+
+### 5.4 Per-entry descriptor (new slice)
+
+When a celled declaration starts from its static cell, it copies the cell's descriptor facts (the
+hook, the constraint, `is default`) into the fresh cell. That is rakudo's clone of the static
+Scalar, for the descriptor. The value copy stays as it is.
+
+### 5.5 Revised plan
+
+1. **Store side** (branch `refactor/20492-hooked-write-mode` @ `71733e68`, not yet in a PR):
+   `CellConstraint.hook`, `cell_store_descriptor_hook` reached from `coerce_container_cell_store`,
+   and the getattr view / bindattr switch for a `ContainerRef` operand. Unit tests cover the
+   carrier.
+2. **Container identity** (§5.3), with the `t/` tests of §4 step 2 that a mainline variable can
+   exercise: §1.1's trait case, a typed hooked variable rejecting a bad value with the descriptor's
+   name, `Nil` reading `default`, `next` returning a standard descriptor clearing the hook, and §1.1's
+   run-time case staying unhooked.
+3. **Per-entry descriptor** (§5.4), then `nqp::p6scalarfromdesc`, then §4 step 3 (Trait::Traced
+   `t/04-variables.t`).
+
+**Close condition for #20492** (replacing §4's): slice 3 merged, and `t/04-variables.t`'s scalar
+cases match rakudo.

@@ -301,7 +301,7 @@ impl Interpreter {
         let mut rows: Vec<_> = self
             .routines()
             .functions
-            .iter_all()
+            .iter_materialized()
             .filter(|(key, _)| {
                 let ks = key.resolve();
                 prefixes.iter().any(|prefix| ks.starts_with(prefix))

@@ -44,6 +44,8 @@ mod peek;
 mod peek_typed;
 pub(crate) use peek_typed::{ElementStoreShape, InstancePeek};
 #[cfg(test)]
+mod gc_leaf_tests;
+#[cfg(test)]
 mod peek_typed_tests;
 #[cfg(test)]
 mod tests;

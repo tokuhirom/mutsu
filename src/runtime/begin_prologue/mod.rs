@@ -428,7 +428,7 @@ fn partition_stmt(stmt: Stmt, prologue: &mut Vec<Stmt>, rest: &mut Vec<Stmt>) {
         return;
     }
     let stmt = match stmt {
-        Stmt::SyntheticBlock(inner) if is_will_begin_group(&inner) => {
+        Stmt::WillGroup(inner) if crate::ast::var_will::has_begin(&inner) => {
             partition_will_begin(inner, prologue, rest);
             return;
         }
@@ -498,7 +498,7 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
         // Rakudo applies an `augment` while it compiles the enclosing code,
         // so code ahead of it already sees what it adds (#20975).
         Stmt::AugmentClass { .. } => true,
-        Stmt::SyntheticBlock(inner) => is_will_begin_group(inner),
+        Stmt::WillGroup(inner) => crate::ast::var_will::has_begin(inner),
         // A user `trait_mod:<is>` runs when the declaration is compiled, so its
         // argument sees the unit's lexicals in their static state (#14146).
         Stmt::ClassDecl { custom_traits, .. } | Stmt::Package { custom_traits, .. } => {
@@ -742,25 +742,6 @@ pub(crate) fn is_known_pragma_name(module: &str) -> bool {
             | "dynamic-scope"
             | "newline"
     )
-}
-
-/// `my $x will begin { ... }` parses to a `SyntheticBlock` of the declaration
-/// followed by its trait phasers. Its `begin` phaser is a BEGIN-time effect.
-pub(crate) fn is_will_begin_group(inner: &[Stmt]) -> bool {
-    matches!(inner.first(), Some(Stmt::VarDecl { .. }))
-        && inner
-            .iter()
-            .skip(1)
-            .all(|s| matches!(s, Stmt::Phaser { .. }))
-        && inner.iter().any(|s| {
-            matches!(
-                s,
-                Stmt::Phaser {
-                    kind: PhaserKind::Begin,
-                    ..
-                }
-            )
-        })
 }
 
 /// Split a `will begin` group: the declaration's static half and each `begin`

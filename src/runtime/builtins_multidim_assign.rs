@@ -180,6 +180,13 @@ impl Interpreter {
                 };
             }
             selected
+        } else if method_args.is_empty()
+            && let Some(read) =
+                self.try_plain_accessor_value(&target, crate::symbol::Symbol::intern(&method))
+        {
+            // A plain generated accessor answers the attribute itself, as the
+            // general call below would after its dispatch preamble.
+            read?
         } else {
             self.call_method_with_values(target.clone(), &method, method_args.clone())?
         };
@@ -396,7 +403,7 @@ impl Interpreter {
                             index + 1,
                             Value::package(crate::symbol::wk::any()),
                         )?;
-                        Value::assign_element_slot(&mut items[index], value.clone());
+                        Value::assign_element_slot(&mut items.live_mut()[index], value.clone());
                         if let Some(root) = method_args.first() {
                             self.env
                                 .insert(var_name.clone(), Self::detached_lvalue_value(root));
@@ -609,11 +616,16 @@ impl Interpreter {
             // `has Hash $.h` that holds a Hash constrains the attribute itself
             // (EEL's `has Hash $.captures`, #16888).
             let elements_typed = tc.is_some()
-                && self
-                    .collect_class_attributes(&class_name.resolve())
-                    .iter()
-                    .find(|attr| attr.name == method)
-                    .is_none_or(|attr| matches!(attr.sigil, '%' | '@'));
+                && match self.find_public_class_attribute(class_name.as_str(), &method) {
+                    // The accessor's own attribute, found without cloning the
+                    // class's attribute list.
+                    Some(attr) => matches!(attr.sigil, '%' | '@'),
+                    None => self
+                        .collect_class_attributes(&class_name.resolve())
+                        .iter()
+                        .find(|attr| attr.name == method)
+                        .is_none_or(|attr| matches!(attr.sigil, '%' | '@')),
+                };
             if (is_hash_attr || is_array_attr)
                 && elements_typed
                 && let Some(ref type_constraint) = elem_tc
@@ -878,7 +890,7 @@ impl Interpreter {
                             Self::native_fill_for_constraint(native),
                         )?;
                     }
-                    new_items[idx] = effective_value.clone();
+                    new_items.live_mut()[idx] = effective_value.clone();
                     let rebuilt = Value::array_with_kind(crate::gc::Gc::new(new_items), kind);
                     match meta {
                         Some(meta) => self.tag_container_metadata(rebuilt, meta),
@@ -924,6 +936,17 @@ impl Interpreter {
         // Write back via the setter -- or, for a `$` attribute sharing a
         // source container by `=` (#9041), through that shared cell.
         if self.store_through_attr_value_share(&target, &method, &method_args, &updated) {
+            return Ok(effective_value);
+        }
+        // A user method that is not rw (`method h { %!h.clone }`) handed back
+        // a container of its own: the element store went into it, and rakudo
+        // drops it with that container. A returned attribute container was
+        // updated in place by the propagation above (#21257).
+        if let ValueView::Instance { class_name, .. } = target.view()
+            && let Some(def) =
+                self.resolve_method(&class_name.resolve(), &method, &method_args, &target)?
+            && Self::method_refuses_lvalue_store(&def)
+        {
             return Ok(effective_value);
         }
         self.assign_method_lvalue_with_values(

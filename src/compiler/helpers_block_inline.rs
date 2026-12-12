@@ -85,7 +85,7 @@ impl Compiler {
                 );
                 true
             }
-            Stmt::Block(inner) | Stmt::SyntheticBlock(inner) => {
+            Stmt::Block(inner) | crate::ast::sequence!(inner) => {
                 // A tail block with ENTER/LEAVE/... phasers must run them through a
                 // real `BlockScope` rather than being inlined (which drops them).
                 if Self::needs_phaser_block_scope(inner) {
@@ -99,7 +99,7 @@ impl Compiler {
                     if let Some(saved) = saved {
                         self.pop_dynamic_scope_lexical(saved);
                     }
-                } else if matches!(stmt, Stmt::SyntheticBlock(_)) {
+                } else if matches!(stmt, crate::ast::sequence!(_)) {
                     // A parser wrapper (e.g. a tail `my $*x := ...` bind used
                     // as a `given`/`when` body's last statement), not a real
                     // lexical scope -- see `compile_synthetic_block_inline`.
@@ -369,7 +369,7 @@ impl Compiler {
                         self.pop_dynamic_scope_lexical(saved);
                         return;
                     }
-                    Stmt::Block(inner) | Stmt::SyntheticBlock(inner) => {
+                    Stmt::Block(inner) | crate::ast::sequence!(inner) => {
                         // Nested bare blocks in final position should keep flowing
                         // their final value outward. A block carrying
                         // ENTER/LEAVE/KEEP/UNDO/PRE/POST phasers must run them via a
@@ -593,6 +593,9 @@ impl Compiler {
                             let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                             self.code.emit(OpCode::SetVarType { name_idx, tc_idx });
                             self.local_types.insert(name.clone(), tc.clone());
+                        } else if !*is_our {
+                            // As for a non-final declaration (#21120).
+                            self.local_types.remove(name.as_str());
                         }
                         if marks.bound && (name.starts_with('@') || name.starts_with('%')) {
                             // Bind context for @/% variables (e.g. `my %h := :{ }`):

@@ -133,7 +133,7 @@ pub(crate) fn scope_statements(stmts: &[Stmt]) -> Vec<&Stmt> {
     struct ScopeStatements<'ast>(Vec<&'ast Stmt>);
     impl<'ast> crate::ast_visit::Visit<'ast> for ScopeStatements<'ast> {
         fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-            if matches!(stmt, Stmt::SyntheticBlock(_)) {
+            if matches!(stmt, crate::ast::sequence!(_)) {
                 crate::ast_visit::walk_stmt(self, stmt);
             } else {
                 self.0.push(stmt);

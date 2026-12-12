@@ -333,7 +333,7 @@ impl<'ast> Visit<'ast> for MapBodyClassifier {
             // over-conservatively rejected by the leaf rules).
             | Stmt::If { .. }
             | Stmt::Block(_)
-            | Stmt::SyntheticBlock(_) => walk_stmt(self, stmt),
+            | crate::ast::sequence!(_) => walk_stmt(self, stmt),
             // Everything else — control flow (`return`/`last`/`next`/`redo`/
             // `take`/`goto`/`proceed`/`succeed`), phasers, declarations, loops,
             // given/when, etc. — is treated as an escape: fall back to the

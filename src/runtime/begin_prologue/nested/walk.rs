@@ -35,14 +35,14 @@ impl VisitMut for Walker<'_> {
 /// list's lift. The synthetic group has no lexical scope of its own.
 fn expand_will_begin_groups(list: &mut Vec<Stmt>) {
     if !list.iter().any(|stmt| {
-        matches!(stmt, Stmt::SyntheticBlock(inner) if super::super::is_will_begin_group(inner))
+        matches!(stmt, Stmt::WillGroup(inner) if crate::ast::var_will::has_begin(inner))
     }) {
         return;
     }
     let mut expanded = Vec::with_capacity(list.len());
     for stmt in std::mem::take(list) {
         match stmt {
-            Stmt::SyntheticBlock(inner) if super::super::is_will_begin_group(&inner) => {
+            Stmt::WillGroup(inner) if crate::ast::var_will::has_begin(&inner) => {
                 let mut members = inner.into_iter();
                 let decl = members.next().expect("will begin group has a declaration");
                 let name = match &decl {
@@ -268,7 +268,7 @@ impl Walker<'_> {
             }
             // The members of a grouped declaration are bound opaquely and not
             // walked: their initializers belong to the destructuring.
-            Stmt::SyntheticBlock(inner) => {
+            crate::ast::sequence!(inner) => {
                 for member in crate::ast::scope_members_mut(inner) {
                     match member {
                         Stmt::VarDecl { name, .. } => self.bind_opaque(name.clone()),

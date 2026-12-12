@@ -330,7 +330,7 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
             | Stmt::Next(_)
             | Stmt::Last(_)
             | Stmt::Block(_)
-            | Stmt::SyntheticBlock(_) => true,
+            | crate::ast::sequence!(_) => true,
             Stmt::Assign {
                 name,
                 op: AssignOp::Assign,

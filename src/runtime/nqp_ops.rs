@@ -657,10 +657,19 @@ impl Interpreter {
                 }
                 // A native list holds natives: the value is converted, and a
                 // gap reads back as that type's zero.
-                let (val, fill) = if op == "bindpos_n" {
-                    (Value::num(val.to_f64()), Value::num(0.0))
+                let converted = if op == "bindpos_n" {
+                    crate::runtime::nqp_native_operand::nqp_native_num_operand(&val)
                 } else {
-                    (Value::int(crate::runtime::to_int(&val)), Value::int(0))
+                    crate::runtime::nqp_native_operand::nqp_native_int_operand(&val)
+                };
+                let val = match converted {
+                    Ok(v) => v,
+                    Err(e) => return Some(Err(e)),
+                };
+                let fill = if op == "bindpos_n" {
+                    Value::num(0.0)
+                } else {
+                    Value::int(0)
                 };
                 crate::runtime::nqp_backing::bind_elem(op, &target, iarg(args, 1), val, fill)
             }

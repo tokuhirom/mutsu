@@ -18,27 +18,7 @@ impl Interpreter {
     // Cost: O(a * k), a = the module's alias entries, k = the export-table
     // keys probed per alias (at most three).
     pub(super) fn import_exported_type_aliases(&mut self, module: &str, tags: &[String]) {
-        let Some(module_aliases) = self.types.package_type_aliases.get(module).cloned() else {
-            return;
-        };
-        let admitted: Vec<(String, String)> = {
-            let module_owned_types_r = self.module.world.module_owned_types.read();
-            let exported = module_owned_types_r.get(module);
-            let exported_vars_r = self.module.world.exported_vars.read();
-            module_aliases
-                .into_iter()
-                .filter(|(short, qualified)| {
-                    // The module's own alias table also holds private types
-                    // and aliases it imported from dependencies. Copy only a
-                    // type this module declared and exported.
-                    exported.is_some_and(|types| types.exported.contains(qualified))
-                        && Self::export_tags_admit(
-                            Self::type_export_tags(&exported_vars_r, module, short, qualified),
-                            tags,
-                        )
-                })
-                .collect()
-        };
+        let admitted = self.exported_type_aliases(module, tags);
         if admitted.is_empty() {
             return;
         }
@@ -49,6 +29,38 @@ impl Interpreter {
         for (short, qualified) in admitted {
             entry.entry(short).or_insert(qualified);
         }
+    }
+
+    /// The `(bare name, qualified name)` of each type `module` declared and
+    /// exports under `tags`: what a `use` of it with those tags copies into
+    /// its importer, and what the importer's parse reads from the loaded
+    /// unit (ADR-17558 §2.2).
+    // Cost: O(a * k), as [`Interpreter::import_exported_type_aliases`].
+    pub(crate) fn exported_type_aliases(
+        &self,
+        module: &str,
+        tags: &[String],
+    ) -> Vec<(String, String)> {
+        let Some(module_aliases) = self.types.package_type_aliases.get(module) else {
+            return Vec::new();
+        };
+        let module_owned_types_r = self.module.world.module_owned_types.read();
+        let exported = module_owned_types_r.get(module);
+        let exported_vars_r = self.module.world.exported_vars.read();
+        module_aliases
+            .iter()
+            .filter(|(short, qualified)| {
+                // The module's own alias table also holds private types
+                // and aliases it imported from dependencies. Copy only a
+                // type this module declared and exported.
+                exported.is_some_and(|types| types.exported.contains(*qualified))
+                    && Self::export_tags_admit(
+                        Self::type_export_tags(&exported_vars_r, module, short, qualified),
+                        tags,
+                    )
+            })
+            .map(|(short, qualified)| (short.clone(), qualified.clone()))
+            .collect()
     }
 
     /// The tags `qualified` (bare name `short`) was exported under, read from

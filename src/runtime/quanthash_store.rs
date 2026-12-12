@@ -15,7 +15,7 @@
 
 use crate::runtime::utils::{quanthash_elem_entry, record_quanthash_original};
 use crate::value::ValueMap;
-use crate::value::{Value, ValueView};
+use crate::value::{RuntimeError, Value, ValueView};
 use std::collections::HashMap;
 
 /// One folded entry: the storage key, the element object behind it, and the
@@ -142,11 +142,45 @@ pub(crate) fn quanthash_store(target: &Value, args: &[Value]) -> Option<Value> {
         }
         _ => return None,
     };
+    Some(store_entries(target, &entries))
+}
+
+impl crate::runtime::Interpreter {
+    /// Apply the declared element parameter to STORE's keys before replacing
+    /// the container's entries, using the same checks as its constructor.
+    // Cost: O(n) plus the element checks or coercions, n = input items.
+    pub(crate) fn typed_quanthash_store(
+        &mut self,
+        target: &Value,
+        args: &[Value],
+        constraint: &str,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if !matches!(
+            target.view(),
+            ValueView::Set(_, true) | ValueView::Bag(_, true) | ValueView::Mix(_, true)
+        ) {
+            return Ok(None);
+        }
+        let Some((_, type_args)) = Self::parse_parametric_type_name(constraint) else {
+            return Ok(quanthash_store(target, args));
+        };
+        let mut entries = fold_entries(args);
+        let keys = entries.iter().map(|entry| entry.elem.clone()).collect();
+        let keys = self.apply_quanthash_element_param(&Some(type_args), keys)?;
+        for (entry, key) in entries.iter_mut().zip(keys) {
+            (entry.key, entry.elem) = quanthash_elem_entry(&key);
+        }
+        Ok(Some(store_entries(target, &entries)))
+    }
+}
+
+// Cost: O(n), n = entries.
+fn store_entries(target: &Value, entries: &[Entry]) -> Value {
     let mut originals: ValueMap = ValueMap::default();
-    for e in &entries {
+    for e in entries {
         record_quanthash_original(&mut originals, &e.key, &e.elem);
     }
-    let stored = match target.view() {
+    match target.view() {
         ValueView::Set(..) => {
             let elems = entries
                 .iter()
@@ -157,7 +191,7 @@ pub(crate) fn quanthash_store(target: &Value, args: &[Value]) -> Option<Value> {
         }
         ValueView::Bag(..) => {
             let mut counts: HashMap<String, i64> = HashMap::new();
-            for e in &entries {
+            for e in entries {
                 *counts.entry(e.key.clone()).or_insert(0) += e.weight as i64;
             }
             counts.retain(|_, c| *c > 0);
@@ -165,11 +199,10 @@ pub(crate) fn quanthash_store(target: &Value, args: &[Value]) -> Option<Value> {
         }
         _ => {
             let mut weights: HashMap<String, f64> = HashMap::new();
-            for e in &entries {
+            for e in entries {
                 *weights.entry(e.key.clone()).or_insert(0.0) += e.weight;
             }
             Value::mix_hash_with_original_keys(weights, originals)
         }
-    };
-    Some(stored)
+    }
 }

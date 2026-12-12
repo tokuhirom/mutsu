@@ -57,6 +57,47 @@ pub(crate) fn inline_numeric_cmp(a: &Value, b: &Value) -> std::cmp::Ordering {
     }
 }
 
+/// The inline comparison of a `{ $^a cmp $^b }` / `{ $^a <=> $^b }` block.
+/// `cmp` is the pure `cmp` (numbers numerically, strings by codepoint, as
+/// the default `.sort` order), never a comparison of the stringified
+/// operands: `(10, 9).sort({ $^a cmp $^b })` is `(9 10)`.
+// Cost: O(1) for numbers; O(c) for strings, c = chars compared.
+fn inline_cmp(is_string_cmp: bool, a: &Value, b: &Value) -> std::cmp::Ordering {
+    if is_string_cmp {
+        compare_values(a, b).cmp(&0)
+    } else {
+        inline_numeric_cmp(a, b)
+    }
+}
+
+/// Whether `items` can take the inline comparison of a simple comparator
+/// block: no element needs a dispatched `<=>` (a user instance's own
+/// `Numeric`) or a dispatched `cmp` (a Proxy, a user `Str`).
+// Cost: O(e), e = elements.
+fn can_inline_cmp(caller: &mut dyn SortCaller, items: &[Value], is_string_cmp: bool) -> bool {
+    if is_string_cmp {
+        !items.iter().any(|v| caller.needs_dispatched_cmp(v))
+    } else {
+        can_inline_numeric_cmp(items)
+    }
+}
+
+/// The one expression a comparator or mapper block's body consists of
+/// (`SetLine` markers aside). `None` when the body runs anything else, which
+/// the block's fast paths would otherwise skip (`{ say $^a; $^a cmp $^b }`).
+// Cost: O(s), s = statements of the body.
+fn sole_body_expr(body: &[Stmt]) -> Option<&Expr> {
+    let mut found = None;
+    for stmt in body {
+        match stmt {
+            Stmt::SetLine(..) => {}
+            Stmt::Expr(e) if found.is_none() => found = Some(e),
+            _ => return None,
+        }
+    }
+    found
+}
+
 /// User instances need the real `<=>` dispatch: their numeric value may come
 /// from a user-defined `Numeric`/`Real` method. The inline comparator only has
 /// the value representation, so it cannot perform that method dispatch.
@@ -86,10 +127,7 @@ fn can_inline_numeric_cmp(items: &[Value]) -> bool {
 /// Returns Some(method_name) if detected.
 fn detect_simple_mapper_block(data: &crate::value::SubData) -> Option<String> {
     let body = &data.body;
-    let expr = body.iter().find_map(|s| match s {
-        Stmt::Expr(e) => Some(e),
-        _ => None,
-    })?;
+    let expr = sole_body_expr(body)?;
     match expr {
         Expr::MethodCall {
             target,
@@ -146,10 +184,7 @@ fn detect_method_cmp_block(data: &crate::value::SubData) -> Option<(String, bool
         return None;
     }
     let body = &data.body;
-    let expr = body.iter().find_map(|s| match s {
-        Stmt::Expr(e) => Some(e),
-        _ => None,
-    })?;
+    let expr = sole_body_expr(body)?;
     match expr {
         Expr::Binary { left, op, right, .. } => {
             let is_string_cmp = matches!(op, TokenKind::Ident(s) if s == "cmp");
@@ -488,7 +523,7 @@ pub(crate) fn sort_items_generic(
             if let ValueView::Sub(data) = c.view() {
                 // `{ $^a <=> $^b }` and friends: compare inline, no call at all.
                 if let Some((reverse, is_string_cmp)) = detect_simple_cmp_block(&data)
-                    && (is_string_cmp || can_inline_numeric_cmp(items))
+                    && can_inline_cmp(caller, items, is_string_cmp)
                 {
                     // All plain Ints (`<=>`) or all plain Strs (`cmp`): a total
                     // order no user code observes, so an adaptive stable sort.
@@ -498,11 +533,7 @@ pub(crate) fn sort_items_generic(
                     }
                     merge_sort_with_cmp(items, &mut |a: &Value, b: &Value| {
                         let (l, r) = if reverse { (b, a) } else { (a, b) };
-                        if is_string_cmp {
-                            l.to_str_context().cmp(&r.to_str_context())
-                        } else {
-                            inline_numeric_cmp(l, r)
-                        }
+                        inline_cmp(is_string_cmp, l, r)
                     });
                     return Ok(());
                 }
@@ -513,11 +544,7 @@ pub(crate) fn sort_items_generic(
                     let mut indices: Vec<usize> = (0..items.len()).collect();
                     indices.sort_by(|&i, &j| {
                         let (l, r) = if reverse { (j, i) } else { (i, j) };
-                        if is_string_cmp {
-                            keys[l].to_str_context().cmp(&keys[r].to_str_context())
-                        } else {
-                            inline_numeric_cmp(&keys[l], &keys[r])
-                        }
+                        inline_cmp(is_string_cmp, &keys[l], &keys[r])
                     });
                     let sorted: Vec<Value> = indices.iter().map(|&i| items[i].clone()).collect();
                     items.clone_from_slice(&sorted);
@@ -589,15 +616,11 @@ pub(crate) fn sort_indices_generic(
         Some(c) if arity >= 2 => {
             if let ValueView::Sub(data) = c.view() {
                 if let Some((reverse, is_string_cmp)) = detect_simple_cmp_block(&data)
-                    && (is_string_cmp || can_inline_numeric_cmp(items))
+                    && can_inline_cmp(caller, items, is_string_cmp)
                 {
                     merge_sort_indices(&mut perm, items, &mut |a, b| {
                         let (l, r) = if reverse { (b, a) } else { (a, b) };
-                        if is_string_cmp {
-                            l.to_str_context().cmp(&r.to_str_context())
-                        } else {
-                            inline_numeric_cmp(l, r)
-                        }
+                        inline_cmp(is_string_cmp, l, r)
                     });
                     return Ok(indices(perm));
                 }
@@ -606,11 +629,7 @@ pub(crate) fn sort_indices_generic(
                     let keys = method_keys(caller, items, &method_name)?;
                     perm.sort_by(|&i, &j| {
                         let (l, r) = if reverse { (j, i) } else { (i, j) };
-                        if is_string_cmp {
-                            keys[l].to_str_context().cmp(&keys[r].to_str_context())
-                        } else {
-                            inline_numeric_cmp(&keys[l], &keys[r])
-                        }
+                        inline_cmp(is_string_cmp, &keys[l], &keys[r])
                     });
                     return Ok(indices(perm));
                 }
@@ -673,10 +692,7 @@ pub(crate) fn detect_simple_cmp_block(data: &crate::value::SubData) -> Option<(b
     }
     let body = &data.body;
     // Find the expression statement (skip SetLine)
-    let expr = body.iter().find_map(|s| match s {
-        Stmt::Expr(e) => Some(e),
-        _ => None,
-    })?;
+    let expr = sole_body_expr(body)?;
     match expr {
         Expr::Binary { left, op, right, .. } => {
             let is_string_cmp = matches!(op, TokenKind::Ident(s) if s == "cmp");
@@ -883,7 +899,7 @@ pub(crate) fn sort_value_generic(
                         arity,
                     )?))
                 } else {
-                    sort_items_generic(caller, items_mut, callable_ref, arity)?;
+                    sort_items_generic(caller, items_mut.live_mut(), callable_ref, arity)?;
                     Ok(Value::seq(items_mut.to_vec()))
                 }
             }

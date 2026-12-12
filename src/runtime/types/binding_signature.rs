@@ -111,6 +111,11 @@ fn legacy_has_plain_positional_param(params: &[String]) -> bool {
 pub(crate) struct CalleeArgsUsage {
     pub(crate) reads: Option<(bool, bool)>,
     pub(crate) is_block: bool,
+    /// The caller's `$_` was marked read-only when the call was made (a
+    /// `for` loop's topic over plain values), read before the callee's frame
+    /// cleared the mark: an `is rw` parameter refuses the bare topic value a
+    /// call site hands over for it (#20827).
+    pub(crate) caller_topic_readonly: bool,
 }
 
 struct FunctionBindingOptions<'a> {
@@ -124,6 +129,8 @@ struct FunctionBindingOptions<'a> {
     /// otherwise the call writes none, and an `@_` its nested code reads is
     /// the enclosing routine's (#14024).
     is_block: bool,
+    /// See [`CalleeArgsUsage::caller_topic_readonly`].
+    caller_topic_readonly: bool,
 }
 
 
@@ -1016,6 +1023,7 @@ impl Interpreter {
             CalleeArgsUsage {
                 reads: reads_args_array.zip(reads_args_hash),
                 is_block: false,
+                caller_topic_readonly: false,
             },
             &[],
             &[],
@@ -1073,6 +1081,7 @@ impl Interpreter {
         let CalleeArgsUsage {
             reads: args_usage,
             is_block,
+            caller_topic_readonly,
         } = usage;
         self.bind_function_args_values_inner(
             param_defs,
@@ -1085,6 +1094,7 @@ impl Interpreter {
                 params_syms,
                 bind_self_lexical: false,
                 is_block,
+                caller_topic_readonly,
             },
         )
     }
@@ -1126,6 +1136,7 @@ impl Interpreter {
                 params_syms: &[],
                 bind_self_lexical: true,
                 is_block: false,
+                caller_topic_readonly: false,
             },
         )
     }
@@ -1176,6 +1187,7 @@ impl Interpreter {
             params_syms,
             bind_self_lexical,
             is_block,
+            caller_topic_readonly,
         } = options;
         let owns_args_array = !is_block
             || reads_args_array != Some(false)
@@ -1345,6 +1357,10 @@ impl Interpreter {
         // name instead of "element".
         let mut container_param_sources: Vec<(String, String)> = Vec::new();
         let mut raw_nonlvalue_params: Vec<String> = Vec::new();
+        // `$` parameters bound raw to an Array/Hash: they alias the caller's
+        // aggregate (a `does` reblesses it), but assignment to the name is
+        // refused like a non-lvalue's (#20838).
+        let mut raw_aggregate_params: Vec<String> = Vec::new();
         // An invocant parameter that captures its type (`::T $self:`) binds
         // the capture to the invocant. Only such a signature asks for `self`:
         // any other routine's probe found the caller's `self` (ADR-12529
@@ -2786,7 +2802,7 @@ impl Interpreter {
                         // container-sharing/rw promotion below.
                         if enforce_named_constraints {
                             bound_value = self.check_and_coerce_param_type(
-                                pd,
+                                &named_alias_type_check_param(pd),
                                 bound_value,
                                 None,
                                 None,
@@ -3147,7 +3163,7 @@ impl Interpreter {
                                 // rejects `level => "foo"` as it does `l => "foo"`.
                                 let inner_val = if enforce_named_constraints {
                                     self.check_and_coerce_param_type(
-                                        pd,
+                                        &named_alias_type_check_param(pd),
                                         inner_val.clone(),
                                         None,
                                         None,
@@ -3479,6 +3495,27 @@ impl Interpreter {
                                     .deref_container();
                                 !self.type_matches_value(target, &arg)
                             });
+                    // A `$` parameter bound raw to an Array/Hash (`r(@n)` for
+                    // `$x is raw`) is bound to the aggregate itself, which is
+                    // no Scalar container: assigning to the parameter is
+                    // "Cannot assign to an immutable value", and an `is rw`
+                    // parameter refuses it (rakudo), while element stores and
+                    // method calls still reach the aggregate (#20838).
+                    let scalar_param_bound_to_aggregate = (is_rw || is_raw)
+                        && !pd.sigilless
+                        && !pd.name.starts_with(['@', '%', '&'])
+                        && Self::is_sigilless_assignable_aggregate(
+                            &args[positional_idx].unwrap_varref().deref_container(),
+                        );
+                    if scalar_param_bound_to_aggregate && is_rw {
+                        return Err(crate::runtime::utils::parameter_rw_not_container(
+                            &param_display_name(pd),
+                            &args[positional_idx],
+                        ));
+                    }
+                    if scalar_param_bound_to_aggregate {
+                        raw_aggregate_params.push(storage_name.to_string());
+                    }
                     if coerced_from_variable {
                         raw_nonlvalue_params.push(storage_name.to_string());
                     } else if is_rw || (is_raw && !implicit_raw_veto && !raw_readonly_source) {
@@ -3499,6 +3536,25 @@ impl Interpreter {
                                     })
                             })
                             && !arg_is_container_ref
+                        {
+                            return Err(crate::runtime::utils::parameter_rw_not_container(
+                                &param_display_name(pd),
+                                &args[positional_idx],
+                            ));
+                        }
+                        // A read-only `for` topic over plain values (`for (1, 2)
+                        // { try r($_) }`) is handed over bare by its `WrapVarRef`
+                        // site (`for_topic_slot_is_readonly_value`,
+                        // `env_topic_is_readonly_value`): the topic IS the value,
+                        // with no container to alias, so an `is rw` parameter
+                        // refuses it as `.&r` does (ADR-19693 D2, #20827). A
+                        // writable topic always arrives as a `VarRef` or a cell.
+                        if is_rw
+                            && !arg_is_container_ref
+                            && caller_topic_readonly
+                            && arg_source_name.as_deref() == Some("_")
+                            && !args[positional_idx].is_varref()
+                            && !matches!(args[positional_idx].view(), ValueView::Proxy { .. })
                         {
                             return Err(crate::runtime::utils::parameter_rw_not_container(
                                 &param_display_name(pd),
@@ -4832,7 +4888,9 @@ impl Interpreter {
                 } else {
                     Symbol::intern(binding_name)
                 };
-                if raw_nonlvalue_params.contains(&pd.name) {
+                if raw_nonlvalue_params.contains(&pd.name)
+                    || raw_aggregate_params.contains(&pd.name)
+                {
                     self.mark_readonly_sym_with(pd_name_sym, ReadonlyKind::Immutable);
                 } else if !has_mutable_trait {
                     self.mark_readonly_sym_with(
@@ -4958,4 +5016,20 @@ fn named_param_consumes_key(pd: &ParamDef, key: &str) -> bool {
             && ["*", "@", "%", "&"]
                 .iter()
                 .any(|prefix| name.strip_prefix(prefix) == Some(key)))
+}
+
+/// The parameter a named argument's declared type is checked as. A named
+/// alias `Int :f(:@foo)` is named for its sigil-less key (`f`) while its
+/// sigil lives on the alias, so its type is checked as the `@foo` the body
+/// binds (the element type of a Positional), not against the whole value
+/// (#21287). Every other parameter is checked as itself.
+// Cost: O(1), plus one ParamDef clone for an aliased `@`/`%` named parameter.
+fn named_alias_type_check_param(pd: &ParamDef) -> std::borrow::Cow<'_, ParamDef> {
+    let alias = pd.sigil_carrying_name();
+    if alias != pd.name && alias.starts_with(['@', '%']) {
+        let mut checked = pd.clone();
+        checked.name = alias.to_string();
+        return std::borrow::Cow::Owned(checked);
+    }
+    std::borrow::Cow::Borrowed(pd)
 }

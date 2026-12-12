@@ -6708,7 +6708,7 @@ fn body_bind_source_slots<'a>(
 ) -> Vec<u32> {
     let mut slots = Vec::new();
     for stmt in body_stmts {
-        let Stmt::SyntheticBlock(inner) = stmt else {
+        let (Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner)) = stmt else {
             continue;
         };
         if !crate::ast::var_marks::is_bind_group(inner) {

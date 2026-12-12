@@ -1371,6 +1371,18 @@ fn atom_name_mult(
             }
             acc
         }
+        // `open ~ close inner` matches `open`, `inner`, then `close` in
+        // sequence, so its names are the sequence of both patterns' names
+        // (`'[' ~ ']' [ $<v>=<.ident> ]+` leaves `$<v>` a list even when an
+        // enclosing alternation takes another branch).
+        RegexAtom::GoalMatch { goal, inner, .. } => {
+            let mut acc = (*pattern_name_mult(inner, ambient_list)).clone();
+            for (&name, &m) in pattern_name_mult(goal, ambient_list).iter() {
+                let entry = acc.entry(name).or_insert(NameMult::None);
+                *entry = (*entry).seq(m);
+            }
+            acc
+        }
         _ => HashMap::default(),
     }
 }
