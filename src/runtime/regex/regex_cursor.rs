@@ -295,7 +295,12 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         if let Some(actions) = self.regex_state.current_grammar_actions.clone() {
             let (_, result) = self.call_grammar_action_method(&actions, name, None, cursor);
-            result?;
+            match result {
+                Err(error) if error.is_method_not_found_for(name) => {}
+                other => {
+                    other?;
+                }
+            }
         }
         Ok(cursor.clone())
     }

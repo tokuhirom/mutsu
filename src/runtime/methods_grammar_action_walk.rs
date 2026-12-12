@@ -47,10 +47,16 @@ impl Interpreter {
         }
     }
 
-    /// [`Self::actions_answer_method`] for an interned class and method name.
-    // Cost: O(1) amortized, two memoized `has_user_method_of` probes.
+    /// Whether an action can answer through a declared method or a fallback.
+    /// MOP fallback conditions run during the call, when the match exists.
+    // Cost: O(1) amortized for the two method probes, plus O(d) if MOP
+    // fallbacks are registered, d = depth of the actions class's MRO.
     pub(crate) fn actions_answer_method_of(&mut self, class: Symbol, method: Symbol) -> bool {
         self.has_user_method_of(class, method) || self.has_user_method_of(class, fallback_sym())
+            || (!self.types.method_fallbacks.is_empty()
+                && self.class_mro(class.as_str()).iter().any(|owner| {
+                    self.types.method_fallbacks.contains_key(owner.as_str())
+                }))
     }
 
     /// [`Self::invoke_grammar_actions`], but at most once per capture node
