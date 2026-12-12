@@ -58,11 +58,7 @@ impl Interpreter {
                     // autoviv-resize call site) instead of a raw `Value::NIL`
                     // -- `Nil` is no longer a hole sentinel, only
                     // `ArrayData::initialized` is.
-                    Self::autoviv_grow(
-                        data,
-                        i + 1,
-                        Self::native_fill_for_constraint(None),
-                    )?;
+                    Self::autoviv_grow(data, i + 1, Self::native_fill_for_constraint(None))?;
                     Value::assign_element_slot(&mut data.live_mut()[i], val);
                     // Materialize the "all present" range (`None` means every
                     // in-range index exists) before recording `i` as present,

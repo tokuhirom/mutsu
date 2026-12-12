@@ -605,8 +605,8 @@ pub(crate) mod array_coerce;
 mod array_data_ops;
 mod array_holes;
 mod array_nil_store;
-mod array_raw_writes;
 mod array_plain_read;
+mod array_raw_writes;
 pub(crate) mod array_shared_store;
 /// The instance-attribute map (`Symbol -> Value`); see [`AttrMap`].
 mod attr_detach;
