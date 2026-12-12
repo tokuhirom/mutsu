@@ -467,6 +467,9 @@ impl Interpreter {
                 if scope.as_str() != pkg.as_str() && own.is_none() {
                     own = Some(out.len());
                 }
+                // A scope's body-lexical rule comes before its own rules of
+                // that name (`crate::runtime::lexical_tokens`).
+                self.collect_lexical_token_patterns(&scope, name, &mut out, &mut seen);
                 self.collect_token_patterns_for_scope_dedup(&scope, name, &mut out, &mut seen);
             }
             // Ancestors dispatch virtually; their declaration package stays put.
@@ -482,7 +485,10 @@ impl Interpreter {
             // represented in an MRO: `my regex nr` declared in `X` is stored
             // as `X::nr`, while a role method resolves in `X::RR`.
             for scope in crate::qualified::package_ancestors(pkg).skip(1) {
-                self.collect_token_patterns_for_scope(scope.as_str(), name, &mut out);
+                self.collect_lexical_token_patterns(scope.as_str(), name, &mut out, &mut seen);
+                if out.is_empty() {
+                    self.collect_token_patterns_for_scope(scope.as_str(), name, &mut out);
+                }
                 if !out.is_empty() {
                     return out;
                 }

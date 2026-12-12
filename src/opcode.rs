@@ -7321,8 +7321,8 @@ pub(crate) struct CompiledProtoDeclPlan {
 /// `CompiledProtoDeclPlan::legacy_body`'s own precedent for the same reason.
 ///
 /// `Stmt::TokenDecl`'s `is_our` is carried (`is_our`, the package stash
-/// member an `our token` adds); its `is_my` is not, as registration never
-/// reads it.
+/// member an `our token` adds), and so is its `is_my` (`is_my`: a class or
+/// grammar body's `my token` is lexical, not a method of the package).
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub(crate) struct CompiledTokenDeclPlan {
@@ -7352,6 +7352,11 @@ pub(crate) struct CompiledTokenDeclPlan {
     /// `our token foo`: the rule is also a member `&foo` of its package's
     /// stash (`Grammar::<&foo>`), as an `our sub` is.
     pub(crate) is_our: bool,
+    /// `my token foo` / `my rule foo` / `my regex foo`. In a class or grammar
+    /// body the rule is lexical to the body: it is no method of the package
+    /// (`.^methods`, `G.foo`, `<G::foo>` do not see it), but an unqualified
+    /// `<foo>` in the package's rules calls it, as rakudo's lexical `&foo`.
+    pub(crate) is_my: bool,
     /// The lexicals the declaration's embedded regex value must close over
     /// (name, defining-frame local slot or [`NOT_A_LOCAL`]), mirroring
     /// `OpCode::LoadRegexClosure`'s own `captures` field — see
@@ -7405,19 +7410,21 @@ fn build_token_decl_plan(
         } => (name, params, param_defs, body, *multi),
         _ => panic!("build_token_decl_plan expects TokenDecl/RuleDecl"),
     };
-    let (is_export, export_tags, is_our) = match stmt {
+    let (is_export, export_tags, is_our, is_my) = match stmt {
         Stmt::TokenDecl {
             is_export,
             export_tags,
             is_our,
+            is_my,
             ..
         }
         | Stmt::RuleDecl {
             is_export,
             export_tags,
             is_our,
+            is_my,
             ..
-        } => (*is_export, export_tags.clone(), *is_our),
+        } => (*is_export, export_tags.clone(), *is_our, *is_my),
         _ => unreachable!("build_token_decl_plan expects TokenDecl/RuleDecl"),
     };
     CompiledTokenDeclPlan {
@@ -7430,6 +7437,7 @@ fn build_token_decl_plan(
         is_export,
         export_tags,
         is_our,
+        is_my,
         regex_captures,
         qq_thunk_chunks: Vec::new(),
     }

@@ -325,14 +325,22 @@ impl Interpreter {
                         let with_lexicals = self.token_body_with_body_lexicals(
                             captured_body.as_deref().unwrap_or(&plan.raw_body),
                         );
-                        self.register_token_decl(
+                        let body = with_lexicals
+                            .as_deref()
+                            .or(captured_body.as_deref())
+                            .unwrap_or(&plan.raw_body);
+                        // A body's `my token` is its lexical, not a method.
+                        let register = if plan.is_my {
+                            Self::register_lexical_token_decl
+                        } else {
+                            Self::register_token_decl
+                        };
+                        register(
+                            self,
                             &plan.name.resolve(),
                             &plan.params,
                             &plan.param_defs,
-                            with_lexicals
-                                .as_deref()
-                                .or(captured_body.as_deref())
-                                .unwrap_or(&plan.raw_body),
+                            body,
                             plan.multi,
                             plan.source_line,
                         )?;

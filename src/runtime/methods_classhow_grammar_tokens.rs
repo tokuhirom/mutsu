@@ -68,8 +68,11 @@ impl Interpreter {
     /// (`G::a` -> `a` for `G`; `G::Inner::a` is `G::Inner`'s).
     // Cost: O(1) amortized (memoized `package_parent` / `unqualified_part`).
     fn grammar_token_member(key: Symbol, owner: Symbol) -> Option<&'static str> {
+        // A body's lexical rule (`G::&name`, `crate::runtime::lexical_tokens`)
+        // is no method of the grammar.
         (crate::qualified::package_parent(key) == Some(owner))
             .then(|| crate::qualified::unqualified_part(key).as_str())
+            .filter(|name| !name.starts_with('&'))
     }
 
     /// Whether `value` is a method object named `name`.
