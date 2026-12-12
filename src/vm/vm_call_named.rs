@@ -47,6 +47,12 @@ impl Interpreter {
         {
             return Ok(value.clone());
         }
+        // `rw_return_context` makes every scalar read keep its container, for
+        // a bare block evaluating the tail of an `is rw` routine. A routine's
+        // own body is not that tail: its compiled return captures the
+        // container itself (`CaptureVarCell`), and a read elsewhere in it
+        // (`x.elems`) is an ordinary value read (#21250).
+        let saved_rw_context = std::mem::replace(&mut self.rw_return_context, false);
         let saved_unit = self.enter_compilation_unit(cf);
         // Lexical pragmas (`use fatal`, `use strict`, `use MONKEY-TYPING`,
         // `use newline`) are scoped to the compilation unit where they appear.
@@ -93,6 +99,7 @@ impl Interpreter {
         };
         self.restore_pragma_state(saved_pragmas);
         self.current_unit = saved_unit;
+        self.rw_return_context = saved_rw_context;
         if cf.is_cached
             && let Ok(value) = &result
         {
