@@ -177,6 +177,10 @@ impl Interpreter {
             ValueView::Instance { attributes, .. } => attributes.rakuast_base().unwrap_or(node),
             _ => node,
         };
+        // A lexeme token answers where it ends, not a node.
+        if crate::parser::slang_lexeme_rule(rule) {
+            return Ok(Some((end as usize, Value::NIL)));
+        }
         if !matches!(node.view(), ValueView::RakuAst(_)) {
             return Err(format!(
                 "slang production '{rule}' produced no RakuAST node (its action must attach one)"

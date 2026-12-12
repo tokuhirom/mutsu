@@ -110,6 +110,12 @@ pub(in crate::parser) fn register_wrapper(name: &str) {
 /// also spelled with an underscore), or `None` for any other rule.
 // Cost: O(n), n = name length.
 pub(crate) fn slang_hook_rule(name: &str) -> Option<&'static str> {
+    // A lexeme token the core grammar consults with no candidates of its own
+    // (rakudo's `sigilless-variable` never matches): only the end of its match
+    // matters, no action builds a node.
+    if slang_lexeme_rule(name) {
+        return Some("sigilless-variable");
+    }
     let (category, rest) = name.split_once(":sym<")?;
     rest.strip_suffix('>')?;
     match category {
@@ -128,6 +134,15 @@ pub(crate) fn slang_hook_rule(name: &str) -> Option<&'static str> {
         "number" => Some("number"),
         _ => None,
     }
+}
+
+/// Whether `name` is a lexeme token a slang may override whose match alone
+/// matters to the parser: `sigilless-variable`, which rakudo's
+/// `variable-declarator` tries for a name with no sigil (Slang::Nogil,
+/// Slang::Emoji). The host answers where it ends, not a node.
+// Cost: O(1).
+pub(crate) fn slang_lexeme_rule(name: &str) -> bool {
+    name == "sigilless-variable"
 }
 
 /// The alternatives of a `pointy-block-starter` token body written as a plain
@@ -623,6 +638,26 @@ pub(in crate::parser) fn trait_mod_hook(input: &str) -> Option<PError> {
             input,
         ),
     })
+}
+
+/// The byte length of the variable name a slang's `sigilless-variable` token
+/// matches at the start of `input`, where a declaration's name stands
+/// (`my NAME`, `my Int NAME`). `Ok(None)`: no slang overrides the token, or it
+/// does not match here. The token runs on the slang host with rakudo's
+/// `$*IN-DECL` (`variable`), so a slang that refuses its keywords there
+/// (Slang::Nogil's `check-keywords`) does so itself.
+// Cost: O(r), r = registered hook rules (none without a slang); plus
+// [`run_category`] when the token is overridden.
+pub(crate) fn sigilless_variable_len(input: &str) -> Result<Option<usize>, PError> {
+    let any = HOOKS.with(|h| h.borrow().rules.iter().any(|r| slang_lexeme_rule(&r.rule)));
+    if !any {
+        return Ok(None);
+    }
+    match run_category(&["sigilless-variable"], input) {
+        None => Ok(None),
+        Some(Ok((rest, _))) => Ok((rest.len() < input.len()).then(|| input.len() - rest.len())),
+        Some(Err(e)) => Err(e),
+    }
 }
 
 /// Whether a slang added any `routine-declarator` production.

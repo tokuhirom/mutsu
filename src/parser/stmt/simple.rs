@@ -186,22 +186,21 @@ pub(in crate::parser) use registry::{
 pub(in crate::parser) use slang_hooks::{
     hooks_snapshot, note_slang_activation, numish_hook, register_action, register_hook,
     register_pointy_starters, register_wrapper, restore_hooks, set_activator,
-    set_host as set_slang_host, statement_control_hook, statementlist_wrapper,
-    take_wrapper_back_call, term_hook, trait_mod_hook,
+    set_host as set_slang_host, sigilless_variable_len, statement_control_hook,
+    statementlist_wrapper, take_wrapper_back_call, term_hook, trait_mod_hook,
 };
 pub(crate) use slang_hooks::{
     parse_pointy_starters, parse_slang_arglist, parse_slang_for_expr, parse_slang_pointy_block,
     parse_slang_shim_production, parse_slang_signature, parse_slang_statementlist,
     parse_slang_trait, parse_slang_variable, pointy_starter, run_slang_action, run_slang_action_at,
     slang_action_activator, slang_action_rule, slang_hook_rule, slang_host_wrapped_rule,
-    slang_overrides_action, slang_wrapper_rule, statement_action_keyword,
+    slang_lexeme_rule, slang_overrides_action, slang_wrapper_rule, statement_action_keyword,
 };
 pub(crate) use slang_lang::{
     COMP_LANG_CLASS, LANG_ACTIVATIONS_ATTR, SlangUseSpec, decode_slang_activations,
     set_slang_preseed,
 };
 pub(in crate::parser) use slang_lang::{apply_slang_preseed, comp_lang_value};
-pub(crate) use slang_modes::{is_symbol_other, slang_sigilless_name_len};
 pub(in crate::parser) use slang_modes::{restore_slang_modes, slang_modes_snapshot};
 pub(in crate::parser) use slang_multiness::multi_declarator_hook;
 pub(crate) use slang_multiness::{Multiness, take_slang_multiness};

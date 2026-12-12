@@ -218,7 +218,7 @@ fn my_decl_unnoted(input: &str, apply_modifier: bool) -> PResult<'_, Stmt> {
 
     // A slang's `sigilless-variable` token (Slang::Nogil, Slang::Emoji): `my NAME`
     // declares the variable exactly as `my \NAME` does.
-    if crate::parser::stmt::simple::slang_sigilless_name_len(rest).is_some() {
+    if crate::parser::stmt::simple::sigilless_variable_len(rest)?.is_some() {
         return parse_sigilless_decl(rest, is_state, is_our, type_constraint, apply_modifier);
     }
 
