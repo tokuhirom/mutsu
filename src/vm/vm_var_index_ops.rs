@@ -3056,18 +3056,22 @@ impl Interpreter {
                     && let Some((start, end, _, excl_end)) = range_params(&index)
                     && !Self::range_end_is_unbounded(end) =>
             {
-                if matches!(
-                    inner.view(),
-                    ValueView::Array(..)
-                        | ValueView::LazyList(_)
-                        | ValueView::Seq(_)
-                        | ValueView::Slip(_)
-                        | ValueView::Range(..)
-                        | ValueView::RangeExcl(..)
-                        | ValueView::RangeExclStart(..)
-                        | ValueView::RangeExclBoth(..)
-                        | ValueView::GenericRange { .. }
-                ) {
+                // A role's own `AT-POS` answers each index (#21304); without
+                // one, an inner positional slices natively.
+                if !self.mixin_composes_method(&target, "AT-POS")
+                    && matches!(
+                        inner.view(),
+                        ValueView::Array(..)
+                            | ValueView::LazyList(_)
+                            | ValueView::Seq(_)
+                            | ValueView::Slip(_)
+                            | ValueView::Range(..)
+                            | ValueView::RangeExcl(..)
+                            | ValueView::RangeExclStart(..)
+                            | ValueView::RangeExclBoth(..)
+                            | ValueView::GenericRange { .. }
+                    )
+                {
                     let inner = inner.as_ref().clone();
                     self.stack.push(inner);
                     self.stack.push(index);
@@ -3087,7 +3091,7 @@ impl Interpreter {
                 }
                 Value::array_with_kind(
                     crate::gc::Gc::new(crate::value::ArrayData::new(results)),
-                    crate::value::ArrayKind::Array,
+                    crate::value::ArrayKind::List,
                 )
             }
             // `*` on a role-punned Positional value likewise expands against
@@ -3166,6 +3170,22 @@ impl Interpreter {
                     .try_compiled_method_or_interpret(
                         target.clone(),
                         "AT-KEY",
+                        vec![index.clone()],
+                    )?
+                    .deref_container();
+                if result.is_nil() { default } else { result }
+            }
+            // A role that declares its own `AT-POS` owns a positional
+            // subscript of the value it was mixed into (#21304), as a role's
+            // `AT-KEY` owns an associative one.
+            (ValueView::Mixin(..), ValueView::Int(_))
+                if is_positional && self.mixin_composes_method(&target, "AT-POS") =>
+            {
+                let default = self.typed_container_default(&target);
+                let result = self
+                    .try_compiled_method_or_interpret(
+                        target.clone(),
+                        "AT-POS",
                         vec![index.clone()],
                     )?
                     .deref_container();
