@@ -73,6 +73,7 @@ mod decl_regex;
 mod decls;
 mod mentions;
 mod own_terms;
+mod params_frame;
 mod phasers;
 mod pragmas;
 mod routine_copy;
@@ -218,7 +219,8 @@ struct Binding {
 }
 
 enum BindingKind {
-    Param,
+    /// A parameter, with the nominal type it was declared with.
+    Param(Option<String>),
     /// An `our` declaration. Re-declaring it binds the same package variable.
     Our(Box<Stmt>),
     Local {

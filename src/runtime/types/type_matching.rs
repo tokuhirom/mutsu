@@ -1968,6 +1968,19 @@ impl Interpreter {
                     {
                         return matches;
                     }
+                    // The `Callable[T]` type object itself, which a typed
+                    // `&` variable holds by default (`my Int &cb`).
+                    if base == "Callable"
+                        && let ValueView::ParametricRole {
+                            base_name,
+                            type_args,
+                        } = value.view()
+                        && base_name.as_str() == "Callable"
+                        && type_args.len() == 1
+                    {
+                        let expected = self.type_arg_value_from_name(inner);
+                        return self.parametric_arg_subtypes(&type_args[0], &expected);
+                    }
                     // Callable[ReturnType] — check if value is callable and has a matching return type
                     if value.as_sub().is_some()
                         || matches!(

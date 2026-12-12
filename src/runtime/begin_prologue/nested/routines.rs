@@ -345,9 +345,9 @@ impl Walker<'_> {
     fn access_of(&self, frame: usize, binding: usize) -> Option<Access> {
         let binding = &self.frames[frame].bindings[binding];
         Some(match &binding.kind {
-            BindingKind::Param => {
-                Access::CopyIn(Box::new(super::cell_ast::unbound_decl(&binding.name)))
-            }
+            BindingKind::Param(type_constraint) => Access::CopyIn(Box::new(
+                super::cell_ast::unbound_decl(&binding.name, type_constraint.as_deref()),
+            )),
             BindingKind::Our(decl) => Access::CopyIn(decl.clone()),
             BindingKind::Local { .. } => Access::Cell,
             BindingKind::Opaque | BindingKind::PackageLexical => return None,
