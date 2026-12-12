@@ -16,6 +16,10 @@
   .eco-kpi-val { font-size: 2rem; font-weight: 700; line-height: 1.1; }
   .eco-kpi-key { font-size: 0.85rem; opacity: 0.75; }
   .eco-chart { margin: 1.5rem 0; }
+  .eco-stale { margin: 1.25rem 0 0; padding: 0.75rem 1rem; border-radius: 8px;
+               border: 1px solid #b45309; background: rgba(180,83,9,0.12);
+               font-weight: 600; }
+  .eco-stale a { color: inherit; }
   .eco-chart img { width: 100%; height: auto; }
   .eco-controls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;
                   margin: 1.5rem 0 0.75rem; }
@@ -62,6 +66,7 @@
     <p class="install-note" id="page-method"></p>
   </header>
 
+  <p class="eco-stale" id="eco-stale" role="status" hidden></p>
   <section class="eco-kpis" id="eco-kpis"></section>
   <p class="bat-count" id="eco-provenance"></p>
 
@@ -105,6 +110,10 @@ const EN = {
   distParity: 'distributions fully passing',
   fileParity: 'test files passing',
   measured: 'measured',
+  stale: (days) =>
+    `These numbers are ${days} days old. The sweep normally runs twice a day, so the latest ` +
+    `runs have not landed, and fixes merged since then are not reflected here.`,
+  staleRuns: 'See the sweep runs',
   coverage: (n, total, pct) =>
     `${n} of ${total} distributions measured (${pct}%) — the sweep runs shard by shard, ` +
     `so these figures speak for the part of the ecosystem measured so far, not all of it`,
@@ -133,6 +142,10 @@ const JA = {
   distParity: '完全に通ったディストリビューション',
   fileParity: '通ったテストファイル',
   measured: '計測時点',
+  stale: (days) =>
+    `この数値は ${days} 日前のものです。スイープは通常1日2回実行されるため、最近の実行が反映されておらず、` +
+    `その後に入った修正はここに表れていません。`,
+  staleRuns: 'スイープの実行履歴',
   coverage: (n, total, pct) =>
     `${total} 件中 ${n} 件を計測済み (${pct}%) — スイープはシャード単位で進むため、` +
     `これらの数値はエコシステム全体ではなく計測済みの範囲についてのものです`,
@@ -160,6 +173,7 @@ const els = {
   method: document.getElementById('page-method'),
   kpis: document.getElementById('eco-kpis'),
   provenance: document.getElementById('eco-provenance'),
+  stale: document.getElementById('eco-stale'),
   chart: document.getElementById('eco-chart'),
   search: document.getElementById('eco-search'),
   status: document.getElementById('eco-status'),
@@ -211,6 +225,7 @@ function paintChrome() {
   // ecosystem's: say how much of the corpus these numbers speak for, first.
   const cov = corpus && n < corpus ? l.coverage(n, corpus, DATA.coverage ?? 0)
             : corpus ? l.coverageAll(corpus) : '';
+  paintStale(l, m);
   els.provenance.textContent =
     (cov ? cov + '  ·  ' : '') +
     `${l.measured}: ${formatInstant(m.at, currentLang()) ?? m.date ?? '?'} · mutsu ${m.mutsu_version ?? '?'} (${m.mutsu_commit ?? '?'})` +
@@ -228,6 +243,32 @@ function paintChrome() {
     o.textContent = l.status[s] ?? s;
     els.status.appendChild(o);
   }
+}
+
+/* The sweep is scheduled about twice a day, so a ledger whose newest
+ * measurement is older than this means runs have been failing or not landing.
+ * Say so above the numbers instead of letting a stale figure read as current
+ * (2026-12: every scheduled sweep failed for six days and the page showed the
+ * 12-06 figures without a word). */
+const STALE_AFTER_DAYS = 2;
+
+function measuredAgeDays(m, now = Date.now()) {
+  const at = new Date(m.at || m.date || '');
+  if (isNaN(at)) return null;
+  return Math.floor((now - at.getTime()) / 86400000);
+}
+
+function paintStale(l, m) {
+  const days = measuredAgeDays(m);
+  const stale = days !== null && days > STALE_AFTER_DAYS;
+  els.stale.hidden = !stale;
+  els.stale.dataset.ageDays = days ?? '';
+  if (!stale) return;
+  els.stale.textContent = '⚠ ' + l.stale(days) + ' ';
+  const a = document.createElement('a');
+  a.href = 'https://github.com/tokuhirom/mutsu/actions/workflows/ecosystem-sweep.yml';
+  a.textContent = l.staleRuns;
+  els.stale.appendChild(a);
 }
 
 function paintRows() {

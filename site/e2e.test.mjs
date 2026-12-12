@@ -505,6 +505,15 @@ try {
   assert(await page.evaluate(() =>
     document.documentElement.scrollWidth <= document.documentElement.clientWidth),
     'the ecosystem page does not scroll sideways');
+  // A ledger older than two days is flagged above the numbers, and only then.
+  {
+    const m = ecoManifest.measured || {};
+    const at = new Date(m.at || m.date || '');
+    const days = isNaN(at) ? null : Math.floor((Date.now() - at.getTime()) / 86400000);
+    const expectStale = days !== null && days > 2;
+    assert(await page.locator('#eco-stale').isVisible() === expectStale,
+           `the stale-data banner shows exactly when the ledger is over two days old (${days} days)`);
+  }
   assert(await page.locator('#eco-chart').isVisible() === !!ecoManifest.has_chart,
          `the parity chart follows the manifest's has_chart (${!!ecoManifest.has_chart})`);
 
