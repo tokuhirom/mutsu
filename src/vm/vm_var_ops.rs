@@ -652,4 +652,3 @@ impl Interpreter {
             .and_then(|s| s.strip_suffix('>'))
     }
 }
-
