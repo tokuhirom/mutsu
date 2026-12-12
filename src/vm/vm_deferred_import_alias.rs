@@ -62,7 +62,8 @@ impl Interpreter {
             }
             // The import reads the module's proto, which the alias would not
             // carry, and installs the importer's.
-            let global_proto = crate::qualified::qualified(crate::symbol::wk::global_package(), name_sym);
+            let global_proto =
+                crate::qualified::qualified(crate::symbol::wk::global_package(), name_sym);
             if routines.proto_functions.contains_key(&source_key)
                 || routines.proto_functions.contains_key(&global_proto)
                 || ctx.declared_unit_package.is_some_and(|package| {
@@ -175,8 +176,13 @@ impl Interpreter {
             unit_global_subs: &alias.import.unit_global_subs,
             bare_file_module: false,
         };
-        let monkey =
-            self.import_routine_family(&ctx, &alias.name, &alias.symbol_tags, false, &alias.target_pkg);
+        let monkey = self.import_routine_family(
+            &ctx,
+            &alias.name,
+            &alias.symbol_tags,
+            false,
+            &alias.target_pkg,
+        );
         debug_assert!(monkey.is_none(), "a deferred import of {}", alias.name);
         self.module.import_target_package = saved_target;
         self.module.lexical_import_capture = saved_capture;
