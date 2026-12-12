@@ -1345,6 +1345,10 @@ impl Interpreter {
         // name instead of "element".
         let mut container_param_sources: Vec<(String, String)> = Vec::new();
         let mut raw_nonlvalue_params: Vec<String> = Vec::new();
+        // `$` parameters bound raw to an Array/Hash: they alias the caller's
+        // aggregate (a `does` reblesses it), but assignment to the name is
+        // refused like a non-lvalue's (#20838).
+        let mut raw_aggregate_params: Vec<String> = Vec::new();
         // An invocant parameter that captures its type (`::T $self:`) binds
         // the capture to the invocant. Only such a signature asks for `self`:
         // any other routine's probe found the caller's `self` (ADR-12529
@@ -3497,7 +3501,10 @@ impl Interpreter {
                             &args[positional_idx],
                         ));
                     }
-                    if coerced_from_variable || scalar_param_bound_to_aggregate {
+                    if scalar_param_bound_to_aggregate {
+                        raw_aggregate_params.push(storage_name.to_string());
+                    }
+                    if coerced_from_variable {
                         raw_nonlvalue_params.push(storage_name.to_string());
                     } else if is_rw || (is_raw && !implicit_raw_veto && !raw_readonly_source) {
                         // A `$x is raw` parameter that took a literal is bound to
@@ -4850,7 +4857,9 @@ impl Interpreter {
                 } else {
                     Symbol::intern(binding_name)
                 };
-                if raw_nonlvalue_params.contains(&pd.name) {
+                if raw_nonlvalue_params.contains(&pd.name)
+                    || raw_aggregate_params.contains(&pd.name)
+                {
                     self.mark_readonly_sym_with(pd_name_sym, ReadonlyKind::Immutable);
                 } else if !has_mutable_trait {
                     self.mark_readonly_sym_with(
