@@ -80,6 +80,7 @@ mod foreign_main;
 mod runtime_module_export_aliases;
 mod runtime_module_export_sub;
 mod runtime_module_exports;
+pub(crate) mod runtime_module_import_family;
 mod runtime_module_reexport;
 mod runtime_module_import_owner_family;
 mod runtime_output;
