@@ -5,7 +5,7 @@ use Test;
 # reaching a method -- an inline receiver (`CallMethod`), a named variable
 # (`CallMethodMut`), a hyper call and an internal dispatch -- agrees.
 
-plan 23;
+plan 25;
 
 class C { has $.v; method twice { $!v * 2 }; method add($n) { $!v + $n } }
 
@@ -30,6 +30,9 @@ class C { has $.v; method twice { $!v * 2 }; method add($n) { $!v + $n } }
     my @a;
     @a.push(1 | 2);
     is @a.elems, 1, 'push takes a junction argument whole';
+    my $n = 5;
+    ok so($n.can(any('abs', 'nosuch'))), 'can threads a junction name (named variable)';
+    ok so(5.can(any('abs', 'nosuch'))), 'can threads a junction name (inline receiver)';
 }
 
 # Failure.

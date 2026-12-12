@@ -420,10 +420,10 @@ impl Interpreter {
                 | "EXISTS-KEY"
                 | "DELETE-POS"
                 | "DELETE-KEY"
-                // Smartmatch and type checking
+                // Type checks take their argument as `Mu`. (`can` takes a
+                // name, so `$x.can("a" | "b")` threads, as in Rakudo.)
                 | "isa"
                 | "does"
-                | "can"
                 | "FALLBACK"
                 // IO and output
                 | "say"
