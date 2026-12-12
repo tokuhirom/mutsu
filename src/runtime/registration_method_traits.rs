@@ -123,7 +123,7 @@ impl Interpreter {
     /// parametric role (its `.HOW` is a `ParametricRoleHOW`), not the role
     /// group.
     // Cost: O(1).
-    pub(super) fn bind_trait_package(&mut self, pkg: &str) -> Option<Value> {
+    pub(crate) fn bind_trait_package(&mut self, pkg: &str) -> Option<Value> {
         let saved = self.env.get("*PACKAGE").cloned();
         // A role's attribute traits run at its first composition, after the
         // declaration: its own definition then names the candidate.
@@ -148,7 +148,7 @@ impl Interpreter {
 
     /// Undo [`Self::bind_trait_package`].
     // Cost: O(1).
-    pub(super) fn restore_trait_package(&mut self, saved: Option<Value>) {
+    pub(crate) fn restore_trait_package(&mut self, saved: Option<Value>) {
         match saved {
             Some(v) => self.env.insert("*PACKAGE".to_string(), v),
             None => self.env.remove("*PACKAGE"),
