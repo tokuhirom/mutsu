@@ -598,7 +598,6 @@ impl Interpreter {
             value
         };
         if elem_type != "Mu" && elem_type != "Any" {
-            let display = format!("{}!{}", sigil, attr_name);
             // Collect the values to type-check. A shaped array (`has Int @.g[2;2]`)
             // nests its leaves inside per-dimension sub-arrays, so descend to the
             // leaves; a plain array checks its direct elements (a `has Array @.x`
@@ -672,6 +671,7 @@ impl Interpreter {
                     // The freshly re-seeded element type object is type-legal.
                     && !(matches!(it.view(), ValueView::Package(p) if p.resolve() == elem_type))
                 {
+                    let display = format!("{}!{}", sigil, attr_name);
                     return Err(self.type_check_element_failure(&display, elem_type, it));
                 }
             }

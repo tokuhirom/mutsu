@@ -716,6 +716,9 @@ impl Interpreter {
         let store_check_needed = (0..class_attrs.len())
             .map(|_| std::sync::OnceLock::new())
             .collect();
+        let container_elem_types = (0..class_attrs.len())
+            .map(|_| std::sync::OnceLock::new())
+            .collect();
         let has_build_overrides = registered
             && self
                 .registry()
@@ -726,6 +729,7 @@ impl Interpreter {
             seed_defaults,
             deferred_seeds,
             store_check_needed,
+            container_elem_types,
             alias_attributes,
             eligible,
             eligible_when_user_new_declines,

@@ -1091,6 +1091,11 @@ pub(crate) struct NativeCtorPlan {
     /// unconstrained attribute (`has $.x`) no longer walks the MRO by name on
     /// every construction (#18267 stage 5).
     pub(crate) store_check_needed: Box<[std::sync::OnceLock<bool>]>,
+    /// Per attribute (same order as `class_attrs`): a typed `@`/`%`
+    /// attribute's element type with its smiley reattached
+    /// (`attribute_reported_constraint`), which reads only the MRO's
+    /// declarations, so it is joined once per plan, not per construction.
+    pub(crate) container_elem_types: Box<[std::sync::OnceLock<String>]>,
     pub(crate) class_attrs: Arc<Vec<ClassAttributeDef>>,
     /// Interned attribute names, same order as `class_attrs`. Construction
     /// inserts attributes by Symbol so the per-bless per-attribute
