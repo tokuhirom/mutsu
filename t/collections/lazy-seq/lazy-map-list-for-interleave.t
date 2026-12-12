@@ -5,7 +5,7 @@ use Test;
 # body, a `last` leaves the rest unmapped, and the List keeps what was pulled
 # (#21063). Expected answers are rakudo 2026.11's.
 
-plan 10;
+plan 11;
 
 sub trace(&code) { my @log; code(@log); @log.join(' ') }
 
@@ -47,3 +47,6 @@ is-deeply (for @$r { $_ }), (10, 20, 30), 'the List can be iterated again';
 my $u = (1..3).map({ $_ });
 $u.list;
 throws-like { $u.List }, X::Seq::Consumed, '.list consumes the Seq';
+
+my @collected = (for <fee foo> -> $f { <foo>.grep({ $_ eq $f }).list });
+is-deeply @collected, [(), ("foo",)], 'collected .grep(...).list Lists compare by their elements';
