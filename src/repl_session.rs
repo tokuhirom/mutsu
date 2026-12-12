@@ -8,7 +8,7 @@
 //! from its host's calling convention (ADR-20842 D2).
 //!
 //! Line handling (bracket-continuation, last-value gist display) is delegated
-//! to [`crate::repl_core::process_line`], the same core the CLI REPL drives.
+//! to `repl_core::process_line` (crate-private), the same core the CLI REPL drives.
 
 use crate::repl_core::{LineResult, process_line};
 use crate::{Entry, Interpreter};
