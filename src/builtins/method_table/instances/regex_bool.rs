@@ -24,7 +24,9 @@ pub(super) static ROWS: &[MethodRow] = &[MethodRow {
     named: &[],
 }];
 
-/// `Regex.Bool`: whether the regex matches its topic.
+/// `Regex.Bool`: whether the regex matches its topic. An undefined topic
+/// answers `False` silently, as `?$re` does and as rakudo's `.Bool` does
+/// (#21463).
 // Cost: O(m), m = one regex match against the topic.
 fn bool_(
     interp: &mut Interpreter,
@@ -35,5 +37,5 @@ fn bool_(
     if !Interpreter::is_boolifying_regex(target) {
         return None;
     }
-    Some(Ok(Value::truth(interp.regex_bool(target, false))))
+    Some(Ok(Value::truth(interp.regex_bool(target, true))))
 }

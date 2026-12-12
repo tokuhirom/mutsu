@@ -792,6 +792,28 @@ impl Interpreter {
         }
     }
 
+    /// The verdict of a `first` callable's result `pred` for the element
+    /// `item`. A Regex result is boolified (rakudo's `first` does not
+    /// smartmatch it, unlike `grep`): one that captured its literal's `$_`
+    /// (6.d and later) matches that topic, and one that captured none (6.c)
+    /// matches the `$_` of the code boolifying it, which inside `first` is
+    /// the element (`use v6.c; <c ab>.first(-> $x { /b/ })` is `ab`, #21463).
+    // Cost: O(1) for a plain scalar; a regex match otherwise.
+    pub(crate) fn first_predicate_verdict(
+        &mut self,
+        pred: &Value,
+        item: &Value,
+    ) -> Result<bool, RuntimeError> {
+        if Self::is_regex_like_value(pred) && pred.regex_captured_topic().is_none() {
+            if self.implicit_topic_is_undefined(item) {
+                return Ok(false);
+            }
+            let topic = self.quiet_topic_for_regex_match(item.clone());
+            return self.try_smart_match(&topic, pred);
+        }
+        Ok(self.eval_predicate_truthy(pred))
+    }
+
     /// The verdict of a `grep` callable's result `pred` for the element `item`:
     /// a `Regex` result is matched against the element (rakudo's grep does
     /// `$result.ACCEPTS($value)`), so `.grep({ /b/ })` and
