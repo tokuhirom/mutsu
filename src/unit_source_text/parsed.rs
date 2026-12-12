@@ -93,6 +93,30 @@ mod tests {
     }
 
     #[test]
+    fn only_a_module_units_own_parse_captures_its_syntax() {
+        use crate::unit_source_text::{UnitParseGuard, UnitSourceTextGuard, mark_module_unit};
+        let source = "unit module M; use Test; say 42;";
+        {
+            // A unit that is not a module file (a `require`'s requirer) is
+            // never marked by a module parse.
+            let _unit = UnitSourceTextGuard::enter(source);
+            let _parse = UnitParseGuard::enter_module(source);
+            assert!(!super::capturing_unit_syntax(source));
+        }
+        let _unit = UnitSourceTextGuard::enter(source);
+        mark_module_unit();
+        {
+            // Another source (a repository load parsing a different file).
+            let _parse = UnitParseGuard::enter_module("say 1;");
+            assert!(!super::capturing_unit_syntax(source));
+        }
+        let parse = UnitParseGuard::enter_module(source);
+        assert!(super::capturing_unit_syntax(source));
+        drop(parse);
+        assert!(!super::capturing_unit_syntax(source));
+    }
+
+    #[test]
     fn imports_keep_the_executing_tree_but_begin_excludes_it() {
         let parsed = |source| {
             crate::parse_dispatch::parse_source_unfinalized(source)
