@@ -1,5 +1,5 @@
 //! The `Value` a type constraint is stored as in a variable's
-//! `__mutsu_type::<name>` / `__mutsu_hash_key_type::<name>` env metadata.
+//! `__mutsu_type::<name>` env metadata.
 //!
 //! # Why this exists
 //!

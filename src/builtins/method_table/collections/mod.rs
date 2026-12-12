@@ -90,6 +90,7 @@ pub(super) static FAMILIES: &[&[MethodRow]] = &[
     any_interp::ROWS,
     declared_scalars::ROWS,
     any_interp::ITERATOR_ROWS,
+    any_interp::SEQ_ITERATOR_ROWS,
     any_interp::DECLARED_ELSEWHERE_ROWS,
     any_list_hash::ROWS,
     any_misc::ROWS,

@@ -96,7 +96,13 @@ impl Interpreter {
                 .into_deref();
             return Some(Self::interp_call_value(value, case));
         }
-        let value = self.env.get(&key)?.clone().into_deref();
+        let value = match self.env.get(&key) {
+            Some(value) => value.clone().into_deref(),
+            // `<&name>` in a method of a class whose body declares
+            // `my regex name` (#21432).
+            None if !lookup_name.starts_with('$') => return self.frame_lexical_regex(bare),
+            None => return None,
+        };
         match value.view() {
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => Some(value),
             // `my &c = &re` / a `&class` parameter bound to a `my regex`:
@@ -132,6 +138,18 @@ impl Interpreter {
             }
         }
         .into_deref();
+        // A List that reifies as it is read (`@(... .grep(...))`, the `.list`
+        // of a not-yet-run `.map`/`.grep`, #21063) is read whole first.
+        let value = match value.view() {
+            ValueView::Seq(body) => match self.reify_seq_body(&body) {
+                Ok(items) => Value::array(items),
+                Err(e) => {
+                    self.park_regex_code_error(e);
+                    return None;
+                }
+            },
+            _ => value,
+        };
         match value.view() {
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => Some(value),
             ValueView::Routine {
@@ -243,7 +261,7 @@ impl Interpreter {
     /// an isolated copy of the env (`run_regex_sub_eval`), then baked into the
     /// pattern's code blocks and interpolated into its text, because both run against the *caller's* env
     /// at match time and would otherwise never see them.
-    fn instantiate_regex_value_with_args(
+    pub(super) fn instantiate_regex_value_with_args(
         &mut self,
         value: &Value,
         arg_values: &[Value],
@@ -293,5 +311,27 @@ impl Interpreter {
             let pattern = interp.interpolate_bound_regex_scalars(&pattern);
             Some(interp.bake_bound_params_into_regex_arguments(&pattern, &bare_names))
         })
+    }
+
+    /// The `<&name>` spelling of a plain `<name>` reference when the executing
+    /// routine's class body declares `my regex name` (#21432): rakudo's
+    /// `<name>` calls a lexical `&name` before a method. Consulted only once
+    /// the registry resolution came up empty, and never cached, since it reads
+    /// the executing routine.
+    // Cost: one relaxed load when no lexical rule exists; else as
+    // `frame_lexical_regex`.
+    pub(super) fn frame_lexical_spec(
+        &self,
+        spec: &NamedRegexLookupSpec,
+    ) -> Option<std::sync::Arc<NamedRegexLookupSpec>> {
+        if spec.token_lookup
+            || spec.interp_call.is_some()
+            || spec.lookup_name.starts_with(['$', '{', '&', '.', ':'])
+        {
+            return None;
+        }
+        self.frame_lexical_regex(&spec.lookup_name)?;
+        let amp = Self::parse_named_regex_lookup_spec(&format!("&{}", spec.lookup_name));
+        amp.token_lookup.then_some(amp)
     }
 }

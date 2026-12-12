@@ -24,6 +24,53 @@ pub(crate) struct MethodReturnSpecMemo {
 }
 
 impl Interpreter {
+    /// The package-qualified spelling (`Traced::Variable::Type::ASSIGN`) of a
+    /// bare return spec that names a value of an enum declared in `owner`'s
+    /// package or an enclosing one (#21484). A definite return is written
+    /// where the routine is declared, so its bare enum value means the
+    /// declaring package's, not one the caller sees: resolving it by the bare
+    /// key reached the caller's enum, or nothing when several loaded modules
+    /// declare the key (Trait::Traced's `Traced::Variable`, `Traced::Stash`
+    /// and `Traced::Attribute` each have an `ASSIGN`), and the routine
+    /// answered its body's `Nil`. `None` for any other spec.
+    // Cost: O(1) unless `spec` is a bare uppercase word that names no type;
+    // then O(d * e), d = the owner's package depth, e = declared enums.
+    pub(crate) fn package_enum_value_spec(&self, owner: &str, spec: &str) -> Option<String> {
+        if !spec.starts_with(|c: char| c.is_ascii_uppercase())
+            || !spec
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            || crate::runtime::utils::is_known_type_constraint(spec)
+            || self.registry().enum_types.is_empty()
+            || self.has_type(spec)
+        {
+            return None;
+        }
+        let owner = Symbol::intern(owner);
+        for pkg in crate::qualified::package_ancestors(owner) {
+            if crate::qualified::is_global_package(pkg) {
+                break;
+            }
+            let found = self
+                .registry()
+                .enum_types
+                .iter()
+                .find(|(name, variants)| {
+                    crate::qualified::package_parent(Symbol::intern(name)) == Some(pkg)
+                        && variants.iter().any(|(k, _)| k == spec)
+                })
+                .map(|(name, _)| name.clone());
+            if let Some(name) = found {
+                return Some(
+                    crate::qualified::qualified(Symbol::intern(&name), Symbol::intern(spec))
+                        .resolve()
+                        .to_string(),
+                );
+            }
+        }
+        None
+    }
+
     /// The spec a method's return value is checked against (see the module
     /// docs). Must run while the callee env is still live: a `--> T` names a
     /// capture this call bound (#7984).
@@ -68,6 +115,18 @@ impl Interpreter {
             && std::sync::Arc::ptr_eq(&memo.aliases, &self.types.package_type_aliases)
         {
             return memo.resolved.clone();
+        }
+        // An enum value of the method's own package (`--> ASSIGN` for the
+        // package's `enum Type <ASSIGN STORE>`) is that value, whatever enums
+        // of the same key other loaded modules declare (#21484).
+        if let Some(qualified) = self.package_enum_value_spec(owner_class, spec) {
+            let memo = MethodReturnSpecMemo {
+                type_stamp,
+                aliases: std::sync::Arc::clone(&self.types.package_type_aliases),
+                resolved: qualified.clone(),
+            };
+            self.caches.method_return_spec_memo.insert(key, memo);
+            return qualified;
         }
         let resolved = if self.is_definite_return_spec(spec) {
             spec.to_string()

@@ -383,6 +383,7 @@ impl Registry {
             hidden_defer_parents,
             class_trusts,
             class_how_values,
+            role_user_puns,
             // In-flight declaration state of the creating thread.
             roles_in_trait_dispatch: _,
             declared_native_how,
@@ -433,6 +434,7 @@ impl Registry {
             role_registered_sub_protos,
             role_evaluated_constants,
             role_body_traited_subs,
+            role_body_static_aggregates,
             roles,
             user_declared_roles,
             role_candidates,
@@ -534,6 +536,7 @@ impl Registry {
         copy(hidden_defer_parents, &mut dst.hidden_defer_parents, names);
         copy(class_trusts, &mut dst.class_trusts, names);
         copy(class_how_values, &mut dst.class_how_values, names);
+        copy(role_user_puns, &mut dst.role_user_puns, names);
         copy(declared_native_how, &mut dst.declared_native_how, names);
         copy(grammar_custom_how, &mut dst.grammar_custom_how, names);
         copy(class_find_method_how, &mut dst.class_find_method_how, names);
@@ -574,6 +577,11 @@ impl Registry {
         copy(role_registered_sub_protos, &mut dst.role_registered_sub_protos, names);
         copy(role_evaluated_constants, &mut dst.role_evaluated_constants, names);
         copy(role_body_traited_subs, &mut dst.role_body_traited_subs, names);
+        copy(
+            role_body_static_aggregates,
+            &mut dst.role_body_static_aggregates,
+            names,
+        );
         copy(roles, &mut dst.roles, names);
         copy(user_declared_roles, &mut dst.user_declared_roles, names);
         copy(role_candidates, &mut dst.role_candidates, names);

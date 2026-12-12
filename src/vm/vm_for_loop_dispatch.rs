@@ -359,7 +359,9 @@ impl Interpreter {
         // A not-yet-run `.map`/`.grep` is pulled one iteration at a time
         // rather than reified up front, so the callback and the body
         // interleave and a `last` leaves the rest unmapped (#9936).
-        if self.for_streams_map_grep(code, spec)
+        if (self.for_streams_map_grep(code, spec)
+            || (Self::for_streams_cached_map_grep(spec)
+                && Self::is_cached_map_grep_list(&iterable)))
             && let Some(mut stream) = MapGrepStream::claim(&iterable)
         {
             let loop_end = spec.body_end as usize;
@@ -630,6 +632,21 @@ impl Interpreter {
                 .container_ref_var
                 .as_ref()
                 .is_none_or(|(_, _, fp)| *fp != Self::resume_code_fp(code))
+    }
+
+    /// [`Self::for_streams_map_grep`] for a cached `.map`/`.grep` List
+    /// (`$seq.list`, #21063). Its elements are the callback's values, not
+    /// containers of the source variable, and the List keeps what the loop
+    /// pulls, so a source-variable loop streams it too.
+    // Cost: O(1).
+    fn for_streams_cached_map_grep(spec: &ForLoopSpec) -> bool {
+        !spec.threaded && !spec.do_writeback && !spec.kv_mode && !spec.zero_positional_params
+    }
+
+    /// Whether `iterable` is a cached, not-yet-finished `.map`/`.grep` List.
+    // Cost: O(1).
+    fn is_cached_map_grep_list(iterable: &Value) -> bool {
+        matches!(iterable.view(), ValueView::Seq(body) if body.is_cached_map_grep_source())
     }
 
     /// Whether `for` iterates `iterable` in place (`ForItemIter::Live`): a

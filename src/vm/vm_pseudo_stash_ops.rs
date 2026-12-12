@@ -38,7 +38,16 @@ impl Interpreter {
             return Ok(());
         }
         if let Some(depth) = Self::caller_lexical_stash_depth(name) {
+            // The stash lists every routine of the caller's scope (ADR-21203).
+            self.materialize_all_pending();
             let entries = self.caller_lexical_stash_entries(depth);
+            let stash = self.pseudo_stash_hash(entries);
+            self.stack.push(stash);
+            return Ok(());
+        }
+        if let Some(depth) = Self::caller_unit_stash_depth(name) {
+            self.materialize_all_pending();
+            let entries = self.caller_unit_stash_entries(depth);
             let stash = self.pseudo_stash_hash(entries);
             self.stack.push(stash);
             return Ok(());
@@ -173,6 +182,7 @@ impl Interpreter {
     fn named_pseudo_stash_target(&self, name: &str) -> Option<String> {
         if Self::caller_stash_depth(name).is_some()
             || Self::caller_lexical_stash_depth(name).is_some()
+            || Self::caller_unit_stash_depth(name).is_some()
         {
             return None;
         }

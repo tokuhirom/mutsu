@@ -58,10 +58,9 @@ impl Interpreter {
                     .collect()
             })
             .unwrap_or_default();
-        // The declared element and key types of the block's `@`/`%` lexicals
-        // live in env lanes (`__mutsu_type::%seen`,
-        // `__mutsu_hash_key_type::%seen`) under names every package block
-        // shares. Hide the enclosing scope's for the body, so what is found
+        // The declared element types of the block's `@`/`%` lexicals live in
+        // env lanes (`__mutsu_type::%seen`; a key type travels on the hash)
+        // under names every package block shares. Hide the enclosing scope's for the body, so what is found
         // afterwards is what the body declared; the enclosing scope's are put
         // back below (#12907, PDF's `my %seen{Any}` next to `my %seen{Hash}`).
         let body_lanes: Vec<Symbol> = lexicals
@@ -69,13 +68,7 @@ impl Interpreter {
             .flat_map(|lexicals| lexicals.split('\n').map(Symbol::intern))
             .chain(declared.iter().copied())
             .filter(|decl| decl.as_str().starts_with(['@', '%']))
-            .flat_map(|decl| {
-                let mut lanes = vec![Self::type_meta_key_for_sym(decl)];
-                if decl.as_str().starts_with('%') {
-                    lanes.push(Self::hash_key_meta_key_for_sym(decl));
-                }
-                lanes
-            })
+            .map(Self::type_meta_key_for_sym)
             .collect();
         let outer_lanes: Vec<(Symbol, Option<Value>)> = body_lanes
             .iter()
@@ -182,9 +175,7 @@ impl Interpreter {
             let k = *k;
             let in_outer = env.contains_key_sym(k) && !declared.contains(&k);
             if k.contains_str("::") {
-                if in_outer || !Self::is_block_binding_shape_marker(k) {
-                    write_back.push((k, v.clone()));
-                }
+                write_back.push((k, v.clone()));
                 // A new key that only contains `::` (it is not a qualified
                 // name) is still considered as a package lexical below.
                 if in_outer {
@@ -249,10 +240,9 @@ impl Interpreter {
             }
             package_lexicals.push((bare, v.clone()));
         }
-        // The declared element and key types of the block's `@`/`%` lexicals
-        // live in env lanes (`__mutsu_type::%seen`,
-        // `__mutsu_hash_key_type::%seen`) under names every package block
-        // shares: left in the enclosing env, the next block declaring a
+        // The declared element types of the block's `@`/`%` lexicals live in
+        // env lanes (`__mutsu_type::%seen`; a key type travels on the hash)
+        // under names every package block shares: left in the enclosing env, the next block declaring a
         // same-named typed hash overwrote them, and this block's routines then
         // checked their stores against the other's types (#12907, PDF's
         // `my %seen{Any}` next to `my %seen{Hash}`). Record them per package,
@@ -269,9 +259,6 @@ impl Interpreter {
                 });
                 let sym = Symbol::intern(bare);
                 lane_keys.push(Self::type_meta_key_for_sym(sym));
-                if bare.starts_with('%') {
-                    lane_keys.push(Self::hash_key_meta_key_for_sym(sym));
-                }
             }
         }
         if !lane_keys.is_empty() {
@@ -350,20 +337,5 @@ impl Interpreter {
         *self.env_mut() = env;
         *ip = body_end;
         Ok(())
-    }
-
-    /// Whether `key` is a marker recording the shape of a bare `:=` binding
-    /// the block itself made (`my $x := (1, 2)`, `my $n := 42`). Its key
-    /// contains `::`, so the qualified-key rule above would carry it out of
-    /// the block, but it describes a binding that does not survive the block,
-    /// and it stayed behind in every frame env of the program — 20 of them
-    /// after `use JSON::Fast` (ADR-0084 §7.7, #7817).
-    // Cost: O(|key|), a prefix comparison and a scan of the subject.
-    fn is_block_binding_shape_marker(key: crate::symbol::Symbol) -> bool {
-        use crate::meta_ns::MetaNs;
-        key.with_str(|k| {
-            k.strip_prefix(MetaNs::BoundDecont.prefix())
-                .is_some_and(|subject| !crate::qualified::is_qualified_str(subject))
-        })
     }
 }

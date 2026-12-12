@@ -681,14 +681,13 @@ impl Interpreter {
             && crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
         {
             crate::value::value_buf::buf_elems_or_empty(&attributes)
-        } else if matches!(target.view(), ValueView::Mixin(..))
-            && crate::value::value_buf::buf_target(&target).is_some()
-        {
-            // A buffer-backed positional (upstream NativeCall's `CArray[T]`, a
-            // mixin over a `CArray`) is `Positional`: hyper over the elements
+        } else if crate::value::value_buf::buf_target(&target).is_some() {
+            // A buffer-backed positional (upstream NativeCall's `CArray[T]`, an
+            // instance of its composed class or a mixin over a `CArray`) is
+            // `Positional`: hyper over the elements
             // its `.list` reads, not over the CArray as one item.
             // Cost: O(n) to materialize the elements, n = elements.
-            let list = self.call_method_with_values(target.clone(), "list", vec![])?;
+            let list = self.try_compiled_method_or_interpret(target.clone(), "list", vec![])?;
             hyper_source_items(&list)
         } else if let Some(elems) = if matches!(
             target.view(),
@@ -1294,6 +1293,16 @@ impl Interpreter {
             self.stack.push(hash);
             return Ok(());
         }
+        // A `Buf`/`Blob` keeps its type when every result is storable (#21517).
+        if !method_is_nodal
+            && pending_warn.is_none()
+            && let ValueView::Instance { class_name, .. } = target.view()
+            && crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+            && let Some(buf) = crate::value::value_buf::buf_from_hyper_results(class_name, &results)
+        {
+            self.stack.push(buf);
+            return Ok(());
+        }
         // Preserve the container type of the target: Array->Array, List->List.
         // Nodal methods (applied at the node level) always yield a List, even
         // when hypered over an Array (e.g. `[[2,3],[4,5]]>>.reverse` is a List).
@@ -1825,6 +1834,15 @@ impl Interpreter {
                 None => return Err(RuntimeError::new("Hash hyper source disappeared")),
             };
             self.stack.push(hash);
+            return Ok(());
+        }
+        // A `Buf`/`Blob` keeps its type when every result is storable (#21517).
+        if !is_nodal_list_method(&callable_name)
+            && let ValueView::Instance { class_name, .. } = target.view()
+            && crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+            && let Some(buf) = crate::value::value_buf::buf_from_hyper_results(class_name, &results)
+        {
+            self.stack.push(buf);
             return Ok(());
         }
         // Preserve the container type of the target: Array->Array, List->List

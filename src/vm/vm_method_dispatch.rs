@@ -249,7 +249,7 @@ impl Interpreter {
         // so the pushed entry captures the caller's (unoverlaid) env.
         let pushed_caller = cc.uses_callframe;
         if pushed_caller {
-            self.push_caller_env_in_call_frame();
+            self.push_caller_env_in_call_frame(true);
         }
 
         // Scoped-overlay (docs/vm-dual-store.md Slice 6): install an empty
@@ -1299,7 +1299,7 @@ impl Interpreter {
     /// [`Self::attr_default_classes`] for the same pair, so a class with no
     /// defaults at all is not asked per attribute.
     // Cost: O(1) expected, plus evaluating a deferred role default expression.
-    fn attr_default_for_call(
+    pub(super) fn attr_default_for_call(
         &mut self,
         owner_class: &str,
         receiver_class: &str,
@@ -1678,7 +1678,7 @@ impl Interpreter {
         // captures the caller's (unoverlaid) env.
         let pushed_caller = cc.uses_callframe;
         if pushed_caller {
-            self.push_caller_env_in_call_frame();
+            self.push_caller_env_in_call_frame(true);
         }
         // Scoped-overlay (docs/vm-dual-store.md Slice 6): install an empty
         // born-owned overlay over the caller so the `self`/`?CLASS`/param/attr
@@ -2472,28 +2472,13 @@ impl Interpreter {
         // ...and skipped outright while the last registration for this class
         // pair is still in effect.
         let has_defaults = self.attr_default_classes(owner_class, receiver_class_name);
-        if (has_defaults.0 || has_defaults.1)
-            && let Some(cell) = &attrs_cell
-            && !self.attr_var_defaults_are_current(owner_class, receiver_class_name)
-        {
-            let attr_names: Vec<&'static str> = cell
-                .as_map()
-                .keys()
-                .map(|k| k.as_str())
-                .filter(|k| !k.contains('\0') && !k.starts_with(ATTR_ALIAS_META_PREFIX))
-                .collect();
-            for attr_name in &attr_names {
-                let default_val = self.attr_default_for_call(
-                    owner_class,
-                    receiver_class_name,
-                    has_defaults,
-                    attr_name,
-                );
-                if let Some(def) = default_val {
-                    self.set_attr_var_defaults(attr_name, def);
-                }
-            }
-            self.note_attr_var_defaults_current(owner_class, receiver_class_name);
+        if let Some(cell) = &attrs_cell {
+            self.register_method_attr_var_defaults(
+                owner_class,
+                receiver_class_name,
+                has_defaults,
+                cell,
+            );
         }
 
         crate::alloc_scope_end!(_sc_loc_state);

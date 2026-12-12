@@ -7,6 +7,9 @@ use crate::value::ValueView;
 pub(crate) struct HiddenToplevelRoutines {
     functions: Vec<(Symbol, std::sync::Arc<FunctionDef>)>,
     amp_env: Vec<(String, Value)>,
+    /// The loading program's pending import aliases (ADR-21203 §2.4): its
+    /// imports, hidden like its materialized ones.
+    aliases: Option<std::sync::Arc<crate::runtime::function_table_aliases::AliasMap>>,
 }
 
 impl Interpreter {
@@ -493,10 +496,19 @@ impl Interpreter {
                 amp_env.push((k, v));
             }
         }
-        if !functions.is_empty() || !amp_env.is_empty() {
+        let aliases = if self.routines().functions.has_pending() {
+            crate::runtime::cow_table_mut(&mut self.routines_mut().functions).take_alias_map()
+        } else {
+            None
+        };
+        if !functions.is_empty() || !amp_env.is_empty() || aliases.is_some() {
             self.invalidate_fn_resolution();
         }
-        HiddenToplevelRoutines { functions, amp_env }
+        HiddenToplevelRoutines {
+            functions,
+            amp_env,
+            aliases,
+        }
     }
 
     /// Restore what [`Self::hide_toplevel_global_routines`] hid, undoing any
@@ -506,7 +518,16 @@ impl Interpreter {
     /// `apply_module_export` path (and, for the `MAIN`-dispatch case,
     /// `promote_exported_main_to_global`), independent of this restore.
     pub(crate) fn restore_toplevel_global_routines(&mut self, hidden: HiddenToplevelRoutines) {
-        let HiddenToplevelRoutines { functions, amp_env } = hidden;
+        let HiddenToplevelRoutines {
+            functions,
+            amp_env,
+            aliases,
+        } = hidden;
+        if aliases.is_some() {
+            crate::runtime::cow_table_mut(&mut self.routines_mut().functions)
+                .restore_alias_map(aliases);
+            self.invalidate_fn_resolution();
+        }
         if !functions.is_empty() {
             for (k, v) in functions {
                 self.routines_mut().functions_mut().insert(k, v);
@@ -584,6 +605,25 @@ impl Interpreter {
     /// an import into the env spells it, or `None` when the module does not
     /// provide it. Nothing is written: a scope that binds the symbol
     /// lexically takes the value alone (`require_scoped_symbols`).
+    // Cost: O(|symbol|) plus a few table probes; a routine's code object is
+    // resolved by name.
+    fn required_symbol_materialized(
+        &mut self,
+        module: &str,
+        symbol: &str,
+    ) -> Option<(Value, RequiredKey)> {
+        // A listed routine is read by name: register what the module deferred
+        // under it first (ADR-21203).
+        if let Some(name) = symbol.strip_prefix('&') {
+            self.materialize_pending_base(Symbol::intern(
+                crate::runtime::dispatch_resolve::function_key_base_name(name),
+            ));
+        }
+        self.required_symbol(module, symbol)
+    }
+
+    /// See [`Self::required_symbol_materialized`], which registers a listed
+    /// routine's deferred registrations before this `&self` read.
     // Cost: O(|symbol|) plus a few table probes; a routine's code object is
     // resolved by name.
     fn required_symbol(&self, module: &str, symbol: &str) -> Option<(Value, RequiredKey)> {
@@ -719,7 +759,7 @@ impl Interpreter {
     // for a `require` whose module the compiler cannot name either; this
     // run-time alias is rolled back only by the enclosing import scope.
     fn import_single_require_symbol(&mut self, module: &str, symbol: &str) -> Option<Value> {
-        let (value, key) = self.required_symbol(module, symbol)?;
+        let (value, key) = self.required_symbol_materialized(module, symbol)?;
         match key {
             RequiredKey::None => {}
             RequiredKey::Routine => self.install_required_routine(module, &symbol[1..]),
@@ -810,7 +850,7 @@ impl Interpreter {
         let mut values = HashMap::new();
         let mut missing = Vec::new();
         for symbol in imports {
-            match self.required_symbol(module, symbol) {
+            match self.required_symbol_materialized(module, symbol) {
                 Some((value, key)) => {
                     // A bare type or term name a module provides is visible
                     // only where it is imported (`bare_name_visible_here`):

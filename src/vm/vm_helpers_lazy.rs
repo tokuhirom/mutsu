@@ -404,8 +404,13 @@ impl Interpreter {
             }
             _ => return Ok(()),
         };
-        // A plain gather becomes a List that keeps pulling its coroutine.
-        if let Some(view) = body.take_gather_as_list() {
+        // A plain gather becomes a List that keeps pulling its coroutine, and
+        // a not-yet-run `.map`/`.grep` one that keeps pulling its source
+        // (#21063).
+        if let Some(view) = body
+            .take_gather_as_list()
+            .or_else(|| body.take_map_grep_as_list())
+        {
             if let Some(top) = self.stack.last_mut() {
                 *top = Value::seq_body(view);
             }
@@ -881,7 +886,14 @@ impl Interpreter {
         if method == "elems" && self.seq_unpulled_count_only(&target).is_some() {
             return Ok(target);
         }
-        if !body.needs_touch() || crate::value::seq_method_never_touches(method) {
+        // A row that answers from the type, the identity or a flag
+        // (`RowFlags::LAZY_OK`: `is-lazy`, `cache`, `Seq`, `WHICH`, `isa`, ...)
+        // gets the Seq untouched. `WHAT`, `HOW` and `VAR` are macros, not
+        // methods, so no row names them.
+        if !body.needs_touch()
+            || matches!(method, "WHAT" | "HOW" | "VAR")
+            || crate::builtins::method_table::seq_lazy_ok(method)
+        {
             return Ok(target);
         }
         // A lazy, not-yet-pulled iterator Seq gists as `(...)` without being
@@ -895,7 +907,7 @@ impl Interpreter {
         // band, in `self.types.predictive_seq_iters` keyed by this sequence's
         // identity (`SeqBody::identity`, the shared reification core's
         // address) — so `.tail`/`.Numeric` can use the count-only path
-        // instead of eagerly draining. A `seq_method_consumes` touch (e.g.
+        // instead of eagerly draining. A `seq_consumes` touch (e.g.
         // `.tail` is one) must NOT steal this placeholder: `take` returning
         // `SeqTaken::Taken` would rebuild the result as a FRESH `Value::seq`
         // with a NEW `Arc` address, permanently orphaning the
@@ -922,12 +934,9 @@ impl Interpreter {
             self.sink_seq_body_explicit(&body)?;
             return Ok(target);
         }
-        if method == "cache" {
-            return Ok(target);
-        }
         // `.kv` on a not-yet-touched `IO::Handle.lines`/`.words` Seq still
         // CONSUMES the original (measured against raku: `$s.kv; $s.List`
-        // throws `X::Seq::Consumed`, matching every other `seq_method_consumes`
+        // throws `X::Seq::Consumed`, matching every other `seq_consumes`
         // entry — this is not an exemption), but must not eagerly PULL
         // anything: the returned replacement is a NEW deferred Seq over the
         // SAME handle with the `IoLines` source's own `kv` flag flipped on,
@@ -1010,11 +1019,6 @@ impl Interpreter {
             // different notions of "first touch" between this layer and the
             // authoritative one for no benefit, since this layer's own
             // result is discarded once the chain reaches the real one.
-            return Ok(target);
-        }
-        // `Seq.Seq` is the receiver itself: converting a Seq to a Seq runs and
-        // consumes nothing, so an unpulled map/grep/gather stays unpulled.
-        if method == "Seq" {
             return Ok(target);
         }
         if method == "iterator" {
@@ -1132,7 +1136,7 @@ impl Interpreter {
         // reifying a List (which calls a user iterator's own `push-all`):
         // an iterator whose methods have side effects can tell (#17628).
         let pull_one = crate::value::seq_method_pulls_one(method);
-        if crate::value::seq_method_consumes(method) {
+        if crate::builtins::method_table::seq_consumes(method) {
             let (items, outcome) = if pull_one {
                 body.take(|source, out| self.pull_seq_source(source, out))?
             } else {
@@ -1248,34 +1252,6 @@ impl Interpreter {
             Some(needed) => self.reify_seq_body_prefix(&body, needed),
             None => self.reify_seq_body(&body).map(|_| ()),
         }
-    }
-
-    /// `.Bool` / `.so` / `.not` on a lazy `.map`/`.grep` pipe: its truth is
-    /// whether the stage yields a first element, not whether its source has
-    /// one, so pull exactly one result (as rakudo's `Seq.Bool` asks its
-    /// iterator for one). `None` for any other receiver or method.
-    // Cost: the pipe's work up to its first result.
-    pub(crate) fn lazy_pipe_truth_answer(
-        &mut self,
-        target: &Value,
-        method: &str,
-        args: &[Value],
-    ) -> Result<Option<Value>, RuntimeError> {
-        if !args.is_empty() || !matches!(method, "Bool" | "so" | "not") {
-            return Ok(None);
-        }
-        let ValueView::LazyList(ll) = target.descalarize().view() else {
-            return Ok(None);
-        };
-        if ll.lazy_pipe.is_none() || ll.coroutine.is_some() {
-            return Ok(None);
-        }
-        let truth = !self.force_lazy_list_vm_n(&ll, 1)?.is_empty();
-        Ok(Some(Value::truth(if method == "not" {
-            !truth
-        } else {
-            truth
-        })))
     }
 
     /// For `.head` on a gather-sourced `LazyList`, return how many leading

@@ -71,6 +71,71 @@ impl Interpreter {
         Ok(val)
     }
 
+    /// Give the scalar `name` a Scalar container of its own before a user
+    /// `trait_mod:<is>` handler runs on it at run time (#21391). The parser
+    /// runs the traits of a statement-level declaration against a celled
+    /// variable; one it does not run (a declaration inside an expression,
+    /// `f(my $x is traced)`) reaches the handler here, and the handler's
+    /// `$v.var` must be a container for `nqp::bindattr` of its
+    /// `'$!descriptor'` to hook (ADR-20492 §5.3). Slot and env share the cell
+    /// from here on.
+    // Cost: O(1): two slot reads, plus one cell allocation for a plain scalar.
+    pub(super) fn cell_scalar_for_user_trait(
+        &mut self,
+        code: &CompiledCode,
+        slot: Option<u32>,
+        name: &str,
+    ) {
+        // Scalars are keyed sigil-less.
+        if name.starts_with(['@', '%', '&']) || !crate::env::is_plain_user_lexical(name) {
+            return;
+        }
+        let Some(idx) = self.resolve_local_slot(code, slot, name) else {
+            return;
+        };
+        let current = self.locals[idx].clone();
+        let celled = if current.is_container_ref() {
+            current
+        } else {
+            let fresh = current.into_container_ref();
+            // The declaration's type and default stay the container's.
+            self.register_container_cell_constraint_for_name(&fresh, name);
+            self.mark_fresh_cell_declared_untyped(&fresh, name);
+            fresh
+        };
+        self.locals[idx] = celled.clone();
+        self.env_mut().insert(name.to_string(), celled);
+    }
+
+    /// `$v.var.VAR does R` in a variable trait handler, where `.var` is the
+    /// variable's cell `cell` (ADR-20492 §5.3) holding a type object: the
+    /// role mixes into the Scalar container, not into the type object.
+    /// mutsu keeps a container's roles on the variable's `.VAR` reflection,
+    /// so the `does` composes onto that reflection and the trait writeback
+    /// relay carries it back to the variable. `None` outside a trait
+    /// handler, or for a cell holding an instance (that `does` composes onto
+    /// the value through the cell, as `$obj.attr.VAR does R` does).
+    // Cost: O(1), plus one `.VAR` reflection inside a trait handler.
+    pub(super) fn trait_variable_reflection(
+        &mut self,
+        cell: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let Some(name) = self.trait_mod_writeback_key.clone() else {
+            return Ok(None);
+        };
+        let inner = cell.deref_container();
+        if name.starts_with(['@', '%', '&'])
+            || !matches!(inner.view(), ValueView::Nil | ValueView::Package(_))
+        {
+            return Ok(None);
+        }
+        let reflection = loan_env!(
+            self,
+            call_method_mut_with_values(&name, inner, "VAR", vec![])
+        )?;
+        Ok(Some(reflection))
+    }
+
     /// `VarTraitCtl::CloneDescriptor`: the variable `name`, just declared from
     /// its static cell `from`, takes that cell's custom descriptor, if it has
     /// one (ADR-20492 §5.4). Its container becomes a cell of its own, holding

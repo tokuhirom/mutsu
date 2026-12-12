@@ -235,6 +235,14 @@ impl Interpreter {
         };
         if let Some(keys) = installed {
             touched_keys = keys;
+            // The transition memo records installs only; a deferred
+            // registration given back or taken back is a change too
+            // (ADR-21203).
+            let registry = self.routines();
+            if !registry.functions.same_pending(&functions) {
+                touched_keys.extend(registry.functions.pending_keys());
+                touched_keys.extend(functions.pending_keys());
+            }
         } else {
             let registry = self.routines();
             for key in registry.functions.keys_materialized() {

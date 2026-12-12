@@ -725,6 +725,27 @@ The same holds for a `multi sub` (`&g.wrap`, a call, then `&g.candidates[0].wrap
   option D1 (maintainer decision of 2026-12-11,
   [comment on #21061](https://github.com/tokuhirom/mutsu/pull/21061#issuecomment-7636143780)).
 
+### C22. A native array attribute keeps its initializer
+
+```raku
+class C { has int @.a = 1, 2 }; say C.new.a;
+```
+
+- raku (rakudo 2026.11, MoarVM): `[]`. The initializer of a native array
+  attribute is ignored.
+- mutsu: `[1 2]`.
+
+`has Int @.a = 1, 2` and `my int @x = 1, 2` hold `[1 2]` in rakudo too, so only
+the native attribute case differs. Both agree that the attribute is an
+`array[int]` whose `.of` is `int`.
+
+- Reason: rakudo artefact. Dropping the initializer only for a native element
+  type looks like a rakudo bug, and neither roast nor raku-doc specifies it.
+- Decision: keep mutsu's behaviour, per the maintainer decision of 2026-12-12.
+- Refs: [#21394](https://github.com/tokuhirom/mutsu/issues/21394),
+  [#21420](https://github.com/tokuhirom/mutsu/pull/21420),
+  `t/oo/attribute/attribute-int-array-initializer.t`.
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself

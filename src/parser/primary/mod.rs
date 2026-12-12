@@ -526,6 +526,25 @@ pub(in crate::parser) fn source_offset(input: &str) -> Option<usize> {
     })
 }
 
+/// The byte length of source a parse starting at `text` consumed, when it
+/// stopped at `rest`. A parse that read a heredoc continues in a leaked copy
+/// of the text with the heredoc's body cut out, so `rest` need not lie in
+/// `text`'s buffer: then both positions are mapped back to the source
+/// ([`source_offset`]) and the length is the distance between them there.
+// Cost: O(1) when `rest` lies in `text`; O(h) otherwise, h = leaked heredoc
+// regions, as `source_offset`.
+pub(crate) fn consumed_len(text: &str, rest: &str) -> usize {
+    let (start, end) = (text.as_ptr() as usize, text.as_ptr() as usize + text.len());
+    let at = rest.as_ptr() as usize;
+    if at >= start && at + rest.len() <= end {
+        return at - start;
+    }
+    match (source_offset(text), source_offset(rest)) {
+        (Some(from), Some(to)) if to >= from && to - from <= text.len() => to - from,
+        _ => text.len().saturating_sub(rest.len()),
+    }
+}
+
 pub(crate) fn angle_word_value(word: &str) -> Value {
     container::angle_word_value(word)
 }

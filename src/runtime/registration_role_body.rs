@@ -306,6 +306,20 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let saved_package = self.current_package().to_string();
         self.set_current_package(role_name.to_string());
+        let shadowed = self.bind_role_body_static_aggregates(role_name, deferred_body_ops);
+        let result = self.register_role_body_subs_in_package(role_name, deferred_body_ops, hoisted);
+        self.restore_role_body_static_aggregates(shadowed);
+        self.set_current_package(saved_package);
+        result
+    }
+
+    // Cost: O(b) plus each sub's registration, b = deferred body statements.
+    fn register_role_body_subs_in_package(
+        &mut self,
+        role_name: &str,
+        deferred_body_ops: &[crate::opcode::DeferredBodyOp],
+        hoisted: bool,
+    ) -> Result<(), RuntimeError> {
         for op in deferred_body_ops {
             // An exported sub-level `proto` (`proto sub to-file(|) is
             // export(:to-file) {*}` in PDF::Filespec) declares the routine its
@@ -338,17 +352,13 @@ impl Interpreter {
             {
                 continue;
             }
-            if let Err(error) = self.run_role_body_stmt(&op.raw) {
-                self.set_current_package(saved_package);
-                return Err(error);
-            }
+            self.run_role_body_stmt(&op.raw)?;
             if let Stmt::ProtoDecl { name, .. } = &op.raw {
                 self.registry_mut()
                     .role_registered_sub_protos
                     .insert((role_name.to_string(), name.resolve()));
             }
         }
-        self.set_current_package(saved_package);
         Ok(())
     }
 

@@ -20,11 +20,15 @@ impl Interpreter {
             Vec::new()
         };
         attrs.insert("headers".to_string(), Value::real_array(header_vals));
-        // Set caption from config if available, otherwise empty string
-        let caption = config
-            .get("caption")
-            .cloned()
-            .unwrap_or_else(|| Value::str(String::new()));
+        // The caption is the Str of the configured value, as rakudo's Pod
+        // builder makes it: `:caption<Table 1>` configures the list
+        // `("Table", 1)` and captions "Table 1" (#21439). No caption is "".
+        let caption = Value::str(
+            config
+                .get("caption")
+                .map(Value::to_string_value)
+                .unwrap_or_default(),
+        );
         attrs.insert("caption".to_string(), caption);
         attrs.insert("config".to_string(), Value::hash(config));
         Value::make_instance(Symbol::intern("Pod::Block::Table"), attrs)

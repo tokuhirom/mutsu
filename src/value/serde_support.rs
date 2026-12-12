@@ -101,6 +101,8 @@ enum SerValue {
         #[serde(default)]
         source_adverbs: Option<Vec<(String, Option<String>)>>,
         #[serde(default)]
+        display_pattern: Option<String>,
+        #[serde(default)]
         source_tree: Option<Box<crate::regex_tree::RegexTree>>,
     },
     Junction {
@@ -298,6 +300,7 @@ fn value_to_ser(v: &Value) -> Result<SerValue, String> {
             samecase: a.samecase,
             samespace: a.samespace,
             source_adverbs: a.source_adverbs.as_ref().map(|v| (**v).clone()),
+            display_pattern: a.display_pattern.as_deref().map(str::to_string),
             source_tree: a.source_tree.as_deref().cloned().map(Box::new),
         }),
         ValueView::Junction { kind, values } => {
@@ -543,6 +546,7 @@ fn ser_to_value(sv: SerValue) -> Value {
             samecase,
             samespace,
             source_adverbs,
+            display_pattern,
             source_tree,
         } => Value::RegexWithAdverbs(Box::new(crate::value::RegexAdverbs {
             pattern: Arc::new(pattern),
@@ -562,6 +566,7 @@ fn ser_to_value(sv: SerValue) -> Value {
             samecase,
             samespace,
             source_adverbs: source_adverbs.map(Arc::new),
+            display_pattern: display_pattern.map(Arc::from),
             // A captured defining scope holds live `Value`s; it cannot survive
             // a serialization round-trip and is not part of the wire format.
             captured: None,

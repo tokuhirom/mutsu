@@ -510,7 +510,8 @@ impl Interpreter {
         // answers the whole block with a handful of loads:
         //   - a sigilless multi-dim slice bind to distribute through
         //     (`distribute_bound_multidim_slice`),
-        //   - a `:=`-bound decont marker to clear (`update_bound_decont_marker`),
+        //   - a `:=`-bound non-Scalar holder whose binding a store replaces
+        //     (`seat_bound_decont_slot`),
         //   - a pending alias bind to resolve, or a recorded bind pair that
         //     this slot is the SOURCE of (see `slot_is_bind_pair_source`),
         //   - an `is default(...)` value to substitute for a stored `Nil`,
@@ -539,7 +540,10 @@ impl Interpreter {
         //     (`code.readonly_sym(idx)`), so only a set marker declines;
         //   - `__mutsu_state_key::`/`__mutsu_predictive_seq_iter::` keys have
         //     no consumer on the store path at all.
-        !(self.slot_has_bound_decont_marker(code, idx)
+        !(self
+            .locals
+            .get(idx)
+            .is_some_and(Value::is_bound_decont_holder)
             || !self.pending_alias_bind_names.is_empty()
             || self.slot_is_bind_pair_source(idx)
             || self.slot_has_sigilless_readonly_marker(code, idx)
@@ -550,35 +554,6 @@ impl Interpreter {
             || self.slot_has_sigilless_meta(code, idx, desc)
             || self.module.lexical_fatal_mode
             || (!LEAN && !code.our_locals.is_empty()))
-    }
-
-    /// Whether this slot's name carries a `:=`-bound decont marker, which a
-    /// store to the name has to clear. The program-wide latch only says that
-    /// some name ever got one (any `my $codes := text.NFD` sets it, so loading
-    /// `JSON::Fast` set it for every program), so it is asked first and the
-    /// name's own marker second: the full path removes exactly that key, which
-    /// is a no-op when it is absent (#14774).
-    // Cost: O(1): one relaxed load; once the latch is set, one more for the
-    // name's own bit, and only a name that ever got a marker pays a memoized key
-    // and an env probe.
-    #[inline]
-    fn slot_has_bound_decont_marker(&self, code: &CompiledCode, idx: usize) -> bool {
-        if !self.bound_decont_active().get() {
-            return false;
-        }
-        let Some(&sym) = code.locals_sym.get(idx) else {
-            return true;
-        };
-        // No marker was ever written under this name: nothing to find or clear.
-        if !Self::bound_decont_name_possible(sym) {
-            return false;
-        }
-        matches!(
-            self.env()
-                .get_sym(crate::meta_ns::MetaNs::BoundDecont.key(sym))
-                .map(Value::view),
-            Some(ValueView::Bool(true))
-        )
     }
 
     /// Whether this slot's sigilless-readonly marker is set: the condition the
@@ -1249,11 +1224,38 @@ impl Interpreter {
         code: &CompiledCode,
         idx: u32,
     ) -> Result<(), RuntimeError> {
+        let mut seats_bound_decont = false;
+        self.exec_set_local_op_store(code, idx, &mut seats_bound_decont)?;
+        if seats_bound_decont {
+            self.seat_bound_decont_slot(code, idx as usize);
+        }
+        Ok(())
+    }
+
+    /// The store of [`Self::exec_set_local_op_inner`]. Sets
+    /// `seats_bound_decont` when the store `:=`-bound a `$` name to a
+    /// container that is not a Scalar, whose holder the caller then seats.
+    // Cost: O(1) for a plain scalar store; the slow path's cases cost as noted
+    // at each.
+    fn exec_set_local_op_store(
+        &mut self,
+        code: &CompiledCode,
+        idx: u32,
+        seats_bound_decont: &mut bool,
+    ) -> Result<(), RuntimeError> {
         let idx = idx as usize;
         let raw_popped = self.stack.pop().unwrap_or(Value::NIL);
         // Check if we're trying to write to a private instance attribute (!attr)
         // when self is a type object (not an instance). Raku says this should die.
         let local_name = &code.locals[idx];
+        // The key type of the object hash the slot holds, read before the
+        // declaration bookkeeping below can clear the slot: it travels on the
+        // hash, and the assigned contents take it over (#21148).
+        let old_hash_key_type = if local_name.starts_with('%') {
+            crate::runtime::hash_key_type_of(&self.locals[idx])
+        } else {
+            None
+        };
         if local_name.starts_with('!')
             && local_name.len() > 1
             && let Some(self_val) = self.get_env_self()
@@ -1285,7 +1287,7 @@ impl Interpreter {
         // `bind_source_is_own_frame_lexical`), kept before the wrapper is
         // stripped.
         let bind_source_slot = raw_popped.varref_slot();
-        let (mut raw_popped, bind_source) = Self::extract_varref_binding(raw_popped);
+        let (mut raw_popped, mut bind_source) = Self::extract_varref_binding(raw_popped);
         // Read the whole mark-context flag word once and clear every member a
         // store consumes in the same store (`consume_for_store`) -- the flags
         // are packed (`crate::runtime::mark_context`), so this is one load and
@@ -1310,12 +1312,20 @@ impl Interpreter {
         let scalar_bind = marks.scalar_bind();
         let param_raw_bind = marks.param_raw_bind();
         let array_share = marks.array_share();
+        // `my $x := @a[$i]` names no source variable (see the helper).
+        if Self::scalar_index_bind_names_no_source(scalar_bind, &raw_popped, &bind_source) {
+            bind_source = None;
+        }
         // ADR-0040's store boundary, Proxy half: `=` reads its RHS in value
         // context, so a `Proxy` assigned INTO a container is FETCHed and the
         // plain value is what lands. Every bind flavour is exempt — `:=`
         // installs the Proxy itself, which is what makes `$p = 1` fire `STORE`.
         // See `Interpreter::fetch_proxy_for_store`.
-        if !is_bind && !is_rebind && !scalar_bind && !param_raw_bind {
+        // A sigilless name (`my \x = $p`, a method's raw `\SELF:` invocant)
+        // binds whatever it is given: it has no container to store into, so a
+        // Proxy is not FETCHed here (#21467) -- a later read of the name does.
+        let sigilless = local_name.starts_with('\\');
+        if !is_bind && !is_rebind && !scalar_bind && !param_raw_bind && !sigilless {
             // `my $v = $q.VAR` keeps the Proxy object as a value (#15893).
             raw_popped = self.fetch_proxy_for_scalar_store(raw_popped)?;
         }
@@ -1473,15 +1483,19 @@ impl Interpreter {
         {
             raw_popped = raw_popped.deref_container();
         }
-        // Record/clear the decontainerize marker for `$` scalars. A scalar bound
-        // (`:=`) to a Positional is not a Scalar container, so `@a = $bound` must
-        // flatten (the `ItemizeVar` opcode reads this marker). Plain assignment
-        // re-containerizes, clearing any stale marker. Done before the fast/slow
-        // split so both paths are covered. `raw_popped` is only borrowed.
+        // A `$` scalar bound (`:=`) to a container that is not a Scalar keeps
+        // that fact on its binding's holder word, seated by the caller once
+        // this store has settled the slot (`seat_bound_decont_slot`, ADR-0097
+        // §19). A plain assignment stores its own word, which replaces it.
         {
             let name = &code.locals[idx];
-            let name_sym = code.local_sym(idx).unwrap_or_else(|| Symbol::intern(name));
-            self.update_bound_decont_marker(name, name_sym, scalar_bind || is_bind, &raw_popped);
+            let binds = scalar_bind || is_bind;
+            if binds && name.starts_with('!') {
+                self.note_bound_private_attr(name, &raw_popped);
+            }
+            *seats_bound_decont = binds
+                && Self::name_takes_bound_decont_holder(name)
+                && self.binds_without_scalar(&raw_popped);
             // `$!attr := $var` seats the variable's own container, so the
             // attribute stays a writable one (`nqp::isrwcont`) although the
             // stack carries only its value.
@@ -1758,7 +1772,16 @@ impl Interpreter {
                 && !bound_by_sibling_lexical
                 && matches!(self.locals[idx].view(), ValueView::ContainerRef(_))
             {
-                self.locals[idx] = Value::NIL;
+                // An object hash's key type lives on its hash (#21148): the
+                // cleared slot keeps an empty hash that still carries it, for
+                // the store's coercion and tagging below to read.
+                self.locals[idx] = match &old_hash_key_type {
+                    Some(key_type) => Value::hash(crate::value::HashData {
+                        key_type: Some(key_type.clone()),
+                        ..Default::default()
+                    }),
+                    None => Value::NIL,
+                };
             }
         }
 
@@ -2302,6 +2325,11 @@ impl Interpreter {
                             &mut raw_popped,
                             Value::NIL,
                         ));
+                        // A native element refuses a type object item before
+                        // `coerce_to_array` turns it into the zero (#21395).
+                        let decl = self.local_store_decl(code, idx);
+                        let current = self.locals[idx].clone();
+                        self.refuse_native_type_object_list_assign(decl, name, &current, &other)?;
                         if Self::is_destructure_staging_temp(name) {
                             runtime::utils::coerce_to_staging_array(other)
                         } else {
@@ -2319,7 +2347,7 @@ impl Interpreter {
             // `Array[Int].new(1, Int, 3)`. Binds keep the source values
             // untouched.
             if !is_bind {
-                assigned = self.decay_nil_elements_for_var_assign(name, assigned);
+                assigned = self.decay_nil_elements_for_var_assign(name, assigned)?;
                 // ADR-0040 slice 2: a real `Array`'s elements are `Scalar`
                 // containers. `coerce_to_array` already itemizes on its own
                 // tail, but the arms above bypass it (the reified-LazyList
@@ -2536,7 +2564,20 @@ impl Interpreter {
             && self
                 .self_attr_bound_cell_constraint(&code.locals[idx])
                 .is_some_and(|tc| self.is_definite_constraint(&tc));
-        if !val.is_nil() || stores_into_proxy || nil_into_definite_attr_cell {
+        // A container with a custom descriptor (ADR-20492) maps the `Nil` to
+        // `$desc.default` itself, in its store protocol
+        // (`cell_store_descriptor_hook`), so none of the resets below apply.
+        let stores_into_hooked_cell = val.is_nil()
+            && !is_bind
+            && !is_rebind
+            && !is_vardecl
+            && matches!(self.locals[idx].view(),
+                ValueView::ContainerRef(cell) if crate::value::cell_descriptor_hook::is_hooked(&cell));
+        if !val.is_nil()
+            || stores_into_proxy
+            || nil_into_definite_attr_cell
+            || stores_into_hooked_cell
+        {
         } else if !is_bind
             && !is_rebind
             && !is_vardecl
@@ -2688,6 +2729,17 @@ impl Interpreter {
             && !name.starts_with('%')
             && !name.starts_with('@')
         {
+            // A native scalar holds no type object: storing `Nil` or one
+            // (`my int $x = 1; $x = Nil`) fails the unbox, as in rakudo,
+            // instead of decaying to the native zero (#21396).
+            // A bare `my MyByte $x;` (no initializer) seeds the slot instead.
+            if !is_bind
+                && !scalar_bind
+                && (!is_vardecl || has_explicit_initializer)
+                && let Some(err) = self.native_store_unbox_refusal(constraint, &val)
+            {
+                return Err(err);
+            }
             if val.is_nil() && self.is_definite_constraint(constraint) {
                 // A plain reassignment (not a `my` declaration at all) or a `my`
                 // declaration whose explicit initializer evaluated to Nil is a
@@ -2727,6 +2779,7 @@ impl Interpreter {
             if val.is_nil()
                 && !is_bind
                 && !scalar_bind
+                && !stores_into_hooked_cell
                 && constraint != "Nil"
                 && self.var_default(name).is_none()
             {
@@ -2829,6 +2882,7 @@ impl Interpreter {
             && !scalar_bind
             && !param_raw_bind
             && !stores_into_proxy
+            && !stores_into_hooked_cell
             && (!is_vardecl || has_explicit_initializer)
         {
             // Untyped scalar: assigning Nil resets it to the default type
@@ -3638,7 +3692,13 @@ impl Interpreter {
                     // The topic aliasing a `Scalar` (an element, a `$` variable)
                     // itemizes like any scalar store; aliasing a whole bare
                     // `@`/`%` container (`given @a { .=reverse }`) writes back raw.
-                    val = if name == "_"
+                    // A `:=`-bound non-Scalar binding (ADR-0097 §19) has no
+                    // Scalar to itemize into: the only whole store that
+                    // reaches it is an identity restore (a hyper-func-op
+                    // writeback re-storing what it read).
+                    val = if self.locals[idx].is_bound_decont_holder() {
+                        normalized
+                    } else if name == "_"
                         && Self::topic_holds_scalar(&Value::container_ref(arc.clone()))
                     {
                         Self::itemize_scalar_store_value(normalized)
@@ -3712,7 +3772,14 @@ impl Interpreter {
         }
         // When binding a Proxy to a variable, update FETCH/STORE closures' captured envs
         // so they can reference the Proxy by its binding variable name (simulating capture-by-ref).
-        let val = Self::update_proxy_closure_envs(val, name);
+        // A sigilless name keeps the Proxy exactly as it was handed over: a
+        // FETCH/STORE method's raw `\SELF:` invocant is the decontainerized
+        // Proxy object, whose `.WHAT`/`.^name` must not FETCH again (#21467).
+        let val = if name.starts_with('\\') {
+            val
+        } else {
+            Self::update_proxy_closure_envs(val, name)
+        };
         // Moved, not cloned: a second holder would make every later
         // copy-on-write test on the stored container (`into_list_assignment_container`
         // below) see it as shared and copy it element by element. A bind reads
@@ -3793,7 +3860,8 @@ impl Interpreter {
                 },
                 value_type,
                 key_type: if name.starts_with('%') {
-                    self.slot_hash_key_constraint(code, idx, name, name_sym)
+                    old_hash_key_type
+                        .or_else(|| self.slot_hash_key_constraint(code, idx, name, name_sym))
                 } else {
                     None
                 },

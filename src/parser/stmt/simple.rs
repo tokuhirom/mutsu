@@ -107,7 +107,7 @@ pub(crate) use registry::{
 pub(crate) use registry::{record_unit_sub_source, unit_sub_source};
 pub(crate) use slang_modes::{
     RECOGNIZED_PRODUCTION_OVERRIDES, SlangModes, apply_slang_rule_override, set_slang_modes,
-    slang_modes, slang_spaced_call, slang_spaced_methodop, slang_use_if_adverb,
+    slang_modes, slang_spaced_call, slang_use_if_adverb,
 };
 
 // `pub(super)` re-exports.
@@ -164,8 +164,8 @@ pub(in crate::parser) use pragma_preseed::{
     set_eval_user_type_preseed, set_eval_user_value_term_preseed,
 };
 pub(in crate::parser) use pragma_preseed::{
-    in_package_body, note_package_declared, note_unit_package, package_declared, statement_package,
-    take_package_body_next,
+    in_package_body, in_unit_module_body, note_package_declared, note_unit_package,
+    package_declared, statement_package, take_package_body_next,
 };
 /// Crate-wide (not just `pub(in crate::parser)` like its siblings above): the
 /// compiler's `is_definite_return_spec` twin needs this parse-time enum-value
@@ -191,8 +191,8 @@ pub(crate) use slang_hooks::{
     parse_slang_pointy_block, parse_slang_shim_production, parse_slang_signature,
     parse_slang_statementlist, parse_slang_trait, parse_slang_variable, pointy_starter,
     run_slang_action, run_slang_action_at, slang_action_activator, slang_action_rule,
-    slang_hook_rule, slang_host_wrapped_rule, slang_lexeme_rule, slang_overrides_action,
-    slang_wrapper_rule, statement_action_keyword,
+    slang_hook_rule, slang_host_wrapped_rule, slang_lexeme_rule, slang_methodop_takes_spaced_args,
+    slang_overrides_action, slang_wrapper_rule, statement_action_keyword,
 };
 pub(in crate::parser) use slang_hooks::{
     hooks_snapshot, note_slang_activation, numish_hook, register_action, register_hook,
@@ -397,6 +397,10 @@ thread_local! {
     /// The package the unit's `unit module` / `unit class` declaration names
     /// (`pragma_preseed::note_unit_package`).
     static UNIT_PACKAGE: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// Whether that declaration is a `unit module` / `unit package`, whose
+    /// body is the unit's own top level, rather than a `unit class` / `role`
+    /// / `grammar`, whose body runs as the type's body (#21466).
+    static UNIT_PACKAGE_IS_MODULE: RefCell<bool> = const { RefCell::new(false) };
     /// Whether the unit being parsed has declared a package-like type (a
     /// `class`/`role`/`grammar`/`module`/`package` block) yet; a `unit`
     /// declarator after one is too late (`pragma_preseed::note_package_declared`).
@@ -747,6 +751,7 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
     unit.take(&SCOPES, vec![LexicalScope::default()]);
     unit.take(&PACKAGE_PATH, Vec::new());
     unit.take(&UNIT_PACKAGE, None);
+    unit.take(&UNIT_PACKAGE_IS_MODULE, false);
     unit.take(&PACKAGE_DECLARED, false);
     unit.take(&LIB_PATHS, lib_paths::ParserLibPaths::new());
     unit.take(&PRELOAD_MODULES, Vec::new());

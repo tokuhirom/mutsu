@@ -7,22 +7,26 @@ class Mutsu::Slang::Host::OriginSource { has $.original-file }
 sub mutsu-slang-host-run(Str $rule, Str $source, @groles, @aroles, :$node, :$block, Int :$pos = 0, Int :$to, :$file, :$compose-only, Mu :$package) {
     # The composed grammar is a type object, which is never `.defined`: key the
     # cache on the roles it was composed from, so it is built once per slang
-    # registration rather than once per production.
-    my $roles = (|@groles, '|', |@aroles).map(*.WHICH).join(' ');
-    unless $Mutsu::Slang::Host::A.defined && $Mutsu::Slang::Host::Roles eq $roles {
-        $Mutsu::Slang::Host::Roles = $roles;
-        my $g = Metamodel::GrammarHOW.new_type(:name<Raku::Grammar>);
-        $g.^add_parent(Mutsu::Slang::Host::Base);
-        $g.^add_role($_) for @groles;
-        $g.^compose;
-        my $a = Metamodel::ClassHOW.new_type(:name<Raku::Actions>);
-        $a.^add_parent(Mutsu::Slang::Host::Actions);
-        $a.^add_role($_) for @aroles;
-        $a.^compose;
-        $Mutsu::Slang::Host::G = $g;
-        $Mutsu::Slang::Host::A = $a.new;
+    # registration rather than once per production. Only the compose-only call
+    # asks: the host makes it whenever the roles differ from the last ones it
+    # composed, so a production finds them composed.
+    if $compose-only {
+        my $roles = (|@groles, '|', |@aroles).map(*.WHICH).join(' ');
+        unless $Mutsu::Slang::Host::A.defined && $Mutsu::Slang::Host::Roles eq $roles {
+            $Mutsu::Slang::Host::Roles = $roles;
+            my $g = Metamodel::GrammarHOW.new_type(:name<Raku::Grammar>);
+            $g.^add_parent(Mutsu::Slang::Host::Base);
+            $g.^add_role($_) for @groles;
+            $g.^compose;
+            my $a = Metamodel::ClassHOW.new_type(:name<Raku::Actions>);
+            $a.^add_parent(Mutsu::Slang::Host::Actions);
+            $a.^add_role($_) for @aroles;
+            $a.^compose;
+            $Mutsu::Slang::Host::G = $g;
+            $Mutsu::Slang::Host::A = $a.new;
+        }
+        return;
     }
-    return if $compose-only;
     if $node.defined {
         # A numeric literal's `$/` is the text it was written as, holding the
         # capture the core grammar's `numish` has (`integer`, `decimal-number`,
@@ -56,15 +60,21 @@ sub mutsu-slang-host-run(Str $rule, Str $source, @groles, @aroles, :$node, :$blo
     my $*IN-DECL = $rule eq 'sigilless-variable' ?? 'variable' !! '';
     # A wrapped statement list runs in the scope rakudo's `<block>` / `method-def`
     # entered for it: the routine whose body it is, else a bare block (ADR-16888 §2.6).
+    # A method name outside an interpolating string: `$*QSIGIL` is empty.
+    my $*QSIGIL = '';
     my $m = $rule eq 'statementlist'
         ?? do {
             my $*BLOCK = $block // RakuAST::Block.new;
             $Mutsu::Slang::Host::G.subparse($source, :rule($rule), :$pos, :actions($Mutsu::Slang::Host::A))
         }
+        # rakudo's `dotty` passes `methodop` the dotty it stands after; the
+        # host's answer is only where the method op ends, which it does not change.
+        !! $rule eq 'methodop'
+        ?? $Mutsu::Slang::Host::G.subparse($source, :rule($rule), :$pos, :args(\(Nil)), :actions($Mutsu::Slang::Host::A))
         !! $Mutsu::Slang::Host::G.subparse($source, :rule($rule), :$pos, :actions($Mutsu::Slang::Host::A));
     return Nil unless $m;
     # A lexeme token: where its match ends is the whole answer.
-    return ($m.to, Nil) if $rule eq any(<sigilless-variable pointy-block-starter identifier name>);
+    return ($m.to, Nil) if $rule eq any(<sigilless-variable pointy-block-starter identifier name methodop>);
     # A node the core action built for a production the slang's own token matched
     # (a `for` with the slang's extra clause) stands for it: a slang action that
     # only `callsame`s into the core one, or that attached nothing, leaves it.

@@ -40,7 +40,16 @@ pub(super) static ROWS: &[MethodRow] = &[
     late!("Mu", "note", 0, LATE, note),
     late!("Mu", "return-rw", 0, LATE, return_rw),
     late!("Mu", "can", 1, LATE.or(RowFlags::MIXIN_SELF), can),
-    late!("Mu", "does", 1, LATE.or(RowFlags::MIXIN_SELF), does),
+    // `does(Mu $type)`: a Junction binds as a value (#21338).
+    late!(
+        "Mu",
+        "does",
+        1,
+        LATE.or(RowFlags::MIXIN_SELF)
+            .or(RowFlags::JUNCTION_ARGS)
+            .or(RowFlags::LAZY_OK),
+        does
+    ),
     late!(
         "Any",
         "are",
@@ -109,10 +118,23 @@ fn can(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
 /// too: `42.does("Int")` asks `Int` about `Str`, as in rakudo (#20631).
 // Cost: O(m), m = classes and roles in the receiver's type.
 fn does(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    // A mixin does the roles and enum values mixed into it.
-    if let Some(does) = i.mixin_does(t, &args[0]) {
-        return Some(Ok(does));
+    Some(Ok(Value::truth(does_type(i, t, &args[0]))))
+}
+
+/// Whether `t` does `arg`, a type object or a value standing for its type.
+// Cost: O(p * m), p = parts of a mixin type object (1 otherwise), m =
+// classes and roles in the receiver's type.
+fn does_type(i: &mut Interpreter, t: &Value, arg: &Value) -> bool {
+    // A mixin type object (`Str but R`): the receiver does its base type and
+    // every role mixed in (#21438).
+    if let Some(parts) = Interpreter::mixin_type_object_parts(arg) {
+        return parts.iter().all(|part| does_type(i, t, part));
     }
+    // A mixin does the roles and enum values mixed into it.
+    if let Some(does) = i.mixin_does(t, arg) {
+        return does.truthy();
+    }
+    let args = std::slice::from_ref(arg);
     let type_name = match args[0].view() {
         ValueView::Package(name) => name.resolve(),
         ValueView::Instance { class_name, .. } => class_name.resolve(),
@@ -128,7 +150,7 @@ fn does(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer 
         // `Int` (Test's `does-ok($x, 2, ...)`), `"x".does("y")` asks `Str`.
         _ => crate::runtime::value_type_name(&args[0]).to_string(),
     };
-    Some(Ok(Value::truth(i.type_matches_value(&type_name, t))))
+    i.type_matches_value(&type_name, t)
 }
 
 /// `Any.are`: the narrowest type every element shares.

@@ -2389,14 +2389,19 @@ impl Interpreter {
                     ) else {
                         continue;
                     };
-                    // Only plain class element types (`has Int @.nums`). Native
-                    // (`has int @.x` -> packed `array[int]`), coercion, and
-                    // parametric elements keep their pre-existing construction
-                    // (the uninit branch already tags native packed arrays). A
-                    // lowercase user `subset` (`has ne @.r`) is a plain
-                    // predicate check, like an uppercase class element.
+                    // Plain class element types (`has Int @.nums`) and native
+                    // ones (`has int @.x = 1, 2` is an `array[int]`, #21394;
+                    // the uninitialized seed is tagged where it is built).
+                    // Coercion and parametric elements keep their pre-existing
+                    // construction. A lowercase user `subset` (`has ne @.r`)
+                    // is a plain predicate check, like an uppercase class
+                    // element.
                     if !Self::is_simple_native_ctor_constraint(&elem_type)
                         && !self.constraint_is_user_subset(&elem_type)
+                        && !(sigil == '@'
+                            && crate::runtime::native_types::is_native_array_element_type(
+                                &elem_type,
+                            ))
                     {
                         continue;
                     }

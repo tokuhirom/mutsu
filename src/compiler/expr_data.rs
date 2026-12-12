@@ -599,6 +599,19 @@ impl Compiler {
 
     /// Compile Index expression (`target[index]` or `target{index}`).
     pub(super) fn compile_expr_index(&mut self, target: &Expr, index: &Expr, is_positional: bool) {
+        // Rewritten once here, not by re-entering: the rewrite of a rewrite
+        // would drop the inlined levels twice.
+        let rewritten_target;
+        let target = match target {
+            Expr::PseudoStash(stash) => match self.block_relative_caller_stash(stash) {
+                Some(rewritten) => {
+                    rewritten_target = Expr::PseudoStash(rewritten);
+                    &rewritten_target
+                }
+                None => target,
+            },
+            _ => target,
+        };
         // When in scalar bind context (`:=`), emit IndexAutovivifyLazy so that
         // binding alone doesn't autovivify (deferred until assignment).
         let use_autovivify = self.scalar_bind_autovivify;

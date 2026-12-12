@@ -39,9 +39,17 @@ impl Interpreter {
             return None;
         }
         let Some(slot) = source_slot.filter(|s| *s != u32::MAX) else {
-            if crate::qualified::is_qualified_str(source)
-                || self.name_is_readonly_binding_for(source, crate::symbol::Symbol::lookup(source))
-            {
+            if crate::qualified::is_qualified_str(source) {
+                return None;
+            }
+            // A `:=`-bound non-Scalar keeps its binding (see below, #21428),
+            // read as `ItemizeVar` reads it (`itemize_var_reads_bound_decont`).
+            if let Some(current) = self.env().get(source).cloned().filter(|v| {
+                Self::binding_reads_bound_decont(v) && Self::given_source_holds(v, topic)
+            }) {
+                return Some(current);
+            }
+            if self.name_is_readonly_binding_for(source, crate::symbol::Symbol::lookup(source)) {
                 return None;
             }
             // Not a local of this frame: an enclosing routine's lexical, seen
@@ -66,6 +74,16 @@ impl Interpreter {
             crate::qualified::is_qualified,
         ) {
             return None;
+        }
+        // A `:=`-bound non-Scalar (`my $y := 1..3`) has no Scalar to alias:
+        // its binding is the bound-decont holder (ADR-0097 §19), and the
+        // topic takes that binding, so `my @a = $_` flattens it as it does
+        // `$y` (#21428). Boxing it into a shared cell would make `$_` a
+        // Scalar; the holder keeps the binding's own read-only refusal.
+        if Self::given_source_holds(&self.locals[slot as usize], topic)
+            && Self::binding_reads_bound_decont(&self.locals[slot as usize])
+        {
+            return Some(self.locals[slot as usize].clone());
         }
         // A read-only binding (`sub f($x) { given $x { ... } }`) keeps the
         // value topic, whose read-only mark makes `$_ = ...` die as it should.

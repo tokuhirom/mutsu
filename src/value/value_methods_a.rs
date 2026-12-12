@@ -50,6 +50,11 @@ impl Value {
     pub fn str(s: String) -> Self {
         Value::Str(Arc::new(crate::value::StrBody::Flat(s)))
     }
+    /// A `Str` sharing `body`, the payload of another `Str` (a refcount bump).
+    // Cost: O(1).
+    pub(crate) fn str_shared(body: Arc<crate::value::StrBody>) -> Self {
+        Value::Str(body)
+    }
     /// A `Str` holding an already-built body (e.g. a [`crate::value::StrBody::Slice`]).
     pub(crate) fn str_from_body(body: crate::value::StrBody) -> Self {
         Value::Str(Arc::new(body))
@@ -1073,6 +1078,21 @@ impl Value {
             // A raw BOOT scalar box is its high-level value once it is an
             // element (#12881).
             ValueView::Instance { .. } if self.is_boot_scalar_box() => self.hllize_for_binding(),
+            _ => self,
+        }
+    }
+
+    /// The value a read-only binding cell holds, for a store that COPIES the
+    /// value into a fresh element container (a `{...}` / `%(...)` / `[...]`
+    /// literal, `.Hash` of Pairs). A routine's read-only parameter handed out
+    /// as its result (`sub id($v) { $v }`, `OpCode::ReadonlyParamCell`) is
+    /// such a cell: kept as the element, it made the new element refuse
+    /// assignment (`{a => id("w")}<a> = 1`, #21444). Any other value,
+    /// including a writable cell, is returned unchanged.
+    // Cost: O(1).
+    pub fn without_readonly_cell(self) -> Value {
+        match self.view() {
+            ValueView::ContainerRef(cell) if cell.is_readonly() => cell.load(),
             _ => self,
         }
     }

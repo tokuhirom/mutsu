@@ -163,6 +163,15 @@ impl Interpreter {
                     Ok(cmd)
                 }
             }
+            // Rakudo's (deprecated) `.path`: the program, `.command`'s first
+            // element (Proc::Async::Timeout reports it).
+            ProcAsyncOp::Path => {
+                let command = self.native_proc_async_read(attributes, ProcAsyncOp::Command)?;
+                Ok(match command.view() {
+                    ValueView::Array(items, _) => items.first().cloned().unwrap_or(Value::NIL),
+                    _ => command,
+                })
+            }
             ProcAsyncOp::Started => Ok(attributes.get("started").cloned().unwrap_or(Value::FALSE)),
             ProcAsyncOp::W => Ok(attributes.get("w").cloned().unwrap_or(Value::FALSE)),
             ProcAsyncOp::Pid => {

@@ -6509,6 +6509,11 @@ pub(crate) struct CompiledClassDeclPlan {
     pub(crate) repr: Option<String>,
     /// Declared with the `native` declarator (`ast::Stmt::ClassDecl::is_native`).
     pub(crate) is_native: bool,
+    /// A `grammar` declaration: when its `is` names all turn out to be traits
+    /// (`grammar G is marked`, a user `trait_mod:<is>`), registration falls
+    /// back to the default `Grammar` parent, which the parser adds only when
+    /// no `is` clause is written (#21410).
+    pub(crate) is_grammar: bool,
     /// The export tags of an `is export` class published without an export statement
     /// (`ast::Stmt::ClassDecl::export_tags`).
     pub(crate) export_tags: Option<Vec<String>>,
@@ -6713,9 +6718,7 @@ pub(crate) enum ClassBodyOp {
 /// line of its own (see [`CompiledTokenDeclPlan::source_line`]), only the
 /// `SetLine` marker immediately preceding it in the body does.
 pub(crate) fn class_body_plan(body: &[Stmt]) -> Vec<ClassBodyOp> {
-    let mut flattened: Vec<&Stmt> = crate::ast::scope_members(body)
-        .keep_whole(crate::ast::var_marks::is_bind_group)
-        .collect();
+    let mut flattened: Vec<&Stmt> = crate::ast::scope_members(body).keep_bind_groups().collect();
     collect_nested_has_decl_stmts(body, &mut flattened);
     let mut decl_line: Option<i64> = None;
     flattened
@@ -6730,8 +6733,8 @@ pub(crate) fn class_body_plan(body: &[Stmt]) -> Vec<ClassBodyOp> {
 }
 
 /// The outer-lexical slots a type body's `:=` declarations bind: for each
-/// bind group kept whole by [`crate::ast::var_marks::is_bind_group`]
-/// (`[VarDecl { marks.bound }, ...]`), the slot of a `VarDecl` whose right-hand
+/// [`Stmt::BindGroup`] kept whole by
+/// `ScopeMembers::keep_bind_groups` (`crate::ast::scope_members`), the slot of a `VarDecl` whose right-hand
 /// side is a plain variable of the declaring frame. Shared by the class and
 /// role plans: see [`CompiledClassDeclPlan::body_bind_source_slots`] and
 /// [`CompiledRoleDeclPlan::body_bind_source_slots`].
@@ -6742,12 +6745,9 @@ fn body_bind_source_slots<'a>(
 ) -> Vec<u32> {
     let mut slots = Vec::new();
     for stmt in body_stmts {
-        let (Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner)) = stmt else {
+        let Stmt::BindGroup(inner) = stmt else {
             continue;
         };
-        if !crate::ast::var_marks::is_bind_group(inner) {
-            continue;
-        }
         for stmt in inner {
             let Stmt::VarDecl {
                 expr: Expr::Var(source),
@@ -7002,7 +7002,7 @@ pub(crate) enum RoleBodyOp {
 /// does.
 pub(crate) fn role_body_plan(body: &[Stmt]) -> Vec<RoleBodyOp> {
     crate::ast::scope_members(body)
-        .keep_whole(crate::ast::var_marks::is_bind_group)
+        .keep_bind_groups()
         .map(classify_role_body_stmt)
         .collect()
 }
@@ -7321,8 +7321,8 @@ pub(crate) struct CompiledProtoDeclPlan {
 /// `CompiledProtoDeclPlan::legacy_body`'s own precedent for the same reason.
 ///
 /// `Stmt::TokenDecl`'s `is_our` is carried (`is_our`, the package stash
-/// member an `our token` adds); its `is_my` is not, as registration never
-/// reads it.
+/// member an `our token` adds), and so is its `is_my` (`is_my`: a class or
+/// grammar body's `my token` is lexical, not a method of the package).
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub(crate) struct CompiledTokenDeclPlan {
@@ -7352,6 +7352,11 @@ pub(crate) struct CompiledTokenDeclPlan {
     /// `our token foo`: the rule is also a member `&foo` of its package's
     /// stash (`Grammar::<&foo>`), as an `our sub` is.
     pub(crate) is_our: bool,
+    /// `my token foo` / `my rule foo` / `my regex foo`. In a class or grammar
+    /// body the rule is lexical to the body: it is no method of the package
+    /// (`.^methods`, `G.foo`, `<G::foo>` do not see it), but an unqualified
+    /// `<foo>` in the package's rules calls it, as rakudo's lexical `&foo`.
+    pub(crate) is_my: bool,
     /// The lexicals the declaration's embedded regex value must close over
     /// (name, defining-frame local slot or [`NOT_A_LOCAL`]), mirroring
     /// `OpCode::LoadRegexClosure`'s own `captures` field — see
@@ -7405,19 +7410,21 @@ fn build_token_decl_plan(
         } => (name, params, param_defs, body, *multi),
         _ => panic!("build_token_decl_plan expects TokenDecl/RuleDecl"),
     };
-    let (is_export, export_tags, is_our) = match stmt {
+    let (is_export, export_tags, is_our, is_my) = match stmt {
         Stmt::TokenDecl {
             is_export,
             export_tags,
             is_our,
+            is_my,
             ..
         }
         | Stmt::RuleDecl {
             is_export,
             export_tags,
             is_our,
+            is_my,
             ..
-        } => (*is_export, export_tags.clone(), *is_our),
+        } => (*is_export, export_tags.clone(), *is_our, *is_my),
         _ => unreachable!("build_token_decl_plan expects TokenDecl/RuleDecl"),
     };
     CompiledTokenDeclPlan {
@@ -7430,6 +7437,7 @@ fn build_token_decl_plan(
         is_export,
         export_tags,
         is_our,
+        is_my,
         regex_captures,
         qq_thunk_chunks: Vec::new(),
     }
@@ -10107,7 +10115,7 @@ impl CompiledCode {
                 }
                 keys.push(sym);
                 sym.with_str(|name| {
-                    for prefix in crate::symbol::shadow_meta_prefixes_for(name) {
+                    for prefix in crate::symbol::SHADOW_META_PREFIXES {
                         keys.push(Symbol::intern(&format!("{prefix}{name}")));
                     }
                 });
@@ -10155,7 +10163,7 @@ impl CompiledCode {
                     }
                     hidden.insert(sym);
                     sym.with_str(|name| {
-                        for prefix in crate::symbol::shadow_meta_prefixes_for(name) {
+                        for prefix in crate::symbol::SHADOW_META_PREFIXES {
                             hidden.insert(Symbol::intern(&format!("{prefix}{name}")));
                         }
                     });
@@ -10543,22 +10551,6 @@ impl CompiledCode {
             && !self.needs_reflective_capture
     }
 
-    /// This slot's binding is authoritative in the current frame. Its
-    /// aggregate value's itemization tag can answer `ItemizeVar` without a
-    /// name-keyed env marker; captured and by-name bindings keep that marker.
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn lean_bound_decont_slot(&self, idx: usize) -> bool {
-        self.is_fresh_local(idx)
-            && self
-                .binding_descs
-                .get(idx)
-                .is_some_and(|d| !d.flags.named_by_stashed_body())
-            && !self.dup_named_locals.get(idx).copied().unwrap_or(true)
-            && !self.needs_env_sync.get(idx).copied().unwrap_or(true)
-            && !self.needs_reflective_capture
-    }
-
     /// Whether slot `idx` is a sigilless term bound to a subscript's or a
     /// call's result ([`BindingFlags::bound_expr_term`](crate::binding_desc::BindingFlags::bound_expr_term))
     /// that only this chunk's own ops can name, by the same test as
@@ -10819,10 +10811,19 @@ impl CompiledCode {
         // A block nested in this one that reads `$_` without binding its own
         // reads this one's, so its read counts here too (a nested routine owns
         // its own), as `uses_routine_state` folds in nested blocks.
+        // A regex literal that captures the frame's `$_` (`LoadRegexClosure`
+        // with a topic) reads it too, although it names no `"_"`: without
+        // this, a routine whose body is `/x/` got no topic shadow and its
+        // regex captured the caller's `$_`, and a block `{ /a/ }` did not
+        // share its creator's topic container (#21463).
         self.reads_topic = self
             .constants
             .iter()
             .any(|c| matches!(c.view(), crate::value::ValueView::Str(s) if s.as_str() == "_"))
+            || self
+                .ops
+                .iter()
+                .any(|op| matches!(op, OpCode::LoadRegexClosure { topic: Some(_), .. }))
             || self
                 .closure_compiled_codes
                 .iter()
@@ -14936,6 +14937,7 @@ impl CompiledCode {
             decl_id,
             body_parents,
             is_native,
+            is_grammar,
             export_tags,
             marks,
             ..
@@ -14987,6 +14989,7 @@ impl CompiledCode {
             body_parents: body_parents.clone(),
             repr: repr.clone(),
             is_native: *is_native,
+            is_grammar: *is_grammar,
             export_tags: export_tags.clone(),
             declarator: marks.declarator.clone(),
             parent_spellings: marks.parent_spellings.clone(),
@@ -15650,6 +15653,30 @@ pub(crate) enum FastParamType {
     /// `multi infix:<*>(UInt $a, UInt $b --> UInt)` is the shape this admits
     /// (#10110).
     UInt,
+    /// Core's `Numeric` role. A built-in number (`Int`, `Num`, `Rat`,
+    /// `FatRat`, `Complex`, `Bool`) is answered inline; every other shape --
+    /// a type object, an allomorph, an enum, a class that does `Numeric` -- is
+    /// handed to the full type matcher, as for [`Self::UInt`]
+    /// (`Interpreter::light_assisted_check`). Math modules type nearly every
+    /// parameter `Numeric:D` (Math::Splines' `div-z`), which kept each such
+    /// call off the light paths.
+    Numeric,
+    /// Core's `Real` role: as [`Self::Numeric`], except that a `Complex` is
+    /// not one.
+    Real,
+}
+
+impl FastParamType {
+    /// Whether a value of this kind can need the interpreter's type matcher:
+    /// a subset (`UInt`) or a role (`Numeric`, `Real`) that a value outside
+    /// the built-in number shapes can still satisfy. Such a kind is checked
+    /// by `Interpreter::light_assisted_check` at every bind site that has the
+    /// interpreter, and refused by the pure tagged check otherwise.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn interp_assisted(self) -> bool {
+        matches!(self, Self::UInt | Self::Numeric | Self::Real)
+    }
 }
 
 impl FastParamType {
@@ -15668,6 +15695,8 @@ impl FastParamType {
             "num" => Self::NativeNum,
             "Any" | "Mu" => Self::Wild,
             "UInt" => Self::UInt,
+            "Numeric" => Self::Numeric,
+            "Real" => Self::Real,
             n if crate::native_types::is_native_int_type(n) => Self::NativeIntSized,
             _ => return None,
         })
@@ -15722,8 +15751,10 @@ pub(crate) enum TypeSmiley {
 impl TypeSmiley {
     /// Whether a parameter of `kind` may carry a smiley on the light paths:
     /// the boxed concrete kinds, whose every admitted value is either a type
-    /// object (`:U`) or a defined object (`:D`) by its shape alone. `Any`/`Mu`
-    /// (any value at all), `UInt` (a subset) and the native kinds (no type
+    /// object (`:U`) or a defined object (`:D`) by its shape alone, and the
+    /// interpreter-assisted `UInt`/`Numeric`/`Real`, whose admitted values are
+    /// built-in numbers, type objects and objects, each as plainly one or the
+    /// other. `Any`/`Mu` (any value at all) and the native kinds (no type
     /// objects) keep the general binder.
     // Cost: O(1).
     pub(crate) fn param_kind_admits(kind: FastParamType) -> bool {
@@ -15734,6 +15765,9 @@ impl TypeSmiley {
                 | FastParamType::Num
                 | FastParamType::Bool
                 | FastParamType::Rat
+                | FastParamType::Numeric
+                | FastParamType::Real
+                | FastParamType::UInt
         )
     }
 

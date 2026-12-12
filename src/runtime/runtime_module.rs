@@ -501,6 +501,21 @@ impl Interpreter {
                 ImportWrite::FamilyGrant(name, unit, importer) => {
                     self.revoke_scoped_family_import(name, unit, importer);
                 }
+                ImportWrite::TokenDefs(key, prior) => {
+                    let mut registry = self.routines_mut();
+                    let tokens = std::sync::Arc::make_mut(&mut registry.token_defs);
+                    match prior {
+                        Some(defs) => {
+                            tokens.insert(key, defs);
+                        }
+                        None => {
+                            tokens.remove(&key);
+                        }
+                    }
+                    drop(registry);
+                    crate::runtime::regex_parse::TOKEN_DEFS_GEN
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
             }
         }
         changed

@@ -1043,13 +1043,14 @@ impl Interpreter {
         let decoded_sources = self.decode_arg_sources(code, arg_sources_idx);
         let method_raw = name.raw;
         let modifier = modifier_idx.map(|idx| Self::const_str(code, idx));
-        let method_cow = Self::rewrite_method_name_cow(method_raw, modifier);
-        let method = &*method_cow;
-        // Interned once per call: the unmodified (borrowed) name comes from the
-        // per-chunk constant-symbol table, so the hot path pays no re-intern.
-        let method_sym = match &method_cow {
-            std::borrow::Cow::Borrowed(_) => name.sym,
-            std::borrow::Cow::Owned(m) => crate::symbol::Symbol::intern(m),
+        // The unmodified name comes from the per-chunk constant-symbol table;
+        // a `.!`/`.^` spelling is remembered per name, so no call pays a
+        // `format!` or a re-intern.
+        let method_sym = Self::modified_method_sym(modifier, name.sym);
+        let method: &str = if modifier.is_some() {
+            method_sym.as_str()
+        } else {
+            method_raw
         };
         let arity = arity as usize;
         if self.stack.len() < arity + 1 {
@@ -1475,11 +1476,6 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
-        if let Some(result) = self.try_gather_seq_bool_method(&target, method, &args) {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "gather-seq-bool");
-            self.stack.push(result);
-            return Ok(());
-        }
         // A pure native method on an immutable scalar receiver touches no env,
         // so -- like the accessor read above -- it is answered before the
         // flatten below. This is the `CallMethodMut` gate (#7554) applied to the
@@ -1702,10 +1698,6 @@ impl Interpreter {
             self.stack.push(answer?);
             return Ok(());
         }
-        if let Some(answer) = self.lazy_pipe_truth_answer(&target, method, &args)? {
-            self.stack.push(answer);
-            return Ok(());
-        }
         // Force gather-sourced LazyList before method dispatch for methods that need
         // element access. This must happen before the native method fast path, because
         // builtins don't have access to the interpreter for forcing.
@@ -1753,7 +1745,7 @@ impl Interpreter {
         };
         // .hyper/.race with named arguments (batch, degree): validated and
         // remembered for `.configuration` (ADR-11276 §9.137).
-        if matches!(method, "hyper" | "race") && !args.is_empty() {
+        if !skip_native && matches!(method, "hyper" | "race") && !args.is_empty() {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "hyper-race-config");
             let result = self.hyperize_with_config(&target, method, &args)?;
             self.stack.push(result);

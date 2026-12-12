@@ -215,6 +215,14 @@ impl Interpreter {
         };
         let mut pattern = String::from(if ignore_case { ":i " } else { "" });
         if list {
+            // `.list` of a not-yet-run `.map`/`.grep` is a List that reifies
+            // as it is read (#21063): read it whole before walking it.
+            if let ValueView::Seq(body) = value.view()
+                && let Err(e) = self.reify_seq_body(&body)
+            {
+                self.park_regex_code_error(e);
+                return None;
+            }
             let alts = Self::regex_alternation_sources(&value, as_regex);
             Self::push_regex_interpolated_alternation(&mut pattern, &alts);
         } else if let ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) = value.view() {

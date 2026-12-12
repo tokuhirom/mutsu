@@ -16,13 +16,13 @@ use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueMap, ValueView};
 
 macro_rules! any_rows {
-    ($($name:literal => $handler:path),* $(,)?) => {
+    ($($name:literal => $handler:path $([$flags:expr])?),* $(,)?) => {
         &[$(MethodRow {
             owner: "Any",
             name: $name,
             arity: 0,
             handler: Handler::Narrow($handler),
-            flags: RowFlags::NONE,
+            flags: RowFlags::NONE$(.or($flags))?,
             named: &[],
         }),*]
     };
@@ -32,30 +32,38 @@ macro_rules! any_rows {
 type NarrowFn = fn(&Value, &[Value]) -> Option<Result<Value, RuntimeError>>;
 
 pub(super) static ROWS: &[MethodRow] = any_rows![
-    "keys" => keys,
-    "values" => values,
-    "kv" => kv,
-    "pairs" => pairs,
-    "antipairs" => antipairs,
+    "keys" => keys [RowFlags::CONSUMES],
+    "values" => values [RowFlags::CONSUMES],
+    "kv" => kv [RowFlags::CONSUMES],
+    "pairs" => pairs [RowFlags::CONSUMES],
+    "antipairs" => antipairs [RowFlags::CONSUMES],
     "invert" => invert,
 ];
 
 /// `self.list.METHOD` of a type object is that of the one-element list
 /// holding it (`Array.cache` is `((Array))`, `Int.permutations` `((Int))`).
 pub(super) static TYPE_OBJECT_ROWS: &[MethodRow] = &[
-    type_object_row("permutations", super::list_aggregate::permutations),
-    type_object_row("combinations", super::list_aggregate::combinations),
-    type_object_row("cache", cache),
-    type_object_row("pairup", pairup),
+    type_object_row(
+        "permutations",
+        super::list_aggregate::permutations,
+        RowFlags::CONSUMES,
+    ),
+    type_object_row(
+        "combinations",
+        super::list_aggregate::combinations,
+        RowFlags::CONSUMES,
+    ),
+    type_object_row("cache", cache, RowFlags::NONE),
+    type_object_row("pairup", pairup, RowFlags::NONE),
 ];
 
-const fn type_object_row(name: &'static str, handler: NarrowFn) -> MethodRow {
+const fn type_object_row(name: &'static str, handler: NarrowFn, extra: RowFlags) -> MethodRow {
     MethodRow {
         owner: "Any",
         name,
         arity: 0,
         handler: Handler::Narrow(handler),
-        flags: RowFlags::TYPE_OBJECT_OK,
+        flags: RowFlags::TYPE_OBJECT_OK.or(extra),
         named: &[],
     }
 }

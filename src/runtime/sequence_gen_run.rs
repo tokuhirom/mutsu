@@ -76,7 +76,7 @@ impl Interpreter {
                             // previous element to derive the next one.
                             // `.reverse` (and most other methods) are
                             // single-use consumers under ADR-0034
-                            // (`seq_method_consumes`): letting the
+                            // (`seq_consumes`): letting the
                             // generator's OWN internal use silently steal
                             // the same Seq the user already holds would
                             // corrupt it (`$seq[1]` would read back as the

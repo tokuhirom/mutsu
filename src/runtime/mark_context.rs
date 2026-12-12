@@ -38,7 +38,6 @@ pub(crate) mod bit {
     pub(crate) const BIND: u16 = 1 << 0;
     pub(crate) const SCALAR_BIND: u16 = 1 << 1;
     pub(crate) const PARAM_RAW_BIND: u16 = 1 << 2;
-    pub(crate) const BOUND_DECONT_ACTIVE: u16 = 1 << 3;
     pub(crate) const REBIND: u16 = 1 << 4;
     pub(crate) const CONSTANT: u16 = 1 << 5;
     pub(crate) const ARRAY_SHARE: u16 = 1 << 6;
@@ -70,18 +69,12 @@ pub(crate) struct MarkContextState {
 }
 
 impl MarkContextState {
-    /// Save the whole family and clear it, as a call boundary does.
-    ///
-    /// Every member is a one-shot mark except `BOUND_DECONT_ACTIVE`, the sticky
-    /// "some `__mutsu_bound_decont::` marker exists" gate. It is NOT cleared: the
-    /// callee's env is a child of the caller's, so a marker the caller wrote is
-    /// visible there, and clearing the gate made `ItemizeVar` skip the probe in
-    /// every routine (`my $l := (1, 2, 3); sub f { my @a = $l }` kept the List
-    /// as one item, #12023).
+    /// Save the whole family and clear it, as a call boundary does: every
+    /// member is a one-shot mark.
     #[inline]
     pub(crate) fn take_all(&self) -> (u16, Option<String>) {
         let flags = self.flags.get();
-        self.flags.set(flags & bit::BOUND_DECONT_ACTIVE);
+        self.flags.set(0);
         // `Cell::take` on a `None` is a 24-byte move either way; there is no
         // cheaper peek on a `Cell`, and the bit that would gate it
         // (`ARRAY_SHARE`) is set independently of the source (`SetLocal`
@@ -89,12 +82,7 @@ impl MarkContextState {
         (flags, self.share_source.take())
     }
 
-    /// Every member a store consumes -- the whole family except
-    /// `bound_decont_active`. That one is not a one-shot mark at all but a
-    /// sticky cheap-gate ("some `__mutsu_bound_decont::` marker exists", set
-    /// by `update_bound_decont_marker` and read by `ItemizeVar`), so a store
-    /// must leave it standing. Left alone here for exactly that reason, as
-    /// the eight separate `set(false)` statements this replaces also did.
+    /// Every member a store consumes.
     const CONSUMED_BY_STORE: u16 = bit::BIND
         | bit::SCALAR_BIND
         | bit::PARAM_RAW_BIND
@@ -187,14 +175,10 @@ impl MarkContextState {
         MarkFlags(w)
     }
 
-    /// Restore what [`MarkContextState::take_all`] saved. The sticky
-    /// `BOUND_DECONT_ACTIVE` gate is the union of the saved one and the callee's:
-    /// a marker the callee bound may outlive its frame (a write to an enclosing
-    /// lexical merges back), and a stale `true` only costs one env probe.
+    /// Restore what [`MarkContextState::take_all`] saved.
     #[inline]
     pub(crate) fn restore_all(&self, flags: u16, share_source: Option<String>) {
-        let sticky = self.flags.get() & bit::BOUND_DECONT_ACTIVE;
-        self.flags.set(flags | sticky);
+        self.flags.set(flags);
         self.share_source.set(share_source);
     }
 }
@@ -312,11 +296,6 @@ impl crate::runtime::Interpreter {
     #[inline]
     pub(crate) fn param_raw_bind_context(&self) -> MarkFlag<'_> {
         MarkFlag::new(&self.mark_ctx.flags, bit::PARAM_RAW_BIND)
-    }
-
-    #[inline]
-    pub(crate) fn bound_decont_active(&self) -> MarkFlag<'_> {
-        MarkFlag::new(&self.mark_ctx.flags, bit::BOUND_DECONT_ACTIVE)
     }
 
     #[inline]
@@ -444,7 +423,6 @@ mod tests {
             bit::BIND,
             bit::SCALAR_BIND,
             bit::PARAM_RAW_BIND,
-            bit::BOUND_DECONT_ACTIVE,
             bit::REBIND,
             bit::CONSTANT,
             bit::ARRAY_SHARE,
@@ -484,27 +462,5 @@ mod tests {
         assert!(MarkFlag::new(&st.flags, bit::ARRAY_SHARE).get());
         assert!(!MarkFlag::new(&st.flags, bit::BIND).get());
         assert_eq!(st.share_source.take(), Some("@z".to_string()));
-    }
-
-    #[test]
-    fn bound_decont_gate_is_sticky_across_a_call_boundary() {
-        let st = MarkContextState::default();
-        MarkFlag::new(&st.flags, bit::BOUND_DECONT_ACTIVE).set(true);
-        MarkFlag::new(&st.flags, bit::REBIND).set(true);
-
-        // The callee sees the gate (the caller's marker is visible in its env)
-        // but not the caller's one-shot marks.
-        let (flags, src) = st.take_all();
-        assert_eq!(st.flags.get(), bit::BOUND_DECONT_ACTIVE);
-        st.restore_all(flags, src);
-        assert!(MarkFlag::new(&st.flags, bit::REBIND).get());
-        assert!(MarkFlag::new(&st.flags, bit::BOUND_DECONT_ACTIVE).get());
-
-        // A marker the callee itself bound survives the return.
-        let st = MarkContextState::default();
-        let (flags, src) = st.take_all();
-        MarkFlag::new(&st.flags, bit::BOUND_DECONT_ACTIVE).set(true);
-        st.restore_all(flags, src);
-        assert!(MarkFlag::new(&st.flags, bit::BOUND_DECONT_ACTIVE).get());
     }
 }

@@ -180,8 +180,8 @@ impl RowFlags {
     pub(crate) const OBJECT_ARGS: RowFlags = RowFlags(1 << 10);
     /// The row's parameters are `Mu`: a `Junction` argument binds as itself
     /// (`grep(any(...))` matches against the junction) instead of
-    /// autothreading the call. Only the MRO walk (`invoke_mro`) reads it; the
-    /// guard step still leaves a `Junction` to the cascades.
+    /// autothreading the call. The MRO walk (`invoke_mro`) reads it, and so
+    /// does the guard step for an [`Self::ANY_ARGS`] row (`admits_row`).
     pub(crate) const JUNCTION_ARGS: RowFlags = RowFlags(1 << 11);
     /// The method exists only in language revision 6.e (Rakudo declares it
     /// in its `core.e` setting: `Any.snip`, `Str.nomark`, `IO::Path.stem`,
@@ -248,6 +248,21 @@ impl RowFlags {
     /// `@arr[0]`, #20855). The native entry hands such a row its arguments'
     /// containers instead of reading them first.
     pub(crate) const CONTAINER_ARGS: RowFlags = RowFlags(1 << 24);
+    /// The handler takes its receiver's iterator (ADR-21132 D3): on a `Seq`
+    /// receiver the call consumes the `Seq` (`map`, `head`, `List`, `sum`),
+    /// so a second consuming call raises `X::Seq::Consumed` unless the `Seq`
+    /// is cached. Set on every row of the name on the owner a `Seq` receiver
+    /// resolves it to ([`seq_consumes`](super::seq_consumes)), whatever the
+    /// arity; it says nothing for a receiver that is no `Seq`.
+    pub(crate) const CONSUMES: RowFlags = RowFlags(1 << 25);
+    /// The handler answers a `Seq` receiver without reifying it (ADR-21132
+    /// D3): from its type or identity (`WHICH`, `defined`, `isa`), from a
+    /// flag (`is-lazy`), or by setting one (`cache`). The consumption step
+    /// hands such a row the receiver untouched, so an unpulled, possibly
+    /// infinite `Seq` stays unpulled. Like [`Self::CONSUMES`], it is set on
+    /// every row of the name on the owner a `Seq` resolves it to
+    /// ([`seq_lazy_ok`](super::seq_lazy_ok)).
+    pub(crate) const LAZY_OK: RowFlags = RowFlags(1 << 26);
 
     /// The flags of both.
     // Cost: O(1).

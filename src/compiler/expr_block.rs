@@ -223,7 +223,7 @@ impl Compiler {
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
                 }
                 let restore_outer_topic = body.first().is_some_and(|stmt| match stmt {
-                    Stmt::SyntheticBlock(stmts) => stmts.iter().any(|stmt| {
+                    Stmt::SyntheticBlock(stmts) | Stmt::BindGroup(stmts) => stmts.iter().any(|stmt| {
                         matches!(stmt, Stmt::VarDecl { marks, .. } if marks.restore_pointy_given_topic)
                     }),
                     _ => false,
@@ -1399,9 +1399,7 @@ impl Compiler {
             // regardless of expression nesting. Scope-isolating it (the generic
             // arm below) would confine the binding to the synthetic block,
             // leaving the outer `@x` undeclared (read as Nil).
-            Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner)
-                if crate::ast::var_marks::is_bind_group(inner) =>
-            {
+            Stmt::BindGroup(inner) => {
                 self.compile_synthetic_block_inline(inner);
             }
             // A scalar bind to a readonly RHS used in expression position
@@ -1413,9 +1411,7 @@ impl Compiler {
             // statements as ordinary statements (the statement-position path binds
             // correctly and leaks) and then push the bound variable as the
             // expression's value.
-            Stmt::SyntheticBlock(inner)
-                if crate::ast::bind_decl::is_readonly_scalar_bind_group(inner) =>
-            {
+            Stmt::ReadonlyBindGroup(inner) => {
                 let bound_name = inner.iter().find_map(|s| match s {
                     Stmt::VarDecl { name, .. } => Some(name.clone()),
                     _ => None,
@@ -1439,9 +1435,7 @@ impl Compiler {
             // compile it inline rather than scope-isolated. Otherwise the targets
             // are confined to the synthetic block and read as undeclared in the
             // `if`/`while` body.
-            Stmt::SyntheticBlock(inner)
-                if crate::ast::signature_decl::is_destructure_block(inner) =>
-            {
+            Stmt::DestructureGroup(inner) => {
                 self.compile_synthetic_block_inline(inner);
             }
             // An uninitialized grouped declaration (`my ($a, $b)`) is a List
@@ -1466,7 +1460,8 @@ impl Compiler {
                 }
                 self.compile_expr(&Expr::ArrayLiteral(values));
             }
-            crate::ast::sequence!(inner) => {
+            // The other sequences: the typed bind groups took their arms above.
+            Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner) => {
                 // Synthesized by a compile site, not written as braces, so it
                 // opens no scope a save could resolve at.
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);

@@ -526,7 +526,7 @@ impl Interpreter {
         // frame's overlay exists: a name the closure owns (`$/` of a routine)
         // or captures must not answer `CALLER::` / `nqp::getlexcaller` for the
         // caller (EEL's exported `&make`, #16888), as for a named routine.
-        loan_env!(self, push_caller_env_in_call_frame());
+        loan_env!(self, push_caller_env_in_call_frame(cc.uses_callframe));
         {
             let parent = self.env().clone();
             self.set_env(crate::env::Env::scoped_child(parent));

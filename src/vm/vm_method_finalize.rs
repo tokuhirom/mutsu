@@ -106,6 +106,10 @@ impl Interpreter {
     /// through the routine's code object (an imported `multi`).
     // Cost: O(1) for a core type; else one owner walk of `def_package`.
     pub(crate) fn resolve_return_spec_in(&mut self, def_package: &str, spec: &str) -> String {
+        // An enum value of the routine's own package (#21484).
+        if let Some(qualified) = self.package_enum_value_spec(def_package, spec) {
+            return qualified;
+        }
         // A definite return names a value, never a type (#9530).
         if self.is_definite_return_spec(spec) {
             return spec.to_string();

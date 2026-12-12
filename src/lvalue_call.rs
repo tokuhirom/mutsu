@@ -12,7 +12,7 @@
 //! | --- | --- |
 //! | [`ASSIGN_METHOD`] | invocant, method name, method arguments, value, target variable or Nil, preserve-hash-entries flag, dot-twigil flag (the last three optional) |
 //! | [`ASSIGN_NAMED_SUB`] | routine name, call arguments, value, first argument's variable name, its slot in the calling frame (the last two optional) |
-//! | [`ASSIGN_CALLABLE`] | callable, call arguments, value |
+//! | [`ASSIGN_CALLABLE`] | callable, call arguments, value, is-a-call flag (optional, see [`assign_call_on`]) |
 //! | [`INCDEC_NAMED_SUB`] | routine name, call arguments, increment kind |
 //! | [`INDEX_ASSIGN_METHOD`] | invocant, method name, method arguments, index, value |
 //! | [`INDEX_DELETE_METHOD`] | invocant, method name, method arguments, index |
@@ -132,6 +132,25 @@ pub(crate) fn assign_callable(callable: Expr, call_args: Vec<Expr>, value: Expr)
     )
 }
 
+/// An [`ASSIGN_CALLABLE`] call written as a call, `callable(call arguments) =
+/// value`, marked with a fourth `True` argument. With no call arguments its
+/// layout would otherwise be the one an expression assignment
+/// (`(1 + $x) = 3`, a parenthesized lvalue list) lowers to, so the compiler
+/// could not tell `$obj() = v` (call `CALL-ME`, write what it returns) from a
+/// write to the value itself (#21349).
+// Cost: O(n), n = size of the arguments.
+pub(crate) fn assign_call_on(callable: Expr, call_args: Vec<Expr>, value: Expr) -> Expr {
+    call(
+        LvalueCallForm::AssignCallable,
+        vec![
+            callable,
+            Expr::ArrayLiteral(call_args),
+            value,
+            Expr::Literal(Value::TRUE),
+        ],
+    )
+}
+
 /// An [`INCDEC_NAMED_SUB`] call: `routine(call arguments)` incremented or
 /// decremented in place; `op_label` is the operator (`postfix:<++>`, ...).
 // Cost: O(n), n = size of the arguments.
@@ -214,6 +233,8 @@ pub(crate) struct NamedSubArgs<'a> {
 pub(crate) struct CallableArgs<'a> {
     pub(crate) callable: &'a Expr,
     pub(crate) value: &'a Expr,
+    /// Written as a call ([`assign_call_on`]), even with no call arguments.
+    pub(crate) is_call: bool,
 }
 
 /// A write-through call, classified by its callee with its arguments named.
@@ -250,10 +271,13 @@ pub(crate) fn classify<'a>(callee: &str, args: &'a [Expr]) -> Option<LvalueCall<
                 LvalueCall::IncDecNamedSub(named)
             })
         }
-        ASSIGN_CALLABLE if args.len() == 3 => Some(LvalueCall::AssignCallable(CallableArgs {
-            callable: &args[0],
-            value: &args[2],
-        })),
+        ASSIGN_CALLABLE if args.len() == 3 || args.len() == 4 => {
+            Some(LvalueCall::AssignCallable(CallableArgs {
+                callable: &args[0],
+                value: &args[2],
+                is_call: args.len() == 4,
+            }))
+        }
         _ => None,
     }
 }

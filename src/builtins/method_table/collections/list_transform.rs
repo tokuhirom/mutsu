@@ -6,13 +6,13 @@ use crate::builtins::method_table::Named;
 use crate::value::{RuntimeError, Value, ValueView, const_str_eq};
 
 macro_rules! rows {
-    ($owner:literal, $flags:expr; $($name:literal => $handler:ident),* $(,)?) => {
+    ($owner:literal, $flags:expr; $($name:literal => $handler:ident $([$extra:expr])?),* $(,)?) => {
         &[$(MethodRow {
             owner: $owner,
             name: $name,
             arity: 0,
             handler: Handler::Narrow($handler),
-            flags: $flags,
+            flags: $flags$(.or($extra))?,
             named: &[],
         }),*]
     };
@@ -22,8 +22,8 @@ macro_rules! rows {
 /// `Any` candidates take `self.list`, and a type object lists as itself.
 pub(super) static ANY_ROWS: &[MethodRow] = rows!["Any", RowFlags::TYPE_OBJECT_OK;
     "sort" => sort,
-    "unique" => unique,
-    "repeated" => repeated,
+    "unique" => unique [RowFlags::CONSUMES],
+    "repeated" => repeated [RowFlags::CONSUMES],
 ];
 
 pub(super) static LIST_ROWS: &[MethodRow] = rows!["List", RowFlags::NONE;
@@ -48,6 +48,8 @@ pub(super) const fn flat_row(owner: &'static str) -> MethodRow {
         // `Any.flat` answers a type object as its one element (`Str.flat`).
         flags: if const_str_eq(owner, "Any") {
             RowFlags::TYPE_OBJECT_OK
+        } else if const_str_eq(owner, "Seq") {
+            RowFlags::CONSUMES
         } else {
             RowFlags::NONE
         },
@@ -73,7 +75,11 @@ const fn flat_levels_row(owner: &'static str) -> MethodRow {
         handler: Handler::Named(flat_levels),
         // `$levels` is `.Int`-coerced, so a `Str`, a `Rat` or a `Whatever`
         // binds as well as an `Int`.
-        flags: RowFlags::ANY_ARGS,
+        flags: if const_str_eq(owner, "Seq") {
+            RowFlags::ANY_ARGS.or(RowFlags::CONSUMES)
+        } else {
+            RowFlags::ANY_ARGS
+        },
         named: &["hammer"],
     }
 }

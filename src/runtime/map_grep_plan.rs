@@ -579,15 +579,13 @@ fn droppable_subject(k: &Symbol) -> Option<Symbol> {
 // Cost: O(len).
 fn droppable_subject_uncached(k: &Symbol) -> Option<Symbol> {
     k.with_str(|s| {
-        // A sigilless term's own metadata -- its readonly marker, its
-        // `constant` marker and its bound-decont record -- is read only by code
-        // that names the term (a store, a bind or a read of `X` looks up the
-        // key built from `\X`), so it stands for the term as the term does.
+        // A sigilless term's own metadata -- its readonly marker and its
+        // `constant` marker -- is read only by code that names the term (a
+        // store, a bind or a read of `X` looks up the key built from `\X`),
+        // so it stands for the term as the term does.
         let term = s.strip_prefix("__mutsu_sigilless_readonly::").unwrap_or_else(|| {
-            [crate::meta_ns::MetaNs::ConstantVar, crate::meta_ns::MetaNs::BoundDecont]
-                .map(crate::meta_ns::MetaNs::prefix)
-                .into_iter()
-                .find_map(|prefix| s.strip_prefix(prefix).filter(|t| t.starts_with('\\')))
+            s.strip_prefix(crate::meta_ns::MetaNs::ConstantVar.prefix())
+                .filter(|t| t.starts_with('\\'))
                 .unwrap_or(s)
         });
         // An identifier may be any Unicode letter or digit (`\ℕ`, `\𝕀`): an
@@ -710,17 +708,16 @@ mod tests {
             "\\ℕ",
             "__mutsu_sigilless_readonly::\\ℕ",
             "__mutsu_constant_var::\\ℕ",
-            "__mutsu_bound_decont::\\ℕ",
         ] {
             assert_eq!(droppable_subject_uncached(&Symbol::intern(key)), n, "{key}");
         }
         assert_eq!(
-            droppable_subject_uncached(&Symbol::intern("__mutsu_bound_decont::\\N")),
+            droppable_subject_uncached(&Symbol::intern("__mutsu_constant_var::\\N")),
             Some(Symbol::intern("N"))
         );
         // Metadata of a sigiled variable is read by machinery that does not
         // name it, so it stays in the plan.
-        for key in ["__mutsu_constant_var::x", "__mutsu_bound_decont::@a", "?FILE"] {
+        for key in ["__mutsu_constant_var::x", "__mutsu_constant_var::@a", "?FILE"] {
             assert_eq!(droppable_subject_uncached(&Symbol::intern(key)), None, "{key}");
         }
     }

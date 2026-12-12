@@ -1,5 +1,4 @@
 use super::*;
-use crate::meta_ns::MetaNs;
 use crate::opcode::WhenMatcherKind;
 
 impl Interpreter {
@@ -348,8 +347,6 @@ impl Interpreter {
                     .remove_sym(crate::runtime::sigilless_alias_key(p));
                 this.env_mut()
                     .remove_sym(crate::runtime::sigilless_readonly_key(p));
-                this.env_mut()
-                    .remove_sym(MetaNs::BoundDecont.key_for_str(p));
                 this.unmark_readonly(p);
                 // A pointy param (`-> @p`) is block-scoped: its aliased container
                 // value must NOT linger in `@p`'s env/local slot past the block.

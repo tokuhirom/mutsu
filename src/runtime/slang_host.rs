@@ -19,6 +19,11 @@ use crate::slang_link::HostAnswer;
 thread_local! {
     /// The entry of the Raku side of the host, evaluated on the first hook.
     static HOST_ENTRY: RefCell<Option<Value>> = const { RefCell::new(None) };
+    /// The roles the host's grammar and actions were last composed from: a
+    /// hook with the same roles reuses them without asking the Raku side.
+    static COMPOSED_ROLES: RefCell<Option<(Vec<Value>, Vec<Value>)>> = const { RefCell::new(None) };
+    /// The last source text handed to the Raku side, and the `Str` made of it.
+    static SOURCE_VALUE: RefCell<Option<(String, Value)>> = const { RefCell::new(None) };
     /// How many hooks are running inside one another (a slang production in a
     /// block another one's shim parsed).
     static HOOK_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
@@ -29,6 +34,26 @@ thread_local! {
 // Cost: O(1).
 pub(super) fn in_hook() -> bool {
     HOOK_DEPTH.with(std::cell::Cell::get) > 0
+}
+
+/// The `Str` of `source` for the Raku side: the same value as the previous
+/// hook's when the text is the same (the unit's, for every hook in it), so the
+/// regex engine's subject cache, keyed on the payload, reuses the chars it
+/// collected instead of rebuilding them from the whole unit on every hook.
+// Cost: O(n), n = source length, for the content compare (a memcmp); a copy
+// of the text when it changed.
+fn source_value(source: &str) -> Value {
+    SOURCE_VALUE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((text, value)) = cache.as_ref()
+            && text == source
+        {
+            return value.clone();
+        }
+        let value = Value::str(source.to_string());
+        *cache = Some((source.to_string(), value.clone()));
+        value
+    })
 }
 
 /// The bound on nested hooks: the source's nesting is untrusted input
@@ -82,8 +107,12 @@ impl Interpreter {
 
     /// Compose (or reuse) the grammar and actions classes for the slang's
     /// current roles.
-    // Cost: O(1) when the roles are unchanged; the composition otherwise.
+    // Cost: O(r) when the roles are unchanged, r = roles; the composition
+    // otherwise.
     fn compose_slang_host(&mut self, roles: &(Vec<Value>, Vec<Value>)) -> Result<(), String> {
+        if COMPOSED_ROLES.with(|c| c.borrow().as_ref() == Some(roles)) {
+            return Ok(());
+        }
         let run = self.slang_host_entry()?;
         let args = vec![
             Value::str(String::new()),
@@ -93,8 +122,9 @@ impl Interpreter {
             Value::pair("compose-only".to_string(), Value::TRUE),
         ];
         self.call_sub_value(run, args)
-            .map(|_| ())
-            .map_err(|e| e.message.to_string())
+            .map_err(|e| e.message.to_string())?;
+        COMPOSED_ROLES.with(|c| *c.borrow_mut() = Some(roles.clone()));
+        Ok(())
     }
 
     /// Match `rule` at character offset `start` of `source` with the composed
@@ -121,7 +151,7 @@ impl Interpreter {
                 {
                     let mut args = vec![
                         Value::str(rule.to_string()),
-                        Value::str(source.to_string()),
+                        source_value(source),
                         grammar_roles,
                         action_roles,
                         Value::pair(
@@ -233,11 +263,12 @@ impl Interpreter {
             .and_then(Value::as_int)
             .unwrap_or(0)
             .max(0) as usize;
+        // The subject is shared, not copied: it is the unit's whole text.
         let orig = attributes
             .as_map()
             .get("orig")
-            .map(Value::to_string_value)
-            .unwrap_or_default();
+            .cloned()
+            .unwrap_or_else(|| Value::str(String::new()));
         let dynamics = crate::slang_link::BackCallDynamics {
             in_regex_assertion: self
                 .get_dynamic_var("*IN_REGEX_ASSERTION")
@@ -247,21 +278,21 @@ impl Interpreter {
         let class = class_name.resolve();
         match answer.map_err(RuntimeError::new)? {
             Some((end, node)) => {
-                let cursor = Self::make_cursor_value(&class, &orig, pos as i64, end as i64, false);
+                // The matched text, sliced from the subject's chars (the regex
+                // engine's cached target for this payload) rather than by
+                // walking the unit from its start.
+                let subject = crate::runtime::MatchTarget::primed_subject(&orig);
+                let matched = crate::runtime::MatchTarget::new(subject.as_str()).span_str(pos, end);
+                let cursor = Self::make_cursor_value_of(&class, orig, pos as i64, end as i64, false);
                 if let ValueView::Instance { attributes, .. } = cursor.view() {
-                    let matched = orig
-                        .chars()
-                        .skip(pos)
-                        .take(end.saturating_sub(pos))
-                        .collect::<String>();
                     attributes.insert("str", Value::str(matched));
                     // The match's own nodes: an action may edit them in place.
                     attributes.insert("ast", crate::rakuast::fresh_copy::fresh_copy(&node));
                 }
                 Ok(cursor)
             }
-            None => Ok(Self::make_cursor_value(
-                &class, &orig, pos as i64, -1, true,
+            None => Ok(Self::make_cursor_value_of(
+                &class, orig, pos as i64, -1, true,
             )),
         }
     }

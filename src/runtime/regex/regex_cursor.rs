@@ -194,6 +194,19 @@ impl Interpreter {
         pos: i64,
         failed: bool,
     ) -> Value {
+        Self::make_cursor_value_of(cursor_class, Value::str(orig.to_string()), from, pos, failed)
+    }
+
+    /// [`Self::make_cursor_value`] over `orig`, a `Str` the cursor shares (no
+    /// copy of the subject).
+    // Cost: O(1) plus the instance's attribute map.
+    pub(crate) fn make_cursor_value_of(
+        cursor_class: &str,
+        orig: Value,
+        from: i64,
+        pos: i64,
+        failed: bool,
+    ) -> Value {
         let mut attrs = HashMap::new();
         attrs.insert("str".to_string(), Value::str_from(""));
         attrs.insert("from".to_string(), Value::int(from));
@@ -201,7 +214,7 @@ impl Interpreter {
         // `make_failed_match_value` keeps a redundant `pos` alongside `to`;
         // mirror that shape so every eager Match instance looks the same.
         attrs.insert("pos".to_string(), Value::int(pos));
-        attrs.insert("orig".to_string(), Value::str(orig.to_string()));
+        attrs.insert("orig".to_string(), orig);
         attrs.insert("list".to_string(), Value::array(Vec::new()));
         attrs.insert(
             "named".to_string(),
