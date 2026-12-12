@@ -49,7 +49,7 @@ impl Interpreter {
                 }
                 // TODO(#20604): ask a user link through its own `need`
                 // (ADR-20604 slice 3); until then it is passed over.
-                super::repo_chain::RepoLink::User(_) => {}
+                super::repo_chain::RepoLink::User => {}
             }
         }
 

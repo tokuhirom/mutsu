@@ -30,9 +30,8 @@ pub(crate) enum RepoLink {
     /// Any other link: a repository class the program defines (or a subclass
     /// of a built-in one). Resolution asks the object itself.
     // TODO(#20604): ADR-20604 slice 3 calls the link's own `need`; until then
-    // resolution passes over it and the value is unread.
-    #[allow(dead_code)]
-    User(Value),
+    // resolution passes over it.
+    User,
 }
 
 impl Interpreter {
@@ -92,7 +91,7 @@ impl Interpreter {
                     ("CompUnit::Repository::Installation", Some(prefix)) => {
                         links.push(RepoLink::Installation(prefix))
                     }
-                    _ => links.push(RepoLink::User(link.clone())),
+                    _ => links.push(RepoLink::User),
                 }
             }
             cursor = attrs.get("next-repo").filter(|next| next.truthy()).cloned();
@@ -111,7 +110,7 @@ impl Interpreter {
             .filter_map(|link| match link {
                 RepoLink::FileSystem(prefix) => Some(prefix),
                 RepoLink::Installation(prefix) => Some(format!("inst#{prefix}")),
-                RepoLink::User(_) => None,
+                RepoLink::User => None,
             })
             .collect()
     }
