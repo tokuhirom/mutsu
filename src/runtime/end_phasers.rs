@@ -232,7 +232,7 @@ impl Interpreter {
             let registry = self.routines();
             routines
                 .iter()
-                .filter(|(key, _)| !registry.functions.contains_key(key))
+                .filter(|(key, _)| !registry.functions.contains_key_or_pending(*key))
                 .collect()
         };
         if missing.is_empty() {

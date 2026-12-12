@@ -64,7 +64,7 @@ impl Interpreter {
         include_global_aliases: bool,
     ) {
         let current = std::sync::Arc::clone(&self.routines().functions);
-        if current.has_pending() {
+        if current.has_pending() && functions.would_carry_pending_from(&current) {
             crate::runtime::cow_table_mut(functions).carry_pending_from(&current);
         }
         if self.module.world.module_registered_functions.read().is_empty() {

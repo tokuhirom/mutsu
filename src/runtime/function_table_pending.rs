@@ -90,6 +90,26 @@ impl FunctionTable {
         self.map.get(&key)
     }
 
+    /// Whether [`Self::carry_pending_from`] would carry anything: a read-only
+    /// probe, so a restore that carries nothing never copies a shared table.
+    // Cost: O(1) when the pending maps are shared; otherwise O(p).
+    pub(crate) fn would_carry_pending_from(&self, other: &FunctionTable) -> bool {
+        let Some(theirs) = other.pending.as_ref() else {
+            return false;
+        };
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|ours| Arc::ptr_eq(ours, theirs))
+        {
+            return false;
+        }
+        theirs
+            .values()
+            .flatten()
+            .any(|entry| !self.contains_key_or_pending(entry.key))
+    }
+
     /// Carry `other`'s pending registrations into this table where this table
     /// neither has them pending nor has their key registered. A scope restore
     /// puts back a table saved before a module load; what that load deferred
