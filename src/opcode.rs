@@ -11991,6 +11991,17 @@ impl CompiledCode {
             | OpCode::PreIncrementIndex(idx, ..)
             | OpCode::PreDecrementIndex(idx, ..)
             | OpCode::DoesVar(idx, _, false) => Some(*idx),
+            // A declaration that takes its static cell's custom descriptor
+            // (ADR-20492 §5.4) reads that cell by name: a closure declaring
+            // the variable must capture it (#21532).
+            OpCode::VarTraitCtl {
+                ctl:
+                    VarTraitCtl::CloneDescriptor {
+                        from_idx,
+                        from_slot: None,
+                    },
+                ..
+            } => Some(*from_idx),
             _ => None,
         }
     }
