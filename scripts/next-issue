@@ -4,17 +4,21 @@
     scripts/next-issue                    every lane in rank order: busy/free, next issue
     scripts/next-issue --free             only the lanes with a free slot
     scripts/next-issue --lane env         one lane's whole ordered queue
-    scripts/next-issue --input FILE       read the open issues from FILE instead of `gh`
+    scripts/next-issue --input FILE       read the open issues from FILE instead of GitHub
     scripts/next-issue --self-test        check the ordering rules on fixed data
 
 The lane order (rank, kind, carrier, slots) is parsed from the "Lane order" table in
 docs/lanes.md, so re-prioritising lanes is an edit to that table, not to this script.
 
 --input takes a JSON array (or several concatenated arrays, e.g. one saved page per
-`list_issues` call) of issue objects with `number`, `title`, `labels` (names or
-{"name": ...} objects) and `created_at`/`createdAt`; an optional `parent` (a number, or
-{"number", "state"}) enables sub-issue skipping. Without `--input`, `gh api graphql`
-fetches all of that, parents included.
+REST `issues` page or MCP `list_issues` call) of issue objects with `number`, `title`,
+`labels` (names or {"name": ...} objects) and `created_at`/`createdAt`; an optional
+`parent` (a number, or {"number", "state"}) or REST `parent_issue_url` enables sub-issue
+skipping, and pull requests (REST objects with a `pull_request` key) are dropped.
+
+Without `--input` the open issues are fetched with `gh`: `gh api graphql` where GraphQL is
+served (the local dev box), else the REST `issues` endpoint page by page -- a remote Claude
+Code container serves `gh api` for REST only. Both carry each issue's parent.
 """
 
 from __future__ import annotations
@@ -79,6 +83,10 @@ def parse_issue(obj: dict) -> Issue:
     parent = obj.get("parent")
     if isinstance(parent, dict):
         parent = parent.get("number") if parent.get("state", "OPEN").upper() == "OPEN" else None
+    if parent is None and obj.get("parent_issue_url"):
+        # REST names the parent by URL only; a closed parent is dropped later in assign(),
+        # because it is not in the open set.
+        parent = obj["parent_issue_url"].rstrip("/").rsplit("/", 1)[-1]
     return Issue(
         number=int(obj["number"]),
         title=obj.get("title", ""),
@@ -100,7 +108,7 @@ def issues_from_text(text: str) -> list[dict]:
         if isinstance(value, dict) and "issues" in value:  # a raw list_issues page
             value = value["issues"]
         out.extend(value if isinstance(value, list) else [value])
-    return out
+    return [o for o in out if not (isinstance(o, dict) and "pull_request" in o)]
 
 
 GQL = """
@@ -118,20 +126,41 @@ query($owner: String!, $name: String!, $endCursor: String) {
 
 def load_gh() -> list[dict]:
     try:
-        out = subprocess.run(
+        proc = subprocess.run(
             ["gh", "api", "graphql", "--paginate", "-f", f"query={GQL}",
              "-F", f"owner={REPO_OWNER}", "-F", f"name={REPO_NAME}"],
-            capture_output=True, text=True, check=True,
-        ).stdout
+            capture_output=True, text=True,
+        )
     except FileNotFoundError:
-        sys.exit("next-issue: no `gh` here; save the open issues with the GitHub MCP "
-                 "list_issues tool and pass them with --input (docs/lanes.md)")
+        sys.exit("next-issue: no `gh` here; save the open issues to a JSON file and pass "
+                 "it with --input (docs/lanes.md)")
+    if proc.returncode != 0:
+        # A remote Claude Code container refuses GraphQL but serves REST.
+        return load_gh_rest(proc.stderr.strip())
+    out = proc.stdout
     issues = []
     for page in load_input_text(out):
         for node in page["data"]["repository"]["issues"]["nodes"]:
             node["labels"] = node["labels"]["nodes"]
             issues.append(node)
     return issues
+
+
+def load_gh_rest(graphql_error: str) -> list[dict]:
+    """The open issues through the REST endpoint, which also lists PRs (dropped here)."""
+    issues, page = [], 1
+    while True:
+        proc = subprocess.run(
+            ["gh", "api", f"repos/{REPO_OWNER}/{REPO_NAME}/issues?state=open&per_page=100&page={page}"],
+            capture_output=True, text=True,
+        )
+        if proc.returncode != 0:
+            sys.exit(f"next-issue: gh api failed.\n  graphql: {graphql_error}\n  rest: {proc.stderr.strip()}")
+        batch = json.loads(proc.stdout)
+        issues.extend(o for o in batch if "pull_request" not in o)
+        if len(batch) < 100:
+            return issues
+        page += 1
 
 
 def load_input_text(text: str) -> list[dict]:
@@ -267,6 +296,15 @@ def self_test() -> int:
     page = json.dumps({"issues": [{"number": 1, "labels": ["lane:b"], "created_at": "x"}]})
     two_pages = page + "\n" + json.dumps([{"number": 2, "labels": [], "created_at": "y"}])
     assert [o["number"] for o in issues_from_text(two_pages)] == [1, 2]
+    # A REST page: pull requests are dropped and parent_issue_url names the parent.
+    rest = json.dumps([
+        {"number": 20, "labels": [{"name": "lane:b"}], "created_at": "x",
+         "parent_issue_url": "https://api.github.com/repos/o/r/issues/5"},
+        {"number": 21, "labels": [], "created_at": "y", "pull_request": {}},
+    ])
+    rest_issues = issues_from_text(rest)
+    assert [o["number"] for o in rest_issues] == [20], rest_issues
+    assert parse_issue(rest_issues[0]).parent == 5
     # The real table parses, and every lane it names is distinct.
     real = load_lanes(LANES_DOC.read_text(encoding="utf-8"))
     names = [lane.name for lane in real]
@@ -278,7 +316,7 @@ def self_test() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--input", help="JSON file of open issues (- for stdin) instead of gh")
+    ap.add_argument("--input", help="JSON file of open issues (- for stdin) instead of fetching them with gh")
     ap.add_argument("--free", action="store_true", help="only lanes with a free slot")
     ap.add_argument("--lane", help="show one lane's whole ordered queue (e.g. env or lane:env)")
     ap.add_argument("--self-test", action="store_true")

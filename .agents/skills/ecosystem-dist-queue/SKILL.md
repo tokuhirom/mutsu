@@ -67,8 +67,9 @@ gh api -X GET search/issues -f q='repo:tokuhirom/mutsu is:issue is:open "eco-dis
 gh issue list --repo tokuhirom/mutsu --label ecosystem --state open   # the whole set
 ```
 
-Remote container: `list_issues` with `labels: ["ecosystem"]`, `state: "OPEN"`, and read the
-bodies. An open issue that *mentions* a queued distribution without a marker line probably tracks
+Remote container (`gh issue` is refused there): the `search/issues` line above works as is; for the
+whole set use `gh api 'repos/tokuhirom/mutsu/issues?state=open&labels=ecosystem&per_page=100&page=N'`
+and read the bodies. An open issue that *mentions* a queued distribution without a marker line probably tracks
 it too: read it, and add the marker line if it does.
 
 Then walk the queue from rank 1 and **take the first entry that**

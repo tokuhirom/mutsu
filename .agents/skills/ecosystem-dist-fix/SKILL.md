@@ -36,8 +36,9 @@ The method, the metric definitions and the fairness contract are
 per-distribution loop that consumes them. Read the parity doc's §1-§3 once before your first
 distribution; after that, this page is enough.
 
-The `gh` commands below are the local-dev-box form. A remote container has no `gh` — translate with
-the mapping table in [docs/agent-environments.md](../../../docs/agent-environments.md).
+The `gh` commands below are the local-dev-box form. A remote container's `gh` serves the REST API only: `gh pr`/`gh issue`/`gh label` are refused there
+(GraphQL), while `gh api`, `gh run` and `gh workflow` work. Translate with the mapping table
+in [docs/agent-environments.md](../../../docs/agent-environments.md).
 
 ## Ground rules — these decide whether the result means anything
 

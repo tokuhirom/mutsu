@@ -11,7 +11,9 @@ in skills, and reference material lives in `docs/`; both are indexed below — r
 one before starting such a task.
 
 mutsu is a Rust implementation of a Raku (Perl 6) compatible interpreter:
-Source → **Parser** (`src/parser/`) → **Compiler** (`src/compiler/`) → **bytecode VM** (`src/vm/`).
+Source → **Parser** (`src/parser/`) → **RakuAST** frontend (`src/rakuast/`, finalized and lowered
+in place for every compilation unit, ADR-10723) → **Compiler** (`src/compiler/`) → **bytecode VM**
+(`src/vm/`).
 
 ## Start here
 
@@ -20,6 +22,11 @@ material: the selected issue, its linked ADRs and design documents, and the affe
 Re-check ADR status lines rather than relying on an old issue's description of them.
 
 ### Skills (`.agents/skills/`)
+
+Each skill also has a symlink under `.claude/skills/`, so Claude Code lists it in its Skill tool
+and loads it on its own when a task matches; other harnesses read `.agents/skills/` directly. A new
+skill gets both: the directory under `.agents/skills/` and the symlink
+(`ln -s ../../.agents/skills/<name> .claude/skills/<name>`).
 
 | Skill | Read it when |
 | --- | --- |
@@ -134,15 +141,17 @@ Sessions run in two environments, and the recipes here are written for the first
 
 - the maintainer's **local dev box** (an LXC container): `gh` installed and authenticated, 12 cores,
   a warm `target/`;
-- an **ephemeral remote container** (Claude app / Claude Code on the web): **no `gh`**, direct
-  `api.github.com` calls rejected by the session proxy, ~4 cores, a fixed disk allowance, reclaimed
-  when the session ends.
+- an **ephemeral remote container** (Claude app / Claude Code on the web): `gh` is installed but
+  serves the **REST API only** — GraphQL is refused, and with it `gh pr …`, `gh issue …` and
+  `gh label …` (HTTP 403); `gh api <REST path>`, `gh run` and `gh workflow` work. ~4 cores, a fixed
+  disk allowance, reclaimed when the session ends.
 
-`command -v gh || echo remote` settles which — check, don't assume, and don't conclude a task is
-impossible because a named command is missing. [docs/agent-environments.md](docs/agent-environments.md)
-maps every `gh` command to its GitHub MCP tool (all with `owner: tokuhirom`, `repo: mutsu`); `git`
-and every `cargo`/`make`/`prove` command are identical in both. On the local box never wrap `gh` in
-`dotenvx run --` (the `GH_TOKEN` in `.env` is stale and would override the working token).
+`[ -n "$CLAUDE_CODE_REMOTE" ] && echo remote || echo local` settles which (`command -v gh` no
+longer does) — check, don't assume, and don't conclude a task is impossible because a command is
+refused. [docs/agent-environments.md](docs/agent-environments.md) maps every `gh pr`/`gh issue`
+command to its `gh api` REST form; `git`, `scripts/next-issue` and every `cargo`/`make`/`prove`
+command are identical in both. On the local box never wrap `gh` in `dotenvx run --` (the
+`GH_TOKEN` in `.env` is stale and would override the working token).
 
 **Both containers are disposable** — commit and push promptly; anything not on `origin` is not saved.
 Those in-progress commits are the branch's history: give each a real message (never a bare `wip`),
@@ -459,12 +468,13 @@ protocol and the flake history: [docs/flaky-test-policy.md](docs/flaky-test-poli
    create a descriptive branch from it (`git switch -c <type>/<slug>`) and work there — the
    maintainer allows this in every session. Pick the name before claiming an issue, since the
    `Claiming:` line carries it.
-2. Open the PR (`gh pr create` / `create_pull_request`) with a `type:` or `type(scope):` title —
+2. Open the PR (`gh pr create`; remotely `gh api repos/tokuhirom/mutsu/pulls -f head=… -f base=main …`)
+   with a `type:` or `type(scope):` title —
    it drives the category label and release-note section. No version-bump label.
-3. Enable auto-merge with **merge**, not squash (`gh pr merge --auto --merge <n>` /
-   `enable_pr_auto_merge` with `mergeMethod: "MERGE"`); squash is disabled on this repository and
+3. Enable auto-merge with **merge**, not squash (`gh pr merge --auto --merge <n>`; remotely
+   `gh api -X PUT repos/tokuhirom/mutsu/pulls/<n>/ccr/auto_merge -f merge_method=merge`); squash is disabled on this repository and
    fails silently, leaving auto-merge off. Rebase is also allowed.
-4. **Immediately verify it is mergeable.** `DIRTY`, or no CI run registering within ~1 min, means a
+4. **Immediately verify it is mergeable.** `DIRTY` (REST `mergeable_state: "dirty"`), or no CI run registering within ~1 min, means a
    conflict with `main` (usually a sibling PR touching the same doc/ledger file): `git fetch origin
    main && git rebase origin/main`, resolve, `git push --force-with-lease`. A `DIRTY` PR never runs
    CI and never merges.
@@ -513,7 +523,7 @@ release targets (Linux/macOS × x64/arm64) are required; do not weaken one to pa
 
 - **`PLAN.md` holds only future tasks.** Remove an item when it is done.
 - **Record each accomplishment as a new file `news/YYYY-MM/<kebab-slug>.md`** (H1 title + prose;
-  see `news/2026-07/nil-string-context-warning.md`). One file per entry, never a shared monthly
+  see `news/2026-07/any-type-object-int-coercion.md`). One file per entry, never a shared monthly
   file and no index in the month directory — that is what keeps parallel PRs from conflicting.
   Just write the file; the directory is created with it. The monolithic `news/2026-06.md` and
   earlier archives, and `news/2026-07.md`, are frozen.

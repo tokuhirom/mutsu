@@ -34,7 +34,7 @@ that arbitrary RakuAST programs are equivalent.
 
 RakuAST is a model layer over the existing execution pipeline:
 
-- In `src/rakuast/convert.rs`, map the internal AST to the measured RakuAST
+- In `src/rakuast/view.rs` (and the per-family `*_view.rs` files), map the internal AST to the measured RakuAST
   shape. Do not reconstruct distinctions that the parser or internal AST has
   already discarded; preserve them in the parser/internal representation or
   file a design/deep item first.
@@ -60,6 +60,13 @@ Add a focused `t/rakuast/rakuast-<slice>.t` test with three kinds of assertions:
 - write direction: `EVAL` of the hand-built or round-tripped AST;
 - semantics: strict and flag/adverb variants that exercise the existing
   execution path.
+
+Every compilation unit already runs through the RakuAST frontend
+(`src/rakuast/frontend.rs`, ADR-10723), so a shape the finalizer refuses is a
+compile error everywhere, not only under `.AST`. The round trip is ratcheted by
+`scripts/rakuast-frontend.sh eval-check` (`EVAL(slurp($f).AST)` over
+`ci/rakuast-ast-eval-passing.txt`) and `scripts/ast-text-corpus.sh check` (the
+`.AST` text against rakudo's); run both when a slice changes `view` or `lower`.
 
 Prefer structural assertions over snapshots of an entire `.gist` when the
 format contains incidental detail, while pinning exact field names and values

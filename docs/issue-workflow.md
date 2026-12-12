@@ -410,13 +410,25 @@ gh issue comment <n> --repo tokuhirom/mutsu --body 'Releasing: <branch>'
 gh pr list --repo tokuhirom/mutsu --state all --search '<n> in:body' --json number,state,title
 ```
 
-Otherwise use the GitHub MCP tools (`list_issues`, `issue_write`,
-`add_issue_comment`, `issue_read`), always with `owner: tokuhirom`,
-`repo: mutsu`. Claiming needs only `add_issue_comment` there, which is the
-other reason the label is derived now: **`issue_write` with `method: "update"`
-*replaces* the whole label set**, so adding `working` through MCP meant reading
-the issue's existing labels and passing them back, and getting that wrong
-silently dropped its kind and tier. A one-call claim has no such hazard.
+In a remote container `gh issue`/`gh pr` are refused (the session proxy serves
+REST only), so use `gh api` (the full mapping is in
+[agent-environments.md](agent-environments.md#github-operations)):
+
+```sh
+R=repos/tokuhirom/mutsu
+gh api "$R/issues?state=open&labels=todo:ticket&per_page=100&page=1"   # drop entries with pull_request
+gh api "$R/issues" -f title='...' -F body=@tmp/issue.md -f 'labels[]=todo:ticket' -f 'labels[]=lane:core'
+gh api "$R/issues/<n>/comments?per_page=100"                     # check for a live claim
+gh api "$R/issues/<n>/comments" -f body='Claiming: <branch>'
+gh api "$R/issues/<n>/comments" -f body='Releasing: <branch>'
+gh api -X GET search/issues -f q='repo:tokuhirom/mutsu is:pr <n> in:body'
+```
+
+Claiming needs only a comment, which is the other reason the label is derived
+now: a label write that *replaces* the set (`PATCH …/issues/<n>` with `labels`,
+`PUT …/labels`, the MCP `issue_write` `update`) meant reading the issue's
+existing labels and passing them back, and getting that wrong silently dropped
+its kind and tier. A one-call claim has no such hazard.
 
 If a label ever does need fixing by hand — an expiry you disagree with, a label
 left by an agent that bypassed the protocol — the sync is authoritative and will
