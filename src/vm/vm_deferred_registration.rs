@@ -143,9 +143,6 @@ impl Interpreter {
             self.materialize_pending_under(package.as_str());
         }
     }
-            end += 2;
-        }
-    }
 
     /// Register every deferred routine.
     // Cost: O(1) when nothing is pending; otherwise every deferred
