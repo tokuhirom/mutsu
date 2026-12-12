@@ -165,10 +165,12 @@ pub(crate) struct ModuleWorld {
     /// answered by `repository-for-name` ahead of the built-in names.
     pub(crate) named_repositories: WorldTable<HashMap<String, Value>>,
     pub(crate) need_hidden_classes: WorldTable<HashSet<String>>,
-    /// Per loaded module, the classes and roles registered while it loaded
-    /// (its own declarations plus those of the modules it pulled in). The
-    /// stash-hiding pass subtracts these, for every *other* module, to tell a
-    /// module's own declarations from its transitive dependencies'.
+    /// Per loaded module, the classes, roles, enums and subsets registered
+    /// while it loaded (its own declarations plus those of the modules it
+    /// pulled in). The stash-hiding pass subtracts these, for every *other*
+    /// module, to tell a module's own classes and roles from its transitive
+    /// dependencies'; the importer's parse reads them as the global types the
+    /// load made visible (ADR-17558 §2.2).
     pub(crate) module_registered_types: WorldTable<HashMap<String, HashSet<String>>>,
     /// CompUnit::Repository::Installation state (`.loaded` units and the symbols
     /// pulled in by `.need` but not yet merged into GLOBAL).
