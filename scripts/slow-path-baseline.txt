@@ -28,7 +28,6 @@ todo src/vm/vm_react_callback.rs                   1
 todo src/vm/vm_var_assign_index_named.rs           1
 todo src/vm/vm_whatever_code_call.rs               1
 vm   src/vm/vm_call_method_compiled_interpret.rs   5
-vm   src/vm/vm_call_method_compiled_io.rs          5
 vm   src/vm/vm_call_method_compiled_mut.rs         2
 vm   src/vm/vm_call_method_mut_ops.rs              1
 vm   src/vm/vm_comparison_ops.rs                   2
