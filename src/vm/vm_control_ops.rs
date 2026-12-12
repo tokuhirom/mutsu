@@ -554,8 +554,11 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         // Condition-driven loop: a lazy-pull take limit defers its suspension
         // to this loop's iteration boundary (see `lazy_take_boundary_defer`).
+        // Only the condition keeps that defer: a `take` in the body suspends
+        // at the take and resumes right after it (#21421), under whatever
+        // defer the enclosing construct set.
         let saved_defer = std::mem::replace(&mut self.async_state.lazy_take_boundary_defer, true);
-        let r = self.exec_while_loop_op_inner(code, spec, ip, compiled_fns);
+        let r = self.exec_while_loop_op_inner(code, spec, ip, compiled_fns, saved_defer);
         self.async_state.lazy_take_boundary_defer = saved_defer;
         r
     }
@@ -566,6 +569,7 @@ impl Interpreter {
         spec: &WhileLoopSpec,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
+        body_defer: bool,
     ) -> Result<(), RuntimeError> {
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
@@ -595,12 +599,27 @@ impl Interpreter {
         ) {
             // Restore the chained inner state (a loop nested in this body)
             // into the slot so the next loop op encountered resumes too.
-            if let Some(crate::value::ForLoopResumeState::CStyleLoop { inner, in_body, .. }) =
-                self.async_state.gather_for_loop_resume.take()
+            if let Some(crate::value::ForLoopResumeState::CStyleLoop {
+                inner,
+                in_body,
+                site,
+                resume_body_ip,
+                body_stack,
+            }) = self.async_state.gather_for_loop_resume.take()
             {
                 resume_in_body = in_body;
                 self.async_state.gather_for_loop_resume = inner.map(|b| *b);
                 body_entry = self.nested_loop_entry(code, resume_in_body, body_start, loop_end);
+                if let Some(body_ip) = self.cond_loop_resume_entry(
+                    code,
+                    cond_start - 1,
+                    site,
+                    resume_body_ip,
+                    body_stack,
+                ) {
+                    resume_in_body = true;
+                    body_entry = Some(body_ip);
+                }
             }
         } else if !code.state_locals.is_empty() {
             // Fresh entry to the loop statement: state variables declared in
@@ -670,6 +689,8 @@ impl Interpreter {
                         inner: nested.map(Box::new),
                         in_body: false,
                         site: (code.ops.as_ptr() as usize, cond_start - 1),
+                        resume_body_ip: None,
+                        body_stack: Vec::new(),
                     });
                 self.suspend_loop_local_scope(code);
                 return Err(RuntimeError::new(
@@ -702,12 +723,14 @@ impl Interpreter {
                 None
             };
             'body_redo: loop {
+                self.async_state.lazy_take_boundary_defer = body_defer;
                 let body_res = self.run_range(
                     code,
                     body_entry.take().unwrap_or(body_start),
                     loop_end,
                     compiled_fns,
                 );
+                self.async_state.lazy_take_boundary_defer = true;
                 // Sync state variables modified in this iteration so the next
                 // iteration's StateVarInit sees updated values. State mutations
                 // persist on every exit path (`next`/`redo`/`last`/exception),
@@ -810,13 +833,18 @@ impl Interpreter {
                         // Park a marker so the outer forcer keeps `*ip` on this
                         // loop opcode (it stays unchanged on this Err path),
                         // letting us re-enter and continue from locals/env state.
+                        let mut e = e;
+                        let (resume_body_ip, body_stack) = self
+                            .cond_loop_take_resume(&mut e, code, stack_base, body_start, loop_end);
                         let nested = self.async_state.gather_for_loop_resume.take();
-                        let in_body = nested.is_some();
+                        let in_body = nested.is_some() || resume_body_ip.is_some();
                         self.async_state.gather_for_loop_resume =
                             Some(crate::value::ForLoopResumeState::CStyleLoop {
                                 inner: nested.map(Box::new),
                                 in_body,
                                 site: (code.ops.as_ptr() as usize, cond_start - 1),
+                                resume_body_ip,
+                                body_stack,
                             });
                         self.suspend_loop_local_scope(code);
                         return Err(e);

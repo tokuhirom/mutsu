@@ -4301,8 +4301,15 @@ pub(crate) enum ForLoopResumeState {
         in_body: bool,
         /// `(code_id, ip)` of the loop opcode itself. Not used to match the
         /// marker to its loop (any `loop`/`while` op consumes one); only an
-        /// enclosing `TryCatch` region reads it to know which op to re-enter.
+        /// enclosing `TryCatch` region reads it to know which op to re-enter,
+        /// and the loop itself before honouring `resume_body_ip`.
         site: (usize, usize),
+        /// The suspension was a `take` in this loop's own body: the body ip
+        /// right after it, where the resumed iteration continues (#21421).
+        resume_body_ip: Option<usize>,
+        /// The body-relative operand stack at that `take`, pushed back before
+        /// the body continues at `resume_body_ip`.
+        body_stack: Vec<Value>,
     },
     /// Resume a sunk lazy `map`/`grep` pipe (`OpCode::SinkPop` on a bare lazy
     /// `Seq`) that suspended between two of its elements. The pipe stays on
