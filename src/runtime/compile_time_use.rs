@@ -211,12 +211,25 @@ impl CompileTimeLoader for Interpreter {
         self.load_use_consulting_repo_chain(request)
     }
 
-    // Cost: O(s + v + k), s = exported subs of `module`, v = its exported
-    // symbols, k = registered candidates of its exported operators.
-    fn loaded_facts(&mut self, module: &str, import_tags: Option<&[String]>) -> LoadedFacts {
+    // Cost: O(s + v + m + k), s = exported subs of `module`, v = its exported
+    // symbols, m = keys of its hook maps for `site`, k = registered
+    // candidates of its exported operators.
+    fn loaded_facts(
+        &mut self,
+        module: &str,
+        import_tags: Option<&[String]>,
+        site: u32,
+    ) -> LoadedFacts {
         let (bare, _) = Self::split_dist_selectors(module);
-        let exports = self
-            .module_exported_routine_names(bare, import_tags)
+        let mut names = self.module_exported_routine_names(bare, import_tags);
+        // What a `sub EXPORT` returned for this `use` binds, a name it
+        // computed included (#21118).
+        for name in self.parse_time_hook_routine_names(bare, site) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        let exports = names
             .into_iter()
             .map(|name| {
                 let op_prec = self.declared_op_prec_of_name(&name);

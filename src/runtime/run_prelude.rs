@@ -441,17 +441,18 @@ impl Interpreter {
         if stmts.is_empty()
             || !stmts
                 .iter()
-                .all(|stmt| matches!(stmt, crate::ast::Stmt::Use { .. }))
+                .all(|stmt| {
+                    matches!(
+                        stmt,
+                        crate::ast::Stmt::Use { .. } | crate::ast::Stmt::LanguageVersion { .. }
+                    )
+                })
         {
             return false;
         }
         let non_version_use_count = stmts
             .iter()
-            .filter_map(|stmt| match stmt {
-                crate::ast::Stmt::Use { module, .. } => Some(module.as_str()),
-                _ => None,
-            })
-            .filter(|module| *module != "v6")
+            .filter(|stmt| matches!(stmt, crate::ast::Stmt::Use { .. }))
             .count();
         non_version_use_count > 1
     }

@@ -14,6 +14,7 @@ mod grammar_parse_op;
 pub(crate) use grammar_parse_op::GrammarParse;
 mod methods_object_native_ctors_buf_num;
 mod methods_object_native_ctors_io;
+mod methods_object_io_path_slots;
 mod methods_object_native_ctors_misc;
 mod methods_object_native_ctors_temporal;
 mod methods_pick_roll;

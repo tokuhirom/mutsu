@@ -100,7 +100,9 @@ several times longer on this module. Then run:
 scripts/build-npm-package.sh
 ```
 
-The publishable package is written to `pkg/`. Serve files over HTTP rather than
+The script builds the browser crate, `crates/mutsu-wasm`, whose
+`wasm_bindgen` exports wrap the interpreter library (ADR-20842). The
+publishable package is written to `pkg/`. Serve files over HTTP rather than
 opening an HTML file through `file://`, because browsers load WebAssembly with
 `fetch`. To test the complete project site locally:
 

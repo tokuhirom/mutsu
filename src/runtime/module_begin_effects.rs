@@ -1,17 +1,52 @@
-//! Which `BEGIN` of a module unit runs at the module's parse (ADR-21056 M1).
+//! What a cache hit does with a module `BEGIN` that ran at the module's parse
+//! (ADR-21056 M1, amendment A2).
 //!
 //! A `BEGIN` that ran at the module's parse leaves its values in the module's
 //! variables, which the cached tree replays as their static values. Anything
 //! else it did -- a stash binding (`OUR::<&f> := &g`), a method call on a
 //! type, a routine call -- is in no cached tree, so a load from the cache
-//! would miss it. Until the cache entry records that state (ADR-21056 §3 step
-//! 3), a module's `BEGIN` runs at its parse only when its body passes this
-//! allow-list: assignments to plain variables, output, and expressions built
-//! from literals, variables and operators. Any other `BEGIN` waits for the
-//! module's prologue, which runs it on every load.
+//! would miss it. A `BEGIN` whose body passes this allow-list (assignments to
+//! plain variables, output, and expressions built from literals, variables
+//! and operators) is *replay-safe*: the tree keeps its replay alone. Any other
+//! is *replay-unsafe*: the tree keeps both forms (`Stmt::BeginRanAtParse`),
+//! and a compile from the cached tree runs the `BEGIN` again in the module's
+//! prologue (ADR-18012 §2.3, per `BEGIN`).
 
 use crate::ast::{Expr, Stmt};
-use crate::ast_visit::{Visit, walk_expr, walk_stmt};
+use crate::ast_visit::{Visit, VisitMut, walk_expr, walk_stmt, walk_stmt_mut};
+
+/// Settle each two-form `BEGIN` of a module's tree (`Stmt::BeginRanAtParse`)
+/// into the one form a compile of this load emits: its replay when this
+/// process's parse ran it, its body as written otherwise (a load from the
+/// cached tree, which holds no replay). Whether a replay was taken: the load
+/// then caches no bytecode, which the next load compiles from the cached
+/// tree and writes (ADR-21056 A2).
+// Cost: O(n), n = size of `stmts`.
+pub(crate) fn settle_begins_ran_at_parse(stmts: &mut [Stmt]) -> bool {
+    struct Settle(bool);
+    impl VisitMut for Settle {
+        fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+            if let Stmt::Phaser { body, .. } = stmt
+                && matches!(body.as_slice(), [Stmt::BeginRanAtParse { .. }])
+                && let Some(Stmt::BeginRanAtParse { body: written, replay }) = body.pop()
+            {
+                *body = match replay {
+                    Some(replay) => {
+                        self.0 = true;
+                        replay
+                    }
+                    None => written,
+                };
+            }
+            walk_stmt_mut(self, stmt);
+        }
+    }
+    let mut settle = Settle(false);
+    for stmt in stmts {
+        settle.visit_stmt_mut(stmt);
+    }
+    settle.0
+}
 
 /// Whether every effect of a module `BEGIN` with this `body` lands in the
 /// module's variables (or is output), so a cache hit replays all of it.

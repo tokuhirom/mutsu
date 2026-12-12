@@ -817,7 +817,7 @@ impl Interpreter {
     }
 
     /// Dispatch .WHY method — returns a Pod::Block::Declarator instance
-    pub(super) fn dispatch_why(&mut self, target: &Value) -> Result<Value, RuntimeError> {
+    pub(crate) fn dispatch_why(&mut self, target: &Value) -> Result<Value, RuntimeError> {
         // A pod attached with `set_why` on the type (or an instance of it)
         // wins over a declarator comment.
         if !matches!(target.view(), ValueView::Package(_) | ValueView::Sub(_)) {

@@ -25,6 +25,25 @@ impl UnitParseGuard {
             Some(index)
         }))
     }
+
+    /// A module file's own parse of `source`: marks the innermost unit only
+    /// when it is that module's unit (`mark_module_unit`), and allows it to
+    /// retain its source-syntax tree. A parse with no unit of its own (a
+    /// `require`, a repository load) marks nothing.
+    // Cost: O(n), n = source length (one comparison).
+    pub(crate) fn enter_module(source: &str) -> Self {
+        Self(UNITS.with(|units| {
+            let mut units = units.borrow_mut();
+            let index = units.len().checked_sub(1)?;
+            let unit = &mut units[index];
+            if !unit.module_file || unit.compiled || unit.source.as_ref() != source {
+                return None;
+            }
+            unit.parsing = true;
+            unit.capture_allowed = true;
+            Some(index)
+        }))
+    }
 }
 
 impl Drop for UnitParseGuard {
@@ -161,7 +180,7 @@ pub(crate) fn refresh_cu_resolution(
     };
     if let Some(cu) = cu {
         // The pending `$*CU` a parse-time `BEGIN` kept is the one rebuilt.
-        let cu = fill(old, cu);
+        let cu = fill(old, super::strip_cli_uses(cu));
         let fingerprint = tree_fingerprint(&cu);
         UNITS.with(|units| {
             let mut units = units.borrow_mut();

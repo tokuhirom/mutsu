@@ -12,14 +12,18 @@ use crate::value::{Value, ValueView};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+mod cli_uses;
 mod cu_build;
+mod fingerprint;
 mod parse_time_cu;
 mod parsed;
+pub(crate) use cli_uses::{set_cli_uses, strip_cli_uses};
 pub(crate) use cu_build::compile_time_cu;
+pub(crate) use fingerprint::tree_fingerprint;
 pub(crate) use parse_time_cu::{
     UnitParseGuard, fill_pending_cu, parse_time_cu, refresh_cu_resolution,
 };
-pub(crate) use parsed::{capturing_program_syntax, publish_parsed_unit};
+pub(crate) use parsed::{capturing_unit_syntax, publish_parsed_unit};
 
 pub(crate) struct Unit {
     pub(crate) source: Rc<str>,
@@ -76,6 +80,12 @@ pub(crate) struct Unit {
     /// nothing, as `EVAL` of the tree runs it again (`parse_is_for_ast`), so
     /// check code a module's `sub EXPORT` queues on it is dropped (#20953).
     hooks_keep_nothing: bool,
+    /// How many `use` statements the command line wrote at the front of the
+    /// program for `-M` (#21119): `$*CU` leaves them out, as rakudo's does.
+    pub(super) cli_uses: usize,
+    /// The `use` statements left out of `$*CU` for `-M`, put back in front of
+    /// a tree a CHECK phaser rewrote (`rewritten_cu`).
+    pub(super) cli_use_statements: Vec<Value>,
 }
 
 thread_local! {
@@ -113,6 +123,8 @@ impl UnitSourceTextGuard {
                 restart_tree: None,
                 slang_records: Rc::default(),
                 hooks_keep_nothing: false,
+                cli_uses: 0,
+                cli_use_statements: Vec::new(),
             });
         });
         Self
@@ -466,64 +478,24 @@ pub(crate) fn mark_next_tree_rewritten() {
 }
 
 /// The `$*CU` tree of the innermost unit when its CHECK phase changed it
-/// (`check_baseline`): the tree the rest of the unit is to run from.
+/// (`check_baseline`): the tree the rest of the unit is to run from, with the
+/// `-M` `use` statements `$*CU` left out back in front.
 // Cost: O(n), n = nodes of the tree; O(1) when `$*CU` was never built.
 pub(crate) fn rewritten_cu() -> Option<Value> {
-    let (cu, baseline) = UNITS.with(|units| {
+    let (cu, baseline, cli_uses) = UNITS.with(|units| {
         let units = units.borrow();
         let unit = units.last()?;
         if unit.rewritten {
             return None;
         }
-        Some((unit.cu.clone()?, unit.check_baseline?))
+        Some((
+            unit.cu.clone()?,
+            unit.check_baseline?,
+            unit.cli_use_statements.clone(),
+        ))
     })?;
-    (tree_fingerprint(&cu) != baseline).then_some(cu)
-}
-
-/// A fingerprint of a `$*CU` tree, to tell whether the unit's check closures
-/// changed it: its node classes, field names and leaf literals. A node's
-/// metadata (its origin and resolution) takes no part, so a resolution whose
-/// `compile-time-value` holds a closure is never rendered (#17501: rendering
-/// one with `Debug` walked the closure's whole environment).
-// Cost: O(n), n = nodes and leaves of the tree.
-pub(crate) fn tree_fingerprint(cu: &Value) -> u64 {
-    use std::hash::Hasher;
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    fingerprint_value(cu, &mut hasher);
-    hasher.finish()
-}
-
-// Cost: O(n), n = nodes and leaves under `value`.
-fn fingerprint_value(value: &Value, hasher: &mut impl std::hash::Hasher) {
-    use crate::rakuast::RakuAstFieldValue;
-    use std::hash::Hash;
-    match value.view() {
-        ValueView::RakuAst(node) => {
-            std::mem::discriminant(&node.class).hash(hasher);
-            node.fields.len().hash(hasher);
-            for field in &node.fields {
-                field.name.hash(hasher);
-                match &field.value {
-                    RakuAstFieldValue::Node(child) => fingerprint_value(child, hasher),
-                    RakuAstFieldValue::List(items) => {
-                        items.len().hash(hasher);
-                        for item in items {
-                            fingerprint_value(item, hasher);
-                        }
-                    }
-                    RakuAstFieldValue::Adverb(name) => name.hash(hasher),
-                }
-            }
-        }
-        ValueView::Mixin(inner, _) => fingerprint_value(inner, hasher),
-        ValueView::Int(i) => i.hash(hasher),
-        ValueView::Num(n) => n.to_bits().hash(hasher),
-        ValueView::Bool(b) => b.hash(hasher),
-        ValueView::Str(s) => s.as_str().hash(hasher),
-        // Any other leaf (a compile-time value a rewrite embedded) counts by
-        // its kind: the nodes around it say where it changed.
-        other => std::mem::discriminant(&other).hash(hasher),
-    }
+    (tree_fingerprint(&cu) != baseline)
+        .then(|| crate::rakuast::cli_uses::prepend_statements(&cu, &cli_uses))
 }
 
 #[cfg(test)]

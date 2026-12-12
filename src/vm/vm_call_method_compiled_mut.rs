@@ -179,7 +179,11 @@ impl Interpreter {
                     self.withdraw_role_pun(pkg);
                     return result;
                 }
-                if !crate::runtime::role_type_object_identity_method(method) {
+                // `R.new` runs the body as the composition of the pun it
+                // constructs through (a plain role's persistent `R\0pun`,
+                // #20789, or the transient pun, which runs it itself);
+                // running it here as well ran it twice.
+                if !crate::runtime::role_type_object_identity_method(method) && method != "new" {
                     self.run_pun_role_bodies(pkg)?;
                 }
             }

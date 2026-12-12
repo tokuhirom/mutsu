@@ -302,7 +302,7 @@ mod tests {
         // names a file, and the two units are told apart.
         let mut seen_module = false;
         let mut seen_script = false;
-        for def in interp.routines().functions.values() {
+        for def in interp.routines().functions.values_all() {
             let Some(compiled) = def.compiled_fn() else {
                 continue;
             };

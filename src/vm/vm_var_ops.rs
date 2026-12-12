@@ -413,6 +413,11 @@ impl Interpreter {
     }
 
     pub(crate) fn typed_container_default(&mut self, target: &Value) -> Value {
+        // An Array's element default has one home, the store primitive's
+        // (ADR-19506); only the nominal type object needs the interpreter.
+        if let ValueView::Array(items, kind) = target.view() {
+            return items.nil_store_default(kind, |t| self.nominal_element_type_object(t));
+        }
         // Check for explicit `is default(...)` on the container first.
         if let Some(def) = self.container_default(target) {
             return def;
@@ -428,7 +433,7 @@ impl Interpreter {
             // Native typed arrays default their elements to the native type's
             // zero value rather than the (uninstantiable) type object:
             // int -> 0, num -> 0e0, str -> "".
-            if let Some(def) = native_element_default(&info.value_type) {
+            if let Some(def) = crate::native_types::native_element_default(&info.value_type) {
                 return def;
             }
             // Metadata with no element-type constraint (e.g. `:{...}` — an
@@ -439,8 +444,7 @@ impl Interpreter {
             }
             // A coercion-typed element (`my P() %h`) defaults to the TARGET type
             // object, as a `my P() $x` does: `%h<a>.new` is `P.new`.
-            let nominal = self.nominal_type_object_name_for_constraint(&info.value_type);
-            Value::package(Symbol::intern(&nominal))
+            self.nominal_element_type_object(&info.value_type)
         } else if matches!(target.view(), ValueView::Hash(_))
             || matches!(target.view(), ValueView::Array(_, kind) if kind.is_real_array())
         {
@@ -461,6 +465,15 @@ impl Interpreter {
         } else {
             Value::NIL
         }
+    }
+
+    /// The type object a `Nil` stored into an element typed `constraint`
+    /// decays to: the nominal type, so a coercion-typed element (`my P() @a`)
+    /// defaults to the TARGET type object, as a `my P() $x` does.
+    // Cost: O(1) plus the constraint's alias resolution.
+    pub(crate) fn nominal_element_type_object(&self, constraint: &str) -> Value {
+        let nominal = self.nominal_type_object_name_for_constraint(constraint);
+        Value::package(Symbol::intern(&nominal))
     }
 
     /// The state-store key for an anonymous state variable (`$++` / `++$`).
@@ -637,21 +650,5 @@ impl Interpreter {
         name.strip_prefix("term:<")
             .or_else(|| name.strip_prefix("&term:<"))
             .and_then(|s| s.strip_suffix('>'))
-    }
-}
-
-/// The default ("zero") value for a native array element type.
-/// Native integer types default to 0, native floats (num/num32/num64) to 0e0,
-/// and native `str` to the empty string. Returns `None` for non-native types
-/// (e.g. `Int`, `Str`), which keep their type-object default.
-pub(super) fn native_element_default(value_type: &str) -> Option<Value> {
-    if crate::runtime::native_types::is_native_int_type(value_type) {
-        Some(Value::int(0))
-    } else if matches!(value_type, "num" | "num32" | "num64") {
-        Some(Value::num(0.0))
-    } else if value_type == "str" {
-        Some(Value::str_from(""))
-    } else {
-        None
     }
 }

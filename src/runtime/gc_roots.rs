@@ -104,7 +104,7 @@ impl Interpreter {
                 visit_opt(visitor, v);
             }
         }
-        visit_opt(visitor, &self.last_value);
+        visit_opt(visitor, &self.eval.last_value);
         for (_, v) in &self.pending_local_updates {
             visitor.visit_value(v);
         }

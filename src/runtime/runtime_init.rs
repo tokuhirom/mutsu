@@ -192,9 +192,7 @@ impl Interpreter {
             env: Env::from(env),
             io: io_state::IoState::new(),
             control: control_state::ControlState::new(),
-            main_hidden_from_usage: Default::default(),
-            explicit_run_main: false,
-            nested_mode: false,
+            eval: Default::default(),
             module: module_state::ModuleState::new(),
             dispatch: Default::default(),
             current_unit: crate::runtime::main_unit(),
@@ -222,7 +220,6 @@ impl Interpreter {
             regex_state: Default::default(),
             caches: Default::default(),
             pending_eval_context_routine: None,
-            repl_compiler: Default::default(),
             pending_runtime_name_writes: Vec::new(),
             threads: thread_sharing::ThreadSharing::root(),
             lexicals: lexical_state::LexicalState::new(),
@@ -233,7 +230,6 @@ impl Interpreter {
             trait_mod_attr_writeback_value: None,
             caller_env_stack: Vec::new(),
             raku_cycle_guards: Default::default(),
-            last_value: None,
             pending_local_updates: Vec::new(),
 
             // Merged VM execution registers (CP-3 collapse) — same defaults the

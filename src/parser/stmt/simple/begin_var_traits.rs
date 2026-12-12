@@ -54,7 +54,8 @@ pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String>
     let site = crate::var_trait_lift::next_parse_site();
     let body = crate::var_trait_lift::trait_body(&name, &applied, &site, "Block");
     match run_unit_begin(&body, false) {
-        UnitBegin::Ran(mut replay) => {
+        // (The loader keeps both forms only for a statement-form one.)
+        UnitBegin::Ran(mut replay) | UnitBegin::RanReplayUnsafe(mut replay) => {
             // A nested one's replay ends with the value its block gave,
             // which the declaration does not use.
             if matches!(

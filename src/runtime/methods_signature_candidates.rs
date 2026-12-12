@@ -436,7 +436,10 @@ impl Interpreter {
         // signature is still one object per declaration, as rakudo's is --
         // a signature literal's (an empty routine's) too -- and reads the
         // scope of the closure it was last asked of (#18661, #18728).
-        let captured_constraint = |name: &str| Self::captured_value_constraint(&data.env, name);
+        let captured_constraint = |name: &str| {
+            Self::captured_value_constraint(&data.env, name)
+                .or_else(|| data.routine_cell.value_constraint(name))
+        };
         let has_value_constraint = data.param_defs.iter().any(|param| {
             param
                 .type_constraint

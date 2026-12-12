@@ -376,12 +376,12 @@ impl Interpreter {
         // The caller has already set `current_package` to the role/class this
         // `use`/`need` statement belongs to (`type_owner`/`base_role_name`).
         let owner_sym = self.current_package_sym();
-        let before: HashSet<Symbol> = self.routines().functions.keys().copied().collect();
+        let before: HashSet<Symbol> = self.routines().functions.keys_all().copied().collect();
         let result = body(self);
         let new_keys: Vec<Symbol> = self
             .routines()
             .functions
-            .keys()
+            .keys_all()
             .filter(|k| !before.contains(*k))
             .filter(|k| {
                 let s = k.resolve();
@@ -817,7 +817,7 @@ impl Interpreter {
         let env_snapshot: rustc_hash::FxHashSet<Symbol> = self.env.keys().copied().collect();
         let package_symbols_before = self.module.module_toplevel.package_symbols.clone();
         let func_keys_before: rustc_hash::FxHashSet<Symbol> =
-            self.routines().functions.keys().copied().collect();
+            self.routines().functions.keys_all().copied().collect();
         let proto_keys_before = std::sync::Arc::clone(&self.routines().proto_functions);
 
         // `Test` and `NativeCall` load rakudo's own `.rakumod` (#7566, #11203),
@@ -1121,7 +1121,7 @@ impl Interpreter {
                     let multi_keys: Vec<Symbol> = self
                         .routines()
                         .functions
-                        .keys()
+                        .keys_all()
                         .filter(|k| {
                             let ks = k.resolve();
                             ks.starts_with(&prefix) && !func_keys_before.contains(k)
@@ -1179,7 +1179,7 @@ impl Interpreter {
             let non_exported_op_globals: Vec<Symbol> = self
                 .routines()
                 .functions
-                .keys()
+                .keys_all()
                 .filter(|k| {
                     if func_keys_before.contains(k) {
                         return false;
@@ -1247,7 +1247,7 @@ impl Interpreter {
                 let leaked_globals: Vec<Symbol> = self
                     .routines()
                     .functions
-                    .keys()
+                    .keys_all()
                     .filter(|k| {
                         if func_keys_before.contains(k) {
                             return false;
@@ -1295,7 +1295,7 @@ impl Interpreter {
             let module_funcs: Vec<Symbol> = self
                 .routines()
                 .functions
-                .keys()
+                .keys_all()
                 .filter(|k| !func_keys_before.contains(k))
                 .filter(|k| crate::qualified::is_qualified_str(k.as_str()))
                 .copied()

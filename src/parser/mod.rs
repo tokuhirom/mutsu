@@ -497,7 +497,8 @@ pub(crate) use stmt::simple::{apply_slang_overrides, set_l10n_preseed, slang_mod
 
 pub(crate) use stmt::simple::{
     run_slang_action, run_slang_action_at, slang_action_activator, slang_action_rule,
-    slang_hook_rule, slang_host_wrapped_rule, slang_overrides_action, slang_wrapper_rule,
+    slang_hook_rule, slang_host_wrapped_rule, slang_lexeme_rule, slang_overrides_action,
+    slang_wrapper_rule,
 };
 
 pub(crate) use stmt::simple::{
@@ -626,23 +627,11 @@ pub(crate) fn current_language_version_starts_with(prefix: &str) -> bool {
 /// for code compiled after the parse that read the statement.
 // Cost: O(1).
 pub(crate) fn language_version_of_use(stmt: &Stmt) -> Option<String> {
-    let Stmt::Use {
-        module,
-        arg: Some(crate::ast::Expr::Literal(written)),
-        ..
-    } = stmt
-    else {
-        return None;
-    };
-    if module != "v6" {
-        return None;
-    }
-    let crate::value::ValueView::Str(written) = written.view() else {
+    let Stmt::LanguageVersion { version } = stmt else {
         return None;
     };
     Some(stmt::decl::normalize_language_version(&format!(
-        "v{}",
-        written.as_str()
+        "v{version}"
     )))
 }
 

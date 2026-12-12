@@ -80,6 +80,16 @@ fn consume_trailing_comma(input: &str) -> &str {
     }
 }
 
+/// Whether `s` (directly after a listop name, no whitespace) starts with an
+/// operator character, so the name is a bare term and the operator infix.
+// Cost: O(1).
+fn starts_glued_infix(s: &str) -> bool {
+    matches!(
+        s.as_bytes().first(),
+        Some(b'~' | b'+' | b'-' | b'*' | b'/' | b'%' | b'=' | b'|' | b'&' | b'^' | b'?')
+    )
+}
+
 fn starts_hyper_prefix_op(s: &str) -> bool {
     let rest = match s.as_bytes().first() {
         Some(b'+') | Some(b'-') | Some(b'~') | Some(b'?') | Some(b'!') => &s[1..],
@@ -2337,6 +2347,10 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         && !(rest.starts_with('<') && !rest.starts_with("<=") && !rest.starts_with("<<"))
         && !(ws_consumed_unspace && r.starts_with('.') && !r.starts_with(".."))
         && !is_unspace_before_postfix(r)
+        // rakudo's listop `args` need whitespace before the argument list, so
+        // an operator glued to the name is infix on the bare call:
+        // `'<' ~ callsame~'>'` (Method::Modifiers) and `"a"~join~"b"`.
+        && !(std::ptr::eq(rest, r) && starts_glued_infix(rest))
     {
         // Check if next token is a statement modifier keyword
         if !is_stmt_modifier_ahead(r) {

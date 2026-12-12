@@ -1040,7 +1040,12 @@ impl Interpreter {
         index = self.fetch_proxy_operand(index)?;
         // A Failure used as the index (`@a[1 div 0]`) sinks here like any
         // other read of it, propagating the exception it wraps instead of
-        // silently subscripting with it.
+        // silently subscripting with it. A key subscript of a Failure already
+        // handled (`my $k = @a.shift; $k ?? ... !! ...; %h{$k}`) keys by its
+        // `.Str`, which rakudo answers with the message once handled.
+        if !is_positional && index.is_failure_handled() {
+            index = Value::str(index.to_string_value());
+        }
         Self::throw_if_failure(&index)?;
         // An object used as a QuantHash / object-hash key is keyed by its
         // `.WHICH` (a user `WHICH`, also one a HOW added): resolve it first.
@@ -3057,6 +3062,7 @@ impl Interpreter {
                     inner.view(),
                     ValueView::Array(..)
                         | ValueView::LazyList(_)
+                        | ValueView::Seq(_)
                         | ValueView::Slip(_)
                         | ValueView::Range(..)
                         | ValueView::RangeExcl(..)
@@ -3185,6 +3191,7 @@ impl Interpreter {
                     inner.view(),
                     ValueView::Array(..)
                         | ValueView::LazyList(_)
+                        | ValueView::Seq(_)
                         | ValueView::Slip(_)
                         | ValueView::Range(..)
                         | ValueView::RangeExcl(..)

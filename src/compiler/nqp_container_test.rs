@@ -21,7 +21,7 @@ use super::*;
 
 /// The native kind a declared type stores: `'i'`, `'n'` or `'s'`.
 // Cost: O(1).
-fn native_kind_of_type(constraint: &str) -> Option<char> {
+pub(super) fn native_kind_of_type(constraint: &str) -> Option<char> {
     let base = crate::type_smiley::strip_type_smiley(constraint);
     if crate::runtime::native_types::is_native_int_type(base) {
         Some('i')

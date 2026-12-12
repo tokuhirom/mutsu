@@ -227,3 +227,26 @@ pub(crate) fn value_type_name(value: &Value) -> &'static str {
         ValueView::ContainerView(cell) => crate::value::container_view_class(&cell),
     }
 }
+
+/// The type's debug name in MoarVM's unboxing refusal, `This type cannot
+/// unbox to a native string: P6opaque, NAME`: a class instance, a type
+/// object and an enum value name their own type, and a value with a role
+/// mixed in is `Int+{R} mixin` (#21018). Every other value names its
+/// built-in type as [`value_type_name`] does.
+// Cost: O(n), n = length of the type name.
+pub(crate) fn unbox_debug_name(value: &Value) -> std::borrow::Cow<'static, str> {
+    let name = match value.view() {
+        ValueView::Instance { .. } | ValueView::Enum { .. } | ValueView::Mixin(..) => {
+            super::types::what_type_name(value)
+        }
+        ValueView::Package(_) => return super::types::what_type_name(value).into(),
+        _ => return value_type_name(value).into(),
+    };
+    // A role mixed into a value, or onto an instance's class (`P.new but R`
+    // is an instance of the generated class `P+{R}`), is a mixin type.
+    if name.contains("+{") {
+        format!("{name} mixin").into()
+    } else {
+        name.into()
+    }
+}

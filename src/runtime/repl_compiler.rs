@@ -112,8 +112,8 @@ pub(crate) struct ReplCompilerState {
 
 impl Interpreter {
     fn new_eval_context(&mut self, ctx: EvalContext) -> Value {
-        let id = self.repl_compiler.contexts.len();
-        self.repl_compiler.contexts.push(ctx);
+        let id = self.eval.repl_compiler.contexts.len();
+        self.eval.repl_compiler.contexts.push(ctx);
         let mut attrs = HashMap::new();
         attrs.insert(CONTEXT_ID_ATTR.to_string(), Value::int(id as i64));
         Value::make_instance(Symbol::intern(CONTEXT_CLASS), attrs)
@@ -195,9 +195,9 @@ impl Interpreter {
             .unwrap_or_default();
         let compiler = args.get(1).cloned().unwrap_or(Value::NIL);
         if name == "Raku" {
-            self.repl_compiler.compiler = Some(compiler.clone());
+            self.eval.repl_compiler.compiler = Some(compiler.clone());
         } else {
-            self.repl_compiler
+            self.eval.repl_compiler
                 .bound_compilers
                 .insert(name, compiler.clone());
         }
@@ -217,13 +217,13 @@ impl Interpreter {
         // name that sandboxes still try as a fallback answers null there too.
         if name != "Raku" {
             return Ok(self
-                .repl_compiler
+                .eval.repl_compiler
                 .bound_compilers
                 .get(&name)
                 .cloned()
                 .unwrap_or(Value::NIL));
         }
-        if let Some(compiler) = &self.repl_compiler.compiler {
+        if let Some(compiler) = &self.eval.repl_compiler.compiler {
             return Ok(compiler.clone());
         }
         self.ensure_repl_compiler_prelude()?;
@@ -232,7 +232,7 @@ impl Interpreter {
         attrs.insert("parsegrammar".to_string(), Value::NIL);
         attrs.insert("parseactions".to_string(), Value::NIL);
         let compiler = Value::make_instance(Symbol::intern("Perl6::Compiler"), attrs);
-        self.repl_compiler.compiler = Some(compiler.clone());
+        self.eval.repl_compiler.compiler = Some(compiler.clone());
         Ok(compiler)
     }
 
@@ -243,7 +243,7 @@ impl Interpreter {
         // Inside `$*CTXSAVE.ctxsave` (called by `compiler_eval` below), the
         // caller of this frame is the unit that just ran, not whatever Rust
         // frame made the call.
-        let caller = match self.repl_compiler.ctxsave_unit {
+        let caller = match self.eval.repl_compiler.ctxsave_unit {
             // A method call made from Rust may or may not push a caller
             // frame, depending on the dispatch path it takes.
             Some((unit, call_depth)) if depth == call_depth || depth == call_depth + 1 => {
@@ -253,8 +253,8 @@ impl Interpreter {
         };
         let caller = caller.or_else(|| {
             let env = self.caller_env_stack.last()?.flattened();
-            let id = self.repl_compiler.contexts.len();
-            self.repl_compiler.contexts.push(EvalContext {
+            let id = self.eval.repl_compiler.contexts.len();
+            self.eval.repl_compiler.contexts.push(EvalContext {
                 env,
                 unit: Some(self.current_unit),
                 ..EvalContext::default()
@@ -280,7 +280,7 @@ impl Interpreter {
         let Some(ctx) = args
             .first()
             .and_then(Self::eval_context_id)
-            .and_then(|id| self.repl_compiler.contexts.get(id))
+            .and_then(|id| self.eval.repl_compiler.contexts.get(id))
         else {
             return Err(RuntimeError::new("ctxouter needs an MVMContext"));
         };
@@ -321,7 +321,7 @@ impl Interpreter {
         let caller = args
             .first()
             .and_then(Self::eval_context_id)
-            .and_then(|id| self.repl_compiler.contexts.get(id))
+            .and_then(|id| self.eval.repl_compiler.contexts.get(id))
             .and_then(|ctx| ctx.caller);
         match caller {
             Some(id) => {
@@ -337,7 +337,7 @@ impl Interpreter {
     // Cost: O(1).
     pub(crate) fn nqp_ctx_env(&self, ctx: &Value) -> Option<&Env> {
         let id = Self::eval_context_id(ctx)?;
-        self.repl_compiler.contexts.get(id).map(|c| &c.env)
+        self.eval.repl_compiler.contexts.get(id).map(|c| &c.env)
     }
 
     /// The lexical `name` (`$x` / `@a` / ...) as `ctx` holds it, or as one of
@@ -352,7 +352,7 @@ impl Interpreter {
         let key = name.strip_prefix('$').unwrap_or(name);
         let mut id = ctx.and_then(Self::eval_context_id);
         while let Some(i) = id {
-            let frame = self.repl_compiler.contexts.get(i)?;
+            let frame = self.eval.repl_compiler.contexts.get(i)?;
             if let Some(v) = frame.env.get(key) {
                 return Some(v.clone().into_deref());
             }
@@ -369,7 +369,7 @@ impl Interpreter {
         if let Some(ctx) = args
             .first()
             .and_then(Self::eval_context_id)
-            .and_then(|id| self.repl_compiler.contexts.get(id))
+            .and_then(|id| self.eval.repl_compiler.contexts.get(id))
         {
             for (key, value) in ctx.env.iter() {
                 key.with_str(|name| {
@@ -425,7 +425,7 @@ impl Interpreter {
         saver: Value,
         slangs: Vec<crate::parser::SlangUseSpec>,
     ) -> Result<Value, RuntimeError> {
-        let outer_ctx = outer.and_then(|id| self.repl_compiler.contexts.get(id).cloned());
+        let outer_ctx = outer.and_then(|id| self.eval.repl_compiler.contexts.get(id).cloned());
         // Without an outer context the unit sees the setting only, as in
         // rakudo -- not the lexicals of whichever method called `.eval`.
         let mut unit_env = outer_ctx
@@ -459,7 +459,7 @@ impl Interpreter {
             }
         }
         let saved_hidden = std::mem::replace(
-            &mut self.repl_compiler.seeded_hidden,
+            &mut self.eval.repl_compiler.seeded_hidden,
             seeded.iter().map(|(key, _)| *key).collect(),
         );
         let saved_env = std::mem::replace(&mut self.env, unit_env);
@@ -471,9 +471,9 @@ impl Interpreter {
             Arc::clone(&self.routines().functions),
             Arc::clone(&self.dispatch.user_declared_infix_ops),
         );
-        let saved_base = self.repl_compiler.capture_base.replace(base);
-        self.repl_compiler.capture_request = true;
-        self.repl_compiler.captured = None;
+        let saved_base = self.eval.repl_compiler.capture_base.replace(base);
+        self.eval.repl_compiler.capture_request = true;
+        self.eval.repl_compiler.captured = None;
         // The unit is a fresh compilation unit's mainline, whatever Raku
         // method happened to call `.eval`: its subs are the unit's own, not
         // closures local to that method.
@@ -489,12 +489,12 @@ impl Interpreter {
         let result = self.builtin_eval_repl_unit(code, parent);
         crate::parser::set_slang_preseed(Vec::new());
         self.pending_eval_context_routine = saved_routine;
-        self.repl_compiler.capture_request = false;
-        self.repl_compiler.capture_base = saved_base;
-        let captured = self.repl_compiler.captured.take();
+        self.eval.repl_compiler.capture_request = false;
+        self.eval.repl_compiler.capture_base = saved_base;
+        let captured = self.eval.repl_compiler.captured.take();
         self.restore_routine_registry(registry_before);
         self.env = saved_env;
-        self.repl_compiler.seeded_hidden = saved_hidden;
+        self.eval.repl_compiler.seeded_hidden = saved_hidden;
         let value = result?;
 
         let Some(mut captured) = captured else {
@@ -518,8 +518,8 @@ impl Interpreter {
             .map(|ctx| ctx.infix_ops.clone())
             .unwrap_or_default();
         infix_ops.extend(captured.infix_ops);
-        let unit = self.repl_compiler.contexts.len();
-        self.repl_compiler.contexts.push(EvalContext {
+        let unit = self.eval.repl_compiler.contexts.len();
+        self.eval.repl_compiler.contexts.push(EvalContext {
             env: captured.env,
             caller: None,
             routines,
@@ -536,9 +536,9 @@ impl Interpreter {
                 .is_ok_and(|can| can.truthy())
         {
             let depth = self.caller_env_stack_depth();
-            let saved_unit = self.repl_compiler.ctxsave_unit.replace((unit, depth));
+            let saved_unit = self.eval.repl_compiler.ctxsave_unit.replace((unit, depth));
             let saved = self.call_method_with_values(saver, "ctxsave", Vec::new());
-            self.repl_compiler.ctxsave_unit = saved_unit;
+            self.eval.repl_compiler.ctxsave_unit = saved_unit;
             saved?;
         }
         Ok(value)
@@ -548,8 +548,8 @@ impl Interpreter {
     /// `Perl6::Compiler.eval` unit, which its code does not see as declared.
     // Cost: O(1) expected; one hashed probe when a unit seeded any cell.
     pub(crate) fn repl_unit_hides(&self, name: &str) -> bool {
-        !self.repl_compiler.seeded_hidden.is_empty()
-            && self.repl_compiler.seeded_hidden.contains(&Symbol::intern(name))
+        !self.eval.repl_compiler.seeded_hidden.is_empty()
+            && self.eval.repl_compiler.seeded_hidden.contains(&Symbol::intern(name))
     }
 
     /// Put an outer context's lexical routines back in scope for one unit.
@@ -580,14 +580,14 @@ impl Interpreter {
     /// own body will run at, so [`Self::capture_eval_unit_scope`] fires for
     /// this unit only and not for an `EVAL` nested inside it.
     pub(crate) fn begin_unit_capture(&mut self) {
-        if std::mem::take(&mut self.repl_compiler.capture_request) {
-            self.repl_compiler.capture_depth = Some(self.block_scope_depth);
+        if std::mem::take(&mut self.eval.repl_compiler.capture_request) {
+            self.eval.repl_compiler.capture_depth = Some(self.block_scope_depth);
         }
     }
 
     /// Called after the unit's mainline returned.
     pub(crate) fn end_unit_capture(&mut self) {
-        self.repl_compiler.capture_depth = None;
+        self.eval.repl_compiler.capture_depth = None;
     }
 
     /// Called by `eval_block_value_inner` when a body's scope is about to be
@@ -597,18 +597,18 @@ impl Interpreter {
     /// unit's context: its env and the routines it added since `compiler_eval`
     /// took [`ReplCompilerState::capture_base`].
     pub(crate) fn capture_eval_unit_scope(&mut self, is_eval_unit: bool) {
-        if !is_eval_unit || self.repl_compiler.capture_depth != Some(self.block_scope_depth) {
+        if !is_eval_unit || self.eval.repl_compiler.capture_depth != Some(self.block_scope_depth) {
             return;
         }
-        self.repl_compiler.capture_depth = None;
-        let Some((before, infix_before)) = self.repl_compiler.capture_base.clone() else {
+        self.eval.repl_compiler.capture_depth = None;
+        let Some((before, infix_before)) = self.eval.repl_compiler.capture_base.clone() else {
             return;
         };
         let routines: Vec<(Symbol, Arc<FunctionDef>)> = self
             .routines()
             .functions
-            .iter()
-            .filter(|(key, def)| before.get(*key).is_none_or(|old| !Arc::ptr_eq(old, def)))
+            .iter_all()
+            .filter(|(key, def)| before.get(key).is_none_or(|old| !Arc::ptr_eq(old, def)))
             .map(|(key, def)| (*key, def.clone()))
             .collect();
         let infix_ops: Vec<(String, HashSet<Symbol>)> = self
@@ -626,7 +626,7 @@ impl Interpreter {
         env.retain(|key, _| {
             key.with_str(|k| !matches!(k, "_" | "/" | "!" | "=pod" | "?FILE" | "__mutsu_in_eval"))
         });
-        self.repl_compiler.captured = Some(UnitCapture {
+        self.eval.repl_compiler.captured = Some(UnitCapture {
             env,
             unit: self.current_unit,
             routines,

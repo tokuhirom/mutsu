@@ -604,6 +604,7 @@ pub(crate) mod ancestor_stack;
 pub(crate) mod array_coerce;
 mod array_data_ops;
 mod array_holes;
+mod array_nil_store;
 mod array_plain_read;
 pub(crate) mod array_shared_store;
 /// The instance-attribute map (`Symbol -> Value`); see [`AttrMap`].
@@ -680,6 +681,7 @@ pub(crate) mod match_helpers;
 mod match_lazy;
 mod match_lazy_seams;
 pub(crate) mod match_view;
+pub(crate) mod node_composition;
 pub(crate) mod which_id;
 pub(crate) use match_lazy::{ActionWalkNode, MatchNode};
 mod mix_weight;
@@ -870,7 +872,9 @@ pub(crate) use enum_display::{
 };
 pub(crate) use error::LazyBacktraceText;
 pub(crate) use error::expected_type_object;
-pub use error::{CatchInlinePayload, CatchInlineVerdict, Control, RuntimeError, RuntimeErrorCode};
+pub use error::{
+    CatchInlinePayload, CatchInlineVerdict, Control, ReturnOrigin, RuntimeError, RuntimeErrorCode,
+};
 pub(crate) use type_rename_display::{note_type_rename, type_rename_display};
 // SubData is re-exported so callers can destructure Value::Sub(data)
 
@@ -1491,8 +1495,8 @@ impl ContainerCell {
 }
 
 /// Set once any cell has been given its own `of` constraint or `is default`
-/// ([`register_container_constraint`] and kin, [`ContainerCell::set_default`]),
-/// so an element assignment skips looking for such a cell under its target in
+/// ([`register_container_constraint`] and kin, [`ContainerCell::set_default`])
+/// or made a QuantHash weight cell ([`register_quanthash_weight_ref`]), so an element assignment skips looking for such a cell under its target in
 /// the common program that never makes one.
 static CELL_METADATA_SEEN: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -1565,6 +1569,7 @@ pub fn register_quanthash_weight_ref(
     source: Value,
     key: Value,
 ) {
+    CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
     cell.note_side_edge();
     *cell.quanthash_weight.lock().unwrap() = Some(QuantHashWeightRef { source, key });
 }
@@ -2779,6 +2784,9 @@ pub struct HashData {
     /// validated against (ADR-18637 S1, #19975); the `ArrayData` twin is its
     /// `snapshot_version`. A copy of the node starts unset.
     pub(crate) snapshot_version: snapshot_version::SnapshotVersion,
+    /// The role composition `does` stored on this hash (ADR-20967); empty for
+    /// a plain hash. Follows the node's identity: see [`node_composition`].
+    pub(crate) composition: node_composition::NodeComposition,
 }
 
 /// The type object of 6.e's `PseudoStash` class, as `CORE::v6e::PseudoStash`
@@ -2895,6 +2903,10 @@ pub struct ArrayData {
     /// because pulling runs user code. A value-layer reader that needs the
     /// whole array treats a tail as rakudo treats a lazy array.
     pub(crate) lazy_tail: Option<Box<LazyTail>>,
+    /// The role composition `does` stored on this array (ADR-20967); empty
+    /// for a plain array. Follows the node's identity, as `which_id` does:
+    /// see [`node_composition`].
+    pub(crate) composition: node_composition::NodeComposition,
 }
 
 /// What a list's storage is in Rakudo (ADR-12700 §3.2), which

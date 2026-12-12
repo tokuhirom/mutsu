@@ -841,9 +841,18 @@ impl Interpreter {
                     j += 1;
                 }
             }
+            let name_end = j;
+            while chars.get(j).is_some_and(|c| c.is_whitespace()) {
+                j += 1;
+            }
             // Require a trailing `=` to treat this as an alias prefix.
-            if j > 1 && chars.get(j) == Some(&'=') {
-                prefix_len = j + 1;
+            // Retain whitespace around it in the consumed separator source.
+            if name_end > 1 && chars.get(j) == Some(&'=') {
+                j += 1;
+                while chars.get(j).is_some_and(|c| c.is_whitespace()) {
+                    j += 1;
+                }
+                prefix_len = j;
             }
         }
         let rest: String = chars[prefix_len..].iter().collect();

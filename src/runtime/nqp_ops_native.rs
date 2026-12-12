@@ -69,7 +69,7 @@ impl Interpreter {
                     ValueView::Num(n) => Ok(Value::num(n)),
                     _ => Err(RuntimeError::new(format!(
                         "This type cannot unbox to a native number: P6opaque, {}",
-                        crate::value::type_name::value_type_name(&v)
+                        crate::value::type_name::unbox_debug_name(&v)
                     ))),
                 }
             }
@@ -89,7 +89,7 @@ impl Interpreter {
                 if crate::runtime::nativecall::is_non_address_value(&v) {
                     return Some(Err(RuntimeError::new(format!(
                         "This type cannot unbox to a native integer: P6opaque, {}",
-                        crate::value::type_name::value_type_name(&v)
+                        crate::value::type_name::unbox_debug_name(&v)
                     ))));
                 }
                 Ok(uint64_value(&v))

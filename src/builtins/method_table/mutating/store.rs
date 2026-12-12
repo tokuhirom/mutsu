@@ -80,11 +80,20 @@ fn positional_store(
             &crate::runtime::gist_value(&first),
         )));
     }
-    let values = crate::runtime::utils::value_to_list(&args[0]);
+    let mut values = crate::runtime::utils::value_to_list(&args[0]);
     if let Err(err) = super::array::check_element_types(interp, place.name(), &target, &values) {
         return Some(Err(err));
     }
-    Interpreter::store_into_array(&items, kind, &args[0]);
+    // An Array element is a `Scalar`, so a stored `Nil` restores the
+    // array's own default (ADR-0049): `is default(7)` gives 7, `my Int @a`
+    // gives `Int`, an untyped array `Any` (#21121). A List keeps its `Nil`.
+    if kind.is_real_array() && values.iter().any(Value::is_nil) {
+        let default = interp.typed_container_default(&target);
+        for value in values.iter_mut().filter(|v| v.is_nil()) {
+            *value = default.clone();
+        }
+    }
+    Interpreter::store_into_array(&items, kind, values);
     place.reseat(interp);
     // The answer is the container, not the item a `$` binding holds it in.
     Some(Ok(target.deitemize_for_sigil_bind()))

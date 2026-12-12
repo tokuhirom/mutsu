@@ -167,7 +167,7 @@ pub(super) fn parse_optional_type_constraint(rest: &str) -> PResult<'_, Option<S
             || r2.starts_with('\\')
             || r2.starts_with('(')
             || keyword("constant", r2).is_some()
-            || crate::parser::stmt::simple::slang_sigilless_name_len(r2).is_some()
+            || crate::parser::stmt::simple::sigilless_variable_len(r2)?.is_some()
         {
             Ok((r2, Some(tc)))
         } else {
@@ -190,12 +190,14 @@ pub(super) fn parse_optional_type_constraint(rest: &str) -> PResult<'_, Option<S
             Ok((saved, None))
         }
     } else {
-        Ok(parse_fallback_type_constraint(saved).unwrap_or((saved, None)))
+        Ok(parse_fallback_type_constraint(saved)?.unwrap_or((saved, None)))
     }
 }
 
-fn parse_fallback_type_constraint(rest: &str) -> Option<(&str, Option<String>)> {
-    let (mut r, mut tc) = qualified_ident(rest).ok()?;
+fn parse_fallback_type_constraint(rest: &str) -> Result<Option<(&str, Option<String>)>, PError> {
+    let Ok((mut r, mut tc)) = qualified_ident(rest) else {
+        return Ok(None);
+    };
     if r.starts_with(":D") || r.starts_with(":U") || r.starts_with(":_") {
         tc.push_str(&r[..2]);
         r = &r[2..];
@@ -212,20 +214,18 @@ fn parse_fallback_type_constraint(rest: &str) -> Option<(&str, Option<String>)> 
         tc.push_str(&r[..end + 1]);
         r = &r[end + 1..];
     }
-    let (r2, _) = ws(r).ok()?;
-    if r2.starts_with('$')
+    let Ok((r2, _)) = ws(r) else {
+        return Ok(None);
+    };
+    let found = r2.starts_with('$')
         || r2.starts_with('@')
         || r2.starts_with('%')
         || r2.starts_with('&')
         || r2.starts_with('\\')
         || r2.starts_with('(')
         || keyword("constant", r2).is_some()
-        || crate::parser::stmt::simple::slang_sigilless_name_len(r2).is_some()
-    {
-        Some((r2, Some(tc)))
-    } else {
-        None
-    }
+        || crate::parser::stmt::simple::sigilless_variable_len(r2)?.is_some();
+    Ok(found.then_some((r2, Some(tc))))
 }
 
 /// Check for invalid type smileys (e.g. Int:foo).

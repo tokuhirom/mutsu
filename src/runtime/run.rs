@@ -590,6 +590,7 @@ impl Interpreter {
         // this one for the span they own.
         let _unit_file = crate::unit_source_file::UnitSourceFileGuard::enter(Some(unit_file));
         let _unit_text = crate::unit_source_text::UnitSourceTextGuard::enter(&preprocessed);
+        crate::unit_source_text::set_cli_uses(std::mem::take(&mut self.module.cli_use_count));
         self.cur_source_line = 1;
         crate::parser::set_parser_lib_paths_with_bundle(self.parser_runtime_lib_paths());
         crate::parser::set_parser_program_path(self.io.program_path.clone());
@@ -972,7 +973,7 @@ impl Interpreter {
         // own LEAVE/KEEP/UNDO phasers of a program that declares one run after
         // `MAIN` returns (#15407); `defer_exit_phasers` holds them until then.
         let defer_exit_phasers = body_result.is_ok()
-            && !self.explicit_run_main
+            && !self.eval.explicit_run_main
             && body_main.iter().any(|s| {
                 matches!(s, Stmt::SubDecl { name, multi: false, .. } if *name == crate::sym!("MAIN"))
             });
@@ -1068,7 +1069,7 @@ impl Interpreter {
         }
         // Only store last_value if _ was actually set during this execution
         // (not inherited from a previous REPL line)
-        self.last_value = last_value;
+        self.eval.last_value = last_value;
 
         // Check for unresolved package/class stubs (X::Package::Stubbed)
         self.check_unresolved_stubs()?;
@@ -1081,7 +1082,7 @@ impl Interpreter {
         // `Usage:` and exited 2 where raku exits 0 silently — which also made
         // `use <dist>; exit 0` an unusable probe for the dist-compatibility sweep,
         // since every dist exporting a MAIN dispatched it.
-        let main_result = if !self.explicit_run_main && !self.is_halted() {
+        let main_result = if !self.eval.explicit_run_main && !self.is_halted() {
             self.dispatch_main(&compiled_fns)
         } else {
             Ok(())

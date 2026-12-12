@@ -300,6 +300,20 @@ impl Interpreter {
         None
     }
 
+    /// `Code.cando($capture)`: the code object itself when its own signature
+    /// binds the capture, else nothing, as an Array. `Routine.cando`
+    /// ([`Self::sub_cando`]) answers a routine's whole candidate family; a
+    /// block has only its own signature.
+    // Cost: O(p), p = the code object's parameters.
+    pub(crate) fn code_cando(
+        &mut self,
+        target: &Value,
+        capture: &Value,
+    ) -> Result<Value, RuntimeError> {
+        let call_args = Self::capture_to_call_args(capture);
+        self.cando_matching(std::iter::once(target.clone()), &call_args)
+    }
+
     /// `declared`, the program's own candidates of `package`/`name`, behind
     /// the setting candidates its `multi`s join
     /// ([`Self::joined_setting_candidates`]), as rakudo's derived proto lists

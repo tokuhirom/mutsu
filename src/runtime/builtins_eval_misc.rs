@@ -605,7 +605,7 @@ impl Interpreter {
         if let Some(ReplUnit { parent }) = repl_unit
             && parent.is_none_or(|p| self.unit_in_repl_session(p))
         {
-            self.repl_compiler.session_units.insert(unit_sym);
+            self.eval.repl_compiler.session_units.insert(unit_sym);
         }
         // The snippet's mainline is a `<unit>` frame of its own in a
         // backtrace, called from here (#19242). Taken before `?FILE` moves on

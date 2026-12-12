@@ -2,7 +2,12 @@
 # Build the browser package that is published to npm as `mutsu`.
 set -euo pipefail
 
-wasm-pack build --target web --no-default-features --features wasm
+# The browser crate (ADR-20842). `--out-dir` is relative to the crate, so the
+# package still lands in ./pkg; `--out-name` keeps the file names the site and
+# the npm package import (mutsu.js, mutsu_bg.wasm) rather than mutsu_wasm.*.
+wasm-pack build crates/mutsu-wasm --target web --out-dir ../../pkg --out-name mutsu
+# wasm-pack copies the license from the crate directory, which has none.
+cp LICENSE pkg/LICENSE
 cp site/assets/embed.js pkg/embed.js
 cp site/assets/worker-client.js pkg/worker-client.js
 cp site/assets/wasm-worker.js pkg/wasm-worker.js

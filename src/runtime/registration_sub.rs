@@ -2071,7 +2071,7 @@ impl Interpreter {
             let keys: Vec<Symbol> = self
                 .routines()
                 .functions
-                .keys()
+                .keys_all()
                 .filter(|k| k.as_str().starts_with(&prefix))
                 .copied()
                 .collect();
@@ -2212,7 +2212,7 @@ impl Interpreter {
             // (`generate_usage_from_candidates`) even for a body-less
             // plan-derived def (ADR-0019 C6e-3).
             if let Some(fp) = hidden_from_usage_fp {
-                crate::runtime::cow_table_mut(&mut self.main_hidden_from_usage).insert(fp);
+                crate::runtime::cow_table_mut(&mut self.eval.main_hidden_from_usage).insert(fp);
             }
             for (trait_name, trait_arg) in custom_traits.iter().filter(|(t, _)| {
                 !t.starts_with("__")

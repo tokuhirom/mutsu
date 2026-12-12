@@ -265,6 +265,15 @@ impl Interpreter {
         {
             iterable = only.clone();
         }
+        // A role mixed into a lazy Seq (`(1 ... *).map(...) but R`, Seq::Bounded's
+        // `for self`) iterates the Seq it wraps, lazily like the bare Seq,
+        // unless the mixin brings its own `iterator`.
+        if let ValueView::Mixin(inner, _) = iterable.view()
+            && matches!(inner.view(), ValueView::LazyList(_) | ValueView::Seq(_))
+            && !self.mixin_composes_method(&iterable, "iterator")
+        {
+            iterable = Value::clone(inner);
+        }
         // A plain gather (a `Seq` over `SeqSource::Gather`, ADR-11678 §2.4):
         // pull one iteration's `take`s at a time through its coroutine, so the
         // body and the loop interleave and `last` stops the gather. The loop

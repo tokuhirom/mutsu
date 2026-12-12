@@ -209,6 +209,18 @@ fn create(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 // Cost: O(a) plus the class's construction (BUILD/TWEAK chain), a = the
 // entries of `%attrinit`.
 fn buildall(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    buildall_from_attrinit(i, t, &args[1])
+}
+
+/// The build `Mu.BUILDALL` performs: bless the receiver's class from the
+/// `%attrinit` hash `init` (without a user `BUILDALL`, which is the caller or
+/// absent) and commit the built attributes into the receiver. Shared by the
+/// plain call above and the deferral base a user `BUILDALL`'s `callsame` ends
+/// at (`mu_base.rs`). A receiver that is no instance, or an `init` that is no
+/// hash, declines.
+// Cost: O(a) plus the class's construction (BUILD/TWEAK chain), a = the
+// entries of `init`.
+pub(crate) fn buildall_from_attrinit(i: &mut Interpreter, t: &Value, init: &Value) -> Answer {
     let ValueView::Instance {
         class_name,
         attributes,
@@ -217,14 +229,14 @@ fn buildall(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Ans
     else {
         return None;
     };
-    let ValueView::Hash(init) = args[1].view() else {
+    let ValueView::Hash(init) = init.view() else {
         return None;
     };
     let named: Vec<Value> = init
         .iter()
         .map(|(k, v)| Value::pair(k.to_string(), v.clone()))
         .collect();
-    let built = match i.dispatch_bless(&Value::package(class_name), named) {
+    let built = match i.dispatch_bless_without_user_buildall(&Value::package(class_name), named) {
         Ok(built) => built,
         Err(err) => return Some(Err(err)),
     };

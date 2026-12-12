@@ -21,15 +21,17 @@ use crate::value::numeric_payload::{INT_PAYLOAD, NUM_PAYLOAD, STR_PAYLOAD, numer
 
 /// The `nqp::unbox_s` / `unbox_i` / `unbox_n` refusal of a type object, which
 /// boxes no value: `Cannot unbox a type object (T) to <what>.`, `what` being
-/// `a str`, `an int` or `a num`. `None` for any other value (#12911).
+/// `a str`, `an int` or `a num`. `Nil` is a type object too (#21018). `None`
+/// for any other value (#12911).
 // Cost: O(1).
 pub(crate) fn unbox_type_object_error(v: &Value, what: &str) -> Option<RuntimeError> {
-    let ValueView::Package(name) = v.view() else {
-        return None;
+    let name = match v.view() {
+        ValueView::Package(name) => crate::value::user_facing_type_name(name.as_str()).into_owned(),
+        ValueView::Nil => "Nil".to_string(),
+        _ => return None,
     };
     Some(RuntimeError::new(format!(
-        "Cannot unbox a type object ({}) to {what}.",
-        crate::value::user_facing_type_name(name.as_str())
+        "Cannot unbox a type object ({name}) to {what}."
     )))
 }
 

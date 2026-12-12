@@ -66,7 +66,8 @@ checks: check-pipefail check-value-wall check-flaky-list check-t-layout check-ma
 # Every configuration mutsu ships, linted the way CI lints it. A warning only
 # exists in the configuration you actually compile, so the default host build
 # (the `test` job) misses both the Cranelift-less feature set the Miri job and
-# the release fallback use, and the wasm32 lib the npm package is built from
+# the release fallback use, the library with no features an embedder gets,
+# and the wasm32 lib the npm package is built from
 # (the `lint-configs` job), the opt-in `alloc-stats` measurement build, plus rustdoc, whose intra-doc link resolution and
 # Markdown parse no other configuration performs. The wasm32 pass runs only
 # when the target is installed (`rustup target add wasm32-unknown-unknown`):
@@ -76,11 +77,12 @@ lint:
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo clippy --no-default-features --features native --all-targets -- -D warnings
 	@if rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then \
-	  echo "cargo clippy -p mutsu --target wasm32-unknown-unknown --no-default-features --features wasm --lib -- -D warnings"; \
-	  cargo clippy -p mutsu --target wasm32-unknown-unknown --no-default-features --features wasm --lib -- -D warnings; \
+	  echo "cargo clippy -p mutsu-wasm --target wasm32-unknown-unknown --lib -- -D warnings"; \
+	  cargo clippy -p mutsu-wasm --target wasm32-unknown-unknown --lib -- -D warnings; \
 	else \
 	  echo "lint: wasm32-unknown-unknown target not installed; skipping the wasm32 clippy pass (CI lint-configs runs it)"; \
 	fi
+	cargo clippy -p mutsu --lib -- -D warnings
 	cargo clippy --features alloc-stats --all-targets -- -D warnings
 	RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items
 

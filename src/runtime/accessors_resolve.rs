@@ -239,6 +239,7 @@ impl Interpreter {
                 def.routine_cell.note_return_type(ty);
             }
         }
+        self.note_value_constraints_on(&def.routine_cell, &def.param_defs, false);
         if let Some(callable_type) = def.declarator.callable_type() {
             captured_env.insert(
                 "__mutsu_callable_type".to_string(),

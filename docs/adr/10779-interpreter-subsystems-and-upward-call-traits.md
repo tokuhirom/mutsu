@@ -213,9 +213,11 @@ these preconditions:
     them to `Interpreter`.
   - `async`: done. `AsyncState` (`src/runtime/async_state.rs`) holds the 23
     gather/lazy-pull/supply/react fields, all started fresh in a spawned thread; 375 → 353.
-  - `eval` is deferred: its rule mixes the MAIN fields (copied into a spawned thread) with
-    `pending_eval_*`/`pending_supply_*`, which are set-then-taken side channels and so fall
-    under D3 (explicit parameters), not into a struct. The rules need splitting first.
+  - `eval`: done (2026-12-12, after the bounded steps below). The rules were split first:
+    `pending_eval_context_routine`, an implicit argument of the EVAL compile, is now
+    classified `handoff` and stays a direct field for D3. `EvalState`
+    (`src/runtime/eval_state.rs`) holds the other five: the three `MAIN` fields, which a
+    spawned thread copies, and `repl_compiler`/`last_value`, which it starts fresh; 73 → 69.
   - `threads`: done. `ThreadSharing` (`src/runtime/thread_sharing.rs`) holds the 13
     shared-store/masking/lock fields. Its policy is the first non-uniform one, and it is now
     one method: `fork_for_thread(captured_scalars)` makes the store a child lineage, seeds the

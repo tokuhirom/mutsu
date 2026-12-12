@@ -218,10 +218,10 @@ impl Interpreter {
 
     pub(super) fn collect_fn_keys_for_base(&self, base: &str) -> std::sync::Arc<[Symbol]> {
         let registry = self.routines();
-        crate::vm::vm_stats::record_fn_keys_base_scan(registry.functions.len());
+        crate::vm::vm_stats::record_fn_keys_base_scan(registry.functions.len_all());
         registry
             .functions
-            .keys()
+            .keys_all()
             .filter(|k| function_key_base_sym(**k).as_str() == base)
             .copied()
             .collect()
@@ -697,7 +697,7 @@ impl Interpreter {
             let candidates: Vec<FunctionDef> = self
                 .routines()
                 .functions
-                .iter()
+                .iter_all()
                 .filter(|(key, _)| key.as_str().starts_with(&prefix_base))
                 .map(|(_, def)| (**def).clone())
                 .collect();
@@ -719,7 +719,7 @@ impl Interpreter {
             let mut candidates: Vec<(String, Arc<FunctionDef>)> = self
                 .routines()
                 .functions
-                .iter()
+                .iter_all()
                 .filter(|(k, _)| **k == key_sym || k.as_str().starts_with(&m_prefix))
                 .map(|(k, def)| (k.resolve(), def.clone()))
                 .collect();
@@ -753,7 +753,7 @@ impl Interpreter {
         let mut slurpy_candidates: Vec<(String, Arc<FunctionDef>)> = self
             .routines()
             .functions
-            .iter()
+            .iter_all()
             .filter(|(k, def)| {
                 let ks = k.resolve();
                 slurpy_prefixes.iter().any(|prefix| ks.starts_with(prefix))

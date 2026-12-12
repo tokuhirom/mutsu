@@ -153,7 +153,7 @@ pub(crate) fn markup_set_delimiter(
     if !matches!(text.view(), ValueView::Str(_)) {
         return Err(RuntimeError::new(format!(
             "This type cannot unbox to a native string: P6opaque, {}",
-            crate::value::type_name::value_type_name(text)
+            crate::value::type_name::unbox_debug_name(text)
         )));
     }
     let value = RakuAstFieldValue::Node(text.clone());

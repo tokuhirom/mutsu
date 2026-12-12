@@ -517,7 +517,12 @@ impl Interpreter {
             && (parse_session.is_none() || unit.effects.parse_session == parse_session)
         {
             self.replay_parse_effects(source_path, &unit.effects);
-            return Ok((unit.stmts, true, unit.effects, false));
+            let mut stmts = unit.stmts;
+            // The cached tree holds a module `BEGIN` that ran at its parse
+            // with an effect it cannot record as written: this load runs it
+            // again (ADR-21056 A2).
+            super::module_begin_effects::settle_begins_ran_at_parse(&mut stmts);
+            return Ok((stmts, true, unit.effects, false));
         }
 
         let preprocessed = Self::maybe_preprocess_roast_directives(&code);
@@ -537,12 +542,17 @@ impl Interpreter {
         self.module
             .module_loading_unit_stack
             .push((own_unit, self.routine_stack_len()));
+        // The module's own parse retains its source-syntax tree for `$*CU`
+        // (ADR-17558 §7.23) when the innermost unit guard is this module's
+        // source; a `require` or repository load without one retains nothing.
+        let unit_parse = crate::unit_source_text::UnitParseGuard::enter_module(&code);
         let (result, parse_effects) = crate::compile_time_loader::with_parse_effects(|| {
             self.parse_module_with_loader(|| match unit {
                 Some(unit) => crate::anon_names::with_content_unit(unit.parse_session(), parse),
                 None => parse(),
             })
         });
+        drop(unit_parse);
         self.module.module_loading_unit_stack.pop();
         crate::parser::set_parser_module_unit(saved_module_unit);
         crate::parser::set_parser_source_file(saved_source_file);
@@ -622,8 +632,13 @@ impl Interpreter {
         if precomp_eligible {
             crate::precomp::save_cached_unit(source_path, &stmts, &effects);
         }
+        // A module `BEGIN` that ran at the parse with an effect the cache
+        // cannot record compiles as its replay here, which no bytecode entry
+        // may keep: a later load compiles the cached tree, which runs the
+        // `BEGIN` again, and caches that (ADR-21056 A2).
+        let ran_replay_unsafe = super::module_begin_effects::settle_begins_ran_at_parse(&mut stmts);
 
-        Ok((stmts, precomp_eligible, effects, parse_effects))
+        Ok((stmts, precomp_eligible, effects, parse_effects || ran_replay_unsafe))
     }
 
     /// Return the name of a top-level `unit module/package/class` statement
@@ -801,7 +816,7 @@ impl Interpreter {
             || self
                 .routines()
                 .functions
-                .keys()
+                .keys_all()
                 .any(|k| k.as_str().starts_with(&prefix))
             || Symbol::lookup(module).is_some_and(|module| {
                 self.module
@@ -857,7 +872,7 @@ impl Interpreter {
         // imported into the caller's scope.
         let saved_suppress = std::mem::replace(&mut self.module.suppress_exports, false);
         let saved_no_import = std::mem::replace(&mut self.module.loading_without_import, true);
-        let func_keys_before: HashSet<Symbol> = self.routines().functions.keys().copied().collect();
+        let func_keys_before: HashSet<Symbol> = self.routines().functions.keys_all().copied().collect();
         let proto_keys_before = std::sync::Arc::clone(&self.routines().proto_functions);
         let result = self.load_module_inner(module, Some((source_path, None)));
         self.module.suppress_exports = saved_suppress;
@@ -873,7 +888,7 @@ impl Interpreter {
             let module_funcs: Vec<Symbol> = self
                 .routines()
                 .functions
-                .keys()
+                .keys_all()
                 .filter(|k| !func_keys_before.contains(k))
                 .filter(|k| crate::qualified::is_qualified_str(k.as_str()))
                 .copied()
@@ -1341,7 +1356,7 @@ impl Interpreter {
             // leaks these the same way. See `collect_module_own_dynamic_names`.
             let module_own_dynamic_names = facts.own_dynamic_names.clone();
             let before_function_keys: std::collections::HashSet<crate::symbol::Symbol> =
-                self.routines().functions.keys().copied().collect();
+                self.routines().functions.keys_all().copied().collect();
             // Capture the module's compiled sub bodies (keyed by fingerprint) so a
             // caller can dispatch a `state`-bearing module sub through one shared
             // body across threads instead of re-OTF-compiling it per thread (which

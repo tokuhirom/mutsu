@@ -534,6 +534,12 @@ impl Interpreter {
             if let Some(before) = pre_hoist_defs {
                 self.note_hoisted_decl(&resolved_name, *multi, before);
             }
+            // A parameter type naming a constant value (`my constant P =
+            // C[Int]`) is resolved here, where the constant is assigned, on
+            // whichever def the registration left installed (#21092).
+            if !is_hoisted_pass && !*multi {
+                self.note_routine_value_constraints(&resolved_name, param_defs);
+            }
             // An idempotent re-registration of an already-installed identical sub
             // leaves the registry untouched, so none of the install bookkeeping
             // below (cache invalidation, `&`-param shadow tracking, export, native

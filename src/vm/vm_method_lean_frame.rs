@@ -557,6 +557,7 @@ impl Interpreter {
         let super::vm_method_body_run::MethodBodyOutcome {
             result,
             explicit_return,
+            explicit_origin,
             fail_bypass,
         } = self.run_compiled_method_body(
             cc,
@@ -649,6 +650,7 @@ impl Interpreter {
         let final_result = self.method_body_result(
             result,
             explicit_return,
+            explicit_origin,
             ret_val,
             method_def,
             method_def.return_type.is_some(),

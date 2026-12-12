@@ -65,10 +65,10 @@ fn syntax_unchanged_by_parse_time_effects(stmts: &[Stmt]) -> bool {
     !effects.0
 }
 
-/// Whether this is the main program's own parse, with a CU guard that will
-/// retain the source syntax before frontend lowering.
-// Cost: O(1).
-pub(crate) fn capturing_program_syntax(source: &str) -> bool {
+/// Whether this is the main program's or a module file's own parse, with a
+/// CU guard that will retain the source syntax before frontend lowering.
+// Cost: O(n), n = source length (one comparison).
+pub(crate) fn capturing_unit_syntax(source: &str) -> bool {
     UNITS.with(|units| {
         units.borrow().last().is_some_and(|unit| {
             unit.parsing && unit.capture_allowed && unit.source.as_ref() == source
@@ -90,6 +90,30 @@ mod tests {
         let _unit = crate::unit_source_text::UnitSourceTextGuard::enter(source);
         crate::unit_source_text::publish_parsed_unit(source, &stmts);
         assert!(crate::unit_source_text::compile_time_cu(&|_| false, &|_| false).is_some());
+    }
+
+    #[test]
+    fn only_a_module_units_own_parse_captures_its_syntax() {
+        use crate::unit_source_text::{UnitParseGuard, UnitSourceTextGuard, mark_module_unit};
+        let source = "unit module M; use Test; say 42;";
+        {
+            // A unit that is not a module file (a `require`'s requirer) is
+            // never marked by a module parse.
+            let _unit = UnitSourceTextGuard::enter(source);
+            let _parse = UnitParseGuard::enter_module(source);
+            assert!(!super::capturing_unit_syntax(source));
+        }
+        let _unit = UnitSourceTextGuard::enter(source);
+        mark_module_unit();
+        {
+            // Another source (a repository load parsing a different file).
+            let _parse = UnitParseGuard::enter_module("say 1;");
+            assert!(!super::capturing_unit_syntax(source));
+        }
+        let parse = UnitParseGuard::enter_module(source);
+        assert!(super::capturing_unit_syntax(source));
+        drop(parse);
+        assert!(!super::capturing_unit_syntax(source));
     }
 
     #[test]
