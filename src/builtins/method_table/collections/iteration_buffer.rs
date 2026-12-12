@@ -153,17 +153,29 @@ fn edit_front(target: &Value, values: Vec<Value>) -> Option<Result<(), RuntimeEr
 /// The elements an `append`/`prepend` argument contributes: another buffer's
 /// elements, or the argument as a list.
 // Cost: O(n), n = elements.
-fn argument_items(value: &Value) -> Vec<Value> {
+// Cost: O(n), n = the argument buffer's elements (copied).
+fn argument_items(value: &Value) -> Result<Vec<Value>, RuntimeError> {
     if let Some(node) = view_node(value) {
-        return node.to_vec();
+        return Ok(node.to_vec());
     }
     match value.view() {
         ValueView::Instance { attributes, .. }
             if attributes.as_map().contains_key(ITERATION_BUFFER_ITEMS) =>
         {
-            list_items(attributes.as_map().get(ITERATION_BUFFER_ITEMS))
+            Ok(list_items(attributes.as_map().get(ITERATION_BUFFER_ITEMS)))
         }
-        _ => Interpreter::value_to_list(value),
+        // Rakudo's signature is `(IterationBuffer:D $buffer)`: any other
+        // argument fails the parameter's type check.
+        // TODO: an instance of a `P6opaque` subclass of `IterationBuffer`
+        // passes rakudo's type check and fails on `nqp::elems` instead; this
+        // narrow row has no class registry to tell it from any other object.
+        _ => Err(crate::runtime::utils::typecheck_binding_parameter_with_hint(
+            "$buffer",
+            "IterationBuffer",
+            value,
+            &crate::runtime::utils::value_short_repr(value),
+            None,
+        )),
     }
 }
 
@@ -293,24 +305,31 @@ fn unshift(target: &Value, args: &[Value]) -> Answer {
     Some(unshifted.map(|()| args.last().cloned().unwrap_or(Value::NIL)))
 }
 
-/// `IterationBuffer.append(@values)`: answers the buffer.
+/// `IterationBuffer.append(IterationBuffer:D $buffer)`: answers the buffer.
 // Cost: O(a) amortized, a = elements appended.
 fn append(target: &Value, args: &[Value]) -> Answer {
     if let Some(refused) = refuse_opaque(target, ELEMS) {
         return Some(Err(refused));
     }
-    let appended = argument_items(&args[0]);
+    let appended = match argument_items(&args[0]) {
+        Ok(items) => items,
+        Err(err) => return Some(Err(err)),
+    };
     let done = edit(target, |items| items.extend(appended))?;
     Some(done.map(|()| target.clone()))
 }
 
-/// `IterationBuffer.prepend(@values)`: answers the buffer.
+/// `IterationBuffer.prepend(IterationBuffer:D $buffer)`: answers the buffer.
 // Cost: O(a) amortized, a = elements prepended.
 fn prepend(target: &Value, args: &[Value]) -> Answer {
     if let Some(refused) = refuse_opaque(target, POSITIONAL) {
         return Some(Err(refused));
     }
-    let done = edit_front(target, argument_items(&args[0]))?;
+    let prepended = match argument_items(&args[0]) {
+        Ok(items) => items,
+        Err(err) => return Some(Err(err)),
+    };
+    let done = edit_front(target, prepended)?;
     Some(done.map(|()| target.clone()))
 }
 
