@@ -55,7 +55,7 @@ pub(crate) use native_backed_class::box_native_backing;
 pub(crate) use role_candidate::role_candidate_type_name;
 pub(in crate::runtime) use signature::{
     bind_named_rename_sub_signature, bind_sub_signature_from_value,
-    collect_nested_named_alias_keys, encode_slurpy_rw_param, indexed_varref_from_value,
+    collect_nested_named_alias_keys, nested_named_alias_has_key, encode_slurpy_rw_param, indexed_varref_from_value,
     is_named_rename_sub_signature, sigilless_alias_key, sigilless_readonly_key,
     sub_signature_matches_value, sub_signature_target_from_remaining_args, varref_from_value,
 };

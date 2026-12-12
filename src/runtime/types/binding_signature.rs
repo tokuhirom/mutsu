@@ -4821,9 +4821,7 @@ impl Interpreter {
                         // so a caller key at any level is recognized.
                         if pd.named_alias
                             && let Some(sub_params) = &pd.sub_signature
-                            && collect_nested_named_alias_keys(sub_params)
-                                .iter()
-                                .any(|k| k == key)
+                            && nested_named_alias_has_key(sub_params, key.as_str())
                         {
                             return true;
                         }
