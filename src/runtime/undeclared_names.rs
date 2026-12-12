@@ -73,6 +73,8 @@ impl<'ast> Visit<'ast> for UnseenImports {
         match stmt {
             Stmt::Use { module, .. } if !use_imports_terms(module) || self.depth > 0 => {}
             Stmt::Use { .. } | Stmt::Need { .. } | Stmt::Import { .. } => self.found = true,
+            // A language version brings in the names of its revision.
+            Stmt::LanguageVersion { .. } if self.depth == 0 => self.found = true,
             Stmt::SubDecl {
                 name_expr: Some(_), ..
             } => self.found = true,
@@ -111,8 +113,11 @@ impl Interpreter {
         // A statement list a `use` imports into is not judged: the import is
         // lexical to it (#13441).
         let opaque = |body: &[Stmt]| {
-            body.iter()
-                .any(|stmt| matches!(stmt, Stmt::Use { module, .. } if use_imports_terms(module)))
+            body.iter().any(|stmt| match stmt {
+                Stmt::Use { module, .. } => use_imports_terms(module),
+                Stmt::LanguageVersion { .. } => true,
+                _ => false,
+            })
         };
         self.undeclared_names_in(stmts, &declared, true, true, Some(&opaque))
     }

@@ -62,8 +62,9 @@ impl Interpreter {
         Some(Value::array(results))
     }
 
-    /// `Mu.does($type)` of a mixin: an enum value, a curried role or a role
-    /// mixed in, else the inner value's own type check. `None` when `target`
+    /// `Mu.does($type)` of a mixin: a curried role or a role mixed in, else
+    /// the inner value's own type check (a value argument stands for its
+    /// type). `None` when `target`
     /// is not a mixin.
     // Cost: O(r + t), r = keys of the mixin, t = the type check of the
     // inner value.
@@ -71,15 +72,19 @@ impl Interpreter {
         let ValueView::Mixin(_, mixins) = target.view() else {
             return None;
         };
+        // A key naming a mixed-in enum VALUE (`7 but Red` stores `Color =>
+        // Red`) is the value's accessor, not a role: the mixin does not do the
+        // enum's type (rakudo: `(7 but Red).does(Color)` is False).
+        let mixes_role = |name: &str| {
+            mixins.get(name).is_some_and(|v| {
+                !matches!(v.view(), ValueView::Enum { enum_type, .. } if enum_type.resolve() == name)
+            })
+        };
         let does = match arg.view() {
-            ValueView::Enum {
-                enum_type,
-                key: probe_key,
-                ..
-            } => matches!(
-                mixins.get(&enum_type.resolve()).map(Value::view),
-                Some(ValueView::Enum { key, .. }) if key == probe_key
-            ),
+            // An enum value stands for its type, as any value does (#20631).
+            ValueView::Enum { enum_type, .. } => {
+                self.type_matches_value(&enum_type.resolve(), target)
+            }
             ValueView::ParametricRole {
                 base_name,
                 type_args,
@@ -108,21 +113,19 @@ impl Interpreter {
             ValueView::Package(name) => {
                 let n = name.resolve();
                 let base = n.split('[').next().unwrap_or(&n);
-                mixins.contains_key(&n)
-                    || mixins.contains_key(base)
+                mixes_role(&n)
+                    || mixes_role(base)
                     || mixins.contains_key(MetaNs::Role.str_key_for_str(&n))
                     || mixins.contains_key(MetaNs::Role.str_key_for_str(base))
                     || self.type_matches_value(&n, target)
             }
-            ValueView::Str(name) => {
-                mixins.contains_key(name.as_str())
-                    || mixins.contains_key(MetaNs::Role.str_key_for_str(name.as_str()))
-                    || self.type_matches_value(&name, target)
-            }
             ValueView::Instance { class_name, .. } => {
                 self.type_matches_value(&class_name.resolve(), target)
             }
-            _ => self.type_matches_value(&arg.to_string_value(), target),
+            // Any other value stands for its type, a string included: `Mu.does`
+            // never looks a role up by name (rakudo: `(42 but R).does("R")` is
+            // False, `.does(42)` asks about `Int`) (#20631).
+            _ => self.type_matches_value(crate::runtime::value_type_name(arg), target),
         };
         Some(Value::truth(does))
     }

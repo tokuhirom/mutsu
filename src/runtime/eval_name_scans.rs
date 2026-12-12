@@ -434,11 +434,7 @@ impl Interpreter {
     ) -> Vec<(String, i64)> {
         let revision_6e = crate::parser::current_language_version().starts_with("6.e")
             || stmts.iter().any(|stmt| {
-                matches!(
-                    stmt,
-                    Stmt::Use { module, arg: Some(Expr::Literal(version)), .. }
-                        if module == "v6" && version.to_string_value().starts_with("6.e")
-                )
+                matches!(stmt, Stmt::LanguageVersion { version } if version.starts_with("6.e"))
             });
         let mut scan = UndeclaredName {
             interp: self,

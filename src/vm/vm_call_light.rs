@@ -1200,7 +1200,7 @@ impl Interpreter {
             let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
             let mut result = Ok(());
             let mut explicit_return: Option<Value> = None;
-            let mut explicit_from_method = false;
+            let mut explicit_origin = crate::value::ReturnOrigin::Routine;
             let mut fail_bypass = false;
             let polls = crate::vm::vm_poll::DispatchPolls::enter(&cf.code);
             let frame_caller_code = self.current_code;
@@ -1265,7 +1265,7 @@ impl Interpreter {
                                 break;
                             }
                         }
-                        explicit_from_method = e.from_method_return();
+                        explicit_origin = e.return_origin();
                         let ret_val = e.return_value.unwrap();
                         explicit_return = Some(ret_val.clone());
                         self.stack.truncate(saved_stack_depth);
@@ -1305,9 +1305,9 @@ impl Interpreter {
             if task_frame {
                 self.leave_task_frame(&result);
             }
-            (result, explicit_return, fail_bypass, explicit_from_method)
+            (result, explicit_return, fail_bypass, explicit_origin)
         }));
-        let (result, explicit_return, fail_bypass, explicit_from_method) = match body_outcome {
+        let (result, explicit_return, fail_bypass, explicit_origin) = match body_outcome {
             Ok(triple) => triple,
             Err(panic_payload) => {
                 // Restore every piece of caller-side state this function
@@ -1452,7 +1452,7 @@ impl Interpreter {
             &explicit_return,
             &ret_val,
             fail_bypass,
-            explicit_from_method,
+            explicit_origin,
         )?;
 
         // ADR-20111: the body returned a parameter bare under an owed site;
@@ -1490,7 +1490,7 @@ impl Interpreter {
         explicit_return: &Option<Value>,
         ret_val: &Value,
         fail_bypass: bool,
-        explicit_from_method: bool,
+        explicit_origin: crate::value::ReturnOrigin,
     ) -> Result<Option<Value>, RuntimeError> {
         // A definite constant return spec (`--> Nil`, `--> True`, `--> 42`,
         // #9074) is not a type check: mirror `finalize_return_with_spec`'s
@@ -1506,11 +1506,14 @@ impl Interpreter {
                 // Only `27.return` checks the pinned value; a `return 27`
                 // from a nested block returns its own argument (rakudo's
                 // `return` sub never checks), see `finalize_return_with_spec`.
-                Some(v) if !v.is_nil() && explicit_from_method => {
+                Some(v) if !v.is_nil() && explicit_origin == crate::value::ReturnOrigin::Method => {
                     let spec = cf.return_type.as_deref().unwrap_or("Nil");
                     return Err(self.malformed_return_value_error(v, spec));
                 }
-                Some(v) if !v.is_nil() => None,
+                // A nested `return` hands back its own `Nil` too (#20539).
+                Some(v) if !v.is_nil() || explicit_origin == crate::value::ReturnOrigin::Nested => {
+                    None
+                }
                 Some(_) => Some(konst.clone()),
                 None => {
                     self.sink_for_definite_return(ret_val)?;

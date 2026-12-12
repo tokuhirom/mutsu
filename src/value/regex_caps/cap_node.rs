@@ -367,6 +367,9 @@ pub(crate) struct CapChildren {
     /// $!inv = True }` stored. `None` for the (overwhelming) invocation that
     /// never touched one.
     pub(crate) cursor: Option<Value>,
+    /// The actual Match returned by a grammar method, with its own subject and
+    /// capture tree. Its actions have already been handled by that parse.
+    pub(crate) returned_match: Option<Value>,
     /// The cursor position (`.pos`) when a `)>` marker narrowed `.to` short
     /// of it; `None` when `.pos` is `.to`.
     pub(crate) pos: Option<usize>,
@@ -438,11 +441,12 @@ impl RegexCaptures {
         self.positional
             .truncate(PosSlot::bound_len(&self.positional));
         let (sym, action_name) = (self.sym(), self.action_name());
-        let (capture_alias_map, regex_vars, cursor, cursor_span) = match rare {
+        let (capture_alias_map, regex_vars, cursor, returned_match, cursor_span) = match rare {
             Some(rare) => (
                 rare.capture_alias_map,
                 rare.regex_vars,
                 rare.cursor,
+                rare.returned_match,
                 rare.cursor_span,
             ),
             None => Default::default(),
@@ -451,10 +455,15 @@ impl RegexCaptures {
         let pos = cursor_span
             .map(|(_, end)| end)
             .filter(|&end| end != self.to);
+        let reduced = ReducedFlag::default();
+        if returned_match.is_some() {
+            reduced.set();
+        }
         let has_children = !self.named.is_empty()
             || !capture_alias_map.is_empty()
             || !self.positional.is_empty()
             || cursor.is_some()
+            || returned_match.is_some()
             || pos.is_some()
             || regex_vars.as_ref().is_some_and(|vars| !vars.is_empty());
         let children = has_children.then(|| {
@@ -464,6 +473,7 @@ impl RegexCaptures {
                 positional: self.positional,
                 regex_vars: regex_vars.map(Arc::unwrap_or_clone).unwrap_or_default(),
                 cursor,
+                returned_match,
                 pos,
                 actions: None,
             })
@@ -476,7 +486,7 @@ impl RegexCaptures {
             made: MadeCell::new(self.ast),
             children,
             match_memo: MatchMemo::default(),
-            reduced: ReducedFlag::default(),
+            reduced,
         }
     }
 }

@@ -1313,6 +1313,20 @@ impl Registry {
             .and_then(|entry| entry.proto.clone())
     }
 
+    /// Whether `(owner, name)` declares a public non-multi (`only`) method,
+    /// which overrides a proto inherited from further up the MRO.
+    // Cost: O(c), c = candidates in the row.
+    pub(crate) fn has_only_method_sym(&self, owner: Symbol, name: Symbol) -> bool {
+        self.method_entries
+            .get(&MethodEntryKey { owner, name })
+            .is_some_and(|entry| {
+                entry
+                    .user_candidates
+                    .iter()
+                    .any(|m| !m.is_multi && !m.is_private)
+            })
+    }
+
     /// Whether the proto of `(class_name, method_name)` carries
     /// `is hidden-from-backtrace` (see `MethodEntry::proto_hidden_from_backtrace`).
     // Cost: O(1).

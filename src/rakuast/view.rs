@@ -254,9 +254,12 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             super::regex_declaration::retain_source(&mut declaration, body);
             Ok(Some(statement_expression(declaration)))
         }
-        // `use` / `no` statements: `RakuAST::Pragma`, `Statement::Use` or
-        // `Statement::LanguageVersion`. The `if` distribution's condition is
-        // source provenance: the visible RakuAST use node omits it.
+        Stmt::LanguageVersion { version } => {
+            Ok(Some(super::use_stmt::view_language_version(version)))
+        }
+        // `use` / `no` statements: `RakuAST::Pragma` or `Statement::Use`. The
+        // `if` distribution's condition is source provenance: the visible
+        // RakuAST use node omits it.
         Stmt::Use { .. } => super::use_stmt::view_use_stmt(names, stmt).map(Some),
         // `need Module;` / `import Module :tag;`.
         Stmt::Need { module } => Ok(Some(super::use_stmt::view_need(module))),

@@ -140,6 +140,7 @@ impl Value {
                 positional: positional.to_vec(),
                 regex_vars: regex_vars.clone(),
                 cursor,
+                returned_match: None,
                 pos: None,
                 actions: None,
             })

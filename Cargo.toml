@@ -47,7 +47,7 @@ autotests = false
 # Empty: an embedder opts in to what it needs. The `mutsu` binary's features
 # are chosen by `crates/mutsu-cli` (native, jit, jemalloc).
 default = []
-native = ["rustyline", "libc", "libloading", "libffi", "stacker"]
+native = ["rustyline", "libloading", "libffi", "stacker"]
 # The JS clock bridge of a wasm32 build (`thread_compat::js_epoch_secs`). The
 # `wasm_bindgen` entry points themselves live in `crates/mutsu-wasm`.
 wasm = ["wasm-bindgen"]
@@ -119,9 +119,6 @@ num-integer = "0.1"
 unicode-normalization = "0.1"
 # KEEP (b): REPL line editing (native only).
 rustyline = { version = "19", optional = true }
-# KEEP (b): POSIX calls: signals, processes, file locks, localtime, user/group
-# lookup, uname (native only).
-libc = { version = "0.2", optional = true }
 # KEEP (b): runs a call on a freshly mapped stack segment, so a user thread
 # starts on a small stack and grows only as deep as it recurses (ADR-17392).
 # rust-lang's own crate (rustc uses it); pulls in `psm` (a build script and a
@@ -178,6 +175,14 @@ cranelift-module = { version = "0.138", optional = true }
 cranelift-native = { version = "0.138", optional = true }
 
 # jemalloc (ADR-19198) is the binary's allocator: `crates/mutsu-cli` depends on it.
+
+# KEEP (b): POSIX calls: signals, processes, file locks, sockets, localtime,
+# user/group lookup, uname. Not behind `native`: the code that calls it is
+# gated on `cfg(unix)` (a target, not a feature), so the library with no
+# features -- what an embedder gets (ADR-20842 D3) -- needs it too (#21131).
+# Every target but wasm32, so a non-unix native build keeps it as before.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 # Used only by `builtins::unicode_name_gen` to (re)generate and verify the

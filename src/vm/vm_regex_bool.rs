@@ -9,8 +9,9 @@
 //! and a rebind (a `for` loop, a routine's own `$_`) is not; any other regex
 //! falls back to the `$_` visible where it is boolified.
 //!
-//! Every boolification site — `?$re` / `if $re` (`eval_truthy`), `$re.Bool` /
-//! `$re.so` through either method-call opcode — goes through
+//! Every boolification site — `?$re` / `if $re` (`eval_truthy`), and the
+//! `Regex.Bool` method row (`method_table::instances::regex_bool`) that
+//! `$re.Bool` / `$re.so` reach — goes through
 //! [`Interpreter::regex_bool`], so they cannot disagree about which topic wins.
 
 use crate::runtime::Interpreter;
@@ -110,24 +111,6 @@ impl Interpreter {
         {
             self.write_self_attr_cell(&source_name, val.clone());
         }
-    }
-
-    /// The `$re.Bool` / `$re.so` method forms, shared by `CallMethod` and
-    /// `CallMethodMut`. `None` when `method`/`target` is not that call.
-    // Cost: O(m), m = one regex match against the topic (O(1) when declined).
-    pub(crate) fn try_regex_bool_method(
-        &mut self,
-        target: &Value,
-        method: &str,
-        args: &[Value],
-    ) -> Option<Value> {
-        if !matches!(method, "Bool" | "so")
-            || !args.is_empty()
-            || !Self::is_boolifying_regex(target)
-        {
-            return None;
-        }
-        Some(Value::truth(self.regex_bool(target, false)))
     }
 
     /// The `.Bool` / `.so` / `.not` method forms on a `gather` Seq, shared by
