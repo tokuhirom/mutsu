@@ -115,7 +115,7 @@ impl Interpreter {
             _ => match (elem.view(), endpoint.view()) {
                 (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
                 // `Str.ACCEPTS`: a Str endpoint compares the element's string form.
-                (_, ValueView::Str(b)) => *b == elem.to_string_value(),
+                (_, ValueView::Str(b)) => **b == elem.to_string_value(),
                 _ => elem == endpoint,
             },
         }
