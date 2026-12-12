@@ -42,6 +42,15 @@ impl Interpreter {
         spelling: &str,
         frame: &[(String, String)],
     ) -> Option<String> {
+        self.declared_type_alias_target_inner(spelling, frame, true)
+    }
+
+    fn declared_type_alias_target_inner(
+        &self,
+        spelling: &str,
+        frame: &[(String, String)],
+        direct_subset: bool,
+    ) -> Option<String> {
         let (base, smiley) = crate::runtime::types::strip_type_smiley(spelling);
         // `CArray[int32]` / `Pointer[void]`: the base and each type argument
         // are looked up where the routine is declared, like any other type.
@@ -54,10 +63,13 @@ impl Interpreter {
             {
                 return None;
             }
-            let new_head = self.declared_type_alias_target_with(&head, frame);
+            // Keep lexical subset arguments as source names. The user
+            // parameterization resolves them in the declaring scope and
+            // reflection looks up its result by this constraint spelling.
+            let new_head = self.declared_type_alias_target_inner(&head, frame, false);
             let new_args: Vec<Option<String>> = args
                 .iter()
-                .map(|a| self.declared_type_alias_target_with(a, frame))
+                .map(|a| self.declared_type_alias_target_inner(a, frame, false))
                 .collect();
             if new_head.is_none() && new_args.iter().all(Option::is_none) {
                 return None;
@@ -91,7 +103,8 @@ impl Interpreter {
         // Preserve subset identity across signature reflection: a lexical
         // subset's predicate and HOW live under its declaration-site key.
         // Other lexical types still resolve by their source spelling.
-        if (target.contains('\u{0}') && !self.registry().subsets.contains_key(&target))
+        if (target.contains('\u{0}')
+            && !(direct_subset && self.registry().subsets.contains_key(&target)))
             || !(self.has_type(&target)
                 || self.native_decl(&target).is_some()
                 || crate::runtime::utils::is_known_type_constraint(&target)
