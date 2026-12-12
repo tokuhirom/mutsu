@@ -116,6 +116,8 @@ pub(crate) fn slang_hook_rule(name: &str) -> Option<&'static str> {
     match name {
         "sigilless-variable" => return Some("sigilless-variable"),
         "pointy-block-starter" => return Some("pointy-block-starter"),
+        "identifier" => return Some("identifier"),
+        "name" => return Some("name"),
         _ => {}
     }
     let (category, rest) = name.split_once(":sym<")?;
@@ -142,46 +144,15 @@ pub(crate) fn slang_hook_rule(name: &str) -> Option<&'static str> {
 /// matters to the parser: `sigilless-variable`, which rakudo's
 /// `variable-declarator` tries for a name with no sigil (Slang::Nogil,
 /// Slang::Emoji), and `pointy-block-starter`, which opens a pointy block
-/// (Slang::Lambda's `λ`). The host answers where it ends, not a node.
+/// (Slang::Lambda's `λ`), and `identifier` / `name`, which a declaration or a
+/// bareword term is named with (Slangify's Piersing fixture lets them end in
+/// `?` / `!`). The host answers where it ends, not a node.
 // Cost: O(1).
 pub(crate) fn slang_lexeme_rule(name: &str) -> bool {
-    matches!(name, "sigilless-variable" | "pointy-block-starter")
-}
-
-/// How `input` starts a pointy block: whether it is the read-write form and
-/// the byte length of the starter. Beyond the built-in `<->` and `->`, a
-/// slang's `pointy-block-starter` token (Slang::Lambda's `λ`) runs on the slang
-/// host, which answers where its match ends. As in rakudo, only `<->` is the
-/// read-write form.
-// Cost: O(1) for the built-ins and with no slang token; otherwise O(r), r =
-// registered hook rules, plus the host's run where the token's first
-// characters admit `input`.
-pub(crate) fn pointy_starter(input: &str) -> Result<Option<(bool, usize)>, PError> {
-    if input.starts_with("<->") {
-        return Ok(Some((true, 3)));
-    }
-    if input.starts_with("->") {
-        return Ok(Some((false, 2)));
-    }
-    // Every term position asks: with no slang token, answer at once, ahead of
-    // the memo table.
-    let any = HOOKS.with(|h| {
-        h.borrow()
-            .rules
-            .iter()
-            .any(|r| r.rule == "pointy-block-starter")
-    });
-    if !any {
-        return Ok(None);
-    }
-    match run_category(&["pointy-block-starter"], input) {
-        None => Ok(None),
-        Some(Ok((rest, _))) => {
-            let len = input.len() - rest.len();
-            Ok((len > 0).then(|| (&input[..len] == "<->", len)))
-        }
-        Some(Err(e)) => Err(e),
-    }
+    matches!(
+        name,
+        "sigilless-variable" | "pointy-block-starter" | "identifier" | "name"
+    )
 }
 
 /// The characters a token body written as an alternation of quoted literals
@@ -530,7 +501,10 @@ pub(in crate::parser) fn take_wrapper_back_call() -> bool {
 /// after the first one that matches and the node its action attached. `None`: no
 /// hook applies here (no slang, or no candidate matched).
 // Cost: O(1) with no hook registered; otherwise the slang's own run.
-fn run_category<'a>(category: &[&str], input: &'a str) -> Option<Result<(&'a str, Value), PError>> {
+pub(super) fn run_category<'a>(
+    category: &[&str],
+    input: &'a str,
+) -> Option<Result<(&'a str, Value), PError>> {
     // With no hook registered (no slang in force) there is no candidate to
     // run: answer before hashing the position for the memo, which every
     // statement and term position of an ordinary unit would otherwise pay.
@@ -674,26 +648,6 @@ pub(in crate::parser) fn trait_mod_hook(input: &str) -> Option<PError> {
             input,
         ),
     })
-}
-
-/// The byte length of the variable name a slang's `sigilless-variable` token
-/// matches at the start of `input`, where a declaration's name stands
-/// (`my NAME`, `my Int NAME`). `Ok(None)`: no slang overrides the token, or it
-/// does not match here. The token runs on the slang host with rakudo's
-/// `$*IN-DECL` (`variable`), so a slang that refuses its keywords there
-/// (Slang::Nogil's `check-keywords`) does so itself.
-// Cost: O(r), r = registered hook rules (none without a slang); plus
-// [`run_category`] when the token is overridden.
-pub(crate) fn sigilless_variable_len(input: &str) -> Result<Option<usize>, PError> {
-    let any = HOOKS.with(|h| h.borrow().rules.iter().any(|r| slang_lexeme_rule(&r.rule)));
-    if !any {
-        return Ok(None);
-    }
-    match run_category(&["sigilless-variable"], input) {
-        None => Ok(None),
-        Some(Ok((rest, _))) => Ok((rest.len() < input.len()).then(|| input.len() - rest.len())),
-        Some(Err(e)) => Err(e),
-    }
 }
 
 /// Whether a slang added any `routine-declarator` production.
@@ -907,3 +861,7 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
 #[cfg(test)]
 #[path = "slang_hooks_tests.rs"]
 mod prefix_tests;
+
+#[path = "slang_lexemes.rs"]
+mod lexemes;
+pub(crate) use lexemes::{NameSite, extend_slang_name, pointy_starter, sigilless_variable_len};

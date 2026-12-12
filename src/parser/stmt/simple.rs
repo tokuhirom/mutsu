@@ -106,9 +106,8 @@ pub(crate) use registry::{
 };
 pub(crate) use registry::{record_unit_sub_source, unit_sub_source};
 pub(crate) use slang_modes::{
-    RECOGNIZED_PRODUCTION_OVERRIDES, SlangModes, apply_slang_rule_override,
-    consume_slang_ident_trailing_punct, set_slang_modes, slang_modes, slang_spaced_call,
-    slang_spaced_methodop, slang_use_if_adverb,
+    RECOGNIZED_PRODUCTION_OVERRIDES, SlangModes, apply_slang_rule_override, set_slang_modes,
+    slang_modes, slang_spaced_call, slang_spaced_methodop, slang_use_if_adverb,
 };
 
 // `pub(super)` re-exports.
@@ -186,18 +185,19 @@ pub(in crate::parser) use registry::{
     register_user_sub, register_user_test_assertion_sub, reset_user_subs, resolve_op_precedence,
     restore_declare_keywords, set_eval_language_version_preseed,
 };
+pub(crate) use slang_hooks::{
+    NameSite, extend_slang_name, parse_slang_arglist, parse_slang_for_expr,
+    parse_slang_pointy_block, parse_slang_shim_production, parse_slang_signature,
+    parse_slang_statementlist, parse_slang_trait, parse_slang_variable, pointy_starter,
+    run_slang_action, run_slang_action_at, slang_action_activator, slang_action_rule,
+    slang_hook_rule, slang_host_wrapped_rule, slang_lexeme_rule, slang_overrides_action,
+    slang_wrapper_rule, statement_action_keyword,
+};
 pub(in crate::parser) use slang_hooks::{
     hooks_snapshot, note_slang_activation, numish_hook, register_action, register_hook,
     register_wrapper, restore_hooks, set_activator, set_host as set_slang_host,
     sigilless_variable_len, statement_control_hook, statementlist_wrapper, take_wrapper_back_call,
     term_hook, trait_mod_hook,
-};
-pub(crate) use slang_hooks::{
-    parse_slang_arglist, parse_slang_for_expr, parse_slang_pointy_block,
-    parse_slang_shim_production, parse_slang_signature, parse_slang_statementlist,
-    parse_slang_trait, parse_slang_variable, pointy_starter, run_slang_action, run_slang_action_at,
-    slang_action_activator, slang_action_rule, slang_hook_rule, slang_host_wrapped_rule,
-    slang_lexeme_rule, slang_overrides_action, slang_wrapper_rule, statement_action_keyword,
 };
 pub(crate) use slang_lang::{
     COMP_LANG_CLASS, LANG_ACTIVATIONS_ATTR, SlangUseSpec, decode_slang_activations,

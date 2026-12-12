@@ -485,15 +485,20 @@ pub(crate) fn parse_sub_name_inner(
     {
         return Ok(result);
     }
-    // Slang `identifier`/`name` override (ADR-0026 §2.3, Slangify's Piersing
-    // fixture): a sub-declaration name may end in a trailing `?`/`!`
-    // (`sub pass?(|c) {...}`). Not applied to operator-category names
-    // (`infix:<+>` etc.) — Piersing's override has no bearing on those.
+    // A slang's `name` / `identifier` token (Slangify's Piersing fixture) may
+    // read a longer declaration name (`sub pass?(|c) {...}`): it runs on the
+    // slang host. Not asked for an operator-category name (`infix:<+>`), whose
+    // symbol is no identifier.
     let mut base = base;
     let rest = if is_op_category {
         rest
     } else {
-        crate::parser::stmt::simple::consume_slang_ident_trailing_punct(&mut base, rest)
+        crate::parser::stmt::simple::extend_slang_name(
+            crate::parser::stmt::simple::NameSite::Declaration,
+            input,
+            &mut base,
+            rest,
+        )?
     };
     Ok((rest, base))
 }
