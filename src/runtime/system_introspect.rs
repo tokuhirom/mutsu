@@ -427,7 +427,8 @@ impl Interpreter {
     // Cost: O(1), one kill(2) syscall.
     pub(super) fn send_signal(
         pid: i64,
-        #[cfg_attr(not(unix), allow(unused_variables))] signal: i64,
+        #[cfg_attr(not(all(unix, feature = "native")), allow(unused_variables))]
+        signal: i64,
     ) -> bool {
         if pid == 0 {
             return false;
