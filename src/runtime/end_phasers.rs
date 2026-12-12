@@ -210,9 +210,9 @@ impl Interpreter {
         let added: Vec<(Symbol, std::sync::Arc<crate::ast::FunctionDef>)> = self
             .routines()
             .functions
-            .iter_all()
+            .iter_materialized()
             .filter(|(key, def)| {
-                base.get(key)
+                base.get_materialized(**key)
                     .is_none_or(|old| !std::sync::Arc::ptr_eq(old, def))
             })
             .map(|(key, def)| (*key, def.clone()))

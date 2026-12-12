@@ -63,6 +63,10 @@ impl Interpreter {
         functions: &mut std::sync::Arc<crate::runtime::function_table::FunctionTable>,
         include_global_aliases: bool,
     ) {
+        let current = std::sync::Arc::clone(&self.routines().functions);
+        if current.has_pending() {
+            crate::runtime::cow_table_mut(functions).carry_pending_from(&current);
+        }
         if self.module.world.module_registered_functions.read().is_empty() {
             return;
         }

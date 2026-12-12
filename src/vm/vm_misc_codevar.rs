@@ -148,6 +148,10 @@ impl Interpreter {
         slot: Option<usize>,
     ) -> Result<(), RuntimeError> {
         let name = Self::const_str(code, name_idx);
+        // A `&name` read is a lookup of `name` (ADR-21203).
+        self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
+            code.const_sym(name_idx),
+        ));
         // `&DEFINITE`, `&WHAT`, ...: the setting routine's compiled `Sub`, made
         // on first use (ADR-20164).
         self.warm_setting_sub(name)?;
@@ -469,6 +473,7 @@ impl Interpreter {
                     Self::no_such_symbol_failure(&name)
                 }
             } else {
+                self.materialize_pending_for_indirect(&name);
                 loan_env!(self, resolve_indirect_type_name(&name))
             };
             self.stack.push(val);

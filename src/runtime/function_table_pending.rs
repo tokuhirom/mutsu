@@ -36,6 +36,9 @@ pub(crate) struct PendingRegistration {
     pub(crate) unit: Symbol,
     /// The registry key the declaration installs (`Pkg::name`).
     pub(crate) key: Symbol,
+    /// The module load the ops ran under (`module_load_stack`'s top): the
+    /// registration code reads "a module load is running" from it.
+    pub(crate) loading_module: Option<String>,
 }
 
 /// The cache-served mainline whose registrations defer while it runs.
@@ -85,6 +88,78 @@ impl FunctionTable {
     // Cost: O(1).
     pub(crate) fn get_materialized(&self, key: Symbol) -> Option<&Arc<crate::runtime::FunctionDef>> {
         self.map.get(&key)
+    }
+
+    /// Carry `other`'s pending registrations into this table where this table
+    /// neither has them pending nor has their key registered. A scope restore
+    /// puts back a table saved before a module load; what that load deferred
+    /// is module-owned, like the routines it registered, and must survive the
+    /// restore (ADR-21203 §2.3). Returns whether anything was carried.
+    // Cost: O(1) when `other` has nothing pending; otherwise O(p), p = its
+    // pending entries.
+    pub(crate) fn carry_pending_from(&mut self, other: &FunctionTable) -> bool {
+        let Some(theirs) = other.pending.as_ref() else {
+            return false;
+        };
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|ours| Arc::ptr_eq(ours, theirs))
+        {
+            return false;
+        }
+        let mut carried = false;
+        for (base, entries) in theirs.iter() {
+            for entry in entries {
+                if self.map.contains_key(&entry.key) || self.contains_key_or_pending(entry.key) {
+                    continue;
+                }
+                let pending = Arc::make_mut(self.pending.get_or_insert_with(Default::default));
+                pending.entry(*base).or_default().push(entry.clone());
+                carried = true;
+            }
+        }
+        if carried {
+            self.renew_version();
+        }
+        carried
+    }
+
+    /// Whether a pending registration installs a key directly under
+    /// `package` (`package::name`). Never true for `GLOBAL`: nothing
+    /// package-less defers (ADR-21203 §2.2).
+    // Cost: O(p), p = pending entries.
+    pub(crate) fn has_pending_under(&self, package: &str) -> bool {
+        self.pending_keys().any(|key| {
+            crate::qualified::package_parent(key).is_some_and(|parent| parent.as_str() == package)
+        })
+    }
+
+    /// Take the pending registrations that install a key directly under
+    /// `package`; see [`Self::has_pending_under`].
+    // Cost: O(p), p = pending entries.
+    pub(crate) fn take_pending_under(&mut self, package: &str) -> Vec<PendingRegistration> {
+        if !self.has_pending_under(package) {
+            return Vec::new();
+        }
+        let Some(pending) = self.pending.as_mut() else {
+            return Vec::new();
+        };
+        let map = Arc::make_mut(pending);
+        let mut taken = Vec::new();
+        for entries in map.values_mut() {
+            let (under, keep): (Vec<_>, Vec<_>) = std::mem::take(entries).into_iter().partition(|e| {
+                crate::qualified::package_parent(e.key).is_some_and(|p| p.as_str() == package)
+            });
+            *entries = keep;
+            taken.extend(under);
+        }
+        map.retain(|_, entries| !entries.is_empty());
+        if map.is_empty() {
+            self.pending = None;
+        }
+        self.renew_version();
+        taken
     }
 
     /// Whether `key` is registered or a pending registration will install it.

@@ -11,7 +11,9 @@ impl Interpreter {
     // O(k + t + c), k = interned names under the package (the package index),
     // t = registered classes, roles and package declarations.
     pub(crate) fn package_stash_value(&mut self, package: &str) -> Value {
-        // A stash lists every routine of the package (ADR-21203).
+        // A stash lists every routine of the package, and a member's code
+        // value captures the callees of its body, wherever they are
+        // (ADR-21203).
         self.materialize_all_pending();
         self.package_stash_value_with(package, false)
     }
@@ -22,8 +24,8 @@ impl Interpreter {
     // Cost: as `package_stash_value`.
     pub(crate) fn package_stash_value_ref(&self, package: &str) -> Value {
         debug_assert!(
-            !self.routines().functions.has_pending(),
-            "a `&self` stash read of {package:?} while registrations are deferred (ADR-21203)"
+            !self.routines().functions.has_pending_under(package),
+            "a `&self` stash read of {package:?} while its routines are deferred (ADR-21203)"
         );
         self.package_stash_value_with(package, false)
     }
@@ -33,7 +35,10 @@ impl Interpreter {
     /// (`.globalish-package<Pkg>`), which is the loaded module's own packages.
     // Cost: as `package_stash_value`.
     pub(crate) fn globalish_stash_value(&self) -> Value {
-        debug_assert!(!self.routines().functions.has_pending());
+        debug_assert!(
+            !self.routines().functions.has_pending(),
+            "the merged GLOBAL stash read while registrations are deferred (ADR-21203)"
+        );
         self.package_stash_value_with("GLOBAL", true)
     }
 
@@ -440,11 +445,15 @@ impl Interpreter {
         let functions: Vec<(Symbol, Arc<FunctionDef>)> = match &candidates {
             Some(names) => names
                 .iter()
-                .filter_map(|name| registry.functions.get(name).map(|def| (*name, def.clone())))
+                .filter_map(|name| {
+                    registry.functions.get_materialized(*name).map(|def| (*name, def.clone()))
+                })
                 .collect(),
+            // Pending keys are package-qualified and never under this
+            // package here (taken or asserted above), so they are not members.
             None => registry
                 .functions
-                .iter_all()
+                .iter_materialized()
                 .map(|(key, def)| (*key, def.clone()))
                 .collect(),
         };

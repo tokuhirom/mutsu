@@ -208,6 +208,8 @@ fn globalish_package(
     _named: Named<'_>,
 ) -> Answer {
     let symbols = attr(target, "globalish-symbols")?;
+    // The loaded units' merged stash lists their routines (ADR-21203).
+    interp.materialize_all_pending();
     let package = interp.make_globalish_package(symbols.as_ref());
     // A file-system unit's GLOBAL is the program's: the stash also names the
     // unit, so merging it publishes that unit's symbols (`merge_module_globalish`).

@@ -95,9 +95,10 @@ pub(crate) fn export_stash_entries(
     current: &FunctionTable,
     functions: &FunctionTable,
 ) -> Vec<(Symbol, Arc<FunctionDef>)> {
+    // `EXPORT::` keys: exported routines never defer (ADR-21203 §2.2).
     current
-        .iter_all()
-        .filter(|(key, _)| !functions.contains_key(key))
+        .iter_materialized()
+        .filter(|(key, _)| !functions.materialized_contains(**key))
         .filter(|(key, _)| {
             crate::qualified::package_ancestors(**key)
                 .any(|package| crate::qualified::last_segment(package) == crate::sym!("EXPORT"))

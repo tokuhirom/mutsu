@@ -266,7 +266,7 @@ impl Interpreter {
         let eval_main_keys: Vec<Symbol> = self
             .routines()
             .functions
-            .keys_all()
+            .keys_materialized()
             .filter(|key| {
                 let name = key.resolve();
                 (name == "GLOBAL::MAIN" || name.starts_with("GLOBAL::MAIN/"))

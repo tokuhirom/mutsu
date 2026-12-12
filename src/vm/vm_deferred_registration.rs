@@ -72,6 +72,7 @@ impl Interpreter {
         let code_arc = ctx.code.clone();
         let fns_arc = ctx.fns.clone();
         let unit = self.current_unit;
+        let loading_module = self.module.module_load_stack.last().cloned();
         let mut routines = self.routines_mut();
         let table = crate::runtime::cow_table_mut(&mut routines.functions);
         // A key the live table already has (a redeclaration, a re-load) keeps
@@ -86,6 +87,7 @@ impl Interpreter {
             package,
             unit,
             key,
+            loading_module,
         });
         drop(routines);
         // As the eager registration does: name-keyed memos of `base` go.
@@ -111,6 +113,40 @@ impl Interpreter {
         }
     }
 
+    /// Register every routine deferred directly under `package`.
+    // Cost: O(p), p = pending entries, plus each taken declaration's
+    // registration.
+    pub(crate) fn materialize_pending_under(&mut self, package: &str) {
+        if !self.routines().functions.has_pending() {
+            return;
+        }
+        let entries = {
+            let mut routines = self.routines_mut();
+            crate::runtime::cow_table_mut(&mut routines.functions).take_pending_under(package)
+        };
+        for entry in entries {
+            self.replay_pending_registration(entry);
+        }
+    }
+
+    /// Register what is deferred under every package an indirect name
+    /// (`::("A::B::c")`) walks through, whose stashes the lookup reads.
+    // Cost: O(1) when nothing is pending; otherwise O(s · p), s = the name's
+    // segments, p = pending entries.
+    pub(crate) fn materialize_pending_for_indirect(&mut self, name: &str) {
+        if !self.routines().functions.has_pending() {
+            return;
+        }
+        let mut end = 0;
+        while let Some(i) = name[end..].find("::") {
+            end += i;
+            if end > 0 {
+                self.materialize_pending_under(&name[..end]);
+            }
+            end += 2;
+        }
+    }
+
     /// Register every deferred routine.
     // Cost: O(1) when nothing is pending; otherwise every deferred
     // declaration's ordinary registration.
@@ -133,6 +169,10 @@ impl Interpreter {
         self.set_current_package_sym(entry.package);
         self.current_unit = entry.unit;
         self.module.registration_materializing += 1;
+        let loading = entry.loading_module.clone();
+        if let Some(module) = &loading {
+            self.module.module_load_stack.push(module.clone());
+        }
         for idx in &entry.ops {
             let result = self.exec_register_sub_op(&entry.code, *idx, &entry.fns);
             debug_assert!(
@@ -141,6 +181,9 @@ impl Interpreter {
                 entry.key,
                 result.err().map(|e| e.message)
             );
+        }
+        if loading.is_some() {
+            self.module.module_load_stack.pop();
         }
         self.module.registration_materializing -= 1;
         self.current_unit = saved_unit;
