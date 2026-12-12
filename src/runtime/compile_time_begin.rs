@@ -242,17 +242,17 @@ impl Interpreter {
                 if unit.inner_names.iter().any(|inner| inner == name) {
                     // A parameter holds its type object at BEGIN time; what
                     // the run writes to it is dropped (the call binds it). A
-                    // typed `&` one would hold a parameterized `Callable`.
-                    return match scope_var(name) {
+                    // typed `&` one holds a parameterized `Callable`.
+                    return matches!(
+                        scope_var(name),
                         Some(
                             crate::parser::ScopeVarReach::Plain(_)
-                            | crate::parser::ScopeVarReach::Typed(..)
-                            | crate::parser::ScopeVarReach::Defaulted(..)
-                            | crate::parser::ScopeVarReach::Constant(_),
-                        ) => true,
-                        Some(crate::parser::ScopeVarReach::Param(ty)) => !(name.starts_with('&') && ty.is_some()),
-                        _ => false,
-                    };
+                                | crate::parser::ScopeVarReach::Typed(..)
+                                | crate::parser::ScopeVarReach::Defaulted(..)
+                                | crate::parser::ScopeVarReach::Constant(_)
+                                | crate::parser::ScopeVarReach::Param(_)
+                        )
+                    );
                 }
                 return unit.vars.iter().any(|(var, _)| var == name);
             }
@@ -888,6 +888,15 @@ impl Interpreter {
                                 None if name.starts_with('&') => {
                                     Value::package(crate::symbol::Symbol::intern("Callable"))
                                 }
+                                // A typed one holds the parameterized
+                                // `Callable` (`Callable[Int]` for `Int &cb`),
+                                // a smiley kept (`Callable[Str:D]`).
+                                Some(ty) if name.starts_with('&') => Value::parametric_role(
+                                    crate::symbol::Symbol::intern("Callable"),
+                                    vec![Value::package(crate::symbol::Symbol::intern(
+                                        ty.split(['(', '[']).next().unwrap_or(ty),
+                                    ))],
+                                ),
                                 _ if !name.starts_with(['@', '%']) => {
                                     Self::param_begin_time_value(type_constraint.as_deref())
                                 }
