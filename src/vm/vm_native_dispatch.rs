@@ -469,10 +469,9 @@ impl Interpreter {
             && args
                 .iter()
                 .any(|arg| matches!(arg.view(), ValueView::Instance { .. }))
+            && let Some(result) = self.sum_with_instance_args(name_sym, args)
         {
-            if let Some(result) = self.sum_with_instance_args(name_sym, args) {
-                return Some(result);
-            }
+            return Some(result);
         }
         if args
             .iter()
