@@ -54,6 +54,16 @@ impl Interpreter {
         self.env.insert("*REPO".to_string(), head);
     }
 
+    /// Make the current head process-wide, as rakudo's `use-repository`
+    /// binds `PROCESS::<$REPO>`: a repository a routine installs (FindBin::libs'
+    /// `EXPORT`) outlives the routine's frame.
+    // Cost: O(1).
+    pub(crate) fn publish_repo_chain_head(&mut self) {
+        if let Some(head) = self.repo_chain_head() {
+            self.publish_process_dynamic("*REPO", head);
+        }
+    }
+
     /// The links module resolution searches, head first. The default head
     /// (not a search location) is left out, and the walk stops at the
     /// bundled batteries, which `resolve_module_path` searches as the

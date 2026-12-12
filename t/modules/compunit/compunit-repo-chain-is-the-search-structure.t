@@ -1,7 +1,7 @@
 use v6;
 use Test;
 
-plan 5;
+plan 6;
 
 # `$*REPO`'s chain of repository objects is the module search structure
 # (ADR-20604): a link a program takes off the chain is no longer searched,
@@ -39,4 +39,18 @@ is ::('Other20604')::('&which')(), 'b', 'the bound head is searched';
 # The core modules (mutsu's bundled batteries) stay at the chain's tail.
 lives-ok { require ::('Pod::To::Text') }, 'the core modules stay reachable at the tail';
 
+PROCESS::<$REPO> := $saved;
+
+# A repository a routine installs outlives the routine's frame.
+my $c = $root.add('c');
+$c.mkdir;
+$c.add('SubRepo20604.rakumod').spurt:
+    "unit module SubRepo20604;\nour sub which() \{ 'c' \}\n";
+sub install() {
+    CompUnit::RepositoryRegistry.use-repository(
+        CompUnit::Repository::FileSystem.new(:prefix($c.absolute)));
+}
+install();
+require ::('SubRepo20604');
+is ::('SubRepo20604')::('&which')(), 'c', 'use-repository in a routine changes $*REPO for good';
 PROCESS::<$REPO> := $saved;
