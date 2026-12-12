@@ -65,8 +65,10 @@ impl Source {
             Source::Iterator { iterable } => {
                 VIA_ITERATOR.contains(&method) || (*iterable && method == "flat")
             }
+            // `Any.iterator` is `self.list.iterator`.
             Source::List => {
-                VIA_ITERATOR.contains(&method)
+                method == "iterator"
+                    || VIA_ITERATOR.contains(&method)
                     || VIA_LIST.contains(&method)
                     || PAYLOAD_LIST_METHODS.contains(&method)
             }
@@ -144,7 +146,10 @@ impl Interpreter {
     /// ([`Self::own_iteration_view`] answers it) and no native entry may.
     // Cost: O(m) name scan plus memoized method probes, m = names in the two sets.
     pub(crate) fn buf_own_list_reads(&mut self, target: &Value, method: &str) -> bool {
-        if !VIA_ITERATOR.contains(&method) && !VIA_LIST.contains(&method) && method != "flat" {
+        if !VIA_ITERATOR.contains(&method)
+            && !VIA_LIST.contains(&method)
+            && !matches!(method, "flat" | "iterator")
+        {
             return false;
         }
         let Some((class, _)) = crate::value::value_buf::buf_target(target) else {
@@ -170,7 +175,7 @@ impl Interpreter {
         if !VIA_ITERATOR.contains(&method)
             && !VIA_LIST.contains(&method)
             && !PAYLOAD_LIST_METHODS.contains(&method)
-            && method != "flat"
+            && !matches!(method, "flat" | "iterator")
         {
             return None;
         }
