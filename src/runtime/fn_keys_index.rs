@@ -207,7 +207,7 @@ impl Interpreter {
             functions
                 .keys_all()
                 .filter(|key| !before.contains(*key))
-                .chain(before.iter().filter(|key| !functions.contains_key(*key)))
+                .chain(before.iter().filter(|key| !functions.contains_key(key)))
                 .copied()
                 .collect()
         };

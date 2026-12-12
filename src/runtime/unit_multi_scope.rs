@@ -90,7 +90,7 @@ impl Interpreter {
                     .filter(|(key, def)| {
                         key.as_str().starts_with("GLOBAL::")
                             && !Self::is_export_routine_key(key.as_str())
-                            && !before_body.get(*key).is_some_and(|old| Arc::ptr_eq(old, def))
+                            && !before_body.get(key).is_some_and(|old| Arc::ptr_eq(old, def))
                     })
                     .map(|(key, def)| (*key, def.clone()))
                     .collect();
