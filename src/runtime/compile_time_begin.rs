@@ -788,9 +788,11 @@ impl Interpreter {
         // the containers it ran against, ahead of its declaration, so a
         // closure it leaves may capture one.)
         let copies: Vec<String> = pad_vars.iter().filter(|name| scope_copy(name)).cloned().collect();
+        // Read from the lowered fragment: the analysis compiles each closure
+        // on its own, and the parser's tree still holds `Expr::Ast` nodes
+        // only the lowering resolves (#21117).
         if !copies.is_empty()
-            && let Stmt::Phaser { body, .. } = begin
-            && crate::runtime::begin_prologue::closure_captures_any(body, &copies)
+            && crate::runtime::begin_prologue::closure_captures_any(&program, &copies)
         {
             drop(suspended);
             return not_taken("a closure keeps a parse-time copy of a block variable");
