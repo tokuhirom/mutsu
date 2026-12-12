@@ -174,6 +174,9 @@ pub(crate) struct SigParam {
     pub(crate) where_constraint: Option<Box<Expr>>,
     pub(crate) default_expr: Option<Box<Expr>>,
     pub(crate) literal_value: Option<Value>,
+    /// A type spelling that resolved to a constant value in the declaring scope.
+    #[serde(skip)]
+    pub(crate) resolved_value_constraint: Option<Value>,
     pub(crate) named_names: Vec<String>,
 }
 
@@ -856,6 +859,7 @@ pub(crate) fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
         where_constraint: p.where_constraint.clone(),
         default_expr: p.default.as_ref().map(|e| Box::new(e.clone())),
         literal_value: p.literal_value.clone(),
+        resolved_value_constraint: None,
         named_names,
     }
 }
@@ -1144,6 +1148,12 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
         // Builtin subsets resolve unconditionally; user-declared subsets
         // resolve when `interp` is available (not the case for parse-time
         // signature literals, which leave the subset name unresolved).
+        Some(_)
+            if let Some(ValueView::Instance { class_name, .. }) =
+                p.resolved_value_constraint.as_ref().map(Value::view) =>
+        {
+            Value::Package(class_name)
+        }
         Some(t) => {
             // `.type` is the nominal type; a definedness smiley is reported
             // by `.modifier` instead (rakudo: `sub f(Mem:D $x)` has `.type`
@@ -1327,11 +1337,11 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     {
         constraint_items.push(Value::Package(Symbol::intern(t)));
     }
-    if let Some(value) = p
-        .type_constraint
-        .as_deref()
-        .and_then(|t| parameterization_constraint(t, interp))
-    {
+    if let Some(value) = p.resolved_value_constraint.clone().or_else(|| {
+        p.type_constraint
+            .as_deref()
+            .and_then(|t| parameterization_constraint(t, interp))
+    }) {
         constraint_items.push(value);
     }
     if let Some(ref lit) = p.literal_value {

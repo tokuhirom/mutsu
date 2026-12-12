@@ -22,7 +22,24 @@
 
 use super::*;
 
+const VALUE_CONSTRAINT_SUFFIX: &str = "\u{0}constraint";
+
 impl Interpreter {
+    /// Storage name for a value constraint captured by a closure. The class
+    /// provides the display name, and the instance id distinguishes values.
+    pub(crate) fn captured_value_constraint_key(class: crate::symbol::Symbol, id: u64) -> String {
+        format!("{}{VALUE_CONSTRAINT_SUFFIX}{id}", class.as_str())
+    }
+
+    pub(crate) fn captured_value_constraint(env: &crate::env::Env, key: &str) -> Option<Value> {
+        if !key.contains(VALUE_CONSTRAINT_SUFFIX) {
+            return None;
+        }
+        env.get(key)
+            .filter(|value| matches!(value.view(), ValueView::Instance { .. }))
+            .cloned()
+    }
+
     /// The type a signature spelling denotes in the current (declaring) scope,
     /// when the spelling is an alias of another type: `Some("M::T::size_t:D")`
     /// for `size_t:D` under `constant size_t = M::T::size_t`. `None` when the

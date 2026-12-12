@@ -77,6 +77,12 @@ impl Interpreter {
         value: &Value,
     ) -> Option<bool> {
         let ty = self.meta_parameterized_type(constraint)?;
+        Some(self.value_constraint_accepts(&ty, value))
+    }
+
+    /// Check a value constraint supplied as a type spelling or a constant.
+    // Cost: one nominal type check and one smartmatch.
+    pub(crate) fn value_constraint_accepts(&mut self, ty: &Value, value: &Value) -> bool {
         // A `^parameterize` that returns a value, not a type object, makes
         // the parameter `ValueClass $x where VALUE` on rakudo: the nominal
         // `.WHAT` check (which a class with `:call_accepts` type checking
@@ -84,9 +90,9 @@ impl Interpreter {
         if let ValueView::Instance { class_name, .. } = ty.view()
             && !self.type_matches_value(&class_name.resolve(), value)
         {
-            return Some(false);
+            return false;
         }
-        Some(self.smart_match(value, &ty))
+        self.smart_match(value, ty)
     }
 
     /// The type object the constraint `C[T, ...]` denotes, for a `C` that

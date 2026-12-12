@@ -436,8 +436,16 @@ impl Interpreter {
         // signature is still one object per declaration, as rakudo's is --
         // a signature literal's (an empty routine's) too -- and reads the
         // scope of the closure it was last asked of (#18661, #18728).
-        let binds_for_accepts =
-            !is_primed && crate::value::signature::params_carry_code(&data.param_defs);
+        let captured_constraint = |name: &str| Self::captured_value_constraint(&data.env, name);
+        let has_value_constraint = data.param_defs.iter().any(|param| {
+            param
+                .type_constraint
+                .as_deref()
+                .and_then(captured_constraint)
+                .is_some()
+        });
+        let binds_for_accepts = !is_primed
+            && (has_value_constraint || crate::value::signature::params_carry_code(&data.param_defs));
         // The declaration's own object, when one was materialized: a trait
         // that ran on the routine edited that one (#20040).
         let per_declaration = !is_primed && !binds_for_accepts;
@@ -629,6 +637,10 @@ impl Interpreter {
                 _ => None,
             });
         let mut info = param_defs_to_sig_info(&param_defs, return_type);
+        for param in &mut info.params {
+            param.resolved_value_constraint =
+                param.type_constraint.as_deref().and_then(captured_constraint);
+        }
         if binds_for_accepts {
             info.binder = Some(Value::sub_value(crate::gc::Gc::new(data.clone())));
         }
