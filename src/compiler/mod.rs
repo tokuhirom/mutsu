@@ -5892,6 +5892,17 @@ impl Compiler {
                             self.emit_unit_tail_result();
                             continue;
                         }
+                        // An `EVAL`'d unit ending in an assignment statement
+                        // (`EVAL q[my $q; $q = 5]`) is the assigned variable's
+                        // value, as a routine body's tail assignment is. The
+                        // statement leaves nothing on the stack, so the unit
+                        // used to answer whatever `$_` held (#20797).
+                        Stmt::Assign { name, .. } if self.unit_tail_on_stack => {
+                            self.compile_stmt(stmt);
+                            self.emit_tail_var_stmt_value(stmt, name, true);
+                            self.emit_unit_tail_result();
+                            continue;
+                        }
                         Stmt::Call { name, args, .. } => {
                             // Tail call: its value is the body result, whether
                             // the args are positional-only or carry named/slip
