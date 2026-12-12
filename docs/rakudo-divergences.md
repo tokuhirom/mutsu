@@ -824,7 +824,9 @@ The routine stays, with its own tests. It has no method form.
 ([ADR-21159](adr/21159-p6staticouter-static-code-descriptor-chain.md)). Above the
 program's `<unit>` rakudo continues into its setting's units; mutsu has none, so
 the chain ends there. A bare block mutsu compiles inline into its enclosing code
-has no chunk, so it does not appear in the chain either. And an anonymous
+has no chunk, so it does not appear in the chain either, and neither does a
+class body, which mutsu compiles into its enclosing code (a method's static
+outer is that code, where rakudo names the class body block `""` first). And an anonymous
 block or closure's `$!do` is a code object mutsu answers for, where rakudo's is
 not a code ref (`p6staticouter requires a CodeRef`).
 

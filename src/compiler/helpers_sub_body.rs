@@ -1530,7 +1530,7 @@ impl Compiler {
         let hoisted_enter_body = Self::hoist_enter_phaser_exprs(body);
         let body: &[Stmt] = hoisted_enter_body.as_deref().unwrap_or(body);
         let mut sub_compiler = Compiler::new();
-        self.nest_static_info(&mut sub_compiler, "");
+        self.nest_closure_static_info(&mut sub_compiler);
         // A closure nested in a fatal scope fatalizes its call results too,
         // and so does one whose own body holds `use fatal` anywhere.
         sub_compiler.fatalize_calls =

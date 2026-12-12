@@ -102,6 +102,7 @@ impl Compiler {
         // `lexically_in_method` for the implicit `%_`/`@_` lexicals.
         let mut method_compiler = Compiler::new();
         self.nest_static_info(&mut method_compiler, method_name);
+        method_compiler.static_vessel = true;
         // The fold state alone IS shared: it is per compilation unit, and a
         // literal folded in a method body must trigger the unit's refold pass
         // when the unit also `use`s a module or declares an operator (an
