@@ -33,7 +33,7 @@ use names::{COMPILER_SPECIAL_CALL_NAMES, NATIVE_TYPE_NAMES};
 pub(crate) use names::CORE_TERM_CONSTANTS;
 
 mod scan;
-use scan::Scan;
+use scan::{LoadedUse, Scan};
 
 /// Which compilation unit the scan judges.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -146,6 +146,23 @@ struct Unexplained {
     /// registry (#13091), but a bare call outside its body does not reach
     /// it (#13111), so the registry's routines do not explain these.
     body_scoped: HashSet<String>,
+    /// The unit's top-level `use`s the parse loaded: the interpreter that
+    /// loaded them says what they import ([`Interpreter::loaded_use_explains`]).
+    loaded_uses: Vec<scan::LoadedUse>,
+}
+
+impl Unexplained {
+    /// No call to judge.
+    // Cost: O(1).
+    fn nothing() -> Self {
+        Unexplained {
+            calls: Vec::new(),
+            declared_routines: HashSet::new(),
+            condition_slots: Vec::new(),
+            body_scoped: HashSet::new(),
+            loaded_uses: Vec::new(),
+        }
+    }
 }
 
 /// Whether a unit's imports cannot be seen before it runs: a `use` of a module
@@ -216,7 +233,9 @@ pub(crate) struct RecordedCalls {
 // Cost: O(n), n = size of the unit's AST.
 pub(crate) fn record_mainline_calls(stmts: &[Stmt]) -> Option<RecordedCalls> {
     let scan = scan_unit(stmts, ScanMode::Mainline);
-    if scan.bail {
+    // A loaded `use` is judged by the interpreter that loaded it, which a
+    // later load of the recorded unit does not have.
+    if scan.bail || !scan.loaded_uses.is_empty() {
         return None;
     }
     let mut if_imports: Vec<String> = scan
@@ -266,6 +285,7 @@ impl RecordedCalls {
             declared_routines: self.declared_routines.iter().cloned().collect(),
             condition_slots: self.condition_slots.clone(),
             body_scoped: self.body_scoped.iter().cloned().collect(),
+            loaded_uses: Vec::new(),
         }
     }
 }
@@ -327,6 +347,7 @@ fn unexplained_calls(stmts: &[Stmt], mode: ScanMode) -> Option<Unexplained> {
     Some(Unexplained {
         body_scoped,
         calls,
+        loaded_uses: scan.loaded_uses,
         declared_routines: scan.declared_routines,
         condition_slots: scan
             .conditional_uses
@@ -367,8 +388,9 @@ pub(crate) fn check_undeclared_routines_without_interpreter(
     let Some(found) = unexplained_calls(stmts, ScanMode::Mainline) else {
         return Ok(());
     };
-    // A verdict that depends on a BEGIN-time `:if` value is not reported.
-    if !found.condition_slots.is_empty() {
+    // A verdict that depends on a BEGIN-time `:if` value is not reported, nor
+    // one that depends on what a loaded `use` imports.
+    if !found.condition_slots.is_empty() || !found.loaded_uses.is_empty() {
         return Ok(());
     }
     let Some((name, line)) = found.calls.first() else {
@@ -558,7 +580,38 @@ impl Interpreter {
                     .collect(),
             ));
         };
+        let mut found = found;
+        if !found.loaded_uses.is_empty() {
+            // A `use` whose module is not loaded now imports what nothing
+            // can tell yet: the unit is not judged, as before #21406.
+            let Some(explained) = self.loaded_use_imports(&found.loaded_uses) else {
+                return self.judge_found(&Unexplained::nothing(), guards, terms);
+            };
+            found.calls.retain(|(name, _)| !explained.contains(name));
+        }
         self.judge_found(&found, guards, terms)
+    }
+
+    /// Every bare name the loaded `use`s import: the routines the loaded
+    /// unit named (`Stmt::Use::imports`), the sigilless symbols (constants,
+    /// enum values, types) its export stashes give under the `use`'s tags,
+    /// and the keys of the maps its `sub EXPORT` returned for the statement.
+    /// `None` when one of the modules is not loaded, so what it imports is
+    /// unknown (#21406).
+    // Cost: O(u * (i + v + k)), u = the uses, i = their imports, v = each
+    // module's exported symbols, k = the keys of its hook maps.
+    fn loaded_use_imports(&self, uses: &[LoadedUse]) -> Option<HashSet<String>> {
+        let mut names = HashSet::new();
+        for used in uses {
+            names.extend(used.imports.iter().cloned());
+            names.extend(self.loaded_module_export_terms(&used.module, &used.tags)?);
+            let (bare, _) = Self::split_dist_selectors(&used.module);
+            for key in self.parse_time_hook_keys(bare, used.site) {
+                let name = key.trim_start_matches(['$', '@', '%', '&', '\\']);
+                names.insert(name.to_string());
+            }
+        }
+        Some(names)
     }
 
     /// [`Self::check_undeclared_routines_with_guards`] for a unit whose AST
