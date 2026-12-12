@@ -177,7 +177,7 @@ A `tier:icebox` issue with no `icebox:*` label has not been classified since
 ### Lane — which code it touches
 
 Every open `todo:*` issue also carries exactly one `lane:*` label, naming the area of
-code its fix touches: `lane:env`, `lane:threads`, `lane:perf`, and so on. Lanes are cut so
+code its fix touches: `lane:env`, `lane:core`, `lane:perf`, and so on. Lanes are cut so
 that two lanes rarely edit the same files. That makes one agent per lane the rule for
 running agents in parallel, and lets `scripts/next-issue` name each lane's next issue. The
 lane list, the priority order between lanes (the current focus: the env, method-table and
