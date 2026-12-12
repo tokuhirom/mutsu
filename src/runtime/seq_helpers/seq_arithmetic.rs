@@ -109,6 +109,9 @@ impl Interpreter {
             (ValueView::Int(x), ValueView::Int(y)) => x == y,
             (ValueView::Str(x), ValueView::Str(y)) => *x == *y,
             (ValueView::Bool(x), ValueView::Bool(y)) => x == y,
+            // A Str endpoint smartmatches like `Str.ACCEPTS`: the generated
+            // value's string form compared with `eq` (`0 ... "2"` stops at 2).
+            (_, ValueView::Str(y)) => *y == a.to_string_value(),
             _ => {
                 if let (Some(fa), Some(fb)) = (Self::seq_value_to_f64(a), Self::seq_value_to_f64(b))
                 {
