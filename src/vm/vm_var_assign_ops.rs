@@ -450,7 +450,7 @@ impl Interpreter {
                         )?;
                     }
                     for (offset, i) in slice_indices.iter().enumerate() {
-                        updated[*i] = vals.get(offset).cloned().unwrap_or(Value::NIL);
+                        updated.live_mut()[*i] = vals.get(offset).cloned().unwrap_or(Value::NIL);
                     }
                 } else if let Some(i) = Self::index_to_usize(idx) {
                     Self::autoviv_grow(
@@ -458,7 +458,7 @@ impl Interpreter {
                         i + 1,
                         Value::package(crate::symbol::wk::any()),
                     )?;
-                    updated[i] = val.clone();
+                    updated.live_mut()[i] = val.clone();
                 } else {
                     return Ok(false);
                 }
@@ -612,7 +612,7 @@ impl Interpreter {
                     let arr = crate::value::gc_data_mut(items);
                     let fill = arr.gap_fill(Value::package(crate::symbol::wk::any()));
                     Self::autoviv_grow(arr, i + 1, fill)?;
-                    arr[i] = value.take().unwrap_or(Value::NIL);
+                    arr.live_mut()[i] = value.take().unwrap_or(Value::NIL);
                     Ok(())
                 }) {
                     res?;
@@ -643,7 +643,7 @@ impl Interpreter {
                 let arr = crate::value::gc_data_mut(items);
                 let fill = arr.gap_fill(Value::package(crate::symbol::wk::any()));
                 Self::autoviv_grow(arr, i + 1, fill)?;
-                arr[i] = value;
+                arr.live_mut()[i] = value;
                 Ok(())
             }) else {
                 return Err(RuntimeError::assignment_ro(None));

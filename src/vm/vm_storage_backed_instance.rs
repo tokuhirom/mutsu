@@ -46,9 +46,9 @@ impl Interpreter {
                         arr.push(Value::package(crate::symbol::wk::any()));
                     }
                     if bind {
-                        arr[i] = val.clone();
+                        arr.live_mut()[i] = val.clone();
                     } else {
-                        Value::assign_element_slot(&mut arr[i], val.clone());
+                        Value::assign_element_slot(&mut arr.live_mut()[i], val.clone());
                     }
                 });
             });

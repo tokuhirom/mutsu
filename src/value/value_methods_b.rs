@@ -263,7 +263,7 @@ impl Value {
             Some(data[idx].clone())
         } else if is_hole(&data[idx]) {
             let fresh = Value::real_array(Vec::new());
-            data[idx] = fresh.clone();
+            data.live_mut()[idx] = fresh.clone();
             Some(fresh)
         } else {
             None
@@ -373,7 +373,7 @@ impl Value {
             // to a cell holding the array's default, which it reads as
             // (#20085); the cell stays a hole until something is written.
             let null_read = data.array_null_read(kind, idx, &data[idx]);
-            let elem = &mut data[idx];
+            let elem = &mut data.live_mut()[idx];
             // An already-promoted element hands out its own word, so a
             // holder's itemized flavour (ADR-0079) survives into the binding.
             if elem.is_container_ref() {

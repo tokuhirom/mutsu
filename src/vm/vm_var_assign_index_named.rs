@@ -2064,7 +2064,7 @@ impl Interpreter {
                                 let arr = crate::value::gc_data_mut(items);
                                 let fill = arr.gap_fill(native_fill.clone());
                                 Self::autoviv_grow(arr, idx_usize + 1, fill)?;
-                                arr[idx_usize] = v;
+                                arr.live_mut()[idx_usize] = v;
                                 Ok(())
                             })
                         })
@@ -3351,7 +3351,7 @@ impl Interpreter {
                                         // back-references). Reads decont at
                                         // `resolve_array_entry`; writes go
                                         // through the cell arm below.
-                                        arr[i] = Value::container_ref(cell.clone());
+                                        arr.live_mut()[i] = Value::container_ref(cell.clone());
                                         if let Some(source_name) = source_install {
                                             pending_source_cell =
                                                 Some((source_name.clone(), cell.clone()));
@@ -3361,7 +3361,7 @@ impl Interpreter {
                                     {
                                         pending_varref_update =
                                             Some((source_name.clone(), source_index, val.clone()));
-                                        arr[i] = Self::make_varref_value(
+                                        arr.live_mut()[i] = Self::make_varref_value(
                                             source_name,
                                             val.clone(),
                                             source_index,
@@ -3373,7 +3373,7 @@ impl Interpreter {
                                             // REPLACES the slot (raku value
                                             // semantics) — drop the shared cell so
                                             // the source stays unaffected.
-                                            arr[i] = native_store_val.clone();
+                                            arr.live_mut()[i] = native_store_val.clone();
                                         } else {
                                             // Phase 2: the element is a `:=`-bound
                                             // shared cell — write through it so the
@@ -3381,7 +3381,7 @@ impl Interpreter {
                                             cell.store(native_store_val.clone());
                                         }
                                     } else {
-                                        arr[i] = if is_self_array_ref {
+                                        arr.live_mut()[i] = if is_self_array_ref {
                                             // `@a[i] = @a` stores the array
                                             // *itself*, so the structure is
                                             // genuinely circular (rakudo does the
@@ -4737,7 +4737,7 @@ impl Interpreter {
                             Self::scalar_slot_position(&arr[inner_i], outer_positional, &outer_key)
                     {
                         at?;
-                        arr[inner_i] = val.clone();
+                        arr.live_mut()[inner_i] = val.clone();
                         return Ok(true);
                     }
                     // A slot that already holds a DEFINED non-container value
@@ -4777,7 +4777,7 @@ impl Interpreter {
                         // A brand-new autovivified row: every slot is an
                         // unassigned gap until a write below marks its index,
                         // so `@a[0][1] = 5` leaves `@a[0][0]:exists` False.
-                        arr[inner_i] = (if outer_positional {
+                        arr.live_mut()[inner_i] = (if outer_positional {
                             Value::real_array_unassigned(Vec::new())
                         } else {
                             Value::hash(ValueMap::default())
@@ -4789,7 +4789,7 @@ impl Interpreter {
                     // @h[i][j] = v` updates `@inner[j]`).
                     if matches!(arr[inner_i].view(), ValueView::ContainerRef(_)) {
                         Self::assign_into_nested_container_keyed(
-                            &mut arr[inner_i],
+                            &mut arr.live_mut()[inner_i],
                             &outer_key,
                             Some(&outer_idx),
                             val.clone(),
@@ -4811,7 +4811,7 @@ impl Interpreter {
                         // treats every ArrayKind as descendable) -- only here,
                         // once the specific reached element's own shape is
                         // known.
-                        arr[inner_i].with_array_mut(|inner_arr, kind| -> Result<(), RuntimeError> {
+                        arr.live_mut()[inner_i].with_array_mut(|inner_arr, kind| -> Result<(), RuntimeError> {
                             if let Ok(j) = outer_key.parse::<usize>() {
                                 if matches!(
                                     *kind,
@@ -4829,14 +4829,14 @@ impl Interpreter {
                                 // alias, a by-value holder).
                                 let inner = crate::value::gc_data_mut(inner_arr);
                                 Self::autoviv_resize_tracking(inner, j, native_fill.clone())?;
-                                Value::assign_element_slot(&mut inner[j], val.clone());
+                                Value::assign_element_slot(&mut inner.live_mut()[j], val.clone());
                             }
                             Ok(())
                         })
                     } {
                         r?;
                     } else {
-                        let _ = arr[inner_i].with_hash_mut(|inner_hash| {
+                        let _ = arr.live_mut()[inner_i].with_hash_mut(|inner_hash| {
                             Self::insert_hash_element_keyed(
                                 inner_hash,
                                 &outer_key,
@@ -5432,7 +5432,7 @@ impl Interpreter {
                 // Container identity (§3): write through a shared node.
                 let a = crate::value::gc_data_mut(arr);
                 Self::autoviv_resize_tracking(a, i, fill)?;
-                Value::assign_element_slot(&mut a[i], val.clone());
+                Value::assign_element_slot(&mut a.live_mut()[i], val.clone());
             }
             Ok(())
         }) {
@@ -6405,9 +6405,9 @@ impl Interpreter {
                                     && !pair_holds_next;
                                 if needs_viv {
                                     binding_creates_path = true;
-                                    arr[i] = Self::fresh_autoviv_container(next_positional);
+                                    arr.live_mut()[i] = Self::fresh_autoviv_container(next_positional);
                                 }
-                                Ok(&mut arr[i] as *mut Value)
+                                Ok(&mut arr.live_mut()[i] as *mut Value)
                             } else {
                                 Ok(current)
                             }
@@ -6484,8 +6484,8 @@ impl Interpreter {
                                         i,
                                         Value::package(crate::symbol::wk::any()),
                                     )?;
-                                    arr[i] = Self::fresh_autoviv_container(next_positional);
-                                    Ok(&mut arr[i] as *mut Value)
+                                    arr.live_mut()[i] = Self::fresh_autoviv_container(next_positional);
+                                    Ok(&mut arr.live_mut()[i] as *mut Value)
                                 } else {
                                     Ok(current)
                                 }
@@ -6567,9 +6567,9 @@ impl Interpreter {
                                 let arr = crate::value::gc_data_mut(arr_arc);
                                 Self::autoviv_resize_tracking(arr, i, native_fill.clone())?;
                                 if is_bind_value {
-                                    arr[i] = leaf_val.clone();
+                                    arr.live_mut()[i] = leaf_val.clone();
                                 } else {
-                                    Value::assign_element_slot(&mut arr[i], leaf_val.clone());
+                                    Value::assign_element_slot(&mut arr.live_mut()[i], leaf_val.clone());
                                 }
                             }
                             Ok(())
