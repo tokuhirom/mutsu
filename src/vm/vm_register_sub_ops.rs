@@ -95,11 +95,15 @@ impl Interpreter {
     /// unit's frame (JSONHound's rule set) then reports that value.
     // Cost: O(p), p = parameters; a spelling already evaluated is one cache
     // probe, a new one runs its `^parameterize` once.
-    pub(crate) fn resolve_closure_parameterizations(&mut self, param_defs: &[crate::ast::ParamDef]) {
-        if param_defs
-            .iter()
-            .any(|p| p.type_constraint.as_deref().is_some_and(|t| t.ends_with(']')))
-        {
+    pub(crate) fn resolve_closure_parameterizations(
+        &mut self,
+        param_defs: &[crate::ast::ParamDef],
+    ) {
+        if param_defs.iter().any(|p| {
+            p.type_constraint
+                .as_deref()
+                .is_some_and(|t| t.ends_with(']'))
+        }) {
             self.resolve_decl_parameterizations(param_defs, None);
         }
     }
