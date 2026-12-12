@@ -4841,6 +4841,12 @@ impl Interpreter {
                 self.hllize_method_return();
                 *ip += 1;
             }
+            // Cost: O(a) plus the callee's body and the store, a = arguments.
+            OpCode::AssignCallOnValue => {
+                self.sync_source_line(code, *ip);
+                self.exec_assign_call_on_value_op(compiled_fns)?;
+                *ip += 1;
+            }
             // Cost: O(a) plus the callee's body, a = arguments.
             OpCode::CallOnValue {
                 arity,

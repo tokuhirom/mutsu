@@ -487,7 +487,7 @@ impl Interpreter {
     /// must not store into `%r` (#11108). The identity check keeps a mark
     /// left by some inner call from refusing an unrelated result.
     // Cost: O(1).
-    fn refuse_readonly_rw_tail(&mut self, result: &Value) -> Result<(), RuntimeError> {
+    pub(crate) fn refuse_readonly_rw_tail(&mut self, result: &Value) -> Result<(), RuntimeError> {
         match self.lexicals.readonly_rw_tail.take() {
             Some(tail) if crate::runtime::values_identical(&tail, result) => {
                 Err(RuntimeError::readonly_variable())

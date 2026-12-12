@@ -1235,6 +1235,18 @@ impl Compiler {
                 .collect();
             self.compile_expr(&Expr::ArrayLiteral(result_targets));
             return;
+        } else if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
+            && matches!(&args[1], Expr::ArrayLiteral(call_args) if !call_args.is_empty())
+        {
+            // `callable(args) = value`: the VM makes the call and writes
+            // through what it returns (#21252). The argument array and the
+            // evaluation order are the runtime builtin's.
+            self.compile_expr(call.callable);
+            self.compile_expr(&args[1]);
+            self.compile_expr(call.value);
+            self.code.emit(OpCode::AssignCallOnValue);
+            return;
         } else if let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
             && args.len() >= 4
