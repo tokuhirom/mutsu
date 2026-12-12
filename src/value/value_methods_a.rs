@@ -50,6 +50,11 @@ impl Value {
     pub fn str(s: String) -> Self {
         Value::Str(Arc::new(crate::value::StrBody::Flat(s)))
     }
+    /// A `Str` sharing `body`, the payload of another `Str` (a refcount bump).
+    // Cost: O(1).
+    pub(crate) fn str_shared(body: Arc<crate::value::StrBody>) -> Self {
+        Value::Str(body)
+    }
     /// A `Str` holding an already-built body (e.g. a [`crate::value::StrBody::Slice`]).
     pub(crate) fn str_from_body(body: crate::value::StrBody) -> Self {
         Value::Str(Arc::new(body))
