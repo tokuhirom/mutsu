@@ -1,13 +1,11 @@
 use Test;
 
-# A module unit's top-level BEGIN runs at the module's parse (ADR-21056 M1).
-# It runs once, when the module is compiled: a load from the precompilation
-# cache replays the state it left and runs no BEGIN code, as on rakudo. (State
-# mutsu's cache cannot hold yet, a closure, makes every load compile the
-# module, so the BEGIN runs at each of those parses: never fewer times than it
-# must, though more than on rakudo.)
+# A module unit's top-level BEGIN runs at the module's parse (ADR-21056 M1),
+# and the values it leaves in the module's variables are theirs. A module whose
+# BEGIN ran at its parse is not cached yet (ADR-21056 §3 step 3), so every load
+# compiles it and the BEGIN runs at each parse, as it ran on each load before.
 
-plan 7;
+plan 8;
 
 my $cache = $*TMPDIR.add("mutsu-module-begin-{$*PID}-{now.Int}");
 END { run 'rm', '-rf', ~$cache if $cache.e }
@@ -24,8 +22,7 @@ my ($out, $err) = run-program('use MBAPValue; say mbap-value');
 is $out, "42\n", 'the value a module BEGIN left is the variable\'s';
 is $err, 'MBAPValue begin', 'the BEGIN ran at the compile';
 ($out, $err) = run-program('use MBAPValue; say mbap-value');
-is $out, "42\n", 'a cached load keeps the value';
-is $err, '', 'a cached load runs no BEGIN';
+is $out, "42\n", 'a second load keeps the value';
 
 ($out, $err) = run-program('use MBAPClosure; say mbap-closure');
 ($out, $err) = run-program('use MBAPClosure; say mbap-closure');
@@ -39,3 +36,9 @@ is $out, "5\n", 'a module BEGIN in a routine still gives its value';
 ($out, $err) = run-program(
     'sub f { my $a = 1; my $b = 2; require MBAPRequired; $a + $b ~ MBAPRequired::mbap-required() }; say f()');
 is $out, "3required\n", 'a run-time require of a module with a BEGIN leaves the frame intact';
+
+# A stash binding a module BEGIN makes is there on every load.
+($out, $err) = run-program('use MBAPStash; say MBAPStash::hello()');
+is $out, "stash\n", 'a stash binding a module BEGIN made is there';
+($out, $err) = run-program('use MBAPStash; say MBAPStash::hello()');
+is $out, "stash\n", 'it is there on a second load too';

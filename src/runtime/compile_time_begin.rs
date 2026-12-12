@@ -1311,6 +1311,15 @@ impl Interpreter {
             };
             self.dispatch.parse_composed_packages.insert(fq);
         }
+        // What a module's `BEGIN` did outside the module's variables (a stash
+        // binding, `OUR::<&f> := ...`) is in no cached tree, so a cache hit
+        // would miss it: the module is compiled on every load, and the
+        // `BEGIN` runs at each of those parses.
+        // TODO: record the state it left in the entry (ADR-21056 §3 step 3)
+        // so a cache hit replays it and runs no `BEGIN`, as on rakudo.
+        if result.is_ok() && parse_kind() == Some(ParseKind::Module) {
+            crate::compile_time_loader::note_uncacheable_parse_effect();
+        }
         match result {
             Ok(value) if is_ast_unit_parse() => {
                 BeginOutcome::RanKept(left, value.filter(|value| !value.is_nil()))
