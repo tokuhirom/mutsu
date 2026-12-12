@@ -67,9 +67,9 @@ impl TrirCompiler<'_> {
     fn is_native_str_operand(&self, a: &Expr) -> bool {
         match a {
             Expr::Literal(v) => matches!(v.view(), ValueView::Str(_)),
-            Expr::Var(n) => self.binding_of(n).is_some_and(|b| {
-                b.kind == TrKind::Obj && self.native_str_slots.contains(&b.slot)
-            }),
+            Expr::Var(n) => self
+                .binding_of(n)
+                .is_some_and(|b| b.kind == TrKind::Obj && self.native_str_slots.contains(&b.slot)),
             _ => false,
         }
     }
