@@ -903,14 +903,14 @@ impl Interpreter {
                 start_pos = None;
             }
         } else {
-            start_pos = start_pos.map(|pos| crate::value::match_helpers::grapheme_to_cp_index(&text, pos));
-            continue_pos = continue_pos.map(|pos| crate::value::match_helpers::grapheme_to_cp_index(&text, pos));
+            start_pos = start_pos.map(|pos| crate::value::match_helpers::grapheme_to_cp_index(text, pos));
+            continue_pos = continue_pos.map(|pos| crate::value::match_helpers::grapheme_to_cp_index(text, pos));
         }
 
         // Every cursor this parse mints is of the grammar's type from the
         // start, not only once the parse finished (#12943).
         let _cursor_class_scope = crate::value::regex_caps::CursorClassScope::enter(
-            &text,
+            text,
             Symbol::intern(package_name),
         );
         let saved_package = self.current_package();
@@ -964,7 +964,7 @@ impl Interpreter {
                 package_name,
                 &start_rule,
                 (method, args, cp_position),
-                Self::token_wrap_cursor(&text, pos),
+                Self::token_wrap_cursor(text, pos),
                 &chain,
             );
         }
@@ -991,7 +991,7 @@ impl Interpreter {
                 // TODO: `.subparse` is not wrapped: a rule called on a cursor
                 // (a subrule reached through the custom HOW) enters here as an
                 // internal `subparse` too, and cannot be told apart.
-                self.call_custom_how_start_rule(package_name, &start_rule, (method, args), &text, pos)
+                self.call_custom_how_start_rule(package_name, &start_rule, (method, args), text, pos)
             } else {
                 None
             };
@@ -1070,7 +1070,7 @@ impl Interpreter {
             let invocant = self.build_start_rule_invocant(
                 receiver,
                 Symbol::intern(package_name),
-                &text,
+                text,
                 candidate_from,
             )?;
             if !is_method_start_rule {
@@ -1082,7 +1082,7 @@ impl Interpreter {
                         invocant: &invocant,
                         package_name,
                         start_rule: &start_rule,
-                        text: &text,
+                        text,
                         is_full_parse,
                         start_pos,
                         continue_pos,
@@ -1111,16 +1111,16 @@ impl Interpreter {
                         .and_then(|defs| defs.into_iter().next())
                         .and_then(|def| Self::token_pattern_from_def(&def));
                     if let Some(outcome) =
-                        self.goal_failure_outcome(package_name, start_source.as_deref(), &text)
+                        self.goal_failure_outcome(package_name, start_source.as_deref(), text)
                     {
                         return outcome;
                     }
                     self.env.insert("/".to_string(), Value::NIL);
                     if is_full_parse {
-                        return Ok(self.parse_failure_for_pattern(&text, start_source.as_deref()));
+                        return Ok(self.parse_failure_for_pattern(text, start_source.as_deref()));
                     }
                     return Ok(self.make_failed_match_value(
-                        &text,
+                        text,
                         start_pos.unwrap_or(0),
                         package_name,
                         actions_obj.as_ref(),
@@ -1133,10 +1133,10 @@ impl Interpreter {
                 {
                     self.env.insert("/".to_string(), Value::NIL);
                     if is_full_parse {
-                        return Ok(self.parse_failure_for_pattern(&text, None));
+                        return Ok(self.parse_failure_for_pattern(text, None));
                     }
                     return Ok(self.make_failed_match_value(
-                        &text,
+                        text,
                         start_pos.unwrap_or(0),
                         package_name,
                         actions_obj.as_ref(),
@@ -1168,23 +1168,23 @@ impl Interpreter {
                 {
                     self.regex_match_with_captures_full_from_start_tracking_partial(
                         &pattern,
-                        &text,
+                        text,
                         &mut candidate_partial,
                     )
                 } else if let Some(pos) = start_pos {
                     // `:pos(N)` — (sub)parse anchored to begin exactly at N; a
                     // `.parse` must still reach the end (checked below).
-                    self.regex_match_with_captures_at(&pattern, &text, pos)
+                    self.regex_match_with_captures_at(&pattern, text, pos)
                 } else if let Some(cpos) = continue_pos {
                     // `:c(N)`/`:continue(N)` — search for a match from N onwards.
-                    self.regex_match_with_captures_from(&pattern, &text, cpos)
+                    self.regex_match_with_captures_from(&pattern, text, cpos)
                 } else {
                     // A plain `.subparse` begins at 0 (the check below refuses any
                     // other start): anchored, so a failed start rule does not
                     // retry at every later position, running its code blocks there
                     // (raku runs them once) and costing a scan of the text.
                     let _anchor = super::regex::regex_helpers::SubparseAnchor::arm();
-                    self.regex_match_with_captures(&pattern, &text)
+                    self.regex_match_with_captures(&pattern, text)
                 };
                 // Check for pending regex error (e.g., <sym> used outside proto regex)
                 if let Some(err) = Self::take_pending_regex_or_action_error() {
@@ -1229,32 +1229,32 @@ impl Interpreter {
                     if let Some(frame) = active_start_dynvars.as_ref() {
                         self.record_live_grammar_rule_dynvars(frame, &mut caps);
                     }
-                    let pt = caps.target_or_new(&text);
+                    let pt = caps.target_or_new(text);
                     self.reduce_regex_captures_made_for_rule(&mut caps, Some(&pt), Some(&start_rule));
-                    self.dispatch_partial_parse_actions(&caps, actions, &start_rule, &text)?;
+                    self.dispatch_partial_parse_actions(&caps, actions, &start_rule, text)?;
                 }
                 if let Some(outcome) =
-                    self.goal_failure_outcome(package_name, failure_pattern.as_deref(), &text)
+                    self.goal_failure_outcome(package_name, failure_pattern.as_deref(), text)
                 {
                     return outcome;
                 }
                 self.env.insert("/".to_string(), Value::NIL);
                 if is_full_parse {
                     return Ok(self.parse_failure_for_pattern_from(
-                        &text,
+                        text,
                         failure_pattern.as_deref(),
                         partial_end,
                     ));
                 }
                 // A failed `.subparse` yields a failed Match, not a Failure.
                 return Ok(self.make_failed_match_value(
-                        &text,
+                        text,
                         start_pos.unwrap_or(0),
                         package_name,
                         actions_obj.as_ref(),
                     ));
             };
-            let gtarget = captures.target_or_new(&text);
+            let gtarget = captures.target_or_new(text);
             // raku: a `Grammar` IS a `Match` subclass, so every cursor a parse
             // mints — the top-level result and every nested capture, including
             // ones matched by a token inherited from a parent grammar — reports
@@ -1284,10 +1284,10 @@ impl Interpreter {
             {
                 self.env.insert("/".to_string(), Value::NIL);
                 if is_full_parse {
-                    return Ok(self.parse_failure_for_pattern(&text, failure_pattern.as_deref()));
+                    return Ok(self.parse_failure_for_pattern(text, failure_pattern.as_deref()));
                 }
                 return Ok(self.make_failed_match_value(
-                        &text,
+                        text,
                         start_pos.unwrap_or(0),
                         package_name,
                         actions_obj.as_ref(),
@@ -1304,10 +1304,10 @@ impl Interpreter {
                 // that fell outside it (the trailing attempt that made the parse
                 // stop short is exactly one of those).
                 if let Some(ref mut actions) = actions_obj {
-                    self.dispatch_partial_parse_actions(&captures, actions, &start_rule, &text)?;
+                    self.dispatch_partial_parse_actions(&captures, actions, &start_rule, text)?;
                 }
                 self.env.insert("/".to_string(), Value::NIL);
-                return Ok(self.make_parse_failure_value(&text, captures.cursor_pos()));
+                return Ok(self.make_parse_failure_value(text, captures.cursor_pos()));
             }
             for (i, v) in captures.positional.iter().enumerate() {
                 self.env
