@@ -408,6 +408,12 @@ pub(crate) fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt)
         }
         // What the phaser left is values, not code.
         Stmt::BeginRan { begin, .. } => v.visit_stmt(begin),
+        // The form a compile emits: the replay where it is present.
+        Stmt::BeginRanAtParse { body, replay } => {
+            for s in replay.as_ref().unwrap_or(body) {
+                v.visit_stmt(s);
+            }
+        }
         Stmt::Phaser {
             spans: _,
             kind: _,

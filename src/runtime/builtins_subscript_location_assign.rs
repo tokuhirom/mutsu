@@ -31,6 +31,32 @@ impl Interpreter {
             return Some(result.map(|_| ()));
         }
         let accessor = self.object_subscript_accessor(object, is_positional)?;
+        // A `handles <AT-KEY>` forwarder answers its delegate's element as a
+        // plain value; the store goes through the delegate's own element
+        // container, as the variable-rooted `$obj{k} = v` does.
+        if let ValueView::Instance { class_name, .. } = object.view() {
+            let delegates = match self.resolve_method_with_owner(
+                class_name.as_str(),
+                accessor,
+                std::slice::from_ref(idx),
+            ) {
+                Ok(resolved) => resolved.is_some_and(|(_, def)| def.delegation.is_some()),
+                Err(e) => return Some(Err(e)),
+            };
+            if delegates {
+                return Some(
+                    self.assign_method_lvalue_with_values(
+                        None,
+                        object.clone(),
+                        accessor,
+                        vec![idx.clone()],
+                        val.clone(),
+                        false,
+                    )
+                    .map(|_| ()),
+                );
+            }
+        }
         let location =
             match self.call_method_with_values(object.clone(), accessor, vec![idx.clone()]) {
                 Ok(location) => location,

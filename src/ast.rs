@@ -3467,6 +3467,20 @@ pub(crate) enum Stmt {
         #[serde(skip)]
         value: Option<crate::value::Value>,
     },
+    /// The body of a module `BEGIN` that ran at the module's parse with an
+    /// effect the precompilation entry cannot record (a stash binding, a
+    /// metamodel call): ADR-21056 amendment A2. It stands alone in its
+    /// `Stmt::Phaser`'s body. `body` is the phaser's body as written, which
+    /// a compile from the cached tree emits, so a cache hit runs it again in
+    /// the module's prologue. `replay` is what the parse-time run left in the
+    /// module's variables, present only in the process whose parse ran it: a
+    /// compile there emits it instead, so the phaser does not run twice, and
+    /// is not written to the bytecode cache.
+    BeginRanAtParse {
+        body: Vec<Stmt>,
+        #[serde(skip)]
+        replay: Option<Vec<Stmt>>,
+    },
     Phaser {
         kind: PhaserKind,
         body: Vec<Stmt>,

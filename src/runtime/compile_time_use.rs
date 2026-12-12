@@ -72,11 +72,18 @@ impl CompileTimeLoader for Interpreter {
         // `use lib` prepends. They are on the chain only for this load; the
         // BEGIN-time prologue registers them for good (and in `$*REPO`), at
         // their own positions.
-        let known = self.parser_scan_lib_paths();
-        let saved_lib_paths = std::sync::Arc::clone(&self.module.lib_paths);
+        let known: Vec<String> = self
+            .parser_scan_lib_paths()
+            .iter()
+            .map(|path| Self::canonical_repo_spec(path))
+            .collect();
+        let saved_repo_head = self.repo_chain_head();
         let used_repositories_before = self.module.used_repository_specs.len();
-        for path in request.lib_paths.iter().filter(|path| !known.contains(path)) {
-            self.prepend_lib_path(Self::strip_file_repo_spec(path.clone()));
+        for path in request.lib_paths.iter() {
+            let spec = Self::strip_file_repo_spec(path.clone());
+            if !known.contains(&Self::canonical_repo_spec(&spec)) {
+                self.chain_repo_in_front(&spec);
+            }
         }
         // The module's own compile is a parse of its own: the importer's parse
         // is suspended around it and resumes exactly where it was.
@@ -160,7 +167,9 @@ impl CompileTimeLoader for Interpreter {
         }
         self.module.pending_use_export_args = saved_export_args;
         drop(suspended);
-        self.module.lib_paths = saved_lib_paths;
+        if let Some(head) = saved_repo_head {
+            self.set_repo_chain_head(head);
+        }
         // A `use-repository` the load ran (a module's `sub EXPORT`, as
         // FindBin::libs does) changed `$*REPO` for good, not just for the load.
         let added: Vec<String> = self
@@ -170,7 +179,7 @@ impl CompileTimeLoader for Interpreter {
             .map(<[String]>::to_vec)
             .unwrap_or_default();
         for spec in added {
-            self.prepend_lib_path(spec);
+            self.chain_repo_in_front(&spec);
         }
         match result {
             // An import tag the module does not declare is a compile-time

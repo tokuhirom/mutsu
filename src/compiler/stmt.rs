@@ -4469,6 +4469,21 @@ impl Compiler {
             Stmt::BeginRan { begin, left, value } => {
                 self.compile_stmt(&Stmt::ran_begin_replay(begin, left, value.as_ref()));
             }
+            // A module `BEGIN` that ran at the module's parse with an effect
+            // the precompilation entry cannot record (ADR-21056 A2), when no
+            // load path settled it first (`settle_begins_ran_at_parse`): the
+            // replay in the process that ran it, which no cache may keep;
+            // the body as written otherwise.
+            Stmt::BeginRanAtParse { body, replay } => {
+                if replay.is_some() {
+                    crate::compiler::compile_inputs::mark_uncacheable(
+                        "a module BEGIN ran at its parse with an effect the entry cannot record",
+                    );
+                }
+                for s in replay.as_ref().unwrap_or(body) {
+                    self.compile_stmt(s);
+                }
+            }
             Stmt::Phaser { body, .. } if self.emit_block_placeholder_die(body) => {}
             // --- Phaser (BEGIN/CHECK/INIT) ---
             // These are extracted before compilation by extract_check_init_phasers()

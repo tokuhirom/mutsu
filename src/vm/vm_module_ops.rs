@@ -1,6 +1,5 @@
 //! Module ops: `use`/`import`/`need`/`no` and `use lib`/var-export.
 use super::*;
-use crate::symbol::Symbol;
 
 impl Interpreter {
     pub(super) fn exec_use_module_op(
@@ -396,10 +395,9 @@ impl Interpreter {
         if self.lib_path_is_front(&path) {
             return;
         }
+        // At the head: a `use lib` path takes precedence over `-I`, `MUTSULIB`
+        // and the installed repositories.
         self.chain_repo_in_front(&path);
-        // Prepended, mirroring the `$*REPO` chaining just above: a `use lib` path
-        // takes precedence over `-I`, `MUTSULIB` and the installed repositories.
-        self.prepend_lib_path(path);
     }
 
     /// A relative `use lib` directory, made absolute against `$*CWD` as
@@ -479,43 +477,6 @@ impl Interpreter {
                 (!path.is_empty()).then(|| path.to_string())
             }
             Some(_) => None,
-        }
-    }
-
-    /// Put the repository a lib spec names at the front of `$*REPO`'s chain:
-    /// an `inst#PREFIX` spec is a CompUnit::Repository::Installation, anything
-    /// else a CompUnit::Repository::FileSystem on that directory.
-    // Cost: O(p), p = length of the path (one canonicalize).
-    pub fn chain_repo_in_front(&mut self, path: &str) {
-        // An `inst#PREFIX` spec selects a CompUnit::Repository::Installation as
-        // the current `$*REPO`, chained in front of whatever was there before.
-        if let Some(prefix) = path.strip_prefix("inst#") {
-            let prev = self.env().get("*REPO").cloned().unwrap_or(Value::NIL);
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("prefix".to_string(), Value::str(prefix.to_string()));
-            attrs.insert("next-repo".to_string(), prev);
-            let repo =
-                Value::make_instance(Symbol::intern("CompUnit::Repository::Installation"), attrs);
-            self.env_mut().insert("*REPO".to_string(), repo);
-        } else {
-            let prev = self.env().get("*REPO").cloned().unwrap_or(Value::NIL);
-            let canonical_prefix = std::fs::canonicalize(path)
-                .unwrap_or_else(|_| std::path::PathBuf::from(path))
-                .to_string_lossy()
-                .to_string();
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert(
-                "prefix".to_string(),
-                self.make_io_path_instance(&canonical_prefix),
-            );
-            attrs.insert("short-id".to_string(), Value::str_from("file"));
-            attrs.insert("next-repo".to_string(), prev);
-            // A `use lib` path is part of the normal repository chain, so it
-            // must retain the default repository's precompilation behavior.
-            attrs.insert("__mutsu_precomp_enabled".to_string(), Value::TRUE);
-            let repo =
-                Value::make_instance(Symbol::intern("CompUnit::Repository::FileSystem"), attrs);
-            self.env_mut().insert("*REPO".to_string(), repo);
         }
     }
 

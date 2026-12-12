@@ -43,13 +43,13 @@ pub(super) struct SocketReader {
     /// socket down, which the reactor reads as end of stream. The reactor
     /// reads `fd` and never this field, which is the point of holding it.
     #[cfg_attr(
-        all(unix, feature = "libc"),
+        unix,
         expect(dead_code, reason = "held only to keep `fd` open")
     )]
     pub(super) stream: SharedStream,
     /// `stream`'s descriptor, read by the reactor without taking the lock a
     /// writer may hold.
-    #[cfg(all(unix, feature = "libc"))]
+    #[cfg(unix)]
     pub(super) fd: std::os::fd::RawFd,
     tx: SupplySender,
     /// The text decoder (`None` for a `.Supply(:bin)` of raw `Buf`s). TCP
@@ -62,14 +62,14 @@ pub(super) struct SocketReader {
 
 impl SocketReader {
     pub(super) fn new(stream: SharedStream, tx: SupplySender, is_bin: bool, enc: String) -> Self {
-        #[cfg(all(unix, feature = "libc"))]
+        #[cfg(unix)]
         let fd = {
             use std::os::fd::AsRawFd;
             stream.lock().unwrap_or_else(|e| e.into_inner()).as_raw_fd()
         };
         Self {
             stream,
-            #[cfg(all(unix, feature = "libc"))]
+            #[cfg(unix)]
             fd,
             tx,
             // An encoding the decoder does not know reads as UTF-8, as it
@@ -151,11 +151,11 @@ pub(super) fn is_would_block(e: &std::io::Error) -> bool {
 
 /// Start reading `reader`'s socket into its Supply.
 pub(super) fn start_socket_reader(reader: SocketReader) -> Result<(), RuntimeError> {
-    #[cfg(all(unix, feature = "libc"))]
+    #[cfg(unix)]
     {
         super::socket_reactor::register(reader)
     }
-    #[cfg(not(all(unix, feature = "libc")))]
+    #[cfg(not(unix))]
     {
         start_thread_reader(reader)
     }
@@ -164,7 +164,7 @@ pub(super) fn start_socket_reader(reader: SocketReader) -> Result<(), RuntimeErr
 /// The portable reader: one thread per connection, waking every 50 ms to
 /// notice retirement (the timeout is a socket option shared by the stream's
 /// clones; writers are unaffected by a receive timeout).
-#[cfg(not(all(unix, feature = "libc")))]
+#[cfg(not(unix))]
 fn start_thread_reader(mut reader: SocketReader) -> Result<(), RuntimeError> {
     // This reader blocks in `read` for up to 50 ms at a time, so it reads a
     // clone of its own instead of holding the lock writers take.
