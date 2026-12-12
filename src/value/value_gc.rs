@@ -111,7 +111,19 @@ impl Value {
     /// yield the node; non-node wrappers that own/share `Value`s recurse so a
     /// `Gc` node nested inside them is still reached (otherwise the wrapper is an
     /// invisible edge and a cycle through it is missed — an under-collect).
+    #[inline]
     pub(crate) fn gc_trace(&self, visit: &mut dyn FnMut(&ErasedGc)) {
+        // Plain data (a string, a number) has no edge to yield: answered
+        // inline, so a collect over a large array of strings makes no call
+        // per element.
+        if !self.0.is_gc_leaf() {
+            self.gc_trace_edges(visit);
+        }
+    }
+
+    /// [`Self::gc_trace`] for a value that may hold edges.
+    #[inline(never)]
+    fn gc_trace_edges(&self, visit: &mut dyn FnMut(&ErasedGc)) {
         // A lazy Match is a `Gc<MatchNode>` node: yield the handle WITHOUT
         // going through `view()`, which would materialize the match (allocate)
         // in the middle of a collect.
