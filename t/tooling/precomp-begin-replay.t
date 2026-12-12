@@ -2,11 +2,14 @@ use Test;
 
 # ADR-18012 S1: the first load of a precompiled module records what its
 # value-position BEGIN expressions produced; a warm load replays that instead
-# of running the body again. A body is recorded only when it is replay-safe by
-# construction, so each rejected class below must still run on the warm load,
-# and every warm run must print exactly what its cold run printed.
+# of running the body again. The load that parses the module runs each such
+# BEGIN at its parse and caches no bytecode (ADR-21056 A2), so the recording
+# happens on the next load, the first one served from the cache. A body is
+# recorded only when it is replay-safe by construction, so each rejected class
+# below must still run on the warm load, and every warm run must print exactly
+# what its cold run printed.
 
-plan 28;
+plan 29;
 
 my $root = $*TMPDIR.add("mutsu-begin-replay-{$*PID}");
 my $lib = $root.add('lib');
@@ -130,11 +133,13 @@ sub replayed(%run) { %run<begin>.grep(*.contains('replayed')).elems }
 
 my %cold = run-probe();
 ok $mark.e, 'cold: the file-writing BEGIN ran';
+my %record = run-probe();
 $mark.unlink;
 my %warm = run-probe();
 
 is %warm<out>, %cold<out>, 'warm output is identical to the cold output';
 is replayed(%cold), 0, 'cold: nothing is replayed';
+is replayed(%record), 0, 'the first load from the cache records and replays nothing';
 is replayed(%warm), 2, 'warm: exactly the two replay-safe bodies are replayed';
 
 my @cold = %cold<out>.lines.grep(!*.starts-with('begin-ran'));
@@ -154,12 +159,12 @@ is @warm[8], 'True', 'warm: a body whose recorded inputs differ runs again';
 is %warm<begin>.grep(*.contains('inputs differ')).elems, 1,
     'warm: the replay checked the inputs';
 
-ok %cold<begin>.grep(*.contains('a BEGIN body is not recorded')).elems >= 2,
-    'cold: the scan refuses the routine call and the dynamic read';
+ok %record<begin>.grep(*.contains('a BEGIN body is not recorded')).elems >= 2,
+    'recording: the scan refuses the routine call and the dynamic read';
 ok %cold<begin>.grep(*.contains('ran other compiled code')).elems >= 2,
     'cold: the watch refuses both bodies that reached user code';
-ok %cold<begin>.grep(*.contains('reached twice')).elems == 1,
-    'cold: the shared container is refused';
+ok %record<begin>.grep(*.contains('reached twice')).elems == 1,
+    'recording: the shared container is refused';
 
 # A changed source is a new compiled entry: its old log is never replayed.
 $lib.add('BROverwrite.rakumod').spurt:
@@ -167,6 +172,7 @@ $lib.add('BROverwrite.rakumod').spurt:
 my %edited = run-probe();
 ok %edited<out>.contains('3set'), 'an edited module records afresh';
 is replayed(%edited), 1, 'an edited module does not replay its stale log';
+run-probe();
 my %edited-warm = run-probe();
 is %edited-warm<out>, %edited<out>, 'the edited module replays its new log';
 is replayed(%edited-warm), 2, 'both replay-safe bodies replay again';
