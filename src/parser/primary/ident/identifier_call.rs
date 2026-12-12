@@ -884,7 +884,10 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 ),
             ));
         }
-        "do" => {
+        // `do(...)` with the paren glued on is a call of a routine named `do`
+        // (a `&do` parameter or lexical), not the statement prefix: rakudo's
+        // keyword boundary rejects a directly following `(`.
+        "do" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
                 let (r, body) = parse_block_body(r)?;
