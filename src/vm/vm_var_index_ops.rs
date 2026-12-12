@@ -1732,10 +1732,11 @@ impl Interpreter {
                     let result = Value::array(
                         keys.iter()
                             .map(|k| {
-                                let which = crate::runtime::utils::value_which_key(k);
+                                let key = k.deref_container();
+                                let which = crate::runtime::utils::value_which_key(&key);
                                 let v = self.resolve_hash_entry(&items, &which);
                                 let v = if v.is_nil() {
-                                    let encoded = Value::hash_key_encode(k);
+                                    let encoded = Value::hash_key_encode(&key);
                                     self.resolve_hash_entry(&items, &encoded)
                                 } else {
                                     v
