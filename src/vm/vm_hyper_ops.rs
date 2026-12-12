@@ -348,6 +348,12 @@ impl Interpreter {
         } else {
             right
         };
+        // A user `Iterable` instance distributes per rakudo's `HYPER`
+        // candidates (#21443, see `vm_hyper_iterable_instance`).
+        let left_iterable = self.hyper_operand_is_iterable(&left);
+        let right_iterable = self.hyper_operand_is_iterable(&right);
+        let left = self.hyper_iterable_instance_operand(left, right_iterable)?;
+        let right = self.hyper_iterable_instance_operand(right, left_iterable)?;
         // The inner operator was interned by the compiler, so `as_str` is the
         // interner's own `&'static str` and this allocates nothing. Its shape
         // is decoded ONCE here: `hyper_op_pair` recurses per element (and per

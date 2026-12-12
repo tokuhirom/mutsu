@@ -461,6 +461,19 @@ impl Interpreter {
         if let Some(result) = self.try_native_attribute_trait(name_sym.resolve().as_str(), args) {
             return Some(result);
         }
+        // `sum(\SELF)` is `SELF.sum`, and `Any.sum` folds over the invocant's
+        // `iterator`: a lone `Iterable` instance argument is the list it
+        // iterates (`sum Series.new(...)`, #21443). With several arguments
+        // (`sum C.new, 1`) each is one addend, read through `Numeric`.
+        if name_sym.with_str(|name| name == "sum")
+            && args
+                .iter()
+                .any(|arg| matches!(arg.view(), ValueView::Instance { .. }))
+        {
+            if let Some(result) = self.sum_with_instance_args(name_sym, args) {
+                return Some(result);
+            }
+        }
         if args
             .iter()
             .any(|arg| matches!(arg.view(), ValueView::Instance { .. }))
