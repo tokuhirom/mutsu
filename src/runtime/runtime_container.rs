@@ -644,6 +644,26 @@ impl Interpreter {
                     kind,
                 )
             }
+            // A native integer array stores each element wrapped to its width
+            // (`has uint8 @.b = 255, 256` holds `[255 0]`), as a store into
+            // `my uint8 @u` does.
+            let value = match value.view() {
+                ValueView::Array(items, kind)
+                    if sigil == '@'
+                        && kind != ArrayKind::Shaped
+                        && crate::runtime::native_types::is_native_int_type(elem_type) =>
+                {
+                    let wrapped = items
+                        .iter()
+                        .map(|item| Self::wrap_native_int_by_constraint(elem_type, item.clone()))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    Value::array_with_kind(
+                        crate::gc::Gc::new(crate::value::ArrayData::new(wrapped)),
+                        kind,
+                    )
+                }
+                _ => value,
+            };
             let value = if matches!(value.view(), ValueView::Array(_, ArrayKind::Shaped)) {
                 let elem = Value::package(crate::symbol::Symbol::intern(elem_type));
                 let shape = crate::runtime::utils::shaped_array_shape(&value);
