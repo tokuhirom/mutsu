@@ -874,6 +874,28 @@ say nqp::decont($a[0])();
   [#11504](https://github.com/tokuhirom/mutsu/issues/11504),
   `t/vm/nqp-forceouterctx.t`.
 
+### D9. `nqp::p6capturelex` / `nqp::p6capturelexwhere` see through a `Scalar`
+
+Rakudo hands these two ops their operand without decontainerizing it, so a
+block held in a `Scalar` (`my &b = { ... }`) is refused. mutsu's `nqp::` ops
+receive decontainerized operands, so the block is answered like any other code
+object.
+
+```raku
+use nqp;
+my &b = -> $a { $a };
+say nqp::p6capturelexwhere(&b)(3);
+```
+
+- raku: `P6opaque: no such attribute '$!do' on type Code in a Scalar when
+  trying to get a value`.
+- mutsu: `3` (a bound `my &b := ...` gives `3` on both).
+- Reason: rakudo artefact. The refusal follows from the op's missing decont,
+  not from any rule roast or raku-doc states. Kept by maintainer decision
+  ([2026-12-12](https://github.com/tokuhirom/mutsu/pull/21315#issuecomment-7649591366)).
+- Refs: [#11505](https://github.com/tokuhirom/mutsu/issues/11505),
+  `t/routines/call/nqp-p6capturelexwhere.t`.
+
 ## E. Ecosystem test files graded `accepted`
 
 Each of these files fails on mutsu only because of a divergence above, or
