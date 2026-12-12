@@ -684,7 +684,7 @@ fn promise_and_channel_roundtrip_sharing_state() {
     match b.into_repr() {
         ValueRepr::Channel(back) => {
             back.send(Value::int(7));
-            assert_eq!(c.receive_result().ok().and_then(|v| v.as_int()), Some(7));
+            assert_eq!(c.receive_result().ok().flatten().and_then(|v| v.as_int()), Some(7));
         }
         other => panic!("decoded as {other:?}"),
     }
