@@ -1315,7 +1315,19 @@ impl Interpreter {
         // plain value is what lands. Every bind flavour is exempt — `:=`
         // installs the Proxy itself, which is what makes `$p = 1` fire `STORE`.
         // See `Interpreter::fetch_proxy_for_store`.
-        if !is_bind && !is_rebind && !scalar_bind && !param_raw_bind {
+        // A sigilless name (an explicit `\SELF:` invocant, `my \x = ...`)
+        // binds what it is given: a Proxy handed over as its own object -- the
+        // invocant of its FETCH/STORE -- stays that object, or every FETCH
+        // that names its invocant would FETCH again (#21467).
+        let sigilless_proxy_object = local_name.starts_with('\\')
+            && matches!(
+                raw_popped.view(),
+                ValueView::Proxy {
+                    decontainerized: true,
+                    ..
+                }
+            );
+        if !is_bind && !is_rebind && !scalar_bind && !param_raw_bind && !sigilless_proxy_object {
             // `my $v = $q.VAR` keeps the Proxy object as a value (#15893).
             raw_popped = self.fetch_proxy_for_scalar_store(raw_popped)?;
         }
