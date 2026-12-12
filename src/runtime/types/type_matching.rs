@@ -2671,6 +2671,9 @@ impl Interpreter {
             && let Some(bound) = self.type_name_binding(constraint)
             && !matches!(bound.view(), ValueView::Package(_))
         {
+            if matches!(bound.view(), ValueView::Instance { .. }) {
+                return self.value_constraint_accepts(&bound, value);
+            }
             self.warm_which_identity_for_identity(value);
             self.warm_which_identity_for_identity(&bound);
             return crate::runtime::values_identical(value, &bound);
