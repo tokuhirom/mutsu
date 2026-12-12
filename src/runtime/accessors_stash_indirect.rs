@@ -28,6 +28,29 @@ impl Interpreter {
             let own = Self::qualify_stash_name(&self.current_package(), rest);
             return self.resolve_indirect_type_name(&own);
         }
+        // A leading `CORE` names the setting: `::('CORE::Int')` is the core
+        // `Int`, `::('CORE::&say')` the core routine, as the barewords
+        // `CORE::Int` / `&CORE::say` are. A name the setting does not hold
+        // is no symbol (#21336).
+        if let Some(rest) = name.strip_prefix("CORE::")
+            && !rest.is_empty()
+        {
+            if let Some(bare) = rest.strip_prefix('&') {
+                let routine = self.resolve_code_var(
+                    crate::qualified::qualified_text("CORE", bare).as_str(),
+                );
+                if !routine.is_nil() && crate::builtin_functions::is_builtin_function(bare) {
+                    return routine;
+                }
+            } else if matches!(rest, "Nil" | "IterationEnd")
+                || Self::is_builtin_type(rest)
+                || crate::known_types::is_known_type_constraint(rest)
+                || crate::rakuast::is_registered_type_object(rest)
+            {
+                return self.resolve_indirect_type_name(rest);
+            }
+            return Self::no_such_symbol_failure(name);
+        }
         // The core `IterationEnd` sentinel term (as the bareword resolves it
         // in `vm_var_get_ops`), so `::('IterationEnd') =:= IterationEnd`.
         if name == "IterationEnd" {
