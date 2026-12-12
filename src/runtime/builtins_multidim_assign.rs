@@ -938,6 +938,17 @@ impl Interpreter {
         if self.store_through_attr_value_share(&target, &method, &method_args, &updated) {
             return Ok(effective_value);
         }
+        // A user method that is not rw (`method h { %!h.clone }`) handed back
+        // a container of its own: the element store went into it, and rakudo
+        // drops it with that container. A returned attribute container was
+        // updated in place by the propagation above (#21257).
+        if let ValueView::Instance { class_name, .. } = target.view()
+            && let Some(def) =
+                self.resolve_method(&class_name.resolve(), &method, &method_args, &target)?
+            && Self::method_refuses_lvalue_store(&def)
+        {
+            return Ok(effective_value);
+        }
         self.assign_method_lvalue_with_values(
             if var_name.is_empty() {
                 None

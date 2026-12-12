@@ -593,6 +593,9 @@ impl Compiler {
                             let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                             self.code.emit(OpCode::SetVarType { name_idx, tc_idx });
                             self.local_types.insert(name.clone(), tc.clone());
+                        } else if !*is_our {
+                            // As for a non-final declaration (#21120).
+                            self.local_types.remove(name.as_str());
                         }
                         if marks.bound && (name.starts_with('@') || name.starts_with('%')) {
                             // Bind context for @/% variables (e.g. `my %h := :{ }`):

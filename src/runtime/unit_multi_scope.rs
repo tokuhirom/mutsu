@@ -86,7 +86,7 @@ impl Interpreter {
             if !self.export_routine_candidates().is_empty() {
                 own.imported = registry
                     .functions
-                    .iter_all()
+                    .iter_materialized()
                     .filter(|(key, def)| {
                         key.as_str().starts_with("GLOBAL::")
                             && !Self::is_export_routine_key(key.as_str())
@@ -101,7 +101,7 @@ impl Interpreter {
                     .get(&base)
                     .is_some_and(|families| families.contains_key(&decl_unit))
             };
-            for (key, def) in registry.functions.iter_all() {
+            for (key, def) in registry.functions.iter_materialized() {
                 let ks = key.as_str();
                 let base_sym = function_key_base_sym(*key);
                 let base = base_sym.as_str();
@@ -252,7 +252,7 @@ impl Interpreter {
             let registry = self.routines();
             let routines = registry
                 .functions
-                .iter_all()
+                .iter_materialized()
                 .map(|(key, def)| (key, def, true))
                 .chain(
                     registry
@@ -290,7 +290,7 @@ impl Interpreter {
         let mut contested_main: HashSet<Symbol> = HashSet::new();
         if decl_unit != main {
             let registry = self.routines();
-            for (key, def) in registry.functions.iter_all() {
+            for (key, def) in registry.functions.iter_materialized() {
                 let ks = key.as_str();
                 let base_sym = function_key_base_sym(*key);
                 let base = base_sym.as_str();
@@ -361,7 +361,7 @@ impl Interpreter {
         };
         self.routines()
             .functions
-            .iter_all()
+            .iter_materialized()
             .filter(|(key, def)| {
                 function_key_base_sym(**key).as_str() == name && {
                     let decl_unit = self.unit_of_source(def.source_file.as_deref());
@@ -406,7 +406,7 @@ impl Interpreter {
             }),
             None => registry
                 .functions
-                .iter_all()
+                .iter_materialized()
                 .any(|(key, def)| visible(key, def)),
         }
     }

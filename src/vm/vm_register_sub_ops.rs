@@ -198,6 +198,20 @@ impl Interpreter {
         idx: u32,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        // ADR-21203: a cache-served mainline's plain routine registers on the
+        // first lookup of its name instead.
+        if self.module.registration_deferral.is_some() && self.try_defer_registration(code, idx) {
+            return Ok(());
+        }
+        // A declaration sharing a deferred routine's base name registers after
+        // it, as in source order (ADR-21203: a write materializes first).
+        if self.routines().functions.has_pending()
+            && let Some(plan) = code.sub_decl_plans.get(idx as usize)
+        {
+            self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
+                plan.name,
+            ));
+        }
         // mutsu#9111: bind this activation's free-variable aliases, on every
         // execution — a frame-lexical sub derives its definition only once.
         self.bind_lexsub_free_aliases(code, idx, compiled_fns);

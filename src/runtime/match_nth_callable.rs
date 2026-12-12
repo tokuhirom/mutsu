@@ -46,8 +46,7 @@ impl Interpreter {
         total: usize,
     ) -> Result<(Vec<usize>, bool), RuntimeError> {
         let resolved = self.resolve_callable_nth(nth, total)?;
-        let single =
-            Self::is_single_nth(&resolved) || matches!(resolved.view(), ValueView::Whatever);
+        let single = Self::is_single_nth(&resolved);
         if matches!(nth.view(), ValueView::Sub(_))
             && Self::callable_nth_out_of_range(&resolved, total)
         {

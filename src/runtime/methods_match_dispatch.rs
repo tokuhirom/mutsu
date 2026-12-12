@@ -290,9 +290,14 @@ impl Interpreter {
         }
     }
 
-    /// Check if an :nth argument is a single integer (not a list or range)
+    /// Whether an `:nth` argument selects one match: an integer, or `*` (the
+    /// last match, #21238), rather than a list or range of them.
+    // Cost: O(1).
     pub(crate) fn is_single_nth(val: &Value) -> bool {
-        matches!(val.view(), ValueView::Int(_) | ValueView::Num(_))
+        matches!(
+            val.view(),
+            ValueView::Int(_) | ValueView::Num(_) | ValueView::Whatever
+        )
     }
 
     /// Resolve :nth argument (Value) into a list of 1-based indices.

@@ -195,7 +195,8 @@ pub(crate) fn interpreter_version() -> String {
     // the discriminants after it.
     // 89: `Stmt` gained `WillGroup` (ADR-21128 slice 2), which shifts the
     // discriminants after `SyntheticBlock`.
-    const CACHE_FORMAT_VERSION: u32 = 89;
+    // 90: `SigParam` gained `target` (#21126).
+    const CACHE_FORMAT_VERSION: u32 = 90;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

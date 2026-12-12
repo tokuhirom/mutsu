@@ -27,7 +27,7 @@ impl Interpreter {
         if !plain_hash || !self.has_user_method(&class, "Str") {
             return Ok(index);
         }
-        self.call_method_with_values(index, "Str", vec![])
+        self.try_compiled_method_or_interpret(index, "Str", vec![])
     }
 
     /// The key argument of an associative method (`AT-KEY`, ...) on a

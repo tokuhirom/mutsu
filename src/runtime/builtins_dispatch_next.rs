@@ -1391,7 +1391,17 @@ impl Interpreter {
                             frame.receiver_class.clone(),
                         )
                     };
+                    // An exception's `callsame` from a user `gist`/`Str`
+                    // reaches `Exception`'s, not `Mu`'s (#21255).
+                    let exception_text = if args.is_empty()
+                        && matches!(name.as_str(), "gist" | "Str" | "Stringy")
+                    {
+                        self.exception_default_render(&invocant, &name, false)
+                    } else {
+                        None
+                    };
                     let bridge = match base {
+                        _ if exception_text.is_some() => exception_text,
                         NativeBase::GrammarParse => {
                             self.native_grammar_parse_base(&invocant, &name, &args)
                         }

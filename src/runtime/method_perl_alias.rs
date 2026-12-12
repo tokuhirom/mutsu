@@ -14,8 +14,11 @@ use crate::value::{Value, ValueView};
 
 impl Interpreter {
     /// The method a call to `method` on `target` dispatches as: `raku` for a
-    /// `perl` that no user-declared `perl` answers, `method` otherwise.
-    // Cost: O(1) for every name but `perl` (one symbol compare); for `perl`,
+    /// `perl` that no user-declared `perl` answers, `perl` for a type
+    /// object's `raku` that only a user-declared `perl` answers, `method`
+    /// otherwise.
+    // Cost: O(1) for every name but `perl` and `raku` (symbol compares), and
+    // for a `raku` on anything but a type object; for `perl`,
     // O(w) to scan the wrap chains, w = wrapped methods, plus O(1) amortized
     // for the user-method probe (memoized) and, when some role declares
     // `perl`, O(r + d), r = roles, d = MRO depth; a mixin adds O(m), m =
@@ -25,6 +28,19 @@ impl Interpreter {
         // its own perl; that body delegates to the receiver's raku.
         if method == crate::sym!("Mu::perl") {
             return wk::raku();
+        }
+        // Rakudo's `Mu.raku` answers a user `perl`. An instance reaches that
+        // base in `default_instance_repr`; a type object's `raku` is a pure
+        // row that cannot call it, so the turn is taken here, when no user
+        // `raku` is in reach to answer first.
+        if method == wk::raku() {
+            if matches!(target.descalarize().view(), ValueView::Package(_))
+                && self.user_perl_in_reach(target)
+                && !self.user_method_in_reach(target, wk::raku())
+            {
+                return wk::perl();
+            }
+            return method;
         }
         if method != wk::perl() || self.user_perl_in_reach(target) {
             method
@@ -36,20 +52,26 @@ impl Interpreter {
     /// Whether a user-declared `perl` (a class's, a composed or mixed-in
     /// role's, an `augment`'s or a `.wrap` of a `perl`) answers a call to
     /// `perl` on `target`.
-    fn user_perl_in_reach(&mut self, target: &Value) -> bool {
-        let perl = wk::perl();
-        // A `.wrap` of a `perl` method (`Mu.perl`'s included) runs before it.
+    pub(crate) fn user_perl_in_reach(&mut self, target: &Value) -> bool {
+        self.user_method_in_reach(target, wk::perl())
+    }
+
+    /// Whether a user-declared method `perl` or `raku` (a class's, a composed
+    /// or mixed-in role's, an `augment`'s or a `.wrap` of one) answers a call
+    /// of that name on `target`.
+    fn user_method_in_reach(&mut self, target: &Value, method: Symbol) -> bool {
+        // A `.wrap` of the method (`Mu.perl`'s included) runs before it.
         // A stale `true` after an unwrap only costs the general path.
-        if self.registry().method_name_ever_wrapped("perl") {
+        if self.registry().method_name_ever_wrapped(method.as_str()) {
             return true;
         }
         let target = target.descalarize();
         if target.is_mixin_value() {
-            if self.mixin_role_has_method(target, perl.as_str()) {
+            if self.mixin_role_has_method(target, method.as_str()) {
                 return true;
             }
             if let ValueView::Mixin(inner, _) = target.view() {
-                return self.user_perl_in_reach(inner);
+                return self.user_method_in_reach(inner, method);
             }
             return false;
         }
@@ -59,31 +81,32 @@ impl Interpreter {
             _ => Symbol::intern(crate::runtime::utils::value_type_name(target)),
         };
         let owner = owner.resolve();
-        if self.has_user_method_sym(&owner, perl) {
+        if self.has_user_method_sym(&owner, method) {
             return true;
         }
         // A role's methods stay in the role registry, which the class method
         // table does not list (`grammar_has_user_method_sym` reads it the same
         // way); a punned role's type object is the role itself.
+        let name = method.as_str();
         let registry = self.registry();
-        if !registry.roles.values().any(|r| declares_public_perl(r)) {
+        if !registry.roles.values().any(|r| declares_public(r, name)) {
             return false;
         }
         self.mro_readonly(&owner).iter().any(|ancestor| {
             self.registry()
                 .roles
                 .get(ancestor.as_str())
-                .is_some_and(|r| declares_public_perl(r))
+                .is_some_and(|r| declares_public(r, name))
         }) || self
             .registry()
             .roles
             .get(owner.as_str())
-            .is_some_and(|r| declares_public_perl(r))
+            .is_some_and(|r| declares_public(r, name))
     }
 }
 
-fn declares_public_perl(role: &crate::runtime::RoleDef) -> bool {
+fn declares_public(role: &crate::runtime::RoleDef, name: &str) -> bool {
     role.methods
-        .get("perl")
+        .get(name)
         .is_some_and(|defs| defs.iter().any(|def| !def.is_private))
 }

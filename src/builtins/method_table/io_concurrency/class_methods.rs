@@ -159,6 +159,18 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("Deprecation", "report", 0, deprecation_report),
     row!("CompUnit::Loader", "load-source", 0, load_source),
     row!("CompUnit::Loader", "load-source-file", 0, load_source_file),
+    // `CompUnit::Handle.from-unit($stash)`: a handle over a unit a
+    // repository built itself (#21291).
+    MethodRow {
+        owner: "CompUnit::Handle",
+        name: "from-unit",
+        arity: 1,
+        handler: Handler::Narrow(compunit_handle_from_unit),
+        flags: RowFlags::OWNER_ONLY
+            .or(RowFlags::TYPE_OBJECT_OK)
+            .or(RowFlags::CLASS_METHOD),
+        named: &[],
+    },
     // `IO::Special.new($what)`: the stand-in for a standard stream (§9.197).
     MethodRow {
         owner: "IO::Special",
@@ -201,6 +213,30 @@ pub(super) fn type_object_only(target: &Value, method: &str) -> Option<RuntimeEr
     Some(RuntimeError::parameter_invalid_concreteness(
         &class, &class, method, "self", false, true,
     ))
+}
+
+/// `CompUnit::Handle.from-unit(Stash $unit)`: a handle whose unit -- its
+/// `GLOBALish` contributions, `EXPORT` and `&EXPORT` -- is the stash itself,
+/// as rakudo's `$!unit`. `None` for anything but a `Stash`, so the call fails
+/// as an unmatched signature would.
+// Cost: O(1).
+fn compunit_handle_from_unit(_target: &Value, args: &[Value]) -> Answer {
+    let [unit] = args else {
+        return None;
+    };
+    let unit = unit.deref_container();
+    let ValueView::Instance { class_name, .. } = unit.view() else {
+        return None;
+    };
+    if class_name.resolve() != "Stash" {
+        return None;
+    }
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("unit".to_string(), unit);
+    Some(Ok(Value::make_instance(
+        crate::symbol::Symbol::intern("CompUnit::Handle"),
+        attrs,
+    )))
 }
 
 /// `IO::Special.new($what)`: an `IO::Special` standing for the stream `$what`

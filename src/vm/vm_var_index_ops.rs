@@ -1792,7 +1792,8 @@ impl Interpreter {
                 None
             };
         let index = if let Some(target_type) = quant_key_coerce_type {
-            let coerced = self.call_method_with_values(index.clone(), &target_type, vec![])?;
+            let coerced =
+                self.try_compiled_method_or_interpret(index.clone(), &target_type, vec![])?;
             Self::sink_failure_to_error(coerced)?
         } else {
             index

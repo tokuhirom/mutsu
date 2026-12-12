@@ -208,6 +208,8 @@ impl Interpreter {
     /// same already-reduced base name in its two forms.
     fn fn_keys_for_base_inner(&mut self, base: &str, base_sym: Symbol) -> std::sync::Arc<[Symbol]> {
         crate::vm::vm_stats::record_fn_keys_base_lookup();
+        // ADR-21203: name resolution first sees `base` here.
+        self.materialize_pending_base(base_sym);
         if let Some(cached) = self.dispatch.fn_keys_by_base.get(&base_sym) {
             // Staleness is audited once per resolution in
             // `fn_base_name_registered`, not here — see the note there.
@@ -218,10 +220,10 @@ impl Interpreter {
 
     pub(super) fn collect_fn_keys_for_base(&self, base: &str) -> std::sync::Arc<[Symbol]> {
         let registry = self.routines();
-        crate::vm::vm_stats::record_fn_keys_base_scan(registry.functions.len_all());
+        crate::vm::vm_stats::record_fn_keys_base_scan(registry.functions.len_materialized());
         registry
             .functions
-            .keys_all()
+            .keys_materialized()
             .filter(|k| function_key_base_sym(**k).as_str() == base)
             .copied()
             .collect()
@@ -674,6 +676,8 @@ impl Interpreter {
             .filter(|value| !value.is_string_pair_value())
             .count();
         let mut all_matches = Vec::new();
+        // Every key scanned below has `name`'s base name (ADR-21203).
+        self.materialize_pending_base(Symbol::intern(function_key_base_name(name)));
 
         // A package-qualified name (`&P::q.cando`) spells its own package:
         // search only that one, for the bare name.
@@ -697,7 +701,7 @@ impl Interpreter {
             let candidates: Vec<FunctionDef> = self
                 .routines()
                 .functions
-                .iter_all()
+                .iter_materialized()
                 .filter(|(key, _)| key.as_str().starts_with(&prefix_base))
                 .map(|(_, def)| (**def).clone())
                 .collect();
@@ -719,7 +723,7 @@ impl Interpreter {
             let mut candidates: Vec<(String, Arc<FunctionDef>)> = self
                 .routines()
                 .functions
-                .iter_all()
+                .iter_materialized()
                 .filter(|(k, _)| **k == key_sym || k.as_str().starts_with(&m_prefix))
                 .map(|(k, def)| (k.resolve(), def.clone()))
                 .collect();
@@ -753,7 +757,7 @@ impl Interpreter {
         let mut slurpy_candidates: Vec<(String, Arc<FunctionDef>)> = self
             .routines()
             .functions
-            .iter_all()
+            .iter_materialized()
             .filter(|(k, def)| {
                 let ks = k.resolve();
                 slurpy_prefixes.iter().any(|prefix| ks.starts_with(prefix))

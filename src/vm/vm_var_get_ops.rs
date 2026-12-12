@@ -281,6 +281,10 @@ impl Interpreter {
         foreign_unit: bool,
         route: &mut super::vm_bareword_site::BarewordRoute,
     ) -> Result<(), RuntimeError> {
+        // A bareword is a lookup of its name (ADR-21203).
+        self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
+            name_sym,
+        ));
         let name: &'static str = name_sym.as_str();
         if self
             .registry()

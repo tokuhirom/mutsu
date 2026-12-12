@@ -340,7 +340,7 @@ impl UndeclaredName<'_> {
             || crate::parser::is_imported_function(name)
             || crate::parser::is_imported_value_term(name)
             // `GLOBAL::<Name> := Name` published a type to every scope.
-            || Interpreter::stash_lookup_symbol(&interp.package_stash_value("GLOBAL"), name)
+            || Interpreter::stash_lookup_symbol(&interp.package_stash_value_ref("GLOBAL"), name)
                 .is_some()
     }
 }

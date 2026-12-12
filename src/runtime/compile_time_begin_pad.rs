@@ -131,7 +131,7 @@ impl Interpreter {
             proto_markers: registry.proto_subs_snapshot(),
             functions: registry
                 .functions
-                .iter_all()
+                .iter_materialized()
                 .filter(|(key, _)| wanted(key))
                 .map(|(key, def)| (*key, def.clone()))
                 .collect(),
@@ -165,12 +165,18 @@ impl Interpreter {
     // Cost: O(r + p + m), r = registered routines, p = registered protos,
     // m = `proto sub` markers.
     pub(super) fn restore_routine_names(&mut self, names: &[String], snapshot: RoutineNamesSnapshot) {
+        // The restore rewrites these base names (ADR-21203: materialize first).
+        for name in names {
+            self.materialize_pending_base(Symbol::intern(
+                crate::runtime::dispatch_resolve::function_key_base_name(name),
+            ));
+        }
         let wanted = |key: &Symbol| {
             let base = crate::runtime::dispatch_resolve::function_key_base_sym(*key).as_str();
             names.iter().any(|name| name == base)
         };
         let stale_functions: Vec<Symbol> =
-            self.routines().functions.keys_all().filter(|key| wanted(key)).copied().collect();
+            self.routines().functions.keys_materialized().filter(|key| wanted(key)).copied().collect();
         let stale_protos: Vec<Symbol> =
             self.routines().proto_functions.keys().filter(|key| wanted(key)).copied().collect();
         {

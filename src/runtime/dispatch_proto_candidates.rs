@@ -177,10 +177,17 @@ impl Interpreter {
                             .map(|def| (k.resolve(), def.clone()))
                     })
                     .collect(),
+                // Only keys of `name`'s base name match, and a deferred one
+                // would have to be materialized first (ADR-21203).
                 None => registry
                     .functions
-                    .iter_all()
-                    .filter(|(k, _)| dispatch_key::key_is_candidate_of(k.as_str(), pkg, name))
+                    .iter_materialized()
+                    .filter(|(k, _)| {
+                        debug_assert!(!registry.functions.has_pending_base(Symbol::intern(
+                            crate::runtime::dispatch_resolve::function_key_base_name(name)
+                        )));
+                        dispatch_key::key_is_candidate_of(k.as_str(), pkg, name)
+                    })
                     .map(|(k, def)| (k.resolve(), def.clone()))
                     .collect(),
             };
