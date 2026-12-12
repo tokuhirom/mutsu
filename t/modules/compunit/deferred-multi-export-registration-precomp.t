@@ -23,7 +23,7 @@ $script.spurt: qq:to/PROBE/;
     say uses-inner(1), ' ', uses-inner('x');
     say DeferredMultiProbe::EXPORT::DEFAULT::.keys.sort.join(',');
     say DeferredMultiProbe::EXPORT::extra::.keys.sort.join(',');
-    say (try tagged(1)) // 'not imported';
+    say (try ::('&tagged')(1)) // 'not imported';
     \{
         use DeferredMultiProbe :extra;
         say tagged(2), ' ', tagged-multi(3);
