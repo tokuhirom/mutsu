@@ -132,6 +132,18 @@ impl Interpreter {
             }
         }
         .into_deref();
+        // A List that reifies as it is read (`@(... .grep(...))`, the `.list`
+        // of a not-yet-run `.map`/`.grep`, #21063) is read whole first.
+        let value = match value.view() {
+            ValueView::Seq(body) => match self.reify_seq_body(&body) {
+                Ok(items) => Value::array(items),
+                Err(e) => {
+                    self.park_regex_code_error(e);
+                    return None;
+                }
+            },
+            _ => value,
+        };
         match value.view() {
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => Some(value),
             ValueView::Routine {
