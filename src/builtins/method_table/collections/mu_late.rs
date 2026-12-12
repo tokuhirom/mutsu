@@ -40,7 +40,14 @@ pub(super) static ROWS: &[MethodRow] = &[
     late!("Mu", "note", 0, LATE, note),
     late!("Mu", "return-rw", 0, LATE, return_rw),
     late!("Mu", "can", 1, LATE.or(RowFlags::MIXIN_SELF), can),
-    late!("Mu", "does", 1, LATE.or(RowFlags::MIXIN_SELF), does),
+    // `does(Mu $type)`: a Junction binds as a value (#21338).
+    late!(
+        "Mu",
+        "does",
+        1,
+        LATE.or(RowFlags::MIXIN_SELF).or(RowFlags::JUNCTION_ARGS),
+        does
+    ),
     late!(
         "Any",
         "are",

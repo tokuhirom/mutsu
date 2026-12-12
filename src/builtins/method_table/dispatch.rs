@@ -437,7 +437,8 @@ fn is_plain_scalar(arg: &Value) -> bool {
 
 /// Whether every positional argument is one row `id` may be handed: a plain
 /// scalar by default, or any plain argument for a row flagged
-/// [`RowFlags::ANY_ARGS`]. A `Junction` (which must autothread), a `Failure`
+/// [`RowFlags::ANY_ARGS`] (a `Junction` too when it is also
+/// [`RowFlags::JUNCTION_ARGS`]). A `Junction` (which must autothread), a `Failure`
 /// (which may explode under `use fatal`), a lazy `Seq` (which must be
 /// reified), a container and a proxy each need a probe the table skips, so a
 /// call carrying any of them takes the cascades.
@@ -460,7 +461,13 @@ fn admits_row(row: &PackedRow, args: &[Value]) -> bool {
         args.iter()
             .all(|arg| arg.is_container_ref() || arg.is_plain_argument())
     } else if row.flags.contains(RowFlags::ANY_ARGS) {
-        args.iter().all(Value::is_plain_argument)
+        // A row whose parameters are `Mu` binds a `Junction` as itself
+        // (`5.isa(Int|Str)` is `False`, #21338) instead of autothreading.
+        let junctions_bind = row.flags.contains(RowFlags::JUNCTION_ARGS);
+        args.iter().all(|arg| {
+            arg.is_plain_argument()
+                || (junctions_bind && matches!(arg.view(), crate::value::ValueView::Junction { .. }))
+        })
     } else {
         args.iter().all(is_plain_scalar)
     }
