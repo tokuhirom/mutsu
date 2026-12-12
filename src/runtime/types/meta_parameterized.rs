@@ -77,6 +77,15 @@ impl Interpreter {
         value: &Value,
     ) -> Option<bool> {
         let ty = self.meta_parameterized_type(constraint)?;
+        // A `^parameterize` that returns a value, not a type object, makes
+        // the parameter `ValueClass $x where VALUE` on rakudo: the nominal
+        // `.WHAT` check (which a class with `:call_accepts` type checking
+        // answers itself) and then the smartmatch.
+        if let ValueView::Instance { class_name, .. } = ty.view()
+            && !self.type_matches_value(&class_name.resolve(), value)
+        {
+            return Some(false);
+        }
         Some(self.smart_match(value, &ty))
     }
 
@@ -98,10 +107,12 @@ impl Interpreter {
         if constraint.contains('[') && self.registry().subsets.contains_key(constraint) {
             return Some(Value::package(Symbol::intern(constraint)));
         }
-        let ty = self.eval_meta_parameterized(constraint)?;
-        self.caches
-            .meta_parameterized_types
-            .insert(constraint.to_string(), ty.clone());
+        let (ty, settled) = self.eval_meta_parameterized(constraint)?;
+        if settled {
+            self.caches
+                .meta_parameterized_types
+                .insert(constraint.to_string(), ty.clone());
+        }
         Some(ty)
     }
 
@@ -142,9 +153,15 @@ impl Interpreter {
     }
 
     /// The type object `C[T, ...]` evaluates to, by calling `C`'s
-    /// `^parameterize` with the resolved type arguments.
+    /// `^parameterize` with the resolved type arguments, and whether the
+    /// result is final. It is not when an argument names a subset this scope
+    /// does not bind yet (a routine registered ahead of the `my subset` its
+    /// signature names, or a frame that does not see the subset's lexical
+    /// storage name): the bare spelling stands in for the type, which binds
+    /// by name, but caching it would bake that stand-in into every later
+    /// `.signature` in place of the subset's own type object.
     // Cost: O(a) plus the meta-method's own cost, a = type arguments.
-    fn eval_meta_parameterized(&mut self, constraint: &str) -> Option<Value> {
+    fn eval_meta_parameterized(&mut self, constraint: &str) -> Option<(Value, bool)> {
         let (base, args) = split_parameterization(constraint)?;
         let base_ty = self.constraint_type_value(base)?;
         let ValueView::Package(base_name) = base_ty.view() else {
@@ -156,6 +173,7 @@ impl Interpreter {
             return None;
         }
         let mut how_args = vec![base_ty.clone()];
+        let mut settled = true;
         for arg in args {
             let nested = if arg.contains('[') {
                 // A nested parameterization (`C[C[int32]]`) is the type
@@ -168,11 +186,20 @@ impl Interpreter {
                 Some(v) => v,
                 // A native type name the registry does not list: the
                 // spelling is the type.
-                None => Value::package(Symbol::intern(arg)),
+                // A built-in or native type name the registry does not list:
+                // the spelling is the type. So is a subset this scope does
+                // not bind yet, provisionally (see above).
+                None => {
+                    if self.registry().subsets.contains_key(arg) {
+                        settled = false;
+                    }
+                    Value::package(Symbol::intern(arg))
+                }
             });
         }
         let type_args = how_args.split_off(1);
-        self.parameterize_by_user_metamethod(base_ty, type_args).ok()
+        let ty = self.parameterize_by_user_metamethod(base_ty, type_args).ok()?;
+        Some((ty, settled))
     }
 
     /// `base[args]` for a `base` whose metaclass is its own `method
