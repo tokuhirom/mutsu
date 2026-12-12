@@ -527,13 +527,13 @@ impl Interpreter {
         {
             return Ok(None);
         }
-        let min = self.call_method_with_values(v.clone(), "min", vec![])?;
-        let max = self.call_method_with_values(v.clone(), "max", vec![])?;
+        let min = self.try_compiled_method_or_interpret(v.clone(), "min", vec![])?;
+        let max = self.try_compiled_method_or_interpret(v.clone(), "max", vec![])?;
         let excl_min = self
-            .call_method_with_values(v.clone(), "excludes-min", vec![])?
+            .try_compiled_method_or_interpret(v.clone(), "excludes-min", vec![])?
             .truthy();
         let excl_max = self
-            .call_method_with_values(v.clone(), "excludes-max", vec![])?
+            .try_compiled_method_or_interpret(v.clone(), "excludes-max", vec![])?
             .truthy();
         Ok(Some((min, max, excl_min, excl_max)))
     }
