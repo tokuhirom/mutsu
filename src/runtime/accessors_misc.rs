@@ -279,8 +279,10 @@ impl Interpreter {
                 let registry = self.routines();
                 touched_keys
                     .iter()
-                    .filter(|key| !functions.contains_key(key))
-                    .filter_map(|key| registry.functions.get(key).map(|def| (*key, def.clone())))
+                    .filter(|key| !functions.materialized_contains(**key))
+                    .filter_map(|key| {
+                        registry.functions.get_materialized(*key).map(|def| (*key, def.clone()))
+                    })
                     .filter(|(_, def)| owned.contains_key(&def.name.resolve()))
                     .collect()
             }

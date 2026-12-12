@@ -607,8 +607,12 @@ impl Interpreter {
         let routines: Vec<(Symbol, Arc<FunctionDef>)> = self
             .routines()
             .functions
-            .iter_all()
-            .filter(|(key, def)| before.get(key).is_none_or(|old| !Arc::ptr_eq(old, def)))
+            .iter_materialized()
+            .filter(|(key, def)| {
+                before
+                    .get_materialized(**key)
+                    .is_none_or(|old| !Arc::ptr_eq(old, def))
+            })
             .map(|(key, def)| (*key, def.clone()))
             .collect();
         let infix_ops: Vec<(String, HashSet<Symbol>)> = self

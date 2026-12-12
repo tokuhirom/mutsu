@@ -80,6 +80,13 @@ impl FunctionTable {
         self.map.contains_key(&key)
     }
 
+    /// The materialized definition under `key`, whether or not a registration
+    /// under its base name is pending.
+    // Cost: O(1).
+    pub(crate) fn get_materialized(&self, key: Symbol) -> Option<&Arc<crate::runtime::FunctionDef>> {
+        self.map.get(&key)
+    }
+
     /// Whether `key` is registered or a pending registration will install it.
     // Cost: O(1) amortized, plus O(e), e = entries pending under its base.
     pub(crate) fn contains_key_or_pending(&self, key: Symbol) -> bool {

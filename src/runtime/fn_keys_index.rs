@@ -207,7 +207,7 @@ impl Interpreter {
             functions
                 .keys_materialized()
                 .filter(|key| !before.contains(*key))
-                .chain(before.iter().filter(|key| !functions.contains_key(key)))
+                .chain(before.iter().filter(|key| !functions.materialized_contains(**key)))
                 .copied()
                 .collect()
         };

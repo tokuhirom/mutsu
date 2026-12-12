@@ -305,7 +305,7 @@ impl RoutineTables {
         // real candidate and is still visible through `has_multi_candidates`.
         let has_plain_declaration = packages.iter().any(|package| {
             dispatch_key::qualified_lookup(package.as_str(), name)
-                .is_some_and(|key| self.functions.contains_key(&key))
+                .is_some_and(|key| self.functions.contains_key_or_pending(key))
         });
         let matches = |ks: &str| {
             packages.iter().any(|p| {
@@ -316,7 +316,7 @@ impl RoutineTables {
                     return true;
                 }
                 Symbol::lookup(ks)
-                    .and_then(|key| self.functions.get(&key))
+                    .and_then(|key| self.functions.get_materialized(key))
                     .is_none_or(|def| def.declarator != crate::ast::RoutineDeclarator::Method)
             })
         };
