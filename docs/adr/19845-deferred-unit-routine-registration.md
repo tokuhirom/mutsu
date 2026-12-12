@@ -1,6 +1,6 @@
 # ADR-19845: A precompiled unit's routines are registered on first lookup, by the same registration code
 
-- **Status**: Proposed (2026-12-12)
+- **Status**: Accepted (2026-12-12, option C; maintainer decision: https://github.com/tokuhirom/mutsu/pull/21114#issuecomment-7644523531)
 - **Date**: 2026-12-12
 - **Carrier issue**: [#19845](https://github.com/tokuhirom/mutsu/issues/19845) (sub-issue of
   #19821, `use Test` load cost)
