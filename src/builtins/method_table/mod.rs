@@ -64,6 +64,7 @@ pub(crate) mod lazy_pull;
 mod lvalue;
 pub(crate) use lvalue::{LvalueCall, invoke_lvalue};
 mod lazy_pull_hyper;
+mod lazy_pull_truth;
 mod lazy_refusal;
 pub(crate) use lazy_refusal::error as lazy_refusal_error;
 pub(crate) mod gist_str;

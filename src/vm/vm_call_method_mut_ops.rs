@@ -1144,10 +1144,6 @@ impl Interpreter {
             self.stack.push(answer?);
             return Ok(());
         }
-        if let Some(answer) = self.lazy_pipe_truth_answer(&target, method, &args)? {
-            self.stack.push(answer);
-            return Ok(());
-        }
         // A streaming method (`skip`, `rotor`, `pairs`, ...) on a receiver
         // that may not end: a lazy stage over it instead of forcing the
         // (possibly infinite) source (ADR-13891 §4).
@@ -1232,14 +1228,6 @@ impl Interpreter {
             && let Some(result) = self.try_wrapped_accessor_container(&target, method)
         {
             self.stack.push(result?);
-            return Ok(());
-        }
-        if let Some(result) = self.try_gather_seq_bool_method(&target, method, &args) {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethodmut",
-                "gather-seq-bool",
-            );
-            self.stack.push(result);
             return Ok(());
         }
         // Two more dispatch shapes that touch no env -- a pure native method on

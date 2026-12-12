@@ -1475,11 +1475,6 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
-        if let Some(result) = self.try_gather_seq_bool_method(&target, method, &args) {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "gather-seq-bool");
-            self.stack.push(result);
-            return Ok(());
-        }
         // A pure native method on an immutable scalar receiver touches no env,
         // so -- like the accessor read above -- it is answered before the
         // flatten below. This is the `CallMethodMut` gate (#7554) applied to the
@@ -1700,10 +1695,6 @@ impl Interpreter {
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "lazy-pull");
             self.stack.push(answer?);
-            return Ok(());
-        }
-        if let Some(answer) = self.lazy_pipe_truth_answer(&target, method, &args)? {
-            self.stack.push(answer);
             return Ok(());
         }
         // Force gather-sourced LazyList before method dispatch for methods that need
