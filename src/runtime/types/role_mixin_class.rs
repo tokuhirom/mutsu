@@ -187,6 +187,7 @@ impl Interpreter {
         let has_args = fresh_args.iter().any(Option::is_some);
         let language_version = crate::parser::current_language_version();
         let modifiers = ClassDeclModifiers {
+            is_grammar: false,
             class_is_rw: false,
             is_hidden: false,
             is_lexical: false,

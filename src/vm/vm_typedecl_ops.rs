@@ -230,6 +230,7 @@ impl Interpreter {
             body_parents,
             repr,
             is_native,
+            is_grammar,
             export_tags,
             declarator,
             source_compound_name,
@@ -787,6 +788,7 @@ impl Interpreter {
                 body_plan,
                 is_hoisted_shell: hoisted_shell,
                 traits_ran_in_shell,
+                is_grammar: *is_grammar,
             };
             let deferred_traits = if reuse_site {
                 // A kept type whose body has per-entry statements runs them
