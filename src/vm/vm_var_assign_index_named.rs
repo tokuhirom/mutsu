@@ -4811,28 +4811,31 @@ impl Interpreter {
                         // treats every ArrayKind as descendable) -- only here,
                         // once the specific reached element's own shape is
                         // known.
-                        arr.live_mut()[inner_i].with_array_mut(|inner_arr, kind| -> Result<(), RuntimeError> {
-                            if let Ok(j) = outer_key.parse::<usize>() {
-                                if matches!(
-                                    *kind,
-                                    crate::value::ArrayKind::List
-                                        | crate::value::ArrayKind::ItemList
-                                ) && !inner_arr
-                                    .items()
-                                    .get(j)
-                                    .is_some_and(|v| matches!(v.view(), ValueView::ContainerRef(_)))
-                                {
-                                    return Err(Self::immutable_list_refusal(inner_arr, *kind));
+                        arr.live_mut()[inner_i].with_array_mut(
+                            |inner_arr, kind| -> Result<(), RuntimeError> {
+                                if let Ok(j) = outer_key.parse::<usize>() {
+                                    if matches!(
+                                        *kind,
+                                        crate::value::ArrayKind::List
+                                            | crate::value::ArrayKind::ItemList
+                                    ) && !inner_arr.items().get(j).is_some_and(|v| {
+                                        matches!(v.view(), ValueView::ContainerRef(_))
+                                    }) {
+                                        return Err(Self::immutable_list_refusal(inner_arr, *kind));
+                                    }
+                                    // Container identity (§3): write through a
+                                    // shared inner node (a `ContainerRef` cell
+                                    // alias, a by-value holder).
+                                    let inner = crate::value::gc_data_mut(inner_arr);
+                                    Self::autoviv_resize_tracking(inner, j, native_fill.clone())?;
+                                    Value::assign_element_slot(
+                                        &mut inner.live_mut()[j],
+                                        val.clone(),
+                                    );
                                 }
-                                // Container identity (§3): write through a
-                                // shared inner node (a `ContainerRef` cell
-                                // alias, a by-value holder).
-                                let inner = crate::value::gc_data_mut(inner_arr);
-                                Self::autoviv_resize_tracking(inner, j, native_fill.clone())?;
-                                Value::assign_element_slot(&mut inner.live_mut()[j], val.clone());
-                            }
-                            Ok(())
-                        })
+                                Ok(())
+                            },
+                        )
                     } {
                         r?;
                     } else {
@@ -6405,7 +6408,8 @@ impl Interpreter {
                                     && !pair_holds_next;
                                 if needs_viv {
                                     binding_creates_path = true;
-                                    arr.live_mut()[i] = Self::fresh_autoviv_container(next_positional);
+                                    arr.live_mut()[i] =
+                                        Self::fresh_autoviv_container(next_positional);
                                 }
                                 Ok(&mut arr.live_mut()[i] as *mut Value)
                             } else {
@@ -6484,7 +6488,8 @@ impl Interpreter {
                                         i,
                                         Value::package(crate::symbol::wk::any()),
                                     )?;
-                                    arr.live_mut()[i] = Self::fresh_autoviv_container(next_positional);
+                                    arr.live_mut()[i] =
+                                        Self::fresh_autoviv_container(next_positional);
                                     Ok(&mut arr.live_mut()[i] as *mut Value)
                                 } else {
                                     Ok(current)
@@ -6569,7 +6574,10 @@ impl Interpreter {
                                 if is_bind_value {
                                     arr.live_mut()[i] = leaf_val.clone();
                                 } else {
-                                    Value::assign_element_slot(&mut arr.live_mut()[i], leaf_val.clone());
+                                    Value::assign_element_slot(
+                                        &mut arr.live_mut()[i],
+                                        leaf_val.clone(),
+                                    );
                                 }
                             }
                             Ok(())

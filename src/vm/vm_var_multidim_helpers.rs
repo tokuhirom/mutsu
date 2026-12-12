@@ -316,7 +316,13 @@ impl Interpreter {
                 // write path bypasses entirely.
                 arr.mark_initialized(i);
             } else {
-                Self::array_multidim_store(&mut arr.live_mut()[i], &indices[1..], val, bind_leaf, dim + 1)?;
+                Self::array_multidim_store(
+                    &mut arr.live_mut()[i],
+                    &indices[1..],
+                    val,
+                    bind_leaf,
+                    dim + 1,
+                )?;
             }
             if let Some(shape) = shape.as_deref() {
                 crate::runtime::utils::mark_shaped_array_items(items, Some(shape));
@@ -375,7 +381,8 @@ impl Interpreter {
                 }
                 return Ok(prev);
             }
-            let deleted = Self::delete_array_multidim(&mut arr.live_mut()[i], &indices[1..], hole_type)?;
+            let deleted =
+                Self::delete_array_multidim(&mut arr.live_mut()[i], &indices[1..], hole_type)?;
             if let Some(shape) = shape.as_deref() {
                 crate::runtime::utils::mark_shaped_array_items(items, Some(shape));
             }

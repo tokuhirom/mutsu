@@ -2134,7 +2134,12 @@ impl Interpreter {
             target
                 .with_array_mut(|items, _| {
                     let items = crate::value::gc_data_mut(items);
-                    let r = self.multi_dim_assign_scalar(&mut items.live_mut()[i], rest, value, is_positional);
+                    let r = self.multi_dim_assign_scalar(
+                        &mut items.live_mut()[i],
+                        rest,
+                        value,
+                        is_positional,
+                    );
                     // Record the write in the embedded `initialized` set
                     // (ADR-0049 §1.6/§4 slice 5) exactly when this array is
                     // the *immediate* parent of the just-written leaf, so
