@@ -1729,6 +1729,25 @@ impl Interpreter {
                 // through the constant's package, just like a bareword does.
                 .or_else(|| self.resolve_constant_package_alias_prefix(&current));
             match next {
+                // A step onto a package-qualified class or role settles the
+                // chain: the alias bound that very type object, and a
+                // qualified name cannot be a `constant` alias of its own, so
+                // the further probes (term, env, constant-package prefix)
+                // could only answer the type itself. An imported short name
+                // (`CArray` for `NativeCall::Types::CArray`) is resolved on
+                // every return and parameter check, and that second round of
+                // probes was ~2.5k instructions of it.
+                Some(target)
+                    if target != current
+                        && crate::qualified::is_qualified_str(&target)
+                        && {
+                            let reg = self.registry();
+                            reg.classes.contains_key(target.as_str())
+                                || reg.roles.contains_key(target.as_str())
+                        } =>
+                {
+                    return Some(target);
+                }
                 Some(target) if target != current => current = target,
                 // Settled: either the name is not bound to a type object at
                 // all, or it names itself (a package). Only report a chain that
