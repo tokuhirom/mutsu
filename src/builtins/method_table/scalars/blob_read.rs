@@ -271,7 +271,7 @@ fn subbuf_rw(
     if !matches!(buf.view(), ValueView::Instance { .. }) {
         return None;
     }
-    Some(interp.make_subbuf_rw_proxy(buf.clone(), args))
+    Some(interp.make_subbuf_rw_proxy(buf.clone(), args, "Numeric"))
 }
 
 /// [`subbuf`] with each `Callable` bound (`subbuf(*-2)`, `subbuf(1, *-1)`,

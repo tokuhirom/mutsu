@@ -755,6 +755,7 @@ impl Interpreter {
         if name == "subbuf-rw" && !call_args.is_empty() {
             let target = call_args[0].clone();
             let method_args = call_args[1..].to_vec();
+            Self::check_subbuf_rw_from(method_args.first(), "Int")?;
             // The VM bound the variable's own container (ADR-19693 D1).
             if target.is_container_ref() {
                 return self.assign_subbuf_rw(None, target, method_args, value);
