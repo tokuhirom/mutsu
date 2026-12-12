@@ -576,9 +576,14 @@ impl Decode<DecodeCtx> for CompiledCode {
             numeric_operand_names: Decode::decode(decoder)?,
             interp_part_names: Decode::decode(decoder)?,
             free_var_rebinds: Decode::decode(decoder)?,
-            static_info: crate::static_code_info::StaticCodeInfo::from_chain(
-                &<Vec<(u64, crate::symbol::Symbol)> as Decode<DecodeCtx>>::decode(decoder)?,
-            ),
+            static_info: crate::static_code_info::StaticCodeInfo::from_chain(&<Vec<(
+                u64,
+                crate::symbol::Symbol,
+            )> as Decode<
+                DecodeCtx,
+            >>::decode(
+                decoder
+            )?),
             free_var_sym_set: Default::default(),
             local_sym_set: Default::default(),
             mentioned_name_set: Default::default(),
