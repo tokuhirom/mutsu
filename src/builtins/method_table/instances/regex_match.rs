@@ -125,6 +125,17 @@ pub(super) static ROWS: &[MethodRow] = &[
         flags: RowFlags::OWNER_ONLY,
         named: &[],
     },
+    // `Match.CURSOR` is the receiver itself (rakudo: `method CURSOR() { self }`),
+    // a holdover from when Cursor and Match were separate types
+    // (JSON::Pointer's `self.CURSOR.pos` in a grammar method).
+    MethodRow {
+        owner: "Match",
+        name: "CURSOR",
+        arity: 0,
+        handler: Handler::Interp(cursor_row),
+        flags: RowFlags::OWNER_ONLY.or(RowFlags::TYPE_OBJECT_OK),
+        named: &[],
+    },
 ];
 
 /// The answer of one of `Match`'s late rows (`make`, the cursor protocol)
@@ -220,6 +231,19 @@ fn match_row(
     _named: crate::builtins::method_table::Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     target.is_match_instance().then(|| Ok(target.clone()))
+}
+
+/// `$cursor.CURSOR`: the receiver itself, whatever kind of `Match`-family
+/// value it is (a match, a grammar cursor, a grammar instance a `method`
+/// rule runs on, a type object); [`late_answer`] has checked the family.
+// Cost: O(1).
+fn cursor_row(
+    _interp: &mut crate::runtime::Interpreter,
+    target: &Value,
+    _args: &[Value],
+    _named: crate::builtins::method_table::Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    Some(Ok(target.clone()))
 }
 
 /// `Match.make($value)`: the value, now the match's `.made`.
