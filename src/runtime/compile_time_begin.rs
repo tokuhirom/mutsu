@@ -145,7 +145,10 @@ impl Interpreter {
         // one `my $x` only): no form there also keeps the body. A
         // `BEGIN my $x = EXPR` keeps both: the declaration as written, and
         // the declaration holding what the run left.
-        // TODO: keep both forms for those too.
+        // TODO: keep both forms for those too. A value-form one keeping both
+        // shifts ADR-18012 S1's record/replay of its body one load later (the
+        // load that parsed caches no bytecode), which
+        // `t/tooling/precomp-begin-replay.t` pins per load.
         if replay_unsafe
             && (unit.wants_value
                 || !unit.both_forms
