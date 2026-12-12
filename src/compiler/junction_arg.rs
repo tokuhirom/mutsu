@@ -13,7 +13,10 @@ impl Compiler {
                 matches!(name.resolve().as_str(), "any" | "all" | "one" | "none")
             }
             Expr::Binary { op, .. } => {
-                matches!(op, TokenKind::Pipe | TokenKind::Ampersand | TokenKind::Caret)
+                matches!(
+                    op,
+                    TokenKind::Pipe | TokenKind::Ampersand | TokenKind::Caret
+                )
             }
             _ => false,
         }
