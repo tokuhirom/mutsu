@@ -428,14 +428,30 @@ role Weird { method w { 1 } }; enum Flags does Weird (A => 1, B => 2); say Flags
 | `sub F { fail "x" }; my @a = 0, 1, &F ... *; try @a[5]; try @a[3,5]` (a second read past a sequence generator's `Failure`) | the second read throws "This continuation has already been invoked" (an iterator-state artefact); the first throws "x" | both reads throw "x" | [#19344](https://github.com/tokuhirom/mutsu/issues/19344), `t/exceptions/sequence-generator-failure-throws.t` |
 | `Block.^roles(:!transitive); say Routine.^roles` (a `Code`-family type's `:!transitive` roles, then a subtype's roles) | `((Callable) (Callable))`: the first call grows a list the second reads (an artefact; each further one adds a `Callable`) | `((Callable))`, as each call alone answers | [#20032](https://github.com/tokuhirom/mutsu/issues/20032) |
 
-### C9. Temporary: module `BEGIN`s run on every load
+### C9. Temporary: some module `BEGIN`s run on every load
+
+```raku
+unit module M;                    # lib/M.rakumod
+my %h;
+BEGIN { note "begin"; %h<k> = "v".uc }
+```
+
+- raku: `use M` prints `begin` once, on the run that precompiles `M`.
+- mutsu: prints `begin` on every load.
 
 rakudo runs a precompiled module's `BEGIN` blocks once, at precompilation. mutsu
-runs them on every load until precompiled bytecode exists. This entry goes away
-when that lands.
+runs a closed module `BEGIN` at the module's parse (ADR-21056). A load from the
+cache then replays the values it left, and runs no `BEGIN` code, only when the
+`BEGIN`'s body passes `module_begin_effects`'s allow-list (plain assignments to
+the module's variables, output, operators). Any other `BEGIN`, and one the
+parse-time loader declines, runs again on every load from the cache
+(ADR-21056 amendment A2, ADR-18012 §2.3). This entry narrows as the cache
+entry records more kinds of effect (ADR-18012 S3) and goes away when every
+module `BEGIN` replays.
 
 - Refs: [ADR-0134](adr/0134-begin-time-prologue.md),
   [ADR-11756](adr/11756-compiled-bytecode-precompilation.md),
+  [ADR-21056](adr/21056-a-module-units-begins-run-at-its-parse.md),
   [#18012](https://github.com/tokuhirom/mutsu/issues/18012).
 
 ### C10. A custom `ClassHOW` subclass keeps role state per instance

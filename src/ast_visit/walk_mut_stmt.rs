@@ -356,6 +356,13 @@ pub(crate) fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
             traits_mut(v, custom_traits);
         }
         Stmt::BeginRan { begin, .. } => v.visit_stmt_mut(begin),
+        // Both forms: a rewrite (the lowering, above all) applies to the
+        // body a compile from the cached tree emits as to the replay.
+        Stmt::BeginRanAtParse { body, replay } => {
+            for s in body.iter_mut().chain(replay.iter_mut().flatten()) {
+                v.visit_stmt_mut(s);
+            }
+        }
         Stmt::Phaser {
             spans: _,
             kind: _,

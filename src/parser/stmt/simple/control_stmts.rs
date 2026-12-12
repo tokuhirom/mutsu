@@ -586,6 +586,23 @@ pub(crate) fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
                 };
                 return block_phaser_modifier(rest, bare, replay);
             }
+            // A module's that a cache hit would not replay keeps its body
+            // beside the replay (ADR-21056 A2).
+            super::begin_at_parse::UnitBegin::RanReplayUnsafe(replay) => {
+                let phaser = Stmt::Phaser {
+                    spans: None,
+                    kind: PhaserKind::Begin,
+                    body: vec![Stmt::BeginRanAtParse {
+                        body: body.clone(),
+                        replay: Some(replay),
+                    }],
+                    condition: None,
+                    end_index: None,
+                    bare,
+                    scope: 0,
+                };
+                return block_phaser_modifier(rest, bare, phaser);
+            }
             // A bare `BEGIN my $x = ...` stays the unit's declaration.
             super::begin_at_parse::UnitBegin::Declared(decl) => {
                 return block_phaser_modifier(rest, bare, *decl);
