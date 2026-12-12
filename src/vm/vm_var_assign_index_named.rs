@@ -4309,7 +4309,8 @@ impl Interpreter {
                 // BOTH its container and its value are kept. The old code
                 // discarded the container on this line, which is why an `is rw`
                 // accessor's location was never written through.
-                let returned = self.call_method_with_values(target, at, vec![inner_idx.clone()])?;
+                let returned =
+                    self.try_compiled_method_or_interpret(target, at, vec![inner_idx.clone()])?;
                 // An `is rw` accessor hands its `Proxy` back as a container
                 // (#7748), so FETCH to reach the collection the OUTER subscript
                 // addresses. `deref_container` alone answers the `Proxy` itself,
@@ -4363,7 +4364,7 @@ impl Interpreter {
                     if let Some(at_outer) = self.object_subscript_accessor(&inner, outer_positional)
                         && (mixed || self.class_method_is_rw_capable(&icn, at_outer))
                     {
-                        let location = self.call_method_with_values(
+                        let location = self.try_compiled_method_or_interpret(
                             inner.clone(),
                             at_outer,
                             vec![outer_idx.clone()],

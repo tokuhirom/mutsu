@@ -434,7 +434,7 @@ impl Interpreter {
             // (POFile's `$po[*-10]:delete` expects DELETE-POS(-8) and its
             // IncorrectIndex). It used to fall to DELETE-KEY with an empty key.
             let idx = if let ValueView::Sub(data) = idx.view() {
-                let elems = self.call_method_with_values(target.clone(), "elems", vec![])?;
+                let elems = self.try_compiled_method_or_interpret(target.clone(), "elems", vec![])?;
                 let len = match elems.view() {
                     ValueView::Int(n) => n,
                     _ => crate::runtime::value_to_list(&elems).len() as i64,
@@ -484,7 +484,7 @@ impl Interpreter {
                 if let Some(keys) = slice_keys {
                     let mut results = Vec::with_capacity(keys.len());
                     for k in keys {
-                        results.push(self.call_method_with_values(target.clone(), m, vec![k])?);
+                        results.push(self.try_compiled_method_or_interpret(target.clone(), m, vec![k])?);
                     }
                     self.stack.push(Value::array_with_kind(
                         crate::gc::Gc::new(crate::value::ArrayData::new(results)),
@@ -498,7 +498,7 @@ impl Interpreter {
                     ValueView::Slip(items) if items.len() == 1 => items[0].clone(),
                     _ => idx.clone(),
                 };
-                let out = self.call_method_with_values(target, m, vec![idx_arg])?;
+                let out = self.try_compiled_method_or_interpret(target, m, vec![idx_arg])?;
                 self.stack.push(out);
                 return Ok(());
             }
