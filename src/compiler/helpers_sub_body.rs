@@ -1624,6 +1624,18 @@ impl Compiler {
         } else {
             sub_compiler.native_rw_params = self.native_rw_params.clone();
             sub_compiler.native_ro_params = self.native_ro_params.clone();
+            // The block's free variables are the enclosing scope's: a
+            // captured `my int $x` keeps its declared type in the body, so
+            // `$x + 1` wraps and `nqp::iscont_i($x)` answers as outside
+            // (#21343). The block's own parameters shadow those names.
+            sub_compiler.local_types = self.local_types.clone();
+            for name in params
+                .iter()
+                .map(String::as_str)
+                .chain(param_defs.iter().map(|pd| pd.name.as_str()))
+            {
+                sub_compiler.local_types.remove(name);
+            }
         }
         sub_compiler.seed_native_int_param_types(param_defs);
         sub_compiler.seed_param_decl_types(param_defs);
