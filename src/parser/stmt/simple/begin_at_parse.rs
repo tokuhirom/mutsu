@@ -719,7 +719,8 @@ pub(in crate::parser) enum UnitBegin {
     /// the unit's variables (§7.17).
     Ran(Vec<Stmt>),
     /// A module's `BEGIN` with an effect a cache hit would not replay ran
-    /// now: the parse keeps these statements as for [`Self::Ran`], beside
+    /// now: the parse keeps these statements as for [`Self::Ran`] (or, for a
+    /// top-level `BEGIN my $x = EXPR`, the declaration holding what it left), beside
     /// the body as written, which a compile from the cached tree runs again
     /// (ADR-21056 A2).
     RanReplayUnsafe(Vec<Stmt>),
@@ -1225,23 +1226,20 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool
                 ));
             }
             if !as_value
-                && !replay_unsafe
                 && nested
                 && !declared.is_empty()
                 && super::begin_declares::note_scope_declared_var(body, &left)
             {
                 NESTED_REPLAY_RETURNED.with(|flag| flag.set(true));
-                return UnitBegin::Declared(Box::new(super::begin_declares::declared_replay(
-                    &begin,
-                    &left,
-                    &unit_reached,
-                )));
+                let replay = super::begin_declares::declared_replay(&begin, &left, &unit_reached);
+                // A module's that a cache hit would not replay keeps its
+                // declaration as written beside this one (ADR-21056 A2).
+                if replay_unsafe && let Stmt::Phaser { body, .. } = replay {
+                    return UnitBegin::RanReplayUnsafe(body);
+                }
+                return UnitBegin::Declared(Box::new(replay));
             }
-            if !as_value
-                && !replay_unsafe
-                && !nested
-                && super::begin_declares::note_declared_var(body, bare, &left)
-            {
+            if !as_value && !nested && super::begin_declares::note_declared_var(body, bare, &left) {
                 REPLAY_RETURNED.with(|flag| flag.set(true));
                 let declared = super::begin_declares::declared_var_names(body);
                 let reached: Vec<_> = left
@@ -1249,9 +1247,13 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool
                     .filter(|(name, _)| !declared.contains(name))
                     .cloned()
                     .collect();
-                return UnitBegin::Declared(Box::new(super::begin_declares::declared_replay(
-                    &begin, &left, &reached,
-                )));
+                let replay = super::begin_declares::declared_replay(&begin, &left, &reached);
+                // A module's that a cache hit would not replay keeps its
+                // declaration as written beside this one (ADR-21056 A2).
+                if replay_unsafe && let Stmt::Phaser { body, .. } = replay {
+                    return UnitBegin::RanReplayUnsafe(body);
+                }
+                return UnitBegin::Declared(Box::new(replay));
             }
             // The unit adopts its pad (ADR-20166 §2.2): each variable the
             // `BEGIN` reached is bound to the container it ran against, so
