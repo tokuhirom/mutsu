@@ -284,7 +284,22 @@ impl Interpreter {
         if let Some(module) = &loading {
             self.module.module_load_stack.push(module.clone());
         }
+        // The hoist pass registers a declaration early so a call above it
+        // resolves; a replay runs after the whole unit, so the source-order
+        // ops alone register it (the hoisted ones only when nothing else was
+        // deferred).
+        let hoisted = |idx: u32| {
+            entry
+                .code
+                .sub_decl_plans
+                .get(idx as usize)
+                .is_some_and(|plan| plan.pass.hoisted)
+        };
+        let in_sequence = entry.ops.iter().any(|idx| !hoisted(*idx));
         for idx in &entry.ops {
+            if in_sequence && hoisted(*idx) {
+                continue;
+            }
             let result = self.exec_register_sub_op(&entry.code, *idx, &entry.fns);
             debug_assert!(
                 result.is_ok(),
