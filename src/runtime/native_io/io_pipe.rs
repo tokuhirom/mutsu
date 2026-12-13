@@ -136,6 +136,12 @@ impl Interpreter {
             }
         }
         // Handle "live" IO::Pipe from a live Proc (has `live-pid`).
+        // `run(..., :nl($sep))`: the separator `lines`/`get` split on.
+        let nl = attributes
+            .get("nl")
+            .map(|v| v.to_string_value())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "\n".to_string());
         if let Some(ValueView::Int(live_pid)) = attributes.get("live-pid").map(Value::view) {
             let pipe_type = attributes
                 .get("pipe-type")
@@ -231,30 +237,28 @@ impl Interpreter {
                     return Ok(Value::str(content));
                 }
                 "lines" => {
-                    let content = finalize_and_get_content();
-                    let trimmed = content.strip_suffix('\n').unwrap_or(&content);
-                    let lines: Vec<Value> = if trimmed.is_empty() {
-                        Vec::new()
-                    } else {
-                        trimmed
-                            .split('\n')
-                            .map(|s| Value::str(s.trim_end_matches('\r').to_string()))
-                            .collect()
-                    };
+                    let content = Self::pipe_recode(finalize_and_get_content(), attributes);
+                    let lines = Self::pipe_split_lines(&content, &nl);
                     // `IO::Handle.lines` is a Seq, on a pipe as on a file.
                     return Ok(Value::seq(lines));
                 }
                 // A line at a time while the child runs: it may answer a
                 // line and then wait on its stdin for the parent.
                 "get" => {
-                    if let Some(line) = crate::runtime::live_pipe_lines::read_line(
-                        live_pid,
-                        pipe_type == "err",
-                    ) {
+                    if nl == "\n"
+                        && let Some(line) = crate::runtime::live_pipe_lines::read_line(
+                            live_pid,
+                            pipe_type == "err",
+                        )
+                    {
                         return Ok(line.map(Value::str).unwrap_or(Value::NIL));
                     }
                     let content = finalize_and_get_content();
-                    let line = content.lines().next().unwrap_or("");
+                    let line = if nl == "\n" {
+                        content.lines().next().unwrap_or("")
+                    } else {
+                        content.split(nl.as_str()).next().unwrap_or("")
+                    };
                     return Ok(Value::str(line.to_string()));
                 }
                 "close" => {
@@ -298,9 +302,9 @@ impl Interpreter {
                             return Ok(Value::NIL);
                         }
                         let rest = &state.content[state.cursor..];
-                        let (line, advance) = if let Some(pos) = rest.find('\n') {
+                        let (line, advance) = if let Some(pos) = rest.find(nl.as_str()) {
                             let line = rest[..pos].trim_end_matches('\r').to_string();
-                            (line, pos + 1)
+                            (line, pos + nl.len())
                         } else {
                             (rest.to_string(), rest.len())
                         };
@@ -318,15 +322,8 @@ impl Interpreter {
                         }
                         let rest = state.content[state.cursor..].to_string();
                         state.cursor = state.content.len();
-                        let trimmed = rest.strip_suffix('\n').unwrap_or(&rest);
-                        let lines: Vec<Value> = if trimmed.is_empty() {
-                            Vec::new()
-                        } else {
-                            trimmed
-                                .split('\n')
-                                .map(|s| Value::str(s.trim_end_matches('\r').to_string()))
-                                .collect()
-                        };
+                        let rest = Self::pipe_recode(rest, attributes);
+                        let lines = Self::pipe_split_lines(&rest, &nl);
                         return Ok(Value::seq(lines));
                     }
                     return Ok(Value::seq(vec![]));
@@ -438,6 +435,36 @@ impl Interpreter {
                 "No native method '{}' on IO::Pipe",
                 method
             ))),
+        }
+    }
+
+    /// A text pipe's remaining content as its lines: split on `nl`, without
+    /// a trailing empty line, each line's CR dropped.
+    // Cost: O(n), n = content length.
+    fn pipe_split_lines(content: &str, nl: &str) -> Vec<Value> {
+        let trimmed = content.strip_suffix(nl).unwrap_or(content);
+        if trimmed.is_empty() {
+            return Vec::new();
+        }
+        trimmed
+            .split(nl)
+            .map(|s| Value::str(s.trim_end_matches('\r').to_string()))
+            .collect()
+    }
+
+    /// The captured text (read as UTF-8) in the pipe's `:enc`: a single-byte
+    /// encoding reads each byte of that UTF-8 as one character.
+    // Cost: O(n), n = content length; O(1) without a single-byte `:enc`.
+    fn pipe_recode(content: String, attributes: &AttrMap) -> String {
+        let Some(enc) = attributes.get("enc").map(|v| v.to_string_value()) else {
+            return content;
+        };
+        match enc.to_ascii_lowercase().as_str() {
+            "iso-8859-1" | "latin-1" | "latin1" | "iso_8859-1" => {
+                content.bytes().map(char::from).collect()
+            }
+            "ascii" => content.bytes().map(|b| char::from(b & 0x7f)).collect(),
+            _ => content,
         }
     }
 }
