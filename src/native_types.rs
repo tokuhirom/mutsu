@@ -123,6 +123,19 @@ pub(crate) fn is_native_array_element_type(name: &str) -> bool {
     is_native_int_type(name) || matches!(name, "num" | "num32" | "num64" | "str")
 }
 
+/// Whether `name` is one of the setting's own native types (`int`, `int32`,
+/// `uint8`, `byte`, `atomicint`, `num`, `num64`, `str`), as opposed to the
+/// C-width names `NativeCall::Types` exports (`long`, `size_t`, `bool`, ...),
+/// which a program reaches through an imported `constant` alias.
+// Cost: O(1).
+pub(crate) fn is_core_native_type_name(name: &str) -> bool {
+    is_native_array_element_type(name)
+        && !matches!(
+            name,
+            "long" | "ulong" | "longlong" | "ulonglong" | "size_t" | "ssize_t" | "bool"
+        )
+}
+
 /// The declared type of an `@` container whose elements are a native type:
 /// `has uint32 @.x` is an `array[uint32]` (zero-filled holes, native
 /// storage), as `my uint32 @x` is, not an `Array[uint32]`.
