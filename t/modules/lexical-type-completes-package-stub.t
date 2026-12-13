@@ -3,7 +3,7 @@
 # installed there too), so the definition is that type (Build::Graph, #21778).
 use Test;
 
-plan 7;
+plan 8;
 
 class G {
     class F { ... }
@@ -42,3 +42,13 @@ class F2 { ... }
 my class F2 { method m { 42 } }
 is F2.m, 42, 'a top-level my class completes a top-level stub';
 is F2.^name, 'F2', 'and keeps its name';
+
+# A type position in the same package names the class the my class completed.
+class L {
+    role V { ... }
+    class S { ... }
+    my role V { has S @.ss; method add($s) { @!ss.push: $s } }
+    my class S does V { }
+    method go { my $v = S.new; $v.add(S.new); $v.ss.elems }
+}
+is L.new.go, 1, 'a sibling my role\'s attribute type is the completed package class';
