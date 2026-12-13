@@ -972,6 +972,7 @@ failure shapes are in `ecosystem/accepted-divergences.toml`
 | ParaSeq `t/08-grep`, `t/20-unique` | a race in ParaSeq 0.2.7 itself | [#17723](https://github.com/tokuhirom/mutsu/issues/17723) |
 | ParaSeq `t/27-batch` | ParaSeq 0.2.7's unclamped `nqp::slice` on a short final batch; rakudo hangs the same way with a fixed batch size | [#19144](https://github.com/tokuhirom/mutsu/issues/19144) |
 | Rakudo::Options `t/02-with` | `MVM_SPESH_LOG` (D1) | [#16953](https://github.com/tokuhirom/mutsu/issues/16953) |
+| Rakudo::Perl6::Tracer `t/01-shebang`, `t/02-routines` | rakudo's compiler grammar `Perl6::Grammar:from<NQP>` | [#21952](https://github.com/tokuhirom/mutsu/issues/21952) |
 | SOAP::Client `t/05-simple-service`, URI::FetchFile `t/060-http-useragent` | bundled module runs its real flow (D2) | [#15525](https://github.com/tokuhirom/mutsu/issues/15525) |
 
 A related policy, which is not a behaviour divergence: a distribution that does
