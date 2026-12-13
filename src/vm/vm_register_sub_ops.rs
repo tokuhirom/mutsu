@@ -596,7 +596,9 @@ impl Interpreter {
                 // resolved either here (`canon_defs`) or by the compiler,
                 // which then recorded the hoisted twin's other fingerprint
                 // (`DeclPass::hoisted_twin`, #21926).
-                if *multi && !is_hoisted_pass && (canon_defs.is_some() || pass.hoisted_twin.is_some())
+                if *multi
+                    && !is_hoisted_pass
+                    && (canon_defs.is_some() || pass.hoisted_twin.is_some())
                 {
                     self.retire_alias_spelled_multi_twin(
                         &resolved_name,

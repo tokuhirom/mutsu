@@ -14920,9 +14920,10 @@ impl CompiledCode {
     /// hoisted twin `twin_idx` (see [`crate::ast::DeclPass::hoisted_twin`]).
     // Cost: O(1).
     pub(crate) fn set_sub_decl_hoisted_twin(&mut self, decl_idx: u32, twin_idx: u32) {
-        let (Some(CompiledDeclPlanRef::Sub(plan_idx)), Some(CompiledDeclPlanRef::Sub(twin_plan))) =
-            (self.decl_plans.get(decl_idx as usize), self.decl_plans.get(twin_idx as usize))
-        else {
+        let (Some(CompiledDeclPlanRef::Sub(plan_idx)), Some(CompiledDeclPlanRef::Sub(twin_plan))) = (
+            self.decl_plans.get(decl_idx as usize),
+            self.decl_plans.get(twin_idx as usize),
+        ) else {
             panic!("declaration plan is not a sub");
         };
         let twin = &self.sub_decl_plans[*twin_plan as usize];
