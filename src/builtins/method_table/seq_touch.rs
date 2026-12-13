@@ -260,7 +260,8 @@ fn truth_gather(
 }
 
 /// `.elems` on a `Seq.new($iterator)` nothing has pulled asks the iterator for
-/// its `count-only` (`seq_elems_late`) and leaves the `Seq` and the iterator
+/// its `count-only` (`seq_unpulled_count_only`, a user `PredictiveIterator`'s
+/// included) and leaves the `Seq` and the iterator
 /// unpulled.
 // Cost: one `count-only` call, at most.
 fn elems(
@@ -270,8 +271,8 @@ fn elems(
     _: &TouchCtx,
 ) -> Option<Result<Value, RuntimeError>> {
     interp
-        .seq_unpulled_count_only(target)
-        .map(|_| Ok(target.clone()))
+        .seq_predicts_count(target)
+        .then(|| Ok(target.clone()))
 }
 
 /// `.tail` / `.Numeric` on a `Seq.new($predictiveIterator)`.
