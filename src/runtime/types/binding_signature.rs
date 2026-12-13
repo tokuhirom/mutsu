@@ -740,7 +740,14 @@ impl Interpreter {
                     && !self.type_only_enum_value_shadows_alias(pd, constraint)
                     && !self.names_value_constant(constraint)))
         {
-            let resolved_constraint = self.resolved_type_capture_name(constraint);
+            // The constraint is a name of the routine's own lexical scope, not
+            // a read of the caller's argument sources: it follows the frame's
+            // static link even though the binder runs with links suppressed,
+            // so `sub g(Neg $x)` does not resolve a calling block's `my
+            // subset Neg` (ADR-20766, #21848).
+            let resolved_constraint = crate::env::with_static_links_honoured(|| {
+                self.resolved_type_capture_name(constraint)
+            });
             // For &-sigil parameters, the type constraint specifies the
             // callable's return type, not the type of the value itself.
             // e.g. `Callable &x` means Callable[Callable], `Int &x` means Callable[Int].
@@ -815,8 +822,12 @@ impl Interpreter {
                 }
             } else if !(predicate_verified && self.constraint_is_user_subset(&resolved_constraint))
                 && !nominal_verified
-                // A subset's `where` that throws raises its exception.
-                && !self.type_matches_value_checked(&resolved_constraint, &value)?
+                // A subset's `where` that throws raises its exception. The
+                // check reads the constraint name through the frame's static
+                // link too (see `resolved_constraint`).
+                && !crate::env::with_static_links_honoured(|| {
+                    self.type_matches_value_checked(&resolved_constraint, &value)
+                })?
             {
                 // :D/:U smiley mismatch → X::Parameter::InvalidConcreteness
                 let (base_type, smiley) =

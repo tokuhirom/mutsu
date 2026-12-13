@@ -1386,6 +1386,10 @@ pub(crate) struct Compiler {
     /// this compilation declares, as `(local_scopes depth, name)`; see
     /// `block_lexical_types.rs` (#17711).
     block_lexical_type_decls: Vec<(usize, Symbol)>,
+    /// The `my subset`s each active mainline block scope declares, as
+    /// `(local_scopes depth, name)`: block-only type names a unit-level
+    /// routine must not resolve to (ADR-20766, `record_unit_hidden_lexicals`).
+    block_lexical_subset_decls: Vec<(usize, Symbol)>,
     /// The block-declared lexical types of the enclosing compilations that a
     /// bare name in this closure body reads through the captured type-only
     /// binding (`block_lexical_types.rs`). Empty outside closure bodies.
@@ -2462,6 +2466,7 @@ impl Compiler {
             static_view_pending: Vec::new(),
             enclosing_lexsubs: Vec::new(),
             block_lexical_type_decls: Vec::new(),
+            block_lexical_subset_decls: Vec::new(),
             enclosing_lexical_types: Vec::new(),
             top_level_is_block_body: false,
             pending_scope_frame: None,
@@ -4200,12 +4205,23 @@ impl Compiler {
                     self.unit_block_lexical_types.insert(name.resolve());
                 }
             }
+            // So are the block's `my subset`s.
+            for &(level, name) in &self.block_lexical_subset_decls {
+                if level == depth + 1 {
+                    self.unit_block_lexicals.insert(name.resolve());
+                    self.unit_block_lexicals
+                        .insert(crate::term_names::lexical_type_key_sym(name).resolve());
+                    self.unit_block_lexical_types.insert(name.resolve());
+                }
+            }
         }
         self.import_scope_levels.retain(|&level| level <= depth);
         self.scope_routine_decls
             .retain(|&(level, _)| level <= depth);
         self.block_lexsub_decls.retain(|&(level, _)| level <= depth);
         self.block_lexical_type_decls
+            .retain(|&(level, _)| level <= depth);
+        self.block_lexical_subset_decls
             .retain(|&(level, _)| level <= depth);
         if !shadow_slots_active() {
             // DEFAULT build: behavior-preserving no-op (frame already dropped).

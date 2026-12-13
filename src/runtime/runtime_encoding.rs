@@ -297,6 +297,17 @@ impl Interpreter {
     /// it if the enclosing scope had nothing), rather than letting the block's
     /// own (possibly mangled) storage-name binding leak out and permanently
     /// steal the name.
+    /// [`Self::register_lexical_class`] without the scope-exit suppression:
+    /// the declaring scope's exit takes the bare-name binding away, but the
+    /// spelling stays a visible type (a `my subset` shadowing a package
+    /// subset of the same name).
+    // Cost: O(1).
+    pub(crate) fn register_lexical_binding_only(&mut self, name: &str) {
+        if let Some(set) = self.lexicals.block_declared_vars.last_mut() {
+            set.insert(crate::symbol::Symbol::intern(name));
+        }
+    }
+
     pub(crate) fn register_lexical_class(&mut self, name: String) {
         if let Some(scope) = self.types.lexical_class_scopes.last_mut() {
             scope.push(name.clone());
