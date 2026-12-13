@@ -119,12 +119,13 @@ impl Interpreter {
     /// there the element type describes the element, not the element's own
     /// elements.
     fn tag_shaped_rows_value_type(data: &mut crate::value::ArrayData, value_type: &str) {
-        for item in data.live_mut() {
+        // Each row keeps its identity; only its metadata changes.
+        data.rewrite_items_raw(|_, item| {
             if !matches!(
                 item.view(),
                 ValueView::Array(_, crate::value::ArrayKind::Shaped)
             ) {
-                continue;
+                return;
             }
             item.with_array_mut(|arc, _| {
                 if arc.value_type.as_deref() == Some(value_type) {
@@ -134,7 +135,7 @@ impl Interpreter {
                 row.value_type = Some(value_type.to_string());
                 Self::tag_shaped_rows_value_type(row, value_type);
             });
-        }
+        });
     }
 
     pub(crate) fn tag_container_metadata(

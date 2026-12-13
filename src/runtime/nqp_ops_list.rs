@@ -89,7 +89,7 @@ impl Interpreter {
                 // record what a tail edit changed, so an appended slot reads
                 // as present and a dropped one is forgotten.
                 let before = data.len();
-                let out = f.take().map(|f| f(data.items_raw_mut()));
+                let out = f.take().map(|f| data.edit_items_raw(f));
                 let after = data.len();
                 if let Some(initialized) = data.initialized.as_mut() {
                     if after > before {

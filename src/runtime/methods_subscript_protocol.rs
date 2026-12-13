@@ -139,7 +139,7 @@ impl Interpreter {
         // behind changes.
         let gap_marker = Self::native_fill_for_constraint(data.value_type.as_deref());
         let old_len = data.items().len();
-        let old = std::mem::replace(&mut data.live_mut()[index], gap_marker);
+        let old = data.replace_elem_raw(index, gap_marker);
         // Materialize the "all present" range (`None` means every
         // in-range index exists) before removing `index`, so a
         // previously bulk-constructed array (`initialized == None`)
