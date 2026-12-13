@@ -153,11 +153,12 @@ impl Interpreter {
         ))
     }
 
-    /// Dispatch .Setty / .Baggy / .Mixy coercion method
+    /// Dispatch .Setty / .Baggy / .Mixy coercion method: the `family` the
+    /// row asks for, keeping the receiver's hashiness.
     pub(crate) fn dispatch_setty_baggy_mixy(
         &mut self,
         target: &Value,
-        method: &str,
+        family: crate::builtins::quanthash_coerce::QuantFamily,
     ) -> Option<Result<Value, RuntimeError>> {
         // Role-ish quant hash family conversion on type objects.
         // Raku maps Set/Bag/Mix families to the corresponding family,
@@ -178,29 +179,7 @@ impl Interpreter {
             )
         {
             let hashy = matches!(source_type.as_str(), "SetHash" | "BagHash" | "MixHash");
-            let mapped = match method {
-                "Setty" => {
-                    if hashy {
-                        "SetHash"
-                    } else {
-                        "Set"
-                    }
-                }
-                "Baggy" => {
-                    if hashy {
-                        "BagHash"
-                    } else {
-                        "Bag"
-                    }
-                }
-                _ => {
-                    if hashy {
-                        "MixHash"
-                    } else {
-                        "Mix"
-                    }
-                }
-            };
+            let mapped = family.type_name(hashy);
             // On a type object, `.Setty`/`.Baggy`/`.Mixy` yield the mapped type
             // object; on a concrete quant-hash they coerce to the mapped flavor
             // (dropping non-positive weights for a Mix source, per Raku).
