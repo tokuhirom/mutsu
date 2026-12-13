@@ -4370,6 +4370,13 @@ impl Interpreter {
         // pre-interned symbol spares the clear a re-hash of the name (#7736).
         // A typed declaration's own registration is the next op and overwrites
         // the entry anyway (see `OpCode::SetVarDynamic::type_follows`).
+        // The record this declaration replaces, kept for the loop-exit
+        // restore of a shadowed variable below (#21717). No typed `name`
+        // anywhere means there is none to keep.
+        let shadowed_record = Self::env_type_constraint_seen_for(name_sym).then(|| {
+            let key = Self::type_meta_key_for_sym(name_sym);
+            (key, self.env().get_sym(key).cloned())
+        });
         if !type_follows {
             self.vm_set_var_type_constraint_for(name, Some(name_sym), None);
         }
@@ -4475,11 +4482,19 @@ impl Interpreter {
                     crate::vm::vm_method_dispatch::cheaply_unchanged(slot, &prev)
                 })
             });
-            if (has_coherent_slot || shadows_by_name)
-                && let Some(saved) = self.topic_state.loop_local_saved_env.last_mut()
-                && !saved.contains_key(&name_sym)
-            {
-                saved.insert(name_sym, Some(prev));
+            if has_coherent_slot || shadows_by_name {
+                // The shadowed variable's type record goes back with it: this
+                // declaration rewrites (`my Int $x`) or removes (an untyped
+                // `my $x`) `__mutsu_type::x` for the body only (#21717).
+                let record = shadowed_record;
+                if let Some(saved) = self.topic_state.loop_local_saved_env.last_mut()
+                    && !saved.contains_key(&name_sym)
+                {
+                    saved.insert(name_sym, Some(prev));
+                    if let Some((key, value)) = record {
+                        saved.entry(key).or_insert(value);
+                    }
+                }
             }
         }
         // Pre-initialize the variable in the env with a default value so that
