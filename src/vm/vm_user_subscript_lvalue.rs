@@ -24,10 +24,11 @@ impl Interpreter {
     /// Replace the index on top of the stack (`[value, index]`) with the index
     /// a matching user `postcircumfix` candidate hands the CORE subscript
     /// routine, when the target is an object such a candidate is written for.
-    /// Leaves the stack alone when no user candidate accepts `(target, index)`
-    /// or none delegates to the CORE routine.
-    // Cost: O(1) when the target is not an object; otherwise one candidate
-    // resolution and one call of it.
+    /// Leaves the stack alone when no candidate of the name takes the assigned
+    /// value, no user candidate accepts `(target, index)`, or none delegates
+    /// to the CORE routine.
+    // Cost: O(1) when no candidate takes the assigned value or the target is
+    // not an object; otherwise one candidate resolution and one call of it.
     pub(super) fn remap_index_through_user_postcircumfix(
         &mut self,
         code: &CompiledCode,
@@ -46,6 +47,20 @@ impl Interpreter {
         ) {
             return Ok(());
         }
+        let op_name = crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional);
+        // rakudo dispatches the store as the assignment form, the
+        // three-argument call `postcircumfix:<[ ]>(target, index, value)` (a
+        // bind passes `:BIND(value)` instead): a candidate that only reads --
+        // two arguments, or a slurpy slice reader such as upstream
+        // NativeCall's `(CArray:D \array, *@pos)` -- is never called for it,
+        // and CORE's candidate assigns through `ASSIGN-POS`/`ASSIGN-KEY`.
+        // Without a candidate that takes the assigned value no user routine
+        // can decide the element, so the probe below (which runs a read
+        // candidate) must not run: it called NativeCall's `AT-POS` reader on
+        // every `CArray` store before the store itself.
+        if !self.has_assign_form_postcircumfix(op_name) {
+            return Ok(());
+        }
         let Some(target) = target_slot
             .and_then(|slot| self.locals.get(slot as usize).cloned())
             .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
@@ -60,7 +75,6 @@ impl Interpreter {
             return Ok(());
         }
         let index = self.stack[self.stack.len() - 1].clone();
-        let op_name = crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional);
         // Whether a candidate delegates to the CORE routine is a property of
         // the candidate set and of the kinds of the target and the index, so
         // once a run for those found no delegation, the same kinds skip the
