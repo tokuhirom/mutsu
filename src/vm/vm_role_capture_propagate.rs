@@ -38,7 +38,8 @@ impl Interpreter {
                     .find(|candidate| candidate.role_def.role_id == role_id)
                     .map(|candidate| &candidate.role_def)
             });
-            let Some(role_def) = candidate.or_else(|| registry.roles.get(role).map(|def| &**def)) else {
+            let Some(role_def) = candidate.or_else(|| registry.roles.get(role).map(|def| &**def))
+            else {
                 return;
             };
             // Per method name, the role's own candidates' captures in
