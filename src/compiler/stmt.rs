@@ -5041,6 +5041,11 @@ impl Compiler {
                 if let Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } = stmt {
                     self.trir_forward_declare(*name, None);
                 }
+                // A block's `my token` is that block's `&name` binding for the
+                // closures created after it, as a block's `sub` is (#21762).
+                if self.decl_scope_depth > 0 {
+                    self.note_block_lexsubs(std::slice::from_ref(stmt));
+                }
                 let mut captures = self.token_decl_regex_captures(body);
                 let qq_thunks = self.compile_token_decl_qq_thunks(params, body);
                 if !qq_thunks.is_empty() {
