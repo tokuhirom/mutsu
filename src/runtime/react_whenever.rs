@@ -143,7 +143,7 @@ impl Interpreter {
         // call's dynamic extent — see `runtime::react_done_handler_depth`.
         let _react_done_handler =
             crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
-        let cb_result = self.call_sub_value(cb, vec![value.clone()]);
+        let cb_result = self.call_react_callback(&cb, vec![value.clone()]);
         drop(_react_done_handler);
         match cb_result {
             Err(e) if e.is_react_done() => {
