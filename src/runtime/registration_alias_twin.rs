@@ -21,9 +21,17 @@ impl Interpreter {
     /// parameter types: the same declaration (package, name, source file and
     /// body), whose parameter spellings each resolve to the installed ones.
     /// The keys include the export aliases, which share the base name.
+    /// `hoisted_body` is the hoisted twin's body fingerprint when the compiler
+    /// resolved the alias (#21926): that fingerprint hashes the unresolved
+    /// parameter types, so it differs from the installed candidate's.
     // Cost: O(k * p), k = registry keys sharing `name`'s base name, p = the
     // candidate's parameters.
-    pub(crate) fn retire_alias_spelled_multi_twin(&mut self, name: &str, installed: &[Symbol]) {
+    pub(crate) fn retire_alias_spelled_multi_twin(
+        &mut self,
+        name: &str,
+        installed: &[Symbol],
+        hoisted_body: Option<u64>,
+    ) {
         let Some(first) = installed.first() else {
             return;
         };
@@ -39,7 +47,7 @@ impl Interpreter {
                     routines
                         .functions
                         .get(key)
-                        .is_some_and(|def| self.is_alias_spelled_twin(def, &new_def))
+                        .is_some_and(|def| self.is_alias_spelled_twin(def, &new_def, hoisted_body))
                 })
                 .copied()
                 .collect()
@@ -63,12 +71,18 @@ impl Interpreter {
     /// identical but for parameter types the in-sequence pass resolved
     /// through a `constant` alias.
     // Cost: O(p), p = parameters, each one alias resolution when it differs.
-    fn is_alias_spelled_twin(&self, old: &FunctionDef, new: &FunctionDef) -> bool {
+    fn is_alias_spelled_twin(
+        &self,
+        old: &FunctionDef,
+        new: &FunctionDef,
+        hoisted_body: Option<u64>,
+    ) -> bool {
+        let old_body = old.body_fingerprint();
         if old.package != new.package
             || old.name != new.name
             || old.source_file != new.source_file
             || old.param_defs.len() != new.param_defs.len()
-            || old.body_fingerprint() != new.body_fingerprint()
+            || (old_body != new.body_fingerprint() && Some(old_body) != hoisted_body)
         {
             return false;
         }
@@ -80,7 +94,17 @@ impl Interpreter {
             match (o.type_constraint.as_deref(), n.type_constraint.as_deref()) {
                 (a, b) if a == b => {}
                 (Some(a), Some(b)) => {
-                    if self.declared_type_alias_target(a).as_deref() != Some(b) {
+                    let Some(target) = self.declared_type_alias_target(a) else {
+                        return false;
+                    };
+                    // The compiler names a compound-named class the package
+                    // declares by its registered key (`P::In::K` for
+                    // `my constant T = In::K` in `package P`, #21818), where
+                    // the alias itself resolves to the spelling `In::K`.
+                    if target != b
+                        && crate::qualified::qualified_text(new.package.as_str(), &target).as_str()
+                            != b
+                    {
                         return false;
                     }
                     renamed = true;
