@@ -1658,7 +1658,12 @@ impl Interpreter {
             Some(ValueView::Bool(true))
         );
         let shadows_outer_eval_name = is_in_eval && is_outer_amp_name(&code_var_key);
-        if let Some(existing) = self.env.get(&code_var_key) {
+        // A replayed deferred registration (ADR-21203) runs long after its
+        // unit's mainline, in whatever scope first looked the name up: an
+        // `&name` visible there is the caller's lexical, never a declaration of
+        // the replayed unit, so it cannot be redeclared by it (#21547).
+        let replaying_deferred = self.module.registration_materializing != 0;
+        if !replaying_deferred && let Some(existing) = self.env.get(&code_var_key) {
             // Mixin values in &name come from trait_mod and should not block registration.
             // So does the dispatcher of the very family a `multi` joins: an
             // imported `&trait_mod:<is>` (NativeCall's `sub EXPORT`) is not a
