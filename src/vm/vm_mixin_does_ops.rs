@@ -607,14 +607,14 @@ impl Interpreter {
         // installs the lazy accessor). See `apply_attribute_traits` for the
         // other half: it must NOT assume this value is $attr's own mixin.
         if crate::value::attribute_class::is_composed_meta_object(&result)
-            && self.trait_mod_writeback_key.is_some()
+            && self.types.trait_capture.key.is_some()
         {
-            self.trait_mod_writeback_value = Some(result.clone());
+            self.types.trait_capture.value = Some(result.clone());
             // Separately: capture this specific `does`'s result as the
             // ATTRIBUTE's own value only when it is not itself a `$class.HOW`
-            // mixin (see `trait_mod_attr_writeback_value`'s doc comment).
+            // mixin (see `TraitWritebackCapture::attr_value`'s doc comment).
             if Self::how_target_from_value(&result).is_none() {
-                self.trait_mod_attr_writeback_value = Some(result.clone());
+                self.types.trait_capture.attr_value = Some(result.clone());
             }
         }
         self.stack.push(result);
