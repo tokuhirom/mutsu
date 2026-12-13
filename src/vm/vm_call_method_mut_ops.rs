@@ -715,7 +715,7 @@ impl Interpreter {
         // does (`my uint8 @e; @e.push(1, 300, 2)` stores 1, 44, 2). Done here,
         // before the several push/append dispatch branches below, so every one
         // of them sees already-wrapped values.
-        let args = if matches!(method, "push" | "unshift" | "append" | "prepend")
+        let args = if crate::builtins::method_table::appends_elements(method)
             && !args.is_empty()
         {
             // A scalar-held container (`my $a := array[uint8].new`) keeps its
@@ -747,7 +747,7 @@ impl Interpreter {
         // on a variable bound to a MISSING entry (`my $e := f('x'); $e.push: 5`
         // with `sub f($k) is rw { %h{$k} }`) reads the slot's token itself to
         // autovivify the entry (`hash_entry_invocant`).
-        let target = if matches!(method, "push" | "append" | "unshift" | "prepend")
+        let target = if crate::builtins::method_table::appends_elements(method)
             && !target_name.is_empty()
             && let Some(held) = self.vivify_bound_entry_variable(code, target_name)
         {
@@ -1674,7 +1674,7 @@ impl Interpreter {
                                 "native",
                             );
                             self.stack.push(
-                                if matches!(method, "push" | "append" | "prepend" | "unshift") {
+                                if crate::builtins::method_table::appends_elements(method) {
                                     updated_instance
                                 } else {
                                     result

@@ -618,7 +618,7 @@ impl Interpreter {
     /// is not retro-bound).
     // Cost: O(1) for a one-step path, O(p) in the path length p when it writes.
     pub(super) fn hash_entry_invocant(method: &str, target: &Value) -> Value {
-        if matches!(method, "push" | "append" | "unshift" | "prepend") {
+        if crate::builtins::method_table::appends_elements(method) {
             // An earlier push through the same token already stored its Array.
             let stored = target.hash_entry_locate().and_then(|t| t.peek());
             let current = match &stored {
@@ -1412,7 +1412,7 @@ impl Interpreter {
         // reads `@x[0]` as the `Array[Int]` type object — pushing builds a fresh
         // typed `Array[Int]` whose elements are type-checked (so a later
         // `@x[0].push('foo')` still dies), and the result is written back to the slot.
-        if matches!(method, "push" | "append" | "unshift" | "prepend")
+        if crate::builtins::method_table::appends_elements(method)
             && target.is_package_value()
             && let ValueView::Package(type_name) = target.view()
             && let Some(result) = self.autoviv_typed_array_push(type_name.as_str(), &args)?
