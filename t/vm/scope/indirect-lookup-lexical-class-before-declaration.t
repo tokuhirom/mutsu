@@ -1,6 +1,6 @@
 use Test;
 
-plan 4;
+plan 6;
 
 # A lexical class is bound for the whole scope that declares it, at compile
 # time, so `::("C")` finds it before its declaration statement is reached,
@@ -25,3 +25,10 @@ sub h { my class E { }; 1 }
 h();
 ok ::('E') ~~ Failure, 'the lexical class is not visible outside its routine';
 ok ::('NoSuchLexicalClass') ~~ Failure, 'an unknown name is still no symbol';
+
+sub k { { my class F { } }; ::('F') ~~ Failure }
+ok k(), 'a class declared in a nested block is not visible after it';
+
+my class G is Array { method ^parameterize(Mu:U \arr, Mu \of) { arr } }
+my G[Int] $typed = G.new(1, 2);
+is $typed.elems, 2, 'a typed declaration of a parameterized lexical class still resolves';
