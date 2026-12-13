@@ -558,6 +558,15 @@ impl Interpreter {
         } else {
             self.stack[n - 2].clone()
         };
+        // A WhateverCode range (`@a[0..*-2]`) is the range it computes from
+        // the array's length: its elements' cells are the slice, as for a
+        // literal range (Algorithm::GooglePolylineEncoding's
+        // `@chunks[0..*-2].map({ $_ = $_ +| 0x20 })`).
+        let index = if is_positional && matches!(index.view(), ValueView::Sub(_)) {
+            self.resolve_whatever_index_for_target(index, Some(&target))
+        } else {
+            index
+        };
         let keys: Vec<Value> = match index.view() {
             ValueView::Array(items, _) => items.to_vec(),
             ValueView::Range(..)

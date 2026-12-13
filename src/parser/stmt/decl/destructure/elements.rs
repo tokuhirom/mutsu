@@ -5,6 +5,7 @@ use super::super::super::super::helpers::{ws, ws1};
 use super::super::super::super::parse_result::{PError, parse_char};
 use super::super::super::{ident, keyword};
 use super::super::helpers::register_term_symbol_from_decl_name;
+use super::parse_list_separator;
 use crate::ast::{ParamTrait, SignatureGroup, SignatureVar as DestructureVar};
 
 /// Parse the `is rw` / `is raw` / `is copy` / `is readonly` traits a
@@ -121,8 +122,8 @@ pub(super) fn collect_nested_group_vars<'a>(
         }
         let (r2, _) = ws(r)?;
         r = r2;
-        if r.starts_with(',') {
-            let (r2, _) = parse_char(r, ',')?;
+        if r.starts_with([',', ';']) {
+            let (r2, _) = parse_list_separator(r);
             let (r2, _) = ws(r2)?;
             r = r2;
         }

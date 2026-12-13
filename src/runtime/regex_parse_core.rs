@@ -1748,9 +1748,9 @@ impl RegexParser<'_> {
                         {
                             alias_var_call = true;
                             backref_atom = Some(RegexAtom::Named(
-                                super::regex::regex_alias_var_call::interp_call_text(
+                                crate::regex_named_lookup::interp_call_text(
                                     &var_name,
-                                    super::regex::regex_alias_var_call::InterpCallCase {
+                                    crate::regex_named_lookup::InterpCallCase {
                                         ignore_case,
                                         ignore_mark,
                                     },

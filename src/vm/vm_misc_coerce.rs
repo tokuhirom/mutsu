@@ -418,6 +418,23 @@ impl Interpreter {
                 self.stack.push(str_r);
                 return Ok(());
             }
+            // No user `Stringy` or `Str` anywhere in the class's MRO: the
+            // inherited `Stringy` is `Mu`'s `self.Str`, so `~$obj` is the
+            // native `Str` row, reached the way `$obj.Str` reaches it. Going
+            // through `Stringy` first took the general method dispatch twice
+            // (~11x the cost of `.Str` on a `Duration`, #19520).
+            // (Not a `%?RESOURCES` entry: its deprecated `Str` is seen from
+            // inside `Mu.Stringy`, #16095.)
+            if class_name != crate::sym!("Distribution::Resource")
+                && !self.has_user_method_of(class_name, crate::symbol::wk::stringy_method())
+                && !self.has_user_method_of(class_name, crate::symbol::wk::str_method())
+                && let Some(result) = self
+                    .str_coerce_row_lane(&val)
+                    .or_else(|| self.try_native_method(&val, crate::symbol::wk::str_method(), &[]))
+            {
+                self.stack.push(result?);
+                return Ok(());
+            }
             if (self.is_native_method(&cn, "Str") || self.has_user_method(&cn, "Str"))
                 && !self.has_user_method(&cn, "Stringy")
             {
@@ -507,6 +524,46 @@ impl Interpreter {
         self.stack
             .push(Value::str(crate::runtime::utils::coerce_to_str(&val)));
         Ok(())
+    }
+
+    /// Prefix `~` on a shaped built-in instance (a `Duration`, `Date`, ...)
+    /// with no user `Str`/`Stringy`: its native `Str` row, resolved once per
+    /// receiver shape and registry write generation, as a `$obj.Str` call
+    /// site's lane resolves it (`vm_method_site_lane`). The general native
+    /// entry re-derives the row and re-asks the override probes on every
+    /// call. `None` leaves the call to [`Self::try_native_method`].
+    // Cost: O(1) on a memo hit, plus the row's handler.
+    fn str_coerce_row_lane(&mut self, val: &Value) -> Option<Result<Value, RuntimeError>> {
+        use crate::builtins::method_table;
+        let receiver = method_table::Receiver::of(val)?;
+        if crate::runtime::find_method_intercept::any_user_find_method()
+            || self.wrap_chains_may_reach(val)
+            || self.dispatch.native_base_bypass.is_some()
+        {
+            return None;
+        }
+        let method = crate::symbol::wk::str_method();
+        let generation = self.registry_write_generation();
+        let row = match self.caches.str_coerce_row {
+            Some((r, g, row)) if r == receiver && g == generation => row?,
+            _ => {
+                let row = method_table::resolve(receiver, method, 0)
+                    .filter(|_| !self.native_lever_a_user_override_sym(val, method));
+                self.caches.str_coerce_row = Some((receiver, generation, row));
+                row?
+            }
+        };
+        let pure = method_table::row(row).handler.is_pure()
+            && !method_table::row(row)
+                .flags
+                .contains(method_table::RowFlags::EFFECTS);
+        let result = if pure {
+            method_table::invoke(row, val, &[])?
+        } else {
+            let target = val.clone();
+            self.in_method_call(|vm| method_table::invoke_in(row, vm, &target, &[]))?
+        };
+        Some(self.settle_native_warning(result))
     }
 
     /// An operand read by value: a `Proxy` (a `:=`-bound `Proxy` variable, or an

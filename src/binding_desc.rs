@@ -300,7 +300,37 @@ pub(crate) struct BindingDesc {
     /// (#13613: a hoisted nested sub's alias boxed the program's `@u` through
     /// the routine's own `my @u` slot).
     pub(crate) fresh_local: bool,
+    /// The constant-pool index of the constraint text every declaration of
+    /// this plain-scalar slot spells, when they all spell the same plain
+    /// builtin name (`Int`, `Str`, `int`) and nothing can rebind the slot
+    /// after its declaration (#14702). A reader answers the slot's constraint
+    /// from it, without probing the frame's `__mutsu_type::` record, as long
+    /// as the declaration site's run-time fact still holds (the name is not
+    /// shadowed by a user type, a type capture or a package alias:
+    /// `type_decl_constraint_is_plain_builtin`).
+    pub(crate) local_constraint: Option<u32>,
     pub(crate) flags: BindingFlags,
+}
+
+/// The constraint text a chunk's declarations of one name spell, collected
+/// while the chunk compiles and folded into [`BindingDesc::local_constraint`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum DeclaredConstraintText {
+    /// No typed declaration of the name.
+    #[default]
+    None,
+    /// Every typed declaration spells the constant at this index.
+    One(u32),
+    /// Two declarations spell different texts, or one cannot be baked.
+    Conflicting,
+}
+
+/// A name's compile-time declaration record: its [`DeclaredConstraint`] and
+/// the text behind it ([`DeclaredConstraintText`]).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct PendingDeclaredConstraint {
+    pub(crate) constraint: DeclaredConstraint,
+    pub(crate) text: DeclaredConstraintText,
 }
 
 impl BindingDesc {

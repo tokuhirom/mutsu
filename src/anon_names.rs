@@ -189,6 +189,25 @@ pub(crate) fn next_id(kind: AnonKind, global: &AtomicU64) -> u64 {
     content.unwrap_or_else(|| global.fetch_add(1, Ordering::Relaxed))
 }
 
+static ANON_MODULE_COUNTER: AtomicU64 = AtomicU64::new(0);
+static ANON_PACKAGE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Mint the internal registry name for a fresh anonymous `module { }`; it
+/// renders as `<anon|N>` (see `value::display`).
+// Cost: O(1).
+pub(crate) fn next_anon_module_name() -> String {
+    let id = next_id(AnonKind::Class, &ANON_MODULE_COUNTER);
+    format!("__ANON_MODULE_{id}__")
+}
+
+/// Mint the internal registry name for a fresh anonymous `package { }`;
+/// rakudo renders every anonymous package as plain `<anon>`.
+// Cost: O(1).
+pub(crate) fn next_anon_package_name() -> String {
+    let id = next_id(AnonKind::Class, &ANON_PACKAGE_COUNTER);
+    format!("__ANON_PACKAGE_{id}__")
+}
+
 /// Whether `name` is the marker of an unnamed class or grammar declaration
 /// (`class :: { ... }`, `__ANON_CLASS_<n>__` / `__ANON_GRAMMAR_<n>__`).
 // Cost: O(|name|).
