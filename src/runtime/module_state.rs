@@ -389,6 +389,14 @@ pub(crate) struct ModuleState {
     /// built-in link's `need` reached meanwhile only continues the walk
     /// (`Interpreter::consulting_repo_need`). `None` outside a consultation.
     pub(crate) repo_consultation: Option<String>,
+    /// Set by `CompUnit::Loader.load-source` for the `EVAL` unit it runs: a
+    /// compunit of its own, not lexically inside the routine that called the
+    /// loader, so it compiles in GLOBAL (`carrier_package_context`).
+    pub(crate) standalone_eval_unit: bool,
+    /// The routine depth of the `load-source` unit being run, taken from
+    /// `standalone_eval_unit` as the unit starts: only a compile at that
+    /// depth (the unit's own) is the standalone one.
+    pub(crate) standalone_eval_unit_depth: Option<usize>,
     /// For a module a user repository answered with a unit built over a
     /// stash (`CompUnit::Handle.from-unit`), the package its
     /// `export-package` is (the unit's `EXPORT`): a `use` imports the tags it
@@ -905,6 +913,8 @@ impl ModuleState {
             operator_import_gen: 0,
             used_repositories: Vec::new(),
             repo_consultation: None,
+            standalone_eval_unit: false,
+            standalone_eval_unit_depth: None,
             stash_unit_exports: HashMap::new(),
             parse_time_repo_consulted: Vec::new(),
             bundled_lib_paths: std::sync::OnceLock::new(),
@@ -1004,6 +1014,8 @@ impl ModuleState {
             operator_import_gen: self.operator_import_gen,
             used_repositories: self.used_repositories.clone(),
             repo_consultation: None,
+            standalone_eval_unit: false,
+            standalone_eval_unit_depth: None,
             stash_unit_exports: self.stash_unit_exports.clone(),
             parse_time_repo_consulted: Vec::new(),
             bundled_lib_paths: self.bundled_lib_paths.clone(),

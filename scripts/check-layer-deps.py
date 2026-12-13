@@ -97,7 +97,7 @@ UPPER_UNLESS_PARSER = ["parser"]
 # out by its own slice, which narrows this list to files.
 SYNTAX = [
     "ast", "ast_visit", "parser", "rakuast", "token_kind", "symbol", "op_prec",
-    "regex_tree", "regex_code_nested", "regex_named_lookup", "regex_qq_atoms",
+    "regex_tree", "regex_syntax", "regex_code_nested", "regex_named_lookup", "regex_qq_atoms",
     "regex_source_scan", "qualified", "meta_ns", "scope", "source_comments",
     "source_excerpt", "unit_source_text", "decl_doc", "trace", "ucd",
     "grapheme_break", "grapheme_break_data", "codepoint", "str_scan",
@@ -115,6 +115,9 @@ SYNTAX = [
     "env_key_names",
     # The packed string tables the Unicode name tables are built from.
     "packed_strs",
+    # The parse-time temp-name counter, and the native stack guard the parser
+    # recurses under (ADR-21905 D9 has the crate provide it).
+    "compile_session", "native_stack", "stack_budget",
 ]
 # lib.rs re-exports of modules outside SYNTAX, reachable as `crate::<Name>`.
 OUTSIDE_REEXPORTS = [

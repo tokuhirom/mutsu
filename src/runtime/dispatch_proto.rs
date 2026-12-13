@@ -423,6 +423,7 @@ impl Interpreter {
                     .registry()
                     .method_entry_proto_hidden(owner_class, method_name),
             captured_env: None,
+            capture_cell: None,
             source_file: proto.source_file.clone(),
             role_param_bindings: None,
             nested_capture_index: None,

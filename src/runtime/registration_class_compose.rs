@@ -278,7 +278,7 @@ impl Interpreter {
     /// drives `ParametricRoleHOW.specialize` when a class composes the role,
     /// so a user `specialize` mixed into the role's HOW (the individual
     /// role's, or the group's) runs.
-    fn queue_role_how_specialize(&mut self, class_name: &str, role_name: &str, role_id: u64) {
+    pub(super) fn queue_role_how_specialize(&mut self, class_name: &str, role_name: &str, role_id: u64) {
         // Queued unconditionally: a role attribute's trait (`has $.a is mooish`)
         // mixes the hook into the role's HOW while the class composes the
         // role's attributes, i.e. after this point. `drive_role_how_specialize`

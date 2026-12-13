@@ -128,7 +128,7 @@ fn build_chain_cmp_expr(
 
     // Minted from the compile session, so a cacheable compile names its temps
     // the same in every process (ADR-11756 §2.3).
-    let tmp_idx = crate::compiler::compile_session::mint();
+    let tmp_idx = crate::compile_session::mint();
     let tmp_name = format!("__mutsu_chain_cmp_{tmp_idx}");
     let tmp_var = Expr::Var(tmp_name.clone());
     let cmp = make_chain_cmp(left, op, tmp_var.clone(), negated);
@@ -185,7 +185,7 @@ pub(crate) fn expand(operands: &[Expr], ops: &[(TokenKind, bool)]) -> Expr {
     if identity_op || is_inline_operand(first) {
         return build_chain_cmp_expr(operands, ops, 0, first.clone());
     }
-    let tmp_idx = crate::compiler::compile_session::mint();
+    let tmp_idx = crate::compile_session::mint();
     let tmp_name = format!("__mutsu_chain_cmp_{tmp_idx}");
     let rest = build_chain_cmp_expr(operands, ops, 0, Expr::Var(tmp_name.clone()));
     Expr::desugar_block(vec![

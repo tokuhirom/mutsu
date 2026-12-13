@@ -798,6 +798,13 @@ pub(crate) struct Registry {
     /// already dispatched the declaration's `trait_mod:<is>` traits (#12708);
     /// the in-place registration of the same declaration must not repeat them.
     pub(crate) nested_shell_traits_applied: CowTable<HashSet<u64>>,
+    /// `(class, attribute)` pairs whose traits a nested declaration's
+    /// compile-time shell ran (#21944), with what those traits left for the
+    /// class: the `compose` hooks they queued and the methods they added. The
+    /// in-place registration, repeated on every entry of the enclosing code,
+    /// runs the traits no more and gives the class it rebuilds the same.
+    pub(crate) nested_shell_attr_traits:
+        CowTable<HashMap<(String, String), super::registration_class_body_attr_shell::ShellAttrTraits>>,
     /// Bound role type parameters per class: class -> (param name -> value).
     pub(crate) class_role_param_bindings: Sharded<String, HashMap<String, Value>>,
     /// Anonymous type-object identity cache for a role-mixed value's `.WHAT`
@@ -2375,6 +2382,7 @@ mod tests {
             is_submethod: false,
             is_hidden_from_backtrace: false,
             captured_env: None,
+            capture_cell: None,
             source_file: None,
             role_param_bindings: None,
             nested_capture_index: None,
