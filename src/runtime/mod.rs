@@ -716,6 +716,7 @@ include!("modules_registration.rs");
 include!("modules_state_run.rs");
 include!("modules_supply_system.rs");
 include!("modules_utilities.rs");
+pub(crate) use self::callframe_stack::{LightCallerFrame, LightFrameStub};
 pub(crate) use self::locals::Locals;
 pub(crate) use self::methods_subscript_protocol::{refuse_map_assignment, refuse_map_removal};
 pub(crate) use self::output_sink::OutputSink;
@@ -2033,7 +2034,7 @@ pub struct Interpreter {
     /// atomic as a mirror, which made every package switch and read allocate.
     current_package_sym: Arc<AtomicU32>,
     routine_stack: routine_stack::RoutineStack,
-    callframe_stack: Vec<CallFrameEntry>,
+    callframe_stack: callframe_stack::CallFrameStack,
     pending_call_arg_sources: Option<std::sync::Arc<Vec<Option<String>>>>,
     /// Set right before binding the winning candidate of a value-dependent
     /// `multi` (one carrying a `where` clause or a user-subset-typed
