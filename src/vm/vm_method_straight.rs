@@ -37,7 +37,7 @@ impl Interpreter {
         if method_def.delegation.is_some()
             || method_def.return_type.is_some()
             || method_def.deprecated_message.is_some()
-            || method_def.captured_env.is_some()
+            || method_def.has_capture()
             || method_def.is_rw
             || method_def.is_submethod
             || cc.may_observe_named_slurpy
