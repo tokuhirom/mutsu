@@ -1,6 +1,6 @@
 # ADR-21236: A scope variable with a static cell takes the cell's value when it is first touched
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-13, option A, D4 kept as a clone and recorded as a rakudo divergence; maintainer decision in the project thread)
 - **Issue**: [#21236](https://github.com/tokuhirom/mutsu/issues/21236)
 - **Related**: [ADR-20690](20690-inner-scope-static-pad.md) (a BEGIN-time closure captures the
   static container; option A), [ADR-0134](0134-begin-time-prologue.md) (static cells for the inner
@@ -301,7 +301,7 @@ the implementing PR adds that one divergence entry, with D4 as its repro.
   entry and gives `[5] [5,1]` on the second. Matching rakudo needs a second rule (alias the cell
   once any entry has vivified it); keeping the clone is a rakudo divergence for
   `docs/rakudo-divergences.md`. The scalar case (C2) has no such split.
-  **Recommended: keep the clone and record the divergence.** One rule for every entry is simpler
+  **Decided (2026-12-13): keep the clone and record the divergence.** One rule for every entry is simpler
   and keeps each entry's `@` its own container, which is what the first entry and every scalar
   already do; the rakudo behaviour depends on whether an earlier entry vivified the slot, which no
-  roast file or documentation specifies. The maintainer decides.
+  roast file or documentation specifies.
