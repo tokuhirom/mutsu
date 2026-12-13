@@ -82,6 +82,21 @@ impl Interpreter {
             ValueView::Instance { class_name, .. } => class_name.resolve(),
             _ => crate::value::type_name::value_type_name(target).to_string(),
         };
+        // A user `is BagHash`/`is MixHash`/... subclass builds its base's
+        // QuantHash from the pairs and carries it as its storage (#21579).
+        if !matches!(
+            type_name.as_str(),
+            "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
+        ) && let Some(base) = self.quanthash_base_kind(&type_name)
+        {
+            let storage =
+                self.dispatch_new_from_pairs(&Value::package(Symbol::intern(base)), args)?;
+            let instance = self.dispatch_new(target.clone(), Vec::new())?;
+            if let ValueView::Instance { attributes, .. } = instance.view() {
+                attributes.with_attr_mut("__baggy_data__", |slot| *slot = storage);
+            }
+            return Ok(instance);
+        }
         // Check for lazy iterables
         for arg in &args {
             if Self::is_lazy_for_set_ops(arg) {
