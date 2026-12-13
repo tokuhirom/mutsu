@@ -1367,10 +1367,13 @@ impl Interpreter {
         // A captured variable that lives in a local slot is flushed to env on
         // exit (above) rather than written through env during the body, so its
         // change is not visible via `free_at_entry`; force the writeback then.
+        // Pre-interned probe (#8302): `contains_key_for` takes the chunk's own
+        // Symbol, so this costs no `Symbol::intern` of each local's name.
         let has_captured_local = cc
             .locals
             .iter()
-            .any(|n| !n.is_empty() && data.env.contains_key(n));
+            .enumerate()
+            .any(|(i, n)| !n.is_empty() && data.env.contains_key_for(n, cc.local_sym(i)));
         // A resume-safe CONTROL handler run inline at a warn raise site inside
         // this body writes the *installing* frame's lexicals into this frame's
         // env, with no call opcode to mark the mutation. Snapshot the write
