@@ -423,7 +423,10 @@ impl Interpreter {
             && !self
                 .resolve_token_patterns_static_in_pkg(&method_name, pkg)
                 .is_empty();
-        if !spec.silent
+        // A `<&name>` call reads a code value, whose own failure (a binding
+        // type error) reports itself; only a method-style call is a lookup
+        // that dies here when nothing answers it (#21750).
+        if !(spec.silent && spec.token_lookup)
             && is_plain_ident
             && !leading_resolves
             && !self.has_proto_token_in_pkg(&method_name, pkg)

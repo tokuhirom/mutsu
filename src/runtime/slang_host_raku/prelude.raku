@@ -1,5 +1,14 @@
 grammar Mutsu::Slang::Host::Base {
     token end-keyword { » <!before \h* '=>'> }
+    # The routine declarators' keywords, which rakudo's grammar spells as rules
+    # of their own (a localization can respell them); a slang alternation such
+    # as `[ <.routine-sub> | lambda ]` calls them.
+    token routine-sub { 'sub' }
+    token routine-method { 'method' }
+    token routine-submethod { 'submethod' }
+    token routine-regex { 'regex' }
+    token routine-rule { 'rule' }
+    token routine-token { 'token' }
     # HLL::Grammar's `panic`: a compile-time error carrying the message.
     method panic(*@args) { X::AdHoc.^mixin(X::Comp).new(payload => @args.join).throw }
     method block(*@) { __mutsu_slang_shim('block', self) }
