@@ -19,7 +19,10 @@ The repository is a Cargo workspace with two members: `mutsu` (the root package)
 and `crates/mutsu-lsp`. A bare `cargo build` / `cargo test` at the root still
 means the `mutsu` package alone — `default-members` in the root `Cargo.toml`
 keeps that unchanged — so the server is built and tested explicitly with `-p
-mutsu-lsp`, which is what CI's "Language server crate" step does.
+mutsu-lsp`. CI names it in the same invocation as the root packages
+(`cargo test -p mutsu -p mutsu-cli -p mutsu-lsp`) because a separate
+`-p mutsu-lsp` run unifies features differently and recompiles the whole
+interpreter.
 
 The transport is stdio; `--stdio` is accepted (most clients pass it) and is the
 only transport. Everything the server has to say about itself goes to stderr,
