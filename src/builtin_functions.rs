@@ -153,6 +153,9 @@ pub(crate) const BUILTIN_FUNCTION_NAMES: &[&str] = &[
     "get",
     "prompt",
     "repl",
+    // Rakudo's deprecated core JSON subs (#21776).
+    "from-json",
+    "to-json",
 ];
 
 /// Whether `name` is one of [`BUILTIN_FUNCTION_NAMES`].

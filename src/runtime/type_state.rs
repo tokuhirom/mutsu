@@ -334,6 +334,9 @@ pub(crate) struct TypeState {
     /// type check answers by itself (`subset Int of Any where ...`): that
     /// check then must not short-cut past the subset's `where` (#19013).
     pub(crate) core_scalar_name_subset: bool,
+    /// What a user `trait_mod:<is>` handler mixed in while it ran
+    /// (ADR-21711 E4); see [`TraitWritebackCapture`](crate::runtime::trait_capture::TraitWritebackCapture).
+    pub(crate) trait_capture: crate::runtime::trait_capture::TraitWritebackCapture,
 }
 
 impl TypeState {
@@ -342,6 +345,7 @@ impl TypeState {
             open_role_group: None,
             user_declared_classes: Default::default(),
             core_scalar_name_subset: false,
+            trait_capture: Default::default(),
             method_class_stack: Vec::new(),
             constructing_class: None,
             last_registered_class_key: None,
@@ -408,6 +412,7 @@ impl TypeState {
     pub(crate) fn fork_for_thread(&self) -> Self {
         Self {
             core_scalar_name_subset: self.core_scalar_name_subset,
+            trait_capture: Default::default(),
             open_role_group: None,
             method_class_stack: Vec::new(),
             constructing_class: None,

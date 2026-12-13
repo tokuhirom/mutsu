@@ -64,10 +64,9 @@ impl Expr {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::value::Value;
 
     fn lit(n: i64) -> Expr {
-        Expr::Literal(Value::int(n))
+        Expr::Literal(crate::ast::Literal::int(n))
     }
 
     fn bin(left: Expr, op: TokenKind, right: Expr) -> Expr {

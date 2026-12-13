@@ -2075,13 +2075,6 @@ pub struct Interpreter {
     /// declared native variable); bit `16 + i` marks it as written as a
     /// literal, which is boxed for dispatch ([`LITERAL_MASK_SHIFT`]).
     pub(crate) literal_native_args: u32,
-    /// The CURRENT call site's `OpCode::CallFunc::static_arg_types`, published
-    /// by `exec_call_func_op` and restored when that call returns. The callee's
-    /// binder TAKES it (resetting it to `false`, so a call its body makes
-    /// through any other route never inherits it) and reports a binding
-    /// failure as the compile-time `X::TypeCheck::Argument` only when it was
-    /// set (#10640; see `Interpreter::enhance_binding_error`).
-    pub(crate) static_call_args: StaticCallSite,
     /// `rw-arg writeback source name -> caller local slot`, captured at arg-binding
     /// time (clobber-safe: before the callee body runs) from
     /// `pending_call_arg_source_slots`. The value also records the call-frame depth
@@ -2132,17 +2125,6 @@ pub struct Interpreter {
     pub(crate) args_scratch_pool: Vec<Vec<Value>>,
     block_stack: Vec<CodeFrame>,
     block_scope_depth: usize,
-    /// ADR-0037 §2.3: how `EVAL ..., context => $ctx` should classify the
-    /// snippet's `return`, computed once by `builtin_eval` from `$ctx`'s
-    /// stamped routine identity (`Interpreter::eval_context_routine`) and
-    /// consumed by `compile_block_value_opts`/`carrier_compile_ctx_key` while
-    /// compiling the EVAL unit's mainline. `None` means either no `context`
-    /// argument was passed at all, or it carried no routine identity — both
-    /// leave the ambient `enclosing_routine_exists()`-driven classification
-    /// unchanged. Saved/restored around the `EVAL` call, since a nested EVAL
-    /// sets and restores its own. A `handoff` side channel (an implicit
-    /// argument of the EVAL compile), left for ADR-10779 D3.
-    pending_eval_context_routine: Option<EvalContextRoutineState>,
     /// The subset of [`Self::pending_caller_var_writeback`] that came from a write
     /// whose TARGET NAME was resolved at RUN TIME — `$::($n) = v`, `::('$x') = v`,
     /// an assignment inside an `EVAL`'d snippet. Only these names are carried
@@ -2168,29 +2150,6 @@ pub struct Interpreter {
     /// around the indirect block call; ordinary block calls still
     /// decontainerize as usual.
     pub(crate) rw_return_context: bool,
-    /// When set, `does` on a routine parameter inside `trait_mod:<is>` will
-    /// store the resulting Mixin value for writeback to the outer scope.
-    pub(crate) trait_mod_writeback_key: Option<String>,
-    /// The captured Mixin value from a trait_mod `does` writeback: whichever
-    /// `does`/`but` ran LAST while `trait_mod_writeback_key` was armed,
-    /// regardless of its target. `apply_attribute_traits` reads this to
-    /// detect and invoke a role's `compose` hook (AttrX::Lazy's shape mixes a
-    /// role into `$class.HOW` specifically so this fires).
-    pub(crate) trait_mod_writeback_value: Option<Value>,
-    /// Like `trait_mod_writeback_value`, but captured ONLY when the `does`
-    /// target is (or wraps) an Attribute instance — i.e. NOT a `$class.HOW`
-    /// mixin, which persists through its own dedicated path
-    /// (`eval_does_values`'s `how_target_from_value` branch writes
-    /// `registry.class_how_values`). A handler that mixes into both `$attr`
-    /// AND `$class.HOW` (AttrX::Lazy: `$attr does LazyAttribute; ...
-    /// $class.HOW does LazyAttributeContainerHOW`) needs both captured
-    /// separately: `trait_mod_writeback_value` for whichever ran last (to
-    /// find the compose hook), this field for the attribute's OWN resulting
-    /// value, cached as its `^attributes` meta-object. Conflating the two
-    /// into one slot lost the attribute's own mixin whenever a HOW-mixin ran
-    /// last, corrupting the cache a later re-registration of the class reuses
-    /// (#8806).
-    pub(crate) trait_mod_attr_writeback_value: Option<Value>,
     /// Recursion guards for `.raku`/`.gist` renders of self-referencing
     /// structures (the `guards` subsystem, ADR-10779).
     pub(crate) raku_cycle_guards: raku_cycle_guards::RakuCycleGuards,
@@ -3223,7 +3182,9 @@ mod tests {
             name: Symbol::intern("__protect_test__"),
             params: crate::value::empty_params(),
             param_defs: crate::value::empty_param_defs(),
-            body: std::sync::Arc::new(vec![Stmt::Expr(Expr::Literal(Value::int(0)))]),
+            body: std::sync::Arc::new(vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
+                Value::int(0),
+            )))]),
             is_rw: false,
             is_raw: false,
             env,

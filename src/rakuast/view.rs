@@ -2470,7 +2470,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
                     class: RakuAstClass::TermName,
                     fields: vec![
                         node_field(None, name_from_identifier(name)),
-                        leaf_field(Some("label-value"), value.clone()),
+                        leaf_field(Some("label-value"), value.clone().into_value()),
                     ],
                 })
             }
@@ -3956,7 +3956,7 @@ pub(super) fn interp_segment(names: &NameScope, expr: &Expr) -> Result<RakuAstNo
             Ok(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::StrLiteral,
-                fields: vec![leaf_field(None, v.clone())],
+                fields: vec![leaf_field(None, v.clone().into_value())],
             })
         }
         // An interpolated code block (`"a{ $x }b"`) is a segment like any other,
@@ -6217,9 +6217,9 @@ pub(crate) fn call_args_as_exprs(args: &[crate::ast::CallArg]) -> Result<Vec<Exp
         .map(|arg| match arg {
             CallArg::Positional(expr) => Ok(expr.clone()),
             CallArg::Named { name, value, form } => Ok(Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(name.clone()))),
+                left: Box::new(Expr::Literal(Value::str(name.clone()).into())),
                 op: crate::token_kind::TokenKind::FatArrow,
-                right: Box::new(value.clone().unwrap_or(Expr::Literal(Value::TRUE))),
+                right: Box::new(value.clone().unwrap_or(Expr::Literal(Value::TRUE.into()))),
                 form: *form,
             }),
             // `foo |@a`: the slip is the tight prefix `|` over the term.

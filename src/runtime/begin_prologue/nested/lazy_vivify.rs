@@ -80,7 +80,7 @@ pub(super) fn flag_decl(flag: &str, seeded: Option<(&str, &str)>) -> Stmt {
                 }),
                 word: false,
             },
-            None => Expr::Literal(crate::value::Value::FALSE),
+            None => Expr::Literal(crate::ast::Literal::FALSE),
         };
         *has_initializer = true;
     }
@@ -118,7 +118,7 @@ fn refresh(var: &LazyVar) -> Stmt {
             take,
             assign(
                 &var.flag,
-                Expr::Literal(crate::value::Value::TRUE),
+                Expr::Literal(crate::ast::Literal::TRUE),
                 crate::ast::AssignOp::Assign,
             ),
         ],
@@ -415,7 +415,7 @@ fn refreshing_read(var: &LazyVar) -> Expr {
         op: crate::token_kind::TokenKind::OrOr,
         right: Box::new(Expr::desugar_block(vec![
             assign(&var.name, read_var(&var.cell)),
-            assign(&var.flag, Expr::Literal(crate::value::Value::TRUE)),
+            assign(&var.flag, Expr::Literal(crate::ast::Literal::TRUE)),
         ])),
         form: crate::ast::BinaryForm::Infix,
     };

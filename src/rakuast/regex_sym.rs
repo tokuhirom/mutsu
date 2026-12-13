@@ -70,7 +70,7 @@ pub(super) fn args_from_name(name: &RakuAstNode) -> Result<Option<SubruleArgs>, 
         source: Some(format!("{key}<{text}>")),
         args: vec![Expr::Index {
             target: Box::new(Expr::BareWord(key)),
-            index: Box::new(Expr::Literal(Value::str(text))),
+            index: Box::new(Expr::Literal(crate::ast::Literal::str(text))),
             is_positional: false,
             spelling: IndexSpelling::Angle,
         }],

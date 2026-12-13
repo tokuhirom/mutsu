@@ -64,7 +64,6 @@ impl Interpreter {
         let mut cloned = Self {
             types: self.types.fork_for_thread(),
             literal_native_args: 0,
-            static_call_args: StaticCallSite::default(),
             env: flat_env.unwrap_or_else(|| self.env.clone()),
             io: self.io.fork_for_thread(),
             control: self.control.fork_for_thread(),
@@ -97,15 +96,11 @@ impl Interpreter {
             block_scope_depth: self.block_scope_depth,
             regex_state: self.regex_state.fork_for_thread(),
             caches: self.caches.fork_for_thread(),
-            pending_eval_context_routine: None,
             pending_runtime_name_writes: Vec::new(),
             threads: self.threads.fork_for_thread(),
             lexicals: self.lexicals.fork_for_thread(),
             in_lvalue_assignment: false,
             rw_return_context: false,
-            trait_mod_writeback_key: None,
-            trait_mod_writeback_value: None,
-            trait_mod_attr_writeback_value: None,
             raku_cycle_guards: self.raku_cycle_guards.fork_for_thread(),
             pending_local_updates: Vec::new(),
 

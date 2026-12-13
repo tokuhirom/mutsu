@@ -80,15 +80,15 @@ impl Interpreter {
         // runs inside a trait_mod:<is>, the Mixin needs to propagate back
         // to the outer scope's `&name` variable.
         if crate::value::attribute_class::is_composed_meta_object(&updated)
-            && self.trait_mod_writeback_key.is_some()
+            && self.types.trait_capture.key.is_some()
         {
-            self.trait_mod_writeback_value = Some(updated.clone());
-            // See `trait_mod_attr_writeback_value`'s doc comment: captured
+            self.types.trait_capture.value = Some(updated.clone());
+            // See `TraitWritebackCapture::attr_value`'s doc comment: captured
             // separately so a LATER unrelated `does` in the same handler
             // (e.g. `$class.HOW does OtherRole`) cannot clobber the value
             // this named variable's own mixin needs cached.
             if Self::how_target_from_value(&updated).is_none() {
-                self.trait_mod_attr_writeback_value = Some(updated.clone());
+                self.types.trait_capture.attr_value = Some(updated.clone());
             }
         }
         self.stack.push(updated);

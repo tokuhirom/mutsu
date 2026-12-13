@@ -107,7 +107,7 @@ impl Interpreter {
         attrs.insert("cue_thunk_id".to_string(), Value::int(thunk_id as i64));
         let instance = Value::make_instance(Symbol::intern("__ScheduledTapPump"), attrs);
         let body = vec![crate::ast::Stmt::Expr(crate::ast::Expr::MethodCall {
-            target: Box::new(crate::ast::Expr::Literal(instance)),
+            target: Box::new(crate::ast::Expr::Literal(crate::ast::Literal::from(instance))),
             name: Symbol::intern("__mutsu_scheduled_run_cue"),
             args: Vec::new(),
             modifier: None,

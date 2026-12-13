@@ -72,7 +72,10 @@ impl Compiler {
                     && self.outer_write_undeclared(name)
                 {
                     // `++$OUTER::x` of a name the outer scope lacks: `Nil`.
-                    self.compile_incdec_nomatch("prefix:<++>", &Expr::Literal(Value::NIL));
+                    self.compile_incdec_nomatch(
+                        "prefix:<++>",
+                        &Expr::Literal(crate::ast::Literal::NIL),
+                    );
                 } else if let Expr::Var(name) = expr {
                     // `$OUTER::x++` writes the binding `OUTER::` names (#10676, #10827).
                     let outer_target = self.outer_write_target(name, false);
@@ -158,7 +161,10 @@ impl Compiler {
                     && self.outer_write_undeclared(name)
                 {
                     // `++$OUTER::x` of a name the outer scope lacks: `Nil`.
-                    self.compile_incdec_nomatch("prefix:<-->", &Expr::Literal(Value::NIL));
+                    self.compile_incdec_nomatch(
+                        "prefix:<-->",
+                        &Expr::Literal(crate::ast::Literal::NIL),
+                    );
                 } else if let Expr::Var(name) = expr {
                     // `$OUTER::x++` writes the binding `OUTER::` names (#10676, #10827).
                     let outer_target = self.outer_write_target(name, false);

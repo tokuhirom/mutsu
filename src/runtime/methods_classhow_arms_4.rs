@@ -146,7 +146,7 @@ impl Interpreter {
                     .map(|sig| (*sig).clone())
                     .unwrap_or_default();
                 let params: Vec<String> = param_defs.iter().map(|p| p.name.clone()).collect();
-                let body = vec![Stmt::Expr(Expr::Literal(method_value.clone()))];
+                let body = vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::from(method_value.clone())))];
                 self.register_token_decl_in(
                     &class_name,
                     &method_name,

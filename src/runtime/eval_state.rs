@@ -3,10 +3,9 @@
 //! contexts of `nqp::getcomp("Raku")`, the REPL's last expression value, and
 //! the `MAIN`/`RUN-MAIN`/nested-`is_run` flags.
 //!
-//! `pending_eval_context_routine` (how `EVAL ..., context => $ctx` classifies
-//! its `return`) stays a direct `Interpreter` field: it is an implicit
-//! argument of the EVAL compile, a `handoff` side channel that ADR-10779 D3
-//! turns into a parameter rather than moving into a struct.
+//! It also holds [`EvalState::context_routine`], how `EVAL ..., context =>
+//! $ctx` classifies its `return`: extent state of the running EVAL, which a
+//! nested context-less EVAL inherits (ADR-21711 E4).
 
 use super::*;
 
@@ -33,6 +32,17 @@ pub(crate) struct EvalState {
     pub(crate) repl_compiler: Box<repl_compiler::ReplCompilerState>,
     /// Last expression value from VM execution, used by REPL for auto-display.
     pub(crate) last_value: Option<Value>,
+    /// ADR-0037 §2.3: how `EVAL ..., context => $ctx` should classify the
+    /// snippet's `return`, computed once by `builtin_eval` from `$ctx`'s
+    /// stamped routine identity (`Interpreter::eval_context_routine`) and
+    /// consumed by `compile_block_value_opts`/`carrier_compile_ctx_key` while
+    /// compiling the EVAL unit's mainline. `None` means either no `context`
+    /// argument was passed at all, or it carried no routine identity — both
+    /// leave the ambient `enclosing_routine_exists()`-driven classification
+    /// unchanged. Saved/restored around the `EVAL` call, since a nested EVAL
+    /// sets and restores its own. That save/restore is what lets a nested
+    /// context-less EVAL inherit the outer classification (ADR-21711 E4).
+    pub(crate) context_routine: Option<EvalContextRoutineState>,
 }
 
 impl EvalState {

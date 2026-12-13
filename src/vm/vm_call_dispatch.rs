@@ -229,7 +229,14 @@ impl Interpreter {
             // Prefer the routine's own nested-sub table over the caller's
             // (ADR-0019 C6e-3c) — see `compile_and_call_function_def`.
             let fns = cf.compiled_fns.as_deref().unwrap_or(compiled_fns);
-            return self.call_compiled_function_named(cf, args, fns, pkg_sym, name_sym);
+            return self.call_compiled_function_named(
+                cf,
+                args,
+                fns,
+                pkg_sym,
+                name_sym,
+                &crate::runtime::call_site::CallSite::none(),
+            );
         }
         if let Some(native_result) = self.try_native_function(name_sym, &mut args) {
             return native_result;
@@ -253,6 +260,7 @@ impl Interpreter {
                     compiled_fns,
                     pkg_sym,
                     crate::symbol::Symbol::intern(name),
+                    &crate::runtime::call_site::CallSite::none(),
                 );
             }
             if crate::qualified::is_qualified(name_sym) {
@@ -296,9 +304,12 @@ impl Interpreter {
         // same compiled path for both call forms; falling through to
         // `call_function_fallback` tree-walks the body's `my` declarations and
         // merges them by name into the caller's env.
-        if let Some(result) =
-            self.vm_try_run_nontrivial_proto_body(name, args.clone(), compiled_fns)
-        {
+        if let Some(result) = self.vm_try_run_nontrivial_proto_body(
+            name,
+            args.clone(),
+            compiled_fns,
+            &crate::runtime::call_site::CallSite::none(),
+        ) {
             return result;
         }
         // CARRIER (EVAL/pseudo-package) vs TODO: compile to bytecode (else branch =
@@ -511,7 +522,13 @@ impl Interpreter {
         args: Vec<Value>,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
-        self.compile_and_call_function_def_at(def, args, compiled_fns, None)
+        self.compile_and_call_function_def_at(
+            def,
+            args,
+            compiled_fns,
+            None,
+            &crate::runtime::call_site::CallSite::none(),
+        )
     }
 
     /// [`Self::compile_and_call_function_def`] for a def resolved through a
@@ -529,7 +546,14 @@ impl Interpreter {
         args: Vec<Value>,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
-        self.compile_and_call_function_def_inner(def, args, compiled_fns, None, false, true)
+        self.compile_and_call_function_def_inner::<true>(
+            def,
+            args,
+            compiled_fns,
+            None,
+            false,
+            &crate::runtime::call_site::CallSite::none(),
+        )
     }
 
     /// [`Self::compile_and_call_qualified_def`] for a routine nothing matched
@@ -543,7 +567,14 @@ impl Interpreter {
         args: Vec<Value>,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
-        self.compile_and_call_function_def_inner(def, args, compiled_fns, None, false, false)
+        self.compile_and_call_function_def_inner::<false>(
+            def,
+            args,
+            compiled_fns,
+            None,
+            false,
+            &crate::runtime::call_site::CallSite::none(),
+        )
     }
 
     /// [`Self::compile_and_call_function_def`] for a `CallFunc` whose
@@ -557,8 +588,16 @@ impl Interpreter {
         args: Vec<Value>,
         compiled_fns: &CompiledFns,
         caller: Option<(&CompiledCode, &[Value])>,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
-        self.compile_and_call_function_def_inner(def, args, compiled_fns, caller, true, true)
+        self.compile_and_call_function_def_inner::<true>(
+            def,
+            args,
+            compiled_fns,
+            caller,
+            true,
+            site,
+        )
     }
 
     /// [`Self::compile_and_call_function_def_at`] for a call site that names
@@ -574,19 +613,27 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         caller: Option<(&CompiledCode, &[Value])>,
         callsite_name: Symbol,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         let bare = !crate::qualified::is_qualified(callsite_name);
-        self.compile_and_call_function_def_inner(def, args, compiled_fns, caller, bare, true)
+        self.compile_and_call_function_def_inner::<true>(
+            def,
+            args,
+            compiled_fns,
+            caller,
+            bare,
+            site,
+        )
     }
 
-    fn compile_and_call_function_def_inner(
+    fn compile_and_call_function_def_inner<const WHERE_VERDICT_KNOWN: bool>(
         &mut self,
         def: &crate::ast::FunctionDef,
         args: Vec<Value>,
         compiled_fns: &CompiledFns,
         caller: Option<(&CompiledCode, &[Value])>,
         resolved_by_bare_name: bool,
-        where_verdict_known: bool,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         if let Some(code) = &def.dispatchee {
             return self.call_value_dispatchee_def(def, code.clone(), args, compiled_fns);
@@ -744,7 +791,7 @@ impl Interpreter {
         // whenever this fires -- `is_positional_light_call_eligible` refuses
         // any `where_constraint` and any non-fast type -- so the flag is always consumed by `call_compiled_function_named`
         // below and never leaks into an unrelated later call.
-        self.pending_skip_constraint_recheck = where_verdict_known
+        self.pending_skip_constraint_recheck = WHERE_VERDICT_KNOWN
             && def
                 .param_defs
                 .iter()
@@ -754,10 +801,17 @@ impl Interpreter {
             // to `is_positional_light_call_eligible` above) -- eligibility
             // has therefore already refused any `has_rw_positional_param`
             // routine, so this is never asked to alias anything.
-            self.call_compiled_function_positional_light(&cf, &args, fns, &name, def.name, None)
+            self.call_compiled_function_positional_light(
+                &cf,
+                &args,
+                fns,
+                (&name, def.name),
+                None,
+                site,
+            )
         } else {
             self.set_pending_call_arg_sources(arg_sources);
-            self.call_compiled_function_named(&cf, args, fns, def.package, def.name)
+            self.call_compiled_function_named(&cf, args, fns, def.package, def.name, site)
         };
 
         self.pop_samewith_context();
@@ -822,6 +876,16 @@ impl Interpreter {
         def: &crate::ast::FunctionDef,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        self.call_routine_def_at(def, args, &crate::runtime::call_site::CallSite::none())
+    }
+
+    /// [`Self::call_routine_def`] for the call at `site` (ADR-21711 E1).
+    pub(crate) fn call_routine_def_at(
+        &mut self,
+        def: &crate::ast::FunctionDef,
+        args: Vec<Value>,
+        site: &crate::runtime::call_site::CallSite,
+    ) -> Result<Value, RuntimeError> {
         // An `add_dispatchee` code value runs as itself, with its captures.
         if let Some(code) = &def.dispatchee {
             return self.vm_call_on_value(code.clone(), args, None);
@@ -836,7 +900,7 @@ impl Interpreter {
         let fns = cf.compiled_fns.as_deref().unwrap_or(&empty_fns);
         // `def.package` / `def.name` are already interned: neither the `&str`
         // view nor a re-intern inside the callee is needed (#7766).
-        self.call_compiled_function_named(&cf, args, fns, def.package, def.name)
+        self.call_compiled_function_named(&cf, args, fns, def.package, def.name, site)
     }
 
     /// Check if a function name is handled by the interpreter's Rust code

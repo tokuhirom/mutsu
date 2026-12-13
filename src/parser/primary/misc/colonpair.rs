@@ -145,7 +145,10 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             attrs.insert("gist".to_string(), Value::str_from(":()"));
             return Ok((
                 r,
-                Expr::Literal(Value::make_instance(Symbol::intern("Signature"), attrs)),
+                Expr::Literal(crate::ast::Literal::from(Value::make_instance(
+                    Symbol::intern("Signature"),
+                    attrs,
+                ))),
             ));
         }
         loop {
@@ -227,7 +230,10 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             attrs.insert("gist".to_string(), Value::str(sig));
             return Ok((
                 r_end,
-                Expr::Literal(Value::make_instance(Symbol::intern("Signature"), attrs)),
+                Expr::Literal(crate::ast::Literal::from(Value::make_instance(
+                    Symbol::intern("Signature"),
+                    attrs,
+                ))),
             ));
         }
     }
@@ -253,7 +259,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                 let (r_args, mut args) = parse_call_arg_list(r_args)?;
                 let (r_args, _) = ws(r_args)?;
                 let (r_args, _) = parse_char(r_args, ')')?;
-                let mut call_args = vec![Expr::Literal(Value::int(base as i64))];
+                let mut call_args = vec![Expr::Literal(crate::ast::Literal::int(base as i64))];
                 call_args.append(&mut args);
                 return Ok((
                     r_args,
@@ -290,9 +296,9 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                     }
                     let (r_items, _) = parse_char(r_items, ']')?;
                     let base_expr = if let Ok(b) = i64::try_from(&base) {
-                        Expr::Literal(Value::int(b))
+                        Expr::Literal(crate::ast::Literal::int(b))
                     } else {
-                        Expr::Literal(Value::bigint(base))
+                        Expr::Literal(crate::ast::Literal::bigint(base))
                     };
                     let mut call_args = vec![base_expr];
                     call_args.extend(items);
@@ -369,9 +375,9 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                 return Ok((
                     rest,
                     Expr::Binary {
-                        left: Box::new(Expr::Literal(Value::str(name.to_string()))),
+                        left: Box::new(Expr::Literal(crate::ast::Literal::str(name.to_string()))),
                         op: crate::token_kind::TokenKind::FatArrow,
-                        right: Box::new(Expr::Literal(val)),
+                        right: Box::new(Expr::Literal(crate::ast::Literal::from(val))),
                         form: crate::ast::BinaryForm::ColonPairNumber,
                     },
                 ));
@@ -394,9 +400,9 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         return Ok((
             rest,
             Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(name.to_string()))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::str(name.to_string()))),
                 op: crate::token_kind::TokenKind::FatArrow,
-                right: Box::new(Expr::Literal(Value::FALSE)),
+                right: Box::new(Expr::Literal(crate::ast::Literal::FALSE)),
                 form: crate::ast::BinaryForm::ColonPairFalse,
             },
         ));
@@ -420,7 +426,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             return Ok((
                 rest,
                 Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::str(name.to_string()))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(name.to_string()))),
                     op: crate::token_kind::TokenKind::FatArrow,
                     right: Box::new(var_expr),
                     form: crate::ast::BinaryForm::ColonPairVariable,
@@ -473,7 +479,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         return Ok((
             rest,
             Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(key))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::str(key))),
                 op: crate::token_kind::TokenKind::FatArrow,
                 right: Box::new(var_expr),
                 form: crate::ast::BinaryForm::ColonPairVariable,
@@ -512,7 +518,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             return Ok((
                 r,
                 Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::str(name))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
                     op: crate::token_kind::TokenKind::FatArrow,
                     right: Box::new(Expr::ArrayLiteral(Vec::new())),
                     form: crate::ast::BinaryForm::ColonPairValue,
@@ -557,7 +563,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             return Ok((
                 r,
                 Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::str(name))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
                     op: crate::token_kind::TokenKind::FatArrow,
                     right: Box::new(value),
                     form: crate::ast::BinaryForm::ColonPairValue,
@@ -569,7 +575,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         return Ok((
             r,
             Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(name))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
                 op: crate::token_kind::TokenKind::FatArrow,
                 right: Box::new(value),
                 form: crate::ast::BinaryForm::ColonPairValue,
@@ -611,7 +617,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         return Ok((
             r,
             Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(name))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
                 op: crate::token_kind::TokenKind::FatArrow,
                 right: Box::new(Expr::BracketArray(items, trailing_comma)),
                 form: crate::ast::BinaryForm::ColonPairBracketed,
@@ -624,7 +630,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         return Ok((
             r,
             Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(name))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
                 op: crate::token_kind::TokenKind::FatArrow,
                 right: Box::new(block_or_hash),
                 form: crate::ast::BinaryForm::ColonPairBracketed,
@@ -658,7 +664,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                 return Ok((
                     r,
                     Expr::Binary {
-                        left: Box::new(Expr::Literal(Value::str(name))),
+                        left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
                         op: crate::token_kind::TokenKind::FatArrow,
                         right: Box::new(Expr::ArrayLiteral(Vec::new())),
                         form: crate::ast::BinaryForm::ColonPairValue,
@@ -667,16 +673,16 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             }
             if !words.is_empty() {
                 let val_expr = if words.len() == 1 {
-                    Expr::Literal(crate::parser::primary::container::angle_word_value(
-                        words[0],
+                    Expr::Literal(crate::ast::Literal::from(
+                        crate::parser::primary::container::angle_word_value(words[0]),
                     ))
                 } else {
                     Expr::ArrayLiteral(
                         words
                             .into_iter()
                             .map(|w| {
-                                Expr::Literal(crate::parser::primary::container::angle_word_value(
-                                    w,
+                                Expr::Literal(crate::ast::Literal::from(
+                                    crate::parser::primary::container::angle_word_value(w),
                                 ))
                             })
                             .collect(),
@@ -685,7 +691,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                 return Ok((
                     r,
                     Expr::Binary {
-                        left: Box::new(Expr::Literal(Value::str(name))),
+                        left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
                         op: crate::token_kind::TokenKind::FatArrow,
                         right: Box::new(val_expr),
                         form: crate::ast::BinaryForm::ColonPairBracketed,
@@ -702,7 +708,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         return Ok((
             r,
             Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(name))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
                 op: crate::token_kind::TokenKind::FatArrow,
                 right: Box::new(val_expr),
                 form: crate::ast::BinaryForm::ColonPairBracketed,
@@ -715,7 +721,7 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         return Ok((
             r,
             Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(name))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
                 op: crate::token_kind::TokenKind::FatArrow,
                 right: Box::new(val_expr),
                 form: crate::ast::BinaryForm::ColonPairBracketed,
@@ -726,9 +732,9 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
     Ok((
         rest,
         Expr::Binary {
-            left: Box::new(Expr::Literal(Value::str(name))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
             op: crate::token_kind::TokenKind::FatArrow,
-            right: Box::new(Expr::Literal(Value::TRUE)),
+            right: Box::new(Expr::Literal(crate::ast::Literal::TRUE)),
             form: crate::ast::BinaryForm::ColonPairTrue,
         },
     ))
@@ -768,8 +774,8 @@ pub(crate) fn wrap_colonpair_sink_source(expr: Expr, source: &str) -> Expr {
             Expr::Literal(v) | Expr::LiteralSrc(v, _) => v.clone(),
             _ => return expr,
         };
-        let pair = Value::pair(key.to_string(), val);
-        return Expr::LiteralSrc(pair, trimmed.into());
+        let pair = Value::pair(key.to_string(), val.into_value());
+        return Expr::LiteralSrc(crate::ast::Literal::from(pair), trimmed.into());
     }
     expr
 }
@@ -943,7 +949,9 @@ pub(crate) fn signature_literal_expr(
     // parameter type in a bare `:(...)` signature literal is left unresolved
     // (see resolve_subset_base in value/signature.rs).
     let sig_info = param_defs_to_sig_info(&param_defs, return_type);
-    Expr::Literal(make_signature_value(sig_info, None))
+    Expr::Literal(crate::ast::Literal::from(make_signature_value(
+        sig_info, None,
+    )))
 }
 
 fn has_custom_param_trait(params: &[crate::ast::ParamDef]) -> bool {

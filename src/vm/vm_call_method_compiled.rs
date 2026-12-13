@@ -15,7 +15,7 @@ impl Interpreter {
                 .and_then(|slot| self.locals.get(slot).cloned())
         };
         match expr {
-            Expr::Literal(value) => Some(value.clone()),
+            Expr::Literal(value) => Some(crate::value::Value::from(value.clone())),
             // Decont via into_deref: a captured-mutated `$` scalar may be boxed
             // into a ContainerRef (see box_captured_lexicals), and this direct
             // locals/env read bypasses the GetLocal/GetGlobal chokepoint, so it

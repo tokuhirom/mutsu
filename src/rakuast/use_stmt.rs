@@ -383,9 +383,9 @@ pub(super) fn lower_require(names: &NameScope, node: &RakuAstNode) -> Result<Exp
         super::lower::lower_expr(names, file)?
     } else {
         match name_parts::name_shape(named_child(node, "module-name")?) {
-            Some(NameShape::Identifier(name)) => {
-                Expr::Literal(Value::package(Symbol::intern(&name)))
-            }
+            Some(NameShape::Identifier(name)) => Expr::Literal(crate::ast::Literal::from(
+                Value::package(Symbol::intern(&name)),
+            )),
             Some(NameShape::Indirect {
                 expr,
                 tail,
@@ -565,7 +565,7 @@ pub(super) fn lower_pragma(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
         if arg.is_some() || !tags.is_empty() {
             return Err(super::lower::unsupported(node));
         }
-        arg = Some(Expr::Literal(Value::str(language)));
+        arg = Some(Expr::Literal(crate::ast::Literal::str(language)));
         tags.push("from".to_string());
     }
     let (condition, if_imports) = lower_source_if(names, node)?;
@@ -577,7 +577,9 @@ pub(super) fn lower_pragma(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
         if off || arg.is_some() || !matches!(smiley.as_str(), "D" | "U" | "_") {
             return Err(super::lower::unsupported(node));
         }
-        arg = Some(Expr::Literal(Value::str(format!(":{smiley}"))));
+        arg = Some(Expr::Literal(crate::ast::Literal::str(format!(
+            ":{smiley}"
+        ))));
         tags.clear();
     }
     if off {
@@ -612,7 +614,7 @@ pub(super) fn lower_use(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, R
         if arg.is_some() || !tags.is_empty() {
             return Err(super::lower::unsupported(node));
         }
-        arg = Some(Expr::Literal(Value::str(language)));
+        arg = Some(Expr::Literal(crate::ast::Literal::str(language)));
         tags.push("from".to_string());
     }
     let (condition, if_imports) = lower_source_if(names, node)?;
@@ -623,9 +625,9 @@ pub(super) fn lower_use(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, R
         && let [tag] = tags.as_slice()
     {
         arg = Some(Expr::Binary {
-            left: Box::new(Expr::Literal(Value::str(tag.clone()))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::str(tag.clone()))),
             op: crate::token_kind::TokenKind::FatArrow,
-            right: Box::new(Expr::Literal(Value::TRUE)),
+            right: Box::new(Expr::Literal(crate::ast::Literal::TRUE)),
             form: crate::ast::BinaryForm::ColonPairTrue,
         });
         tags.clear();

@@ -67,9 +67,9 @@ pub(crate) fn expand(stmt: &Stmt) -> Option<[Stmt; 2]> {
     let has_initializer = default.is_some();
     let expr = match (default, sigil) {
         (Some(expr), _) => expr.clone(),
-        (None, '@') => Expr::Literal(Value::real_array(Vec::new())),
+        (None, '@') => Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new()))),
         (None, '%') => Expr::Hash(Vec::new(), HashSpelling::Composer),
-        (None, _) => Expr::Literal(Value::NIL),
+        (None, _) => Expr::Literal(crate::ast::Literal::NIL),
     };
     let decl = Stmt::VarDecl {
         marks: crate::ast::var_marks::VarMarks {

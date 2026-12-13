@@ -367,10 +367,10 @@ fn written_pair(
             return Ok(quoted_string(Value::str(name.to_string())));
         }
         (Some(value), _) => value.clone(),
-        (None, _) => Expr::Literal(Value::TRUE),
+        (None, _) => Expr::Literal(crate::ast::Literal::TRUE),
     };
     let pair = Expr::Binary {
-        left: Box::new(Expr::Literal(Value::str(name.to_string()))),
+        left: Box::new(Expr::Literal(crate::ast::Literal::str(name.to_string()))),
         op: crate::token_kind::TokenKind::FatArrow,
         right: Box::new(value),
         form,

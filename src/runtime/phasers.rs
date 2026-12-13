@@ -699,14 +699,14 @@ pub(crate) fn split_var_decl(stmt: &Stmt) -> Option<(Stmt, Option<Stmt>)> {
         return None;
     }
     let static_default = match name.as_bytes().first() {
-        Some(b'@') => Expr::Literal(Value::real_array(Vec::new())),
-        Some(b'%') => Expr::Literal(Value::hash_with_data(Value::hash_arc(ValueMap::default()))),
+        Some(b'@') => Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new()))),
+        Some(b'%') => Expr::Literal(crate::ast::Literal::from(Value::hash_with_data(Value::hash_arc(ValueMap::default())))),
         // A native scalar (`my int $x`) holds its zero, never Nil.
         _ => Expr::Literal(
-            type_constraint
+            crate::ast::Literal::from(type_constraint
                 .as_deref()
                 .and_then(crate::runtime::Interpreter::native_scalar_default)
-                .unwrap_or(Value::NIL),
+                .unwrap_or(Value::NIL)),
         ),
     };
     // A `:D` scalar's static state is its nominal type object, as in Rakudo
