@@ -592,9 +592,17 @@ impl Interpreter {
                 // `fn_base_name_registered` turns into a located panic.
                 self.invalidate_fn_resolution_for_keys([Symbol::intern(&resolved_name)]);
                 // The hoist pass keyed this candidate by its alias spelling;
-                // the resolved candidate replaces that twin.
-                if *multi && !is_hoisted_pass && canon_defs.is_some() {
-                    self.retire_alias_spelled_multi_twin(&resolved_name, multi_keys);
+                // the resolved candidate replaces that twin. The alias was
+                // resolved either here (`canon_defs`) or by the compiler,
+                // which then recorded the hoisted twin's other fingerprint
+                // (`DeclPass::hoisted_twin`, #21926).
+                if *multi && !is_hoisted_pass && (canon_defs.is_some() || pass.hoisted_twin.is_some())
+                {
+                    self.retire_alias_spelled_multi_twin(
+                        &resolved_name,
+                        multi_keys,
+                        pass.hoisted_twin_body,
+                    );
                 }
                 self.note_amp_param_shadowed_names(param_defs);
                 if *is_export && !self.module.suppress_exports {

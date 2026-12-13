@@ -14916,15 +14916,20 @@ impl CompiledCode {
         self.sub_decl_plans[*plan_idx as usize].fingerprint
     }
 
-    /// Record on the source-order plan `decl_idx` the fingerprint its hoisted
-    /// twin registered under (see [`crate::ast::DeclPass::hoisted_twin`]).
+    /// Record on the source-order plan `decl_idx` the fingerprints of its
+    /// hoisted twin `twin_idx` (see [`crate::ast::DeclPass::hoisted_twin`]).
     // Cost: O(1).
-    pub(crate) fn set_sub_decl_hoisted_twin(&mut self, decl_idx: u32, fingerprint: Option<u64>) {
-        let Some(CompiledDeclPlanRef::Sub(plan_idx)) = self.decl_plans.get(decl_idx as usize)
+    pub(crate) fn set_sub_decl_hoisted_twin(&mut self, decl_idx: u32, twin_idx: u32) {
+        let (Some(CompiledDeclPlanRef::Sub(plan_idx)), Some(CompiledDeclPlanRef::Sub(twin_plan))) =
+            (self.decl_plans.get(decl_idx as usize), self.decl_plans.get(twin_idx as usize))
         else {
             panic!("declaration plan is not a sub");
         };
-        self.sub_decl_plans[*plan_idx as usize].pass.hoisted_twin = fingerprint;
+        let twin = &self.sub_decl_plans[*twin_plan as usize];
+        let (fingerprint, body) = (twin.fingerprint, twin.routine_metadata.body_fingerprint);
+        let pass = &mut self.sub_decl_plans[*plan_idx as usize].pass;
+        pass.hoisted_twin = fingerprint;
+        pass.hoisted_twin_body = Some(body);
     }
 
     pub(crate) fn set_sub_decl_compiled_routine_keys(&mut self, decl_idx: u32, keys: Vec<Symbol>) {

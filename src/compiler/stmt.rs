@@ -4864,20 +4864,20 @@ impl Compiler {
                 // its own, which never sees the compiled bodies. Hand them over,
                 // so a `multi` candidate installed by the hoisted registration
                 // carries the plan's bytecode too.
-                // Paired by `hoisted_plan_key`: for a non-multi routine the
-                // declaration as written, not the plans' fingerprints, which
-                // differ when this compile resolved a type alias the hoist
-                // pass could not see.
-                if let Some(key) = self.hoisted_plan_key(stmt, idx)
+                // Paired by the declaration as written (`sub_decl_site_key`),
+                // not by the plans' fingerprints, which differ when this
+                // compile resolved a type alias the hoist pass could not see.
+                if let Some(key) = Self::sub_decl_site_key(stmt)
                     && let Some(pos) = self
                         .hoisted_sub_plans
                         .iter()
                         .position(|(n, k, _)| *n == *name && *k == key)
                 {
                     let (_, _, hoisted_idx) = self.hoisted_sub_plans.remove(pos);
-                    let hoisted_fp = self.code.sub_decl_plan_fingerprint(hoisted_idx);
-                    if hoisted_fp != self.code.sub_decl_plan_fingerprint(idx) {
-                        self.code.set_sub_decl_hoisted_twin(idx, hoisted_fp);
+                    if self.code.sub_decl_plan_fingerprint(hoisted_idx)
+                        != self.code.sub_decl_plan_fingerprint(idx)
+                    {
+                        self.code.set_sub_decl_hoisted_twin(idx, hoisted_idx);
                     }
                     env_sync_plans.push(hoisted_idx);
                     self.code.set_sub_decl_compiled_routine_keys(

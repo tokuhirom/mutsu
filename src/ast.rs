@@ -1506,6 +1506,11 @@ pub(crate) struct DeclPass {
     /// source-order registration then still knows the `&name` the hoisted run
     /// installed is its own, not a redeclaration (#21926).
     pub(crate) hoisted_twin: Option<u64>,
+    /// The structural body fingerprint of that hoisted twin
+    /// (`CompiledRoutineMetadata::body_fingerprint`), which hashes the
+    /// unresolved parameter types too: it identifies the twin a `multi`
+    /// candidate's source-order registration retires.
+    pub(crate) hoisted_twin_body: Option<u64>,
 }
 
 /// The source spelling of an [`Expr::Hash`] literal.
