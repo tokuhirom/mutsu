@@ -1,6 +1,7 @@
 //! Per-element parsing helpers for a grouped declaration
 //! (`my ($a is rw, (\b, $c)) = ...`).
 
+use super::parse_list_separator;
 use super::super::super::super::helpers::{ws, ws1};
 use super::super::super::super::parse_result::{PError, parse_char};
 use super::super::super::{ident, keyword};
@@ -121,8 +122,8 @@ pub(super) fn collect_nested_group_vars<'a>(
         }
         let (r2, _) = ws(r)?;
         r = r2;
-        if r.starts_with(',') {
-            let (r2, _) = parse_char(r, ',')?;
+        if r.starts_with([',', ';']) {
+            let (r2, _) = parse_list_separator(r);
             let (r2, _) = ws(r2)?;
             r = r2;
         }

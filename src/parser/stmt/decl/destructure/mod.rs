@@ -14,6 +14,20 @@ use elements::{collect_nested_group_vars, parse_element_traits};
 
 use crate::ast::{SignatureDecl, SignatureGroup, SignatureInit, SignatureVar as DestructureVar};
 
+/// Consume the separator between two elements of a declarator list: a `,`,
+/// or a `;` (or `;;`), which a signature also accepts there. rakudo reads
+/// `my ($a, $b; $c) = 1, 2, 3` as three positionals (Date::Calendars'
+/// `t/99-megatest.rakutest`).
+pub(super) fn parse_list_separator(input: &str) -> (&str, ()) {
+    let rest = if let Some(r) = input.strip_prefix(',') {
+        r
+    } else {
+        let r = input.strip_prefix(';').unwrap_or(input);
+        r.strip_prefix(';').unwrap_or(r)
+    };
+    (rest, ())
+}
+
 pub(in crate::parser::stmt) fn parse_destructuring_decl(
     input: &str,
     is_state: bool,
@@ -43,8 +57,8 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             let (r2, nested) = collect_nested_group_vars(r, &mut vars, 1)?;
             group_shape.push(nested);
             let (r2, _) = ws(r2)?;
-            if r2.starts_with(',') {
-                let (r2, _) = parse_char(r2, ',')?;
+            if r2.starts_with([',', ';']) {
+                let (r2, _) = parse_list_separator(r2);
                 let (r2, _) = ws(r2)?;
                 r = r2;
             } else {
@@ -108,7 +122,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
                 r = after_tc_ws;
             } else if !is_slurpy
                 && !is_named
-                && (after_tc_ws.starts_with(',') || after_tc_ws.starts_with(')'))
+                && (after_tc_ws.starts_with([',', ';']) || after_tc_ws.starts_with(')'))
             {
                 // A bare type in the list (`my ($a, Any, $b) = ...`) is an
                 // anonymous typed scalar placeholder, the same as `Any $`.
@@ -126,7 +140,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
                 });
                 group_shape.push(SignatureGroup::Var(vars.len() - 1));
                 r = after_tc_ws;
-                if let Some(after_comma) = r.strip_prefix(',') {
+                if let Some(after_comma) = r.strip_prefix([',', ';']) {
                     let (r2, _) = ws(after_comma)?;
                     r = r2;
                 }
@@ -162,8 +176,8 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
                 param_trait: None,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
-            if r2.starts_with(',') {
-                let (r2, _) = parse_char(r2, ',')?;
+            if r2.starts_with([',', ';']) {
+                let (r2, _) = parse_list_separator(r2);
                 let (r2, _) = ws(r2)?;
                 r = r2;
             } else {
@@ -190,8 +204,8 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
                 param_trait: None,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
-            if r2.starts_with(',') {
-                let (r2, _) = parse_char(r2, ',')?;
+            if r2.starts_with([',', ';']) {
+                let (r2, _) = parse_list_separator(r2);
                 let (r2, _) = ws(r2)?;
                 r = r2;
             } else {
@@ -268,8 +282,8 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
 
-            if r2.starts_with(',') {
-                let (r2, _) = parse_char(r2, ',')?;
+            if r2.starts_with([',', ';']) {
+                let (r2, _) = parse_list_separator(r2);
                 let (r2, _) = ws(r2)?;
                 r = r2;
             } else {
