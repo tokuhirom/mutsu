@@ -119,7 +119,8 @@ aliased across a switch, mutsu adds no `unsafe` block, and the AGENTS.md rule ag
 memory safety needs no exception. The only unsafe code is inside `corosensei`, behind its safe
 API.
 
-The fork shares what a `start` block shares (ADR-16595): a lexical the body writes and the
+The gather body is compiled as a closure with the same capture analysis as a `start` block body,
+so its outer lexicals are captured cells. The fork shares what a `start` block shares (ADR-16595): a lexical the body writes and the
 puller reads lives in its declaration-site cell, which both hold, and the registries, GC heap,
 module state and I/O handles are shared tables. `start { $x = 5 }` writing an outer `$x` already
 works through the same fork. So the puller sees the body's side effects on shared lexicals
@@ -145,7 +146,11 @@ puller's container, as a write from `start` does (ADR-16595: one container).
 ### 2.5 Errors, `last` and drop
 
 - `last` and `return` out of the gather body, and exceptions, are the coroutine's
-  `Result<_, RuntimeError>` and cross the switch as a value. A Rust panic in the body is caught by
+  `Result<_, RuntimeError>` and cross the switch as a value. An unlabeled `last` that leaves the
+  body ends the gather and keeps the elements taken so far. It does not leave a loop around the
+  gather: `for 1..3 { @a.push: (gather { take 1; last; take 2 }).elems }` gives `[1 1 1]` in
+  rakudo. Snapshot mode gets this wrong today (`[]`), which #22015 tracks, so both modes
+  agree once it is fixed. A Rust panic in the body is caught by
   `corosensei` and re-raised in the puller.
 - An abandoned gather does **not** run the body's `LEAVE` phasers. rakudo drops the continuation
   without resuming it. With `gather { LEAVE say "body left"; f(); take 3 }`, where `f` has its own
@@ -165,8 +170,9 @@ puller's container, as a write from `start` does (ADR-16595: one container).
   live in the `LazyList`. It lives in a per-thread table, and the `LazyList`'s coroutine state holds
   only its id and the owning thread. When the `LazyList` is dropped on the owning thread, the table
   entry is dropped at once. On another thread, the id goes on the owner's queue, which the owner
-  drains at its next safe point (a pull or a statement boundary). When a thread ends, its table is
-  dropped with it.
+  drains where it serves resume requests (§2.8): its blocking choke points, its safe points, and
+  a pool worker's idle loop, which drains the queue before it parks. When a thread ends, its table
+  is dropped with it.
 
 ### 2.6 Which gathers use it
 
@@ -189,8 +195,10 @@ coroutine stack per gather, and a switch per pull. Two measures keep that cheap:
 - A pull that the cache already satisfies does not switch.
 
 The first slice measures the fork (`spawn_clone` is O(e) in the env entries it copies) and the
-switch with `scripts/bench-det.sh`, on the gather benchmarks and on the whole suite. It lands only
-if no benchmark is more than 1% worse. If the fork shows up, the marking narrows (for example, to
+switch with `scripts/bench-det.sh`, on the gather benchmarks and on the whole suite. It also adds a
+micro-benchmark that creates and drains a small gather with a method call in its body, in a loop,
+which is the worst case for the fork. The slice lands only if no bench-det benchmark is more than
+1% worse, and it reports the micro-benchmark against today's snapshot mode and against rakudo. If the fork shows up, the marking narrows (for example, to
 calls the compiler cannot resolve to a routine whose body contains no `take` and no call), or the
 fork copies less. The ADR does not fix that narrowing up front.
 
@@ -200,13 +208,48 @@ The wasm32 build (playground, npm package) and a build without `native` have no 
 keep snapshot mode for every gather, which is today's behavior there. The divergence in §1.1 then
 remains in those builds only. It goes into `docs/rakudo-divergences.md` as a build-specific row.
 
-### 2.8 Threads
+### 2.8 Threads: a pull from another thread is resumed on the owning thread
 
-A `start` block that pulls a gather that nobody has pulled yet starts the coroutine on its own
-thread, and that works. A parked coroutine cannot move between threads, because its stack holds
-`!Send` state. A pull from another thread while the body is parked fails with an error saying the
-gather is suspended on another thread. A gather in snapshot mode moves as before, so only a
-stackful body can hit this.
+A gather that is read from several threads must keep working, as it does today in both rakudo and
+mutsu:
+
+```raku
+sub f { take 1; take 2 }
+my $g = gather { f() };
+say (await start { $g[0] }), " ", $g[1];     # rakudo and mutsu today: 1 2
+```
+
+Here the worker's pull starts the coroutine and parks it on the worker's thread, and the main
+thread reads the next element. The same shape appears when a gather feeds `hyper`/`race`,
+`Supply.from-list(gather ...)`, or a Promise chain that reads more of a gather in each `.then`.
+
+A parked coroutine cannot move to another thread: its stack holds `!Send` state, and making it
+`Send` would need an `unsafe impl Send`, which AGENTS.md bans without the user's approval. So the
+coroutine stays on the thread that started it (its **owner**), and a pull from any other thread is
+a **resume request** to the owner:
+
+1. The requesting thread posts the request (the gather's id and the pull's limit) on the owner's
+   request queue and blocks on its reply through the GC's blocking choke point (`gc::wait_until`),
+   like any other mutsu wait. The puller's dynamic scope travels with the request (§2.4), as values.
+2. The owner serves its queue wherever it can run code:
+   - at the blocking choke points (`gc::block_quiescent`, `gc::wait_until`), which every mutsu wait
+     goes through (`await`, a channel receive, `sleep`, a join, a lock), the same places where a
+     blocked worker already helps run queued tasks (ADR-0123 §7);
+   - at the VM's safe points (statement boundaries), when it is running code;
+   - in a pool worker's idle loop.
+3. The owner resumes the coroutine, which runs on the owner's thread until the next yield, and
+   sends back the taken values or the final `Result`. The requester then continues as if it had
+   pulled itself.
+
+A pool worker that owns a parked coroutine does not exit after its idle grace period, so an owner
+never disappears under a parked gather. When the last parked coroutine it owns is dropped or
+finished, the worker may exit again.
+
+The case this cannot serve is an owner blocked outside mutsu's choke points, in a native call
+(NativeCall) that waits for the requester. Then the two threads deadlock. Today such a pull
+would run the body on the requester. That narrow case is recorded in `docs/rakudo-divergences.md`
+when the slice lands, and it needs the user's approval before then. A gather in snapshot mode is
+not affected: it moves between threads as before.
 
 ### 2.9 Miri
 
@@ -225,7 +268,8 @@ aliasing argument that Miri would have to check.
   body keep passing, because snapshot mode does not change.
 - The first slice's tests pin the three programs of §1.1 and the dynamic lookup of §1.3, both for a
   take in the body of a stackful gather and for a take in a callee. They also pin the `LEAVE`
-  behavior of §2.5 and a gather pulled from a `start` block.
+  behavior and the `last` of §2.5, a gather started on a worker and read further on the main thread
+  (§2.8), and dropping a parked gather from another thread.
 - Stack memory: each parked stackful gather holds one pooled stack, reserved with guard pages. Only
   the touched pages are committed.
 - **Known limit: a cycle through a parked stack leaks.** The cycle collector does not trace a
@@ -305,6 +349,6 @@ ecosystem target is 100% green.
 2. **What the fork costs for a gather.** `spawn_clone` copies the env entries a thread needs. A
    gather body may need less, because it shares the thread, so a lighter fork for this use is
    possible. The first slice measures it before deciding.
-3. **Cross-thread resume (§2.8).** If a real program needs it, the alternative is an
-   `unsafe impl Send` for the parked coroutine, which AGENTS.md bans without the user's approval.
-   Not planned.
+3. **Moving a parked coroutine between threads (§2.8).** That would replace the resume request
+   with an `unsafe impl Send` for the parked coroutine, which AGENTS.md bans without the user's
+   approval. Not planned. The resume request keeps every cross-thread read working without it.
