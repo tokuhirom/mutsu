@@ -1,0 +1,39 @@
+{
+  "axis": "pure",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "Veida::Image",
+  "files": [],
+  "load": {
+    "Veida::Image": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-13",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "373ebef0",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/V/EI/VEIDA_IMAGE/caee7e447a53db5f1b73710e82d8ac987d772222.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "0.1.0"
+}

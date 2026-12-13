@@ -33,7 +33,7 @@
   "load": {
     "Red::Driver::DuckDB": "raku_also_fails",
     "Red::Driver::DuckDB::JSON": "Failed to parse module 'Red::Driver::DuckDB::JSON': Failed to parse module 'Red::AST::JsonItem': Failed to parse module 'Red::Type::Json': Failed to parse module 'Red::DB': Failed to parse module 'Red",
-    "Red::Driver::DuckDB::Migrations": "raku_also_fails",
+    "Red::Driver::DuckDB::Migrations": "Failed to parse module 'Red::Driver::DuckDB::Migrations': Failed to parse module 'Red::Driver::CommonSQL': Failed to parse module 'Red::RowSecurity': X::Comp::Group: Function 'X::Red::RowSecurity' nee",
     "Red::Driver::DuckDB::Readers": "ok",
     "Red::Driver::DuckDB::Regex": "ok",
     "Red::Driver::DuckDB::Regex::Automaton": "ok",
@@ -48,7 +48,7 @@
     "date": "2026-12-13",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "7f23878b",
+    "mutsu_commit": "373ebef0",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

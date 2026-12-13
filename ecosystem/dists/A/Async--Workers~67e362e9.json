@@ -21,13 +21,83 @@
     "unresolved": []
   },
   "dist": "Async::Workers",
-  "files": [],
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/001-meta.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/010-workers.rakutest",
+      "raku": {
+        "first_failure": "Type 'test-hub' is not declared",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 10.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/020-procedural.rakutest",
+      "raku": {
+        "first_failure": "Type 'test-hub' is not declared",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.62,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/030-errors.rakutest",
+      "raku": {
+        "first_failure": "Type 'test-hub' is not declared",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.77,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/040-msg.rakutest",
+      "raku": {
+        "first_failure": "Type 'test-hub' is not declared",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.68,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
   "load": {
-    "Async::Workers": "Failed to parse module 'Async::Workers': Failed to parse module 'Async::Workers::Job': X::Comp::Group: Function 'CX::AW::StopWorker' needs parens to avoid gobbling block (or perhaps it's a class that'",
+    "Async::Workers": "ok",
     "Async::Workers::CX": "ok",
-    "Async::Workers::Job": "Failed to parse module 'Async::Workers::Job': X::Comp::Group: Function 'CX::AW::StopWorker' needs parens to avoid gobbling block (or perhaps it's a class that's not declared or available in this scope",
+    "Async::Workers::Job": "ok",
     "Async::Workers::Msg": "ok",
-    "Async::Workers::Worker": "Failed to parse module 'Async::Workers::Worker': Failed to parse module 'Async::Workers::Job': X::Comp::Group: Function 'CX::AW::StopWorker' needs parens to avoid gobbling block (or perhaps it's a cla",
+    "Async::Workers::Worker": "ok",
     "Async::Workers::X": "ok"
   },
   "measured": {
@@ -35,7 +105,7 @@
     "date": "2026-12-13",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "7f23878b",
+    "mutsu_commit": "373ebef0",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -46,7 +116,7 @@
     "index": "fez",
     "url": "https://360.zef.pm/A/SY/ASYNC_WORKERS/fefddef7b08ff93579cd75765d6047d5b51ee5a8.tar.gz"
   },
-  "status": "blocked_load",
+  "status": "no_baseline",
   "totals": {
     "baseline_assertions": 0,
     "baseline_files": 0,
