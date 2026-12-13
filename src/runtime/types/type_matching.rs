@@ -38,6 +38,13 @@ impl Drop for TypeCheckNesting {
 impl Interpreter {
     pub(crate) fn type_arg_value_from_name(&self, name: &str) -> Value {
         let trimmed = name.trim().trim_start_matches('(').trim_end_matches(')');
+        // A value argument recorded by its source spelling (`does R['team']`)
+        // is the string it quotes, not a type named `'team'`: compared with
+        // the `Str` a constraint `R['team']` evaluates to, the quoted
+        // spelling never matched (#21979).
+        if let Some(text) = Self::plain_quoted_literal(trimmed) {
+            return Value::str_from(text);
+        }
         if let Some((base, args)) = Self::parse_parametric_type_name(trimmed)
             && self.is_role_type_name(&base)
         {
@@ -49,6 +56,24 @@ impl Interpreter {
             );
         }
         Value::package(Symbol::intern(trimmed))
+    }
+
+    /// The text of a string literal spelled `'...'` or `"..."` with nothing
+    /// that would need evaluating (no backslash; in double quotes no `$`,
+    /// `@`, `%`, `&` or `{`). `None` for anything else.
+    // Cost: O(n), n = length of the spelling.
+    fn plain_quoted_literal(spelling: &str) -> Option<&str> {
+        let inner = spelling
+            .strip_prefix('\'')
+            .and_then(|rest| rest.strip_suffix('\''))
+            .filter(|inner| !inner.contains(['\'', '\\']))
+            .or_else(|| {
+                spelling
+                    .strip_prefix('"')
+                    .and_then(|rest| rest.strip_suffix('"'))
+                    .filter(|inner| !inner.contains(['"', '\\', '$', '@', '%', '&', '{']))
+            })?;
+        Some(inner)
     }
 
     /// The class name behind an instance value, looking through a `but`/role
