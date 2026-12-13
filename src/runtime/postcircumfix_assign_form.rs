@@ -62,9 +62,10 @@ impl Interpreter {
     /// `op_name`: a user `multi` without a user `proto` joins CORE's family,
     /// and a user `proto` (`proto sub postcircumfix:<[ ]>($, |) {*}`, the
     /// Array::Rounded idiom) starts a family of its own (#21815).
-    // Cost: one proto lookup over the bare-name packages.
+    // Cost: one proto lookup over the bare-name packages, plus the imported
+    // family probes.
     pub(crate) fn core_subscript_candidates_compete(&self, op_name: &str) -> bool {
-        !self.has_proto(op_name)
+        !self.has_proto(op_name) && !self.imported_operator_family_shadows_core(op_name)
     }
 
     /// Whether `def` takes the assigned value in a positional parameter of its
