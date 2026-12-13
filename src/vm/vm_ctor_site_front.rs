@@ -53,8 +53,8 @@ impl Interpreter {
         }
         let target_idx = self.stack.len().checked_sub(arity as usize + 1)?;
         if !self.stack[target_idx].is_package_value()
-            || !self.pending_rw_writeback_sources.is_empty()
-            || !self.pending_local_updates.is_empty()
+            || !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
         {
             return None;
         }

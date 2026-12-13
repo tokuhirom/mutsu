@@ -84,7 +84,7 @@ impl Interpreter {
             return Ok(false);
         }
         let left = self.stack.pop().unwrap();
-        self.pending_local_updates.clear();
+        self.coherence.pending_local_updates.clear();
         let facts = Self::regex_literal_facts(code, *const_idx);
         let literal = &code.constants[*const_idx as usize];
         // A literal that captures nothing evaluates to a fresh copy of the

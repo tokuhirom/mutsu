@@ -469,7 +469,7 @@ impl Interpreter {
         // Subrule-call arguments are evaluated below, in the caller's scope; an
         // assignment in one (`<x($c++)>`) is logged in `pending_local_updates`
         // and must survive the env restore at the end of this frame.
-        let pending_before = self.pending_local_updates.len();
+        let pending_before = self.coherence.pending_local_updates.len();
         // Apply <sym> instantiation for proto token :sym<> variants
         let instantiate_sym = |pat: &str| -> String { Self::instantiate_token_pattern(def, pat) };
         let param_names: std::collections::HashSet<String> = def
@@ -517,8 +517,8 @@ impl Interpreter {
         };
         let mut restored_env = saved_env;
         let arg_writes: Vec<(String, Value)> = self
-            .pending_local_updates
-            .get(pending_before.min(self.pending_local_updates.len())..)
+            .coherence.pending_local_updates
+            .get(pending_before.min(self.coherence.pending_local_updates.len())..)
             .unwrap_or_default()
             .iter()
             .filter(|(name, _)| {

@@ -242,13 +242,13 @@ impl Interpreter {
             self.pending_call_arg_source_slots.clear();
         }
         self.pending_skip_constraint_recheck = false;
-        if !self.pending_rw_writeback_sources.is_empty() {
-            self.pending_rw_writeback_sources.clear();
+        if !self.coherence.pending_rw_writeback_sources.is_empty() {
+            self.coherence.pending_rw_writeback_sources.clear();
         }
-        if !self.pending_caller_var_writeback.is_empty() {
+        if !self.coherence.pending_caller_var_writeback.is_empty() {
             self.apply_pending_rw_writeback(code);
         }
-        if !self.pending_local_updates.is_empty() {
+        if !self.coherence.pending_local_updates.is_empty() {
             self.drain_pending_local_updates_after_call(code);
         }
     }

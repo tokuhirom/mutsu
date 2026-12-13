@@ -1485,7 +1485,7 @@ impl Interpreter {
                 std::mem::take(&mut self.module.module_unit_bound_imports);
             let saved_imported_routine_aliases =
                 std::mem::take(&mut self.module.imported_routine_aliases);
-            let saved_pending_rw_writeback_len = self.pending_rw_writeback_sources.len();
+            let saved_pending_rw_writeback_len = self.coherence.pending_rw_writeback_sources.len();
             // A module is its own lexical scope: a `my role R` in its body must
             // not read as a further candidate of the loading scope's (or an
             // earlier module's) same-named `my role R`
@@ -1616,7 +1616,7 @@ impl Interpreter {
             // resolve everything the mainline could (see its doc comment).
             let module_body_env = self.env.clone();
             self.restore_monkey_see_no_eval(saved_monkey_see_no_eval);
-            self.pending_rw_writeback_sources
+            self.coherence.pending_rw_writeback_sources
                 .truncate(saved_pending_rw_writeback_len);
             self.module.strict_mode = saved_strict_mode;
             let mut imported =

@@ -552,7 +552,7 @@ impl Interpreter {
                         _ => *dst = restored.clone(),
                     }
                 }
-                self.pending_rw_writeback_sources.push(name.clone());
+                self.coherence.pending_rw_writeback_sources.push(name.clone());
                 self.record_caller_var_writeback(&name);
             }
         }

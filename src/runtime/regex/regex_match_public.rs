@@ -12,10 +12,10 @@ impl Interpreter {
     fn writeback_persist_always(&mut self, names: &HashSet<String>) {
         for name in names {
             if let Some(v) = self.env.get(name).cloned() {
-                if let Some(set) = self.carrier_writes.as_mut() {
+                if let Some(set) = self.coherence.carrier_writes.as_mut() {
                     set.insert(name.clone());
                 }
-                self.pending_local_updates.push((name.clone(), v));
+                self.coherence.pending_local_updates.push((name.clone(), v));
             }
         }
     }
@@ -140,10 +140,10 @@ impl Interpreter {
                 continue;
             }
             self.env.insert(name.clone(), value.clone());
-            if let Some(set) = self.carrier_writes.as_mut() {
+            if let Some(set) = self.coherence.carrier_writes.as_mut() {
                 set.insert(name.clone());
             }
-            self.pending_local_updates
+            self.coherence.pending_local_updates
                 .push((name.clone(), value.clone()));
         }
     }
@@ -577,10 +577,10 @@ impl Interpreter {
                 .collect();
             for name in persisted {
                 if let Some(v) = self.env.get(&name).cloned() {
-                    if let Some(set) = self.carrier_writes.as_mut() {
+                    if let Some(set) = self.coherence.carrier_writes.as_mut() {
                         set.insert(name.clone());
                     }
-                    self.pending_local_updates.push((name, v));
+                    self.coherence.pending_local_updates.push((name, v));
                 }
             }
             // A `:my $var = EXPR;` that appears AFTER this leading declarative

@@ -97,7 +97,7 @@ impl Interpreter {
         //     continued matching reads it back across calls).
         // A plain regex match otherwise only writes `$/`/captures, which are
         // special vars read by name, never a caller local slot, so no pull.
-        let wrote_caller_via_code = !self.pending_local_updates.is_empty();
+        let wrote_caller_via_code = !self.coherence.pending_local_updates.is_empty();
         let match_var_is_local = !code
             .local_slots_of(crate::symbol::wk::match_var())
             .is_empty();
@@ -111,6 +111,7 @@ impl Interpreter {
         // OFF this write-through is what keeps the value correct.
         if !pure {
             let written: std::collections::HashSet<String> = self
+                .coherence
                 .pending_local_updates
                 .iter()
                 .map(|(n, _)| n.clone())
@@ -135,7 +136,7 @@ impl Interpreter {
                 self.record_caller_var_writeback(name);
             }
         }
-        self.pending_local_updates.clear();
+        self.coherence.pending_local_updates.clear();
         // env_dirty substrate (docs/captured-outer-cell-sharing.md §10): a custom
         // HOW `type_check`/`accepts_type`/`find_method` invoked by this smartmatch
         // (`$obj ~~ $custom-type`) may mutate a captured-outer caller scalar (e.g.
