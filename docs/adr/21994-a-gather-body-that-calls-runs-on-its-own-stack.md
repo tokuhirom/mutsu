@@ -5,14 +5,16 @@
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#21994](https://github.com/tokuhirom/mutsu/issues/21994) (REA dist Coro::Simple
   `t/fibonacci.t`, part of #21827)
-- **Related**: [ADR-10779](10779-interpreter-subsystems-and-upward-call-traits.md) (the
-  execution context becomes one subsystem, not new `Interpreter` fields), [ADR-11678](11678-gather-is-a-deferred-seq-source.md) (a gather is a deferred
+- **Related**: [ADR-11678](11678-gather-is-a-deferred-seq-source.md) (a gather is a deferred
   `SeqSource` over the `LazyList` coroutine; this ADR changes how that coroutine suspends, not
-  where it lives), [ADR-0001](0001-gc-strategy-and-phasing.md) (refcount plus cycle collector:
-  why values on a parked stack stay alive), [ADR-0100](0100-deep-recursion-raises-on-native-stack-headroom.md)
-  and [ADR-17392](17392-user-thread-stacks-grow-in-segments.md) (the per-thread native stack
-  floor and its segments, which a stack switch has to carry), #20844 / #20854 (the furthest the
-  current model goes: a take in a callee of a loop that the gather body owns)
+  where it lives), [ADR-16595](16595-threads-reach-lexicals-through-their-captured-cells.md) (a
+  forked interpreter reaches the lexicals it shares through their captured cells; the body's
+  fork relies on it), [ADR-0013](0013-container-interior-mutability-cellvalue.md) (the precedent
+  for making an aliased write sound under Stacked Borrows instead of arguing it away),
+  [ADR-0001](0001-gc-strategy-and-phasing.md) (refcount plus cycle collector),
+  [ADR-0100](0100-deep-recursion-raises-on-native-stack-headroom.md) and
+  [ADR-17392](17392-user-thread-stacks-grow-in-segments.md) (the per-thread native stack floor,
+  which a stack switch has to carry), #20844 / #20854 (the furthest the current model goes)
 
 ## 1. Context
 
@@ -21,6 +23,7 @@
 A `take` suspends a rakudo gather wherever it runs, because rakudo resumes the body through a
 continuation (`nqp::continuationcontrol`). In mutsu, a `take` that runs in a routine called by
 the body does not suspend the gather. The callee runs to completion and its takes are buffered.
+All outputs below were measured on 2026-12-13 with rakudo 2026.11 and mutsu main `aa513c95`.
 
 ```raku
 sub f { for 1..* { take $_ } }
@@ -35,144 +38,161 @@ my $g = gather { f() };
 say $g[0];
 ```
 
-rakudo prints `1` only. mutsu prints `after1` and `after2`, then `1` (measured 2026-12-13, rakudo
-2026.11 and mutsu main `aa513c95`).
+rakudo prints `1` only. mutsu prints `after1` and `after2`, then `1`.
+
+```raku
+sub d { take 1; die "boom" }
+my $e = gather { d() };
+say $e[0];
+say (try { $e[1]; "no" }) // "caught: $!";
+```
+
+rakudo prints `1`, then `caught: boom`: the exception belongs to the pull that reaches it. mutsu
+dies with `boom` on the first pull, before it prints anything.
 
 Coro::Simple hits this. Its `coro` wraps the user's sub as `gather { block |@params }`, and the
 test's sub loops over `(1, 1, *+* ... *)`. Any library that builds generators out of subs
-(`sub producer { ... take ... }`, called from a `gather`) has the same problem. The REA sweep finds
-only this one file today, but it is the general form of "take is a coroutine yield".
+(`sub producer { ... take ... }`, called from a `gather`) has the same problem.
 
 ### 1.2 Why the current model cannot do it
 
 A bounded pull (`fill_lazy_list_vm_n` in `src/vm/vm_helpers_lazy_pull.rs`) runs the gather body's
-compiled code inline. It saves the puller's env, locals frame, value stack, upvalues and state
-scope, then restores them afterwards. When the take limit is reached, the body unwinds with
-`LAZY_GATHER_TAKE_LIMIT_SIGNAL` and `GatherCoroutineState` (`src/value/mod.rs`) records what is
-needed to re-enter **the body's own frame**: `ip`, `locals`, `stack`, `env`, given scopes and a
-`for` loop's resume position.
+compiled code inline, on the puller's interpreter and stack. It saves the puller's env, locals
+frame, value stack, upvalues and state scope, and restores them afterwards. When the take limit is
+reached, the body unwinds with `LAZY_GATHER_TAKE_LIMIT_SIGNAL`, and `GatherCoroutineState`
+(`src/value/mod.rs`) records what is needed to re-enter **the body's own frame**: `ip`, `locals`,
+`stack`, `env`, given scopes and a `for` loop's resume position.
 
 Nothing records how to re-enter a frame below the body. The callee's `run_compiled` lives on the
 Rust stack, and unwinding to the body's frame pops it, along with its locals, its
 `routine_stack` entry and its env overlay. So a take in a callee can only set
-`gather_suspend_pending`. The body's frame acts on that flag at its next instruction or loop
-boundary, which is after the callee returns. #20854 made a loop **in the body** stop at its
-iteration boundary when the take is in a callee. That is as far as a snapshot of one frame goes.
+`gather_suspend_pending`, which the body's frame acts on after the callee returns. #20854 made a
+loop **in the body** stop at its iteration boundary when the take is in a callee. That is as far
+as a snapshot of one frame goes.
 
-Making every frame resumable (Option B below) would fix this inside the current model, but it
-means replacing the Rust recursion of the VM and of every native helper that calls back into Raku
-code.
+### 1.3 Dynamic variables resolve in the current puller
+
+A gather body's dynamic-variable lookups that its own frames do not answer go to **whoever is
+pulling now**, not to the scope that created the gather:
+
+```raku
+my $*X = 1;
+my $g = gather { take $*X; take $*X; take $*X };
+say $g[0];                          # 1
+sub q { my $*X = 3; $g[1] }
+say q();                            # 3
+```
+
+The same holds when the take is in a callee of the body. Any design has to keep this, and a
+design that resumes a suspended callee has to apply it to the callee's lookups too.
 
 ## 2. Decision
 
-### 2.1 A gather body that makes calls runs as a stackful coroutine
+### 2.1 A gather body that makes calls runs as a stackful coroutine on a fork
 
-When the first pull of a gather starts its body, and the body's compiled code contains a call (see
-§2.6), the body runs on a coroutine stack of its own. A `take` at any depth, when it reaches the
-pull's limit, **yields** from that stack to the puller instead of unwinding. The next pull resumes
-the coroutine where it stopped, with every Rust and Raku frame between the body and the take
-intact. When the body returns, the coroutine finishes and the gather is exhausted, as today.
+When the first pull of a gather starts its body, and the body's compiled code may reach a call
+(§2.6), the body runs:
 
-The primitive is the `corosensei` crate (0.3; a safe API over an mmap'd stack with a guard page;
-x86_64, aarch64, arm, riscv64 and loongarch64, on Linux, macOS and Windows). It is a platform
-layer, which the dependency policy in `Cargo.toml` allows under (b). It goes under the `native`
-feature, like `stacker`, which mutsu already uses. `stacker` can grow a stack, but it cannot
-switch away from one and back, so it cannot do this.
+- on a **coroutine stack** of its own (the `corosensei` crate, 0.3; a safe API over an mmap'd
+  stack with a guard page; x86_64, aarch64, arm, riscv64 and loongarch64 on Linux, macOS and
+  Windows), and
+- on a **forked interpreter**: the fork that a `start` block or a promise callback gets
+  (`fork_for_callback`, i.e. `spawn_clone`), owned by the coroutine.
 
-### 2.2 The execution context is swapped at each switch
+A `take` at any depth, when it reaches the pull's limit, **yields** the taken values to the
+puller. The next pull resumes the coroutine where it stopped, with every Rust and Raku frame
+between the body and the take intact. When the body returns, the coroutine finishes and the
+gather is exhausted, as today. An exception that leaves the body is the coroutine's return value
+and is raised by the pull that reached it, so `$e[0]` above is `1` and `$e[1]` throws a
+catchable `boom`.
 
-The interpreter keeps the state of the running code in fields of `Interpreter`. A parked body and
-its puller must never interleave pushes on those fields. They move into one `ExecContext` struct,
-and each switch exchanges the body's and the puller's contexts with `std::mem::swap` (O(1): the
-fields are vectors and handles).
+`corosensei` is a platform layer, which the dependency policy in `Cargo.toml` allows under (b). It
+goes under the `native` feature, like `stacker`. `stacker` can grow a stack, but it cannot switch
+away from one and back.
 
-The context is the state that describes "where execution is", which is what the inline pull saves
-and restores today, plus the frames below it:
+### 2.2 Why a fork: mutsu adds no `unsafe` code
 
-- the value stack (`stack`), `locals`, `upvalues`, `trir` stacks, `outer_scope_locals`,
-  `enter_result_stack`;
-- `call_frames`, `routine_stack`, `callframe_stack`, `block_stack`, `block_scope_depth`,
-  `nested_run_depth`, `current_code`, `resume_ip`;
-- the env chain (`env`), `topic_state` (including the inline given scopes), the state scope id in
-  `lexicals`, `mark_ctx`, and the pending per-call fields (`pending_*`, `static_call_args`,
-  `literal_native_args`, `rw_param_rebinds`, `local_bind_pairs`);
-- the gather fields of `async_state` (`gather_items`, `gather_take_limits`, the suspend flags and
-  resume state), so a gather pulled from inside another gather's body keeps its own collector;
-- the dynamic-variable stack and the control state (`control`) of the running code.
+The body never touches the puller's `Interpreter`, and the puller never touches the body's. They
+exchange only values: the resume input carries the pull's limit and the puller's dynamic scope
+(§2.4), and the yield output carries the taken values or the final `Result`. So no `&mut` is
+aliased across a switch, mutsu adds no `unsafe` block, and the AGENTS.md rule against breaking
+memory safety needs no exception. The only unsafe code is inside `corosensei`, behind its safe
+API.
 
-Everything else stays shared: the registries, caches, module and type state, the GC heap, and the
-I/O handles. A gather already shares them today. The first slice writes the exact field list
-into the code, with one line per field saying why it moves or stays. A missed field shows up as
-state that leaks between the body and the puller, so the slice adds a debug assertion that each
-context returns to its own shape across a switch.
+The fork shares what a `start` block shares (ADR-16595): a lexical the body writes and the
+puller reads lives in its declaration-site cell, which both hold, and the registries, GC heap,
+module state and I/O handles are shared tables. `start { $x = 5 }` writing an outer `$x` already
+works through the same fork. So the puller sees the body's side effects on shared lexicals
+exactly as it sees them from a `start` block.
 
 ### 2.3 The native stack floor moves with the stack
 
 `native_stack` keeps a thread-local `STACK_FLOOR` and `SEGMENTS_LEFT` (ADR-0100, ADR-17392). Each
-switch saves the current thread's values and installs the target stack's, so the deep-recursion
-guard on a coroutine stack measures that stack. A coroutine stack is sized like a segment
-(`SEGMENT_BYTES`) and reserved through `stack_budget`, so a body that recurses deeply gets the
-usual "Too deep recursion" error. It may also grow onto segments from there, as a thread does.
+switch saves the current thread's values and installs the target stack's (plain `Cell` writes),
+so the deep-recursion guard on a coroutine stack measures that stack. A coroutine stack is sized
+like a segment (`SEGMENT_BYTES`) and reserved through `stack_budget`, so a body that recurses
+deeply gets the usual "Too deep recursion" error, and may grow onto segments from there as a
+thread does.
 
-### 2.4 The unsafe contract
+### 2.4 Dynamic lookups fall through to the current puller
 
-The body runs with `&mut Interpreter` live in its frames while it is parked, and the puller uses
-the same interpreter in the meantime. The coroutine is entered with a raw `*mut Interpreter`, and
-these rules make the interleaving safe:
-
-1. A coroutine is resumed only from `fill_lazy_list_vm_n`, synchronously, on the thread that
-   started it, and only with its owning `Interpreter`. Body and puller never run at the same
-   time.
-2. A yield is reached only through a call that receives the body's `&mut Interpreter`
-   (`take_value`). From the body's side, everything the puller does while it is parked happens
-   inside that call, so the compiler already has to assume that the interpreter changed.
-3. A switch swaps the context (§2.2) and the stack floor (§2.3) before control moves, and swaps
-   them back right after it returns.
-
-The resume/yield pair is the only unsafe code. It carries a SAFETY comment that cites these
-rules, and the PR that adds it gets a `security-audit` pass. Miri's Stacked Borrows model would
-reject rule 2's pattern, a `&mut` that is used again after another path wrote through the same
-pointer. That is a known limit of the model for stackful coroutines in Rust, and it is listed as
-an open question (§5).
+The fork's dynamic-variable stack holds only the body's own `my $*X` declarations. Each resume
+installs the **current** puller's dynamic scope beneath them, for the duration of that resume, so
+a lookup that the body's frames (or a resumed callee's frames) do not answer goes to the puller
+that is pulling now (§1.3). A `$*X = ...` write that resolves to the puller's variable writes the
+puller's container, as a write from `start` does (ADR-16595: one container).
 
 ### 2.5 Errors, `last` and drop
 
-- An exception or a control signal (`last`, `return` out of the gather) that leaves the body is
-  the coroutine's return value (`Result<_, RuntimeError>`). It crosses the switch as a value. A
-  Rust panic in the body is caught by `corosensei` and re-raised in the puller.
+- `last` and `return` out of the gather body, and exceptions, are the coroutine's
+  `Result<_, RuntimeError>` and cross the switch as a value. A Rust panic in the body is caught by
+  `corosensei` and re-raised in the puller.
 - An abandoned gather does **not** run the body's `LEAVE` phasers. rakudo drops the continuation
   without resuming it. With `gather { LEAVE say "body left"; f(); take 3 }`, where `f` has its own
-  `LEAVE`, and only `[0]` pulled, rakudo prints neither message (measured). mutsu prints `f left`
-  today, because `f` runs to completion.
-- The body's Rust frames still have to be released, or the values they hold leak. A parked
-  coroutine is owned by its `Interpreter`, in a table in `async_state` keyed by the gather's id. The `LazyList` holds
-  only that id and the owner. When the `LazyList` is dropped, possibly by a GC sweep or on another
-  thread, the id goes on the owner's graveyard queue. The owner drains the queue at a safe point
-  (the next pull, or a statement boundary). It swaps the body's context in and lets `corosensei`
-  force-unwind the stack. That unwind is a Rust unwind, not a Raku exception, so no Raku phaser
-  runs, but the Rust guards on that stack restore what they guard. Dropping the `Interpreter`
-  drains its table first, while every field is still alive.
+  `LEAVE`, and only `[0]` pulled, rakudo prints neither message. mutsu prints `f left` today,
+  because `f` runs to completion.
+- The coroutine's Rust frames still have to be released, or the values they hold leak. Dropping a
+  `corosensei` coroutine that is suspended force-unwinds its stack: a Rust unwind, not a Raku
+  exception, so no Raku phaser runs, and the guards on that stack restore state of the **fork**,
+  which nothing else uses. So a parked gather can be dropped wherever its last reference goes,
+  including a GC sweep, without touching the puller.
+- A forced unwind must reach the coroutine's base: `corosensei` aborts the process if it does not.
+  mutsu has `catch_unwind` sites in the VM, and one of them on a parked stack would swallow the
+  unwind. Each such site that can run Raku code re-raises `corosensei`'s forced-unwind payload with
+  `resume_unwind` instead of turning it into a Raku error. The slice that adds the coroutine audits
+  every site and adds a test that drops a gather parked under each kind of site it found.
+- A parked coroutine is `!Send`, and a `LazyList` is shared across threads, so the coroutine does not
+  live in the `LazyList`. It lives in a per-thread table, and the `LazyList`'s coroutine state holds
+  only its id and the owning thread. When the `LazyList` is dropped on the owning thread, the table
+  entry is dropped at once. On another thread, the id goes on the owner's queue, which the owner
+  drains at its next safe point (a pull or a statement boundary). When a thread ends, its table is
+  dropped with it.
 
 ### 2.6 Which gathers use it
 
-Snapshot mode stays the path for a body whose takes are all in its own frame. That is the common
-case, and it is benchmarked (#19680). The compiler marks a gather body as **stackful** when its
-compiled code contains a call op: a sub or method call, a closure invocation, or a native helper
-that runs a callback. A body without one cannot reach a take in a callee. It keeps the inline
-pull, which costs the same as today.
+Snapshot mode stays the path for a body whose takes can only be in its own frame. That is the
+common case, and it is benchmarked (#19680). The compiler marks a gather body as **stackful** when
+its compiled code contains an op that can run user code it does not see:
 
-Bodies that make calls but never take in a callee also go stackful, which costs a coroutine stack
-and a context swap per pull. Two measures keep that cheap:
+- a sub or method call, except a built-in operator compiled inline;
+- a closure invocation;
+- a built-in that runs a callback (`map`, `grep`, `sort` with a comparator, ...).
 
-- Stacks come from a per-interpreter pool. A finished or drained coroutine returns its stack, so a
+Built-in operators and inline ops do not count. A body without such an op cannot reach a take in a
+callee, and it keeps the inline pull at today's cost.
+
+Bodies that make calls but never take in a callee also go stackful. They pay a fork and a
+coroutine stack per gather, and a switch per pull. Two measures keep that cheap:
+
+- Stacks come from a per-thread pool. A finished or dropped coroutine returns its stack, so a
   `gather` in a loop does not mmap a stack each time.
-- A pull that the puller's context already satisfies (the cache has the elements) does not
-  switch.
+- A pull that the cache already satisfies does not switch.
 
-The first slice measures `scripts/bench-det.sh` on the gather benchmarks and on the whole suite,
-and lands only if no benchmark is more than 1% worse. If the cost shows up, the marking narrows,
-for example to bodies whose calls are not to routines known not to take. The ADR does not fix
-that narrowing up front.
+The first slice measures the fork (`spawn_clone` is O(e) in the env entries it copies) and the
+switch with `scripts/bench-det.sh`, on the gather benchmarks and on the whole suite. It lands only
+if no benchmark is more than 1% worse. If the fork shows up, the marking narrows (for example, to
+calls the compiler cannot resolve to a routine whose body contains no `take` and no call), or the
+fork copies less. The ADR does not fix that narrowing up front.
 
 ### 2.7 Builds without the stack switch
 
@@ -182,66 +202,109 @@ remains in those builds only. It goes into `docs/rakudo-divergences.md` as a bui
 
 ### 2.8 Threads
 
-A gather started on one thread and pulled from another while its body is parked is rare. A
-`start` block that pulls a gather that nobody has pulled yet starts the coroutine on its own
-thread. That case works. A parked coroutine cannot move between threads, because its stack holds
-`!Send` state. A pull from another thread then fails with an error that says the gather is
-suspended on another thread. A gather in snapshot mode moves as before, so only a body that makes
-calls can hit this.
+A `start` block that pulls a gather that nobody has pulled yet starts the coroutine on its own
+thread, and that works. A parked coroutine cannot move between threads, because its stack holds
+`!Send` state. A pull from another thread while the body is parked fails with an error saying the
+gather is suspended on another thread. A gather in snapshot mode moves as before, so only a
+stackful body can hit this.
+
+### 2.9 Miri
+
+The required `miri` job runs the `gc::` tests with `--no-default-features --features native`.
+`corosensei` switches stacks with inline assembly, which Miri cannot execute, so no Miri test runs
+the coroutine. Its soundness rests on `corosensei`'s own API and a `security-audit` pass on the
+slice that adds it. Because §2.2 shares no `&mut` across a switch, no mutsu code depends on an
+aliasing argument that Miri would have to check.
 
 ## 3. Consequences
 
-- `take` at any call depth yields as in rakudo. `sub`-based generators, Coro::Simple and
-  recursive tree walkers (`sub walk($n) { take $n; walk($_) for $n.kids }`) are lazy.
-- The order of side effects matches rakudo for a take in a callee. The roast gather tests that
-  pin this order for a take in the body keep passing, because snapshot mode does not change.
+- `take` at any call depth yields as in rakudo. `sub`-based generators, Coro::Simple and recursive
+  tree walkers (`sub walk($n) { take $n; walk($_) for $n.kids }`) are lazy.
+- The order of side effects matches rakudo for a take in a callee, and an exception after a take is
+  raised by the pull that reaches it. The roast gather tests that pin the order for a take in the
+  body keep passing, because snapshot mode does not change.
+- The first slice's tests pin the three programs of §1.1 and the dynamic lookup of §1.3, both for a
+  take in the body of a stackful gather and for a take in a callee. They also pin the `LEAVE`
+  behavior of §2.5 and a gather pulled from a `start` block.
 - Stack memory: each parked stackful gather holds one pooled stack, reserved with guard pages. Only
-  the touched pages are committed. A program that holds many parked gathers at once (10,000 live
-  generators) commits about 8 KiB for each one it has run, plus each body's real depth.
-- The moved fields become one subsystem, `ExecContext`, in the sense of ADR-10779: they leave
-  `Interpreter`, and its holder field is allowed in `scripts/interp-fields.d/`. No other field is
-  added to `Interpreter`. The table of parked coroutines and the graveyard queue (§2.5) live in
-  `async_state`. Code that reads a moved field reads it through the context. That is a mechanical
-  change, and it touches many files.
-- One new dependency (`corosensei`, plus its small build-time dependencies), under `native`.
+  the touched pages are committed.
+- **Known limit: a cycle through a parked stack leaks.** The cycle collector does not trace a
+  parked coroutine's frames or its fork. A cycle `LazyList → coroutine → parked frame → LazyList`
+  (a body that holds its own gather, `my $g; $g = gather { f($g) }`) is never collected while the
+  body stays parked. Its refcounts keep it alive, which is safe, but it is not reclaimed until the
+  program ends. A gather that runs to completion releases its stack, which breaks the cycle.
+- One new dependency (`corosensei`, plus its small dependencies), under `native`. mutsu calls only
+  its safe constructors (`Coroutine::new` / `with_stack`, whose `'static` bounds the owned fork
+  meets), never `with_stack_unchecked` or `force_reset`. No new `Interpreter` field: the coroutine
+  table, the stack pool and the drop queue are per-thread state of `async_state`.
 - The current suspend machinery (`gather_suspend_pending`, `for_iteration_take_suspend`,
   `take_defer_to_op_end`) stays for snapshot mode. It does not retire.
 
 ## 4. Alternatives considered
 
+### Option A': stackful body on the puller's interpreter, with a context swap
+
+Run the coroutine on the puller's `Interpreter`, and at each switch swap an `ExecContext` (value
+stack, locals, frames, env chain, topic and gather fields) between body and puller. This avoids
+the fork, but it needs unsafe code of mutsu's own, and that code is not sound. The body's Rust
+frames hold `&mut Interpreter` (protected function arguments) while it is parked, and the puller
+writes the same object through its own `&mut`. That is a protector violation under both Stacked
+Borrows and Tree Borrows: undefined behavior, not just a limit of Miri.
+
+There are mitigations: pass a `*mut Interpreter` in the resume input and back in the yield output,
+reborrow from the returned pointer after every switch, and never keep an interpreter field in a
+local across a `take`. But every frame between the body and the take holds a protected
+`&mut self` by construction, because `take_value(&mut self)` is reached through ordinary method
+calls. The mitigation cannot be complete without changing how the whole VM passes the interpreter.
+It would also need the user's approval as an exception to the memory-safety rule in AGENTS.md.
+ADR-0013 is the precedent for fixing such a shape instead.
+
+Rejected. The fork removes the shared `&mut` altogether. This option comes back only if the fork's
+cost cannot be brought under the 1% budget, and then only with that number in hand.
+
 ### Option B: every frame resumable (stackless VM)
 
 Save each frame's ip and locals, replace the Rust recursion of `run_compiled` with an explicit
-frame stack, and turn every native helper that calls Raku code (`map`, `sort` comparators,
-dispatch helpers, phaser runners) into a resumable state machine. This is correct and needs no
-unsafe code, but it rewrites the core of the VM and every callback site. It also makes the JIT's
-call convention resumable. Its size is out of proportion to one semantic gap, so it is rejected
-for now. It stays the answer if mutsu ever wants first-class continuations for other features.
+frame stack, and turn every native helper that calls Raku code into a resumable state machine
+(`map`, `sort` comparators, dispatch helpers, phaser runners). This is correct and needs no stack
+switch. But it rewrites the core of the VM, every callback site and the JIT's call convention, and
+that size is out of proportion to one semantic gap. It stays the answer if mutsu ever wants
+first-class continuations for other features.
 
 ### Option C: run the body on an OS thread
 
-The body would run on its own thread, with a rendezvous channel for each take. `Interpreter` is
-not `Sync`, and a clone of it breaks writes to the lexicals that the body shares with its outer
-scope. A thread per live gather also costs far more than a coroutine stack. Rejected.
+Run the body on its own thread, on a fork, with a rendezvous channel for each take. This is fully
+safe code too, and the fork shares lexicals correctly (ADR-16595: `start` blocks write outer
+lexicals through the same fork). The obstacles are cost and semantics:
+
+- A parked OS thread per live gather costs a kernel thread and its stack.
+- Each pull is two cross-thread handoffs.
+- Code that relies on running on the puller's thread behaves differently (a thread-local,
+  `$*THREAD`, a lock the puller holds).
+
+The coroutine on a fork keeps the fork's sharing model, runs on the puller's thread and switches
+in user space. Rejected. It is the fallback if `corosensei` turns out to be unusable on a required
+release target.
 
 ### Option D: take-aware callee analysis
 
 Compile a routine that may reach `take` as resumable, and leave the rest as they are. Calls are
 dynamically dispatched (methods, closures passed in, `&$f`), so "may reach take" is unknowable at
-compile time without treating nearly everything as resumable. That is Option B again. Rejected.
+compile time without treating nearly everything as resumable, which is Option B again. Rejected.
 
 ### Option E: keep the divergence
 
 Document "a take in a callee buffers until the callee returns" in `docs/rakudo-divergences.md`. That
-leaves Coro::Simple red and keeps the infinite-generator case an out-of-memory crash, not an error.
-Rejected: the ecosystem target is 100% green.
+leaves Coro::Simple red and keeps the infinite-generator case an out-of-memory crash. Rejected: the
+ecosystem target is 100% green.
 
 ## 5. Open questions
 
-1. **Miri.** Stacked Borrows rejects the aliasing in §2.4 rule 2. The CI Miri job (if one runs this
-   code) either excludes the coroutine tests or runs under Tree Borrows, if that accepts it. The
-   first slice measures which.
-2. **The exact marking (§2.6).** Start with "any call op" and narrow only on a measured cost.
+1. **The exact marking (§2.6).** Start with the op classes listed there, and narrow only on a
+   measured cost.
+2. **What the fork costs for a gather.** `spawn_clone` copies the env entries a thread needs. A
+   gather body may need less, because it shares the thread, so a lighter fork for this use is
+   possible. The first slice measures it before deciding.
 3. **Cross-thread resume (§2.8).** If a real program needs it, the alternative is an
-   `unsafe impl Send` for the parked coroutine, after an audit of the thread-locals that body frames
-   can hold across a yield. Not planned.
+   `unsafe impl Send` for the parked coroutine, which AGENTS.md bans without the user's approval.
+   Not planned.
