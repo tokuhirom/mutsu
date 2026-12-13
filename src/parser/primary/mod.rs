@@ -9,6 +9,7 @@ pub(crate) use container::{lift_list_infix_in_arg_list, try_parse_sequence_arg_l
 pub(crate) use container::angle_list;
 pub(in crate::parser) mod ident;
 pub(in crate::parser) mod misc;
+pub(crate) use misc::{next_anon_module_name, next_anon_package_name};
 pub(crate) use misc::{
     mark_anon_package_stmt, next_anon_class_name, next_anon_grammar_name, next_anon_role_name,
     prepend_does_header,
@@ -1063,6 +1064,7 @@ fn primary_term<'a>(input: &'a str, fresh: &mut bool) -> PResult<'a, Expr> {
         try_primary!(misc::anon_role_expr(input));
         try_primary!(misc::anon_class_expr(input));
         try_primary!(misc::anon_grammar_expr(input));
+        try_primary!(misc::package_term(input));
         try_primary!(ident::imported_value_term(input));
         try_primary!(string::single_quoted_string(input));
         try_primary!(string::smart_single_quoted_string(input));

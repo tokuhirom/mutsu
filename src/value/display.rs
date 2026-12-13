@@ -59,7 +59,14 @@ fn anon_type_display_name(name: &str) -> Option<String> {
         return Some("<anon>".to_string());
     }
     let inner = name.strip_suffix("__")?;
-    let n = ["__ANON_CLASS_", "__ANON_GRAMMAR_", "__ANON_ROLE_"]
+    // rakudo names every anonymous `package { }` plain `<anon>`.
+    if inner
+        .strip_prefix("__ANON_PACKAGE_")
+        .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return Some("<anon>".to_string());
+    }
+    let n = ["__ANON_CLASS_", "__ANON_MODULE_", "__ANON_GRAMMAR_", "__ANON_ROLE_"]
         .iter()
         .find_map(|prefix| inner.strip_prefix(prefix))?;
     let n: u64 = n.parse().ok()?;
