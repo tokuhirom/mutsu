@@ -5583,6 +5583,14 @@ pub(crate) enum OpCode {
     ///   through the topic here would clobber `$_` for the enclosing scope,
     ///   which a `do { ... }` must not do.
     LetBlock { body_end: u32, value_on_stack: bool },
+
+    /// A MOP macro (ADR-22082): an identifier, modifier-free, argument-less
+    /// `.WHAT` / `.HOW` / `.WHO` / `.WHERE` / `.REPR` / `.DEFINITE` (and the
+    /// `.VAR` of an operand that is no variable). The answer comes from the
+    /// operand alone: no method is looked up, so a user `method WHAT` is not
+    /// called and a `Junction` operand is not autothreaded.
+    /// Stack: `[operand] -> [answer]`.
+    MopMacro(crate::mop_macro::MopMacroKind),
 }
 
 #[cfg(test)]

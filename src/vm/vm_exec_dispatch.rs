@@ -4217,6 +4217,16 @@ impl Interpreter {
                 *ip += 1;
             }
 
+            // Cost: O(1) for the dispatch on the kind; plus the answer's own
+            // cost (`Interpreter::exec_mop_macro`).
+            OpCode::MopMacro(kind) => {
+                self.sync_source_line(code, *ip);
+                let operand = self.stack.pop().unwrap();
+                let answer = self.exec_mop_macro(code, *kind, operand)?;
+                self.stack.push(answer);
+                *ip += 1;
+            }
+
             // -- Stack manipulation --
             // Cost: O(1).
             OpCode::XorXor => {

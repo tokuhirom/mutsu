@@ -20,6 +20,7 @@ mod mu_emit;
 mod mu_identity;
 pub(crate) use mu_identity::where_ as identity_where;
 mod mu_isa;
+mod mu_mop_macro;
 mod mu_numeric;
 mod mu_rakuseen;
 mod mu_render;
@@ -60,6 +61,7 @@ pub(super) static FAMILIES: &[&[MethodRow]] = &[
     mu_rakuseen::ROWS,
     mu_walk_return::ROWS,
     mu_who::ROWS,
+    mu_mop_macro::ROWS,
     mu_isa::ROWS,
     mu_numeric::ROWS,
     mu_render::ROWS,

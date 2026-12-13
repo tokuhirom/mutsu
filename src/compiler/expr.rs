@@ -1164,14 +1164,30 @@ impl Compiler {
                 // inner method ignores the flag (identity `.VAR`, as before).
                 self.compile_expr(target);
                 self.mark_trailing_method_call_as_accessor_ref();
-                let name_idx = self.code.add_constant(Value::str("VAR".to_string()));
-                self.code.emit(OpCode::CallMethod {
-                    name_idx,
-                    arity: 0,
-                    modifier_idx: None,
-                    quoted: false,
-                    arg_sources_idx: None,
-                });
+                self.code
+                    .emit(OpCode::MopMacro(crate::mop_macro::MopMacroKind::Var));
+            }
+            // A MOP macro (ADR-22082 D1): `.WHAT`, `.HOW`, `.WHO`, `.WHERE`,
+            // `.REPR` and `.DEFINITE` written as an identifier, modifier-free,
+            // argument-less call are no method call. The operand is read as a
+            // value and the op answers from it, so no method is looked up.
+            // `.VAR` keeps its operand's container and is compiled by the
+            // arms above and the generic method path (D2).
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if args.is_empty()
+                && crate::mop_macro::MopMacroKind::from_name(name.resolve().as_str())
+                    .is_some_and(|kind| kind != crate::mop_macro::MopMacroKind::Var) =>
+            {
+                let kind = crate::mop_macro::MopMacroKind::from_name(name.resolve().as_str())
+                    .expect("guarded above");
+                self.compile_expr(target);
+                self.code.emit(OpCode::MopMacro(kind));
             }
             // `S.AT-KEY(k)` on a sigilless binding: the receiver is read
             // through its raw slot so a missing element's deferred token

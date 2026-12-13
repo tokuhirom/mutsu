@@ -183,6 +183,7 @@ impl Interpreter {
             | OpCode::JunctionOne
             | OpCode::JunctionOneN(..)
             | OpCode::Label(..)
+            | OpCode::MopMacro(..)
             | OpCode::Sequence { .. }
             | OpCode::SetAddition(..)
             | OpCode::SetCont

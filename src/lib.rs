@@ -49,6 +49,7 @@ pub(crate) mod map_grep_plan_data;
 pub(crate) mod meta_ns;
 pub(crate) mod method_signature_shared;
 pub(crate) mod module_display_files;
+pub(crate) mod mop_macro;
 pub mod native_exit_gate;
 pub(crate) mod native_stack;
 pub(crate) mod native_types;

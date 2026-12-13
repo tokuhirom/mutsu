@@ -186,3 +186,53 @@ pub(in crate::parser) fn reject_modified_non_identifier(
         rest,
     ))
 }
+
+/// Reject the forms of a MOP macro call (`.WHAT`, `.HOW`, ...) that rakudo
+/// refuses at compile time (ADR-22082 D3): a `.?` / `.+` / `.*` dispatcher is
+/// `Cannot use .? on a non-identifier method call`, and arguments are
+/// `X::Syntax::Argument::MOPMacro`. `has_args` is whether the call passes any
+/// argument; `at` is the source at the method name. A name that is no macro,
+/// and a call with neither, passes.
+// Cost: O(1).
+pub(in crate::parser) fn reject_mop_macro_call(
+    name: crate::symbol::Symbol,
+    modifier: Option<char>,
+    has_args: bool,
+    at: &str,
+) -> Result<(), PError> {
+    let text = name.resolve();
+    if crate::mop_macro::MopMacroKind::from_name(&text).is_none() {
+        return Ok(());
+    }
+    if let Some(m @ ('?' | '+' | '*')) = modifier {
+        let message = format!("Cannot use .{m} on a non-identifier method call");
+        let exception = crate::value::Value::make_exception(
+            "X::Comp::AdHoc",
+            &[
+                ("message", crate::value::Value::str(message.clone())),
+                ("payload", crate::value::Value::str(message.clone())),
+            ],
+        );
+        return Err(PError::fatal_with_exception_at(
+            message,
+            Box::new(exception),
+            at,
+        ));
+    }
+    if has_args {
+        let message = format!("Cannot give arguments to {text}");
+        let exception = crate::value::Value::make_exception(
+            "X::Syntax::Argument::MOPMacro",
+            &[
+                ("message", crate::value::Value::str(message.clone())),
+                ("macro", crate::value::Value::str(text.to_string())),
+            ],
+        );
+        return Err(PError::fatal_with_exception_at(
+            message,
+            Box::new(exception),
+            at,
+        ));
+    }
+    Ok(())
+}
