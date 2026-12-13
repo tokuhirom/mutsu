@@ -662,6 +662,8 @@ impl Interpreter {
                     out.push(Value::int(i));
                 }
             }
+            // A `$`-held Seq (`$s.item`) is one item (ADR-21448 D3).
+            ValueView::Seq(_) if val.is_item_seq() => out.push(val.clone()),
             ValueView::Seq(items) => {
                 for item in items.iter() {
                     Self::flatten_value_for_slurpy(item, out);

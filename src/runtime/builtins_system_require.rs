@@ -639,6 +639,16 @@ impl Interpreter {
             };
             return Some((value, RequiredKey::None));
         }
+        // A unit a user repository built over a stash exports what its
+        // `export-package<DEFAULT>` holds, as rakudo's `require` reads it.
+        if let Some(value) = self.stash_unit_export(module, symbol) {
+            let key = if symbol.starts_with(['&', '$', '@', '%']) {
+                RequiredKey::Var
+            } else {
+                RequiredKey::Term
+            };
+            return Some((value, key));
+        }
         if let Some(name) = symbol.strip_prefix('&') {
             let source =
                 crate::qualified::qualified(Symbol::intern(module), Symbol::intern(name));

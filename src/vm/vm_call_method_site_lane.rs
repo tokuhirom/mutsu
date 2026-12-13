@@ -95,7 +95,7 @@ impl Interpreter {
         // An inert scalar receiver answered under an accessor-ref request
         // (`f(.key.Str)` into a sigilless parameter) consumes it, as the full
         // path does: left set, it would reach the next call made anywhere.
-        self.accessor_ref_pending = false;
+        self.accessor_ref().set(false);
         self.caches.ctor_lane_candidate = None;
         self.dispatch.method_dispatch_pure = true;
         match self.settle_native_warning(answer.result) {
