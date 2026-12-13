@@ -1,6 +1,6 @@
 # ADR-21905: The tokenizer, parser and RakuAST frontend in their own crate (`mutsu-syntax`) for external tools
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-12-13
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#21905](https://github.com/tokuhirom/mutsu/issues/21905)
