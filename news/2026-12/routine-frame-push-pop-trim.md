@@ -1,7 +1,7 @@
-# Routine calls spend less on pushing and popping their frame
+# Sub calls and plain arithmetic spend less on bookkeeping
 
-Every sub call pushes a routine frame and pops it on return. Three parts of
-that bookkeeping did work that almost never changes the answer:
+Every sub call pushes a routine frame and pops it on return. Parts of that
+bookkeeping did work that almost never changes the answer:
 
 - Finding the frame's lexical package first took two `RwLock` reads to see
   that no module package table had anything in it. That "both empty" answer
@@ -12,5 +12,11 @@ that bookkeeping did work that almost never changes the answer:
 - The language-revision check on push is now an inlined flag test. A call
   into a frame that wrote no names of its own also skips the write-log filter.
 
-On `bench-tak` and `bench-fib` without the JIT this is 2.4% and 3.0% fewer
-instructions.
+Several probes that run on every arithmetic op, boolification, typed bind or
+call (is a user `infix:<+>` in scope, is this value a lazy `Seq`, is it a
+`Scalar` item, does the frame's activation bind this routine) now answer
+their common case with an inlined emptiness or tag check, and only call the
+full probe when it can matter.
+
+Without the JIT, `bench-fib` runs 6.2% fewer instructions, `bench-tak` 4.7%,
+`bench-mandelbrot` 4.1% and `debug-guard` 3.2%.
