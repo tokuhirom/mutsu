@@ -52,7 +52,8 @@ pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String>
         super::begin_at_parse::note_unit_var(&decl);
     }
     let site = crate::var_trait_lift::next_parse_site();
-    let body = crate::var_trait_lift::trait_body(&name, &applied, &site, "Block");
+    let is_our = crate::var_trait_lift::declares_our(&stmt);
+    let body = crate::var_trait_lift::trait_body(&name, &applied, &site, "Block", is_our);
     match run_unit_begin(&body, false) {
         // (The loader keeps both forms only for a statement-form one.)
         UnitBegin::Ran(mut replay) | UnitBegin::RanReplayUnsafe(mut replay) => {
@@ -74,7 +75,7 @@ pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String>
                     ..
                 } = stmt
                     && *var == name
-                    && !name.starts_with(['@', '%', '&'])
+                    && !name.starts_with(['@', '%'])
                     && !matches!(value.view(), crate::value::ValueView::ContainerRef(_))
                 {
                     let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(value.clone()));
