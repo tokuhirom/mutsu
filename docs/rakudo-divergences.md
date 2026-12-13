@@ -746,6 +746,32 @@ the native attribute case differs. Both agree that the attribute is an
   [#21420](https://github.com/tokuhirom/mutsu/pull/21420),
   `t/oo/attribute/attribute-int-array-initializer.t`.
 
+### C23. An `@`/`%` a BEGIN-time closure captured is shared from the first entry
+
+When a closure made in a nested `BEGIN` captures an `@`/`%` of the scope, rakudo gives the
+scope's first entry a clone of the static container if the entry touches the variable before
+the closure runs, and the static container itself on every later entry. mutsu binds every entry,
+the first included, to the static container (#10333), which the closure holds too.
+
+```raku
+my $c;
+{ my @w; BEGIN { $c = { @w.push(5) } }; say @w; $c(); say @w }
+```
+
+- raku: `[]` then `[]`.
+- mutsu: `[]` then `[5]`.
+
+In a loop (`for 1..3 { my @w; BEGIN { $c = { @w.push(5) } }; print @w.raku; $c(); @w.push(1);
+say @w.raku }`) only the first iteration differs: raku `[][1]`, mutsu `[][5, 1]`; later
+iterations print the same on both.
+
+- Reason: rakudo artefact. Which entry gets a clone depends on whether a BEGIN-time closure
+  exists and on the order of the first entry's touch, which neither roast nor raku-doc specifies;
+  one rule for every entry keeps the sharing that `my @a; BEGIN @a.push(1)` relies on.
+- Refs: [ADR-21236](adr/21236-lazy-vivification-of-a-scope-variable-from-its-static-cell.md)
+  (amendment 2026-12-13), [#21236](https://github.com/tokuhirom/mutsu/issues/21236),
+  [#10333](https://github.com/tokuhirom/mutsu/issues/10333).
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself

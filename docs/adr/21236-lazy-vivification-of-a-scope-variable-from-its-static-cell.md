@@ -305,3 +305,57 @@ the implementing PR adds that one divergence entry, with D4 as its repro.
   and keeps each entry's `@` its own container, which is what the first entry and every scalar
   already do; the rakudo behaviour depends on whether an earlier entry vivified the slot, which no
   roast file or documentation specifies.
+
+## Amendment (2026-12-13, Proposed): an `@`/`%` stays bound to its static cell on every entry
+
+**Status of this amendment**: Proposed (needs the maintainer's approval). It replaces the
+`@`/`%` part of option A. Scalars and `state` are unchanged.
+
+### What changed
+
+Implementing option A showed that its `@`/`%` rule (a clone of the cell at the first touch of
+every entry) breaks behaviour mutsu already matches on rakudo, in a far more common shape than
+the rows of §1. An `@`/`%` that a nested `BEGIN` touched is the **same object on every entry**
+of its scope, as rakudo's pad clone hands every frame the static pad's own Array or Hash
+(#10333):
+
+```raku
+sub arr { my @a; BEGIN @a.push(1); @a.push(2); @a.join(",") }
+say arr(); say arr();
+```
+
+- raku: `1,2` then `1,2,2`.
+- option A as written: `1,2` then `1,2` (each entry clones the cell).
+
+`t/control/begin-nested-container-shared-static.t` (6 of 13 tests, including a loop body, a
+closure body and an `INIT` phaser) and `t/control/begin-nested-typed-container.t` (1 test) pin
+that sharing, and the clone-every-entry rule failed all 7.
+
+D4 already showed the same rule from the other side: from the second entry on, rakudo's entry
+and the BEGIN-time closure push into one Array. rakudo clones only on the **first** entry, and
+only when a BEGIN-time closure captured the variable and the entry touches the variable before
+that closure runs (rows D2 and D4's first iteration).
+
+### Decision
+
+- An `@`/`%` with a static cell keeps today's head on every entry: `my @w := @cell` (#10333), or
+  `my @w := @cell.clone` for one with only user traits (#21607). No refresh, no flag.
+- The cell is the container the BEGIN-time closure holds. A parse-time `BEGIN`'s replay that
+  rebinds the name (`@w := <container>`) binds the cell back to that container (the lifted body's
+  copy-out binds instead of assigning), so the closure and every entry share one Array or Hash.
+  This is §2's "the cell is the closure's container" step, kept.
+- Rows D, D1, D3 and U match rakudo with this rule.
+- The two shapes left are recorded as rakudo divergence C23 in `docs/rakudo-divergences.md`:
+  D2 (`my @w; BEGIN { $c = { @w.push(5) } }; say @w; $c(); say @w`: raku `[] []`, mutsu `[] [5]`)
+  and D4's first iteration (raku `[] [1]`, mutsu `[] [5, 1]`). Both need a closure made in a
+  `BEGIN` and a touch of the variable before that closure runs, on the scope's first entry. This
+  replaces §6's divergence for D4's later entries, which now match rakudo.
+- The close condition of §5 becomes: every row of §1 except D2 and D4's first iteration matches
+  `raku`, and C23 records those two.
+
+### Not covered here
+
+Two scalar shapes stay wrong after the implementation and get their own issues: F2 (`is default`
+takes the parse-time path whose replay binds the variable in place, so it never reaches the
+lazy head) and an access in the same statement as the closure call (`say $c() + $w`), since the
+refresh runs before the statement.
