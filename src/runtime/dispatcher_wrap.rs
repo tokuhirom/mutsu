@@ -161,7 +161,7 @@ impl Interpreter {
         receiver_class: &str,
         method: &str,
         owner_class: Symbol,
-        method_def: &MethodDef,
+        method_def: MethodDefRef<'_>,
         args: &[Value],
         invocant: Value,
     ) -> Result<Option<Value>, RuntimeError> {
@@ -188,7 +188,7 @@ impl Interpreter {
         let chain = if method_def.routine_cell.method_owner().is_some() {
             method_def.routine_cell.wrappers()
         } else {
-            self.find_method_candidate_index(owner_class.as_str(), method, method_def)
+            self.find_method_candidate_index(owner_class.as_str(), method, &method_def)
                 .and_then(|idx| self.get_method_wrap_chain(owner_class.as_str(), method, idx))
         };
         let Some(chain) = chain else {
@@ -201,7 +201,7 @@ impl Interpreter {
             args,
             invocant,
             owner_class,
-            method_def,
+            &method_def.to_arc(),
             &chain,
         ) {
             // A `where` clause of a deferral candidate died: no frame went
@@ -258,7 +258,7 @@ impl Interpreter {
             rest,
             invocant.clone(),
             owner,
-            &def,
+            &std::sync::Arc::new(def),
             &chain,
         ) {
             self.pop_method_samewith_context();

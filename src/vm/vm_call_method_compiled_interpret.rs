@@ -666,7 +666,7 @@ impl Interpreter {
                     cn,
                     owner_class,
                     method,
-                    &method_def,
+                    crate::runtime::MethodDefRef::Shared(&method_def),
                     &target,
                     &args,
                 ) {

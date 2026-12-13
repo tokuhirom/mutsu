@@ -1749,7 +1749,7 @@ impl Interpreter {
             }
             remaining.push(super::DeferralEntry::Candidate {
                 owner,
-                def: Box::new(def),
+                def: std::sync::Arc::new(def),
                 wraps_spliced: false,
             });
         }
@@ -1776,7 +1776,7 @@ impl Interpreter {
         args: &[Value],
         invocant: Value,
         owner_class: Symbol,
-        method_def: &super::MethodDef,
+        method_def: &std::sync::Arc<super::MethodDef>,
         chain: &[(u64, Value)],
     ) -> Result<(), RuntimeError> {
         // The candidates after the wrapped one are the frame an unwrapped call
@@ -1819,7 +1819,7 @@ impl Interpreter {
         }
         remaining.push(super::DeferralEntry::Candidate {
             owner: owner_class,
-            def: Box::new(method_def.clone()),
+            def: std::sync::Arc::clone(method_def),
             wraps_spliced: true,
         });
         remaining.extend(mro_tail);

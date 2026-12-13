@@ -473,7 +473,7 @@ impl Interpreter {
                         cn,
                         owner_class,
                         method_sym.as_str().trim_start_matches('!'),
-                        &method_def,
+                        crate::runtime::MethodDefRef::Shared(&method_def),
                         target,
                         args,
                     )

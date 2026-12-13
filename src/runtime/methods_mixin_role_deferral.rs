@@ -63,7 +63,7 @@ impl Interpreter {
             })
             .map(|(owner, def)| super::DeferralEntry::Candidate {
                 owner,
-                def: Box::new(def),
+                def: std::sync::Arc::new(def),
                 wraps_spliced: false,
             })
             .collect();

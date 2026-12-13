@@ -426,7 +426,7 @@ impl Interpreter {
                 receiver_class_name,
                 method_name,
                 owner_class,
-                method_def,
+                crate::runtime::MethodDefRef::Borrowed(method_def),
                 &args,
                 make_invocant_for_dispatch(&invocant, attributes),
             )?

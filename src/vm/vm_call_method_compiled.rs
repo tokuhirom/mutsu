@@ -374,7 +374,7 @@ impl Interpreter {
         cn: &str,
         owner_sym: crate::symbol::Symbol,
         method: &str,
-        method_def: &crate::runtime::MethodDef,
+        method_def: crate::runtime::MethodDefRef<'_>,
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {

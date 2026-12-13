@@ -1563,7 +1563,7 @@ impl Interpreter {
                     )
                 };
                 let owner_class = owner_sym.resolve();
-                let method_def = *method_def;
+                let method_def: std::sync::Arc<crate::runtime::MethodDef> = method_def;
                 frame.remaining.remove(0);
                 let rw_params = frame.rw_params.clone();
                 let frame_wrap_arg_sources = frame.arg_sources.clone();
@@ -1634,7 +1634,7 @@ impl Interpreter {
             // keep their synthesized empty body uncompiled.
             if method_def.compiled_code.is_none() && method_def.delegation.is_none() {
                 let dist = self.resolve_package_distribution(&owner_class);
-                Self::compile_method_def_in_place_with_dist(&mut method_def, &owner_class, dist);
+                Self::compile_method_def_in_place_with_dist(std::sync::Arc::make_mut(&mut method_def), &owner_class, dist);
             }
             // ADR-0019 E9b-2: a candidate freshly reached right after a
             // Wrapper group (the former by-name "original" re-entry, or a
@@ -1751,7 +1751,7 @@ impl Interpreter {
                         self.forward_resolved_delegation(
                             &receiver_class,
                             &owner_class,
-                            method_def,
+                            std::sync::Arc::unwrap_or_clone(method_def),
                             attributes.to_map(),
                             call_args,
                             Some(invocant.clone()),
@@ -1787,7 +1787,7 @@ impl Interpreter {
                         self.forward_resolved_delegation(
                             &receiver_class,
                             &owner_class,
-                            method_def,
+                            std::sync::Arc::unwrap_or_clone(method_def),
                             AttrMap::new(),
                             call_args,
                             Some(invocant.clone()),

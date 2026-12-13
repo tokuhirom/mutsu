@@ -737,7 +737,7 @@ impl Interpreter {
                     role_name,
                     Symbol::intern(role_name),
                     lookup_name,
-                    &def,
+                    crate::runtime::MethodDefRef::Borrowed(&def),
                     target,
                     &args,
                 )
