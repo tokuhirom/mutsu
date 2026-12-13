@@ -700,22 +700,18 @@ impl Interpreter {
         method: &str,
     ) -> Result<Value, RuntimeError> {
         let target = self.reify_or_consume_seq_target_inner(target, method, false)?;
-        // A long `List`'s `.flat` reifies each element as its pull reaches
-        // it (#15962), so it skips this O(n) walk.
-        if matches!(method, "raku" | "gist" | "Str" | "Stringy")
-            || (method == "flat" && !crate::builtins::method_table::flat_defers_long_list(&target))
-        {
+        // A renderer or `.flat` reads the elements' elements: a nested
+        // not-yet-run `.map`/`.grep` Seq is reified for reading first.
+        if crate::builtins::method_table::seq_touch_call::reads_nested(&target, method) {
             self.reify_nested_map_grep_for_read(&target)?;
         }
         Ok(target)
     }
 
     /// [`Self::reify_or_consume_seq_target`] (or its `authoritative` twin) for
-    /// a whole call. `Seq.ACCEPTS` against a list-like topic walks both sides,
-    /// so it consumes the receiver and a `Seq` topic like `.List`; against any
-    /// other topic it is an identity test and touches nothing (measured
-    /// against raku: `$s.ACCEPTS(5)` twice answers `False` twice, while
-    /// `$s.ACCEPTS((1,2,3))` leaves `$s` consumed).
+    /// a whole call: the method's call touch, if it has one, sees the
+    /// arguments first and names what the receiver is consumed as
+    /// (`method_table::seq_touch_call`, `Seq.ACCEPTS`).
     // Cost: O(1) unless the call consumes the Seq, then O(n), n = its length.
     pub(crate) fn consume_seq_for_call(
         &mut self,
@@ -724,20 +720,13 @@ impl Interpreter {
         args: &mut [Value],
         authoritative: bool,
     ) -> Result<Value, RuntimeError> {
-        let mut consume_as = method;
-        if method == "ACCEPTS"
-            && matches!(target.view(), ValueView::Seq(_))
-            && let [topic] = args
-            && matches!(
-                topic.view(),
-                ValueView::Seq(_) | ValueView::Array(..) | ValueView::LazyList(_)
-            )
+        // A call touch reads the arguments (`Seq.ACCEPTS` against a list-like
+        // topic consumes both sides as `.List`).
+        let consume_as = match crate::builtins::method_table::seq_touch_call::call_touch_of(method)
         {
-            if matches!(topic.view(), ValueView::Seq(_)) {
-                *topic = self.reify_or_consume_seq_target_inner(topic.clone(), "List", false)?;
-            }
-            consume_as = "List";
-        }
+            Some(touch) => touch(self, &target, args)?.unwrap_or(method),
+            None => method,
+        };
         if authoritative {
             self.reify_or_consume_seq_target_authoritative(target, consume_as)
         } else {
