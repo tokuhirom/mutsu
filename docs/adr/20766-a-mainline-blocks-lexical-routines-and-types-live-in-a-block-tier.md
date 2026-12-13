@@ -203,7 +203,7 @@ registry entry or tier.**
    routine composes by name into a class it declares (`class :: does R`).
    The type identity check that lets a block's `K` instance pass as the
    unit's `K` is #21834.
-3. **Remaining.** `my enum`/`my subset`/`my constant`, the cases item 2
+3. **Remaining (#21848).** `my enum`/`my subset`/`my constant`, the cases item 2
    names, and routines that are not closed, need the block tier and the
    unconditional capture of §2 steps 2 and 4, with Red's whole-suite
    measurement.
