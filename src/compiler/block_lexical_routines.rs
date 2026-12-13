@@ -153,7 +153,9 @@ impl Compiler {
         {
             return;
         }
-        let mark = self.block_lex_marks.pop().expect("checked above");
+        let Some(mark) = self.block_lex_marks.pop() else {
+            return;
+        };
         let mut names = mark.names;
         let plan_end = self.code.sub_decl_plans.len();
         let op_end = self.code.ops.len();
@@ -350,7 +352,7 @@ impl Compiler {
                     OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
                         *name_idx = new_idx
                     }
-                    _ => unreachable!(),
+                    _ => {}
                 }
             }
             if let Some(idx) = fresh {
