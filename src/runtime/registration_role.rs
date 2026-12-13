@@ -181,12 +181,19 @@ impl Interpreter {
             .filter(|arg| !arg.is_string_pair_value())
             .count();
         let positional_params: Vec<&ParamDef> = param_defs.iter().filter(|pd| !pd.named).collect();
+        // A one-arg-rule slurpy (`role R[+@set]`) takes any number of
+        // arguments, like `*@set` (ProblemSolver's `Domain[1, 2, 3]`).
         let has_positional_slurpy = positional_params
             .iter()
-            .any(|pd| pd.slurpy && !pd.name.starts_with('%'));
+            .any(|pd| {
+                (pd.slurpy || (pd.onearg && !pd.name.starts_with(['$', '&'])))
+                    && !pd.name.starts_with('%')
+            });
         let required = positional_params
             .iter()
-            .filter(|pd| !pd.slurpy && pd.default.is_none() && !pd.optional_marker)
+            .filter(|pd| {
+                !pd.slurpy && !pd.onearg && pd.default.is_none() && !pd.optional_marker
+            })
             .count();
         if positional_arg_count < required {
             return false;
