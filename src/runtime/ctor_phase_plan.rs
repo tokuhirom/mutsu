@@ -279,7 +279,15 @@ impl Interpreter {
             let probe: &AttrMap = probe_owned.as_ref().unwrap_or(&plan.probe_skeleton);
             let (outcome, fail_mode) = match step {
                 ConstructionPhaseStep::Role { role_name, defs } => {
-                    let role_sym = Symbol::intern(role_name);
+                    // A role's submethod closes over the role body's run for
+                    // this class (`my %lookup = ::?CLASS.^attributes` in the
+                    // body), whose `my` statics are recorded under the class,
+                    // as for the role's methods composed into it.
+                    let role_sym = if self.class_has_package_lexicals(&cn) {
+                        class_name
+                    } else {
+                        Symbol::intern(role_name)
+                    };
                     let outcome = match &defs[..] {
                         [def] => self.run_resolved_method_celled(
                             &cn,

@@ -731,11 +731,20 @@ impl Interpreter {
                     if let Ok(value) =
                         self.eval_block_value(&[crate::ast::Stmt::Expr((**expr).clone())])
                     {
-                        expanded.extend(
-                            crate::runtime::utils::value_to_list(&value)
-                                .into_iter()
-                                .map(|item| HandleSpec::Name(item.to_string_value())),
-                        );
+                        // Each item reads as a `handles` thunk's value does: a
+                        // name, a pair that renames (`handles«:exposed<target>»`),
+                        // a type or a regex.
+                        for item in crate::runtime::utils::value_to_list(&value) {
+                            if crate::runtime::attribute_handles_trait::handle_specs_from_value(
+                                &item,
+                                1,
+                                &mut expanded,
+                            )
+                            .is_err()
+                            {
+                                expanded.push(HandleSpec::Name(item.to_string_value()));
+                            }
+                        }
                     }
                 }
                 other => expanded.push(other.clone()),

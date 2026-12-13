@@ -278,6 +278,29 @@ impl Interpreter {
             };
             match step {
                 Ok(()) => {}
+                // An untargeted `leave` (the one a trapped `exit` raises,
+                // `builtin_exit`) ends this routine, as the named path's
+                // frame match does (`vm_call_named_inner.rs`). A frame-lexical
+                // routine (ADR-0113 / ADR-20766) reaches this path without
+                // ever passing through the named one.
+                Err(mut e)
+                    if e.is_leave
+                        && e.return_value.is_none()
+                        && e.leave_callable_id().is_none()
+                        && e.label.is_none()
+                        && e.leave_routine().is_none_or(|r| {
+                            r == crate::qualified::qualified(cf.package_sym(), fn_name_sym).as_str()
+                        }) =>
+                {
+                    e.is_leave = false;
+                    e.control = None;
+                    explicit_return = Some(Value::NIL);
+                    self.stack.truncate(saved_stack_depth);
+                    self.stack.push(Value::NIL);
+                    self.resolve_frame_let_saves(let_mark, &Value::NIL);
+                    result = Ok(());
+                    break;
+                }
                 Err(e)
                     if e.return_value.is_some()
                         && !e.is_yield_signal()
