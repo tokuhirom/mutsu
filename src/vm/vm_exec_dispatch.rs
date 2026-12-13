@@ -110,22 +110,23 @@ impl Interpreter {
             self.exception_message_text(&value).unwrap_or_else(|| {
                 // A non-exception instance, or an exception without a message,
                 // may still supply its own .Str method.
-                self.vm_call_method_with_values(value.clone(), "Str", vec![])
+                self.try_compiled_method_or_interpret(value.clone(), "Str", vec![])
                     .map(|v| v.to_string_value())
                     .unwrap_or_else(|_| value.to_string_value())
             })
         } else if matches!(value.view(), ValueView::Mixin(..)) {
             // A mixed-in exception may override `.message`/`.Str`; dispatch through
             // the mixin so the override is honored, falling back to stringification.
-            self.vm_call_method_with_values(value.clone(), "message", vec![])
-                .or_else(|_| self.vm_call_method_with_values(value.clone(), "Str", vec![]))
+            self.try_compiled_method_or_interpret(value.clone(), "message", vec![])
+                .or_else(|_| self.try_compiled_method_or_interpret(value.clone(), "Str", vec![]))
                 .map(|v| v.to_string_value())
                 .unwrap_or_else(|_| value.to_string_value())
         } else if let ValueView::Array(items, _) = value.view() {
             // Multi-arg die: concatenate .Str of each element
             let mut parts = Vec::new();
             for item in items.iter() {
-                let s = loan_env!(self, call_method_with_values(item.clone(), "Str", vec![]))
+                let s = self
+                    .try_compiled_method_or_interpret(item.clone(), "Str", vec![])
                     .map(|v| v.to_string_value())
                     .unwrap_or_else(|_| item.to_string_value());
                 parts.push(s);
@@ -3138,11 +3139,10 @@ impl Interpreter {
                 self.stack.push(Self::bind_index_marker(value, sources));
                 *ip += 1;
             }
-            // Cost: O(1); a sunk `$s<>;` adds the pull of the Seq's source.
+            // Cost: O(1).
             OpCode::DeitemizeZen => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 self.stack.push(Self::zen_slice_value(val));
-                self.sink_decontainerized_seq_statement(code, *ip)?;
                 *ip += 1;
             }
             // Cost: O(1) for a typed/contained aggregate; otherwise one `.list` method call.
@@ -3414,7 +3414,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::MarkAccessorRefContext => {
-                self.accessor_ref_pending = true;
+                self.accessor_ref().set(true);
                 *ip += 1;
             }
             // Cost: O(1).
@@ -3437,7 +3437,7 @@ impl Interpreter {
                 if raw_callee_possible
                     || crate::runtime::raw_invocant::any_raw_invocant_method_possible()
                 {
-                    self.accessor_ref_pending = true;
+                    self.accessor_ref().set(true);
                 }
                 *ip += 1;
             }
@@ -3462,7 +3462,7 @@ impl Interpreter {
                     callee_sym,
                     *positional as usize,
                 ) {
-                    self.accessor_ref_pending = true;
+                    self.accessor_ref().set(true);
                 }
                 *ip += 1;
             }
@@ -3473,7 +3473,7 @@ impl Interpreter {
                 // callee itself is on the stack (or is a named code variable),
                 // so the gate asks its real signature. See the opcode's doc.
                 if self.rw_arg_callee_binds_container(code, mark) {
-                    self.accessor_ref_pending = true;
+                    self.accessor_ref().set(true);
                 }
                 *ip += 1;
             }
@@ -4564,9 +4564,9 @@ impl Interpreter {
                         // against raku: `my %h; %h<f> = (1..3).map({die});
                         // say "alive"` prints "alive" and only `%h<f>.elems`
                         // afterwards throws. A local `$x = SEQ` gets the same
-                        // exemption through `SeqBody::mark_itemized`; an
-                        // ELEMENT store has no equivalent hook, so recognise
-                        // the source kind here instead.
+                        // exemption through its handle's `ItemSeq` view
+                        // (ADR-21448); this value is the assigned source, not
+                        // the stored element, so recognise its kind instead.
                         Some(ValueView::Seq(body))
                             if body.needs_touch() && !body.is_map_grep_source() =>
                         {

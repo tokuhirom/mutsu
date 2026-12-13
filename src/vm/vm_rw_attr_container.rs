@@ -91,7 +91,7 @@ impl Interpreter {
 
     /// [`crate::opcode::OpCode::ResolveAttrRwCandidate`]'s handler: follows the
     /// plain `GetLocal` read of a `$!attr`/`$.attr` positional call argument,
-    /// honoring a pending `accessor_ref_pending` marker (see
+    /// honoring a pending `ACCESSOR_REF` mark bit (see
     /// [`Self::exec_attr_container_ref_op`] /
     /// [`crate::opcode::OpCode::MarkAccessorRefContext`]) instead of always
     /// leaving the plain value in place.
@@ -105,7 +105,7 @@ impl Interpreter {
     /// (no instance invocant, absent attribute, aggregate-shaped slot), the
     /// plain value `GetLocal` pushed is left untouched.
     pub(super) fn exec_resolve_attr_rw_candidate_op(&mut self, code: &CompiledCode, name_idx: u32) {
-        if std::mem::take(&mut self.accessor_ref_pending)
+        if self.accessor_ref().take()
             && let Some(cell_val) = self.try_promote_attr_container(code, name_idx)
         {
             self.stack.pop();

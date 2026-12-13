@@ -297,7 +297,7 @@ impl Interpreter {
                 | ValueView::GenericRange { .. }
                 | ValueView::Seq(_)
                 | ValueView::LazyList(_)
-                    if base_class_name != "List" =>
+                    if base_class_name != "List" && !arg.is_item_seq() =>
                 {
                     items.extend(crate::runtime::utils::value_to_list(arg));
                 }

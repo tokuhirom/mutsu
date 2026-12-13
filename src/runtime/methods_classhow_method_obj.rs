@@ -1179,7 +1179,15 @@ impl Interpreter {
         }
         // Check for auto-generated attribute accessors (has $.x creates an accessor method).
         if results.is_empty() {
-            let class_attrs = self.collect_class_attributes(&class_name);
+            let mut class_attrs = self.collect_class_attributes(&class_name);
+            // A role type object answers `.can` as its pun: a public attribute
+            // the role declares has its accessor there (`R.can('request')`,
+            // WebService::FootballData).
+            if class_attrs.is_empty()
+                && let Some(role) = self.registry().roles.get(&class_name)
+            {
+                class_attrs = role.attributes.clone();
+            }
             if let Some(attr) = class_attrs
                 .iter()
                 .find(|attr| attr.is_public && attr.name == method_name)
