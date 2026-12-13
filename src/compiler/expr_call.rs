@@ -2195,6 +2195,35 @@ impl Compiler {
                     is_bind: false,
                 };
                 self.compile_expr(&assign_expr);
+            } else if let Expr::Index {
+                target,
+                index,
+                is_positional,
+                spelling,
+                ..
+            } = &args[0]
+                && matches!(
+                    target.as_ref(),
+                    Expr::ArrayVar(n) | Expr::HashVar(n) if n.starts_with(['!', '.'])
+                )
+            {
+                // `cas(@!buckets[$i], &code)` / `cas(%!h{$k}, &code)`: an
+                // element of an *attribute*. The celled atomic store below is
+                // keyed by a lexical name, which an attribute does not have, so
+                // the swap never reached the attribute (Prometheus::Client's
+                // histogram buckets stayed 0). Write the element through the
+                // ordinary element assignment instead: `elem = code(elem)`.
+                let assign = Expr::IndexAssign {
+                    target: target.clone(),
+                    index: index.clone(),
+                    value: Box::new(Expr::CallOn {
+                        target: Box::new(args[1].clone()),
+                        args: vec![args[0].clone()],
+                    }),
+                    is_positional: *is_positional,
+                    spelling: *spelling,
+                };
+                self.compile_expr(&assign);
             } else if let Expr::Index { target, index, .. } = &args[0]
                 && let Some(hash_name) = match target.as_ref() {
                     Expr::HashVar(n) => Some(format!("%{}", n)),
