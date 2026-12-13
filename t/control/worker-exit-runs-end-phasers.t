@@ -119,7 +119,7 @@ sub run-code(Str $code) {
 # `.exitcode` of a `:out` run once its output is read (#13092).
 {
     my ($out, $, $code) = run-code(
-        'END { say "end ran" }; start { sleep 0.2; exit 3 }; run "sleep", "3"; say "alive"');
+        'END { say "end ran" }; start { sleep 0.2; exit 3 }; run "sleep", "1"; say "alive"');
     is $out, "end ran\n", 'a run waiting for its child is interrupted';
     is $code, 3, '... with the worker\'s status';
 }
@@ -135,7 +135,7 @@ sub run-code(Str $code) {
 # child is still running, and a `$*IN.get` with nothing to read yet.
 {
     my ($out, $, $code) = run-code(
-        'END { say "end ran" }; start { sleep 0.2; exit 4 }; my $p = run "sleep", "3", :out; '
+        'END { say "end ran" }; start { sleep 0.2; exit 4 }; my $p = run "sleep", "1", :out; '
         ~ 'say $p.out.slurp; say "alive"');
     is $out, "end ran\n", 'reading a run :out pipe is interrupted';
     is $code, 4, '... with the worker\'s status';
