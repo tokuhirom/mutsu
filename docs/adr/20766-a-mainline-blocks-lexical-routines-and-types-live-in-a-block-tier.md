@@ -46,11 +46,34 @@ registry entry or tier.**
 
 1. **The compiler marks the block.** A block of the unit's mainline (a bare
    block, an `if`/`elsif`/`else`/`with`/`given` body, a loop body) whose own
-   statements declare a `my sub`/`my multi`/`my method`, a `my class`/`role`/
-   `grammar`/`enum`/`subset`/`constant` type, or a `my` operator, is compiled
-   with a block tier. Every other block is compiled as today. This is the
-   whole cost decision: the tier exists only where a declaration needs it,
-   which is rare in hot code and never in the benchmark bodies.
+   statements declare a *lexically scoped* routine or type is compiled with a
+   block tier. Every other block is compiled as today. This is the whole cost
+   decision: the tier exists only where a declaration needs it, which is rare
+   in hot code and never in the benchmark bodies.
+
+   Which declarations are lexical follows each declarator's default scope, as
+   in rakudo (checked on 2026.11):
+
+   | Declaration in the block | Default scope | Opens the tier |
+   | --- | --- | --- |
+   | `sub h`, `multi h`, `my sub h`, `my multi h`, `proto h` | `my` | yes |
+   | `my class K`, `my role R`, `my grammar G` | `my` | yes |
+   | `my enum E`, `my subset S`, `my constant C` | `my` | yes |
+   | `class K`, `role R`, `grammar G`, `module M` | `our` | no |
+   | `enum E`, `subset S`, `constant C` | `our` | no |
+   | `our sub h`, `our class K` | `our` | no |
+
+   A bare `class`/`enum`/`subset`/`constant` in a block is installed in the
+   enclosing package and is visible to a unit-level routine in rakudo too
+   (`{ class C {} }; ::("C")` finds it), so it stays where it is today. A bare
+   `sub` or `multi` is lexical, which is the routine half of #20766.
+
+   **Out of scope: a `my` operator** (`my sub infix:<+>`). Operator candidates
+   are found through the lexical operator table and the compile-time
+   `LexImport*` prefixes (ADR-8751), not through a by-name call or the
+   program scope, so the tier does not change how they resolve. Whether a
+   unit-level routine sees a block's `my` operator is filed as its own issue
+   when this ADR is implemented.
 
 2. **The block tier holds the declarations.** Entering the block pushes an
    env tier flagged `mainline_block`; its `my sub h` binds `&h`, and its
@@ -70,9 +93,21 @@ registry entry or tier.**
    the tiers flagged `mainline_block` above the unit's own tier. A routine
    declared at the unit's top level (`outer_is_unit`) therefore resolves
    `h` and `K` in the unit tier and the registry, which hold only the unit's
-   declarations. A routine declared inside the block is not unit-level: its
-   frame links to its capture of the block (the per-activation capture
-   ADR-12529 A1 already builds under its latch), so it keeps seeing the block.
+   declarations.
+
+   **A routine declared inside a tier-opening block always captures the
+   block's activation.** ADR-12529 A1 builds that capture (the static-view
+   table, `capture_lexsub_activation`) only under its unit latch. In a block
+   that opens a tier it is built unconditionally, latch or not: the frame of
+   such a routine links capture-first, with the capture's fallback at the
+   block tier, so it sees the block's `&h` and `K` whether it is called from
+   inside the block or escaped (`&r` returned and called later). This is A1's
+   alternative A, restricted to the blocks this ADR's step 1 selects; every
+   other block-declared routine keeps today's behaviour. A1 §9.3's
+   acceptance condition carries over: the implementation measures Red's whole
+   suite (it latches through `CALLERS::OUTERS::` and runs `EVAL` heavily)
+   against the merge base, release builds, and the change lands only with
+   pass/fail identical on every file and wall time within noise.
 
 5. **Reflection follows the tier.** `MY::`, `CALLER::LEXICAL::`, `EVAL` in
    the block and `&h` as a value find `&h` in the block tier, as they find a
@@ -95,7 +130,9 @@ registry entry or tier.**
 
 ## 4. Verification
 
-- A `t/` file checked against rakudo: the three shapes of §1; the block
+- A `t/` file checked against rakudo: the three shapes of §1 (with `my sub`,
+  bare `sub` and bare `multi`); a bare `class` in the block, which stays
+  visible to a unit-level routine as in rakudo; the block
   calling its own `h`; a routine declared in the block calling `h`, called
   from inside and (escaped as `&r`) from outside the block; a `my class` used
   as a type constraint inside the block and from a unit-level routine;
@@ -104,6 +141,8 @@ registry entry or tier.**
 - The full `t/`, the roast whitelist (`S02-names`, `S04-declarations`,
   `S06-routines`, `S12-class`), and the Cro and Red batteries, which declare
   `my sub` in `supply`/block bodies.
+- Red's whole suite against the merge base (step 4's condition, inherited from
+  ADR-12529 A1 §9.3).
 - A callgrind A/B on a loop whose body declares no routine (must not move) and
   one that does (the tier push against today's registry snapshot).
 
@@ -127,10 +166,8 @@ registry entry or tier.**
 
 ## 6. Open questions
 
-- Whether a block-declared routine's frame always links through its capture
-  of the block outside A1's latch, or whether this ADR must make that capture
-  unconditional for blocks that open a tier (the likely answer, since the tier
-  exists only for them).
-- Whether a `my` operator declared in a mainline block can use the same tier,
-  given that operator candidates are looked up through the lexical operator
-  table (ADR-8751), not by plain name.
+- Settled in the text above: the capture is unconditional in a tier-opening
+  block (§2 step 4), and `my` operators are out of scope (§2 step 1).
+- Whether `our`-scoped declarations in a block (`class K` inside `{ }`) need
+  anything: they are package members visible to every routine in rakudo, so
+  this ADR leaves them as they are.
