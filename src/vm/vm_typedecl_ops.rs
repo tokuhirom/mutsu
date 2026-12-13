@@ -390,6 +390,16 @@ impl Interpreter {
             // "packages were stubbed but not defined" at program exit.
             let storage_name = match self.lexical_class_pending_stub(&qualified_name) {
                 Some(pending_storage) => pending_storage,
+                // A `my class F { }` completes a package-scoped stub
+                // `class F { ... }` of the same package: rakudo finds the stub
+                // in the lexical scope (an `our` class is installed there
+                // too) and the definition is that type (Build::Graph, #21778).
+                None if *is_lexical
+                    && !*is_stub
+                    && self.registry().class_stubs.contains(&qualified_name) =>
+                {
+                    qualified_name.clone()
+                }
                 None if *is_lexical && *decl_id != 0 => {
                     let mangled = format!("{qualified_name}\u{0}{decl_id}");
                     self.record_lexical_class_pending(qualified_name.clone(), mangled.clone());

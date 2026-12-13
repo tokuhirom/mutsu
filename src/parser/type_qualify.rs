@@ -402,7 +402,7 @@ impl Qualify<'_> {
     /// packages outwards.
     // Cost: O(d * |name|), d = package nesting depth.
     fn resolve(&self, name: &str) -> Option<String> {
-        if self.pinned.iter().any(|later| later.contains(name)) {
+        if self.pinned.iter().any(|later| later.contains(name)) && !self.package_declares(name) {
             return Some(format!("CORE::{name}"));
         }
         if let Some(full) = self.scopes.iter().rev().find_map(|scope| scope.get(name)) {
@@ -434,6 +434,17 @@ impl Qualify<'_> {
             }
         }
         None
+    }
+
+    /// Whether an open package declares `name` as a package type: a stub
+    /// `role Variable { ... }` that a later `my role Variable { }` completes
+    /// names the package's type, not the core one (Build::Graph, #21778).
+    // Cost: O(d * |name|), d = package nesting depth.
+    fn package_declares(&self, name: &str) -> bool {
+        (1..=self.packages.len()).any(|depth| {
+            prefix(&self.packages[..depth])
+                .is_some_and(|prefix| self.declared.contains(&format!("{prefix}::{name}")))
+        })
     }
 
     /// `spelling` with each bare type name qualified: the base name and the
