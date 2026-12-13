@@ -1,6 +1,6 @@
 # ADR-21102: A routine's return type is resolved once per routine, and its check is memoized per receiver class
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-13, by tokuhirom)
 - Related: #21102 (the carrier), #21074 (the benchmark that found it),
   #17331 (the instance type-check memo, `type_accepts_memo.rs`),
   ADR-0047 (lexical types under declaration-site storage names),
