@@ -946,6 +946,44 @@ impl Interpreter {
                 } else {
                     base_class_name
                 };
+            // `D.new($prefix)` of a user subclass of `Distribution::Path` (or
+            // `D.new(%meta, :$prefix)` of one of `Distribution::Hash`;
+            // CompUnit::Repository::Lib's `Distribution::Lib`, #21914): the
+            // parent's positional constructor reads the distribution, and the
+            // subclass is then built from those attributes by name, so its own
+            // attributes, `BUILD` and `TWEAK` run.
+            if let Some(dist_parent) = self.distribution_parent_class(class_key, &cn_resolved)
+                && !self.has_user_method(class_key, "new")
+                && args.iter().any(|arg| !matches!(arg.view(), ValueView::Pair(_, _)))
+            {
+                let is_path = dist_parent == "Distribution::Path";
+                let (parent_args, named): (Vec<Value>, Vec<Value>) =
+                    args.iter().cloned().partition(|arg| match arg.view() {
+                        ValueView::Pair(key, _) => !is_path && key == "prefix",
+                        _ => true,
+                    });
+                let parent =
+                    self.dispatch_new(Value::package(Symbol::intern(dist_parent)), parent_args)?;
+                let mut normalized = Vec::new();
+                if let ValueView::Instance { attributes, .. } = parent.view() {
+                    let map = attributes.as_map();
+                    for key in ["prefix", "meta", "files"] {
+                        if let Some(value) = map.get(key) {
+                            normalized.push(Value::pair(key.to_string(), value.clone()));
+                        }
+                    }
+                    if is_path && let Some(prefix) = map.get("prefix") {
+                        let meta_file = self.call_method_with_values(
+                            prefix.clone(),
+                            "add",
+                            vec![Value::str("META6.json".to_string())],
+                        )?;
+                        normalized.push(Value::pair("meta-file".to_string(), meta_file));
+                    }
+                }
+                normalized.extend(named);
+                return self.dispatch_new(target.clone(), normalized);
+            }
             let is_datetime_subclass = cn_resolved != "DateTime"
                 && self
                     .class_mro(class_key)
@@ -2642,3 +2680,25 @@ impl Interpreter {
         }
     }
 }
+
+impl Interpreter {
+    /// The core distribution class (`Distribution::Path` or
+    /// `Distribution::Hash`) the user class `class_key` (`cn_resolved` as
+    /// written) inherits from, if any (#21914).
+    // Cost: O(m), m = the class's MRO length.
+    fn distribution_parent_class(&self, class_key: &str, cn_resolved: &str) -> Option<&'static str> {
+        if matches!(cn_resolved, "Distribution::Path" | "Distribution::Hash") {
+            return None;
+        }
+        self.class_mro(class_key).iter().find_map(|name| {
+            if *name == crate::sym!("Distribution::Path") {
+                Some("Distribution::Path")
+            } else if *name == crate::sym!("Distribution::Hash") {
+                Some("Distribution::Hash")
+            } else {
+                None
+            }
+        })
+    }
+}
+

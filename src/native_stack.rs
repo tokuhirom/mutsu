@@ -200,7 +200,7 @@ pub(crate) fn init_growable_thread_stack(initial: usize) {
 /// Holds its share of the address-space budget until it is used.
 pub(crate) struct Segment {
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    reservation: crate::runtime::stack_budget::StackReservation,
+    reservation: crate::stack_budget::StackReservation,
 }
 
 /// A fresh segment, when this thread is near the floor of its current one
@@ -228,7 +228,7 @@ pub(crate) fn take_segment() -> Option<Segment> {
         if left == 0 {
             return None;
         }
-        let reservation = crate::runtime::stack_budget::try_reserve(SEGMENT_BYTES)?;
+        let reservation = crate::stack_budget::try_reserve(SEGMENT_BYTES)?;
         Some(Segment { reservation })
     }
     #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]

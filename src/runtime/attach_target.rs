@@ -446,11 +446,23 @@ impl Interpreter {
     // Cost: O(1) plus one environment lookup of the variable's name.
     pub(crate) fn variable_var(&mut self, target: &Value) -> Option<Value> {
         let source_name = Self::var_target_from_meta_value(target)?;
+        // The cell the trait op put on the `Variable` object (#21984) comes
+        // before a by-name read: a handler declared outside a package body
+        // reads the package's `our` scalar by name as a different store.
+        let own_cell = || match target.view() {
+            ValueView::Instance { attributes, .. } => attributes
+                .as_map()
+                .get("__mutsu_var_value")
+                .filter(|v| v.is_container_ref())
+                .cloned(),
+            _ => None,
+        };
         let source_value = self
             .trait_mod_writeback_value
             .clone()
             .filter(|v| !Self::is_mixed_variable_object(v))
             .filter(|_| self.trait_mod_writeback_key.as_deref() == Some(source_name.as_str()))
+            .or_else(own_cell)
             .or_else(|| self.get_env_with_main_alias(&source_name))
             .or_else(|| match target.view() {
                 ValueView::Instance { attributes, .. } => {

@@ -343,9 +343,8 @@ pub(crate) enum HoistedShell {
     /// The real, source-position declaration.
     No,
     /// A unit-level forward-reference shell (`hoist_type_decl_shells`). It
-    /// runs composed role bodies outside the composition memo, because the
-    /// real declaration runs later in the same scope and its run is the one
-    /// that counts.
+    /// runs no composed role body: the real declaration runs later in the
+    /// same scope and its run is the only one (#21526).
     Forward,
     /// A shell of a declaration nested in code (`Stmt::NestedTypeShells`,
     /// #10470). It is the compile-time composition Rakudo performs: it runs
@@ -731,11 +730,20 @@ impl Interpreter {
                     if let Ok(value) =
                         self.eval_block_value(&[crate::ast::Stmt::Expr((**expr).clone())])
                     {
-                        expanded.extend(
-                            crate::runtime::utils::value_to_list(&value)
-                                .into_iter()
-                                .map(|item| HandleSpec::Name(item.to_string_value())),
-                        );
+                        // Each item reads as a `handles` thunk's value does: a
+                        // name, a pair that renames (`handles«:exposed<target>»`),
+                        // a type or a regex.
+                        for item in crate::runtime::utils::value_to_list(&value) {
+                            if crate::runtime::attribute_handles_trait::handle_specs_from_value(
+                                &item,
+                                1,
+                                &mut expanded,
+                            )
+                            .is_err()
+                            {
+                                expanded.push(HandleSpec::Name(item.to_string_value()));
+                            }
+                        }
                     }
                 }
                 other => expanded.push(other.clone()),

@@ -470,7 +470,7 @@ pub(crate) fn parse_meta_op(input: &str) -> Option<(String, String, usize)> {
     // load-bearing. The alias is kept verbatim in the returned op: the fold to
     // ASCII belongs to `canonical_infix` at lowering time, and rewriting it
     // here would make `Z×` indistinguishable from `Z*` in the AST.
-    for (alias, _) in crate::compiled_operator::UNICODE_INFIX_ALIASES {
+    for (alias, _) in crate::op_names::UNICODE_INFIX_ALIASES {
         if r.starts_with(alias) {
             return Some((meta.to_string(), (*alias).to_string(), 1 + alias.len()));
         }

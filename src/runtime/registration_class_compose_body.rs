@@ -761,12 +761,7 @@ impl Interpreter {
                 _ => None,
             };
             if let Some((role, name)) = &constant_key
-                && (self.reuse_role_evaluated_constant(role, name)
-                    // A unit-level forward-reference shell runs before the
-                    // role's own declaration has initialised the constant; the
-                    // real declaration's run is the one that counts, so the
-                    // shell leaves the initializer alone.
-                    || cx.is_hoisted_shell == crate::runtime::HoistedShell::Forward)
+                && self.reuse_role_evaluated_constant(role, name)
             {
                 continue;
             }
@@ -1157,6 +1152,10 @@ impl Interpreter {
                     let first_composition = !cx.out.composed_roles_list.contains(&resolved_parent);
                     if first_composition {
                         cx.out.composed_roles_list.push(resolved_parent.clone());
+                        // rakudo specializes a role's done roles onto the same
+                        // class, so a `specialize` mixed into their HOW runs
+                        // too (AttrX::Mooish through `role T does G`, #21793).
+                        self.queue_role_how_specialize(cx.name, parent_base, parent_role.role_id);
                     }
                     let parent_type_subs: Vec<(String, String)> = if let Some(parent_tps) =
                         self.registry().role_type_params.get(parent_base)

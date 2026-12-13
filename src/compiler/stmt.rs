@@ -3940,6 +3940,12 @@ impl Compiler {
                         })];
                         &scoped_body
                     } else {
+                        // ADR-20766: the body's own routines may be frame
+                        // lexicals of this block. It hoists nothing, so its
+                        // routines are noted here.
+                        if !*is_statement_modifier {
+                            self.begin_block_lexical_routines(body);
+                        }
                         body
                     };
                     for (i, s) in body.iter().enumerate() {
@@ -4864,13 +4870,21 @@ impl Compiler {
                 // its own, which never sees the compiled bodies. Hand them over,
                 // so a `multi` candidate installed by the hoisted registration
                 // carries the plan's bytecode too.
-                if let Some(fp) = self.code.sub_decl_plan_fingerprint(idx)
+                // Paired by the declaration as written (`sub_decl_site_key`),
+                // not by the plans' fingerprints, which differ when this
+                // compile resolved a type alias the hoist pass could not see.
+                if let Some(key) = Self::sub_decl_site_key(stmt)
                     && let Some(pos) = self
                         .hoisted_sub_plans
                         .iter()
-                        .position(|(n, f, _)| *n == *name && *f == fp)
+                        .position(|(n, k, _)| *n == *name && *k == key)
                 {
                     let (_, _, hoisted_idx) = self.hoisted_sub_plans.remove(pos);
+                    if self.code.sub_decl_plan_fingerprint(hoisted_idx)
+                        != self.code.sub_decl_plan_fingerprint(idx)
+                    {
+                        self.code.set_sub_decl_hoisted_twin(idx, hoisted_idx);
+                    }
                     env_sync_plans.push(hoisted_idx);
                     self.code.set_sub_decl_compiled_routine_keys(
                         hoisted_idx,
@@ -5040,6 +5054,11 @@ impl Compiler {
                 // ADR-19656: a token's `&name` is not a sub body either.
                 if let Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } = stmt {
                     self.trir_forward_declare(*name, None);
+                }
+                // A block's `my token` is that block's `&name` binding for the
+                // closures created after it, as a block's `sub` is (#21762).
+                if self.decl_scope_depth > 0 {
+                    self.note_block_lexsubs(std::slice::from_ref(stmt));
                 }
                 let mut captures = self.token_decl_regex_captures(body);
                 let qq_thunks = self.compile_token_decl_qq_thunks(params, body);

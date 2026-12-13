@@ -1232,11 +1232,6 @@ impl RegexParser<'_> {
         } else {
             source.trim()
         };
-        // For multiline :s patterns, trailing indentation before the closing
-        // delimiter is layout whitespace, not a semantic sigspace token.
-        if sigspace && source.contains('\n') {
-            source = source.trim_end();
-        }
         // A regex whose entire body (or a recursed branch/group body) is empty
         // or whitespace-only is a null regex; Raku rejects these at parse time
         // with X::Syntax::Regex::NullRegex (e.g. `/ /`, `s//b/`, an empty

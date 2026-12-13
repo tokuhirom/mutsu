@@ -46,6 +46,11 @@ pub(crate) struct TopicState {
     /// enough).
     pub(crate) when_matched: Box<Cell<bool>>,
     pub(crate) in_smartmatch_rhs: bool,
+    /// The routine-stack depth when the innermost smartmatch started running its
+    /// right side. An `s///`/`tr///` only acts as that smartmatch's RHS when it
+    /// runs in the same routine: one inside a routine the RHS calls
+    /// (`"a" ~~ g("b")` where `g` does `s/x// with $s`) is an ordinary statement.
+    pub(crate) smartmatch_rhs_frame_depth: usize,
     pub(crate) transliterate_in_smartmatch: bool,
     pub(crate) substitution_in_smartmatch: bool,
     /// A non-destructive `S///` / `TR///` ran as the right side of a `~~`: the

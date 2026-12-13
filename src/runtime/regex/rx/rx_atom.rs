@@ -328,6 +328,9 @@ impl Interpreter {
         if let Some(end) = self.try_wrapped_token_end(chars, pos, pkg, "ws") {
             return end;
         }
+        if let Some(end) = self.user_sigspace_ws_end(chars, pos, pkg) {
+            return end;
+        }
         super::super::regex_helpers::ws_rule_end(chars, pos)
     }
 }
