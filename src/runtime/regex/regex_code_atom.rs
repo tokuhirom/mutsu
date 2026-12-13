@@ -449,10 +449,10 @@ impl Interpreter {
             );
             if let Some(ref pat_str) = pattern_str
                 && !interp.monkey_see_no_eval()
-                && Interpreter::contains_dangerous_regex_code(pat_str)
+                && crate::runtime::regex_parser::RegexParser::contains_dangerous_regex_code(pat_str)
             {
                 super::super::regex_parse::PENDING_REGEX_ERROR.with(|e| {
-                    *e.borrow_mut() = Some(Interpreter::make_security_policy_error());
+                    *e.borrow_mut() = Some(crate::runtime::regex_parser::RegexParser::make_security_policy_error());
                 });
                 break 'run None;
             }

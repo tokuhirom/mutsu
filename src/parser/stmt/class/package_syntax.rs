@@ -65,3 +65,33 @@ pub(super) fn require_block(rest: &str, what: &str) -> Result<(), PError> {
         .expect("raw_with_what carries its exception");
     Err(PError::fatal_with_exception_at(message, exception, rest))
 }
+
+/// The name of a brace-scoped `module`/`package` declarator, after its
+/// keyword: `Name`, or nothing (`module { }`, `package :: { }`), which makes
+/// an anonymous package. An anonymous one gets a freshly minted registry name
+/// (`anon`), which renders as `<anon|N>` for a module and `<anon>` for a
+/// package, as rakudo does. Returns the rest, the name, its span and whether
+/// it is anonymous.
+// Cost: O(|name|).
+pub(in crate::parser::stmt) fn package_name_or_anon<'a>(
+    input: &'a str,
+    anon: fn() -> String,
+) -> crate::parser::parse_result::PResult<'a, (String, crate::ast::SrcSpan, bool)> {
+    let (rest, _) = crate::parser::helpers::ws(input)?;
+    let anon_rest = rest
+        .strip_prefix("::")
+        .filter(|r| !r.starts_with(crate::parser::helpers::is_raku_identifier_start))
+        .map_or(Ok((rest, ())), crate::parser::helpers::ws)
+        .map(|(r, _)| r)?;
+    if anon_rest.starts_with('{') {
+        return Ok((anon_rest, (anon(), crate::ast::SrcSpan::NONE, true)));
+    }
+    // A named declarator needs whitespace after its keyword.
+    if rest.len() == input.len() {
+        return Err(PError::expected("package name"));
+    }
+    let (after, name) = crate::parser::stmt::qualified_ident(rest)?;
+    let span = crate::parser::primary::source_span(rest, after);
+    check_pseudo_package_in_decl(&name)?;
+    Ok((after, (name, span, false)))
+}

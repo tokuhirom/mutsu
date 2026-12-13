@@ -429,6 +429,7 @@ impl Interpreter {
             punned_roles,
             hidden_punned_role_bases,
             class_role_param_bindings,
+            deferred_role_bodies,
         } = {
             let mut cx = RoleCompositionCx {
                 name,
@@ -438,6 +439,8 @@ impl Interpreter {
                 is_hoisted_shell,
                 pending_attrs: attr_decls,
                 class_body_plan: body_plan,
+                defer_role_bodies: true,
+                class_body_ran: false,
             };
             if let Err(err) =
                 self.compose_class_parent_roles(&mut cx, parents, does_parents, parent_pre_args)
@@ -490,6 +493,25 @@ impl Interpreter {
             does_parents,
             is_stub_body,
         )? {
+            if let Err(err) =
+                self.run_deferred_role_bodies(
+                &mut RoleCompositionCx {
+                    name,
+                    class_lang_rev: &class_lang_rev,
+                    class_def: &mut class_def,
+                    out: RoleCompositionOutcome::default(),
+                    is_hoisted_shell,
+                    pending_attrs: attr_decls,
+                    class_body_plan: body_plan,
+                    defer_role_bodies: false,
+                    class_body_ran: false,
+                },
+                deferred_role_bodies,
+            )
+            {
+                snapshot.restore(self, name);
+                return Err(err);
+            }
             return Ok(deferred_custom_traits);
         }
         let mut class_def = self.run_class_body(
@@ -548,6 +570,23 @@ impl Interpreter {
             }
             parents.iter().cloned().chain(outcome.parents).collect()
         };
+        if let Err(err) = self.run_deferred_role_bodies(
+                &mut RoleCompositionCx {
+                    name,
+                    class_lang_rev: &class_lang_rev,
+                    class_def: &mut class_def,
+                    out: RoleCompositionOutcome::default(),
+                    is_hoisted_shell,
+                    pending_attrs: attr_decls,
+                    class_body_plan: body_plan,
+                    defer_role_bodies: false,
+                    class_body_ran: true,
+                },
+                deferred_role_bodies,
+            ) {
+            snapshot.restore(self, name);
+            return Err(err);
+        }
         self.finalize_class_registration(
             name,
             &final_parents,

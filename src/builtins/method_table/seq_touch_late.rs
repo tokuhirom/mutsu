@@ -40,7 +40,8 @@ pub(super) fn kv(
 /// the `Seq.new()` placeholder instead (measured against raku: unlike
 /// `.Str`/`.gist`, `.raku` on a consumed `Seq` does not throw). Only that
 /// `Consumed` is swallowed: an exception the pull itself dies with is the
-/// caller's, as it is for `.gist` (#12048).
+/// caller's, as it is for `.gist` (#12048). A lazy iterator is left to the
+/// guard's lazy stream (`lazy_iterator_stream`).
 // Cost: O(n), n = the elements the source produces.
 pub(super) fn raku(
     interp: &mut Interpreter,
@@ -48,6 +49,11 @@ pub(super) fn raku(
     body: &Arc<SeqBody>,
     _: &TouchCtx,
 ) -> Option<Result<Value, RuntimeError>> {
+    match super::seq_touch::lazy_unpulled_iterator(interp, body) {
+        Err(err) => return Some(Err(err)),
+        Ok(true) => return None,
+        Ok(false) => {}
+    }
     match interp.reify_seq_body(body) {
         Err(err) if !crate::value::is_seq_consumed_error(&err) => Some(Err(err)),
         _ => Some(Ok(target.clone())),
@@ -70,7 +76,8 @@ pub(super) fn raku(
 /// `.map`/`.grep` becomes a List view over the same pipeline (the handle
 /// `.cache` returns), reified as it is read: `@.sources.head` runs the
 /// callback up to the first result only, as rakudo's lazily reified List does
-/// (#17773).
+/// (#17773). A lazy iterator is left to the guard's lazy stream
+/// (`lazy_iterator_stream`).
 // Cost: O(1) for a gather or a map/grep view, otherwise O(n), n = elements.
 pub(super) fn list(
     interp: &mut Interpreter,
@@ -80,6 +87,11 @@ pub(super) fn list(
 ) -> Option<Result<Value, RuntimeError>> {
     if body.is_gather_source() && body.is_cached() {
         return Some(Ok(target.clone()));
+    }
+    match super::seq_touch::lazy_unpulled_iterator(interp, body) {
+        Err(err) => return Some(Err(err)),
+        Ok(true) => return None,
+        Ok(false) => {}
     }
     if body.is_map_grep_source() && body.is_empty() {
         body.mark_cache_requested();

@@ -168,6 +168,8 @@ impl Interpreter {
                 is_hoisted_shell: crate::runtime::HoistedShell::No,
                 pending_attrs: &[],
                 class_body_plan: &[],
+                defer_role_bodies: false,
+                class_body_ran: false,
             };
             self.compose_role_into_class(&mut cx, &role_name, base_role_name, false, resolved)?;
             cx.out
@@ -497,7 +499,8 @@ impl Interpreter {
         // reached yet (#21473).
         let mut trait_keys: Vec<(String, String)> = Vec::new();
         let mut trait_err = None;
-        if !peeked.is_empty()
+        if !cx.class_body_ran
+            && !peeked.is_empty()
             && super::role_body_class_scan::role_body_names_class(
                 role.deferred_body.iter().map(|op| &op.raw),
             )

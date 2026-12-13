@@ -96,7 +96,7 @@ pub(super) fn scalar_names_in_decl(code: &str) -> Vec<String> {
     names
 }
 
-/// What [`crate::runtime::regex_parser::RegexParser::consume_repeat_separator`] found after a repeating
+/// What [`RegexParser::consume_repeat_separator`] found after a repeating
 /// quantifier.
 #[derive(Default)]
 struct SeparatorParse {
@@ -311,7 +311,7 @@ fn try_consume_quantifier(
                     }) {
                         count_str.push(chars.next().unwrap());
                     }
-                    let (min, max) = Interpreter::parse_quantifier_range(&count_str);
+                    let (min, max) = RegexParser::parse_quantifier_range(&count_str);
                     RegexQuant::Repeat(min, max)
                 }
             } else {
@@ -674,7 +674,7 @@ impl RegexParser<'_> {
         }
         // Consume and validate the single separator atom.
         let remaining: String = chars.clone().collect();
-        let sep_atom_str = Interpreter::split_separator_atom(&remaining);
+        let sep_atom_str = RegexParser::split_separator_atom(&remaining);
         for _ in 0..sep_atom_str.chars().count() {
             chars.next();
         }
@@ -775,7 +775,7 @@ impl RegexParser<'_> {
         // `$<name>=` / `%<name>=` / `@<name>=` alias prefix and/or a trailing
         // quantifier).
         let remaining: String = chars.clone().collect();
-        let sep_atom_str = Interpreter::split_separator_atom(&remaining);
+        let sep_atom_str = RegexParser::split_separator_atom(&remaining);
         // Advance the main iterator past the separator atom.
         for _ in 0..sep_atom_str.chars().count() {
             chars.next();
@@ -817,7 +817,7 @@ impl RegexParser<'_> {
     /// This wraps EVERY entry into the recursive-descent parser, not just the
     /// outermost one [`REGEX_PARSE_CACHE`]
     /// covers: the parser re-enters itself through
-    /// [`crate::runtime::regex_parser::RegexParser::parse_regex_with_mode`] for groups, lookaround bodies,
+    /// [`RegexParser::parse_regex_with_mode`] for groups, lookaround bodies,
     /// alternation branches, conjunction parts and `%`-separator atoms, and
     /// that path had no memo of its own, so the inside of a cached outer
     /// pattern was re-parsed on every outer parse.
@@ -1202,7 +1202,7 @@ impl RegexParser<'_> {
         // pattern's mode; they are read by the same routine as a modifier
         // written later in the pattern, so the two spellings cannot drift.
         while let Some(after_colon) = source.strip_prefix(':')
-            && let Some(rest) = Interpreter::try_parse_inline_modifier(
+            && let Some(rest) = RegexParser::try_parse_inline_modifier(
                 after_colon,
                 &mut ratchet,
                 &mut ignore_case,
@@ -1245,7 +1245,7 @@ impl RegexParser<'_> {
             return None;
         }
         // Handle top-level alternation (| or ||)
-        let (top_alts, is_sequential) = Interpreter::split_top_level_alternation(source);
+        let (top_alts, is_sequential) = RegexParser::split_top_level_alternation(source);
         if top_alts.len() > 1 {
             // A trailing or interior empty branch (`/ a | /`, `/ | /`) is a null
             // regex. A single leading empty branch is allowed for alignment
@@ -1308,7 +1308,7 @@ impl RegexParser<'_> {
         // Check for conjunction (`&` or `&&`) at the top level.
         // Conjunction has higher precedence than alternation, so this runs
         // after alternation splitting found no `|`.
-        let conj_parts = Interpreter::split_top_level_conjunction(source);
+        let conj_parts = RegexParser::split_top_level_conjunction(source);
         if conj_parts.len() > 1 {
             // As with alternation, a trailing/interior empty conjunct (`/ a & /`)
             // is null; a single leading empty conjunct is allowed (`/ & a /`).
@@ -1361,7 +1361,7 @@ impl RegexParser<'_> {
         // former standalone validator did); expanding first can produce
         // intermediate forms whose quantifiers trip the parse-time checks.
         let expanded = if mode == RegexParseMode::Match {
-            Interpreter::expand_ltm_pattern(source, sigspace)
+            RegexParser::expand_ltm_pattern(source, sigspace)
         } else {
             source.to_string()
         };
@@ -1415,7 +1415,7 @@ impl RegexParser<'_> {
         'atoms: while let Some(c) = chars.next() {
             let was_ws = std::mem::replace(&mut prev_was_ws, c.is_whitespace());
             let prev_was_ws = was_ws;
-            if c == Interpreter::NON_DECLARATIVE_INTERP_MARK {
+            if c == RegexParser::NON_DECLARATIVE_INTERP_MARK {
                 in_non_declarative_interp = !in_non_declarative_interp;
                 if in_non_declarative_interp {
                     interp_span_start = Some(tokens.len());
@@ -2056,7 +2056,7 @@ impl RegexParser<'_> {
                     // Handle inline scope modifiers: :ratchet, :!ratchet, :r, :!r,
                     // :ignorecase, :!ignorecase, :i, :!i, :sigspace, :!sigspace, :s, :!s,
                     // :ignoremark, :!ignoremark, :m, :!m
-                    if let Some(modifier_rest) = Interpreter::try_parse_inline_modifier(
+                    if let Some(modifier_rest) = RegexParser::try_parse_inline_modifier(
                         &remaining,
                         &mut ratchet,
                         &mut ignore_case,
@@ -2918,7 +2918,7 @@ impl RegexParser<'_> {
                                 Some(ch) if ch == close => break,
                                 // A runtime-interpolated span: the whole literal
                                 // becomes one non-declarative atom (ADR-0022 §5).
-                                Some(Interpreter::NON_DECLARATIVE_INTERP_MARK) => saw_interp_mark = true,
+                                Some(RegexParser::NON_DECLARATIVE_INTERP_MARK) => saw_interp_mark = true,
                                 Some(ch) => literal.push(ch),
                                 None => break,
                             }
@@ -3531,11 +3531,11 @@ impl RegexParser<'_> {
                                         && !trimmed.starts_with('{')
                                         && !trimmed.starts_with("?{")
                                         && !trimmed.starts_with("!{")
-                                        && Interpreter::contains_longname_alias(trimmed)
+                                        && RegexParser::contains_longname_alias(trimmed)
                                     {
                                         PENDING_REGEX_ERROR.with(|e| {
                                             *e.borrow_mut() =
-                                                Some(Interpreter::make_longname_alias_error());
+                                                Some(RegexParser::make_longname_alias_error());
                                         });
                                         return None;
                                     }
@@ -4048,10 +4048,10 @@ impl RegexParser<'_> {
                                             Self::note_regex_parse_ambient_read();
                                         }
                                         // Check for longname alias first
-                                        if Interpreter::contains_longname_alias(&pat_str) {
+                                        if RegexParser::contains_longname_alias(&pat_str) {
                                             PENDING_REGEX_ERROR.with(|e| {
                                                 *e.borrow_mut() =
-                                                    Some(Interpreter::make_longname_alias_error());
+                                                    Some(RegexParser::make_longname_alias_error());
                                             });
                                             return None;
                                         }
@@ -4059,11 +4059,11 @@ impl RegexParser<'_> {
                                         // for a genuine Regex value — see above)
                                         if !is_regex_value
                                             && !self.rt()?.monkey_see_no_eval()
-                                            && Interpreter::contains_dangerous_regex_code(&pat_str)
+                                            && RegexParser::contains_dangerous_regex_code(&pat_str)
                                         {
                                             PENDING_REGEX_ERROR.with(|e| {
                                                 *e.borrow_mut() =
-                                                    Some(Interpreter::make_security_policy_error());
+                                                    Some(RegexParser::make_security_policy_error());
                                             });
                                             return None;
                                         }
@@ -4518,10 +4518,10 @@ impl RegexParser<'_> {
                                                         return None;
                                                     }
                                                     // Check for longname aliases
-                                                    if Interpreter::contains_longname_alias(trimmed) {
+                                                    if RegexParser::contains_longname_alias(trimmed) {
                                                         PENDING_REGEX_ERROR.with(|e| {
                                                             *e.borrow_mut() = Some(
-                                                                Interpreter::make_longname_alias_error(),
+                                                                RegexParser::make_longname_alias_error(),
                                                             );
                                                         });
                                                         return None;
@@ -4534,7 +4534,7 @@ impl RegexParser<'_> {
                                                     // followed only by an allowed continuation
                                                     // (whitespace, `=`, `:`, `(`) or end of name.
                                                     if let Some(err) =
-                                                        Interpreter::check_subrule_name_tail(class_name)
+                                                        RegexParser::check_subrule_name_tail(class_name)
                                                     {
                                                         PENDING_REGEX_ERROR.with(|e| {
                                                             *e.borrow_mut() = Some(err);
@@ -4579,7 +4579,7 @@ impl RegexParser<'_> {
                             return None;
                         }
                         let (alternatives, cap_is_sequential) =
-                            Interpreter::split_top_level_alternation(&group_pattern);
+                            RegexParser::split_top_level_alternation(&group_pattern);
                         // A trailing/interior empty branch inside the group (`(a|)`)
                         // is null; a leading empty branch is allowed (`(|a)`).
                         if alternatives.len() > 1
@@ -4591,7 +4591,7 @@ impl RegexParser<'_> {
                         let needs_capture_scope = ignore_case || sigspace || ratchet || ignore_mark;
                         // `(:!m …)` inside `:m`: a mark-exact level (#18847).
                         let mark_exact =
-                            ignore_mark && Interpreter::group_opens_mark_exact(&group_pattern);
+                            ignore_mark && RegexParser::group_opens_mark_exact(&group_pattern);
                         if alternatives.len() > 1 {
                             let mut alt_patterns = Vec::new();
                             for (alt_idx, alt) in alternatives.iter().enumerate() {
@@ -4722,7 +4722,7 @@ impl RegexParser<'_> {
                         }
                         // Parse the group as top-level alternation, including `||`.
                         let (alternatives, bracket_is_sequential) =
-                            Interpreter::split_top_level_alternation(&group_pattern);
+                            RegexParser::split_top_level_alternation(&group_pattern);
                         // Raku keeps a leading inline `:i` modifier active for the
                         // whole bracketed alternation (`[:i'first-'[...]|before|after]`),
                         // not only for the first branch.  Each branch is parsed as
@@ -4755,7 +4755,7 @@ impl RegexParser<'_> {
                         // `[:!m …]` inside `:m`: a mark-exact level, all of
                         // whose branches compare marks (#18847).
                         let mark_exact =
-                            ignore_mark && Interpreter::group_opens_mark_exact(&group_pattern);
+                            ignore_mark && RegexParser::group_opens_mark_exact(&group_pattern);
                         if alternatives.len() > 1 {
                             let mut alt_patterns = Vec::new();
                             for (alt_idx, alt) in alternatives.iter().enumerate() {
@@ -5054,7 +5054,7 @@ impl RegexParser<'_> {
                                 {
                                     push_regex_sorrow(malformed_range_exception());
                                 }
-                                let (min, max) = Interpreter::parse_quantifier_range(&count_str);
+                                let (min, max) = RegexParser::parse_quantifier_range(&count_str);
                                 RegexQuant::Repeat(min, max)
                             }
                         } else {
@@ -5123,7 +5123,7 @@ impl RegexParser<'_> {
                     let rest: String = la.collect();
                     let (mut r, mut i, mut m, mut s) = (ratchet, ignore_case, ignore_mark, sigspace);
                     rest.starts_with(|ch: char| ch.is_alphanumeric() || ch == '!')
-                        && Interpreter::try_parse_inline_modifier(&rest, &mut r, &mut i, &mut m, &mut s)
+                        && RegexParser::try_parse_inline_modifier(&rest, &mut r, &mut i, &mut m, &mut s)
                             .is_some()
                 }
             };
