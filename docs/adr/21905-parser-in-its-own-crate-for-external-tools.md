@@ -1,4 +1,4 @@
-# ADR-21905: The tokenizer and parser in their own crate (`mutsu-syntax`) for external tools
+# ADR-21905: The tokenizer, parser and RakuAST frontend in their own crate (`mutsu-syntax`) for external tools
 
 - **Status**: Proposed
 - **Date**: 2026-12-13
@@ -9,9 +9,12 @@
   [ADR-20842](20842-crate-layout-library-and-thin-outer-crates.md) (crate layout; D5 named this
   split), [#10779](https://github.com/tokuhirom/mutsu/issues/10779) /
   [ADR-10779](10779-interpreter-subsystems-and-upward-call-traits.md) (layering ratchet, upward
-  calls through traits), [ADR-17558](17558-compile-time-use-loads-in-the-program-interpreter.md) (the compile-time loader seam),
-  [ADR-15762](15762-slangs-by-execution.md) (the slang host), [ADR-0011](0011-rakuast-model-layer-and-phasing.md) /
-  [ADR-10723](10723-rakuast-is-the-frontend-ir.md) (the RakuAST model)
+  calls through traits),
+  [ADR-17558](17558-compile-time-use-loads-in-the-program-interpreter.md) (the compile-time
+  loader seam), [ADR-15762](15762-slangs-by-execution.md) (the slang host),
+  [ADR-0011](0011-rakuast-model-layer-and-phasing.md) /
+  [ADR-10723](10723-rakuast-is-the-frontend-ir.md) (the RakuAST model and frontend IR),
+  [ADR-12026](12026-precomp-hit-loads-from-facts-and-decodes-lazily.md) (compiled bodies decoded lazily)
 
 ## 1. Context
 
@@ -30,173 +33,246 @@ interpreter itself.
 The parser side (`ast`, `parser`, `rakuast`: ~207k lines) cannot be cut out as it is. Following
 `crate::` paths transitively from those three modules reaches 124 of the library's top-level
 modules, i.e. all of it (measured 2026-12-13 on `main`). The edges that pull the rest in fall
-into five groups:
+into seven groups:
 
-1. **The AST stores runtime values.** `Expr::Literal(Value)`, and literals are built with
-   `Value::str` / `Value::int` / `make_rat` / `make_big_rat` / `Value::package`. `Value` is the
-   NaN-boxed GC value (`value` + `gc`, ~71k lines), which in turn reaches the runtime. `ast`
-   names `value` 42 times, `parser` 329 times.
-2. **Parse errors carry exception objects.** The parser builds `X::*` instances
+1. **The AST stores runtime values, and the runtime uses that.** The parser builds
+   `Expr::Literal(Value)` with `Value::str` / `Value::int` / `make_rat` / `Value::package`
+   (`ast` names `value` 42 times, `parser` 329 times). Separately, the runtime and the VM use
+   `Expr::Literal` as a carrier for arbitrary runtime values in ASTs they synthesize: 110 sites in
+   62 files under `src/runtime` and `src/vm` (e.g. a primed named parameter's default in
+   `runtime/methods_signature.rs`, operator and regex interpolation helpers), some of them read on
+   every call. `Value` is the NaN-boxed, reference-counted GC value (`value` + `gc`, ~71k lines),
+   which reaches the runtime.
+2. **The AST caches compiled code.** `ParamChunks` holds `CompiledDeclExpr`s
+   (`src/ast.rs`), `FunctionDef.compiled` holds `Arc<RoutineBody>` read through
+   `FunctionDef::compiled_fn` on the routine call path (ADR-12026), and about 60 sites outside
+   `ast` read or fill these slots. Their types live in `opcode` / `compiled_lazy`.
+3. **Parse errors carry exception objects.** The parser builds `X::*` instances
    (`Value::make_instance(Symbol::intern("X::Syntax::..."), attrs)`) and stores them in
    `RuntimeError.exception`.
-3. **Raku runs code while it parses.** `use` loads modules (`compile_time_loader`, already a
+4. **Raku runs code while it parses.** `use` loads modules (`compile_time_loader`, already a
    trait seam per ADR-17558), slangs run productions (`slang_link`, already a seam per
-   ADR-15762), and BEGIN-time declarations (`constant`, variable traits, `begin_at_parse`)
-   create containers (`Gc::new(ContainerCell::new(..))`) and evaluate expressions.
-4. **The RakuAST model holds values.** `RakuAstNode`'s fields and `NodeOrigin` (resolutions,
-   meta-objects) are `Value`s; `rakuast` names `value` 364 times. It is the layer `Str.AST` and
-   EVAL use, so it serves the runtime as much as the parser.
-5. **Helpers in the wrong layer.** `env::LEX_SELF` and `env::sigiled_scalar_name`,
+   ADR-15762), and BEGIN-time declarations (`constant`, variable traits, `begin_at_parse`,
+   `begin_declares`, `begin_var_traits`) create containers (`Gc::new(ContainerCell::new(..))`)
+   and evaluate expressions. In several of these the parser then **reads** the resulting value
+   to decide how to go on (a BEGIN-time constant's value, a module's loaded exports, a slang's
+   answer, a type name folded to a type object in `core_type_fold`).
+5. **RakuAST is inside the parse.** ADR-10723 made the RakuAST model the frontend IR, and the
+   parser calls into it throughout: every entry point ends in `rakuast::frontend::finish_unit`
+   (four call sites in `src/parser/mod.rs`), and 83 call sites mid-parse lower through it
+   (`nested_methods`, `sections`, `signature_expand`, `slang_bridge`, `compound`, `list_infix`,
+   expression-assign lowering, ...). Those 12 entry submodules reach 247 of the 308 files under
+   `src/rakuast` (~72k of ~84k lines). The RakuAST tree itself holds `Value`s (node fields,
+   `NodeOrigin` resolutions and meta-objects; `rakuast` names `value` 364 times, 292 of them in
+   that reached part).
+6. **RakuAST is also a runtime object.** `Str.AST` returns nodes as Raku objects
+   (`ValueView::RakuAst`, used in 128 files of `src/rakuast`), their methods and accessors
+   (`model_methods`, `accessors`), resolutions (`resolve`), views, and EVAL of a user-built tree.
+   This part serves the runtime, not the parse.
+7. **Helpers in the wrong layer.** `env::LEX_SELF` and `env::sigiled_scalar_name`,
    `builtins::arith_div` (allomorph literals), `runtime::regex_parse::validate_regex_structurally`,
    `opcode` items in `ast`, and leaf modules that sit between (`symbol` names `env` 15 times,
    `token_kind` names `builtins`, `regex_tree` names `runtime` 73 times).
 
 The existing ratchet (`scripts/check-layer-deps.py`) counts only references from the lower layers
-to `runtime` / `vm` / `compiler` / `builtins`. It treats `value`, `gc` and `env` as lower layers,
-so it does not see groups 1, 2 and 4 at all.
-
-The interpreter is still being restructured, and v2.0 is due 2026-12-25 with bug fixes only from
-2026-12-23. The split is a sequence of mechanical moves, each of which can land on its own; none
-of it has to wait for the release, and none of it has to land before it.
+to `runtime` / `vm` / `compiler` / `builtins`. It treats `value`, `gc`, `env` and `opcode` as lower
+layers, so it does not see groups 1, 2, 3, 5 and 6 at all.
 
 ## 2. Decision
 
-### D1. A crate `crates/mutsu-syntax` holds the tokenizer, the AST and the parser
+### D1. A crate `crates/mutsu-syntax` holds the tokenizer, the AST, the parser and the RakuAST frontend
 
 It owns `token_kind`, `symbol` (the interner), `ast`, `ast_visit`, `parser`, `regex_tree` /
 `regex_syntax` (the regex AST, without its runtime compilation), operator precedence and the
-other leaf tables the parser needs, source positions and parse diagnostics. It does **not**
-depend on `mutsu`. The library `mutsu` depends on it and re-exports what its own code and the
-outer crates use, so `crate::ast::Expr` paths inside the library keep working during the move
-(`pub use mutsu_syntax::ast;`), and are rewritten at leisure.
+other leaf tables the parser needs, source positions and parse diagnostics, **and the RakuAST
+frontend**: the node tree, the lowering the parser calls mid-parse, and `finish_unit` (D5). It
+does **not** depend on `mutsu`. The library `mutsu` depends on it and re-exports what its own
+code and the outer crates use (`pub use mutsu_syntax::ast;`), so `crate::ast::Expr` paths inside
+the library keep working during the move and are rewritten at leisure.
 
-`mutsu-syntax` has no dependency on `value`, `gc`, `env`, `opcode`, `runtime`, `vm`, `compiler`
-or `builtins`. Its third-party dependencies are whatever the parser itself uses (number types
-such as `num-bigint`, Unicode tables); it adds none of the interpreter's.
+`mutsu-syntax` has no dependency on `value`, `gc`, `env`, `opcode`, `compiled_lazy`, `runtime`,
+`vm`, `compiler` or `builtins`. Its third-party dependencies are whatever the parser itself uses
+(`num-bigint`, Unicode tables); it adds none of the interpreter's.
 
-### D2. The AST holds syntax-level literals, not `Value`
+### D2. Literals the parser reads are `Literal`; values the host puts in an AST are `HostValue`
 
 `Expr::Literal` takes a `mutsu_syntax::Literal`: an enum of what source text can spell as a
 constant (`Int` small and big, `Rat` / `FatRat`, `Num`, `Complex`, `Str`, allomorphs, a type
-object by name, `Nil`, `Bool`, `Whatever`, ...). The compiler turns a `Literal` into a `Value`
-when it emits the constant (`impl From<&Literal> for Value` lives in `mutsu`, not in the syntax
-crate). Parse-time constant folding that today produces a `Value` (`core_type_fold`, allomorph
-arithmetic) produces a `Literal` instead, with the arithmetic it needs moved down.
+object by name, `Nil`, `Bool`, `Whatever`, ...). Parse-time folding that produces a `Value` today
+(`core_type_fold`, allomorph arithmetic) produces a `Literal`, with the arithmetic it needs moved
+down. The compiler turns a `Literal` into a `Value` once, when it emits the constant into the
+constant pool (`impl From<&Literal> for Value` lives in `mutsu`).
 
-The AST serializer (`precomp_codec`) keeps encoding the AST; its literal case changes, so the
-precompilation cache format version is bumped once in that slice.
+A second variant, `Expr::Host(HostValue)`, carries a value the host put into a tree it built or
+rewrote (group 1's 110 runtime sites move to it). `HostValue` is one opaque 8-byte word whose
+clone and drop go through a small vtable the host installs once at startup
+(`mutsu_syntax::host::install`); `mutsu` stores `Value`'s NaN-boxed word in it and reads it back
+with a transmute, so a read costs what reading `Expr::Literal(Value)` costs today, with no
+conversion and no allocation. The parser never creates `Expr::Host`; a tree from a non-executing
+parse contains none.
 
-### D3. Parse errors are data; the runtime makes the exception object
+Every site that reads a literal on a hot path today is checked to read either the constant pool
+(compiled code) or `Expr::Host` (host-built trees), never a `Literal` converted per execution.
+The slice that does this (D8 slice 3) does not merge without a callgrind A/B, following the
+`perf-tuning` skill's cold/warm procedure, on the benchmark suite and on a micro-benchmark of
+each per-call read site it touches; the bar is the project's usual "no regression beyond noise".
+
+The AST serializer (`precomp_codec`) keeps encoding the AST; its literal case changes and
+`Expr::Host` is not serializable: a tree holding one is not written to the cache (the
+slice first checks where host-built trees can reach the serializer today). The precompilation
+cache format version is bumped once in that slice.
+
+### D3. Compiled-code caches on AST nodes become erased host slots
+
+`ParamChunks`' compiled chunks and `FunctionDef.compiled` keep their place on the node (moving
+them to a side table would add a hash lookup to every routine call). Their type becomes
+`HostSlot`: an optional erased `Arc` (a thin pointer plus the host vtable of D2) that the syntax
+crate only clones, drops and skips in the serializer. `mutsu` stores `Arc<RoutineBody>` /
+`CompiledDeclExpr` in it and reads them back through a typed accessor that casts without a
+`TypeId` check, because one host type per slot kind is all that is ever stored. Rejected
+alternatives: `Arc<dyn Any>` (a `TypeId` compare and vtable call per read) and a side table keyed
+by node identity (a hash per call). `FunctionDef::compiled_fn` keeps its signature as a method on
+the `mutsu` side (an extension trait), so its ~60 users do not change. Like D2, this slice merges
+only with a callgrind A/B on the routine call path (a call-heavy benchmark and a micro-benchmark).
+
+### D4. Parse errors are data; the runtime makes the exception object
 
 The parser reports a `CompileError { class: Symbol, attrs: Vec<(Symbol, Literal)>, pos, ... }`
 (`class` is the `X::*` type name). The runtime turns it into the `X::*` instance where it turns a
 parse failure into a Raku exception today. Messages and positions do not change; the tests that
 compare `X::*` attributes are the guard.
 
-### D4. Parse-time execution goes through one host trait the syntax crate defines
+### D5. RakuAST: the frontend moves with the parser, the runtime object model stays
+
+The parser cannot leave its frontend behind (group 5): a crate that stopped before
+`finish_unit` would have to replace 83 mid-parse lowering calls with hooks, and its output (a
+half-lowered tree) would be a shape nobody else uses. So `src/rakuast` is cut in two:
+
+- **frontend → `mutsu-syntax`**: the node tree (`RakuAstNode`, classes, fields), the lowering
+  the parser calls, `finish_unit`, and the AST-to-RakuAST conversion and its constructor-form
+  and JSON renderings (#20733). Node fields that hold values today hold `Literal`, child nodes or
+  `HostValue`; `NodeOrigin`'s resolution and meta-object values become `HostValue`s (or a
+  side table in `mutsu` keyed by node, where the slice finds that cheaper).
+- **object model → stays in `mutsu`**: `ValueView::RakuAst` wrapping, `model_methods`,
+  `accessors`, `resolve`, the views, EVAL of a user-built tree.
+
+This keeps ADR-10723's decision that RakuAST is the frontend IR: the IR moves with the frontend.
+The cut is the largest slice; the D7 ratchet lists the frontend files and counts their edges into
+the object model, so it can be done in many small PRs.
+
+Because RakuAST comes with the first crate, an external tool can consume either the internal AST
+(through `ast_visit`) or the RakuAST tree / JSON from the start.
+
+### D6. Parse-time execution goes through one host trait the syntax crate defines
 
 `mutsu-syntax` defines a `ParseHost` trait that merges the existing seams (`CompileTimeLoader`,
-the slang link) with the BEGIN-time operations the parser performs today (declare a constant or a
-BEGIN-initialized variable with a value, apply a variable trait, evaluate a BEGIN expression).
-Values cross it as opaque handles (`HostValue`, an index or boxed token the host interprets) or as
-`Literal`s; the syntax crate never sees `Value`. The interpreter implements the trait, and is
-pushed for the extent of a compiling parse, exactly as `LoaderGuard` is today.
+the slang link) with the BEGIN-time operations the parser performs (declare a constant or a
+BEGIN-initialized variable, apply a variable trait, evaluate a BEGIN expression). Values cross it
+as `HostValue`s or `Literal`s. Where the parser reads a value to decide how to go on (group 4),
+the trait has a **query method** for that decision (e.g. "is this BEGIN constant a type object,
+and which", "which names does this loaded module export, as what kind of symbol", "does the
+slang claim this production") rather than handing the parser the value; the slice enumerates
+those reads first. The interpreter implements the trait and is pushed for the extent of a
+compiling parse, exactly as `LoaderGuard` is today.
 
 With no host pushed, the parse is the existing non-executing one (`NoExecuteGuard`, #11212): a
 `use` falls back to the static export scan and a slang `use` leaves the ordinary grammar. That is
 the only mode an external tool sees, and it is fail-closed by construction, because the syntax
 crate has no way to run code.
 
-### D5. RakuAST: the converter stays in `mutsu` first, then a value-free node tree moves down
+### D7. A ratchet guards the boundary before anything moves
 
-The RakuAST model (`src/rakuast`) is not part of the first crate. It is ~85k lines, holds `Value`s
-in nodes and origins, and is used by `Str.AST` and EVAL. Once the parser is out, a second stage
-makes the node tree value-free (fields as `Literal` or child nodes; resolutions, meta-objects and
-other runtime facts in a side table keyed by node, kept in `mutsu`) and moves the AST-to-RakuAST
-conversion and its JSON form (#20733) into `mutsu-syntax`. Until then an external tool reads
-the internal AST through `ast_visit`.
+`scripts/check-layer-deps.py` gains a second boundary: the files listed for `mutsu-syntax` (D1,
+including the RakuAST frontend files of D5) may not name any module outside that list. Its
+per-file counts start at today's values in a second baseline and may only fall, so every slice
+shrinks it and nothing new adds to it. The physical move happens when that baseline is empty.
 
-### D6. The public API is small and explicitly unstable
+### D8. Order of the work
+
+Each slice is one or more PRs that pass the full gate and change no behaviour:
+
+1. The D7 ratchet, its file list and baseline.
+2. Group 7: move the misplaced helpers down (`LEX_SELF`, `arith_div` for literals, the regex
+   structural check, the `symbol` / `token_kind` / `regex_tree` edges).
+3. D2: `Literal` and `Expr::Host`, conversion into the constant pool, precomp format bump;
+   callgrind A/B gate.
+4. D3: compiled caches as `HostSlot`; callgrind A/B gate on the call path.
+5. D4: parse errors as data.
+6. D6: enumerate the parser's value reads, then the `ParseHost` trait absorbing
+   `CompileTimeLoader` and the slang link.
+7. D5: cut `src/rakuast` into frontend and object model (several PRs).
+8. The move: create `crates/mutsu-syntax`, move the files, re-export from `mutsu`, add the D9
+   public API. Measure and report the size of a binary that links only `mutsu-syntax` and parses
+   a file.
+
+**Schedule.** The work does not wait for v2.0 (2026-12-25), but merges from 2026-12-23 JST are bug
+fixes only. Slices 1 and 2 are small and realistic before 2026-12-22. Slices 3 onward touch
+hundreds of sites and slice 3 bumps the precompilation format, so any of them that would still be
+open when the freeze starts waits until after the release rather than being rushed in.
+
+### D9. The public API is small and explicitly unstable
 
 `mutsu-syntax` exposes, as its supported entry points:
 
 - `parse(source, &ParseOptions) -> Parsed` (non-executing; recovering mode as the language server
   uses it), returning the statements, diagnostics and source positions;
 - the AST types and the `ast_visit::Visit` trait to walk them;
-- after D5, `to_rakuast` and the RakuAST JSON dump.
+- `to_rakuast` and the RakuAST JSON dump.
 
-Everything else it makes `pub` for `mutsu`'s sake is `#[doc(hidden)]`. The API follows ADR-20842
-D1: unstable, changes without deprecation, depended on by git revision. The crate shares the
-workspace version (ADR-20842 D4); a separate `0.x` stays open there.
+Everything else it makes `pub` for `mutsu`'s sake (the host vtable, `HostValue`, `HostSlot`,
+`ParseHost`) is `#[doc(hidden)]`. The API follows ADR-20842 D1: unstable, changes without
+deprecation, depended on by git revision. The crate shares the workspace version (ADR-20842 D4).
 
 The parser is not yet panic-free and can overflow the stack on deep input. The crate documents
 that a caller should parse on a thread with a large stack (it provides the helper `mutsu`'s
 `arm_stack_guard` uses today) and catch panics, as `mutsu::analysis::check` does.
 
-### D7. A ratchet guards the boundary before the move
-
-`scripts/check-layer-deps.py` gains a second boundary: the modules listed for `mutsu-syntax`
-(D1) may not name any module outside that list. Its per-file counts start at today's values in a
-second baseline and may only fall, so each slice of groups 1-5 shrinks it and nothing new adds
-to it. The physical move to `crates/mutsu-syntax` happens when that baseline is empty.
-
-### D8. Order of the work
-
-Each slice is one PR that passes the full gate and changes no behaviour:
-
-1. The D7 ratchet and its baseline.
-2. Group 5: move the misplaced helpers down (`LEX_SELF`, `arith_div` for literals, the regex
-   structural check, the `symbol` / `token_kind` / `regex_tree` edges).
-3. Group 1 (D2): `Literal` in the AST, conversion in the compiler, precomp format bump.
-4. Group 2 (D3): parse errors as data.
-5. Group 3 (D4): the `ParseHost` trait, absorbing `CompileTimeLoader` and the slang link.
-6. The move: create `crates/mutsu-syntax`, move the modules, re-export from `mutsu`. Measure and
-   report the size of a binary that links only `mutsu-syntax` and parses a file.
-7. D5: the value-free RakuAST tree and the JSON dump in `mutsu-syntax`.
-
-Slices 1-6 give cccc a parser crate; slice 7 gives it the RakuAST shape #20733 experimented with.
-Slices that are not merged by 2026-12-22 JST wait until after the v2.0 release (feature freeze).
-
 ## 3. Consequences
 
-- An external Rust tool depends on `mutsu-syntax` alone and gets a parser with no interpreter, no
-  GC and no way to execute code. The expected binary cost is that of the parser side
-  (~200k lines before D5), not of the whole interpreter; the real number is measured in slice 6.
+- An external Rust tool depends on `mutsu-syntax` alone and gets a parser and a RakuAST tree with
+  no interpreter, no GC and no way to execute code. The expected cost is the parser side
+  (~200k lines), not the whole interpreter; the real binary size is measured in slice 8.
 - The non-executing parse is what a tool gets. Its known limits stay: a type exported by a module
   is not known without loading it (`when X::Foo { }` reads `X::Foo` as a call), and a slang's
   syntax is not parsed.
-- The compiler gains a `Literal` to `Value` conversion per constant, at compile time only;
-  run time does not change. Precompiled caches are invalidated once (slice 3).
-- Building the parser in its own crate lets cargo compile it in parallel with nothing else and
-  cache it separately; an edit in the runtime no longer rebuilds the parser. An edit in the parser
-  still rebuilds everything above it.
-- ADR-20842 D5's publication question becomes easier: the syntax crate is a natural first crate
-  to publish, though publication remains a separate decision.
-- The language server keeps linking `mutsu` (it needs `mutsu::analysis`), but could later depend
-  on `mutsu-syntax` for the parts that only parse.
+- Literals are converted to `Value`s once, at constant-pool emission; host-built trees keep
+  carrying `Value`s at the same cost through `HostValue`; compiled bodies stay on the node. Run
+  time should not change, and slices 3 and 4 have to show that with callgrind before they merge.
+  Precompiled caches are invalidated once (slice 3).
+- The syntax crate compiles in parallel and is cached separately: an edit in the runtime no longer
+  rebuilds the parser. An edit in the parser still rebuilds everything above it.
+- `mutsu` gains a small amount of unsafe code (the `HostValue` / `HostSlot` casts), confined to one
+  module with the invariant "only `mutsu` installs the vtable and only its types are stored".
+- ADR-20842 D5's publication question becomes easier: the syntax crate is a natural first crate to
+  publish, though publication remains a separate decision.
+- The language server keeps linking `mutsu` (it needs `mutsu::analysis`), but could later depend on
+  `mutsu-syntax` for the parts that only parse.
 
 ## 4. Alternatives considered
 
 - **A Cargo feature `parser-only` on `mutsu`.** It is what was asked for literally. A feature can
-  drop code, but the parser names `Value`, the GC and the runtime directly (§1), so a
+  drop code, but the parser names `Value`, the GC, compiled code and the runtime directly (§1), so a
   feature-gated build would either not compile or keep most of the interpreter. Removing those
-  edges is the same work as D1-D4, and a crate boundary keeps them removed where a feature would
-  rot unless CI built it separately. Rejected in favour of the crate.
-- **Keep the external command (#20733) only.** Smallest maintenance surface and fail-safe
-  against panics, but does not fit cccc's adapter model, which the requester maintains.
-- **Ask embedders to link `mutsu` and rely on the linker to drop the rest.** Parse paths reach
-  the interpreter through BEGIN-time evaluation and exceptions, so dead-code elimination keeps
-  most of it (the 32 MB measured on #20734 is with this).
-- **Move RakuAST in the first crate.** It is the shape #20733 used, but its `Value`s would make
-  the first crate wait for the largest group. Staged as D5 instead.
+  edges is the same work as D1-D6, and a crate boundary keeps them removed where a feature would rot
+  unless CI built it separately. Rejected in favour of the crate.
+- **Stop the crate before RakuAST** (output a pre-`finish_unit` tree, turn the 83 mid-parse calls
+  into hooks). Rejected in D5: the hooks would be as many as the calls, the output would be an
+  intermediate shape, and it would contradict ADR-10723.
+- **Keep `Value` in the AST behind a generic parameter** (`Expr<V>`). Avoids the vtable, but makes
+  every AST type and the ~1M lines that name them generic. Rejected.
+- **Keep the external command (#20733) only.** Smallest maintenance surface and fail-safe against
+  panics, but does not fit cccc's adapter model, which the requester maintains.
+- **Ask embedders to link `mutsu` and rely on the linker to drop the rest.** Parse paths reach the
+  interpreter through BEGIN-time evaluation and exceptions, so dead-code elimination keeps most of
+  it (the 32 MB measured on #20734 is with this).
 - **A stable facade (`fn(&str) -> Json`) instead of exposing the AST.** Rejected for now for the
-  same reason as in ADR-20842: the requester accepts an unstable API, and a JSON dump (#20733) is
-  still offered on top of the crate after D5.
+  same reason as in ADR-20842: the requester accepts an unstable API; the JSON dump is still part
+  of D9.
 
 ## 5. Open questions
 
-- Which tree cccc wants to consume first: the internal AST through `ast_visit` (available after
-  slice 6) or the RakuAST JSON (after slice 7). This decides whether slice 7 is urgent.
+- Which tree cccc wants to consume (internal AST through `ast_visit`, or RakuAST / JSON). Both
+  arrive in slice 8; the answer decides which one gets documented and tested first.
 - Whether `mutsu-syntax` gets its own `0.x` version (ties into ADR-20842 §5).
-- Whether `Literal` should be the same type the compiler's constant pool keys on, or only the
-  parser's output.
+- For `NodeOrigin`'s runtime facts, `HostValue` on the node or a side table in `mutsu`: decided in
+  slice 7 by measurement.
