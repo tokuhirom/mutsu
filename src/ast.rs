@@ -4228,15 +4228,19 @@ impl Expr {
 }
 
 pub(crate) fn has_var_decl(stmts: &[Stmt], name: &str) -> bool {
-    for stmt in stmts {
-        match stmt {
-            Stmt::VarDecl {
-                name: decl_name, ..
-            } if decl_name == name => return true,
-            // A grouped declaration (`my ($a, $b) = ...`) declares its
-            // variables in this same scope.
-            sequence!(inner) if has_var_decl(inner, name) => return true,
-            _ => {}
+    // A grouped declaration (`my ($a, $b) = ...`) is a statement group whose
+    // declarations are in this same scope: look into the groups too, with
+    // an explicit stack of statement lists.
+    let mut pending: Vec<&[Stmt]> = vec![stmts];
+    while let Some(list) = pending.pop() {
+        for stmt in list {
+            match stmt {
+                Stmt::VarDecl {
+                    name: decl_name, ..
+                } if decl_name == name => return true,
+                sequence!(inner) => pending.push(inner),
+                _ => {}
+            }
         }
     }
     false
