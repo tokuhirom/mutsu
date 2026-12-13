@@ -321,12 +321,20 @@ impl Interpreter {
             {
                 return Ok(target);
             }
+            // A `&` name a routine declaration (`sub h {}`) or a readonly
+            // parameter (`sub f(&cb)`) bound has no container: `.VAR` is the
+            // routine itself (rakudo). A `my &f` variable is a `Scalar` whose
+            // `.of` is `Callable` (#21610).
+            let code_var = target_var.starts_with('&');
+            if code_var
+                && (!self.env.contains_key(target_var) || self.readonly_kind(target_var).is_some())
+            {
+                return Ok(target);
+            }
             let class_name = if target_var.starts_with('@') {
                 "Array"
             } else if target_var.starts_with('%') {
                 "Hash"
-            } else if target_var.starts_with('&') {
-                "Sub"
             } else {
                 // A native-typed lexical's container is a native reference.
                 self.var_type_constraint(target_var)
@@ -367,6 +375,8 @@ impl Interpreter {
             } else if let Some(tc) = self.var_type_constraint(target_var).or_else(|| bound_of.clone())
             {
                 Value::package(Symbol::intern(&tc))
+            } else if code_var {
+                Value::package(crate::sym!("Callable"))
             } else if matches!(target_var, "$/" | "$!" | "/" | "!") {
                 // The match/error special vars default to Nil, not Any
                 // (S02-types/nil.t: `$/.VAR.default === Nil`).
@@ -390,6 +400,8 @@ impl Interpreter {
             // it is `:=`-bound to (`my $y := $typed`; #18764), Mu otherwise.
             let of_val = if let Some(tc) = self.var_type_constraint(target_var).or(bound_of) {
                 Value::package(Symbol::intern(&tc))
+            } else if code_var {
+                Value::package(crate::sym!("Callable"))
             } else {
                 Value::package(Symbol::intern("Mu"))
             };
