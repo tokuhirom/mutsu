@@ -717,6 +717,19 @@ impl Interpreter {
             })
             .unwrap_or_default();
         table.retain(|(name, _)| !is_type(name));
+        // An exported enum's values are listed under their bare names, like a
+        // scalar `$x` (`x`); they are terms of the importer, so they get the
+        // term key a sigil-less constant is listed under (`\K`).
+        for (name, _) in &mut table {
+            let bare = !name.starts_with(['$', '@', '%', '\\']);
+            if bare
+                && self
+                    .exported_var_value(module, name)
+                    .is_some_and(|value| matches!(value.view(), ValueView::Enum { .. }))
+            {
+                *name = crate::term_names::term_key(name);
+            }
+        }
         table.sort();
         let mut hook: Vec<String> = self
             .parse_time_hook_keys(module, site)
