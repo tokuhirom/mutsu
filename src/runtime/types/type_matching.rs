@@ -2546,8 +2546,12 @@ impl Interpreter {
             } else if Self::type_matches(constraint, cn)
                 // A type minted under an earlier type's name is a different
                 // type: the demangled name is not its identity (#14711).
+                // Neither is a registered type that the constraint names by
+                // that spelling: a block's `my class K` instance is no
+                // instance of the unit's package `class K` (#21834).
                 || (!crate::runtime::metamodel_new_type::is_minted_type_name(cn)
-                    && Self::type_matches(constraint, &shown))
+                    && Self::type_matches(constraint, &shown)
+                    && !self.names_other_registered_type(constraint, cn))
             {
                 return true;
             }
