@@ -2,7 +2,7 @@
 
 - **Status**: Accepted (maintainer decision 2026-12-13; proposed 2026-12-13). Q1 is decided as
   recommended: the acceptance condition is rakudo's ratio, and 25% stays a stretch goal.
-  Amendment 1 (§7, proposed 2026-12-13) corrects §1's cost split (the two blocks overlap, and the
+  Amendment 1 (§7, accepted 2026-12-13 by maintainer decision) corrects §1's cost split (the two blocks overlap, and the
   per-body figure is wrong) and reorders §2.5.
 
 ## 1. Context
@@ -250,7 +250,7 @@ skill. #17640 closes only on its stated goal.
 
 ## 7. Amendments
 
-### Amendment 1 (proposed 2026-12-13): the "LTM NFA" block is mostly rule parsing
+### Amendment 1 (accepted 2026-12-13, maintainer decision): the "LTM NFA" block is mostly rule parsing
 
 **What was wrong.** §1's two blocks overlap. The ~134M counted under LTM NFAs included the
 rule-body parses that the NFA-adjacent call resolution triggers, which block 1 counts as well.
