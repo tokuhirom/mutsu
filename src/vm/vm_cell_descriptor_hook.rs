@@ -86,8 +86,11 @@ impl Interpreter {
         slot: Option<u32>,
         name: &str,
     ) {
-        // Scalars are keyed sigil-less.
-        if name.starts_with(['@', '%', '&']) || !crate::env::is_plain_user_lexical(name) {
+        // Scalars are keyed sigil-less; a `&` variable is a Scalar container
+        // too, including the static cell the BEGIN prologue lifts it into.
+        if name.starts_with(['@', '%'])
+            || (!name.starts_with('&') && !crate::env::is_plain_user_lexical(name))
+        {
             return;
         }
         let Some(idx) = self.resolve_local_slot(code, slot, name) else {
