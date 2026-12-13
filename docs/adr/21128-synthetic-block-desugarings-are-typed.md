@@ -336,3 +336,26 @@ declaration. Before this, `my $y += 1 if 0` left `$y` declared only inside the `
 `Nil` instead of `(Any)`. Under `for`, `my $y += $_ if $_ > 1 for 1..4` re-declared `$y` on every
 iteration, giving 4 instead of 9. The phaser flattening, the `for`-modifier hoist and the generic
 expression arm of `compile_block_stmt_value` name the variant beside the plain sequence.
+
+### 6.11 Slice 10: the package header is `Stmt::PackageHeaderGroup`
+
+A package-like declaration with a header (`class C:ver<1.0> is export { }`) lowers to
+`Stmt::PackageHeaderGroup(Vec<Stmt>)`: the `__MUTSU_SET_META__` setters, the declaration, then
+the `__MUTSU_EXPORT_TYPE__` registration. It is built only by `ast::package_header::wrap`. The
+module's own readers (`declaration`, `declaration_mut`, `unwrap`) match the variant. They matched
+any `SyntheticBlock` holding a type declaration before. The readers outside `src/ast` that
+recognized the pair by its contents now ask the module:
+
+- `begin_prologue::is_begin_time_stmt`: a header group is begin-time when its declaration is.
+- the stub reorder in `helpers_ast_utils`: an intervening type declaration is
+  `package_header::declaration(s)`.
+- `package_body::has_runtime_part` mirrors `split_package_decl`, which splits any
+  `ast::sequence!` member by member. It now matches `sequence!` too, so it no longer names
+  `SyntheticBlock` or one typed group.
+
+The phaser flattening and the generic expression arm of `compile_block_stmt_value` name the
+variant beside the plain sequence.
+
+Temporary checks panicked when any of these readers met a plain `SyntheticBlock` that it would
+have read before. They ran over every `t/` file and the whitelisted roast, and found nothing.
+`synthetic-block-consumers` is 24.
