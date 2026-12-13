@@ -2172,16 +2172,7 @@ impl Interpreter {
                                 attr_name,
                                 attr.sigil,
                             );
-                            let attr_val = attrs.get(key);
-                            // The pre-BUILD seed for an unset untyped
-                            // attribute is the Any type object, not Nil.
-                            let is_set =
-                                !matches!(attr_val.map(Value::view), Some(ValueView::Nil) | None)
-                                    && !matches!(
-                                        attr_val.map(Value::view),
-                                        Some(ValueView::Package(n)) if n == crate::sym!("Any")
-                                    );
-                            if !is_set {
+                            if self.required_attr_unset_after_build(class_key, &attrs, attr_name, key, &build_writes) {
                                 let attr_full_name = format!("{}!{}", attr.sigil, attr_name);
                                 return Err(RuntimeError::attribute_required(
                                     &attr_full_name,
