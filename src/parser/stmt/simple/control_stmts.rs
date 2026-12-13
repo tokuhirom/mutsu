@@ -329,7 +329,13 @@ pub(crate) fn die_stmt(input: &str) -> PResult<'_, Stmt> {
         && !ws(after_first).is_ok_and(|(r, _)| r.starts_with(','))
     {
         Expr::Grouped(Box::new(expr))
-    } else if matches!(&expr, Expr::Unary { op: crate::token_kind::TokenKind::Pipe, .. }) {
+    } else if matches!(
+        &expr,
+        Expr::Unary {
+            op: crate::token_kind::TokenKind::Pipe,
+            ..
+        }
+    ) {
         // `die |@parts` slips its elements in as separate arguments, so it is
         // the comma form (`die "a", "b"`, joined), not one List argument
         // (`die @parts`, spaced) (#21719).
