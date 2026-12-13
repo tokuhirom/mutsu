@@ -331,10 +331,22 @@ say arr(); say arr();
 closure body and an `INIT` phaser) and `t/control/begin-nested-typed-container.t` (1 test) pin
 that sharing, and the clone-every-entry rule failed all 7.
 
-D4 already showed the same rule from the other side: from the second entry on, rakudo's entry
-and the BEGIN-time closure push into one Array. rakudo clones only on the **first** entry, and
-only when a BEGIN-time closure captured the variable and the entry touches the variable before
-that closure runs (rows D2 and D4's first iteration).
+D4 shows the same sharing from the other side: from the second entry on, rakudo's entry and the
+BEGIN-time closure push into one Array. rakudo clones only on the **first** entry, and only when
+all of these hold: a BEGIN-time closure captured the variable, the `BEGIN` itself did not touch
+the variable, and the entry touches the variable before that closure runs (rows D2 and D4's
+first iteration). The first entry's own writes then go into the clone, so the static Array the
+later entries share holds only the closure's pushes. Measured on raku 2026.11 (`my $c;` ahead of
+each):
+
+| Code | raku |
+|---|---|
+| `{ my @w; BEGIN { $c = { @w.push(5) } }; say @w; $c(); say @w }` | `[] / []` |
+| `for 1..3 { my @w; BEGIN { $c = { @w.push(5) } }; print @w.raku; $c(); @w.push(1); say @w.raku }` | `[][1] / [5][5, 5, 1] / [5, 5, 1][5, 5, 1, 5, 1]` |
+| `sub f { my @w; BEGIN { $c = { @w.push(5) } }; print @w.raku; $c(); say @w.raku }; f() for 1..3` | `[][] / [5][5, 5] / [5, 5][5, 5, 5]` |
+| `for 1..3 { my @w; BEGIN { @w.push(0); $c = { @w.push(5) } }; print @w.raku; $c(); say @w.raku }` | `[0][0, 5] / [0, 5][0, 5, 5] / [0, 5, 5][0, 5, 5, 5]` |
+
+The last row, where the `BEGIN` touches `@w` itself, shares from the first entry.
 
 ### Decision
 
@@ -344,14 +356,30 @@ that closure runs (rows D2 and D4's first iteration).
   rebinds the name (`@w := <container>`) binds the cell back to that container (the lifted body's
   copy-out binds instead of assigning), so the closure and every entry share one Array or Hash.
   This is §2's "the cell is the closure's container" step, kept.
-- Rows D, D1, D3 and U match rakudo with this rule.
-- The two shapes left are recorded as rakudo divergence C23 in `docs/rakudo-divergences.md`:
-  D2 (`my @w; BEGIN { $c = { @w.push(5) } }; say @w; $c(); say @w`: raku `[] []`, mutsu `[] [5]`)
-  and D4's first iteration (raku `[] [1]`, mutsu `[] [5, 1]`). Both need a closure made in a
-  `BEGIN` and a touch of the variable before that closure runs, on the scope's first entry. This
-  replaces §6's divergence for D4's later entries, which now match rakudo.
-- The close condition of §5 becomes: every row of §1 except D2 and D4's first iteration matches
-  `raku`, and C23 records those two.
+- Rows D, D1, D3 and U match rakudo with this rule, and so does the table's last row (a `BEGIN`
+  that touches the variable itself).
+- What is left is the first entry when rakudo clones (the condition above), recorded as rakudo
+  divergence C23 in `docs/rakudo-divergences.md`. On mutsu that entry shares the static
+  container, so it sees the closure's pushes, and its own writes stay in the static container
+  for every later entry. Measured on the implementation branch (fix/21236-lazy-static-vivify),
+  for the table's first three rows: `[] / [5]`; `[][5, 1] / [5, 1][5, 1, 5, 1] / [5, 1, 5, 1][5,
+  1, 5, 1, 5, 1]` (every iteration differs, through the first one's `push(1)`); `[][5] /
+  [5][5, 5] / [5, 5][5, 5, 5]` (only the first call differs). This replaces §6's divergence for
+  D4's later entries.
+- The close condition of §5 becomes: every row of §1 except D2 and D4 matches `raku`, and C23
+  records the first-entry clone.
+
+### Alternatives
+
+**Clone on the first entry only, as rakudo does.** Mark the cell "first entry pending" when the
+`BEGIN` made a closure over the variable without touching it, have the first entry refresh the
+variable with a clone at its first touch (the scalar flag mechanism) and clear the mark, and bind
+every later entry. That reproduces every row above. It is not taken now because the prologue
+cannot tell the two kinds of `BEGIN` apart: a parse-time `BEGIN` reaches the lift only as its
+replay, which binds every variable it reached (`@w := <container>`), whether its body touched the
+variable or only a closure did. The parse-time run would have to record, per variable, whether
+the body touches it outside a closure, and carry that to the replay. That is follow-up work for
+the remaining divergence ([#21798](https://github.com/tokuhirom/mutsu/issues/21798)), not a reason to keep clone-every-entry.
 
 ### Not covered here
 

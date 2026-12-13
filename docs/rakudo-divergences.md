@@ -748,9 +748,10 @@ the native attribute case differs. Both agree that the attribute is an
 
 ### C23. An `@`/`%` a BEGIN-time closure captured is shared from the first entry
 
-When a closure made in a nested `BEGIN` captures an `@`/`%` of the scope, rakudo gives the
-scope's first entry a clone of the static container if the entry touches the variable before
-the closure runs, and the static container itself on every later entry. mutsu binds every entry,
+When a closure made in a nested `BEGIN` captures an `@`/`%` of the scope and the `BEGIN` itself
+does not touch the variable, rakudo gives the scope's first entry a clone of the static container
+if that entry touches the variable before the closure runs. Every later entry, and every entry
+when the `BEGIN` touches the variable itself, gets the static container. mutsu binds every entry,
 the first included, to the static container (#10333), which the closure holds too.
 
 ```raku
@@ -759,17 +760,18 @@ my $c;
 ```
 
 - raku: `[]` then `[]`.
-- mutsu: `[]` then `[5]`.
+- mutsu (after the ADR-21236 implementation): `[]` then `[5]`.
 
-In a loop (`for 1..3 { my @w; BEGIN { $c = { @w.push(5) } }; print @w.raku; $c(); @w.push(1);
-say @w.raku }`) only the first iteration differs: raku `[][1]`, mutsu `[][5, 1]`; later
-iterations print the same on both.
+The first entry's writes stay in the static container, so in a loop every iteration differs
+(`for 1..3 { my @w; BEGIN { $c = { @w.push(5) } }; print @w.raku; $c(); @w.push(1); say @w.raku }`:
+raku `[][1] / [5][5, 5, 1] / ...`, mutsu `[][5, 1] / [5, 1][5, 1, 5, 1] / ...`), while a sub
+whose first call does not write differs only in that call (`[][]` against `[][5]`).
 
-- Reason: rakudo artefact. Which entry gets a clone depends on whether a BEGIN-time closure
-  exists and on the order of the first entry's touch, which neither roast nor raku-doc specifies;
-  one rule for every entry keeps the sharing that `my @a; BEGIN @a.push(1)` relies on.
+- Reason: the prologue cannot yet tell a `BEGIN` that only made a closure from one that touched
+  the variable (ADR-21236 amendment, Alternatives); one rule for every entry keeps the sharing
+  that `my @a; BEGIN @a.push(1)` relies on. To be removed when the first-entry clone lands.
 - Refs: [ADR-21236](adr/21236-lazy-vivification-of-a-scope-variable-from-its-static-cell.md)
-  (amendment 2026-12-13), [#21236](https://github.com/tokuhirom/mutsu/issues/21236),
+  (amendment 2026-12-13), [#21236](https://github.com/tokuhirom/mutsu/issues/21236), [#21798](https://github.com/tokuhirom/mutsu/issues/21798),
   [#10333](https://github.com/tokuhirom/mutsu/issues/10333).
 
 ## D. Implementation identity
