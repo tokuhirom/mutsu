@@ -1011,6 +1011,11 @@ export, a stash loop's variables): harmless bindings of `Any`, kept for now.
 Replacing the scan's list outright needs the loaded unit to report enum
 values and declaring packages first.
 
+The export table lists an exported enum's values under their bare names, as
+it lists a scalar `$x` (`x`). The loaded entries give a bare name whose
+exported value is an enum value the term key (`\K`), so the block binds it
+as a term and not as a `$` scalar (a follow-up to #21997).
+
 A module unit's mainline compile and its cache validation still read the
 canonical scans (`CanonicalScans`, ADR-11756 §2.2), so the compile cache's
 `BlockImportedVars` answer is unchanged there.
