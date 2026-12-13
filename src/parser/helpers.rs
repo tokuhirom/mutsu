@@ -1,5 +1,5 @@
 use super::parse_result::{PError, PResult, take_while_opt, take_while1};
-pub(crate) use crate::source_comments::matching_bracket;
+pub(crate) use crate::source_comments::{matching_bracket, skip_bracketed_comment};
 use unicode_normalization::UnicodeNormalization;
 
 /// Skip whitespace, line comments (`#` to end of line), and Pod blocks.
@@ -202,15 +202,6 @@ fn ws_inner_with_bol(input: &str, bol: bool) -> PResult<'_, ()> {
         super::primary::trivia_runs::note(input, rest);
     }
     Ok((rest, ()))
-}
-
-/// Skip a bracketed comment — ``#`{ ... }`` or a declarator block `#|{ ... }`
-/// / `#={ ... }` — returning the input after it, or `None` when `input` does
-/// not start with one that closes. Rakudo's regex whitespace is the main
-/// language's `ws`, so the regex scanners skip comments with this too.
-// Cost: O(n), n = length of the comment.
-pub(crate) fn skip_bracketed_comment(input: &str) -> Option<&str> {
-    skip_embedded_comment(input).or_else(|| skip_declarator_doc_comment(input))
 }
 
 /// Skip a declarator documentation comment.
@@ -672,12 +663,12 @@ pub(super) fn skip_balanced_parens(input: &str) -> &str {
 pub(super) fn trait_angle_arg_expr(arg: &str) -> crate::ast::Expr {
     let words = split_angle_words(arg);
     if words.len() <= 1 {
-        return crate::ast::Expr::Literal(crate::value::Value::str(arg.to_string()));
+        return crate::ast::Expr::Literal(crate::ast::Literal::str(arg.to_string()));
     }
     crate::ast::Expr::ArrayLiteral(
         words
             .into_iter()
-            .map(|w| crate::ast::Expr::Literal(crate::value::Value::str(w.to_string())))
+            .map(|w| crate::ast::Expr::Literal(crate::ast::Literal::str(w.to_string())))
             .collect(),
     )
 }

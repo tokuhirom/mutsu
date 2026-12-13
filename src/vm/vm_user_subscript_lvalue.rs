@@ -58,7 +58,12 @@ impl Interpreter {
         // can decide the element, so the probe below (which runs a read
         // candidate) must not run: it called NativeCall's `AT-POS` reader on
         // every `CArray` store before the store itself.
-        if !self.has_assign_form_postcircumfix(op_name) {
+        // Without a user `proto`, CORE's assignment candidates win over any
+        // user candidate that would delegate this way (#21815): the store is
+        // CORE's, or a plain assignment form's.
+        if !self.has_assign_form_postcircumfix(op_name)
+            || self.core_subscript_candidates_compete(op_name)
+        {
             return Ok(());
         }
         let Some(target) = target_slot

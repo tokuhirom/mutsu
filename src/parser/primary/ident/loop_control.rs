@@ -200,7 +200,7 @@ fn static_non_label_arg_types(args: &[Expr]) -> Option<Vec<String>> {
                         | ValueView::Bool(_)
                 ) =>
             {
-                Some(crate::value::what_type_name(v))
+                Some(crate::value::what_type_name(v.value()))
             }
             _ => None,
         })

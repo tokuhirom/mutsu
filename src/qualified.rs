@@ -183,6 +183,7 @@ mod flags {
     pub(super) const PACKAGE_HASH: u8 = 1 << 4;
 
     // Cost: O(1) on a hit (one atomic load from a symbol-indexed table).
+    #[inline]
     pub(super) fn of(sym: Symbol) -> u8 {
         // Process-global and lock-free: the classification is a pure function
         // of the text, so one table serves every thread, and a hit is one
@@ -239,6 +240,9 @@ mod flags {
 }
 
 /// Whether `name` carries a `::` qualifier, decided once per symbol.
+// Inlined: every routine-frame push asks, and the call itself cost more than
+// the memo load it wraps.
+#[inline]
 pub(crate) fn is_qualified(name: Symbol) -> bool {
     flags::of(name) & flags::QUALIFIED != 0
 }

@@ -817,15 +817,19 @@ impl Compiler {
                     name: Symbol::intern("new"),
                     args: vec![
                         Expr::Binary {
-                            left: Box::new(Expr::Literal(Value::str("type".to_string()))),
+                            left: Box::new(Expr::Literal(crate::ast::Literal::str(
+                                "type".to_string(),
+                            ))),
                             op: TokenKind::FatArrow,
                             right: Box::new(Expr::BareWord("Array".to_string())),
                             form: Default::default(),
                         },
                         Expr::Binary {
-                            left: Box::new(Expr::Literal(Value::str("message".to_string()))),
+                            left: Box::new(Expr::Literal(crate::ast::Literal::str(
+                                "message".to_string(),
+                            ))),
                             op: TokenKind::FatArrow,
-                            right: Box::new(Expr::Literal(Value::str(
+                            right: Box::new(Expr::Literal(crate::ast::Literal::str(
                                 "Cannot bind to Array slice".to_string(),
                             ))),
                             form: Default::default(),
@@ -849,7 +853,7 @@ impl Compiler {
                     target: Box::new(Expr::Var("_".to_string())),
                     name: Symbol::intern("subst"),
                     args: vec![
-                        Expr::Literal(Value::regex(pattern)),
+                        Expr::Literal(crate::ast::Literal::from(Value::regex(pattern))),
                         Expr::AnonSub {
                             body: vec![Stmt::Expr(value.clone())],
                             is_rw: false,

@@ -3,7 +3,7 @@ use Test;
 # `push`/`append`/`unshift`/`prepend` on a method call that is not an
 # attribute accessor push into what the method returns (#20445).
 
-plan 9;
+plan 12;
 
 "a" ~~ /a/;
 make [7];
@@ -48,3 +48,15 @@ class M { has @.a; method view { @!a } }
 my $m = M.new(a => [1]);
 push $m.view, 5;
 is-deeply $m.a.List, (1, 5), 'a method returning the attribute array shares it';
+
+# The accessor's invocant may itself be a method call's result (#21973, the
+# shape of Intl::BCP47's `push @keys.tail.types, $tag`).
+class K { has @.types; has %.h }
+my @k = K.new;
+push @k.tail.types, 1, 2;
+unshift @k.first.types, 0;
+is-deeply @k[0].types.List, (0, 1, 2), 'push/unshift through @k.tail / @k.first';
+append @k.head.types, (3, 4);
+is-deeply @k[0].types.List, (0, 1, 2, 3, 4), 'append through @k.head';
+push @k.tail.h, (a => 1);
+is-deeply @k[0].h, {a => 1}, 'push a pair into a hash attribute';

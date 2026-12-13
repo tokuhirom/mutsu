@@ -63,8 +63,6 @@ impl Interpreter {
         self.threads.shared_vars_active = true;
         let mut cloned = Self {
             types: self.types.fork_for_thread(),
-            literal_native_args: 0,
-            static_call_args: StaticCallSite::default(),
             env: flat_env.unwrap_or_else(|| self.env.clone()),
             io: self.io.fork_for_thread(),
             control: self.control.fork_for_thread(),
@@ -84,7 +82,6 @@ impl Interpreter {
             pending_skip_constraint_recheck: false,
             pending_raw_invocant: None,
             pending_call_arg_source_slots: rustc_hash::FxHashMap::default(),
-            pending_rw_writeback_slots: super::rw_writeback_slots::RwWritebackSlots::new(),
             test_pending_callsite_line: None,
             nqp_arg_scratch: Vec::new(),
             cur_source_line: 1,
@@ -97,17 +94,11 @@ impl Interpreter {
             block_scope_depth: self.block_scope_depth,
             regex_state: self.regex_state.fork_for_thread(),
             caches: self.caches.fork_for_thread(),
-            pending_eval_context_routine: None,
-            pending_runtime_name_writes: Vec::new(),
             threads: self.threads.fork_for_thread(),
             lexicals: self.lexicals.fork_for_thread(),
             in_lvalue_assignment: false,
             rw_return_context: false,
-            trait_mod_writeback_key: None,
-            trait_mod_writeback_value: None,
-            trait_mod_attr_writeback_value: None,
             raku_cycle_guards: self.raku_cycle_guards.fork_for_thread(),
-            pending_local_updates: Vec::new(),
 
             // Merged VM execution registers (CP-3 collapse): a thread clone starts
             // with fresh per-execution registers, exactly as the former
@@ -124,21 +115,18 @@ impl Interpreter {
             handler_fns_snapshot: None,
             current_code: 0,
             numeric_op_site: (0, 0),
-            carrier_writes: None,
             resume_ip: None,
             #[cfg(feature = "jit")]
             jit_error: None,
             mark_ctx: Box::default(),
             array_share_active: false,
-            pending_rw_writeback_sources: Vec::new(),
-            pending_caller_var_writeback: rustc_hash::FxHashSet::default(),
             local_bind_pairs: Vec::new(),
+            coherence: Default::default(),
             rw_param_rebinds: Vec::new(),
             call_ic: [crate::opcode::CallIcSlot::EMPTY; crate::opcode::CALL_IC_WAYS],
             pos_light_ic_epoch: 1,
             outer_scope_locals: Vec::new(),
             enter_result_stack: Vec::new(),
-            pending_alias_bind_names: Vec::new(),
             nested_run_depth: 0,
         };
         // Raku gives each start block fresh $/ and $! (they are lexically scoped).

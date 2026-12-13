@@ -192,7 +192,7 @@ impl Interpreter {
                 (Some(Stmt::Expr(Expr::Literal(lit))), None)
                     if matches!(lit.view(), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) =>
                 {
-                    Some(lit.clone())
+                    Some(crate::value::Value::from(lit.clone()))
                 }
                 _ => None,
             };

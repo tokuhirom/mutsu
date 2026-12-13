@@ -310,3 +310,53 @@ impl Interpreter {
         )
     }
 }
+
+/// Calls whose receiver is not the value a method table row expects: a
+/// bareword that named no type, and the native `Pair` type object whose
+/// `.new` aliases its value argument.
+impl Interpreter {
+    /// The error of `.new` on a bareword that resolved to a `Str` because it
+    /// names no type, class or built-in (`Foo.new` with no `Foo`): the
+    /// program tried to instantiate a nonexistent class.
+    // Cost: O(1) unless it fires (then the type-name suggestions).
+    pub(crate) fn undeclared_type_new_error(
+        &mut self,
+        method: &str,
+        target: &Value,
+        target_name: &str,
+    ) -> Option<RuntimeError> {
+        if method != "new" {
+            return None;
+        }
+        let ValueView::Str(s) = target.view() else {
+            return None;
+        };
+        if **s != target_name
+            || !target_name
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_uppercase())
+            || self.has_type(target_name)
+            || Self::is_builtin_type(target_name)
+            || self.has_class(target_name)
+        {
+            return None;
+        }
+        let suggestions = self.suggest_type_names(target_name);
+        Some(RuntimeError::undeclared_type_symbols(
+            target_name,
+            format!("Undeclared name:\n    {} used at line 1", target_name),
+            suggestions,
+        ))
+    }
+
+    /// Whether the call is the native `Pair.new` (no user `Pair.new`
+    /// shadows it), whose value argument compiled as a `VarRef` is boxed into
+    /// a shared cell so the built Pair's value aliases the variable.
+    // Cost: O(1).
+    pub(crate) fn constructs_native_pair(&mut self, method: &str, target: &Value) -> bool {
+        method == "new"
+            && matches!(target.view(), ValueView::Package(cn) if cn == crate::sym!("Pair"))
+            && !self.has_user_method("Pair", "new")
+    }
+}

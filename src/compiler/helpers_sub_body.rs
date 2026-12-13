@@ -174,7 +174,7 @@ impl Compiler {
                     value: Some(e),
                     ..
                 } => Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::str(name.clone()))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(name.clone()))),
                     op: crate::token_kind::TokenKind::FatArrow,
                     right: Box::new(e.clone()),
                     form: Default::default(),
@@ -182,9 +182,9 @@ impl Compiler {
                 crate::ast::CallArg::Named {
                     name, value: None, ..
                 } => Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::str(name.clone()))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(name.clone()))),
                     op: crate::token_kind::TokenKind::FatArrow,
-                    right: Box::new(Expr::Literal(Value::TRUE)),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::TRUE)),
                     form: Default::default(),
                 },
                 crate::ast::CallArg::Slip(e) => Expr::Unary {
@@ -475,7 +475,7 @@ impl Compiler {
             // Collect all ENTER phaser bodies for potential value production
             let mut enter_bodies: Vec<Vec<Stmt>> = Vec::new();
             // The routine's plain declarations exist before its ENTER phasers
-            // run, so a phaser may assign them (`is_bare_enter_hoistable_decl`).
+            // run, so a phaser may assign them (`is_enter_hoistable_decl`).
             let routine_has_enter = body.iter().any(|s| {
                 matches!(
                     s,
@@ -486,7 +486,7 @@ impl Compiler {
                 )
             });
             for stmt in body.iter() {
-                if routine_has_enter && Compiler::is_bare_enter_hoistable_decl(stmt) {
+                if routine_has_enter && Compiler::is_enter_hoistable_decl(stmt) {
                     sub_compiler.compile_stmt(stmt);
                     continue;
                 }
@@ -529,7 +529,7 @@ impl Compiler {
                 let is_last_enter = i == enter_bodies.len() - 1;
                 if is_last_enter && last_is_enter {
                     if enter_body.is_empty() {
-                        sub_compiler.compile_expr(&Expr::Literal(Value::NIL));
+                        sub_compiler.compile_expr(&Expr::Literal(crate::ast::Literal::NIL));
                     } else {
                         for (j, inner) in enter_body.iter().enumerate() {
                             if j == enter_body.len() - 1 {
@@ -539,7 +539,9 @@ impl Compiler {
                                     }
                                     _ => {
                                         sub_compiler.compile_stmt(inner);
-                                        sub_compiler.compile_expr(&Expr::Literal(Value::TRUE));
+                                        sub_compiler.compile_expr(&Expr::Literal(
+                                            crate::ast::Literal::TRUE,
+                                        ));
                                     }
                                 }
                             } else {
@@ -1038,8 +1040,8 @@ impl Compiler {
             // `Regex.Bool` against this block's topic, as a returned
             // `RegexLiteral` does. A regex merely stored in a variable
             // (`my $r := rx/.../`) keeps `Regex.Bool` dynamic.
-            let topic = self.regex_literal_topic_capture_for_rx(v);
-            self.compile_literal_constant_with_topic(v, topic);
+            let topic = self.regex_literal_topic_capture_for_rx(v.value());
+            self.compile_literal_constant_with_topic(v.value(), topic);
         } else {
             self.with_stmt_root(|c| c.compile_expr(expr));
             // A `.map` callback whose tail is a call (`{ { ...; $_ }($q) }`)
@@ -1756,7 +1758,7 @@ impl Compiler {
                 crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers)
                     .unwrap_or(usize::MAX);
             // The body's plain declarations exist before its ENTER phasers run
-            // (`is_bare_enter_hoistable_decl`).
+            // (`is_enter_hoistable_decl`).
             let closure_has_enter = body.iter().any(|s| {
                 matches!(
                     s,
@@ -1767,10 +1769,7 @@ impl Compiler {
                 )
             });
             if closure_has_enter {
-                for stmt in body
-                    .iter()
-                    .filter(|s| Compiler::is_bare_enter_hoistable_decl(s))
-                {
+                for stmt in body.iter().filter(|s| Compiler::is_enter_hoistable_decl(s)) {
                     sub_compiler.compile_stmt(stmt);
                 }
             }
@@ -1794,7 +1793,9 @@ impl Compiler {
                                         }),
                                         _ => {
                                             sub_compiler.compile_stmt(inner);
-                                            sub_compiler.compile_expr(&Expr::Literal(Value::TRUE));
+                                            sub_compiler.compile_expr(&Expr::Literal(
+                                                crate::ast::Literal::TRUE,
+                                            ));
                                         }
                                     }
                                 } else {
@@ -1818,7 +1819,7 @@ impl Compiler {
             // Body (excluding phasers)
             let body_stmts: Vec<&Stmt> = body
                 .iter()
-                .filter(|s| !(closure_has_enter && Compiler::is_bare_enter_hoistable_decl(s)))
+                .filter(|s| !(closure_has_enter && Compiler::is_enter_hoistable_decl(s)))
                 .filter(|s| {
                     !matches!(
                         s,

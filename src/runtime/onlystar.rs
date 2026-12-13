@@ -25,6 +25,7 @@ impl Interpreter {
         name: String,
         args: Vec<Value>,
         method_ctx: Option<ProtoMethodCtx>,
+        literal_native_args: u32,
     ) {
         let dispatch_token = self.next_dispatch_token();
         self.dispatch.proto_dispatch_stack.push(ProtoDispatchFrame {
@@ -35,6 +36,7 @@ impl Interpreter {
             method_depth: self.dispatch.method_call_depth,
             dispatcher: None,
             bodyless: false,
+            literal_native_args,
         });
         self.dispatch.capture_handoff = Some(dispatch_token);
     }
@@ -49,7 +51,7 @@ impl Interpreter {
         args: Vec<Value>,
         dispatcher: Value,
     ) {
-        self.push_proto_dispatch_frame(name, args, None);
+        self.push_proto_dispatch_frame(name, args, None, 0);
         if let Some(frame) = self.dispatch.proto_dispatch_stack.last_mut() {
             frame.dispatcher = Some(dispatcher);
         }

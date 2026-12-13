@@ -491,7 +491,7 @@ impl Interpreter {
     /// one dispatches.
     ///
     /// Cost: O(d), d = `::` segments of the current package.
-    fn trait_handler_packages(&mut self, name: &str) -> Vec<String> {
+    pub(super) fn trait_handler_packages(&mut self, name: &str) -> Vec<String> {
         let base_keys = self.fn_keys_for_base(name);
         let current = self.current_package();
         let mut found: Vec<String> = Vec::new();
@@ -747,10 +747,10 @@ impl Interpreter {
                 // registration_sub.rs) and store the captured Mixin as this
                 // attribute's meta-object, so the mixin's methods/values
                 // survive to `^attributes` (JSON::Name's `is json-name`).
-                let saved_wb_key = self.trait_mod_writeback_key.take();
-                self.trait_mod_writeback_key =
+                let saved_wb_key = self.types.trait_capture.key.take();
+                self.types.trait_capture.key =
                     Some(MetaNs::AttrTrait.owned_key_pair_for_strs(owner, attr_name_str));
-                let saved_attr_wb_value = self.trait_mod_attr_writeback_value.take();
+                let saved_attr_wb_value = self.types.trait_capture.attr_value.take();
                 let saved_pkg = self.current_package();
                 let mut call_result = Ok(Value::NIL);
                 for pkg in &dispatch_pkgs {
@@ -771,16 +771,16 @@ impl Interpreter {
                         break;
                     }
                 }
-                self.trait_mod_writeback_key = saved_wb_key;
+                self.types.trait_capture.key = saved_wb_key;
                 // The attribute's OWN resulting mixin (from `$attr does
                 // SomeRole` specifically, never from a `$class.HOW` mixin
                 // elsewhere in the same handler — see
-                // `trait_mod_attr_writeback_value`'s doc comment), cached as
+                // `TraitWritebackCapture::attr_value`'s doc comment), cached as
                 // this attribute's `^attributes` meta-object. Read before the
                 // `compose` hook call below, which can itself perform further
                 // `does` mixins and would otherwise overwrite this slot.
                 let attr_mixin_val = std::mem::replace(
-                    &mut self.trait_mod_attr_writeback_value,
+                    &mut self.types.trait_capture.attr_value,
                     saved_attr_wb_value,
                 );
                 // Store the attribute's own mixin BEFORE the `compose` hook
@@ -816,7 +816,7 @@ impl Interpreter {
                         ));
                     }
                 }
-                if let Some(mixin_val) = self.trait_mod_writeback_value.take() {
+                if let Some(mixin_val) = self.types.trait_capture.value.take() {
                     // Attribute traits may compose a role whose `compose`
                     // method edits the declaring class's method table. This
                     // is how AttrX::Lazy installs its lazy accessor: a role is

@@ -54,7 +54,7 @@ impl Interpreter {
             .iter()
             .map(|def| (def.name.resolve(), Arc::clone(def)))
             .collect();
-        match self.choose_best_matching_candidate(name, args, candidates) {
+        match self.choose_best_matching_candidate(name, args, candidates, &CallSite::none()) {
             Ok(Some(winner)) => MultiVerdict::Winner(winner),
             Ok(None) => MultiVerdict::Failed(self.protoless_no_match_error(name, pkg, defs, args)),
             Err(err) => MultiVerdict::Failed(err),

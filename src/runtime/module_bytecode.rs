@@ -150,6 +150,12 @@ pub(crate) struct MainlineParts<'a> {
 }
 
 impl ModuleCodeSlot {
+    /// [`compile_session::content_capture_session_id`] of this load.
+    // Cost: O(1).
+    pub(crate) fn capture_session_id(&self) -> u64 {
+        compile_session::content_capture_session_id(self.unit.unit_key, self.unit.occurrence)
+    }
+
     /// A slot for the load's unit, or `None` when the bytecode cache is off
     /// or the unit may not use it.
     // Cost: O(n) on a miss (the AST is encoded for the entry), O(g) on a

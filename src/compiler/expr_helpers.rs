@@ -742,7 +742,7 @@ impl Compiler {
         {
             self.compile_expr(&Expr::Index {
                 target: Box::new(Expr::Var("/".to_string())),
-                index: Box::new(Expr::Literal(Value::int(n))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::int(n))),
                 is_positional: true,
                 spelling: Default::default(),
             });
@@ -1074,7 +1074,7 @@ impl Compiler {
     ) -> Option<std::sync::Arc<Vec<(Symbol, u32)>>> {
         for stmt in body {
             if let Stmt::Expr(Expr::Literal(v)) = stmt
-                && let Some(captures) = self.regex_literal_closure_captures(v)
+                && let Some(captures) = self.regex_literal_closure_captures(v.value())
             {
                 return Some(std::sync::Arc::new(captures));
             }
@@ -1135,7 +1135,7 @@ impl Compiler {
             let idx = self.code.add_constant(v.clone());
             self.code.emit(OpCode::LoadConst(idx));
         } else {
-            self.compile_expr(&Expr::Literal(v.clone()));
+            self.compile_expr(&Expr::Literal(crate::ast::Literal::from(v.clone())));
         }
     }
 

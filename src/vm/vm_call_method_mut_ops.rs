@@ -797,9 +797,7 @@ impl Interpreter {
             return Ok(());
         }
         Self::metarole_render_failure(method, &target)?;
-        if method == "raku"
-            && crate::builtins::methods_0arg::raku_repr::raku_scalar_itemized(&target)
-        {
+        if super::vm_render_guards::renders_itemized_raku(method, &target) {
             let rendered = self
                 .raku_repr_with_dispatch(&target)
                 .unwrap_or_else(|| crate::builtins::methods_0arg::raku_repr::raku_value(&target));
@@ -854,9 +852,7 @@ impl Interpreter {
         // shadowing user class, a rebound name) unwraps to the plain value —
         // identical to an untagged compile.
         let mut args = if has_varref {
-            let native_pair_new = method == "new"
-                && matches!(target.view(), ValueView::Package(cn) if cn == crate::sym!("Pair"))
-                && !self.has_user_method("Pair", "new");
+            let native_pair_new = self.constructs_native_pair(method, &target);
             args.into_iter()
                 .map(|a| match a.view() {
                     ValueView::VarRef { name, value, .. } => {
@@ -998,6 +994,15 @@ impl Interpreter {
         let target = if Self::renders_receiver_elements(method) && Self::holds_nested_proxy(&target)
         {
             loan_env!(self, resolve_proxies_in_value(&target))?
+        } else {
+            target
+        };
+        // A Junction argument's autothreading is decided by the receiver's
+        // candidates: a Proxy receiver is FETCHed first, as on `CallMethod`.
+        let target = if args.iter().any(Value::is_junction_value)
+            && Self::proxy_receiver_fetches(&target, method)
+        {
+            self.auto_fetch_proxy(&target)?
         } else {
             target
         };
@@ -1264,30 +1269,14 @@ impl Interpreter {
         // a closure built from it captures up to its frame root
         // (`layered_capture`), and the callee chains its own frame over it
         // (#12882).
-        // Detect calls on undeclared type names: when a BareWord resolved to a Str
-        // (because the name wasn't a known type/class), and .new() is called on it,
-        // this means the user tried to instantiate a nonexistent class.
-        if method == "new"
-            && let ValueView::Str(s) = target.view()
-            && **s == target_name
-            && target_name
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_uppercase())
-            && !self.has_type(target_name)
-            && !Self::is_builtin_type(target_name)
-            && !self.has_class(target_name)
-        {
+        // `.new` on a bareword that named no type (it resolved to a `Str`):
+        // the program tried to instantiate a nonexistent class.
+        if let Some(err) = self.undeclared_type_new_error(method, &target, target_name) {
             crate::vm::vm_stats::record_dispatch_entry_intercept(
                 "callmethodmut",
                 "undeclared-type-new",
             );
-            let suggestions = self.suggest_type_names(target_name);
-            return Err(RuntimeError::undeclared_type_symbols(
-                target_name,
-                format!("Undeclared name:\n    {} used at line 1", target_name),
-                suggestions,
-            ));
+            return Err(err);
         }
 
         // A binding more than one thread can reach: `Array`'s rows write to its
@@ -1559,7 +1548,9 @@ impl Interpreter {
                         // `BIND-POS` binds the element to the caller's variable
                         // (`self.BIND-POS($pos, $lval)`), so its row needs the
                         // call's argument sources, which a detached place has none of.
-                        let bound = if method == "BIND-POS" && modifier.is_none() {
+                        let bound = if crate::builtins::method_table::binds_argument_source(method)
+                            && modifier.is_none()
+                        {
                             let mut place = crate::builtins::method_table::ReceiverPlace::var_in(
                                 "", &storage, code,
                             )

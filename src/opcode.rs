@@ -5867,7 +5867,7 @@ impl DeclTraitArg {
         match self {
             DeclTraitArg::Literal(value) => Some(value),
             DeclTraitArg::Ast(expr) => match &**expr {
-                Expr::Literal(value) => Some(value),
+                Expr::Literal(value) => Some(value.value()),
                 _ => None,
             },
             DeclTraitArg::Compiled(_) => None,
@@ -5881,7 +5881,7 @@ impl DeclTraitArg {
     /// still-AST-walking paths produces one.
     pub(crate) fn as_expr(&self) -> Expr {
         match self {
-            DeclTraitArg::Literal(value) => Expr::Literal(value.clone()),
+            DeclTraitArg::Literal(value) => Expr::Literal(crate::ast::Literal::from(value.clone())),
             DeclTraitArg::Ast(expr) => (**expr).clone(),
             DeclTraitArg::Compiled(_) => {
                 unreachable!("DeclTraitArg::as_expr called on a Compiled chunk")
@@ -6006,6 +6006,11 @@ pub(crate) struct CompiledSubDeclPlan {
     /// top level, #17771): the registration binds it there and leaves the
     /// unit's operator gate alone (`runtime::block_operator_sets`).
     pub(crate) block_operator_set: Option<Symbol>,
+    /// Declared in a block of its unit's mainline (not at the unit's top
+    /// level, not in a routine or closure): a registration over a unit-level
+    /// routine of the same key is one a unit-level routine does not see
+    /// (ADR-20766, `runtime/block_routine_shadow.rs`).
+    pub(crate) mainline_block: bool,
     /// A frame-lexical routine the body also reads as a code object
     /// (`&name`). Each execution of the declaration then mints the callable
     /// identity a registration would have, so every `&name` read in one
@@ -6520,6 +6525,11 @@ pub(crate) struct CompiledClassDeclPlan {
     /// back to the default `Grammar` parent, which the parser adds only when
     /// no `is` clause is written (#21410).
     pub(crate) is_grammar: bool,
+    /// Declared in a block nested inside its code (`{ my class C { } }`),
+    /// not in the code's own top scope: a by-name lookup of a lexical type
+    /// before its declaration is reached considers only top-scope ones
+    /// (`Interpreter::running_code_lexical_type`, #22010).
+    pub(crate) in_nested_scope: bool,
     /// The export tags of an `is export` class published without an export statement
     /// (`ast::Stmt::ClassDecl::export_tags`).
     pub(crate) export_tags: Option<Vec<String>>,
@@ -7489,6 +7499,10 @@ const LOCAL_READ_PLAIN_AGGREGATE: u8 = 2;
 const LOCAL_READ_PLAIN_USER_ARRAY: u8 = 3;
 /// The `%` twin of [`LOCAL_READ_PLAIN_USER_ARRAY`].
 const LOCAL_READ_PLAIN_USER_HASH: u8 = 4;
+/// A plain scalar that is also a sigilless parameter sharing its name with a
+/// captured outer lexical (forced free var): `local_read_plain`, but not
+/// `local_read_front_plain`, since `GetLocal` reads such a slot deitemized.
+const LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW: u8 = 5;
 
 #[derive(Debug, Clone)]
 pub(crate) struct CompiledCode {
@@ -8570,6 +8584,12 @@ pub(crate) struct CompiledCode {
     /// consults it; the run-time env only knows names already declared.
     /// Empty unless the chunk calls `EVAL`.
     pub(crate) eval_scope_names: std::collections::HashSet<String>,
+    /// The lexicals that the routines around this chunk's `EVAL` calls declare
+    /// (their parameters and `my`s, and what routines further out declare).
+    /// The `EVAL`'d unit reads them as `routine_scoped_free`: a method's
+    /// parameter shadows a same-named class-body `my` there too (#21673).
+    /// Empty unless the chunk calls `EVAL` inside a routine.
+    pub(crate) eval_routine_scoped_names: Vec<Symbol>,
     /// `&name` reads (`GetCodeVar`, `CallOnCodeVar`) whose read site the
     /// compiler proved has NO `&name` lexical binding in scope -- no `my &name`,
     /// `&name` parameter or role `&name` type parameter in any scope it can
@@ -9646,6 +9666,7 @@ impl CompiledCode {
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
             eval_scope_names: std::collections::HashSet::new(),
+            eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
             bound_amp_reads: Vec::new(),
             needs_cell_free_vars: Vec::new(),
@@ -9760,6 +9781,19 @@ impl CompiledCode {
     /// runs on the single most frequent opcode in the VM, and the byte tests
     /// plus the attribute-key probe are a pure function of the chunk.
     pub(crate) fn local_read_plain(&self, idx: usize) -> bool {
+        matches!(
+            self.local_read_class(idx),
+            LOCAL_READ_PLAIN_SCALAR | LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW
+        )
+    }
+
+    /// [`Self::local_read_plain`], and also none of the arms `GetLocal`
+    /// runs *before* its scalar fast path applies by the slot alone: not a
+    /// slot frame's attribute read (an attribute slot is never plain) and not
+    /// a sigilless parameter shadowing a forced free var. The rest of that
+    /// fast path's conditions are runtime facts the caller checks (#20170).
+    // Cost: O(1) (memoized per chunk with `local_read_plain`).
+    pub(crate) fn local_read_front_plain(&self, idx: usize) -> bool {
         self.local_read_class(idx) == LOCAL_READ_PLAIN_SCALAR
     }
 
@@ -9819,6 +9853,13 @@ impl CompiledCode {
                             }
                         }
                         Some(b'@') | Some(b'%') => LOCAL_READ_PLAIN_AGGREGATE,
+                        _ if self.local_sym(i).is_some_and(|sym| {
+                            self.forced_free_var_syms.contains(&sym)
+                                && self.param_locals.contains(&sym)
+                        }) =>
+                        {
+                            LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW
+                        }
                         _ => LOCAL_READ_PLAIN_SCALAR,
                     }
                 })
@@ -14871,6 +14912,7 @@ impl CompiledCode {
             frame_lexical: None,
             frame_lexical_value: false,
             block_operator_set: None,
+            mainline_block: false,
             free_var_decl_slots: Vec::new(),
             hoist_seed_slots: Vec::new(),
             static_view_slots: Vec::new(),
@@ -15132,6 +15174,7 @@ impl CompiledCode {
             repr: repr.clone(),
             is_native: *is_native,
             is_grammar: *is_grammar,
+            in_nested_scope: false,
             export_tags: export_tags.clone(),
             declarator: marks.declarator.clone(),
             parent_spellings: marks.parent_spellings.clone(),

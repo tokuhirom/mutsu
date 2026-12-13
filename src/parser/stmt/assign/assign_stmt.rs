@@ -658,7 +658,7 @@ pub(in crate::parser) fn wrap_list_infix_left_operand(
         };
         operand = left;
     }
-    let value = std::mem::replace(operand, Expr::Literal(Value::NIL));
+    let value = std::mem::replace(operand, Expr::Literal(crate::ast::Literal::NIL));
     *operand = wrap(value);
     source
 }

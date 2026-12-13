@@ -275,6 +275,11 @@ pub(crate) struct MethodDef {
     /// candidate matching overlay these bindings so body reads and declaration-
     /// time parameter expressions resolve lexically.
     pub(crate) captured_env: Option<crate::env::Env>,
+    /// For a method of a lexical class declared in a routine, the cell its
+    /// capture lives in once the class is kept across entries (ADR-17639 D1).
+    /// When present it supersedes `captured_env`; read the capture through
+    /// [`MethodDef::capture_env`].
+    pub(crate) capture_cell: Option<std::sync::Arc<super::SiteCaptureCell>>,
     /// Source file the method body was declared in (None = main script or a
     /// synthetic/native method with no real source). Flows into the pushed
     /// `RoutineFrame::def_file` at call time (`push_method_routine_with_location`),
@@ -362,6 +367,12 @@ pub(crate) struct ProtoDispatchFrame {
     /// A `{*}`-only proto run with no body of its own: `current_code` at the
     /// dispatch is the caller's code, not a proto body's.
     pub(crate) bodyless: bool,
+    /// The proto call's literal-argument mask
+    /// ([`CallSite::literal_native_args`](crate::runtime::CallSite)), which
+    /// `{*}` re-dispatch ranks the candidates with: the `{*}` term is a call
+    /// of its own with no arguments, so it cannot hand the proto call's mask
+    /// on (ADR-21711 E1).
+    pub(crate) literal_native_args: u32,
 }
 
 /// The deferral chain of a `multi_dispatch_stack` frame: the candidates

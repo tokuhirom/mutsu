@@ -6,7 +6,6 @@ use super::enum_decl_traits::{parse_enum_trait_clauses, skip_trailing_enum_does_
 use super::take_while_opt;
 use crate::ast::{EnumVariantForm, Expr, Stmt};
 use crate::symbol::Symbol;
-use crate::value::Value;
 use crate::value::ValueView;
 
 mod static_names;
@@ -184,7 +183,10 @@ fn parse_double_angle_enum_variants(input: &str) -> PResult<'_, Vec<(String, Opt
             })?;
             if negated {
                 // :!key => value is 0 (false)
-                variants.push((key.to_string(), Some(Expr::Literal(Value::int(0.into())))));
+                variants.push((
+                    key.to_string(),
+                    Some(Expr::Literal(crate::ast::Literal::int(0.into()))),
+                ));
                 r = after_key;
             } else if let Some(after_open) = after_key.strip_prefix('<') {
                 // :key<value>
@@ -192,7 +194,10 @@ fn parse_double_angle_enum_variants(input: &str) -> PResult<'_, Vec<(String, Opt
                 let after_close = after_val
                     .strip_prefix('>')
                     .ok_or_else(|| PError::expected(">"))?;
-                variants.push((key.to_string(), Some(Expr::Literal(Value::str_from(val)))));
+                variants.push((
+                    key.to_string(),
+                    Some(Expr::Literal(crate::ast::Literal::str_from(val))),
+                ));
                 r = after_close;
             } else if after_key.starts_with('[') {
                 // :key[expr, ...] — parse as array expression

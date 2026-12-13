@@ -93,8 +93,10 @@ QUICK_STAGES = ("branch", "checks", "clippy", "cargo-test", "t-focus", "ast-eval
 STAGE_COMMANDS.update({
     "clippy": ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
     "cargo-test": ["bash", "-o", "pipefail", "-c",
-                   "RUST_MIN_STACK=8388608 cargo test -- --test-threads=1"
-                   " && RUST_MIN_STACK=8388608 cargo test -p mutsu-lsp"],
+                   # One invocation: a separate `cargo test -p mutsu-lsp`
+                   # unifies features differently and recompiles mutsu.
+                   "RUST_MIN_STACK=8388608 cargo test -p mutsu -p mutsu-cli -p mutsu-lsp"
+                   " -- --test-threads=1"],
 })
 # A debug binary is about 3.3x slower than release; the suites' per-file
 # timeouts are sized for release.

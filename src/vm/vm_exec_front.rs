@@ -181,6 +181,30 @@ impl Interpreter {
             *ip = next;
             return Ok(());
         }
+        // #20170: the scalar fast path of `exec_get_local_op_inner`, asked
+        // here so a plain read does not pay that large function's prologue
+        // and epilogue (~40 of its ~80 instructions per read). The same
+        // conditions as `get_local_fast_slot`, with the slot-only arms in
+        // front of that path folded into the chunk's memo
+        // (`local_read_front_plain`); a cell or any other arm falls through
+        // to the full op.
+        if !self.rw_return_context
+            && code.local_read_front_plain(idx as usize)
+            && (crate::vm::vm_jit::local_read_unspoiled()
+                || (crate::vm::vm_jit::local_read_unspoiled_by_any_name()
+                    && code
+                        .locals
+                        .get(idx as usize)
+                        .is_some_and(|name| !Self::atomic_name_possible(name))))
+            && let Some(val) = self.locals.get(idx as usize)
+            && val.is_plain_local_read()
+        {
+            let val = val.clone();
+            self.debug_assert_get_local_fast_path(code, idx as usize);
+            self.stack.push(val);
+            *ip += 1;
+            return Ok(());
+        }
         self.exec_get_local_op(code, idx)?;
         *ip += 1;
         Ok(())

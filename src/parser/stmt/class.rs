@@ -59,4 +59,6 @@ pub(super) use proto_decl::{
     proto_decl, proto_decl_scoped, proto_method_after_keyword, proto_sub_after_keyword,
 };
 pub(super) use role_decl::role_decl;
-pub(crate) use role_decl::{parse_optional_role_type_params, role_type_param_names};
+pub(crate) use role_decl::{
+    parse_optional_role_type_params, role_decl_term, role_type_param_names,
+};

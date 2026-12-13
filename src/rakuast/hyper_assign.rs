@@ -170,7 +170,7 @@ fn hyper_assign_shape(target: &Expr) -> Expr {
         Expr::ArrayLiteral(items) => {
             Expr::ArrayLiteral(items.iter().map(hyper_assign_shape).collect())
         }
-        Expr::DoStmt(_) => Expr::Literal(crate::value::Value::NIL),
+        Expr::DoStmt(_) => Expr::Literal(crate::ast::Literal::NIL),
         other => other.clone(),
     }
 }
@@ -187,7 +187,9 @@ fn lower_hyper_assign_target(target: Expr, source: Expr) -> Expr {
                         item,
                         Expr::Index {
                             target: Box::new(source.clone()),
-                            index: Box::new(Expr::Literal(crate::value::Value::int(index as i64))),
+                            index: Box::new(Expr::Literal(crate::ast::Literal::from(
+                                crate::value::Value::int(index as i64),
+                            ))),
                             is_positional: true,
                             spelling: Default::default(),
                         },

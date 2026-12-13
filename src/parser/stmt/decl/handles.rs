@@ -341,7 +341,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for HandleTerms {
             Expr::Whatever if self.depth == 1 => self.specs.push(HandleSpec::Wildcard),
             Expr::BareWord(name) => self.specs.push(HandleSpec::Name(name.clone())),
             Expr::Literal(value) => {
-                if let Some(name) = handle_method_name(value) {
+                if let Some(name) = handle_method_name(value.value()) {
                     self.specs.push(HandleSpec::Name(name));
                 } else {
                     self.valid = false;
@@ -355,11 +355,11 @@ impl<'ast> crate::ast_visit::Visit<'ast> for HandleTerms {
             } => {
                 let exposed = match left.as_ref() {
                     Expr::BareWord(name) => Some(name.clone()),
-                    Expr::Literal(value) => handle_method_name(value),
+                    Expr::Literal(value) => handle_method_name(value.value()),
                     _ => None,
                 };
                 let target = match right.as_ref() {
-                    Expr::Literal(value) => handle_method_name(value),
+                    Expr::Literal(value) => handle_method_name(value.value()),
                     _ => None,
                 };
                 if let (Some(exposed), Some(target)) = (exposed, target) {
@@ -416,13 +416,14 @@ fn handle_method_name(value: &crate::value::Value) -> Option<String> {
 mod tests {
     use super::*;
     use crate::ast::Expr;
-    use crate::value::Value;
 
     #[test]
     fn nested_handle_lists_produce_static_names() {
         let term = Expr::ArrayLiteral(vec![
-            Expr::Literal(Value::str("keys".to_string())),
-            Expr::ArrayLiteral(vec![Expr::Literal(Value::str("Bool".to_string()))]),
+            Expr::Literal(crate::ast::Literal::str("keys".to_string())),
+            Expr::ArrayLiteral(vec![Expr::Literal(crate::ast::Literal::str(
+                "Bool".to_string(),
+            ))]),
         ]);
         let specs = handle_specs_from_term(&term).expect("static nested list");
         assert!(
@@ -432,7 +433,7 @@ mod tests {
 
     #[test]
     fn excessively_nested_handle_lists_are_refused() {
-        let mut term = Expr::Literal(Value::str("keys".to_string()));
+        let mut term = Expr::Literal(crate::ast::Literal::str("keys".to_string()));
         for _ in 0..129 {
             term = Expr::ArrayLiteral(vec![term]);
         }

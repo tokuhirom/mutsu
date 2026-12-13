@@ -110,7 +110,7 @@ fn hoist_list(body: &mut Vec<Stmt>) {
         let Stmt::VarDecl { expr, .. } = &mut body[*i] else {
             continue;
         };
-        let init = std::mem::replace(expr, Expr::Literal(crate::value::Value::NIL));
+        let init = std::mem::replace(expr, Expr::Literal(crate::ast::Literal::NIL));
         let mut decl = body[*i].clone();
         if let Stmt::VarDecl {
             has_initializer, ..

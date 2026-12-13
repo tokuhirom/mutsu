@@ -1435,7 +1435,10 @@ impl Interpreter {
             // severs the shared `state` cell). Compiled under GLOBAL, matching the
             // package the module body runs under here.
             if facts.has_state_sub {
-                self.capture_module_compiled_fns(module_ast.materialized_or_empty());
+                self.capture_module_compiled_fns(
+                    module_ast.materialized_or_empty(),
+                    code_slot.as_ref(),
+                );
             }
             // Scope `?FILE` to the module path while its mainline runs, so
             // routine registration records the module as each sub's
@@ -1482,7 +1485,7 @@ impl Interpreter {
                 std::mem::take(&mut self.module.module_unit_bound_imports);
             let saved_imported_routine_aliases =
                 std::mem::take(&mut self.module.imported_routine_aliases);
-            let saved_pending_rw_writeback_len = self.pending_rw_writeback_sources.len();
+            let saved_pending_rw_writeback_len = self.coherence.pending_rw_writeback_sources.len();
             // A module is its own lexical scope: a `my role R` in its body must
             // not read as a further candidate of the loading scope's (or an
             // earlier module's) same-named `my role R`
@@ -1613,7 +1616,7 @@ impl Interpreter {
             // resolve everything the mainline could (see its doc comment).
             let module_body_env = self.env.clone();
             self.restore_monkey_see_no_eval(saved_monkey_see_no_eval);
-            self.pending_rw_writeback_sources
+            self.coherence.pending_rw_writeback_sources
                 .truncate(saved_pending_rw_writeback_len);
             self.module.strict_mode = saved_strict_mode;
             let mut imported =
@@ -2944,10 +2947,21 @@ impl Interpreter {
     /// (`imported_state_body_for_def`), so a module with no such sub gains nothing
     /// from capture. Skip the whole (double-)compile in that common case — the vast
     /// majority of modules declare no `state` sub, and the scan is a cheap AST walk.
-    fn capture_module_compiled_fns(&mut self, stmts: &[crate::ast::Stmt]) {
+    ///
+    /// A cacheable load (`slot`) captures under the module's content-addressed
+    /// capture session: this compile fills the parameter chunks the mainline
+    /// compile reuses and caches, so their minted ids must not come from the
+    /// process counters (#21821).
+    fn capture_module_compiled_fns(
+        &mut self,
+        stmts: &[crate::ast::Stmt],
+        slot: Option<&super::module_bytecode::ModuleCodeSlot>,
+    ) {
         if !Self::module_has_state_sub(stmts) {
             return;
         }
+        let _session = slot
+            .map(|slot| crate::compile_session::enter_session(slot.capture_session_id()));
         // Compiled as the module's own mainline is (a module unit, whose
         // top-level `use`s fill lexical import sets): a `state`-declaring sub's
         // shared body is what a qualified call (`Mod::sub(...)`) runs, and

@@ -157,15 +157,15 @@ fn elems(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 /// hashiness (`SetHash.Baggy` is `BagHash`).
 // Cost: O(1).
 fn setty(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
-    i.dispatch_setty_baggy_mixy(t, "Setty")
+    i.dispatch_setty_baggy_mixy(t, crate::builtins::quanthash_coerce::QuantFamily::Set)
 }
 
 // Cost: O(1).
 fn baggy(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
-    i.dispatch_setty_baggy_mixy(t, "Baggy")
+    i.dispatch_setty_baggy_mixy(t, crate::builtins::quanthash_coerce::QuantFamily::Bag)
 }
 
 // Cost: O(1).
 fn mixy(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
-    i.dispatch_setty_baggy_mixy(t, "Mixy")
+    i.dispatch_setty_baggy_mixy(t, crate::builtins::quanthash_coerce::QuantFamily::Mix)
 }

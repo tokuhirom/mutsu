@@ -105,12 +105,12 @@ impl Interpreter {
     // entries, once per winner.
     pub(super) fn note_multi_plan_light_call(
         &mut self,
-        name: &str,
-        name_sym: Symbol,
+        (name, name_sym): (&str, Symbol),
         args: &[Value],
         winner: &Arc<crate::ast::FunctionDef>,
         cf: &CompiledFunction,
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::CallSite,
     ) {
         let pkg_sym = self.current_package_sym();
         let generation = self.caches.fn_resolve_gen;
@@ -127,7 +127,7 @@ impl Interpreter {
         {
             return;
         }
-        let Some(keys) = self.multi_arg_type_keys(args) else {
+        let Some(keys) = self.multi_arg_type_keys_at(args, site) else {
             return;
         };
         let key = (pkg_sym, name_sym, keys);

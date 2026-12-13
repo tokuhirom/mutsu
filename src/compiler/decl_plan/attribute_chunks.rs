@@ -56,7 +56,7 @@ impl Compiler {
         expr: &crate::ast::Expr,
     ) -> crate::opcode::DeclTraitArg {
         if let crate::ast::Expr::Literal(value) = expr {
-            return crate::opcode::DeclTraitArg::Literal(value.clone());
+            return crate::opcode::DeclTraitArg::Literal(crate::value::Value::from(value.clone()));
         }
         let mut compiler = self.new_decl_chunk_compiler();
         compiler.rw_tail = true;

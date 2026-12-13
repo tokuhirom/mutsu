@@ -76,7 +76,7 @@ pub(super) fn declared_replay(
     {
         let binds = reached.iter().map(|(name, value)| Stmt::Assign {
             name: name.clone(),
-            expr: crate::ast::Expr::Literal(value.clone()),
+            expr: crate::ast::Expr::Literal(crate::ast::Literal::from(value.clone())),
             op: crate::ast::AssignOp::Bind,
             target_is_sigilless: false,
         });

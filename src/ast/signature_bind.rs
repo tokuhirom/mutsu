@@ -49,13 +49,13 @@ pub(crate) fn expand(signature: Expr, rhs: Expr) -> Option<Stmt> {
             args: vec![
                 signature,
                 Expr::Var(temp_name),
-                Expr::Literal(Value::array(
+                Expr::Literal(crate::ast::Literal::from(Value::array(
                     params
                         .iter()
                         .filter(|param| !param.sigiled_name.is_empty())
                         .map(|param| Value::str(bind_var_name(param)))
                         .collect(),
-                )),
+                ))),
             ],
             listop: false,
         },
@@ -77,7 +77,7 @@ pub(crate) fn expand(signature: Expr, rhs: Expr) -> Option<Stmt> {
         };
         let value = static_source.unwrap_or_else(|| Expr::Index {
             target: Box::new(Expr::Var(bound_name.clone())),
-            index: Box::new(Expr::Literal(Value::str(name.clone()))),
+            index: Box::new(Expr::Literal(crate::ast::Literal::str(name.clone()))),
             is_positional: false,
             spelling: Default::default(),
         });
@@ -136,7 +136,7 @@ fn param_infos(expr: &Expr) -> Option<Vec<ParamInfo>> {
     let Expr::Literal(literal) = expr else {
         return None;
     };
-    signature_param_infos(literal)
+    signature_param_infos(literal.value())
 }
 
 /// [`param_infos`] of a `Signature` value.
@@ -227,7 +227,10 @@ fn static_named_map(rhs: &Expr) -> Option<std::collections::HashMap<String, Expr
             }
             Expr::Literal(literal) => {
                 if let ValueView::Pair(key, value) = literal.view() {
-                    map.insert(key.to_string(), Expr::Literal(value.clone()));
+                    map.insert(
+                        key.to_string(),
+                        Expr::Literal(crate::ast::Literal::from(value.clone())),
+                    );
                 } else {
                     return None;
                 }

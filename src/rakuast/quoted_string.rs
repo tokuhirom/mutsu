@@ -240,7 +240,9 @@ fn lower_contents(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Runtime
         && let ValueView::RakuAst(seg) = segments[0].view()
         && seg.class == RakuAstClass::StrLiteral
     {
-        return Ok(Expr::Literal(positional_leaf(seg)?));
+        return Ok(Expr::Literal(crate::ast::Literal::from(positional_leaf(
+            seg,
+        )?)));
     }
     // A multi-segment (interpolated) string -> StringInterpolation of the
     // lowered segments (`StrLiteral` runs and interpolated terms alike).

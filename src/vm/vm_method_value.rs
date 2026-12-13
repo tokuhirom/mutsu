@@ -177,15 +177,15 @@ impl Interpreter {
                         trait_arg_val.unwrap_or(Value::TRUE),
                     ));
                 }
-                let saved_writeback_key = self.trait_mod_writeback_key.take();
+                let saved_writeback_key = self.types.trait_capture.key.take();
                 let call_result = self.with_trait_dynamics(&trait_dynamics, |vm| {
                     match vm.try_imported_trait_mod("trait_mod:<is>", &args) {
                         Some(result) => result,
                         None => vm.vm_call_function("trait_mod:<is>", args),
                     }
                 });
-                self.trait_mod_writeback_key = saved_writeback_key;
-                let mixin_writeback = self.trait_mod_writeback_value.take();
+                self.types.trait_capture.key = saved_writeback_key;
+                let mixin_writeback = self.types.trait_capture.value.take();
                 match call_result {
                     Ok(result) if matches!(result.view(), ValueView::Mixin(..)) => val = result,
                     Ok(_) => {

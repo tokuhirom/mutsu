@@ -318,6 +318,18 @@ pub(crate) fn role_decl(input: &str) -> PResult<'_, Stmt> {
 /// the same syntax; only the marker trait naming the keyword differs, which
 /// is what tells registration which metaclass to attach.
 pub(crate) fn role_decl_with_keyword<'a>(input: &'a str, kw: &str) -> PResult<'a, Stmt> {
+    role_decl_parts(input, kw, false)
+}
+
+/// Parse a named `role R ... { ... }` as a term, leaving a trailing postfix
+/// (`role R is tr { ... }.new`) for the caller. The expression path uses this
+/// so a term-position role gets the full statement header (traits, `does`,
+/// adverbs) instead of a name-and-block subset (#22065).
+pub(crate) fn role_decl_term(input: &str) -> PResult<'_, Stmt> {
+    role_decl_parts(input, "role", true)
+}
+
+fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, Stmt> {
     let rest = keyword(kw, input).ok_or_else(|| PError::expected("role declaration"))?;
     let (rest, _) = ws1(rest)?;
     let name_start = rest;
@@ -438,7 +450,9 @@ pub(crate) fn role_decl_with_keyword<'a>(input: &'a str, kw: &str) -> PResult<'a
     }
     crate::ast::routine_trait::attach(&mut body, written);
     // `role R { ... }.^name` is one expression; see `reject_trailing_postfix`.
-    super::reject_trailing_postfix(rest)?;
+    if !as_term {
+        super::reject_trailing_postfix(rest)?;
+    }
 
     let declarator = if kw != "role" {
         Some(kw.to_string())

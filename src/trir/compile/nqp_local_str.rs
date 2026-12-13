@@ -23,7 +23,8 @@ impl TrirCompiler<'_> {
     /// The constant index of a string-literal needle.
     fn str_literal_const(&mut self, e: &Expr) -> Option<u32> {
         let Expr::Literal(v) = e else { return None };
-        matches!(v.view(), ValueView::Str(_)).then(|| self.add_const(v.clone()))
+        matches!(v.view(), ValueView::Str(_))
+            .then(|| self.add_const(crate::value::Value::from(v.clone())))
     }
 
     /// Compile the int operands `args`, in order.

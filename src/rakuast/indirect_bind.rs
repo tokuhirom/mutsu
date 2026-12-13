@@ -17,7 +17,7 @@ use super::view::{node_field, plain_infix, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::Expr;
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
+use crate::value::RuntimeError;
 
 /// `TARGET := value` as an [`Expr::IndirectSymbolBind`] when `TARGET` is a
 /// name computed at run time (`$::($p)::A::x`, `::($p)::A`, `::($p)`); any
@@ -37,7 +37,7 @@ pub(crate) fn indirect_symbol_bind(target: Expr, value: Expr) -> Result<Expr, Bo
             Box::new(Expr::Binary {
                 left: head,
                 op: crate::token_kind::TokenKind::Tilde,
-                right: Box::new(Expr::Literal(Value::str(tail.to_string()))),
+                right: Box::new(Expr::Literal(crate::ast::Literal::str(tail.to_string()))),
                 form: Default::default(),
             }),
         ),
@@ -51,7 +51,7 @@ pub(crate) fn indirect_symbol_bind(target: Expr, value: Expr) -> Result<Expr, Bo
             Box::new(Expr::Binary {
                 left: package,
                 op: crate::token_kind::TokenKind::Tilde,
-                right: Box::new(Expr::Literal(Value::str(format!("::{name}")))),
+                right: Box::new(Expr::Literal(crate::ast::Literal::str(format!("::{name}")))),
                 form: Default::default(),
             }),
         ),

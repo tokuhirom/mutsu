@@ -140,6 +140,7 @@ mod vm_call_dispatch;
 mod vm_call_dispatcher_builtin;
 mod vm_call_eligibility;
 pub(crate) use vm_call_eligibility::LightBindTrust;
+pub(crate) use vm_call_helpers::CallArgKinds;
 mod vm_call_exec_ops;
 mod vm_call_fast;
 mod vm_call_func_ops;
@@ -270,6 +271,7 @@ mod vm_protocol_verdicts;
 mod vm_pseudo_method_lane;
 mod vm_push_s_lexfree;
 mod vm_receiver_classify;
+mod vm_render_guards;
 mod vm_role_default_pun;
 mod vm_row_skip;
 mod vm_scalar_index_bind;
@@ -375,6 +377,8 @@ mod vm_infix_shape;
 pub(crate) mod vm_jit;
 #[cfg(feature = "jit")]
 mod vm_jit_bareword_step;
+#[cfg(feature = "jit")]
+mod vm_jit_bind_decl_step;
 #[cfg(feature = "jit")]
 mod vm_jit_call_count;
 #[cfg(feature = "jit")]
@@ -596,6 +600,7 @@ mod vm_attribute_meta_lane;
 mod vm_attribute_meta_row;
 mod vm_bind_decl_lane;
 mod vm_bound_decont;
+mod vm_capture_cells;
 mod vm_chained_slice_bind;
 mod vm_code_var_infix_lane;
 mod vm_decl_array_lane;

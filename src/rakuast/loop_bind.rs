@@ -4,7 +4,6 @@
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 
 use super::pointy_bind::simple_pointy_bind;
 
@@ -144,7 +143,7 @@ fn expand_loop(
                 marks: Default::default(),
                 anonymous: false,
                 name,
-                expr: Expr::Literal(Value::NIL),
+                expr: Expr::Literal(crate::ast::Literal::NIL),
                 type_constraint: None,
                 is_state: false,
                 is_our: false,
@@ -189,7 +188,9 @@ pub(crate) fn repeat_param_clause(param: Option<String>) -> (Option<Box<Stmt>>, 
             marks: Default::default(),
             anonymous: false,
             name: name.clone(),
-            expr: Expr::Literal(crate::value::Value::package(Symbol::intern("Mu"))),
+            expr: Expr::Literal(crate::ast::Literal::from(crate::value::Value::package(
+                Symbol::intern("Mu"),
+            ))),
             type_constraint: None,
             is_state: false,
             is_our: false,

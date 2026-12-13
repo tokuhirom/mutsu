@@ -181,7 +181,7 @@ impl Compiler {
                 ValueView::Bool(false) => {
                     self.code.emit(OpCode::LoadFalse);
                 }
-                _ => self.compile_literal_constant(v),
+                _ => self.compile_literal_constant(v.value()),
             },
             // Grouped (parenthesized) expression — transparent wrapper
             Expr::Grouped(inner) => {
@@ -946,7 +946,7 @@ impl Compiler {
                     && let [Expr::Literal(v)] = args.as_slice()
                     && v.as_str().is_some() =>
             {
-                let name_idx = self.code.add_constant(v.clone());
+                let name_idx = self.code.add_constant(crate::value::Value::from(v.clone()));
                 self.code.emit(OpCode::VarHasContainer(name_idx));
             }
             Expr::Call { name, args, .. } => {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::CallSite;
 use crate::runtime::MultiCompiledKey;
 use crate::runtime::dispatch_key;
 
@@ -10,50 +11,30 @@ impl Interpreter {
         name_sym: Symbol,
         args: &[Value],
     ) -> Option<&'a Arc<CompiledFunction>> {
-        self.find_compiled_function_memo(compiled_fns, name, name_sym, args, &mut None, &mut None)
+        self.find_compiled_function_memo(
+            compiled_fns,
+            (name, name_sym),
+            args,
+            &mut None,
+            &mut None,
+            &CallSite::none(),
+        )
     }
 
-    /// [`Self::find_compiled_function`], handing back the multi resolution it
-    /// performed on the way.
-    ///
-    /// `dispatch_func_call_inner` needs the same winner immediately afterwards
-    /// when this returns `None` for a `multi` name, and used to resolve it a
-    /// second time — rebuilding `multi_arg_type_keys` (a `Symbol` per argument
-    /// property) for an answer already in hand.
-    ///
-    /// The memo is filled for **every** resolution, type-keyed or not, and is
-    /// valid for the rest of the dispatch that requested it. It was originally
-    /// restricted to the type-keyed path (#7573), on the grounds that only such
-    /// an answer is a pure function of `(package, name, argument type keys)`
-    /// whereas the un-keyed fallback also reads `pending_call_arg_sources` (an
-    /// `is rw` parameter accepts only a writable lvalue). But that restriction
-    /// withheld the memo from exactly the value-dependent multis whose
-    /// resolution is *not* cacheable and therefore runs user code — a `where`
-    /// clause ran once per resolution, where rakudo evaluates it once per call
-    /// (#7886). Both callers resolve and consume inside one dispatch of one
-    /// call, so the pending sources cannot have changed under them: in
-    /// `dispatch_func_call_inner` the probe runs with the call's own
-    /// `arg_sources` installed while the consumer ran with them already
-    /// cleared — so the memoised answer is the more accurate of the two.
-    ///
-    /// A resolution that raised (a candidate's `where` died, an ambiguous
-    /// dispatch) is handed back in `failed`: rakudo runs the dispatch once,
-    /// so the caller raises that error where it would otherwise resolve the
-    /// call again, and the `where` runs once per call (#20035).
     pub(super) fn find_compiled_function_memo<'a>(
         &mut self,
         compiled_fns: &'a CompiledFns,
-        name: &str,
-        name_sym: Symbol,
+        (name, name_sym): (&str, Symbol),
         args: &[Value],
         memo: &mut Option<Arc<crate::ast::FunctionDef>>,
         failed: &mut Option<RuntimeError>,
+        site: &CallSite,
     ) -> Option<&'a Arc<CompiledFunction>> {
         // Pseudo-package names need interpreter's special resolution
         if self.is_interpreter_handled_function(name) {
             return None;
         }
-        self.find_compiled_function_inner(compiled_fns, name, name_sym, args, memo, failed)
+        self.find_compiled_function_inner(compiled_fns, (name, name_sym), args, memo, failed, site)
     }
 
     /// Get the cached package for a function, if available.
@@ -72,11 +53,11 @@ impl Interpreter {
     fn find_compiled_function_inner<'a>(
         &mut self,
         compiled_fns: &'a CompiledFns,
-        name: &str,
-        name_sym: Symbol,
+        (name, name_sym): (&str, Symbol),
         args: &[Value],
         memo: &mut Option<Arc<crate::ast::FunctionDef>>,
         failed: &mut Option<RuntimeError>,
+        site: &CallSite,
     ) -> Option<&'a Arc<CompiledFunction>> {
         // `lookup`, not `intern`: the assertion must not itself grow the symbol
         // table or move `symbol::intern_calls()`, which
@@ -127,7 +108,7 @@ impl Interpreter {
         // fallback path would resolve the call a second time (#20035).
         let resolved_def = match loan_env!(
             self,
-            resolve_function_multi_cached_sym(name, name_sym, args)
+            resolve_function_multi_cached_sym(name, name_sym, args, site)
         ) {
             Ok(def) => def,
             Err(e) => {

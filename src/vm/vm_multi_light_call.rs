@@ -32,6 +32,7 @@ impl Interpreter {
         name_idx: u32,
         arity: u32,
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<bool, RuntimeError> {
         let name_sym = code.const_sym(name_idx);
         // The empty test first: a program that never took a multi's light
@@ -66,7 +67,7 @@ impl Interpreter {
         }
         let end = self.stack.len() - usize::from(cl.is_some());
         let args: Vec<Value> = self.stack[start..end].to_vec();
-        let Some(keys) = self.multi_arg_type_keys(&args) else {
+        let Some(keys) = self.multi_arg_type_keys_at(&args, site) else {
             return Ok(false);
         };
         let key = (self.current_package_sym(), name_sym, keys);
@@ -115,7 +116,7 @@ impl Interpreter {
         loan_env!(self, set_pending_callsite_line(cl));
         let pushed_dispatch = loan_env!(
             self,
-            push_multi_dispatch_frame_with_winner_sym(name, name_sym, &args, Some(&hit.def))
+            push_multi_dispatch_frame_with_winner_sym(name, name_sym, &args, Some(&hit.def), site)
         );
         self.push_samewith_context(name, None, None);
         let result = if trust == super::vm_call_eligibility::LightBindTrust::Constraints {
@@ -123,18 +124,18 @@ impl Interpreter {
                 cf,
                 &args,
                 compiled_fns,
-                name,
-                name_sym,
+                (name, name_sym),
                 Some(code),
+                site,
             )
         } else {
             self.call_compiled_function_positional_light(
                 cf,
                 &args,
                 compiled_fns,
-                name,
-                name_sym,
+                (name, name_sym),
                 Some(code),
+                site,
             )
         };
         self.pop_samewith_context();
@@ -164,12 +165,12 @@ impl Interpreter {
     // f = `compiled_fns` entries (finding the body's key), once per key.
     pub(super) fn note_multi_light_call(
         &mut self,
-        name: &str,
-        name_sym: Symbol,
+        (name, name_sym): (&str, Symbol),
         args: &[Value],
         winner: Option<&Arc<crate::ast::FunctionDef>>,
         cf: &CompiledFunction,
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::CallSite,
     ) {
         let Some(def) = winner else {
             return;
@@ -179,10 +180,10 @@ impl Interpreter {
             return;
         }
         if !self.func_multi_dispatch_type_cacheable(pkg_sym, name_sym, name) {
-            self.note_multi_plan_light_call(name, name_sym, args, def, cf, compiled_fns);
+            self.note_multi_plan_light_call((name, name_sym), args, def, cf, compiled_fns, site);
             return;
         }
-        let Some(keys) = self.multi_arg_type_keys(args) else {
+        let Some(keys) = self.multi_arg_type_keys_at(args, site) else {
             return;
         };
         let generation = self.caches.fn_resolve_gen;

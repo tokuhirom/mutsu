@@ -63,7 +63,7 @@ pub(super) fn if_condition_check(condition: Expr, slot: &str) -> Vec<Stmt> {
                     quoted: false, sugar: false,
                 }), word: false,
             },
-            then_branch: vec![Stmt::Die(Expr::Literal(crate::value::Value::str(
+            then_branch: vec![Stmt::Die(Expr::Literal(crate::ast::Literal::str(
                 "Did not provide compile-time-value for :if adverb in use statement".to_string(),
             )))],
             else_branch: vec![],

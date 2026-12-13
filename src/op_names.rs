@@ -208,6 +208,198 @@ pub(crate) fn prefix_op_name_to_token_kind(name: &str) -> Option<TokenKind> {
     }
 }
 
+/// Every Unicode infix alias, paired with the ASCII spelling it folds to.
+///
+/// One table, two readers, because they have to agree: [`canonical_infix`]
+/// resolves the alias at run time, and the parser's meta-operator scanner
+/// (`parse_meta_op`) has to *recognize* the same spellings to read
+/// `@a Z× @b` at all. The scanner kept its own ASCII-only operator list, so
+/// the runtime could fold `Z×` while the parser stopped dead at the non-ASCII
+/// byte (#9034). Adding an alias here now reaches both.
+///
+/// Set operators (`∪`, `∩`, `⊍`, `∖`, `⊖`, ...) are deliberately absent: they
+/// are not aliases of an ASCII infix — their `(|)`-style spellings are a
+/// separate pairing, handled by the parser's `parse_meta_set_op` and by the
+/// runtime's own set-operator dispatch.
+pub(crate) const UNICODE_INFIX_ALIASES: &[(&str, &str)] = &[
+    ("\u{2218}", "o"),  // ∘ function composition
+    ("\u{00D7}", "*"),  // × multiplication
+    ("\u{00F7}", "/"),  // ÷ division
+    ("\u{2212}", "-"),  // − (U+2212) subtraction
+    ("\u{2264}", "<="), // ≤
+    ("\u{2265}", ">="), // ≥
+    ("\u{2260}", "!="), // ≠
+];
+
+/// The ASCII spelling a Unicode operator alias folds to, or `op` unchanged.
+///
+/// Without the fold a `[×]` reduction reaches an `infix:<×>` lookup that does
+/// not exist. The table is [`UNICODE_INFIX_ALIASES`].
+pub(crate) fn canonical_infix(op: &str) -> &str {
+    for (alias, ascii) in UNICODE_INFIX_ALIASES {
+        if op == *alias {
+            return ascii;
+        }
+    }
+    op
+}
+
+/// Strip hyper-operator delimiters (`>>op<<`, `>>op>>`, `<<op<<`, `<<op>>`)
+/// and their Unicode variants, returning the inner operator if found.
+pub(crate) fn strip_hyper_delimiters(s: &str) -> Option<&str> {
+    let after_left = s
+        .strip_prefix(">>")
+        .or_else(|| s.strip_prefix("<<"))
+        .or_else(|| s.strip_prefix('\u{00BB}'))
+        .or_else(|| s.strip_prefix('\u{00AB}'))?;
+    let inner = after_left
+        .strip_suffix(">>")
+        .or_else(|| after_left.strip_suffix("<<"))
+        .or_else(|| after_left.strip_suffix('\u{00BB}'))
+        .or_else(|| after_left.strip_suffix('\u{00AB}'))?;
+    if inner.is_empty() {
+        return None;
+    }
+    Some(inner)
+}
+
+/// Whether `op` names a builtin infix the reduction / hyper / meta machinery
+/// implements itself, rather than one it must resolve as a user routine.
+///
+/// Recurses through the `R`/`Z`/`X` meta prefixes and the hyper delimiters, so
+/// `RZ+` and `>>+<<` answer `true` as well.
+///
+/// A Unicode alias is folded before the table lookup, so `×` answers like `*`
+/// and, through the recursion above, so does `Z×`. Without the fold `[Z×]`
+/// reached an `infix:<Z×>` user-routine lookup and died "Unknown function"
+/// while the identical `[Z*]` worked — the bare `[×]` escaped it only because
+/// `ReductionSpec::decode` folds the *whole* spelling, which leaves the alias
+/// untouched once a meta prefix is in front of it (#9034).
+pub(crate) fn is_builtin_infix(op: &str) -> bool {
+    if let Some(inner) = op
+        .strip_prefix('R')
+        .or_else(|| op.strip_prefix('Z'))
+        .or_else(|| op.strip_prefix('X'))
+        && !inner.is_empty()
+        && is_builtin_infix(inner)
+    {
+        return true;
+    }
+    if let Some(inner) = strip_hyper_delimiters(op)
+        && is_builtin_infix(inner)
+    {
+        return true;
+    }
+    matches!(
+        canonical_infix(op),
+        "+" | "-"
+            | "*"
+            | "/"
+            | "%"
+            | "~"
+            | "||"
+            | "&&"
+            | "//"
+            | "%%"
+            | "**"
+            | "^^"
+            | "+&"
+            | "+|"
+            | "+^"
+            | "+<"
+            | "+>"
+            | "~&"
+            | "~|"
+            | "~^"
+            | "~<"
+            | "~>"
+            | "?&"
+            | "?|"
+            | "?^"
+            | "=="
+            | "!="
+            | "<"
+            | ">"
+            | "<="
+            | ">="
+            | "<=>"
+            | "==="
+            | "=:="
+            | "!=:="
+            | "=>"
+            | "eqv"
+            | "eq"
+            | "ne"
+            | "lt"
+            | "gt"
+            | "le"
+            | "ge"
+            | "leg"
+            | "cmp"
+            | "~~"
+            | "min"
+            | "max"
+            | "div"
+            | "mod"
+            | "gcd"
+            | "lcm"
+            | "and"
+            | "or"
+            | "not"
+            | "andthen"
+            | "orelse"
+            | "notandthen"
+            | "xor"
+            | "="
+            | "minmax"
+            | ","
+            | "after"
+            | "before"
+            | "X"
+            | "Z"
+            | "x"
+            | "xx"
+            | "&"
+            | "|"
+            | "^"
+            | "o"
+            | "∘"
+            | "(-)"
+            | "∖"
+            | "(|)"
+            | "∪"
+            | "(&)"
+            | "∩"
+            | "(^)"
+            | "⊖"
+            | "(.)"
+            | "⊍"
+            | "(+)"
+            | "⊎"
+            | "(==)"
+            | "≡"
+            | "≢"
+            | "(elem)"
+            | "∈"
+            | "∉"
+            | "(cont)"
+            | "∋"
+            | "∌"
+            | "(<=)"
+            | "⊆"
+            | "⊈"
+            | "(>=)"
+            | "⊇"
+            | "⊉"
+            | "(<)"
+            | "⊂"
+            | "⊄"
+            | "(>)"
+            | "⊃"
+            | "⊅"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{op_name_to_token_kind, prefix_op_name_to_token_kind, token_kind_to_op_name};

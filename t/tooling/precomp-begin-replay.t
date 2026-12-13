@@ -9,7 +9,7 @@ use Test;
 # below must still run on the warm load, and every warm run must print exactly
 # what its cold run printed.
 
-plan 29;
+plan 31;
 
 my $root = $*TMPDIR.add("mutsu-begin-replay-{$*PID}");
 my $lib = $root.add('lib');
@@ -37,6 +37,25 @@ my %modules =
         }
         sub table() is export { %table }
         sub words() is export { $words }
+        M
+    # Replayed: the uniname-words shape. Nested `for` loops over native and
+    # `str` parameters, and a body that ends in a bare variable, whose value
+    # is read through the variable's cell (WrapVarRef + CaptureVarCell).
+    BRTail => q:to/M/,
+        use nqp;
+        my $keys;
+        my %tail := BEGIN {
+            my $h := nqp::hash();
+            for 1..3 -> int32 $i {
+                for ("a" ~ $i ~ " b").comb(/ \w+ /).unique -> str $word {
+                    nqp::push_i(nqp::ifnull(nqp::atkey($h, $word), nqp::bindkey($h, $word, my int32 @)), $i);
+                }
+            }
+            my $map := nqp::p6bindattrinvres(nqp::create(Map), Map, '$!storage', $h);
+            $keys = $map.keys.sort.join(',');
+            $map
+        }
+        sub tail() is export { %tail.sort.map({ .key ~ '=' ~ .value.join(',') }).join(' ') ~ ' ' ~ $keys }
         M
     # A built-in name whose receiver is user code: the method runs. (The type
     # comes through a lexical: a bare type name is a lookup the scan refuses.)
@@ -105,7 +124,7 @@ my $script = $root.add('probe.raku');
 $script.spurt: qq:to/PROBE/;
     use lib '$lib';
     use BRTable; use BRUserMethod; use BRSlowPath; use BRFileWrite;
-    use BRProcess; use BROverwrite; use BRShared; use BRInputs;
+    use BRProcess; use BROverwrite; use BRShared; use BRInputs; use BRTail;
     say table().sort.map(\{ .key ~ '=' ~ .value.join(',') }).join(' ');
     say table().^name, ' ', table()<odd>.^name, ' ', words();
     say user-method();
@@ -115,6 +134,7 @@ $script.spurt: qq:to/PROBE/;
     say overwrite();
     say shared();
     say inputs();
+    say tail();
     PROBE
 
 %*ENV<XDG_CACHE_HOME> = $root.add('cache').Str;
@@ -139,8 +159,11 @@ my %warm = run-probe();
 
 is %warm<out>, %cold<out>, 'warm output is identical to the cold output';
 is replayed(%cold), 0, 'cold: nothing is replayed';
-is replayed(%record), 0, 'the first load from the cache records and replays nothing';
-is replayed(%warm), 2, 'warm: exactly the two replay-safe bodies are replayed';
+# A module whose BEGIN the parse does not run is cached by the cold load and
+# recorded there (BRTail); the next load replays exactly what was recorded.
+is replayed(%record), %cold<begin>.grep(*.contains('recorded BEGIN')).elems,
+    'the first load from the cache replays only what the cold load recorded';
+is replayed(%warm), 3, 'warm: exactly the three replay-safe bodies are replayed';
 
 my @cold = %cold<out>.lines.grep(!*.starts-with('begin-ran'));
 is @cold[0], '2=4 4=8 6=12 8=16 odd=1,3,5,7', 'the table is right';
@@ -156,6 +179,8 @@ is @warm[5], 'True', 'warm: the process-specific body sees this process';
 is @warm[6], '2set', 'warm: the overwritten lexical keeps the new value';
 is @warm[7], '1', 'warm: a container reached twice is still one container';
 is @warm[8], 'True', 'warm: a body whose recorded inputs differ runs again';
+is @cold[9], 'a1=1 a2=2 a3=3 b=1,2,3 a1,a2,a3,b', 'the uniname-words-shaped table is right';
+is @warm[9], @cold[9], 'warm: the replayed uniname-words-shaped table is the same';
 is %warm<begin>.grep(*.contains('inputs differ')).elems, 1,
     'warm: the replay checked the inputs';
 
@@ -171,11 +196,11 @@ $lib.add('BROverwrite.rakumod').spurt:
     $lib.add('BROverwrite.rakumod').slurp.subst("'a', 2", "'a', 3");
 my %edited = run-probe();
 ok %edited<out>.contains('3set'), 'an edited module records afresh';
-is replayed(%edited), 1, 'an edited module does not replay its stale log';
+is replayed(%edited), 2, 'an edited module does not replay its stale log';
 run-probe();
 my %edited-warm = run-probe();
 is %edited-warm<out>, %edited<out>, 'the edited module replays its new log';
-is replayed(%edited-warm), 2, 'both replay-safe bodies replay again';
+is replayed(%edited-warm), 3, 'every replay-safe body replays again';
 
 # The kill switch: every body runs, nothing is recorded or replayed.
 my %off = run-probe(MUTSU_BEGIN_REPLAY => '0');

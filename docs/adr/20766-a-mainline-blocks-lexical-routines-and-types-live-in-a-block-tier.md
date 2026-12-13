@@ -188,8 +188,52 @@ registry entry or tier.**
    not a `multi`, has one declaration in the block, and the block neither
    reads `&h` nor runs `EVAL`. Every other block routine keeps the registry
    form until step 2 lands, and so do types.
-2. **Remaining.** Types (`my class`/`my role`/`my grammar`, then
-   `my enum`/`my subset`/`my constant`), and routines that are not closed,
-   need the block tier and the unconditional capture of §2 steps 2 and 4,
-   with Red's whole-suite measurement.
+2. **Types hidden by name (§2 step 4's first half).** A mainline block
+   already runs in an env tier of its own (`OpCode::BlockScope`'s
+   `open_block_env_tier`), but that tier also carries the block's by-name
+   writes to outer variables, so a unit-level frame cannot skip it whole.
+   Instead the unit's existing hide set (`CompiledCode::unit_hidden_lexicals`,
+   #13604/#17630) gains the block's `my class`/`my role` spellings and their
+   type-only keys, also where the unit itself declares a package type of the
+   same spelling: the unit-level routine's lookup stops at its frame root and
+   the bareword falls through to the package type.
+   `Env::get_lexical_type_binding` honours the hide set. A unit-level
+   `my class K` shadowed by a block's `my class K` is not covered (hiding
+   would lose the unit's own lexical binding), nor is a role a unit-level
+   routine composes by name into a class it declares (`class :: does R`).
+   The type identity check let a block's `K` instance pass as the unit's
+   `K` through the demangled spelling; #21834 limits that bridge to a
+   spelling that names no other registered type.
+3. **Routines that are not closed: the unit's view (#21848).** A block
+   routine that is not closed keeps the registry form, so a unit-level
+   routine called from the block used to resolve its callee to the block's
+   same-named routine. Instead of a tier, the registration records the
+   unit-level routine it shadows (`src/runtime/block_routine_shadow.rs`,
+   gated by the compile-time `CompiledSubDeclPlan::mainline_block`), and a
+   call of a unit-level routine (`CompiledCode::outer_is_unit` and declared
+   in neither a block nor a routine) installs those unit definitions back
+   for the call's extent, then the block's again. The common program pays
+   one emptiness check per call. A record goes when its block definition is
+   no longer installed (`restore_routine_registry` prunes). An `if`/`else`
+   branch that declares a `sub` now runs under `BlockLocalScope`, whose exit
+   restores the routine registry, so the branch's routine no longer outlives
+   the branch. Not covered: a block `multi`, and a block routine that
+   escapes the block and is called after it (rakudo calls the block's).
+   An earlier attempt rewrote such a `sub h` into `my &h` plus an anonymous
+   routine; name-keyed machinery (lexical-sub aliases, BEGIN-time calls,
+   class-body subs) made it fail ~46 t/ files, so it was dropped.
+4. **Block `my subset` (#21848).** A block's `my subset` joins the hide set
+   of item 2 under its spelling and its type-only key. A routine's parameter
+   and return type constraints count as names it reads
+   (`compiler/unit_hidden_names.rs`), and the binder resolves and checks a
+   parameter's constraint through the frame's static link
+   (`with_static_links_honoured`), as it already evaluates a default: the
+   constraint is the routine's own name, not a read of the caller's argument
+   sources. A block's `my enum` and `my constant` already resolved as rakudo
+   does. A unit-level `my subset` shadowed by a block's is not covered, for
+   the reason item 2 gives for `my class`.
+5. **Remaining (#21848).** The type cases item 2 names (a unit-level `my`
+   type shadowed by a block's), block multis and escaped routines need the
+   block tier and the unconditional capture of §2 steps 2 and 4, with Red's
+   whole-suite measurement.
 

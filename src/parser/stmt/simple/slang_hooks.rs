@@ -137,6 +137,7 @@ pub(crate) fn slang_hook_rule(name: &str) -> Option<&'static str> {
         "term" => Some("term"),
         "value" => Some("value"),
         "number" => Some("number"),
+        "quote" => Some("quote"),
         _ => None,
     }
 }
@@ -685,6 +686,7 @@ pub(in crate::parser) fn term_hook(input: &str) -> Option<PResult<'_, Expr>> {
             "term",
             "value",
             "number",
+            "quote",
             "routine-declarator",
             "scope-declarator",
             "statement-prefix",

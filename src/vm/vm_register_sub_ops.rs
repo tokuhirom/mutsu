@@ -353,6 +353,7 @@ impl Interpreter {
             frame_lexical: _,
             frame_lexical_value: _,
             block_operator_set: _,
+            mainline_block,
             site: _,
         }) = code.sub_decl_plans.get(idx as usize)
         {
@@ -520,6 +521,24 @@ impl Interpreter {
             let reused_twin = (!is_hoisted_pass && static_multi_twin)
                 .then(|| self.take_multi_twin(code, site_fp.unwrap_or_default(), *name, param_defs))
                 .flatten();
+            // ADR-20766: a mainline block's routine over a unit-level one of
+            // the same key, which a unit-level routine must keep seeing
+            // (`runtime/block_routine_shadow.rs`).
+            let block_shadow = (scope.is_lexical()
+                && !*multi
+                && !*is_export
+                && name_chunk.is_none()
+                && !resolved_name.contains(':')
+                && *mainline_block
+                && !self.enclosing_routine_exists())
+            .then(|| {
+                let key = crate::qualified::qualified(
+                    self.current_package_sym(),
+                    Symbol::intern(&resolved_name),
+                );
+                self.block_routine_shadowed_def(key).map(|def| (key, def))
+            })
+            .flatten();
             let outcome = if let Some(multi_keys) = reused_twin {
                 self.note_registration_callable_id(&self.current_package(), &resolved_name);
                 crate::runtime::registration_sub::SubRegisterOutcome::Installed { multi_keys }
@@ -550,6 +569,9 @@ impl Interpreter {
             };
             if let Some(before) = pre_hoist_defs {
                 self.note_hoisted_decl(&resolved_name, *multi, before);
+            }
+            if let Some((key, unit_def)) = block_shadow {
+                self.note_block_routine_installed(key, Symbol::intern(&resolved_name), unit_def);
             }
             // A parameter type naming a constant value (`my constant P =
             // C[Int]`) is resolved here, where the constant is assigned, on
@@ -1408,8 +1430,14 @@ impl Interpreter {
                 let mut new_body = plan.raw_body.clone();
                 for stmt in new_body.iter_mut() {
                     if let Stmt::Expr(crate::ast::Expr::Literal(v)) = stmt {
-                        let facts = Self::regex_literal_facts_of(v);
-                        *v = self.capture_regex_closure(code, v, None, captures, facts);
+                        let facts = Self::regex_literal_facts_of(v.value());
+                        *v = crate::ast::Literal::from(self.capture_regex_closure(
+                            code,
+                            v.value(),
+                            None,
+                            captures,
+                            facts,
+                        ));
                     }
                 }
                 captured_body = new_body;

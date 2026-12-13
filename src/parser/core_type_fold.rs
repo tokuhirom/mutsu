@@ -161,7 +161,7 @@ fn fold(e: &mut Expr) {
         u.active && !u.bound.contains(n)
     });
     if ok {
-        *e = Expr::Literal(Value::package(Symbol::intern(n)));
+        *e = Expr::Literal(crate::ast::Literal::from(Value::package(Symbol::intern(n))));
     }
 }
 

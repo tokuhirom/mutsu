@@ -85,9 +85,19 @@ impl Interpreter {
             .executing_source_file_sym()
             .unwrap_or_else(|| Symbol::intern(""));
         let line = self.cur_source_line;
+        // A method body pushes no code frame, so inside a method the top of
+        // `block_stack` is an outer routine's: the entry carries no code, and
+        // `callframe(N).code` is named from the method's routine frame (#21640).
+        let in_method = self.routine_stack.last().is_some_and(|f| f.is_method);
         let code = code
             .map(CodeFrame::Ready)
-            .or_else(|| self.block_stack.last().cloned());
+            .or_else(|| {
+                if in_method {
+                    None
+                } else {
+                    self.block_stack.last().cloned()
+                }
+            });
         let package = self.current_package_sym();
         self.callframe_stack.push(CallFrameEntry {
             file,
@@ -564,8 +574,8 @@ impl Interpreter {
     /// referent lexical is owned by the caller of the `$proxy = v` assignment).
     pub(crate) fn record_caller_var_writeback(&mut self, name: &str) {
         let sym = Symbol::intern(name);
-        if !self.pending_caller_var_writeback.contains(&sym) {
-            self.pending_caller_var_writeback.insert(sym);
+        if !self.coherence.pending_caller_var_writeback.contains(&sym) {
+            self.coherence.pending_caller_var_writeback.insert(sym);
         }
     }
 
@@ -574,7 +584,7 @@ impl Interpreter {
     /// `EVAL`'d snippet). Such a name is invisible to the compiler, so on top of
     /// the slot refresh it also needs its VALUE carried across each frame exit
     /// between the writer and the frame that declares the lexical — see
-    /// [`Self::pending_runtime_name_writes`] and `propagate_pending_caller_writes`.
+    /// [`SlotCoherence::pending_runtime_name_writes`](crate::runtime::slot_coherence::SlotCoherence::pending_runtime_name_writes) and `propagate_pending_caller_writes`.
     ///
     /// Plain user lexicals qualify, and so do dynamics (`$*x`): a callee's
     /// rebind (`$*x := ...`) or by-name bind (`nqp::bindlexdyn`) of a dynamic
@@ -588,8 +598,8 @@ impl Interpreter {
             return;
         }
         self.record_caller_var_writeback(name);
-        if !self.pending_runtime_name_writes.iter().any(|n| n == name) {
-            self.pending_runtime_name_writes.push(name.to_string());
+        if !self.coherence.pending_runtime_name_writes.iter().any(|n| n == name) {
+            self.coherence.pending_runtime_name_writes.push(name.to_string());
         }
     }
 

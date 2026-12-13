@@ -39,6 +39,7 @@ pub(crate) mod running_package;
 mod signature;
 mod subset_predicate_call;
 mod topic_compare;
+mod lexical_type_identity;
 mod type_matching;
 mod uni_type_check;
 pub(crate) use type_matching::is_core_scalar_check_name;
@@ -958,6 +959,7 @@ impl Interpreter {
         } else {
             value
         };
+        let value = self.keep_attribute_container_type(name, value);
         // String compare, not a re-intern: interning is injective, so this is the
         // same assertion without a debug-only `Symbol::intern` call (see
         // `Env::get_for`).
@@ -1044,6 +1046,91 @@ impl Interpreter {
             self.env.insert(format!("&{}", bare), value);
         } else if let Some(bare) = name.strip_prefix('^') {
             self.env.insert(bare.to_string(), value);
+        }
+    }
+
+    /// `value`, which the attributive `@`/`%` parameter `name`
+    /// (`submethod BUILD(:@!t)`) writes to its attribute, carrying the element
+    /// type of the attribute's declared container (`has Str:D @.t`): the
+    /// binding is an assignment into the typed `Array[Str:D]`, so a later
+    /// `f(@!t)` to a `Str:D @v` parameter binds (Build::Graph, #21844).
+    // Cost: O(a) for the attribute lookup, a = the instance's attributes;
+    // O(1) for any other parameter.
+    fn keep_attribute_container_type(&mut self, name: &str, value: Value) -> Value {
+        let Some(sigil @ ('@' | '%')) = crate::value::attr_twigil_sigil(name) else {
+            return value;
+        };
+        let Some((bare, _)) = crate::value::attr_twigil_base(name) else {
+            return value;
+        };
+        let Some(self_val) = self.frame_invocant() else {
+            return value;
+        };
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = self_val.view()
+        else {
+            return value;
+        };
+        if self.container_type_metadata(&value).is_some() {
+            return value;
+        }
+        // The slot's own metadata once the attribute is initialized; before
+        // that (BUILD runs ahead of the defaults), its declared constraint.
+        let map = attributes.as_map();
+        let from_slot = Self::attr_key_in_map(
+            self.method_class_stack_top_sym(),
+            crate::symbol::Symbol::intern(bare),
+            name.contains('!'),
+            sigil,
+            &map,
+        )
+        .and_then(|key| map.get(key).cloned())
+        .and_then(|current| self.container_type_metadata(&current));
+        let owner = self
+            .method_class_stack_top_sym()
+            .map_or_else(|| class_name.resolve(), |sym| sym.resolve());
+        let Some(info) = from_slot.or_else(|| self.declared_attr_container_type(&owner, bare, sigil))
+        else {
+            return value;
+        };
+        self.tag_container_metadata(value, info)
+    }
+
+    /// The container metadata an `@`/`%` attribute `bare` of `owner` starts
+    /// with (`has Str:D @.t` gives `Array[Str:D]`), from its seed
+    /// (`seed_attr_value`); `None` for an untyped one.
+    // Cost: as `seed_attr_value`.
+    pub(crate) fn declared_attr_container_type(
+        &mut self,
+        owner: &str,
+        bare: &str,
+        sigil: char,
+    ) -> Option<crate::runtime::ContainerTypeInfo> {
+        let constraints = self.attribute_type_constraints_shared(owner);
+        let seed = self.seed_attr_value(owner, bare, sigil, &constraints);
+        self.container_type_metadata(&seed)
+    }
+
+    /// [`Self::declared_attr_container_type`] applied to `value`, the value an
+    /// attributive `@`/`%` parameter of `owner` binds to its attribute `bare`,
+    /// unless `value` already carries container metadata (#21844).
+    // Cost: as `get_attr_type_constraint`.
+    pub(crate) fn tag_with_declared_attr_type(
+        &mut self,
+        owner: &str,
+        bare: &str,
+        sigil: char,
+        value: Value,
+    ) -> Value {
+        if self.container_type_metadata(&value).is_some() {
+            return value;
+        }
+        match self.declared_attr_container_type(owner, bare, sigil) {
+            Some(info) => self.tag_container_metadata(value, info),
+            None => value,
         }
     }
 

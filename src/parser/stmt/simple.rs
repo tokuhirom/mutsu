@@ -774,6 +774,10 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
     unit.take(&DECLARE_KEYWORDS, HashMap::new());
     unit.take_cell(&UNIT_BEGIN_SEEN, false);
     unit.take_cell(&begin_at_parse::UNIT_PROLOGUE_EFFECT_SEEN, false);
+    // A slang action that runs between a statement's nested `BEGIN` and the
+    // statement's note (ADR-21813) must not consume what that `BEGIN` left.
+    unit.take_cell(&begin_at_parse::REPLAY_RETURNED, false);
+    unit.take_cell(&begin_at_parse::NESTED_REPLAY_RETURNED, false);
     unit.take(&begin_at_parse::UNIT_PARSE_TIME_USES, Vec::new());
     unit.take(&begin_at_parse::UNIT_VARS, Vec::new());
     unit.take(&begin_at_parse::UNIT_SUB_NAMES, Vec::new());

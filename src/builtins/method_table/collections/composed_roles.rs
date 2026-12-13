@@ -121,6 +121,39 @@ pub(crate) fn role_declares(interp: &mut Interpreter, class_name: &str, method: 
         })
 }
 
+/// Whether `class` is a user class that composes a bare `Positional` /
+/// `Associative` and inherits from no builtin container. A builtin container
+/// (`@x.VAR`, `class L is Array`) answers `.of` from its own row, which this
+/// row must not shadow.
+// Cost: one map probe, an MRO read, and two memoized role lookups.
+fn bare_container_role_class(interp: &mut Interpreter, class: Symbol) -> bool {
+    let name = class.as_str();
+    if !interp.registry().classes.contains_key(name) {
+        return false;
+    }
+    let inherits_builtin_container = interp.class_mro(name).iter().any(|c| {
+        let c = c.resolve();
+        let base = c.split_once('[').map_or(c.as_str(), |(b, _)| b);
+        matches!(
+            base,
+            "Array"
+                | "List"
+                | "Hash"
+                | "Map"
+                | "Seq"
+                | "Buf"
+                | "Blob"
+                | "Range"
+                | "Bag"
+                | "Set"
+                | "Mix"
+        )
+    });
+    !inherits_builtin_container
+        && (interp.class_does_role(name, "Positional")
+            || interp.class_does_role(name, "Associative"))
+}
+
 /// The class `target` is an instance or the type object of.
 // Cost: O(1).
 fn class_of(target: &Value) -> Option<Symbol> {
@@ -131,8 +164,13 @@ fn class_of(target: &Value) -> Option<Symbol> {
     }
 }
 
-/// `Positional.of` / `Associative.of`: the value type the composition names.
-// Cost: as `Interpreter::composed_container_role_value_type`.
+/// `Positional.of` / `Associative.of`: the value type the composition names,
+/// or `Mu` for a bare `Positional`/`Associative`, whose value parameter
+/// defaults to `Mu` (`role Positional[::T = Mu]`). NativeCall's `validnctype`
+/// calls `.of` on a `CPointer` class that does `Positional`/`Associative`
+/// (LibGit2's `Git::Config`, #21783).
+// Cost: as `Interpreter::composed_container_role_value_type`, plus a memoized
+// role lookup when the composition names no type.
 fn value_type(
     interp: &mut Interpreter,
     target: &Value,
@@ -140,7 +178,11 @@ fn value_type(
     _named: Named<'_>,
 ) -> Answer {
     let class = class_of(target)?;
-    let value_type = interp.composed_container_role_value_type(class.as_str())?;
+    let value_type = match interp.composed_container_role_value_type(class.as_str()) {
+        Some(value_type) => value_type,
+        None if bare_container_role_class(interp, class) => "Mu".to_string(),
+        None => return None,
+    };
     Some(Ok(Value::package(Symbol::intern(&value_type))))
 }
 

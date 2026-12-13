@@ -5,7 +5,9 @@
 //! repository it puts on `$*REPO`'s chain, ADR-20604) also needs what
 //! rakudo's role gives it: the `$.next-repo` link, which
 //! `CompUnit::RepositoryRegistry.use-repository` sets, and the `resolve` and
-//! `repo-chain` methods that follow it. Declared as
+//! `repo-chain` methods that follow it, `load` passed down the chain, and
+//! the `precomp-store` / `precomp-repository` defaults (the type objects:
+//! a repository of the program's own is not precompiled). Declared as
 //! `GLOBAL::CompUnit::Repository` and injected into a compunit that composes
 //! the role, like the other source preludes (`run_prelude_hash_ordered`).
 
@@ -24,6 +26,13 @@ role GLOBAL::CompUnit::Repository {
     method repo-chain() {
         (self, |(self.next-repo ?? self.next-repo.repo-chain !! ()))
     }
+    method load(IO::Path:D $file) {
+        self.next-repo
+          ?? self.next-repo.load($file)
+          !! die("Could not find $file in:\n" ~ $*REPO.repo-chain.map(*.Str).join("\n").indent(4))
+    }
+    method precomp-store() { CompUnit::PrecompilationStore }
+    method precomp-repository() { CompUnit::PrecompilationRepository }
 }
 "#;
 

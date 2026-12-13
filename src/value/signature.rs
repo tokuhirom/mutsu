@@ -1333,7 +1333,7 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     if let Some(Expr::Literal(lit)) = p.default_expr.as_deref() {
         attrs.insert(
             "default_raku".to_string(),
-            Value::str(crate::value::raku_repr::raku_value(lit)),
+            Value::str(crate::value::raku_repr::raku_value(lit.value())),
         );
     }
 
@@ -1785,7 +1785,7 @@ fn render_param(p: &SigParam) -> String {
         && let Expr::Literal(lit) = de.as_ref()
     {
         result.push_str(" = ");
-        result.push_str(&crate::value::raku_repr::raku_value(lit));
+        result.push_str(&crate::value::raku_repr::raku_value(lit.value()));
     } else if p.name == "_"
         && let Some(Expr::Var(name)) = p.default_expr.as_deref()
         && name == "$_"

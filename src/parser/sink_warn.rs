@@ -394,11 +394,11 @@ fn describe_useless(expr: &Expr) -> Option<String> {
         Expr::Grouped(inner) => describe_useless(inner),
         Expr::Spelled(spelled) => describe_useless(&spelled.expr),
         Expr::PositionalPair(inner) => describe_useless(inner),
-        Expr::Literal(v) => describe_literal(v),
+        Expr::Literal(v) => describe_literal(v.value()),
         // A source-preserving numeric literal: describe by the inner value's
         // category but render the number using the original source text so the
         // warning keeps the radix / scientific / Unicode form the user wrote.
-        Expr::LiteralSrc(v, src) => describe_literal_with_src(v, src),
+        Expr::LiteralSrc(v, src) => describe_literal_with_src(v.value(), src),
         // A `Var` node whose name already carries a sigil (`@a`, `%h`) is a
         // synthetic artifact of `:=` bind desugaring — the trailing result
         // expression a container bind leaves in its SyntheticBlock — not a
@@ -411,7 +411,9 @@ fn describe_useless(expr: &Expr) -> Option<String> {
         Expr::Var(n) if n.starts_with("__ANON_STATE#") => Some("unnamed $ variable".to_string()),
         // The reserved `$self` lexical key already carries its sigil (ADR-0061),
         // so it must be reported before the generic sigiled-name skip below.
-        Expr::Var(n) if n == crate::env::LEX_SELF => Some(crate::env::LEX_SELF.to_string()),
+        Expr::Var(n) if n == crate::env_key_names::LEX_SELF => {
+            Some(crate::env_key_names::LEX_SELF.to_string())
+        }
         Expr::Var(n) if n.starts_with(['$', '@', '%', '&']) => None,
         // `$.name` / `@.name` / `%.name` is a method call on `self`
         // (`gather { $.take-subs }` in Test::Describe), never a useless value.

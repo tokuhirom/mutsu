@@ -318,6 +318,36 @@ impl Interpreter {
             .unwrap_or_else(|| crate::symbol::Symbol::intern(&code.locals[slot]))
     }
 
+    /// An `@` / `%` variable's initializer that is a Seq whose values are
+    /// not produced yet, run so its values can be copied in: a Seq over a
+    /// lazy user iterator becomes a lazy array for an `@` variable, as the
+    /// `my @a = ...` store makes it. Any other value is returned unchanged.
+    // Cost: O(n) for a Seq that runs, n = its values; O(1) otherwise.
+    fn reify_container_initializer_seq(
+        &mut self,
+        name: &str,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        if !name.starts_with('@') && !name.starts_with('%') {
+            return Ok(value);
+        }
+        let ValueView::Seq(body) = value.view() else {
+            return Ok(value);
+        };
+        crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
+        if name.starts_with('@')
+            && body.needs_touch()
+            && let Some(lazy_array) = self.lazy_array_from_seq(&body)?
+        {
+            return Ok(lazy_array);
+        }
+        if body.needs_touch() {
+            let body = std::sync::Arc::clone(&body);
+            self.reify_seq_body(&body)?;
+        }
+        Ok(value)
+    }
+
     pub(super) fn exec_state_var_init_op(
         &mut self,
         code: &CompiledCode,
@@ -331,6 +361,14 @@ impl Interpreter {
         // The slot's interned name, so the steady state below probes the env by
         // symbol instead of re-hashing the text for each probe.
         let name_sym = Self::state_slot_name_sym(code, slot_idx);
+        // The first entry stores the initializer: a Seq that has not run yet
+        // (`state @p = @t.grep(*.so)`) runs now, as for `my @p = ...`, or the
+        // coercion below would copy out nothing.
+        let init_val = if self.get_state_var(scoped_key).is_none() {
+            self.reify_container_initializer_seq(name, init_val)?
+        } else {
+            init_val
+        };
         // A `state` declaration names a fresh variable of THIS frame, whatever
         // the readonly registry says about a same-named binding further up the
         // call stack (`sub t($p) { f() }` with `sub f { state $p = 1; $p = 2 }`

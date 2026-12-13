@@ -491,7 +491,7 @@ impl Interpreter {
 
     fn static_default_value_for_typecheck(&mut self, expr: &Expr) -> Option<Value> {
         match expr {
-            Expr::Literal(v) => Some(v.clone()),
+            Expr::Literal(v) => Some(crate::value::Value::from(v.clone())),
             Expr::AnonSub { .. } | Expr::AnonSubParams { .. } => {
                 self.eval_block_value(&[Stmt::Expr(expr.clone())]).ok()
             }
@@ -2303,7 +2303,7 @@ impl Interpreter {
                 let mut args = vec![sub_val];
                 // Set up writeback so `$r does Role` inside trait_mod propagates
                 // the Mixin back to `&name` in the outer scope.
-                self.trait_mod_writeback_key = Some(format!("&{}", name));
+                self.types.trait_capture.key = Some(format!("&{}", name));
                 let call_result = if let Some(type_val) = type_obj {
                     args.push(type_val);
                     if let Some(arg_val) = trait_arg_val {
@@ -2336,7 +2336,7 @@ impl Interpreter {
                         interp.call_trait_mod("trait_mod:<is>", args)
                     })
                 };
-                self.trait_mod_writeback_key = None;
+                self.types.trait_capture.key = None;
                 // Check if the trait_mod returned a Mixin or if the
                 // trait_mod modified the routine parameter via `$r does Role`.
                 // The writeback mechanism captures the Mixin from DoesVar
@@ -2347,7 +2347,7 @@ impl Interpreter {
                         self.env.insert(code_var_key, result.clone());
                     }
                     Ok(_) => {
-                        if let Some(mixin_val) = self.trait_mod_writeback_value.take() {
+                        if let Some(mixin_val) = self.types.trait_capture.value.take() {
                             self.env.insert(code_var_key, mixin_val);
                         }
                     }
@@ -2891,9 +2891,9 @@ impl Interpreter {
                 expanded = items
                     .iter()
                     .map(|item| match item.view() {
-                        ValueView::Pair(k, v) => (k.clone(), Some(Expr::Literal(v.clone()))),
+                        ValueView::Pair(k, v) => (k.clone(), Some(Expr::Literal(crate::ast::Literal::from(v.clone())))),
                         ValueView::ValuePair(k, v) => {
-                            (k.to_str_context(), Some(Expr::Literal(v.clone())))
+                            (k.to_str_context(), Some(Expr::Literal(crate::ast::Literal::from(v.clone()))))
                         }
                         _ => (item.to_str_context(), None::<Expr>),
                     })

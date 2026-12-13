@@ -544,7 +544,7 @@ impl Interpreter {
             .locals
             .get(idx)
             .is_some_and(Value::is_bound_decont_holder)
-            || !self.pending_alias_bind_names.is_empty()
+            || !self.coherence.pending_alias_bind_names.is_empty()
             || self.slot_is_bind_pair_source(idx)
             || self.slot_has_sigilless_readonly_marker(code, idx)
             || code
@@ -892,6 +892,11 @@ impl Interpreter {
         // The same for a `$` scalar's `my $x := <value>` declaration (see
         // `exec_set_local_bind_decl_fast`).
         if self.exec_set_local_bind_decl_fast(code, idx) {
+            return Ok(());
+        }
+        // And `my $x := $y` between two such slots (see
+        // `exec_set_local_bind_decl_var_fast`).
+        if self.exec_set_local_bind_decl_var_fast(code, idx) {
             return Ok(());
         }
         // A re-assignment to a tied container (`my %h is Foo; %h = ...`, Foo
@@ -4148,7 +4153,8 @@ impl Interpreter {
                 // variable; record it so the call-site drain writes the env
                 // value through to the caller's local slot (without relying on
                 // the reverse pull).
-                self.pending_rw_writeback_sources
+                self.coherence
+                    .pending_rw_writeback_sources
                     .push(current_alias.clone());
             }
             let next_key = runtime::sigilless_alias_key(&current_alias);

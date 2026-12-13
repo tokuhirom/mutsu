@@ -188,6 +188,22 @@ impl Interpreter {
             if data.env.contains_key_sym(crate::symbol::wk::multi_dispatch_proto_shadows_core()))
     }
 
+    /// Whether the family of the operator `name` that a lexical import or a
+    /// `sub EXPORT` hook bound for the running code carries a user `proto`,
+    /// which shadows the core routine's candidates.
+    // Cost: O(s) probe of the operator scopes, plus one family lookup.
+    pub(crate) fn imported_operator_family_shadows_core(&self, name: &str) -> bool {
+        if self
+            .lexical_operator_dispatcher(name)
+            .is_some_and(Self::dispatcher_shadows_core)
+        {
+            return true;
+        }
+        Symbol::lookup(name)
+            .and_then(|sym| self.unit_visible_captured_family(sym))
+            .is_some_and(|family| Self::dispatcher_shadows_core(&family))
+    }
+
     /// Whether [`Self::lexical_operator_dispatcher`] has an answer for `name`.
     // Cost: O(s), as there; O(1) with no operator scope open.
     #[inline]

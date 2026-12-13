@@ -79,7 +79,7 @@ const SOURCE: &str = "declaration-source";
 // Cost: O(s), s = declaration source length.
 pub(super) fn retain_source(node: &mut RakuAstNode, body: &[Stmt]) {
     if let [Stmt::Expr(Expr::Literal(value))] = body {
-        retain_value_source(node, value);
+        retain_value_source(node, value.value());
     }
 }
 

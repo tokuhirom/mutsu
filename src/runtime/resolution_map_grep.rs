@@ -277,14 +277,14 @@ fn call_arg_to_expr(arg: &crate::ast::CallArg) -> crate::ast::Expr {
             name,
             value: Some(e), ..
         } => Expr::Binary {
-            left: Box::new(Expr::Literal(Value::str(name.clone()))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::str(name.clone()))),
             op: TokenKind::FatArrow,
             right: Box::new(e.clone()), form: Default::default(),
         },
         CallArg::Named { name, value: None, .. } => Expr::Binary {
-            left: Box::new(Expr::Literal(Value::str(name.clone()))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::str(name.clone()))),
             op: TokenKind::FatArrow,
-            right: Box::new(Expr::Literal(Value::TRUE)), form: Default::default(),
+            right: Box::new(Expr::Literal(crate::ast::Literal::TRUE)), form: Default::default(),
         },
         CallArg::Slip(e) => Expr::Unary {
             op: TokenKind::Pipe,
@@ -623,7 +623,7 @@ impl Interpreter {
         let mut gather_body = body.to_vec();
         if needs_lazy_tail {
             gather_body.push(crate::ast::Stmt::Expr(crate::ast::Expr::Literal(
-                crate::value::Value::NIL,
+                crate::ast::Literal::NIL,
             )));
         }
         let mut compiler = crate::compiler::Compiler::new();
@@ -1479,7 +1479,7 @@ impl Interpreter {
                                 // directly; this nested matcher only updates the
                                 // shared env, so leave the same pending marker
                                 // used by call-boundary local reconciliation.
-                                vm.pending_local_updates
+                                vm.coherence.pending_local_updates
                                     .push(("/".to_string(), pred.clone()));
                             }
                             if vm.first_predicate_verdict(&pred, item)? {
@@ -1506,7 +1506,7 @@ impl Interpreter {
                                 matched_regex = Some(pred.clone());
                                 vm.env_mut()
                                     .insert_sym(crate::symbol::wk::match_var(), pred.clone());
-                                vm.pending_local_updates
+                                vm.coherence.pending_local_updates
                                     .push(("/".to_string(), pred.clone()));
                             }
                             if vm.first_predicate_verdict(&pred, item)? {
@@ -1605,7 +1605,7 @@ impl FirstMatcher for InterpFirstMatcher<'_> {
                     .env_mut()
                     .insert_sym(crate::symbol::wk::match_var(), pred.clone());
                 self.0
-                    .pending_local_updates
+                    .coherence.pending_local_updates
                     .push(("/".to_string(), pred.clone()));
                 writeback_current_match_locals(self.0);
             }

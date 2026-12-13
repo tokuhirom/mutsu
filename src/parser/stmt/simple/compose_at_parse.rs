@@ -56,9 +56,10 @@ const ROLE_CANDIDATE: &str = "\u{0}candidate";
 const ROLE_CANDIDATES: &str = "\u{0}candidates";
 /// The suffix once the unit declared a bare (non-parametric) candidate.
 const ROLE_PLAIN: &str = "\u{0}plain";
-/// The suffix once the unit declared a class stub that does a role (`class
-/// C does R { ... }`): its real declaration registers where it runs, after
-/// the stub has handed it those roles (#21790).
+/// The suffix once the unit declared a class stub that does a role or names
+/// a parent (`class C is P does R { ... }`): its real declaration registers
+/// where it runs, after the stub has handed it those roles and parents
+/// (#21790, #21975).
 const STUB_DOES: &str = "\u{0}stub-does";
 
 /// Note that the parse composed `decl`, a declaration named `full`, when it
@@ -405,12 +406,16 @@ pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> b
         }
     }
     if let Stmt::ClassDecl {
-        body, does_parents, ..
+        body,
+        parents,
+        does_parents,
+        ..
     } = decl
     {
         let stub_does = format!("{full}{STUB_DOES}");
         if is_stub_body(body) {
-            if !does_parents.is_empty() {
+            // A grammar stub's default `Grammar` parent is not a trait.
+            if !does_parents.is_empty() || parents.iter().any(|p| p != "Grammar") {
                 UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().insert(stub_does));
             }
         } else if UNIT_PACKAGE_DECLS.with(|decls| decls.borrow().contains(&stub_does)) {
@@ -534,10 +539,12 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
             marks,
             ..
         } if custom_traits.is_empty()
-            // A parametric one of a custom HOW (a superseded `role`) is
-            // composed by its HOW at each specialization.
+            // One of a custom HOW (an `EXPORTHOW` declarator, a superseded
+            // `role`) composes now too: rakudo runs its HOW's `compose` as
+            // the declaration closes, and the unit's registration then does
+            // not run it again (#20911).
             && ((type_params.is_empty() && type_param_defs.is_empty())
-                || (marks.declarator.is_none() && params_resolve(type_param_defs))) =>
+                || params_resolve(type_param_defs)) =>
         {
             body
         }
@@ -736,9 +743,9 @@ pub(in crate::parser) fn compose_observable(decl: &Stmt) -> bool {
 pub(in crate::parser) fn compose_observable_reason(decl: &Stmt) -> Option<&'static str> {
     match decl {
         Stmt::RoleDecl {
-            marks,
             custom_traits,
             body,
+            marks,
             ..
         } => {
             if marks.declarator.is_some() {

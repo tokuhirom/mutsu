@@ -312,7 +312,7 @@ impl Trace for (Mutex<PromiseState>, Condvar) {
 }
 
 /// A channel node's `Value` edges are its buffered `queue`, its `failure`, the
-/// emitters of its `Channel.Supply` taps, and its `closed_promise` node. Async node migration (§11 step 7).
+/// emitters and notifiers of its `Channel.Supply` taps, and its `closed_promise` node. Async node migration (§11 step 7).
 impl Trace for (Mutex<ChannelState>, Condvar) {
     fn trace(&self, visit: &mut dyn FnMut(&ErasedGc)) {
         if let Ok(state) = self.0.lock() {
@@ -324,6 +324,9 @@ impl Trace for (Mutex<ChannelState>, Condvar) {
             }
             for tap in &state.taps {
                 tap.emitter.gc_trace(visit);
+                if let Some(n) = &tap.notifier {
+                    n.gc_trace(visit);
+                }
             }
             visit(&state.closed_promise.erased());
         }

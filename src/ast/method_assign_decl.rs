@@ -91,9 +91,11 @@ fn declares_before_call(form: &MethodAssignDecl) -> bool {
 /// spells it for a declaration without an initializer.
 fn fresh_container(name: &str) -> Expr {
     match name.chars().next() {
-        Some('@') => Expr::Literal(crate::value::Value::real_array(Vec::new())),
+        Some('@') => Expr::Literal(crate::ast::Literal::from(crate::value::Value::real_array(
+            Vec::new(),
+        ))),
         Some('%') => Expr::Hash(Vec::new(), super::HashSpelling::Composer),
-        _ => Expr::Literal(crate::value::Value::NIL),
+        _ => Expr::Literal(crate::ast::Literal::NIL),
     }
 }
 
@@ -241,5 +243,5 @@ fn method_call(form: &MethodAssignDecl, target: Expr) -> Expr {
 pub(crate) fn expand(form: MethodAssignDecl) -> Stmt {
     let mut stmts = expanded_declaration(&form);
     stmts.extend(form.chain.map(|chain| Stmt::Expr(*chain)));
-    Stmt::SyntheticBlock(stmts)
+    Stmt::MethodAssignGroup(stmts)
 }

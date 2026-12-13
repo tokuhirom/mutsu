@@ -82,6 +82,14 @@ use super::*;
 /// in raku, the same asymmetry that keeps `.antipairs` off this path.
 pub(super) const ELEMENT_PRODUCERS: [&str; 6] = ["Seq", "values", "reverse", "sort", "kv", "pairs"];
 
+/// The element views of the producers (`.values`, `.kv`, `.pairs`): the ones
+/// a hash, and a positional view of an Array that is not a named variable
+/// (`$a.list.kv`), hand out element containers for.
+// Cost: O(1), a short name compare.
+pub(crate) fn views_elements(method: &str) -> bool {
+    matches!(method, "values" | "kv" | "pairs")
+}
+
 impl Interpreter {
     /// Produce `method`'s result from `target`'s **element containers** instead
     /// of from clones, or `None` to let the ordinary pure-value producer run.
@@ -376,7 +384,7 @@ impl Interpreter {
     fn hash_element_producer(&mut self, target: &Value, method: &str) -> Option<Value> {
         // `.values`, `.kv` and `.pairs` reach here; `.reverse`/`.sort` are
         // array-only.
-        if !matches!(method, "values" | "kv" | "pairs") {
+        if !views_elements(method) {
             return None;
         }
         match target.view() {

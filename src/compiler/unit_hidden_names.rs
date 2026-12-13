@@ -12,11 +12,24 @@ use crate::opcode::{CompiledCode, CompiledFunction};
 use crate::symbol::Symbol;
 use crate::value::ValueView;
 
-/// Whether `cf`'s body, or a parameter's `where`, default or shape chunk, can
-/// look `sym` up by name.
-// Cost: O(f + c) per chunk, f = free variables, c = constants.
+/// Whether `cf`'s body, a parameter's `where`, default or shape chunk, or a
+/// parameter's or the return's type constraint can look `sym` up by name.
+// Cost: O(f + c) per chunk, f = free variables, c = constants, plus O(p) for
+// the p parameter type constraints.
 pub(super) fn routine_may_name(cf: &CompiledFunction, sym: Symbol) -> bool {
     code_may_name(&cf.code, sym)
+        // A type constraint is resolved by name when the call binds or
+        // returns: `sub g(Neg $x)` must not see a calling block's `my subset
+        // Neg` (ADR-20766, #21848).
+        || sym.with_str(|name| {
+            let names_type = |constraint: &str| {
+                crate::type_smiley::strip_type_smiley(constraint) == name
+            };
+            cf.param_defs
+                .iter()
+                .any(|pd| pd.type_constraint.as_deref().is_some_and(names_type))
+                || cf.return_type.as_deref().is_some_and(names_type)
+        })
         || cf.param_defs.iter().any(|pd| {
             pd.code.get().is_some_and(|chunks| {
                 chunks

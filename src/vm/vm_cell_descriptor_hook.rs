@@ -86,8 +86,11 @@ impl Interpreter {
         slot: Option<u32>,
         name: &str,
     ) {
-        // Scalars are keyed sigil-less.
-        if name.starts_with(['@', '%', '&']) || !crate::env::is_plain_user_lexical(name) {
+        // Scalars are keyed sigil-less; a `&` variable is a Scalar container
+        // too, including the static cell the BEGIN prologue lifts it into.
+        if name.starts_with(['@', '%'])
+            || (!name.starts_with('&') && !crate::env::is_plain_user_lexical(name))
+        {
             return;
         }
         let Some(idx) = self.resolve_local_slot(code, slot, name) else {
@@ -96,6 +99,12 @@ impl Interpreter {
         let current = self.locals[idx].clone();
         let celled = if current.is_container_ref() {
             current
+        } else if let Some(stashed) = self.our_trait_target_container(name) {
+            // An `our` variable's container is its package stash's: a trait
+            // applied again when a split package body's run-time part runs
+            // (`begin_prologue::package_body`) hooks that container, which the
+            // body's statements store into, not a fresh copy (#21872).
+            stashed
         } else {
             let fresh = current.into_container_ref();
             // The declaration's type and default stay the container's.
@@ -105,6 +114,19 @@ impl Interpreter {
         };
         self.locals[idx] = celled.clone();
         self.env_mut().insert(name.to_string(), celled);
+    }
+
+    /// The package-stash container of `name` when the trait being applied
+    /// is an `our` declaration's (`$*SCOPE` is `our`); `None` otherwise or
+    /// when the stash holds no container for it.
+    // Cost: O(1): one env probe and one stash lookup.
+    fn our_trait_target_container(&self, name: &str) -> Option<Value> {
+        let scope = self.env().get("*SCOPE")?;
+        if scope.to_string_value() != "our" {
+            return None;
+        }
+        let key = format!("{}::{name}", self.current_package());
+        self.get_our_var(&key).filter(Value::is_container_ref)
     }
 
     /// `$v.var.VAR does R` in a variable trait handler, where `.var` is the
@@ -120,7 +142,7 @@ impl Interpreter {
         &mut self,
         cell: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
-        let Some(name) = self.trait_mod_writeback_key.clone() else {
+        let Some(name) = self.types.trait_capture.key.clone() else {
             return Ok(None);
         };
         let inner = cell.deref_container();

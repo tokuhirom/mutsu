@@ -175,6 +175,7 @@ impl Interpreter {
         proto_name: &str,
         def: &FunctionDef,
         args: &[Value],
+        site: &CallSite,
     ) -> Result<Value, RuntimeError> {
         if def.empty_sig && !args.is_empty() {
             return Err(Self::reject_args_for_empty_sig(args));
@@ -186,7 +187,7 @@ impl Interpreter {
         // Rakudo still rejects a call whose arguments are ALL literals at
         // compile time (`proto f(Int $x) {*}; multi f($) {...}; f 'foo'`);
         // mutsu has no compile-time check, so it gates those calls here.
-        let marked = (self.literal_native_args | self.literal_native_args >> super::LITERAL_MASK_SHIFT)
+        let marked = (site.literal_native_args | site.literal_native_args >> super::LITERAL_MASK_SHIFT)
             & ((1 << super::LITERAL_MASK_SHIFT) - 1);
         let all_literal = marked != 0 && marked.count_ones() as usize == args.len();
         let only_star = !all_literal
@@ -315,7 +316,12 @@ impl Interpreter {
         };
         self.record_profile_routine_frame(&frame);
         self.routine_stack.push(frame);
-        self.push_proto_dispatch_frame(proto_name.to_string(), args.to_vec(), None);
+        self.push_proto_dispatch_frame(
+            proto_name.to_string(),
+            args.to_vec(),
+            None,
+            site.literal_native_args,
+        );
         let result = if def.body.is_empty()
             || super::dispatch_proto_rewrite::is_only_star_block(&def.body)
         {
@@ -372,6 +378,7 @@ impl Interpreter {
                     invocant,
                     call_arg_sources,
                 }),
+                0,
             );
             // `current_code` names the caller's bytecode here, not a proto
             // body. It stays set: the candidate's call-frame record then
@@ -423,6 +430,7 @@ impl Interpreter {
                     .registry()
                     .method_entry_proto_hidden(owner_class, method_name),
             captured_env: None,
+            capture_cell: None,
             source_file: proto.source_file.clone(),
             role_param_bindings: None,
             nested_capture_index: None,
@@ -464,6 +472,7 @@ impl Interpreter {
                 invocant: invocant.clone(),
                 call_arg_sources,
             }),
+            0,
         );
         self.push_method_samewith_context(receiver_class, method_name, &args, Some(invocant.clone()));
         if let Some(context) = self.dispatch.samewith_context_stack.last_mut() {

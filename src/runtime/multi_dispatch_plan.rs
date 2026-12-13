@@ -110,13 +110,14 @@ impl Interpreter {
         arg_keys: Option<&[Symbol]>,
         search_pkgs: &[Symbol],
         arity: usize,
+        site: &CallSite,
     ) -> Resolved {
-        let plan = self.bare_multi_plan(name, arg_values, arg_keys, search_pkgs);
+        let plan = self.bare_multi_plan(name, arg_values, arg_keys, search_pkgs, site);
         // A program is specific to the argument-type key, so only a plan the
         // cache keyed may build one (an unkeyed plan is per call).
         let program = if plan.keyed && !plan.stage.is_empty() {
             plan.program
-                .get_or_init(|| self.build_stage_program(arg_values, &plan.stage, true))
+                .get_or_init(|| self.build_stage_program(arg_values, &plan.stage, true, site))
                 .as_ref()
         } else {
             None
@@ -124,7 +125,7 @@ impl Interpreter {
         let winner = match program {
             Some(program) => self.run_stage_program(name, arg_values, program)?,
             None if plan.stage.is_empty() => None,
-            None => self.choose_from_plan_stage(name, arg_values, &plan.stage)?,
+            None => self.choose_from_plan_stage(name, arg_values, &plan.stage, site)?,
         };
         if winner.is_some() {
             return Ok(winner);
@@ -154,8 +155,9 @@ impl Interpreter {
         arg_values: &[Value],
         arg_keys: Option<&[Symbol]>,
         search_pkgs: &[Symbol],
+        site: &CallSite,
     ) -> Arc<BareMultiPlan> {
-        let key = self.bare_multi_plan_key(name, arg_values, arg_keys);
+        let key = self.bare_multi_plan_key(name, arg_values, arg_keys, site);
         let generation = self.caches.fn_resolve_gen;
         if let Some(key) = &key
             && let Some(plan) = self
@@ -190,6 +192,7 @@ impl Interpreter {
         name: &str,
         arg_values: &[Value],
         arg_keys: Option<&[Symbol]>,
+        site: &CallSite,
     ) -> Option<BareMultiPlanKey> {
         let units = self.is_unit_scoped_routine_name(name).then(|| {
             (
@@ -203,7 +206,7 @@ impl Interpreter {
             // Named arguments are keyed by name and value type, the keys the
             // keyed callers already pass (`resolve_function_with_types_cached`):
             // refusing them left every `f(..., :force)` call unplanned.
-            None => self.multi_arg_type_keys_with_named(arg_values)?,
+            None => self.multi_arg_type_keys_with_named_at(arg_values, site)?,
         };
         let visibility = self.operator_has_import_scope(name).then(|| {
             (
@@ -361,6 +364,7 @@ impl Interpreter {
         name: &str,
         args: &[Value],
         stage: &[PlanEntry],
+        site: &CallSite,
     ) -> Resolved {
         let core_outranks = Self::core_io_path_candidate_applies(name, args);
         let mut ranked: Vec<(MultiRank, Arc<FunctionDef>)> = Vec::with_capacity(stage.len());
@@ -388,7 +392,7 @@ impl Interpreter {
             });
         }
         ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
-        self.bind_ranked_candidates(name, args, None, ranked, None)
+        self.bind_ranked_candidates(name, args, None, ranked, None, site)
     }
 
     /// The cached, keyed plan of a bare multi call with argument type keys
@@ -403,7 +407,8 @@ impl Interpreter {
         args: &[Value],
         arg_keys: &[Symbol],
     ) -> Option<(BareMultiPlanKey, Arc<BareMultiPlan>)> {
-        let key = self.bare_multi_plan_key(name, args, Some(arg_keys))?;
+        // The caller keyed `args` for its call site, so the key needs no site.
+        let key = self.bare_multi_plan_key(name, args, Some(arg_keys), &CallSite::none())?;
         if key.visibility.is_some() {
             return None;
         }
@@ -501,10 +506,13 @@ impl Interpreter {
         if has_rw_candidate {
             return None;
         }
+        // A captured dispatcher is called as a value: no call op hands it
+        // call-site facts.
+        let site = CallSite::none();
         let arg_keys = self.multi_arg_type_keys_with_named(args)?;
         // `visibility` (an imported name) stays in the key; the captured
         // candidates need no visibility filter, they are the dispatcher's own.
-        let mut key = self.bare_multi_plan_key(family, args, Some(&arg_keys))?;
+        let mut key = self.bare_multi_plan_key(family, args, Some(&arg_keys), &site)?;
         let mut ids = Vec::with_capacity(candidates.len());
         for code in candidates {
             let ValueView::Sub(data) = code.view() else {
@@ -542,7 +550,7 @@ impl Interpreter {
             && !Self::core_io_path_candidate_applies(family, args)
         {
             plan.program
-                .get_or_init(|| self.build_stage_program(args, &plan.stage, true))
+                .get_or_init(|| self.build_stage_program(args, &plan.stage, true, &site))
                 .as_ref()
         } else {
             None
@@ -550,7 +558,7 @@ impl Interpreter {
         let key_decided = program.is_some();
         let winner = match program {
             Some(program) => self.run_stage_program(family, args, program),
-            None => self.choose_from_plan_stage(family, args, &plan.stage),
+            None => self.choose_from_plan_stage(family, args, &plan.stage, &site),
         };
         Some(winner.map(|winner| {
             winner.map(|w| (w, plan.captured_remaining.clone(), key_decided))

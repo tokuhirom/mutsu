@@ -261,3 +261,78 @@ alternative is gone.
 A temporary check panicked on a `SyntheticBlock` ending in a term declaration that reached the
 expression arm or the predeclaration scan. It ran over every `t/` file and the whitelisted roast,
 and found nothing. `synthetic-block-consumers` is 36.
+
+### 6.7 Slice 7: the `.=` declaration is `Stmt::MethodAssignGroup`
+
+A written `.=` declaration lowers to `Stmt::MethodAssignGroup(Vec<Stmt>)`. The group holds either
+the one declaration `my T $x = T.m(...)`, or the untyped `my $x; $x = $x.m(...)`, followed by the
+postfix chain if there is one. It is built only by `ast::method_assign_decl::expand`, and is an
+alternative of `ast::sequence!`. Two readers used to recognize the plain sequence by its shape:
+
+- `declared_one_by_one` / `take_declared_one_by_one` matched any one-`VarDecl` `SyntheticBlock`.
+  They now match a one-declaration `MethodAssignGroup` instead. A plain sequence is no longer
+  read by contents anywhere in `src/ast`.
+- the statement-modifier split's `lowered_method_assign_declaration` matches the variant beside
+  `TermDeclGroup` (`my \x .= m`).
+
+Some sites reached the plain sequence as a `SyntheticBlock` and read it for another reason. They
+name the variant beside it, so they see the same statements as before: the phaser flattening,
+`split_compound_decl` (`my $x .= m for ...`), the generic expression arm of
+`compile_block_stmt_value`, and the package-body `has_runtime_part`.
+
+A temporary check panicked when either reader met a `SyntheticBlock` that it would have read
+before. It ran over every `t/` file and the whitelisted roast, and found nothing.
+`synthetic-block-consumers` is 35.
+
+### 6.8 Slice 8: the hoisted loop-condition declaration is `Stmt::LoopCondDeclGroup`
+
+`while my $x { }` / `until my $done { }` (a condition that is a bare declaration with no
+initializer) lowers to `Stmt::LoopCondDeclGroup(Vec<Stmt>)`: the hoisted `VarDecl`, then the
+`While` that re-reads the variable. It is built only by `ast::loop_cond_decl::expand`, and is an
+alternative of `ast::sequence!`.
+
+The one reader that recognized the plain sequence by its shape was the supply lowering's
+`split_loop_decl` (`[VarDecl, While]`), which splits the pair so a hoisted `CLOSE` registration can
+land between the declaration and the loop. It now matches the variant.
+
+Three sites reached the plain sequence as a `SyntheticBlock` for another reason. They name the
+variant beside it, so they see the same statements as before: the phaser flattening,
+`split_compound_decl`, and the generic expression arm of `compile_block_stmt_value`.
+
+A temporary check panicked when the statement compiler or `split_loop_decl` met a plain
+`[VarDecl, While]` sequence. It ran over every `t/` file and the whitelisted roast, and found
+nothing. `synthetic-block-consumers` is 34.
+
+### 6.9 Slice 9: attribute declaration groups are `Stmt::AttributeDeclGroup`; the `for`-modifier hoist moves to `src/ast`
+
+Two readers in `rakuast/modifier_lower.rs` read a plain sequence by its contents.
+
+- `is_attribute_declaration` matched a `SyntheticBlock` whose first statement is a `HasDecl`. Two
+  lowerings produce one: the attribute lists `has ($.a, $.b)` / `has Int $.a: has Str $.b`
+  (`ParsedStmt::AttributeGroup` / `AttributeColonArglist`), and the attribute compound initializer
+  `has $!g //= 5`. Both now lower to `Stmt::AttributeDeclGroup(Vec<Stmt>)`, built only by
+  `ast::attribute_list::{expand, compound}`, and the reader matches the variant. The phaser
+  flattening, `attribute_modifier::expand` and the generic expression arm of
+  `compile_block_stmt_value` name it beside the plain sequence.
+- `split_compound_decl` hoisted the first statement of any declaration-led sequence out of a `for`
+  modifier's loop. It does not ask which desugaring a block is: the rule is structural, and it
+  covers about a dozen producers (`decl_compound_assign`, `decl_tail`, `var_does`, the
+  statement-modifier split `my $x = 5 if C for L`, `temp my`, the bind and destructuring groups,
+  the comma-declaration fallback, ...). Typing each of them would add variants that no other
+  consumer reads, which option C rules out. The split moves as is to
+  `ast::modifier_decl_hoist::split`, the one reader of that layout. Its dead arm for a hoisted
+  `SyntheticBlock` is gone: the hoisted statement is always a `VarDecl` or a `GroupDecl`.
+
+`synthetic-block-consumers` is 27.
+
+### 6.10 The compound declaration is `Stmt::DeclCompoundGroup`
+
+`my $x OP= EXPR` lowers to `Stmt::DeclCompoundGroup(Vec<Stmt>)`: the declaration, then the
+assignment of the compound value. It is built only by `ast::decl_compound_assign::expand`. A
+consumer needs to know which desugaring it is: the statement-modifier split
+(`rakuast::decl_modifier_split`) declares the variable whatever an `if`/`unless`/`with`/`without`
+says, and gates only the assignment, as it already did for `my $x = 1 if C` and the `.=`
+declaration. Before this, `my $y += 1 if 0` left `$y` declared only inside the `if`, so it read as
+`Nil` instead of `(Any)`. Under `for`, `my $y += $_ if $_ > 1 for 1..4` re-declared `$y` on every
+iteration, giving 4 instead of 9. The phaser flattening, the `for`-modifier hoist and the generic
+expression arm of `compile_block_stmt_value` name the variant beside the plain sequence.

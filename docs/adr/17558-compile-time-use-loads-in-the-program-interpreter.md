@@ -2,6 +2,7 @@
 
 - **Status**: Accepted (decision: the maintainer, 2026-11-17: "match rakudo"; route B of the
   2026-11-12 decision recorded in ADR-17557). The open questions of §5 are answered by §7.
+  §7.29 amendment Accepted (the maintainer, 2026-12-14).
 - Date: 2026-11-17
 - Deciders: tokuhirom, Claude
 - Issue: [#17558](https://github.com/tokuhirom/mutsu/issues/17558)
@@ -377,7 +378,9 @@ unit and deletes the probe:
   probed `use` (the construction allowlist loses its entry). The
   `dynamic_export_stash` scan field stays, but only as what it also always
   was: a note that the scan does not know all the module's exported
-  variables and types. It no longer gates anything.
+  variables and types. It no longer gates anything. (Corrected by §7.29: it
+  still decides the analysis parse, the scan's enum tag filter and the
+  canonical scans of a module compile.)
 - A module's static export scan no longer leaks the scanned module's own
   `BEGIN` or `multi` into the importer's "compile-time effect seen" state
   (§7.6), nor clears the importer's: a module with a `BEGIN` of its own had
@@ -989,3 +992,84 @@ form too (`names_outer_package`: CORE's `X`/`CX`, or a global type). The
 run-time half, `X::Imported` existing as a package after the load, is
 #21572. The scan's remaining families (variables, enum values, terms,
 declarators) are still registered from the scan.
+
+### 7.28 Plan A.3, variables: a loaded `use` adds what the loaded unit exports (2026-12-13)
+
+A `use` the parse loaded now adds to the scan's record of the module's
+exported variables and constants (`exported_vars`) the entries the loaded
+unit lists and the scan missed: its export table under every tag
+(`LoadedFacts::table_vars`), and the literal keys of the map its
+`sub EXPORT` returned for that `use` (`LoadedFacts::hook_vars`). A name that
+is a type, by the loaded facts or because the export is a type object
+(`exports_type_object`), is left to the types. A module the scan could not
+know (a computed export stash, `None`) gets the loaded list once it lists
+anything, so a block's `use` of it binds those names in the block as
+rakudo's pad import does.
+
+The scan's own entries stay. They know the package a variable is declared
+in and the values of an exported enum, which the export table does not
+list. The measurement over the `t/` files that `use` a module found the
+scan-only names to be scan artifacts (a named argument `v =>` taken for an
+export, a stash loop's variables): harmless bindings of `Any`, kept for now.
+Replacing the scan's list outright needs the loaded unit to report enum
+values and declaring packages first.
+
+The export table lists an exported enum's values under their bare names, as
+it lists a scalar `$x` (`x`). The loaded entries give a bare name whose
+exported value is an enum value the term key (`\K`), so the block binds it
+as a term and not as a `$` scalar (a follow-up to #21997).
+
+A module unit's mainline compile and its cache validation still read the
+canonical scans (`CanonicalScans`, ADR-11756 §2.2), so the compile cache's
+`BlockImportedVars` answer is unchanged there.
+
+### 7.29 Amendment (Accepted, 2026-12-14): what `dynamic_export_stash` still decides
+
+§3 and §6 slice 2 said the `dynamic_export_stash` scan flag would be deleted
+together with `parse_time_exports.rs` and `begin_calls_loaded_routine`. The
+other two are gone. §7.8 then said the field stays but "no longer gates
+anything". That is not accurate, and this amendment corrects §7.8.
+
+The flag still decides three things, none of which a load overrides:
+
+- **The analysis parse.** An analysis parse loads nothing (§2.5). The flag
+  sets the scan's record of the module's variables and types to "unknown"
+  (`None`), which keeps the importer conservative about a module that exports
+  under computed stash keys. Without it, `--dump-*` and the other
+  non-executing paths would treat such a module as exporting only its
+  `is export` traits, and they would report undeclared names that the run
+  then imports.
+- **The tag filter of the scan's enum values.** In a compiling parse too,
+  `apply_scan_types` filters a tagged enum value by the `use`'s tags only for
+  a trait-driven module (`tags_decide`). For a computed stash, any tag can
+  import the value. Enum values stay on the scan (below), so the loaded unit
+  does not replace this decision.
+- **The canonical scans of a module compile.** A module unit's mainline
+  compile and its cache validation read the canonical scans (§7.28, last
+  paragraph). There `record_scanned_exports` turns the flag into `None` for
+  variables and types, and that is part of the compile cache's
+  `BlockImportedVars` input.
+
+The flag therefore stays as an input of the static scan. Plan A.3 measured or
+checked each scan family against the loaded unit:
+
+- **Routines** read the loaded unit (§7.26).
+- **Types** read the loaded unit (§7.27).
+- **Variables** read the union of the scan and the loaded unit (§7.28).
+- **Enum values** stay on the scan, for two reasons. An `our` enum's values
+  are global terms whether or not the enum is exported, and the export table
+  does not list them. An enum whose value list is computed is still empty
+  when the loaded unit reaches the parse (#22053).
+- **Declarators** are already refined by the loaded unit. The scan registers
+  each `EXPORTHOW` keyword as building a class, and
+  `register_loaded_unit_facts` re-registers the loaded unit's declarators,
+  including a BEGIN-time merge, with what their HOW builds (§7.9, #17557).
+  The scan's registration stays only as the answer when no load answers.
+- **Terms** (`value_terms`, `type_constants`) stay on the scan. Terms a module
+  computes, whether returned by a `sub EXPORT` or bound under a computed stash
+  key, already reach the importer through the run-time import and a parse
+  that does not need them as terms. A check against rakudo found no case that
+  the scan gets wrong. Any gap found later is tracked as its own bug.
+
+With this amendment the plan of §6 is complete. Further scan retirement is
+tracked per bug, not under #17558.

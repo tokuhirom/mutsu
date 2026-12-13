@@ -25,7 +25,7 @@ pub(super) fn view_power(names: &NameScope, power: &Expr) -> Result<RakuAstNode,
         let hyper = RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::MetaPostfixHyper,
-            fields: vec![super::view::node_field(None, power_node(exponent))],
+            fields: vec![super::view::node_field(None, power_node(exponent.value()))],
         };
         return super::postfix_grouping::view_node(names, left, hyper);
     }
@@ -41,7 +41,7 @@ pub(super) fn view_power(names: &NameScope, power: &Expr) -> Result<RakuAstNode,
     let Expr::Literal(exponent) = &**right else {
         return super::view::view_expr(names, power);
     };
-    super::postfix_grouping::view_node(names, left, power_node(exponent))
+    super::postfix_grouping::view_node(names, left, power_node(exponent.value()))
 }
 
 /// `Postfix::Power(exponent)`.
@@ -80,7 +80,7 @@ pub(super) fn lower_power(postfix: &RakuAstNode, operand: Expr) -> Result<Expr, 
     Ok(Expr::Binary {
         left: Box::new(operand),
         op: TokenKind::StarStar,
-        right: Box::new(Expr::Literal(power)),
+        right: Box::new(Expr::Literal(crate::ast::Literal::from(power))),
         form: Default::default(),
     })
 }

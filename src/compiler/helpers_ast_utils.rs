@@ -126,11 +126,11 @@ impl Compiler {
         if shadowed(&self.type_aliases) || shadowed(&self.outer_type_aliases) {
             None
         } else if crate::runtime::native_types::is_native_int_type(base) {
-            Some(Expr::Literal(Value::int(0)))
+            Some(Expr::Literal(crate::ast::Literal::int(0)))
         } else if matches!(base, "num" | "num32" | "num64") {
-            Some(Expr::Literal(Value::num(0.0)))
+            Some(Expr::Literal(crate::ast::Literal::num(0.0)))
         } else if base == "str" {
-            Some(Expr::Literal(Value::str(String::new())))
+            Some(Expr::Literal(crate::ast::Literal::str(String::new())))
         } else {
             None
         }
@@ -139,7 +139,9 @@ impl Compiler {
     /// The `Any` type-object literal seeded by
     /// `uninit_untyped_scalar_defaults_to_any` sites.
     pub(super) fn any_type_object_expr() -> Expr {
-        Expr::Literal(Value::package(crate::symbol::wk::any()))
+        Expr::Literal(crate::ast::Literal::from(Value::package(
+            crate::symbol::wk::any(),
+        )))
     }
 
     /// Whether a mutating method on a subscript still takes the name-based
@@ -701,6 +703,24 @@ impl Compiler {
             .cloned()
             .collect();
         self.code.eval_scope_names.extend(names);
+        // The routine-declared ones shadow a same-named class/package `my` in
+        // the `EVAL`'d unit (#21673).
+        let mut seen: std::collections::HashSet<crate::symbol::Symbol> = self
+            .code
+            .eval_routine_scoped_names
+            .iter()
+            .copied()
+            .collect();
+        // Sorted: the names come out of hash sets, and the list is part of
+        // the precompiled unit, which must be byte-identical across compiles.
+        let mut fresh: Vec<&String> = self.routine_scoped_names_here().collect();
+        fresh.sort_unstable();
+        let fresh: Vec<crate::symbol::Symbol> = fresh
+            .into_iter()
+            .map(|name| crate::symbol::Symbol::intern(name))
+            .filter(|sym| seen.insert(*sym))
+            .collect();
+        self.code.eval_routine_scoped_names.extend(fresh);
         self.note_eval_site_chain();
     }
 
@@ -1197,7 +1217,7 @@ impl Compiler {
                 ..
             } => {
                 let decl_id = *decl_id;
-                *body = Self::type_decl_shell_body(body);
+                *body = Self::type_decl_shell_body(body, nested);
                 // A nested shell is the compile-time declaration: it applies
                 // the user traits, once (#12708).
                 if !nested {
@@ -1266,7 +1286,7 @@ impl Compiler {
     /// (`our`/`my`-scoped) attributes with initializers are dropped too — their
     /// initializer is evaluated eagerly at registration and may depend on
     /// mainline state.
-    fn type_decl_shell_body(body: &[Stmt]) -> Vec<Stmt> {
+    fn type_decl_shell_body(body: &[Stmt], nested: bool) -> Vec<Stmt> {
         let mut shell = Vec::new();
         for s in body {
             match s {
@@ -1281,7 +1301,9 @@ impl Compiler {
                         continue;
                     }
                     let mut d = s.clone();
-                    if let Stmt::HasDecl { unknown_traits, .. } = &mut d {
+                    // A nested shell is the compile-time declaration: it runs
+                    // the attribute traits, once (#21944).
+                    if !nested && let Stmt::HasDecl { unknown_traits, .. } = &mut d {
                         unknown_traits.clear();
                     }
                     shell.push(d);
@@ -1304,7 +1326,7 @@ impl Compiler {
                 crate::ast::sequence!(inner) => {
                     // `has ($a, $b)` list form arrives as a SyntheticBlock of
                     // HasDecls; keep the declaration subset of it.
-                    let inner_shell = Self::type_decl_shell_body(inner);
+                    let inner_shell = Self::type_decl_shell_body(inner, nested);
                     if !inner_shell.is_empty() {
                         shell.push(Stmt::SyntheticBlock(inner_shell));
                     }
