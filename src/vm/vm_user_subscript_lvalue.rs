@@ -80,8 +80,7 @@ impl Interpreter {
         // only some candidate of the name (a read-only candidate for another
         // class is not called because an unrelated class has an assignment
         // form).
-        let (assigned, _) =
-            Self::unwrap_bind_index_value(self.stack[self.stack.len() - 2].clone());
+        let (assigned, _) = Self::unwrap_bind_index_value(self.stack[self.stack.len() - 2].clone());
         let assign_form_args = vec![target.clone(), index.clone(), assigned];
         if !self
             .resolve_function_with_types(op_name, &assign_form_args)?
