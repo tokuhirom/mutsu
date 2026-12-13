@@ -111,7 +111,8 @@ impl Interpreter {
         // OFF this write-through is what keeps the value correct.
         if !pure {
             let written: std::collections::HashSet<String> = self
-                .coherence.pending_local_updates
+                .coherence
+                .pending_local_updates
                 .iter()
                 .map(|(n, _)| n.clone())
                 .collect();

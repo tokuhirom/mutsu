@@ -1199,7 +1199,8 @@ impl Interpreter {
             // caller's local slot, dropping the dependency on the reverse
             // `sync_locals_from_env` pull. See `apply_pending_rw_writeback`.
             if !rw_writeback.is_empty() {
-                self.coherence.pending_rw_writeback_sources
+                self.coherence
+                    .pending_rw_writeback_sources
                     .extend(rw_writeback.iter().map(|(source, _)| source.clone()));
             }
 

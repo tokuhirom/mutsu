@@ -1775,7 +1775,8 @@ impl Interpreter {
         // state so both this closure's next invocation and its creator observe
         // the writeback.
         let pending_sources: rustc_hash::FxHashSet<Symbol> = self
-            .coherence.pending_rw_writeback_sources
+            .coherence
+            .pending_rw_writeback_sources
             .iter()
             .map(|name| Symbol::intern(name))
             .chain(self.coherence.pending_caller_var_writeback.iter().copied())
@@ -1880,7 +1881,8 @@ impl Interpreter {
         // without the reverse `sync_locals_from_env` pull. The values land in
         // `restored_env`, which becomes `self.env` before this function returns.
         if !rw_bindings.is_empty() {
-            self.coherence.pending_rw_writeback_sources
+            self.coherence
+                .pending_rw_writeback_sources
                 .extend(rw_bindings.iter().map(|(_, source)| source.clone()));
         }
 
@@ -1970,7 +1972,8 @@ impl Interpreter {
                         && restored_env.contains_key_sym_through_callers(*k)
                         && Self::free_var_changed(old.as_ref(), self.env().get_sym(*k))
                     {
-                        self.coherence.pending_rw_writeback_sources
+                        self.coherence
+                            .pending_rw_writeback_sources
                             .push(k.resolve().to_string());
                     }
                 }

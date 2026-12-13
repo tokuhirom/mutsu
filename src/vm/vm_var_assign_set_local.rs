@@ -4168,7 +4168,8 @@ impl Interpreter {
                 // variable; record it so the call-site drain writes the env
                 // value through to the caller's local slot (without relying on
                 // the reverse pull).
-                self.coherence.pending_rw_writeback_sources
+                self.coherence
+                    .pending_rw_writeback_sources
                     .push(current_alias.clone());
             }
             let next_key = runtime::sigilless_alias_key(&current_alias);

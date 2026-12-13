@@ -580,7 +580,8 @@ impl Interpreter {
         // mistaken for that loop's own per-iteration binding.
         let saved_active_loop_param_names = self.topic_state.active_loop_param_names.push_frame();
         let saved_outer_scope_locals = std::mem::take(&mut self.outer_scope_locals);
-        let saved_pending_alias_bind_names = std::mem::take(&mut self.coherence.pending_alias_bind_names);
+        let saved_pending_alias_bind_names =
+            std::mem::take(&mut self.coherence.pending_alias_bind_names);
         let saved_in_smartmatch_rhs = self.topic_state.in_smartmatch_rhs;
         let saved_transliterate = self.topic_state.transliterate_in_smartmatch;
         let saved_substitution = self.topic_state.substitution_in_smartmatch;

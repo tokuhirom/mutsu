@@ -211,11 +211,14 @@ impl Interpreter {
             }
             // Capture this iteration's recorded captured-outer writes before the
             // next iteration's dispatch clears the list.
-            accumulated_writeback.extend(std::mem::take(&mut self.coherence.pending_rw_writeback_sources));
+            accumulated_writeback.extend(std::mem::take(
+                &mut self.coherence.pending_rw_writeback_sources,
+            ));
         }
 
         // Re-publish the accumulated sources so the call site drains them.
-        self.coherence.pending_rw_writeback_sources
+        self.coherence
+            .pending_rw_writeback_sources
             .extend(accumulated_writeback);
 
         Ok(Some(Value::junction(kind, results)))

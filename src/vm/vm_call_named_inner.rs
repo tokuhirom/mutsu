@@ -713,7 +713,8 @@ impl Interpreter {
             // straight through to the caller's local slot, keeping it coherent
             // without relying on the reverse `sync_locals_from_env` pull.
             if !rw_sources.is_empty() {
-                self.coherence.pending_rw_writeback_sources
+                self.coherence
+                    .pending_rw_writeback_sources
                     .extend(rw_sources.iter().cloned());
                 // Slice F (carrier completeness, open-question #2): when this sub
                 // runs *inside a carrier* (an interpreter routine like
@@ -794,7 +795,8 @@ impl Interpreter {
                 // its binding, so there is nothing left to carry further up
                 // (ADR-12529 §3, slice 40).
                 if !self.coherence.pending_runtime_name_writes.is_empty() {
-                    self.coherence.pending_runtime_name_writes
+                    self.coherence
+                        .pending_runtime_name_writes
                         .retain(|n| !callee_private(n));
                 }
             }

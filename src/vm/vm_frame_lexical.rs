@@ -525,9 +525,13 @@ impl Interpreter {
                 call_has_named,
                 compiled_fns,
             )?);
-            writeback.extend(std::mem::take(&mut self.coherence.pending_rw_writeback_sources));
+            writeback.extend(std::mem::take(
+                &mut self.coherence.pending_rw_writeback_sources,
+            ));
         }
-        self.coherence.pending_rw_writeback_sources.extend(writeback);
+        self.coherence
+            .pending_rw_writeback_sources
+            .extend(writeback);
         Ok(Some(Value::junction(kind, results)))
     }
 }

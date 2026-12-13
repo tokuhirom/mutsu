@@ -25,9 +25,11 @@ impl Interpreter {
         }
         // A name the callee declares was its own: the write has reached its
         // binding, so it is not carried any further.
-        self.coherence.pending_runtime_name_writes
+        self.coherence
+            .pending_runtime_name_writes
             .retain(|n| !cf.is_callee_local_sym(Symbol::intern(n)));
-        self.coherence.pending_runtime_name_writes
+        self.coherence
+            .pending_runtime_name_writes
             .iter()
             .map(|name| Symbol::intern(name))
             .filter_map(|sym| {

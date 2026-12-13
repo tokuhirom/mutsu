@@ -2368,7 +2368,8 @@ impl Interpreter {
     /// previously-active log (if a carrier was already running, e.g. nested
     /// EVAL) so the caller can restore + merge on `end_carrier`. See Slice B.
     pub(crate) fn begin_carrier(&mut self) -> Option<std::collections::HashSet<String>> {
-        self.coherence.carrier_writes
+        self.coherence
+            .carrier_writes
             .replace(std::collections::HashSet::new())
     }
 
@@ -2886,7 +2887,8 @@ impl Interpreter {
                 // still-pending slot when a NESTED call drains first (`f($a)` whose
                 // body calls `g($b)` — g's drain must not lose f's `a` slot).
                 let baked_raw = self
-                    .coherence.pending_rw_writeback_slots
+                    .coherence
+                    .pending_rw_writeback_slots
                     .get(&source, self.call_frames.len())
                     .map(|(slot, owner_depth)| (slot as usize, owner_depth));
                 // A baked slot index is only meaningful in the frame it was baked
@@ -2915,7 +2917,8 @@ impl Interpreter {
                 };
                 if let Some(slot) = slot {
                     if baked_raw.is_some() {
-                        self.coherence.pending_rw_writeback_slots
+                        self.coherence
+                            .pending_rw_writeback_slots
                             .remove(&source, self.call_frames.len());
                     }
                     // A caller's rw parameter may already be the shared cell
@@ -2961,7 +2964,8 @@ impl Interpreter {
                     // binding. Retained, it stayed in the list for the life of the
                     // frame chain and every later call drained it again (#17331).
                     if !source.starts_with("__mutsu_bind_index_ref_") {
-                        self.coherence.pending_caller_var_writeback
+                        self.coherence
+                            .pending_caller_var_writeback
                             .insert(Symbol::intern(&source));
                     }
                 }
@@ -2980,7 +2984,8 @@ impl Interpreter {
         current: &crate::env::Env,
         is_local: &dyn Fn(&str) -> bool,
     ) -> Vec<(String, Value)> {
-        self.coherence.pending_runtime_name_writes
+        self.coherence
+            .pending_runtime_name_writes
             .iter()
             .filter(|name| !is_local(name))
             .filter_map(|name| {
@@ -3104,7 +3109,8 @@ impl Interpreter {
             // The first slot bearing the name, if it is live: the same slot a
             // scan of `code.locals[..live]` finds first.
             let mut slots: Vec<usize> = self
-                .coherence.pending_caller_var_writeback
+                .coherence
+                .pending_caller_var_writeback
                 .iter()
                 .filter_map(|&pending| {
                     code.local_slots_of(pending)
@@ -3134,7 +3140,8 @@ impl Interpreter {
         // step in one: a source is applied at most once, at the first slot
         // bearing its name.
         let baked_owner = self
-            .coherence.pending_rw_writeback_slots
+            .coherence
+            .pending_rw_writeback_slots
             .get(name.as_str(), self.call_frames.len())
             .map(|(slot, owner_depth)| (slot as usize, owner_depth));
         if baked_owner.is_some_and(|(slot, owner_depth)| {
@@ -3150,7 +3157,8 @@ impl Interpreter {
             return;
         }
         if baked_owner.is_some() {
-            self.coherence.pending_rw_writeback_slots
+            self.coherence
+                .pending_rw_writeback_slots
                 .remove(name.as_str(), self.call_frames.len());
         }
         if !matches!(self.locals[slot].view(), ValueView::HashEntryRef { .. })
@@ -3163,7 +3171,9 @@ impl Interpreter {
         // further frame exits, and leaving the entry behind would keep
         // replaying a stale value upward.
         if !self.coherence.pending_runtime_name_writes.is_empty() {
-            self.coherence.pending_runtime_name_writes.retain(|n| n != name);
+            self.coherence
+                .pending_runtime_name_writes
+                .retain(|n| n != name);
         }
     }
 
@@ -3189,7 +3199,8 @@ impl Interpreter {
                     .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b':')
         };
         let written: std::collections::HashSet<String> = self
-            .coherence.pending_local_updates
+            .coherence
+            .pending_local_updates
             .iter()
             .map(|(n, _)| n.clone())
             .filter(|n| is_user_var(n))
