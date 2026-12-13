@@ -637,7 +637,14 @@ pub(crate) fn split_var_decl(stmt: &Stmt) -> Option<(Stmt, Option<Stmt>)> {
     // A user trait (`my %m is R = 1, 2`) is applied with the initializer in
     // hand: the role's `STORE` receives the values with `:INITIALIZE`. An
     // empty static half plus a plain assignment would hand it neither.
-    if custom_traits.iter().any(|(t, _)| !t.starts_with("__")) {
+    // A scalar's `is default` of a literal is built in and needs neither: the
+    // static half carries it, so its container holds the default from the
+    // start. An `@`/`%` one stays whole: binding its static container per
+    // entry does not keep the default.
+    let scalar = !name.starts_with(['@', '%', '&']);
+    if custom_traits.iter().any(|(t, arg)| {
+        !t.starts_with("__") && !(scalar && is_literal_default_trait(t, arg.as_ref()))
+    }) {
         return None;
     }
     // A scalar bind (`my $x := EXPR`) is not an initializer to assign: the
@@ -757,6 +764,13 @@ pub(crate) fn split_var_decl(stmt: &Stmt) -> Option<(Stmt, Option<Stmt>)> {
         }
     });
     Some((static_decl, assign))
+}
+
+/// Whether a declaration trait is `is default(LITERAL)`: one that needs no
+/// run-time value and no initializer in hand.
+// Cost: O(1).
+pub(crate) fn is_literal_default_trait(trait_name: &str, arg: Option<&Expr>) -> bool {
+    trait_name == "default" && matches!(arg.map(Expr::peel_parens), Some(Expr::Literal(_)))
 }
 
 /// Whether `expr` is the literal a bare declaration (`my $x;`, `my @a;`,
