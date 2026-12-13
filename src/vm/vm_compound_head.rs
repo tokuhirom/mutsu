@@ -31,13 +31,8 @@ impl Interpreter {
         // land on an unrelated type named like it (a `class A::A` makes `A`
         // mean `A::A` in package `A`), and publishing it rewrote every
         // `A::...` of the importer under `A::A` without end (#21581).
-        let current = self.current_package();
-        if parent.as_str() == current
-            || parent
-                .as_str()
-                .strip_prefix(current.as_str())
-                .is_some_and(|rest| rest.starts_with("::"))
-        {
+        let current = self.current_package_sym();
+        if package_ancestors(parent).any(|p| p == current) {
             return;
         }
         let Some(head) = package_ancestors(parent).last() else {
