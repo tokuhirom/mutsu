@@ -87,8 +87,13 @@ impl Interpreter {
         let used_repositories_before = self.module.used_repositories.len();
         for path in request.lib_paths.iter() {
             let spec = Self::strip_file_repo_spec(path.clone());
-            if !known.contains(&Self::canonical_repo_spec(&spec)) {
-                self.chain_repo_in_front(&spec);
+            if !known.contains(&Self::canonical_repo_spec(&spec))
+                && let Err(err) = self.chain_lib_spec_in_front(&spec)
+            {
+                if let Some(head) = saved_repo_head {
+                    self.set_repo_chain_head(head);
+                }
+                return LoadOutcome::Failed(err);
             }
         }
         // The module's own compile is a parse of its own: the importer's parse

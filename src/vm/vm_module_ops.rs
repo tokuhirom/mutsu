@@ -392,8 +392,11 @@ impl Interpreter {
         }
         for path in paths {
             let spec = self.absolute_lib_spec(Self::strip_file_repo_spec(path.clone()));
-            self.register_lib_spec(spec.clone());
-            self.module.parse_time_lib_specs.push_back(spec);
+            // A repository class whose `.new` dies is left to the unit's own
+            // run of the statement, which reports the error in position.
+            if self.register_lib_spec(spec.clone()).is_ok() {
+                self.module.parse_time_lib_specs.push_back(spec);
+            }
         }
         true
     }
@@ -420,20 +423,19 @@ impl Interpreter {
             self.module.parse_time_lib_specs.pop_front();
             return Ok(());
         }
-        self.register_lib_spec(path);
-        Ok(())
+        self.register_lib_spec(path)
     }
 
     /// Put the absolute repository spec `path` at the front of the search
     /// chain and `$*REPO`, unless it is there already.
     // Cost: O(c), c = the chain's length.
-    fn register_lib_spec(&mut self, path: String) {
+    fn register_lib_spec(&mut self, path: String) -> Result<(), RuntimeError> {
         if self.lib_path_is_front(&path) {
-            return;
+            return Ok(());
         }
         // At the head: a `use lib` path takes precedence over `-I`, `MUTSULIB`
         // and the installed repositories.
-        self.chain_repo_in_front(&path);
+        self.chain_lib_spec_in_front(&path)
     }
 
     /// A relative `use lib` directory, made absolute against `$*CWD` as

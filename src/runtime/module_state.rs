@@ -384,10 +384,22 @@ pub(crate) struct ModuleState {
     /// says it, the registry changes `$*REPO` for good: a parse-time load
     /// that restores `$*REPO` afterwards re-applies the ones its load added.
     pub(crate) used_repositories: Vec<Value>,
+    /// The repository objects `use lib "CompUnit::Repository::X#path"`
+    /// constructed, by spec: like rakudo's `CompUnit::RepositoryRegistry`
+    /// cache, the same spec names the same repository object.
+    pub(crate) user_repos_by_spec: HashMap<String, Value>,
     /// The module `$*REPO`'s chain is being consulted for (ADR-20604): a
     /// built-in link's `need` reached meanwhile only continues the walk
     /// (`Interpreter::consulting_repo_need`). `None` outside a consultation.
     pub(crate) repo_consultation: Option<String>,
+    /// Set by `CompUnit::Loader.load-source` for the `EVAL` unit it runs: a
+    /// compunit of its own, not lexically inside the routine that called the
+    /// loader, so it compiles in GLOBAL (`carrier_package_context`).
+    pub(crate) standalone_eval_unit: bool,
+    /// The routine depth of the `load-source` unit being run, taken from
+    /// `standalone_eval_unit` as the unit starts: only a compile at that
+    /// depth (the unit's own) is the standalone one.
+    pub(crate) standalone_eval_unit_depth: Option<usize>,
     /// For a module a user repository answered with a unit built over a
     /// stash (`CompUnit::Handle.from-unit`), the package its
     /// `export-package` is (the unit's `EXPORT`): a `use` imports the tags it
@@ -903,7 +915,10 @@ impl ModuleState {
             unscoped_import_units: Default::default(),
             operator_import_gen: 0,
             used_repositories: Vec::new(),
+            user_repos_by_spec: HashMap::new(),
             repo_consultation: None,
+            standalone_eval_unit: false,
+            standalone_eval_unit_depth: None,
             stash_unit_exports: HashMap::new(),
             parse_time_repo_consulted: Vec::new(),
             bundled_lib_paths: std::sync::OnceLock::new(),
@@ -1002,7 +1017,10 @@ impl ModuleState {
             unscoped_import_units: self.unscoped_import_units.clone(),
             operator_import_gen: self.operator_import_gen,
             used_repositories: self.used_repositories.clone(),
+            user_repos_by_spec: self.user_repos_by_spec.clone(),
             repo_consultation: None,
+            standalone_eval_unit: false,
+            standalone_eval_unit_depth: None,
             stash_unit_exports: self.stash_unit_exports.clone(),
             parse_time_repo_consulted: Vec::new(),
             bundled_lib_paths: self.bundled_lib_paths.clone(),

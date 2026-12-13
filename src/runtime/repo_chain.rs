@@ -21,6 +21,15 @@ use super::*;
 /// location: module resolution never searches the current directory (#11213).
 pub(crate) const DEFAULT_REPO_HEAD_ATTR: &str = "__mutsu_default_repo_head";
 
+/// A `use lib` spec that names a repository class of the program
+/// ([`Interpreter::user_repo_spec`]).
+struct UserRepoSpec {
+    class: String,
+    /// The `#name(VALUE)` options, passed to `.new` as named arguments.
+    options: Vec<(String, String)>,
+    path: String,
+}
+
 /// What one link of the chain is, for module resolution.
 pub(crate) enum RepoLink {
     /// A `CompUnit::Repository::FileSystem` searched under its prefix.
@@ -225,6 +234,90 @@ impl Interpreter {
         self.set_repo_chain_head(link);
     }
 
+    /// Put a link for the `use lib` spec `spec` at the head of `$*REPO`'s
+    /// chain. A spec that names a repository class of the program
+    /// (`CompUnit::Repository::Tar#<path>`) puts a new instance of that class
+    /// there, as rakudo's `CompUnit::RepositoryRegistry.repository-for-spec`
+    /// does; any other spec is a built-in link ([`Self::chain_repo_in_front`]).
+    // Cost: O(1) plus the link's construction (one `.new` call for a class spec).
+    pub(crate) fn chain_lib_spec_in_front(&mut self, spec: &str) -> Result<(), RuntimeError> {
+        let Some(repo_spec) = self.user_repo_spec(spec) else {
+            self.chain_repo_in_front(spec);
+            return Ok(());
+        };
+        let repo = match self.module.user_repos_by_spec.get(spec) {
+            Some(repo) => repo.clone(),
+            None => {
+                let mut args = vec![Value::pair("prefix".to_string(), Value::str(repo_spec.path))];
+                args.extend(
+                    repo_spec
+                        .options
+                        .into_iter()
+                        .map(|(name, value)| Value::pair(name, Value::str(value))),
+                );
+                let class = Value::package(Symbol::intern(&repo_spec.class));
+                let repo = self.call_method_with_values(class, "new", args)?;
+                self.module
+                    .user_repos_by_spec
+                    .insert(spec.to_string(), repo.clone());
+                repo
+            }
+        };
+        self.chain_repo_object_in_front(repo);
+        Ok(())
+    }
+
+    /// The parts of a `use lib` spec that names a repository class of the
+    /// program: `CLASS#name(VALUE)#...#PATH`, CLASS a class under
+    /// `CompUnit::Repository::` that does `CompUnit::Repository` (rakudo looks
+    /// the short id up from the setting, where only names under the core
+    /// `CompUnit::Repository` package are visible). `None` for a built-in
+    /// spec (a path, `file#`, `inst#`, a core repository class).
+    // Cost: O(n), n = the spec's length, plus one role check.
+    fn user_repo_spec(&self, spec: &str) -> Option<UserRepoSpec> {
+        let (class, mut rest) = spec.split_once('#')?;
+        if !class.starts_with("CompUnit::Repository::")
+            || matches!(
+                class,
+                "CompUnit::Repository::FileSystem"
+                    | "CompUnit::Repository::Installation"
+                    | "CompUnit::Repository::Staging"
+            )
+            || !self.has_class(class)
+            || !self.class_does_role(class, "CompUnit::Repository")
+        {
+            return None;
+        }
+        let mut options = Vec::new();
+        // `#name(VALUE)` option segments ahead of the path, any of the
+        // bracket pairs `()`, `[]`, `{}` and `<>`.
+        while let Some((segment, after)) = rest.split_once('#') {
+            let Some(open) = segment.find(['(', '[', '{', '<']) else {
+                break;
+            };
+            let name = &segment[..open];
+            let close = match segment.as_bytes()[open] {
+                b'(' => ')',
+                b'[' => ']',
+                b'{' => '}',
+                _ => '>',
+            };
+            let Some(value) = segment[open + 1..].strip_suffix(close) else {
+                break;
+            };
+            if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                break;
+            }
+            options.push((name.to_string(), value.to_string()));
+            rest = after;
+        }
+        Some(UserRepoSpec {
+            class: class.to_string(),
+            options,
+            path: rest.to_string(),
+        })
+    }
+
     /// Put the repository object `repo` at the head of `$*REPO`'s chain, its
     /// `next-repo` the old head, as `use-repository` does.
     // Cost: O(1).
@@ -298,6 +391,9 @@ impl Interpreter {
         let Some(head) = self.repo_chain_head() else {
             return false;
         };
+        if let Some(repo) = self.module.user_repos_by_spec.get(spec) {
+            return crate::runtime::values_identical(&head, repo);
+        }
         let ValueView::Instance {
             class_name,
             attributes,
