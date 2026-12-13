@@ -851,7 +851,7 @@ fn stmt_list_inner(
                 // A slang's `statement` action sees the statement as the list
                 // commits it (ADR-21813).
                 let (stmt, merged) =
-                    super::slang_statement_offer::offer(input_before_stmt, r, stmt)?;
+                    super::slang_statement_offer::offer_statement(input_before_stmt, r, stmt)?;
                 let members = super::var_traits_of(input_before_stmt, stmt)
                     .map_err(|message| PError::fatal_at(message, input_before_stmt))?;
                 let members: Vec<Stmt> = members

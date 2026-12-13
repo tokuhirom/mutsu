@@ -79,7 +79,10 @@ pub(crate) fn parse_scope_declares(name: &str, current_only: bool) -> bool {
             Some(routine) => {
                 scope.user_subs.contains(routine)
                     || scope.imported_functions.contains(routine)
-                    || matches!(scope.term_symbols.get(routine), Some(TermBinding::Callable(_)))
+                    || matches!(
+                        scope.term_symbols.get(routine),
+                        Some(TermBinding::Callable(_))
+                    )
             }
             None if name.starts_with(['$', '@', '%']) => scope.declared_vars.contains_key(name),
             None => scope.term_symbols.contains_key(name),

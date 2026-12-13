@@ -45,7 +45,11 @@ pub(super) fn suspend_unit_state(unit: &mut crate::parser::unit_state::Suspended
 /// is.
 // Cost: O(1) without an override; otherwise one table probe, plus the action
 // on the first commit of the range (`slang_statement_action::offer`).
-pub(super) fn offer(start: &str, rest: &str, stmt: Stmt) -> Result<(Stmt, Vec<Stmt>), PError> {
+pub(super) fn offer_statement(
+    start: &str,
+    rest: &str,
+    stmt: Stmt,
+) -> Result<(Stmt, Vec<Stmt>), PError> {
     if matches!(stmt, Stmt::Use { .. } | Stmt::SetLine(..))
         || crate::parser::slang_action_activator().is_none()
         || !crate::parser::slang_overrides_action("statement")
