@@ -132,7 +132,13 @@ impl Interpreter {
         // Fall back to arity-only if no proto declared and no multi candidates were found.
         // When multi candidates exist but none matched (e.g., sub-signature arity mismatch),
         // falling back would bypass the sub-signature check.
-        if self.has_proto(name) || plan.found_multi_candidates {
+        // The plan's own flag first: it settles the common case (candidates
+        // exist, none matched) without the proto probe, and the probe itself
+        // is the memoized one (`proto_resolve_memo`), not a package-chain walk
+        // per call.
+        if plan.found_multi_candidates
+            || self.has_proto_memoized(name, Symbol::intern(name))
+        {
             Ok(None)
         } else {
             Ok(self
