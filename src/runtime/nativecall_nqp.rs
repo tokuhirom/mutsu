@@ -333,7 +333,10 @@ impl Interpreter {
         // source, so the source cannot die under it, and a C `free()` of it
         // can recognize a body mutsu owns (ADR-21683).
         if addr != 0
-            && matches!(target.rsplit("::").next(), Some("Pointer" | "OpaquePointer"))
+            && matches!(
+                crate::qualified::last_segment(Symbol::intern(&target)).as_str(),
+                "Pointer" | "OpaquePointer"
+            )
         {
             crate::runtime::keep_cast_source(&cast, source);
         }
