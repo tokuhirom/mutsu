@@ -1,6 +1,6 @@
 # ADR-21780: `CompUnit::Repository::Locally` and `::Installable` as source-prelude roles
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-13, by the maintainer)
 - **Issue**: [#21780](https://github.com/tokuhirom/mutsu/issues/21780)
 - **Related**: [ADR-20604](20604-repository-chain-of-objects.md) (a user class that does
   `CompUnit::Repository` is a link of `$*REPO`'s chain; its role body is a source prelude)
