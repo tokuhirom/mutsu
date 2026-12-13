@@ -235,6 +235,14 @@ pub(crate) struct LexicalState {
     pub(crate) lexsub_code_captures:
         rustc_hash::FxHashMap<usize, Vec<crate::vm::LexSubCodeCapture>>,
     pub(crate) lexsub_activations: Vec<crate::vm::LexSubActivation>,
+    /// The mainline blocks' routine registrations over a unit-level routine
+    /// of the same key, which a unit-level routine's call does not see
+    /// (ADR-20766, `runtime/block_routine_shadow.rs`). Empty unless a block
+    /// shadows a unit-level routine.
+    pub(crate) block_routine_shadows: Vec<crate::runtime::block_routine_shadow::BlockRoutineShadow>,
+    /// Whether the registry holds the unit's definitions for those keys
+    /// (a unit-level routine is running) rather than the blocks'.
+    pub(crate) unit_routine_view: bool,
     /// The cells each running routine-nested sub call selected at entry,
     /// keyed by the call's frame (see `vm/vm_lexsub_call_cells.rs`).
     pub(crate) lexsub_call_cells: rustc_hash::FxHashMap<u64, crate::vm::LexSubCallCells>,
@@ -448,6 +456,8 @@ impl LexicalState {
             lexsub_free_aliases: Default::default(),
             lexsub_latest_cells: Default::default(),
             lexsub_code_captures: Default::default(),
+            block_routine_shadows: Vec::new(),
+            unit_routine_view: false,
             lexsub_activations: Default::default(),
             lexsub_call_cells: Default::default(),
             lexsub_free_cache: Default::default(),
@@ -518,6 +528,9 @@ impl LexicalState {
             // capture, but cannot inherit an activation on this stack.
             lexsub_activations: Default::default(),
             lexsub_call_cells: Default::default(),
+            // A thread starts outside every mainline block of this one.
+            block_routine_shadows: Vec::new(),
+            unit_routine_view: false,
             // Per frame of this interpreter: a thread starts with none.
             lexsub_free_cache: Default::default(),
             escaped_our_lexical_cells: self.escaped_our_lexical_cells.clone(),

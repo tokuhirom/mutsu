@@ -289,6 +289,14 @@ impl Compiler {
         {
             plan.block_operator_set = Some(set);
         }
+        // ADR-20766: a routine of a mainline block (`runtime/block_routine_shadow.rs`).
+        if self.is_mainline
+            && !self.in_lexical_scope
+            && self.hoist_level() > self.unit_root_scope + 1
+            && let Some(plan) = self.code.sub_decl_plans.last_mut()
+        {
+            plan.mainline_block = true;
+        }
         idx
     }
 

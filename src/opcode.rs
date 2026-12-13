@@ -6006,6 +6006,11 @@ pub(crate) struct CompiledSubDeclPlan {
     /// top level, #17771): the registration binds it there and leaves the
     /// unit's operator gate alone (`runtime::block_operator_sets`).
     pub(crate) block_operator_set: Option<Symbol>,
+    /// Declared in a block of its unit's mainline (not at the unit's top
+    /// level, not in a routine or closure): a registration over a unit-level
+    /// routine of the same key is one a unit-level routine does not see
+    /// (ADR-20766, `runtime/block_routine_shadow.rs`).
+    pub(crate) mainline_block: bool,
     /// A frame-lexical routine the body also reads as a code object
     /// (`&name`). Each execution of the declaration then mints the callable
     /// identity a registration would have, so every `&name` read in one
@@ -14907,6 +14912,7 @@ impl CompiledCode {
             frame_lexical: None,
             frame_lexical_value: false,
             block_operator_set: None,
+            mainline_block: false,
             free_var_decl_slots: Vec::new(),
             hoist_seed_slots: Vec::new(),
             static_view_slots: Vec::new(),
