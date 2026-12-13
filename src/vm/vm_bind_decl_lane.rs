@@ -337,6 +337,7 @@ impl Interpreter {
     /// and marks are never observed. `false` = declined before any change:
     /// the caller runs the eight ops.
     // Cost: O(1).
+    #[cfg(feature = "jit")]
     pub(super) fn try_fused_scalar_alias_bind_decl(
         &mut self,
         code: &CompiledCode,
