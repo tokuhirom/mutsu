@@ -4501,6 +4501,44 @@ impl Compiler {
         )
     }
 
+    /// The argument source `name` (`var` or `key=var`) with its variable
+    /// spelled as [`Self::slot_spelling`] spells it.
+    // Cost: O(1) -- one `local_map` probe.
+    fn hidden_slot_source_name(&self, name: String) -> String {
+        let (key, var) = match name.split_once('=') {
+            Some((k, v)) => (Some(k), v),
+            None => (None, name.as_str()),
+        };
+        let spelled = self.slot_spelling(var);
+        if spelled == var {
+            return name;
+        }
+        match key {
+            Some(k) => format!("{k}={spelled}"),
+            None => spelled.into_owned(),
+        }
+    }
+
+    /// The name by-name readers find the variable `name` under. A
+    /// multi-parameter `for` loop binds its parameters to fresh hidden
+    /// `__mutsu_for_mparam_N` slots, while a `WrapVarRef` tag or an argument
+    /// source named the declared spelling. A reader that resolved that
+    /// spelling by name found another slot of the chunk -- a later loop's
+    /// `$name`, or a later `my $name` -- and bound its unset value:
+    /// `for %h.kv -> $name, $v { C.new(:value($name)) }` built `C` with
+    /// `Any` (Alma).
+    // Cost: O(1) -- one `local_map` probe.
+    pub(super) fn slot_spelling<'n>(&self, name: &'n str) -> std::borrow::Cow<'n, str> {
+        if let Some(&slot) = self.local_map.get(name)
+            && let Some(hidden) = self.code.locals.get(slot as usize)
+            && hidden != name
+            && hidden.starts_with("__mutsu_for_mparam_")
+        {
+            return std::borrow::Cow::Owned(hidden.clone());
+        }
+        std::borrow::Cow::Borrowed(name)
+    }
+
     fn positional_arg_source_name(&self, expr: &Expr) -> Option<String> {
         let expr = Self::peel_assign_parens(expr);
         match expr {
@@ -4806,6 +4844,7 @@ impl Compiler {
             let source = if !self.is_readonly_param_operand(arg)
                 && let Some(name) = self.positional_arg_source_name(arg)
             {
+                let name = self.hidden_slot_source_name(name);
                 // §1.4/§1.5: bake the caller's local slot for a plain source var
                 // as `Pair(name, Int(slot))`, so the rw-arg writeback can target
                 // the LIVE (inner shadow) slot instead of the by-name `position`
