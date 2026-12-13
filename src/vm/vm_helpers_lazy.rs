@@ -416,6 +416,14 @@ impl Interpreter {
             }
             return Ok(());
         }
+        // A lazy iterator becomes a lazy stream over it (ADR-21132 D3): its
+        // List keeps pulling as it is read.
+        if let Some(stream) =
+            crate::builtins::method_table::seq_touch::lazy_iterator_stream(self, &body)
+        {
+            *self.stack.last_mut().expect("checked above") = stream?;
+            return Ok(());
+        }
         let (items, outcome) = self.take_seq_body(&body)?;
         if matches!(outcome, SeqTaken::Taken) {
             *self.stack.last_mut().expect("checked above") = Value::seq(items);
@@ -852,6 +860,16 @@ impl Interpreter {
             && let Some(answer) = touch(self, &target, &body, &ctx)
         {
             return answer;
+        }
+        // A `Seq.new($iterator)` whose iterator is lazy (`is-lazy` is true)
+        // reaches a row that reads every element: it goes to the lazy lane as
+        // a stream over the iterator, which answers what stays lazy (`List`,
+        // `Str`, `join`, ...) and refuses the rest with `X::Cannot::Lazy`, as
+        // Rakudo does (ADR-21132 D3).
+        if let Some(stream) =
+            crate::builtins::method_table::seq_touch::lazy_iterator_stream(self, &body)
+        {
+            return stream;
         }
         // Rakudo implements these by iterating with `pull-one`, not by
         // reifying a List (which calls a user iterator's own `push-all`):
