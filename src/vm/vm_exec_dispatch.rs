@@ -125,7 +125,8 @@ impl Interpreter {
             // Multi-arg die: concatenate .Str of each element
             let mut parts = Vec::new();
             for item in items.iter() {
-                let s = self.try_compiled_method_or_interpret(item.clone(), "Str", vec![])
+                let s = self
+                    .try_compiled_method_or_interpret(item.clone(), "Str", vec![])
                     .map(|v| v.to_string_value())
                     .unwrap_or_else(|_| item.to_string_value());
                 parts.push(s);
