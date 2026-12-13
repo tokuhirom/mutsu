@@ -515,20 +515,34 @@ jobs:
         # interpreter. They are a few dozen parser-only tests, so running them
         # serialized and under MUTSU_GC=on costs well under a second.
         #
-        # Only the library's own unit tests (`--lib`) need the serialization:
-        # the `COLLECTING` cross-talk is between `#[cfg(test)]` tests sharing
-        # one test process. The integration tests (`--test '*'`, ~374 of them,
-        # mostly spawning a `mutsu` child; the in-process ones build their own
-        # interpreters, which is supported concurrently -- see
-        # tests/gc_parallel_interpreters.rs) run on every core: 234s serial,
-        # 80-91s at 4 threads on a 4-core box, five runs all green. The three
-        # invocations name the same packages, so features unify the same way
-        # and nothing is compiled twice (the second only builds the test
-        # binaries, the third nothing).
+        # The serialization is for what shares one PROCESS: the `#[cfg(test)]`
+        # unit tests (`--lib`), and the integration-test modules that run an
+        # interpreter in-process (they read process-global intern / allocation
+        # counters, so a neighbour's work shows up in their budget --
+        # named_call_intern_budget failed exactly that way when run in
+        # parallel). Those modules are the ones that name `mutsu::`; keep
+        # IN_PROCESS in step with `grep -l '\bmutsu::' tests/*.rs`. Every
+        # other integration test spawns its own `mutsu` child and runs on all
+        # cores: ~374 tests, 234s serial vs ~85s at 4 threads on a 4-core box.
+        # All four invocations name the same packages, so features unify the
+        # same way and nothing is compiled twice.
         run: |
-          cargo test -p mutsu -p mutsu-cli -p mutsu-lsp --lib -- --test-threads=1
-          cargo test -p mutsu -p mutsu-cli -p mutsu-lsp --bins --test '*'
-          cargo test -p mutsu -p mutsu-cli -p mutsu-lsp --doc
+          P="-p mutsu -p mutsu-cli -p mutsu-lsp"
+          IN_PROCESS="attribute_source_file_alloc_budget closure_call_intern_budget
+            dynamic_method_intern_budget gc_parallel_interpreters
+            grammar_parse_alloc_budget long_lived_parse named_call_intern_budget
+            regex_match_intern_budget routine_package_switch_budget
+            source_file_sym_fallback_alloc_budget static_operator_intern_budget"
+          actual=$(grep -l '\bmutsu::' tests/*.rs | xargs -n1 basename | sed 's/\.rs$//' | sort)
+          if [ "$actual" != "$(printf '%s\n' $IN_PROCESS | sort)" ]; then
+            echo "::error::IN_PROCESS is out of date; the in-process test modules are:"; echo "$actual"; exit 1
+          fi
+          skip=""; only=""
+          for m in $IN_PROCESS; do skip="$skip --skip ${m}::"; only="$only ${m}::"; done
+          cargo test $P --lib -- --test-threads=1
+          cargo test $P --bins --test '*' -- $skip
+          cargo test $P --test '*' -- --test-threads=1 $only
+          cargo test $P --doc
         env:
           RUST_MIN_STACK: 8388608
           MUTSU_GC: "on"
