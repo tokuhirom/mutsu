@@ -202,7 +202,7 @@ role GLOBAL::StringyEnumeration {
 /// overload — resolves the reflected variable's live value by name and
 /// writes the mixed result back into it (see `does the mixin propagate back`
 /// in `vm_var_trait_ops::exec_apply_var_trait_op`, which arms the existing
-/// `trait_mod_writeback_key`/`value` relay the same way the Routine-`is`-trait
+/// `TraitWritebackCapture` `key`/`value` relay the same way the Routine-`is`-trait
 /// case already does).
 ///
 /// The first (class-level) overload is written `Mu $doee, Mu $role` rather

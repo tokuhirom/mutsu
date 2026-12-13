@@ -152,7 +152,7 @@ impl Interpreter {
     }
 
     fn eval_unit_in_routine(&self) -> bool {
-        match self.pending_eval_context_routine {
+        match self.eval.context_routine {
             Some(EvalContextRoutineState::Live(_)) => true,
             Some(EvalContextRoutineState::Mainline) | Some(EvalContextRoutineState::Dead) => false,
             None => self.enclosing_routine_exists(),
@@ -219,7 +219,7 @@ impl Interpreter {
         let (scope, enclosing_package) = if let Some(frame) = self.routine_stack.last() {
             (
                 format!("{}::&{}", frame.package, frame.name),
-                Some(if is_eval_unit && self.pending_eval_context_routine.is_some() {
+                Some(if is_eval_unit && self.eval.context_routine.is_some() {
                     current_package.clone()
                 } else {
                     frame.package.resolve()
@@ -336,7 +336,7 @@ impl Interpreter {
         // ADR-0037 §2.3: only meaningful together with `is_routine == false`
         // — see the field's doc comment on `Compiler`.
         compiler.eval_context_dead_routine = is_eval_unit
-            && self.pending_eval_context_routine == Some(EvalContextRoutineState::Dead);
+            && self.eval.context_routine == Some(EvalContextRoutineState::Dead);
         // Let a nested closure in this body recognize the enclosing routine's
         // sigilless parameters (`\attr`) as lexical captures rather than
         // barewords. The fresh compiler otherwise has no signature context.
@@ -398,7 +398,7 @@ impl Interpreter {
         // a routine the snippet itself declares.
         if is_eval_unit
             && let Some(EvalContextRoutineState::Live(Some(target_id))) =
-                self.pending_eval_context_routine
+                self.eval.context_routine
         {
             code.eval_context_target_callable_id = Some(target_id);
         }
@@ -611,7 +611,7 @@ impl Interpreter {
             },
             distribution: package.distribution,
             eval_context_routine: if is_eval_unit {
-                self.pending_eval_context_routine
+                self.eval.context_routine
             } else {
                 None
             },

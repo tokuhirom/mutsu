@@ -447,10 +447,12 @@ impl Interpreter {
     pub(crate) fn variable_var(&mut self, target: &Value) -> Option<Value> {
         let source_name = Self::var_target_from_meta_value(target)?;
         let source_value = self
-            .trait_mod_writeback_value
+            .types
+            .trait_capture
+            .value
             .clone()
             .filter(|v| !Self::is_mixed_variable_object(v))
-            .filter(|_| self.trait_mod_writeback_key.as_deref() == Some(source_name.as_str()))
+            .filter(|_| self.types.trait_capture.key.as_deref() == Some(source_name.as_str()))
             .or_else(|| self.get_env_with_main_alias(&source_name))
             .or_else(|| match target.view() {
                 ValueView::Instance { attributes, .. } => {
@@ -563,8 +565,8 @@ impl Interpreter {
         if phasers.is_empty() {
             return Ok(None);
         }
-        let saved_key = self.trait_mod_writeback_key.replace(name.to_string());
-        let saved_value = self.trait_mod_writeback_value.take();
+        let saved_key = self.types.trait_capture.key.replace(name.to_string());
+        let saved_value = self.types.trait_capture.value.take();
         let mut result = Ok(());
         for code in phasers {
             if let Err(e) = self.call_sub_value(code, Vec::new()) {
@@ -572,8 +574,8 @@ impl Interpreter {
                 break;
             }
         }
-        self.trait_mod_writeback_key = saved_key;
-        let written = std::mem::replace(&mut self.trait_mod_writeback_value, saved_value);
+        self.types.trait_capture.key = saved_key;
+        let written = std::mem::replace(&mut self.types.trait_capture.value, saved_value);
         result.map(|()| written)
     }
 }

@@ -15,7 +15,6 @@ pending_call_topic_bare
 pending_call_topic_source
 pending_caller_var_writeback
 pending_dispatch_error
-pending_eval_context_routine
 pending_local_updates
 pending_raw_invocant
 pending_runtime_name_writes
@@ -28,7 +27,4 @@ shaped_decl_context
 static_call_args
 subset_where_fail
 test_pending_callsite_line
-trait_mod_attr_writeback_value
-trait_mod_writeback_key
-trait_mod_writeback_value
 type_meta_key_cache

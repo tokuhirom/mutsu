@@ -1152,7 +1152,7 @@ impl Interpreter {
         };
         let named_arg = Value::pair(trait_name.clone(), trait_value);
         // Arm the trait_mod writeback relay (`runtime::mod`'s
-        // `trait_mod_writeback_key`/`value`) so that a mixin performed via
+        // `TraitWritebackCapture` `key`/`value`) so that a mixin performed via
         // `trait_mod:<does>(v, role)` — called as a plain function from
         // *inside* the `trait_mod:<is>` handler below, e.g. `Hash::Restricted`'s
         // `restricted` trait — propagates back to this variable, not just to
@@ -1160,8 +1160,8 @@ impl Interpreter {
         // `registration_sub.rs` already uses, now generalized to the Variable
         // case (see `vm_trait_mod_does_ops::apply_trait_mod_does`, which is
         // where the relay actually gets armed-into).
-        let saved_writeback_key = self.trait_mod_writeback_key.take();
-        self.trait_mod_writeback_key = Some(name.to_string());
+        let saved_writeback_key = self.types.trait_capture.key.take();
+        self.types.trait_capture.key = Some(name.to_string());
         // The handler runs as at compile time, where `$*PACKAGE` is the
         // package the declaration is in (`GLOBAL` at the top level).
         let package = self.current_package();
@@ -1173,8 +1173,8 @@ impl Interpreter {
             None => self.vm_call_function("trait_mod:<is>", vec![var_obj, named_arg]),
         };
         self.restore_trait_package(saved_package_var);
-        self.trait_mod_writeback_key = saved_writeback_key;
-        let mixin_writeback = self.trait_mod_writeback_value.take();
+        self.types.trait_capture.key = saved_writeback_key;
+        let mixin_writeback = self.types.trait_capture.value.take();
         match call_result {
             Ok(_) => {
                 // A role mixed into the reflective `Variable` object itself

@@ -305,8 +305,8 @@ impl Interpreter {
         for inner in self.module.world.exported_sub_values.read().values() {
             visit_map_values(visitor, inner);
         }
-        visit_opt(visitor, &self.trait_mod_writeback_value);
-        visit_opt(visitor, &self.trait_mod_attr_writeback_value);
+        visit_opt(visitor, &self.types.trait_capture.value);
+        visit_opt(visitor, &self.types.trait_capture.attr_value);
         for value in self.our_table().values() {
             visitor.visit_value(value);
         }

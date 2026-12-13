@@ -58,7 +58,7 @@ impl Interpreter {
     /// have mixed a role into the `Variable`.
     // Cost: O(1).
     pub(crate) fn lvalue_variable_var(&mut self, call: &LvalueCall<'_>) -> Answer {
-        if !call.args.is_empty() || self.trait_mod_writeback_key.is_none() {
+        if !call.args.is_empty() || self.types.trait_capture.key.is_none() {
             return None;
         }
         let inner = match call.target.view() {
@@ -84,7 +84,7 @@ impl Interpreter {
             Some(name) => crate::runtime::utils::shape_value_for_sigiled_target(&name, call.value),
             None => call.value.clone(),
         };
-        self.trait_mod_writeback_value = Some(value.clone());
+        self.types.trait_capture.value = Some(value.clone());
         Some(Ok(value))
     }
 

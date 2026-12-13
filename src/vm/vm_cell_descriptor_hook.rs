@@ -120,7 +120,7 @@ impl Interpreter {
         &mut self,
         cell: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
-        let Some(name) = self.trait_mod_writeback_key.clone() else {
+        let Some(name) = self.types.trait_capture.key.clone() else {
             return Ok(None);
         };
         let inner = cell.deref_container();

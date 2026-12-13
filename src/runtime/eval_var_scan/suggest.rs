@@ -19,7 +19,7 @@ impl UndeclaredVars<'_> {
         }
         // The static scopes around the `EVAL` call, unless `context =>`
         // moved the code to another frame's scope.
-        if self.interp.pending_eval_context_routine.is_none()
+        if self.interp.eval.context_routine.is_none()
             && let Some(code) = self.caller_code()
         {
             names.extend(code.eval_scope_names.iter().filter(|n| is_offerable(n)).cloned());
