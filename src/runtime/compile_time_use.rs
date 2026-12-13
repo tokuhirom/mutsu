@@ -548,6 +548,21 @@ impl Interpreter {
             }
         }
         types.retain(|name| !name.contains('\u{0}') && !name.contains("__ANON_"));
+        // A qualified declaration whose head names a package that already
+        // exists outside the module (`class X::Imported::Boom` in `unit module
+        // M`, `X` being CORE's) is installed into that package, as rakudo
+        // does: the importer writes it as `X::Imported::Boom`.
+        let module_prefix = format!("{module}::");
+        let global_installs: Vec<String> = types
+            .iter()
+            .filter_map(|name| name.strip_prefix(&module_prefix))
+            .filter(|rest| {
+                rest.split_once("::")
+                    .is_some_and(|(head, _)| self.names_outer_package(head))
+            })
+            .map(str::to_string)
+            .collect();
+        types.extend(global_installs);
         let all = ["ALL".to_string()];
         let tags = import_tags.unwrap_or(&all);
         types.extend(
@@ -558,6 +573,14 @@ impl Interpreter {
         types.sort();
         types.dedup();
         types
+    }
+
+    /// Whether the bare package name `head` names a package that exists
+    /// outside any module: one of CORE's exception namespaces (`X`, `CX`) or a
+    /// global type.
+    // Cost: O(1) expected: one registry probe.
+    fn names_outer_package(&self, head: &str) -> bool {
+        matches!(head, "X" | "CX") || self.has_type_direct(head)
     }
 
     /// Whether a `use` importing `import_tags` (`None`: every tag) imports an
