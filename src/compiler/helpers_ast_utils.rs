@@ -522,8 +522,8 @@ impl Compiler {
             // without this, this plan's `compiled_routine_keys` stays empty
             // forever (ADR-0019 C6e-3c: `CompiledSubDeclPlan` no longer has
             // an AST body to fall back to when that happens).
-            if let Some(fp) = self.code.sub_decl_plan_fingerprint(idx) {
-                self.hoisted_sub_plans.push((name, fp, idx));
+            if let Some(key) = Self::sub_decl_site_key(decl) {
+                self.hoisted_sub_plans.push((name, key, idx));
             }
         }
     }
@@ -755,10 +755,41 @@ impl Compiler {
         // same declaration can hand it the bytecode it compiles (see
         // `Compiler::hoisted_sub_plans`).
         if let Stmt::SubDecl { name, .. } = stmt
-            && let Some(fp) = self.code.sub_decl_plan_fingerprint(idx)
+            && let Some(key) = Self::sub_decl_site_key(stmt)
         {
-            self.hoisted_sub_plans.push((*name, fp, idx));
+            self.hoisted_sub_plans.push((*name, key, idx));
         }
+    }
+
+    /// The key pairing a declaration's hoist-pass plan with its source-order
+    /// compile (`hoisted_sub_plans`): the registration fingerprint of the
+    /// declaration as written. The plans' own fingerprints hash the parameter
+    /// types after `constant` type aliases are resolved, and the source order
+    /// can resolve an alias the hoist pass had not seen yet (#21926). `None` for a declaration with a
+    /// computed name, which has no fingerprint.
+    // Cost: O(n), n = the declaration's signature and body size (one hash).
+    pub(super) fn sub_decl_site_key(stmt: &Stmt) -> Option<u64> {
+        let Stmt::SubDecl {
+            name_expr: None,
+            params,
+            param_defs,
+            body,
+            return_type,
+            multi,
+            is_rw,
+            is_raw,
+            ..
+        } = stmt
+        else {
+            return None;
+        };
+        Some(crate::ast::sub_registration_fingerprint_from(
+            crate::ast::function_body_fingerprint(params, param_defs, body),
+            return_type.as_ref(),
+            *multi,
+            *is_rw,
+            *is_raw,
+        ))
     }
 
     /// Hoist `my TYPE $var;` type constraints: emit `SetVarType` for every
