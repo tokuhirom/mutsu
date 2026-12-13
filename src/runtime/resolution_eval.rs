@@ -280,6 +280,7 @@ impl Interpreter {
             crate::unit_source_file::UnitSourceFileGuard::enter(self.current_source_file_sym());
         let mut compiler = crate::compiler::Compiler::new();
         compiler.static_class_hidden = self.current_class_is_hidden();
+        let mut eval_routine_names: Vec<crate::symbol::Symbol> = Vec::new();
         if is_eval_unit {
             compiler.mark_as_eval_unit();
             // A closure's lexical outer may live in a parent env tier. The
@@ -306,6 +307,13 @@ impl Interpreter {
             }
             if let Some(code) = self.running_code() {
                 compiler.seed_eval_caller_code_vars(code.eval_scope_names.iter().map(String::as_str));
+                // The routines around the `EVAL` call are around the unit too:
+                // their bindings shadow a same-named class/package `my`, in the
+                // unit's own code and in the closures it makes (#21673).
+                eval_routine_names = code.eval_routine_scoped_names.clone();
+                compiler
+                    .routine_scoped_names
+                    .extend(eval_routine_names.iter().map(|sym| sym.as_str().to_string()));
             }
         } else {
             // A body nothing owns (a regex code block, a `where` clause run by
@@ -380,6 +388,9 @@ impl Interpreter {
             Self::set_shared_raku_language_version(&version);
         }
         let (mut code, mut fns) = compiler.compile(body);
+        if !eval_routine_names.is_empty() {
+            code.routine_scoped_free = eval_routine_names;
+        }
         if let Some(saved) = saved_version {
             crate::parser::set_current_language_version(&saved);
         }
