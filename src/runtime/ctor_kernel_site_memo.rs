@@ -30,7 +30,7 @@
 //!   (`crate::spec_gate`), read before the latches were checked;
 //! - **the call**: the receiver class and the site's keys, in order, are
 //!   compared per call (a freed chunk's address can be reused by another);
-//!   `accessor_ref_pending` and every per-value check are asked per call, as
+//!   the `ACCESSOR_REF` mark bit and every per-value check are asked per call, as
 //!   the full lane asks them.
 
 use super::ctor_kernel::CtorKernel;
