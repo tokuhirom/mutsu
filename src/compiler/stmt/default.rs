@@ -158,7 +158,11 @@ impl Compiler {
         let slot = self.local_map.get(name).copied();
         let constant = |s: &mut Self, text: &str| s.code.add_constant(Value::str(text.to_string()));
         let ctl = match op {
-            VarTraitOp::Apply { trait_name, arg } => {
+            VarTraitOp::Apply {
+                trait_name,
+                arg,
+                is_our,
+            } => {
                 if let Some(arg) = arg {
                     let escaping = Self::is_closure_literal_arg(arg);
                     self.with_escape(escaping, |s| s.compile_expr(arg));
@@ -170,10 +174,14 @@ impl Compiler {
                     has_arg: arg.is_some(),
                     slot,
                     raw_init: false,
-                    // Only a plain `my` declaration is lifted
-                    // (`begin_prologue::nested::var_traits::liftable_traits`).
-                    scope: crate::opcode::VarDeclScope::My,
+                    // A lifted declaration is a plain `my` or `our` one
+                    // (`var_trait_lift::liftable_traits`).
+                    scope: crate::opcode::VarDeclScope::of(*is_our, false),
                 });
+                return;
+            }
+            VarTraitOp::Initializer => {
+                self.code.emit(OpCode::MarkExplicitInitializerContext);
                 return;
             }
             VarTraitOp::Site(site) => VarTraitCtl::Site(

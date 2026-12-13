@@ -97,6 +97,13 @@ pub(crate) struct VarMarks {
     /// [`VarMarks::is_plain`]: the lexical compiles as the plain declaration
     /// it is.
     pub(crate) accessor_of: Option<Box<super::Stmt>>,
+    /// The declaration's user variable traits were lifted off it
+    /// (`var_trait_lift::strip_user_traits`): a role one of them mixed into
+    /// an `@`/`%` sees the initializer's store as the container's
+    /// initialization, `STORE(..., :INITIALIZE)`, as in Rakudo (#21609). Not
+    /// part of [`VarMarks::is_plain`]: the declaration compiles as the plain
+    /// one it is.
+    pub(crate) user_traits_lifted: bool,
 }
 
 /// How a declaration introduces a sigilless term (`my \x = 5`, `my \x := $y`,
@@ -171,16 +178,6 @@ pub(crate) fn with_term_mark(mut decl: super::Stmt, term: TermMark) -> super::St
         marks.term = term;
     }
     decl
-}
-
-/// Whether `stmts`, a `SyntheticBlock`'s statements, ends in the declaration
-/// of a term (a sigilless or `constant`-like name, [`TermMark`] not `No`): the
-/// expansion of a sigilless declaration, whose value is that term.
-// Cost: O(1).
-pub(crate) fn is_term_decl_group(stmts: &[super::Stmt]) -> bool {
-    stmts.last().is_some_and(
-        |s| matches!(s, super::Stmt::VarDecl { marks, .. } if marks.term != TermMark::No),
-    )
 }
 
 /// The bind group of `stmts` ([`super::Stmt::BindGroup`]), which holds a

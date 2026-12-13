@@ -62,6 +62,11 @@ impl Interpreter {
         if code.declared_constraint(idx) == DeclaredConstraint::Untyped {
             return None;
         }
+        if code.declares_slot(idx)
+            && let Some(baked) = self.baked_slot_constraint(code, idx)
+        {
+            return baked.as_str().map(str::to_owned);
+        }
         match self
             .own_var_type_constraint_value_sym(Symbol::intern(name))?
             .view()
@@ -165,10 +170,103 @@ impl Interpreter {
             return None;
         }
         if code.declares_slot(idx) {
+            if let Some(baked) = self.baked_slot_constraint(code, idx) {
+                // A `CATCH` runs before the stack unwinds, in the env of the
+                // routine that threw (`$*d` there is the thrower's, as in
+                // rakudo), so the env may hold no record for this frame's slot
+                // at all; the baked text is the declaration's (#21880).
+                #[cfg(debug_assertions)]
+                {
+                    let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
+                    let record = loan_env!(self, own_var_type_constraint_value_sym(sym));
+                    debug_assert!(
+                        record.is_none()
+                            || record
+                                .as_ref()
+                                .and_then(|r| r.as_str().map(str::to_owned))
+                                .as_deref()
+                                == baked.as_str(),
+                        "baked constraint {:?} of slot {idx} ({name}) differs from its record {:?}",
+                        baked.as_str(),
+                        record.as_ref().and_then(|r| r.as_str().map(str::to_owned)),
+                    );
+                }
+                return Some(baked);
+            }
             let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
             return loan_env!(self, own_var_type_constraint_value_sym(sym));
         }
         loan_env!(self, var_type_constraint_value_for(name, name_sym))
+    }
+
+    /// [`Self::register_container_cell_constraint_for_name`] for a cell an
+    /// escape point (an `is rw` argument, a List alias) boxed: when `value`
+    /// is the very container of `code`'s slot `slot_hint`, a slot the code
+    /// declares, its constraint is the slot's (ADR-21148 stage 1) -- the bake,
+    /// or none for a slot declared untyped -- not whatever the name finds.
+    /// Any other cell asks by name, as before.
+    // Cost: O(1) for a held, declared slot (baked or untyped); else the
+    // record probe, O(d), d = the frame's tiers.
+    pub(crate) fn register_slot_cell_constraint(
+        &mut self,
+        code: &CompiledCode,
+        slot_hint: Option<u32>,
+        value: &Value,
+        name: &str,
+    ) {
+        let held = slot_hint
+            .map(|s| s as usize)
+            .filter(|&idx| {
+                idx < self.locals.len()
+                    && code.declares_slot(idx)
+                    && !name.starts_with(['@', '%', '&'])
+                    && code.locals.get(idx).map(String::as_str) == Some(name)
+            })
+            .and_then(|idx| match (value.view(), self.locals[idx].view()) {
+                (
+                    crate::value::ValueView::ContainerRef(cell),
+                    crate::value::ValueView::ContainerRef(own),
+                ) if crate::gc::Gc::ptr_eq(&cell, &own) => Some((idx, cell)),
+                _ => None,
+            });
+        let Some((idx, cell)) = held else {
+            self.register_container_cell_constraint_for_name(value, name);
+            return;
+        };
+        // A package cell received its declaration's metadata when created.
+        if self
+            .our_package_scalar_cell(name)
+            .is_some_and(|(_, own)| crate::gc::Gc::ptr_eq(&own, &cell))
+        {
+            return;
+        }
+        let constraint = self
+            .slot_type_constraint_value(code, idx, name, None)
+            .and_then(|v| v.as_str().map(str::to_owned));
+        // Stage 1 keeps the record: the slot must say what the name says.
+        #[cfg(debug_assertions)]
+        {
+            let record = self.declared_scalar_type(name);
+            debug_assert!(
+                record == constraint,
+                "slot {idx} ({name}) constraint {constraint:?} differs from its record {record:?}",
+            );
+        }
+        self.seed_container_cell_constraint(&cell, name, constraint);
+    }
+
+    /// The constraint text slot `idx`'s declarations baked into `code`
+    /// ([`CompiledCode::local_constraint`], #14702), while the declaration
+    /// site's run-time fact holds: the spelling still names the builtin type,
+    /// with no user type, type capture or package alias shadowing it
+    /// ([`Self::type_decl_constraint_is_plain_builtin`]).
+    // Cost: O(1) for an unbaked slot; else the site memo's O(|name|).
+    pub(super) fn baked_slot_constraint(&self, code: &CompiledCode, idx: usize) -> Option<Value> {
+        let tc_idx = code.local_constraint(idx)?;
+        let text = code.constants.get(tc_idx as usize)?;
+        let tc = text.as_str()?;
+        self.type_decl_constraint_is_plain_builtin(code, tc_idx, tc)
+            .then(|| text.clone())
     }
 
     /// The object-hash key type a store into `code`'s slot `idx` (named
@@ -220,9 +318,11 @@ impl Interpreter {
             return VarRefDeclared::Resolved(None);
         }
         if slot != u32::MAX && code.declares_slot(slot as usize) {
-            return VarRefDeclared::Resolved(loan_env!(
-                self,
-                own_var_type_constraint_value_sym(name_sym)
+            return VarRefDeclared::Resolved(self.slot_type_constraint_value(
+                code,
+                slot as usize,
+                name_sym.as_str(),
+                Some(name_sym),
             ));
         }
         VarRefDeclared::Resolved(loan_env!(self, var_type_constraint_value_sym(name_sym)))

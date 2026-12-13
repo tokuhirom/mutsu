@@ -615,6 +615,9 @@ impl Interpreter {
                     }
 
                     let mut plain_values = Vec::new();
+                    // `.on-close` callbacks of the static sources replayed
+                    // below, run once the body's other `whenever`s are tapped.
+                    let mut replayed_close_cbs: Vec<Value> = Vec::new();
                     // true when the block body itself ran `done`.
                     let body_done = body_ran_done;
                     // A `whenever` body ran `done` while its source was
@@ -1160,6 +1163,16 @@ impl Interpreter {
                                         &last_cbs,
                                         &quit_cbs,
                                     )?;
+                                // The replay was this tap's whole life: it is
+                                // closed now, so the source's `.on-close`
+                                // callbacks run (#21768).
+                                if let ValueView::Instance { attributes, .. } = inner_supply.view() {
+                                    replayed_close_cbs.extend(
+                                        Self::extract_supply_on_close_callbacks(
+                                            &attributes.as_map(),
+                                        ),
+                                    );
+                                }
                                 if !outer_tap_registered {
                                     plain_values.append(&mut captured);
                                 }
@@ -1185,6 +1198,13 @@ impl Interpreter {
                     // body registered as a tap on its stand-in supplier, so the
                     // promises can be armed without racing the registration.
                     self.arm_pending_promise_whenevers();
+                    // The replayed taps closed while the body ran; their
+                    // `.on-close` callbacks run now that its sibling
+                    // `whenever`s are tapped, so a callback that emits to one
+                    // of them (FireFly's SSE end signal) is seen.
+                    for cb in replayed_close_cbs {
+                        self.call_supply_callback(cb, Vec::new())?;
+                    }
                     let whenever_ran_done =
                         supplier_done_call_count(emitter_supplier_id) > emitter_done_calls_before;
                     let body_done = body_done || whenever_ran_done;

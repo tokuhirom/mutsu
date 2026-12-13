@@ -248,6 +248,11 @@ impl Interpreter {
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
         let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        // A collecting loop resumed after a lazy `take` continues onto what
+        // its earlier iterations gathered (#21727); dropping it kept only the
+        // values collected after the last suspension. Taken first, so no
+        // early return leaves it for an unrelated loop.
+        let resumed_collected = self.async_state.gather_resume_collected.take();
         // The `IterationEnd` sentinel ends iteration wherever it sits in the
         // source, as rakudo's `pull-one`-driven `for` does (#9809): only the
         // items before it are iterated, and the loop reports an early exit so
@@ -320,8 +325,7 @@ impl Interpreter {
                 self.async_state
                     .gather_for_loop_resume
                     .as_ref()
-                    .filter(|s| s.code_id() == Some(this_code_id))
-                    .and_then(|s| s.loop_ip())
+                    .and_then(|s| s.nested_loop_site(this_code_id))
                     .filter(|lip| *lip > body_start && *lip < loop_end)
             });
         let param_name = spec
@@ -405,7 +409,11 @@ impl Interpreter {
         // `succeed`, and — once the clause starts pushing — a non-matching
         // `when`) piled up one value per pass.
         let stack_base = self.stack.len();
-        let mut collected = if spec.collect { Some(Vec::new()) } else { None };
+        let mut collected = if spec.collect {
+            Some(resumed_collected.unwrap_or_default())
+        } else {
+            None
+        };
         // A parked `await` resuming in this body gets the body's operand stack
         // back before its first iteration re-enters (ADR-19820 §2).
         if nested_entry.is_some() {
@@ -1801,6 +1809,7 @@ impl Interpreter {
                                     loop_ip: body_start - 1,
                                     resume_body_ip,
                                     body_stack,
+                                    collected: collected.take().unwrap_or_default(),
                                     inner: nested.map(Box::new),
                                 });
                             if let Some(saved) = saved_topic_readonly {

@@ -779,6 +779,13 @@ impl Interpreter {
                 vm.type_matches_value_why_uncached(constraint, value, why)
             });
         }
+        // A plain built-in List/Array/Hash against a nominal type: answered
+        // per (container kind, type) while the registry is unchanged.
+        if let Some(key) = self.container_matches_memo_key(value, constraint) {
+            return self.memoized_instance_type_check(key, |vm| {
+                vm.type_matches_value_why_uncached(constraint, value, why)
+            });
+        }
         self.type_matches_value_why_uncached(constraint, value, why)
     }
 
@@ -1588,6 +1595,15 @@ impl Interpreter {
         if constraint == "IO::Socket"
             && let ValueView::Instance { class_name, .. } = value.view()
             && crate::sym_in!(class_name, "IO::Socket::INET" | "IO::Socket::Async")
+        {
+            return true;
+        }
+        // The INET type object does it too (`IO::Socket::INET ~~ IO::Socket`,
+        // a `IO::Socket ::T = IO::Socket::INET` role parameter default,
+        // #21781). `IO::Socket::Async` is no `IO::Socket` in rakudo.
+        if constraint == "IO::Socket"
+            && let ValueView::Package(class_name) = value.view()
+            && class_name == crate::sym!("IO::Socket::INET")
         {
             return true;
         }

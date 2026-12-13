@@ -522,7 +522,7 @@ impl Interpreter {
         // ADR-0113: a frame-lexical callee must not be served by the
         // name-keyed light-call cache below (which could hold a same-named
         // package sub); the materializing fallback reaches its dispatch.
-        let frame_lexical = code.lexical_routine(code.const_sym(name_idx)).is_some();
+        let frame_lexical = code.lexical_routine_at(name_idx).is_some();
         // Fast path: light-call cache hit, spec-aware binding. Mirrors the
         // CallFunc light-cache block, with the container/junction guards
         // folded into one conservative scan (an Array/Hash value anywhere
@@ -678,7 +678,7 @@ impl Interpreter {
         let kinds = Self::stack_arg_kinds(code, arg_sources_idx);
         if kinds.named
             || kinds.slip
-            || code.lexical_routine(name_sym).is_some()
+            || code.lexical_routine_at(name_idx).is_some()
             || name_sym.flags()
                 & (crate::symbol::flags::NQP_OP | crate::symbol::flags::NATIVE_ATOMIC_HELPER)
                 != 0
@@ -865,14 +865,15 @@ impl Interpreter {
                         let stack_args = &self.stack[self.stack.len() - arity_usize..];
                         let mut has_junction = false;
                         let mut cl: Option<i64> = None;
+                        // Both are tag probes first: an argument decodes
+                        // its view only when it is a Pair (#20099).
                         for v in stack_args {
-                            let view = v.view();
-                            if matches!(view, ValueView::Junction { .. }) {
+                            if v.is_junction_value() {
                                 has_junction = true;
                                 break;
                             }
-                            if cl.is_none() {
-                                cl = Self::callsite_line_of_view(&view);
+                            if cl.is_none() && v.is_any_pair_value() {
+                                cl = Self::callsite_line_of_view(&v.view());
                             }
                         }
                         // ADR-19288: a closed-int-arithmetic routine runs as
@@ -1100,7 +1101,7 @@ impl Interpreter {
     ) -> Option<Result<(), RuntimeError>> {
         // ADR-0113: a frame-lexical routine is resolved at compile time and is
         // in no registry the name-keyed dispatch below could consult.
-        if let Some(r) = code.lexical_routine(code.const_sym(name_idx)) {
+        if let Some(r) = code.lexical_routine_at(name_idx) {
             match self.exec_frame_lexical_call(
                 code,
                 r,
@@ -2079,6 +2080,13 @@ impl Interpreter {
             ValueView::ContainerRef(_) => target.into_deref(),
             _ => target,
         };
+        // A variable bound to a `Proxy` is invoked through what its FETCH
+        // answers (Self::Recursion keeps `&_`'s routine in one).
+        let target = if target.is_proxy_value() {
+            loan_env!(self, auto_fetch_proxy(&target))?
+        } else {
+            target
+        };
 
         // Upgrade WeakSub (e.g., &?BLOCK) to strong Sub before dispatch
         let target = if let ValueView::WeakSub(weak) = target.view() {
@@ -2094,7 +2102,7 @@ impl Interpreter {
         // produced is FETCHed here; `is raw` / `is rw` and every non-Routine
         // block hand the container back untouched (#7748).
         let sub_is_rw = if let ValueView::Sub(data) = target.view() {
-            !data.returns_container()
+            data.fetches_returned_proxy()
         } else {
             false
         };
@@ -2346,7 +2354,7 @@ impl Interpreter {
             let container_dispatcher = matches!(target.view(),
                 ValueView::Sub(data) if Self::dispatcher_has_container_candidate(&data));
             let sub_is_rw = if let ValueView::Sub(data) = target.view() {
-                !data.returns_container() && !container_dispatcher
+                data.fetches_returned_proxy() && !container_dispatcher
             } else {
                 false
             };
@@ -2397,7 +2405,7 @@ impl Interpreter {
         } else if !self.has_proto_cached(&name)
             && let Some(cf) = self.find_compiled_function(compiled_fns, &name, name_sym, &args)
         {
-            let cf_auto_fetch = !cf.returns_container();
+            let cf_auto_fetch = cf.fetches_returned_proxy();
             let pkg_sym = self.current_package_sym();
             self.set_pending_call_arg_sources_shared(arg_sources);
             let result =
@@ -2662,7 +2670,10 @@ impl Interpreter {
                         Some(code),
                     );
                     let result = result?;
-                    return loan_env!(self, maybe_fetch_rw_proxy(result, !cf.returns_container()));
+                    return loan_env!(
+                        self,
+                        maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy())
+                    );
                 }
                 // Try light call path for simple functions in tight loops.
                 // This avoids the expensive env clone/restore cycle.
@@ -2711,7 +2722,10 @@ impl Interpreter {
                     let result =
                         self.call_compiled_function_light(cf, &args, compiled_fns, name, name_sym);
                     let result = result?;
-                    return loan_env!(self, maybe_fetch_rw_proxy(result, !cf.returns_container()));
+                    return loan_env!(
+                        self,
+                        maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy())
+                    );
                 }
                 // A multi's winner is an ordinary compiled routine once it is
                 // resolved, so it takes the positional-light bind a plain sub
@@ -2773,7 +2787,10 @@ impl Interpreter {
                         self.pop_multi_dispatch();
                     }
                     let result = result?;
-                    return loan_env!(self, maybe_fetch_rw_proxy(result, !cf.returns_container()));
+                    return loan_env!(
+                        self,
+                        maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy())
+                    );
                 }
                 // A winner whose parameter constraints only the verified bind
                 // skips (a subset-typed parameter, ADR-18580 D2): record its
@@ -2844,7 +2861,7 @@ impl Interpreter {
                         .map(|def| def.package)
                         .unwrap_or_else(|| self.current_package_sym())
                 };
-                let cf_auto_fetch = !cf.returns_container();
+                let cf_auto_fetch = cf.fetches_returned_proxy();
                 // The remaining half of #8697: `multi_def_memo` holds the
                 // winner `find_compiled_function_memo` already resolved a
                 // few lines up, and for a value-dependent multi (`where`)
@@ -2920,7 +2937,7 @@ impl Interpreter {
                     // `nextsame`/`callsame`/`callwith`/`samewith` from the selected
                     // candidate still work because compile_and_call_function_def pushes
                     // the same multi-dispatch + samewith frames the interpreter would.
-                    let returns_container = Self::routine_is_rw_capable(&def);
+                    let fetches_proxy = Self::def_fetches_returned_proxy(&def);
                     // The winner binds as a multi winner does (the arm above):
                     // through the positional light bind when its signature and
                     // these arguments qualify. The call site's own code is at
@@ -2950,7 +2967,7 @@ impl Interpreter {
                     );
                     self.set_pending_call_arg_sources(None);
                     let result = result?;
-                    loan_env!(self, maybe_fetch_rw_proxy(result, !returns_container))
+                    loan_env!(self, maybe_fetch_rw_proxy(result, fetches_proxy))
                 } else if let Some(e) = proto_failed {
                     // The trivial proto's candidate resolution raised: that is
                     // the call's error, raised once (#20035).
@@ -3012,7 +3029,7 @@ impl Interpreter {
                         // `def_is_otf_compilable_multi_candidate`.
                         && Self::def_is_otf_compilable_multi_candidate(&def)
                     {
-                        let returns_container = Self::routine_is_rw_capable(&def);
+                        let fetches_proxy = Self::def_fetches_returned_proxy(&def);
                         self.set_pending_call_arg_sources_shared(arg_sources.clone());
                         let result = self.compile_and_call_function_def_named(
                             &def,
@@ -3023,7 +3040,7 @@ impl Interpreter {
                         );
                         self.set_pending_call_arg_sources(None);
                         let result = result?;
-                        loan_env!(self, maybe_fetch_rw_proxy(result, !returns_container))
+                        loan_env!(self, maybe_fetch_rw_proxy(result, fetches_proxy))
                     } else {
                         crate::vm::vm_stats::record_function_fallback(name);
                         self.set_pending_call_arg_sources_shared(arg_sources);
@@ -3077,7 +3094,7 @@ impl Interpreter {
                             )?;
                             return loan_env!(
                                 self,
-                                maybe_fetch_rw_proxy(result, !shared.returns_container())
+                                maybe_fetch_rw_proxy(result, shared.fetches_returned_proxy())
                             );
                         }
                         let gate_ok = if is_builtin {
@@ -3091,7 +3108,7 @@ impl Interpreter {
                             Self::def_is_otf_compilable_module_single(&def)
                         };
                         if gate_ok {
-                            let returns_container = Self::routine_is_rw_capable(&def);
+                            let fetches_proxy = Self::def_fetches_returned_proxy(&def);
                             // The binder names an `is rw` parameter's caller
                             // variable from these (mutsu#10520).
                             self.set_pending_call_arg_sources_shared(arg_sources.clone());
@@ -3104,10 +3121,7 @@ impl Interpreter {
                             );
                             self.set_pending_call_arg_sources(None);
                             let result = result?;
-                            return loan_env!(
-                                self,
-                                maybe_fetch_rw_proxy(result, !returns_container)
-                            );
+                            return loan_env!(self, maybe_fetch_rw_proxy(result, fetches_proxy));
                         }
                     }
                     crate::vm::vm_stats::record_function_fallback(name);
@@ -3161,7 +3175,7 @@ impl Interpreter {
                 // code params (&foo), no where constraints, no closures.
                 && Self::def_is_otf_compilable(&def)
                 {
-                    let returns_container = Self::routine_is_rw_capable(&def);
+                    let fetches_proxy = Self::def_fetches_returned_proxy(&def);
                     let caller_code = trir_args.map(|raw| (code, raw));
                     // A module sub called from an exported one reaches here
                     // with no compiled entry in the caller's table; its `is rw`
@@ -3177,7 +3191,7 @@ impl Interpreter {
                     );
                     self.set_pending_call_arg_sources(None);
                     let result = result?;
-                    loan_env!(self, maybe_fetch_rw_proxy(result, !returns_container))
+                    loan_env!(self, maybe_fetch_rw_proxy(result, fetches_proxy))
                 } else if let Some(result) = self.try_trait_mod_does_apply(name, &args) {
                     // The mixin + writeback behind the `trait_mod:<does>`
                     // prelude candidates (see vm::vm_trait_mod_does_ops).

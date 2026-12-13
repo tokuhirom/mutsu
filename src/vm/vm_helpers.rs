@@ -93,22 +93,35 @@ impl Interpreter {
         let constraint = self
             .declared_scalar_type(name)
             .filter(|_| !name.starts_with(['@', '%']));
+        self.seed_container_cell_constraint(&cell, name, constraint);
+    }
+
+    /// Put `constraint` (the scalar `name`'s declared `of`-type) and `name`'s
+    /// `is default` on the escaping `cell`.
+    // Cost: O(1) expected (the default probe, none when no lexical
+    // `is default` was ever declared).
+    pub(super) fn seed_container_cell_constraint(
+        &mut self,
+        cell: &crate::gc::Gc<crate::value::ContainerCell>,
+        name: &str,
+        constraint: Option<String>,
+    ) {
         if let Some(constraint) = constraint {
             let display = if name.starts_with(['$', '@', '%', '&']) {
                 name.to_string()
             } else {
                 format!("${name}")
             };
-            crate::value::register_container_constraint_named(&cell, &constraint, &display);
+            crate::value::register_container_constraint_named(cell, &constraint, &display);
         }
-        self.register_container_cell_default_for_name(&cell, name);
+        self.register_container_cell_default_for_name(cell, name);
     }
 
     /// The `of`-type recorded for the scalar `name`, spelled bare or with its
     /// sigil.
     // Cost: O(1) expected (at most two env probes, none in a program that
     // declares no typed lexical).
-    fn declared_scalar_type(&self, name: &str) -> Option<String> {
+    pub(super) fn declared_scalar_type(&self, name: &str) -> Option<String> {
         // A sigil-less spelling (how a scalar local is stored) has only the
         // one key: asking it twice interned and probed it twice (#18274).
         let bare = name.trim_start_matches('$');

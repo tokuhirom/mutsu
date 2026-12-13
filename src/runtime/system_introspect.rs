@@ -79,8 +79,9 @@ impl Interpreter {
         let code = entry
             .code
             .as_ref()
+            .filter(|frame| !self.frame_code_is_other_multi_body(frame, entry))
             .map(|frame| self.code_frame_value(frame))
-            .unwrap_or_else(|| Self::routine_frame_code(entry));
+            .unwrap_or_else(|| self.routine_frame_code(entry));
         let env = self.caller_entry_env(entry);
         let my_hash = self.build_lexical_hash(&env, Some(depth), entry.package);
         let mut attrs = ValueMap::default();
@@ -95,17 +96,20 @@ impl Interpreter {
         Some(Value::make_instance(Symbol::intern("CallFrame"), attrs))
     }
 
-    /// `callframe_stack` plus an entry for every routine frame that a frameless
-    /// light/fast call path pushed on `routine_stack` without pushing a
-    /// `callframe_stack` entry (those paths skip `push_caller_env`). The
+    /// `callframe_stack`, with the light-call stubs rebuilt into entries
+    /// ([`Self::callframes_with_light_stubs`]), plus an entry for every
+    /// routine frame that a frameless light/fast call path pushed on
+    /// `routine_stack` without recording a caller frame at all. The
     /// synthesized entry's line/file are the call site recorded on the routine
     /// frame; its lexicals are unavailable (empty env).
-    // Cost: O(r + c), r = routine_stack depth, c = callframe_stack depth.
+    // Cost: O(r * c + s * d), r = routine_stack depth, c = caller frames,
+    // s = light stubs, d = env chain depth.
     fn effective_callframes(&self) -> std::borrow::Cow<'_, [CallFrameEntry]> {
+        let entries = self.callframes_with_light_stubs();
         let claimed =
-            |k: usize| self.callframe_stack.iter().any(|e| !e.eval_frame && e.routine_depth == k);
+            |k: usize| entries.iter().any(|e| !e.eval_frame && e.routine_depth == k);
         let missing = |f: &RoutineFrame| {
-            !f.is_block && !f.is_inlined_block && !f.is_method && !f.name.is_empty()
+            !f.is_block && !f.is_inlined_block && !f.name.is_empty()
         };
         if !self
             .routine_stack
@@ -113,10 +117,10 @@ impl Interpreter {
             .enumerate()
             .any(|(k, f)| missing(f) && !claimed(k))
         {
-            return std::borrow::Cow::Borrowed(&self.callframe_stack);
+            return entries;
         }
-        let mut out = Vec::with_capacity(self.callframe_stack.len() + 4);
-        let mut real = self.callframe_stack.iter().peekable();
+        let mut out = Vec::with_capacity(entries.len() + 4);
+        let mut real = entries.iter().peekable();
         for k in 0..=self.routine_stack.len() {
             while let Some(e) = real.next_if(|e| e.routine_depth <= k) {
                 out.push(e.clone());
@@ -145,11 +149,80 @@ impl Interpreter {
         std::borrow::Cow::Owned(out)
     }
 
+    /// Whether `frame` is a lazy frame of a multi whose compiled body is not
+    /// the one the entry's routine ran: a candidate dispatched from a proto
+    /// with a block body runs inside the proto's code frame, so that frame
+    /// names the proto while the routine record names the candidate. The
+    /// routine record wins (#21662).
+    // Cost: O(1) unless the frame is a lazy routine frame of a multi.
+    fn frame_code_is_other_multi_body(&self, frame: &CodeFrame, entry: &CallFrameEntry) -> bool {
+        let (CodeFrame::Lazy(l), Some(f)) = (frame, entry.routine) else {
+            return false;
+        };
+        f.code != 0
+            && f.name == l.name
+            && std::sync::Arc::as_ptr(&l.cf.code) as usize != f.code
+            && self.has_multi_candidates_unindexed(&l.name.resolve())
+    }
+
+    /// `callframe_stack` with each light-call stub (ADR-7565) rebuilt into the
+    /// entry it stands for, at its place among the full entries. A stub's env
+    /// is recovered from the live chain (D2): walking newest to oldest, the
+    /// probe is `self.env`, a full entry resets it to that entry's env, and a
+    /// stub takes the probe's ancestor at its recorded chain depth, which is
+    /// the caller's env object (or, past a `MAX_OVERLAY_DEPTH` flatten, an env
+    /// that still reads through to every name it had).
+    // Cost: O(c + s * d), c = entries, s = stubs, d = env chain depth; O(1)
+    // when there are no stubs.
+    fn callframes_with_light_stubs(&self) -> std::borrow::Cow<'_, [CallFrameEntry]> {
+        let stubs = &self.callframe_stack.light;
+        if stubs.is_empty() {
+            return std::borrow::Cow::Borrowed(self.callframe_stack.as_slice());
+        }
+        let real = self.callframe_stack.as_slice();
+        // Newest to oldest, so each stub's env can be recovered from the
+        // probe of the frames above it.
+        let mut rev: Vec<CallFrameEntry> = Vec::with_capacity(real.len() + stubs.len());
+        let mut probe = self.env.clone();
+        let mut next_real = real.len();
+        for stub in stubs.iter().rev() {
+            while next_real > stub.at {
+                next_real -= 1;
+                let entry = &real[next_real];
+                probe = entry.env.clone();
+                rev.push(entry.clone());
+            }
+            let env = probe.ancestor_at_depth(stub.env_depth).clone();
+            probe = env.clone();
+            rev.push(CallFrameEntry {
+                file: stub.file,
+                line: stub.line,
+                code: stub.code.clone(),
+                env,
+                package: stub.package,
+                routine: stub
+                    .routine_depth
+                    .checked_sub(1)
+                    .and_then(|k| self.routine_stack.get(k))
+                    .copied(),
+                synthetic: false,
+                eval_frame: false,
+                routine_depth: stub.routine_depth,
+                flushed: Vec::new(),
+                flushed_frame: (stub.frame.0 != 0).then_some(stub.frame),
+                flush_deferred: true,
+            });
+        }
+        rev.extend(real[..next_real].iter().rev().cloned());
+        rev.reverse();
+        std::borrow::Cow::Owned(rev)
+    }
+
     /// The code object for a frame whose entry carries no code: a method (its
     /// body pushes no code frame) or the unit's mainline (`<unit>`). Only
     /// name and package are known, which is what `.code.name` needs.
     // Cost: O(1).
-    fn routine_frame_code(entry: &CallFrameEntry) -> Value {
+    fn routine_frame_code(&self, entry: &CallFrameEntry) -> Value {
         if entry.synthetic {
             return Value::NIL;
         }
@@ -169,6 +242,65 @@ impl Interpreter {
                 );
             }
         };
+        // The registered routine of that name, when it is one with a body: a
+        // frame reached through a frameless call path still names a routine
+        // its caller can call (`callframe(1).code()(...)`, Self::Recursion).
+        // A multi's frame keeps the name-only stand-in, since the name answers
+        // the dispatcher, not the candidate that ran.
+        let qualified = crate::qualified::qualified(package, name);
+        // A frame of a multi, told apart by the code it ran: the proto's own
+        // frame is the dispatcher, a candidate's frame is that candidate.
+        if let Some(Some(f)) = entry.routine.map(|f| (f.code != 0).then_some(f))
+            && self.has_multi_candidates_unindexed(&name.resolve())
+        {
+            let short = name.resolve();
+            let ran = |def: &crate::ast::FunctionDef| {
+                def.compiled_fn()
+                    .is_some_and(|cf| std::sync::Arc::as_ptr(&cf.code) as usize == f.code)
+            };
+            if self
+                .resolve_proto_function_shared(&short)
+                .is_some_and(|def| ran(&def))
+            {
+                let dispatcher = self.resolve_code_var_unshadowed(&short);
+                if !dispatcher.is_nil() {
+                    return dispatcher;
+                }
+            }
+            if let Some(def) = self
+                .resolve_all_multi_candidates(&short)
+                .into_iter()
+                .find(|def| ran(def))
+            {
+                let candidate = self.sub_value_from_function_def((*def).clone());
+                if let ValueView::Sub(data) = candidate.view() {
+                    let mut data = (**data).clone();
+                    data.env
+                        .insert("__mutsu_is_multi_candidate".to_string(), Value::TRUE);
+                    return Value::sub_value(crate::gc::Gc::new(data));
+                }
+            }
+            // A candidate whose running copy no registered candidate shares:
+            // still a `.multi` candidate of that name.
+            let mut env = Env::new();
+            env.insert("__mutsu_is_multi_candidate".to_string(), Value::TRUE);
+            return Value::make_sub(
+                package,
+                name,
+                std::sync::Arc::new(Vec::new()),
+                std::sync::Arc::new(Vec::new()),
+                vec![],
+                false,
+                env,
+            );
+        }
+        let registered = self.resolve_code_var_unshadowed(qualified.as_str());
+        if let ValueView::Sub(data) = registered.view()
+            && data.compiled_routine.is_some()
+            && !self.has_multi_candidates_unindexed(qualified.as_str())
+        {
+            return registered;
+        }
         Value::make_sub(
             package,
             name,

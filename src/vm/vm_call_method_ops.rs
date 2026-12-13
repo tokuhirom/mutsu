@@ -1,255 +1,7 @@
 use super::*;
 use crate::symbol::Symbol;
-use crate::value::ValueMap;
-
-/// The pre-dispatch verdicts for a method call on a `Nil` invocant that resolve
-/// to an error or a warn-and-resume rather than normal dispatch, shared by the
-/// scalar `MethodCall` opcode and the named-receiver `CallMethodMut` opcode
-/// (`my $v := Nil; $v.Int` must warn exactly like `Nil.Int`):
-///
-/// - element mutators (`BIND-POS`, `STORE`, ...) → hard error;
-/// - numeric coercions warn "Use of Nil in numeric context" and resume with
-///   the corresponding numeric *zero* — raku's `Nil.Int` is `0` (defined),
-///   `Nil.Num` is `0e0`, `Nil.Rat` is `0.0`, `Nil.Real` is `0`, etc. — NOT
-///   the type object;
-/// - the Real methods that numify their invocant (`abs`, `floor`, `ceiling`,
-///   `round`, `truncate`, `sign`) treat Nil as the numeric zero: they warn and
-///   resume with the method applied to 0 — which is 0 (an Int) for every one
-///   of these. (`sqrt`/`exp`/`log` are `Cool:D`-only and error on Nil:U; they
-///   stay in the callers' Nil-absorbing catch-all — matching raku's
-///   X::Multi::NoMatch is a separate follow-up.);
-/// - string coercion (`Str`/`Stringy`) warns "Use of Nil in string context"
-///   and resumes with the empty string (`.gist` and `.raku` do NOT warn — they
-///   render "Nil" and stay on normal dispatch); `join` does the same;
-/// - `ords` warns and resumes to an empty Seq; `chrs` warns and resumes to a
-///   single null byte.
-///
-/// A pre-dispatch verdict for a method call on a `Nil` invocant: either a
-/// hard, unconditional error, or a warn-and-resume coercion whose caller must
-/// route the warning through [`Interpreter::raise_resumable_warning`] instead
-/// of just propagating a bare [`RuntimeError`] — see that method's doc
-/// comment for why a raw `warn_signal_with_resume` error is unsafe at an
-/// op-level warn site (it is NOT recognized as a catchable `CX::Warn` by a
-/// `CONTROL { when CX::Warn { ... } }` handler; `roast/packages/Test-Helpers`'s
-/// `Test::Util::warns-like` relies on exactly that mechanism, so a Nil
-/// coercion warning silently vanished under it —
-/// `todo/tickets/nil-method-warnings-are-not-a-resumable-cx-warn.md`).
-/// The coercions `Nil` inherits from `Cool` whose zero-argument form
-/// `nil_predispatch_verdict` answers (a warning and a zero).
-const NIL_COOL_COERCIONS: &[&str] = &[
-    "Rat", "FatRat", "Num", "Complex", "Real", "abs", "floor", "ceiling", "round", "truncate",
-    "sign", "Stringy", "ords",
-];
-
-pub(crate) enum NilPredispatchVerdict {
-    Error(RuntimeError),
-    Warn {
-        message: std::borrow::Cow<'static, str>,
-        resume: Value,
-    },
-}
-
-/// Returns `None` for every other method: the callers keep their own handling
-/// for autovivification (`push`/`append`/...), the methods Nil genuinely
-/// defines, and the Nil-absorbing catch-all / post-dispatch FALLBACK absorb.
-/// `no_args` is true when the call has no arguments (the coercion arms only
-/// apply to the 0-ary form; an argument makes them fall through unchanged).
-pub(crate) fn nil_predispatch_verdict(
-    method: &str,
-    args: &[Value],
-) -> Option<NilPredispatchVerdict> {
-    let no_args = args.is_empty();
-    match method {
-        // `Cool` defines these, so `Nil` (a `Cool` type object) does not absorb
-        // them: the call fails the multi signature instead.
-        "uniprop" | "uniprops" | "unival" | "univals" | "unimatch" | "uniname" => {
-            let profile: String = args
-                .iter()
-                .filter(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
-                .map(|a| format!("{}:D", crate::value::types::what_type_name(a)))
-                .collect::<Vec<_>>()
-                .join(", ");
-            Some(NilPredispatchVerdict::Error(
-                crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
-                    method,
-                    "Nil",
-                    false,
-                    &profile,
-                    &[],
-                ),
-            ))
-        }
-        "Rat" | "FatRat" | "Num" | "Complex" | "Real" if no_args => {
-            let zero = match method {
-                "Real" => Value::int(0),
-                "Num" => Value::num(0.0),
-                "Rat" => crate::value::make_rat(0, 1),
-                "FatRat" => crate::value::make_big_fat_rat(0.into(), 1.into()),
-                "Complex" => Value::complex(0.0, 0.0),
-                _ => unreachable!(),
-            };
-            Some(NilPredispatchVerdict::Warn {
-                message: "Use of Nil in numeric context".into(),
-                resume: zero,
-            })
-        }
-        // `Cool.round($scale)` is `self.Numeric.round($scale)`: `Nil.Numeric`
-        // warns and is `0`, which then rounds to the scale (`0.0` for `0.1`).
-        "round" if args.len() == 1 && !args[0].is_string_pair_value() => {
-            let rounded =
-                crate::builtins::method_table::scalars::cool_real::round_to(&Value::int(0), args)?;
-            Some(match rounded {
-                Ok(resume) => NilPredispatchVerdict::Warn {
-                    message: "Use of Nil in numeric context".into(),
-                    resume,
-                },
-                Err(err) => NilPredispatchVerdict::Error(err),
-            })
-        }
-        "abs" | "floor" | "ceiling" | "round" | "truncate" | "sign" if no_args => {
-            Some(NilPredispatchVerdict::Warn {
-                message: "Use of Nil in numeric context".into(),
-                resume: Value::int(0),
-            })
-        }
-        "Stringy" if no_args => Some(NilPredispatchVerdict::Warn {
-            message: "Use of Nil in string context".into(),
-            resume: Value::str(String::new()),
-        }),
-        // `Nil.join` / `Nil.join($sep)` joins the one stringified `Nil`.
-        "join" => Some(NilPredispatchVerdict::Warn {
-            message: "Use of Nil in string context".into(),
-            resume: Value::str(String::new()),
-        }),
-        "ords" if no_args => Some(NilPredispatchVerdict::Warn {
-            message: "Use of Nil in string context".into(),
-            resume: Value::seq(vec![]),
-        }),
-        _ => None,
-    }
-}
-
-/// Whether the scalar `MethodCall` dispatch absorbs a call of `method` on a
-/// `Nil` invocant (answers `Nil`) once `Nil`'s own rows, its refused calls
-/// and the Cool-coercion verdicts (`nil_predispatch_verdict`) have declined:
-/// `false` for the names `Nil` answers through normal dispatch. The one list:
-/// the protocol's `nil-absorb` step (`Interpreter::nil_protocol_step`, which
-/// the scalar call and the hyper-method leaf share) and the early lane
-/// (`try_nil_absorb_lane`) both read it, so they cannot drift.
-// Cost: O(1).
-pub(crate) fn nil_dispatch_absorbs(method: &str, args: &[Value]) -> bool {
-    match method {
-        // Any:U autovivification: `Any`'s growing rows build the
-        // fresh Array of a runtime-undefined value (an
-        // out-of-range element `@a[5]`), which the indexed-method
-        // writeback path then stores back (ADR-11276 §9.164). A
-        // *literal* `Nil.push` is rejected at compile time (see
-        // compile_expr in the compiler).
-        "push" | "append" | "unshift" | "prepend" => false,
-        "defined" | "Bool" | "so" | "not" | "gist" | "raku" | "WHAT" | "WHICH" | "WHERE"
-        | "HOW" | "WHY" | "VAR" | "DEFINITE" | "isa" | "does" | "can" | "^name" | "^mro"
-        | "^pun" | "new" | "bless" | "clone" | "item" | "self" | "sink" | "take" | "pending"
-        | "Capture" => false,
-        // List/iteration methods inherited from Any: Nil behaves
-        // like a single undefined item (e.g. `Nil.grep(*.defined)`
-        // is an empty Seq, `Nil.map(*.so)` is `(False)`), NOT a
-        // Nil-absorbing no-op. Falling through routes these to the
-        // normal dispatch, which treats Nil as a 1-element list.
-        // This matters now that `for Nil { }` runs one iteration:
-        // a Nil-returning `.grep` would otherwise iterate once over
-        // Nil instead of zero times over an empty Seq.
-        "grep" | "map" | "first" | "sort" | "reverse" | "list" | "List" | "Slip" | "flat"
-        | "Seq" | "cache" | "head" | "tail" | "elems" => false,
-        // `.hash` is `Any`'s Associative coercion: `Nil.hash` is
-        // the empty Hash `{}` (raku: `Nil.hash.WHAT` is `(Hash)`),
-        // not an absorbed Nil.
-        "hash" => false,
-        // Any's key/value views (`keys`, `values`, `kv`, `pairs`,
-        // `antipairs`, `invert`) on an undefined invocant are the
-        // empty List — raku: `Nil.keys` is `()` — not an absorbed
-        // Nil.
-        "keys" | "values" | "kv" | "pairs" | "antipairs" | "invert" if args.is_empty() => false,
-        // I/O routines print rather than absorb: `Nil.say` /
-        // `Nil.note` emit the gist "Nil" (and return True), while
-        // `Nil.put` / `Nil.print` coerce via `.Str`, warning "Use of
-        // Nil in string context" and printing the empty string.
-        // Route them to the normal dispatch (dispatch_say/note/
-        // put/print), the same as the `say Nil` sub form. (A
-        // positional arg — `Nil.say("x")` — is a separate
-        // X::Multi::NoMatch case handled by the catch-all below.)
-        "say" | "note" | "put" | "print" if args.is_empty() => false,
-        // `Nil` is `Cool`, so `.IO` is a real method: `Nil.IO`
-        // is the `IO::Path` type object (#9495).
-        "IO" if args.is_empty() => false,
-        // `Any:U`'s `EXISTS-POS`/`EXISTS-KEY` answer `False`
-        // (#13294).
-        "EXISTS-POS" | "EXISTS-KEY" => false,
-        _ => true,
-    }
-}
 
 impl Interpreter {
-    /// The answer of `Nil`'s own method `method` (its rows, `nil_own.rs`), or
-    /// `None` when `Nil` declares no candidate for these arguments.
-    // Cost: O(1) to find the row, plus the handler's own cost.
-    pub(crate) fn nil_own_row(
-        &mut self,
-        method: &str,
-        args: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
-        crate::builtins::method_table::invoke_owner(self, &["Nil"], method, args, || Value::NIL)
-    }
-
-    /// The bind failure of a call to one of `Nil`'s own methods that none of
-    /// its candidates binds (`Nil.Str(1)`, `Nil.uc(1, 2)`, `Nil.Numeric(1)`),
-    /// #18575: Rakudo reaches `Nil`'s `FALLBACK` only for a name no candidate
-    /// declares. Asked after [`Self::nil_own_row`] declined, for a name `Nil`
-    /// has rows for: their signatures are Rakudo's `Nil` candidates, and the
-    /// inherited `Cool:D`/`Mu:D` ones never bind the undefined `Nil`, so a
-    /// missed row is a refused call. A multi answers as Rakudo's dispatcher
-    /// does (its bounded proto's "Too many positionals", else
-    /// `X::Multi::NoMatch`); an only method fails its own bind.
-    // Cost: O(r + a + c), r = `Nil`'s rows of `method`, a = arguments, c =
-    // the candidate signatures listed.
-    pub(crate) fn nil_refused_call(method: &str, args: &[Value]) -> Option<RuntimeError> {
-        let positionals = args
-            .iter()
-            .filter(|arg| !arg.is_string_pair_value())
-            .count();
-        // The coercions `Nil` inherits from `Cool` (`nil_predispatch_verdict`
-        // answers their bound forms) refuse the positionals none of `Cool`'s
-        // candidates takes; `round($scale)` binds one (#18591).
-        let cool_coercion = positionals > 0
-            && NIL_COOL_COERCIONS.contains(&method)
-            && !(method == "round" && positionals == 1);
-        let declared = cool_coercion || {
-            // Interned once, not once per probed arity.
-            let nil = crate::symbol::Symbol::intern("Nil");
-            let method_sym = crate::symbol::Symbol::intern(method);
-            (0..=7).any(|arity| {
-                crate::builtins::method_table::owner_row(nil, method_sym, arity).is_some()
-            })
-        };
-        if !declared {
-            return None;
-        }
-        if let Some(err) = crate::runtime::methods_signature_errors::builtin_multi_arity_mismatch(
-            &Value::NIL,
-            method,
-            args,
-        ) {
-            return Some(err);
-        }
-        let got = args
-            .iter()
-            .filter(|arg| !arg.is_string_pair_value())
-            .count()
-            + 1;
-        Some(RuntimeError::new(
-            crate::runtime::types::arity_message::too_many_positionals(1, 1, got),
-        ))
-    }
-
     /// Rendering (`.raku`, `.gist`) a Rakudo metarole (`Metamodel::Naming`), or
     /// a junction of them, dies: it is an NQP-level object whose `HOW` has no
     /// `find_method`. `Kind`'s naming relies on that to fall back to the type
@@ -293,74 +45,6 @@ impl Interpreter {
             ));
         }
         Ok(())
-    }
-
-    /// The `X::Multi::NoMatch` of `.print(arg)` / `.say(arg)` / `.put(arg)` /
-    /// `.note(arg)` on an unhandled Failure, which must not explode it: `Mu`'s
-    /// candidates take no positional. Shared by `CallMethod` and
-    /// `CallMethodMut` (a Failure held in a variable).
-    // Cost: O(a), a = arguments.
-    pub(super) fn failure_print_no_match(
-        method: &str,
-        target: &Value,
-        args: &[Value],
-    ) -> Option<RuntimeError> {
-        if matches!(method, "print" | "say" | "put" | "note")
-            && args
-                .iter()
-                .any(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
-            && let ValueView::Instance { class_name, .. } = target.view()
-            && crate::value::failure_class::is_failure_class(class_name)
-            && !target.is_failure_handled()
-        {
-            return Some(Self::print_routine_no_match_error(method, target, args));
-        }
-        None
-    }
-
-    /// Build an X::Multi::NoMatch error for a `print`/`say`/`put`/`note` call
-    /// made with a positional argument on an invocant whose only candidate is
-    /// the default `(Mu: *%_)` one. The `capture` attribute carries the full
-    /// call capture (invocant + arguments) so a `capture => { ... }` matcher
-    /// can inspect it (e.g. `$_[0] ~~ Failure`).
-    pub(super) fn print_routine_no_match_error(
-        method: &str,
-        target: &Value,
-        args: &[Value],
-    ) -> RuntimeError {
-        let invocant_type = crate::value::types::what_type_name(target);
-        let arg_profile: Vec<String> = args
-            .iter()
-            .filter(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
-            .map(|a| {
-                let tn = crate::value::types::what_type_name(a);
-                if a.is_nil() { tn } else { format!("{}:D", tn) }
-            })
-            .collect();
-        // The invocant is an unhandled Failure, which is undefined: `Failure:U`.
-        let message = format!(
-            "Cannot resolve caller {}({}:U: {}); none of these signatures matches:{}",
-            method,
-            invocant_type,
-            arg_profile.join(", "),
-            crate::runtime::builtin_method_sigs::candidate_lines(&invocant_type, method),
-        );
-        let mut positional = vec![target.clone()];
-        for a in args {
-            if !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) {
-                positional.push(a.clone());
-            }
-        }
-        let capture = Value::capture(positional, ValueMap::default());
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        attrs.insert("capture".to_string(), capture);
-        let mut err = RuntimeError::new(message);
-        err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::Multi::NoMatch"),
-            attrs,
-        )));
-        err
     }
 
     /// Fast path for a 0-arg public attribute-accessor read on an Instance
@@ -618,7 +302,7 @@ impl Interpreter {
     /// is not retro-bound).
     // Cost: O(1) for a one-step path, O(p) in the path length p when it writes.
     pub(super) fn hash_entry_invocant(method: &str, target: &Value) -> Value {
-        if matches!(method, "push" | "append" | "unshift" | "prepend") {
+        if crate::builtins::method_table::appends_elements(method) {
             // An earlier push through the same token already stored its Array.
             let stored = target.hash_entry_locate().and_then(|t| t.peek());
             let current = match &stored {
@@ -679,7 +363,7 @@ impl Interpreter {
             }
             _ => return,
         };
-        if method.as_str() != "VAR" {
+        if !vm_receiver_classify::reflects_container(method.as_str()) {
             self.stack[receiver_idx] = inner;
         }
     }
@@ -796,130 +480,6 @@ impl Interpreter {
         result
     }
 
-    /// A method that reports the RECEIVER'S OWN TYPE IDENTITY, and so must never
-    /// be delegated to a builtin subclass's backing storage.
-    ///
-    /// The `is Array`/`is List` delegation hands every non-user method to the
-    /// instance's `__mutsu_array_storage`, which is a plain `Array`. That is
-    /// right for the Positional protocol and for rendering (raku: `R.new(1,2).raku`
-    /// really is `[1, 2]`, and `.Str` really is `1 2`), but wrong for anything
-    /// that answers *what the receiver is*: `R.new.^name` must be `R`, not
-    /// `Array`, and `.WHAT`/`.WHICH`/`.isa(R)`/`.does(R)`/`.^parents` all
-    /// followed it into the storage. The Associative twin never had the problem
-    /// because it delegates through a curated allowlist
-    /// (`is_hash_storage_method`), which simply omits these; this is the same
-    /// rule stated as an exclusion, since the Array side deliberately delegates
-    /// by default.
-    ///
-    /// Every `^`-prefixed name is a `HOW` meta-method (`^name`, `^mro`,
-    /// `^parents`, `^methods`, `^attributes`, ...) and therefore describes the
-    /// type by construction.
-    pub(crate) fn is_type_identity_method(method: &str) -> bool {
-        method.starts_with('^')
-            || matches!(
-                method,
-                // Type identity.
-                "WHAT" | "WHICH" | "isa" | "does"
-                // `Mu.self` answers the invocant itself; delegating it handed an
-                // `is Array` instance's backing storage out instead, so
-                // `$a.self[1] = 1` stored into a detached copy (#9168).
-                | "self"
-                // Object construction: `self.new(...)` inside a subclass method
-                // (and the `bless`/`BUILD` protocol it redispatches through)
-                // builds an instance of the CLASS. Delegating it to the backing
-                // `Array` built one of those instead -- `t/array-subclass-vector.t`
-                // died with "bless can only be called on a class or instance".
-                // `clone` belongs here for the same reason: raku's
-                // `R.new(1,2).clone.^name` is `R`, not `Array`.
-                    | "new"
-                    | "bless"
-                    | "clone"
-                    | "CREATE"
-                    | "BUILD"
-                    | "BUILDALL"
-                    | "TWEAK"
-                // `Array` declares no key protocol: an `is Array` instance's
-                // `.AT-KEY` / `.EXISTS-KEY` is `Any`'s, which names the
-                // receiver's own type (`Type MyA does not support associative
-                // indexing.`), not the storage's (#19942).
-                    | "AT-KEY"
-                    | "EXISTS-KEY"
-            )
-    }
-
-    /// Whether `method` on `target` must be answered by an `is Array`/`is List`
-    /// subclass instance's backing `__mutsu_array_storage` rather than by the
-    /// instance itself.
-    ///
-    /// The three dispatch entries that can receive such a receiver — the
-    /// `CallMethod` opcode, `CallMethodDynamic` (a runtime method name), and the
-    /// interpreter's own `call_method_with_values` — each used to decide this
-    /// for themselves, or not at all, so the same call answered differently
-    /// depending on how its name was spelled.
-    pub(crate) fn delegates_to_array_storage(&mut self, target: &Value, method: &str) -> bool {
-        if Self::is_type_identity_method(method) {
-            return false;
-        }
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = target.view()
-        else {
-            return false;
-        };
-        if !attributes.contains_key(crate::symbol::wk::array_storage()) {
-            return false;
-        }
-        let cn = class_name.as_str();
-        !self.has_user_method(cn, method)
-            && self
-                .mro_readonly(cn)
-                .iter()
-                .any(|n| Self::is_positional_base(n))
-    }
-
-    /// True for the methods raku defines in terms of `.iterator`, so an
-    /// `is Array`/`is List` subclass's `iterator` OVERRIDE decides their answer
-    /// rather than the backing storage.
-    ///
-    /// Measured against rakudo with `class SortedArray is Array { method
-    /// iterator() { self.sort.iterator } }` over `3,2,1,4`: `map`, `grep`,
-    /// `list`, `Seq`, `eager`, `flat`, `raku` and `gist` all come back sorted,
-    /// while the index-and-length methods answer from the reified storage and
-    /// are deliberately NOT listed here -- `.List`, `.Array`, `.join`,
-    /// `.reverse`, `.head`, `.sum`, `.elems` and `[0]` all stay unsorted.
-    pub(crate) fn consumes_receiver_iterator(method: &str) -> bool {
-        matches!(
-            method,
-            "map" | "grep" | "list" | "Seq" | "eager" | "flat" | "raku" | "gist"
-        )
-    }
-
-    /// The value an `is Array`/`is List` subclass instance presents to
-    /// [`Self::consumes_receiver_iterator`] methods: the elements its own
-    /// `iterator` override yields, or `None` when it has no override (then the
-    /// plain backing-storage delegation is right).
-    pub(crate) fn positional_subclass_iteration_source(
-        &mut self,
-        target: &Value,
-        method: &str,
-    ) -> Option<Result<Value, RuntimeError>> {
-        if !Self::consumes_receiver_iterator(method) {
-            return None;
-        }
-        let ValueView::Instance { class_name, .. } = target.view() else {
-            return None;
-        };
-        if !self.has_user_method(class_name.as_str(), "iterator") {
-            return None;
-        }
-        Some(
-            self.drive_user_iterator_items(target)
-                .map(Value::real_array),
-        )
-    }
-
     fn exec_call_method_op_impl(
         &mut self,
         code: &CompiledCode,
@@ -966,7 +526,7 @@ impl Interpreter {
         }
         // A recorded argument-less `.?name` miss (#17987). Only while no
         // accessor-ref marker is pending: this dispatch would consume it.
-        if !self.accessor_ref_pending
+        if !self.accessor_ref().get()
             && self.try_maybe_call_miss_lane(code, name.sym, arity, modifier_idx)
         {
             return Ok(());
@@ -1038,7 +598,7 @@ impl Interpreter {
         let _region = crate::profile::enter(crate::profile::Region::MethodDispatch);
         // Consume (and unconditionally clear) the accessor-ref marker: it is
         // emitted immediately before this opcode and scoped to this one dispatch.
-        let want_ref = std::mem::take(&mut self.accessor_ref_pending);
+        let want_ref = self.accessor_ref().take();
         let decoded_sources = self.decode_arg_sources(code, arg_sources_idx);
         let method_raw = name.raw;
         let modifier = modifier_idx.map(|idx| Self::const_str(code, idx));
@@ -1115,6 +675,16 @@ impl Interpreter {
         // Rakudo's method reads it (ADR-11678 §8.3).
         let mut args = self.method_gather_args(&target, method, args)?;
         self.coerce_assoc_key_arg(&target, method, &mut args)?;
+        // `.AT-KEY(k)` on a missing element's vivification token extends the
+        // token instead of reading `Any` (`deferred_token_at_key`, #21875).
+        if method == "AT-KEY"
+            && modifier_idx.is_none()
+            && let [key] = args.as_slice()
+            && let Some(deeper) = Self::deferred_token_at_key(&target, key)
+        {
+            self.stack.push(deeper);
+            return Ok(());
+        }
         // A raw `VMArray`/`VMHash` has no methods (ADR-12666).
         if crate::runtime::boot_collection::is_boot_collection_invocant(&target)
             && let Some(result) = Interpreter::vm_collection_method(&target, method)
@@ -1188,35 +758,26 @@ impl Interpreter {
         // dispatch, and returning it unchanged made a later `.WHAT`/`.^name`
         // indistinguishable from an aliased value. Keep the same cell identity
         // in a distinct view value instead.
-        if method == "VAR"
+        if vm_receiver_classify::reflects_container(method)
             && args.is_empty()
             && let ValueView::ContainerRef(cell) = target.view()
         {
             self.stack.push(Value::container_view(cell.clone()));
             return Ok(());
         }
-        // `.of` of a reflected element cell (`($t,)[0].VAR.of`) is the type the
-        // cell was declared with, `Mu` for an unconstrained one: the cell's own
-        // `of`, not the `of` of the value it holds (#15853).
-        if method == "of"
-            && args.is_empty()
-            && let ValueView::ContainerView(cell) = target.view()
+        // A reflected cell (`$x.VAR`) is a `Scalar`: its own methods (`.of`,
+        // `.name`) are `Scalar`'s rows, which answer before the cell is
+        // classified away below (receiver classification, ADR-21132 D5).
+        if let ValueView::ContainerView(_) = target.view()
+            && let Some(result) = crate::builtins::method_table::invoke_owner(
+                self,
+                &["Scalar"],
+                method,
+                &args,
+                || target.clone(),
+            )
         {
-            let of = crate::value::lookup_container_constraint(&cell)
-                .unwrap_or_else(|| "Mu".to_string());
-            self.stack.push(Value::package(Symbol::intern(&of)));
-            return Ok(());
-        }
-        // `.name` of a reflected cell (`r($q).VAR.name`, a call that returned
-        // the caller's container) is the declared name of the variable the cell
-        // is the container of, as `.VAR.name` on the variable itself answers
-        // (#19967). A cell no declaration named keeps the generic lane.
-        if method == "name"
-            && args.is_empty()
-            && let ValueView::ContainerView(cell) = target.view()
-            && let Some(name) = cell.descriptor_name()
-        {
-            self.stack.push(Value::str(name.resolve()));
+            self.stack.push(result?);
             return Ok(());
         }
         // A method invocant that is a first-class element container
@@ -1280,76 +841,9 @@ impl Interpreter {
                 return Err(self.type_check_assignment_failure(sigil, &ty, &fresh));
             }
         }
-        // A lazy Match is none of the containers below; its `view()` would
-        // materialize it on every method call (#12917).
-        let target = if method != "VAR" && !target.is_lazy_match_value() {
-            match target.view() {
-                // A `.VAR` view answers container metadata as Scalar. Other
-                // methods retain ordinary value semantics by reading through the
-                // same cell, exactly as a bare ContainerRef does.
-                ValueView::ContainerView(_)
-                    if args.is_empty() && matches!(method, "WHAT" | "^name") =>
-                {
-                    target
-                }
-                // The metamethods of a `.VAR` view describe the `Scalar`
-                // container (`$obj.attr.VAR.^mro`, `.VAR.^isa(Scalar)`), as
-                // `.WHAT` does above, not the value it holds.
-                ValueView::ContainerView(_) if method.starts_with('^') || method == "isa" => {
-                    Value::package(Symbol::intern("Scalar"))
-                }
-                ValueView::ContainerView(_) => target.deref_container(),
-                ValueView::ContainerRef(_) => target.deref_container(),
-                // A deferred hash-entry token straight off an lvalue return
-                // (`sub g() is rw { %h<absent> }; g().defined`) reads as the
-                // entry's current value — `Any` while the key does not exist —
-                // exactly like the `:=`-bound spelling does through `GetLocal`.
-                //
-                // The push family is the exception for a MISSING entry: Raku's
-                // `Any:U` autovivification stores a fresh Array into the entry
-                // (`sub f($k) is rw { %h{$k} }; f('x').push: 5` leaves
-                // `%h = x => [5]`), so the token is written through first.
-                ValueView::HashEntryRef { .. } => Self::hash_entry_invocant(method, &target),
-                // ADR-0040 slice 1: a reference-pushed element
-                // (`@a.push(@b)`; `@a[0]` is `$`-itemized around a shared
-                // `ContainerRef` alias, i.e. `Scalar(ContainerRef(cell))`)
-                // is transparent to MOST method dispatch the same way a bare
-                // `ContainerRef` is — `@a[0].elems` must see `@b`'s live
-                // element count, not treat the wrapper as one item. But
-                // unlike the bare-`ContainerRef` case above, the itemization
-                // itself lives ONLY in this outer `Scalar` — stripping it
-                // before a renderer (`raku`/`gist`/`perl`) runs would lose
-                // the very `$` the wrapper exists to produce, so those three
-                // keep the Scalar wrapper intact (mirrors the `VAR`
-                // exception above).
-                ValueView::Scalar(inner)
-                    if inner.is_container_ref() && !matches!(method, "raku" | "gist") =>
-                {
-                    inner.deref_container()
-                }
-                // Scalar itemization must not hide a Range's methods.  Keep it
-                // visible to renderers, which deliberately show itemization.
-                ValueView::Scalar(inner)
-                    if matches!(method, "ACCEPTS" | "combinations" | "int-bounds")
-                        && inner.is_range() =>
-                {
-                    inner.clone()
-                }
-                // An itemized lazy sequence (`$seq.item`) answers through the
-                // lazy step like the bare one.
-                ValueView::Scalar(_)
-                    if let Some(inner) =
-                        crate::builtins::method_table::lazy_pull::itemized_lazy_receiver(
-                            &target, method,
-                        ) =>
-                {
-                    inner
-                }
-                _ => target,
-            }
-        } else {
-            target
-        };
+        // Receiver classification (ADR-21132 D5): which value the call is
+        // made on, a container or the value it holds.
+        let target = self.classify_call_receiver(method, target, &args);
         // ADR-0040 §9.2: a renderer resolves its receiver's `Proxy` elements
         // before rendering, because Rakudo renders a container by calling
         // `.gist`/`.Str`/`.raku` on each element and a method call deconts its
@@ -1421,7 +915,7 @@ impl Interpreter {
         // reads `@x[0]` as the `Array[Int]` type object — pushing builds a fresh
         // typed `Array[Int]` whose elements are type-checked (so a later
         // `@x[0].push('foo')` still dies), and the result is written back to the slot.
-        if matches!(method, "push" | "append" | "unshift" | "prepend")
+        if crate::builtins::method_table::appends_elements(method)
             && target.is_package_value()
             && let ValueView::Package(type_name) = target.view()
             && let Some(result) = self.autoviv_typed_array_push(type_name.as_str(), &args)?
@@ -1491,73 +985,10 @@ impl Interpreter {
         // (`layered_capture`), and the callee chains its own frame over it
         // (#12882).
 
-        // `Lock::Async.protect-or-queue-on-recursion` /
-        // `.with-lock-hidden-from-recursion-check`: the recursion-aware
-        // siblings of `.protect`. See `runtime::lock_async_recursion`.
-        if matches!(
-            method,
-            "protect-or-queue-on-recursion" | "with-lock-hidden-from-recursion-check"
-        ) && args.len() == 1
-            && let ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } = target.view()
-            && class_name == crate::sym!("Lock::Async")
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethod",
-                "lock-async-recursion",
-            );
-            let lock_id = match attributes.as_map().get("lock-id").map(Value::view) {
-                Some(ValueView::Int(id)) if id > 0 => id as u64,
-                _ => {
-                    return Err(RuntimeError::new(format!(
-                        "Lock::Async.{method} called on a Lock without lock-id"
-                    )));
-                }
-            };
-            let code_val = args.into_iter().next().unwrap_or(Value::NIL);
-            let result = if method == "protect-or-queue-on-recursion" {
-                self.exec_lock_protect_or_queue_on_recursion(lock_id, code_val)?
-            } else {
-                self.exec_lock_with_lock_hidden_from_recursion_check(lock_id, code_val)?
-            };
-            self.stack.push(result);
-            return Ok(());
-        }
-
         // A declaration of the program that takes the call from the built-in
-        // row (a user method or accessor, a role mixed in, an `augment`, a
-        // quoted pseudo-method the class overrides) sends it to the
-        // interpreter's resolution: the one shadow query (ADR-11276 §2.3).
-        // `VAR` is never a built-in row.
-        let mut skip_native =
-            method == "VAR" || self.user_shadows_builtin(&target, method_sym, &args, quoted)?;
-        // Tag-probed from here on where a lazy Match receiver would otherwise
-        // reach a `view()` that materializes it (#12917).
-        if !skip_native
-            && crate::builtins::method_table::carried_state_owners_of(&target).is_some_and(
-                |owners| {
-                    // `Proc::Async`'s rows answer through the interpreter's owner
-                    // lookup (ADR-11276 §9.128); the cascades must not.
-                    owners.iter().any(|owner| {
-                        crate::builtins::method_table::owner_declares(owner, Symbol::intern(method))
-                    })
-                },
-            )
-        {
-            skip_native = true;
-        }
-        if quoted
-            && skip_native
-            && matches!(
-                method,
-                "DEFINITE" | "WHAT" | "WHO" | "HOW" | "WHY" | "WHICH" | "WHERE" | "VAR"
-            )
-        {
-            self.dispatch.skip_pseudo_method_native = Some(method.to_string());
-        }
+        // row, `.VAR`, or a carried-state owner sends it to the interpreter's
+        // resolution (ADR-11276 §2.3, ADR-21132 D5).
+        let mut skip_native = self.call_skips_rows(&target, method_sym, &args, quoted)?;
         // Auto-FETCH Proxy containers for reads, including `.WHAT`: type
         // introspection describes the fetched value, not the Proxy container.
         // Skip auto-FETCH for Proxy subclass attribute access and decontainerized proxies
@@ -1568,10 +999,8 @@ impl Interpreter {
                 ..
             } = target.view()
             && !decontainerized
-            && !matches!(
-                method,
-                "VAR" | "WHICH" | "WHERE" | "HOW" | "WHY" | "REPR" | "DEFINITE"
-            ) {
+            && !vm_receiver_classify::answers_without_fetch(method)
+        {
             let has_subclass_attr = if let Some((_, attrs)) = subclass {
                 attrs.as_map().contains_key(method)
             } else {
@@ -1718,10 +1147,7 @@ impl Interpreter {
         };
         // Pseudo-methods (WHAT, WHICH, etc.) cannot be used with .* or .+
         if matches!(modifier, Some("*") | Some("+"))
-            && matches!(
-                method,
-                "WHAT" | "WHICH" | "WHERE" | "HOW" | "WHY" | "WHO" | "DEFINITE" | "VAR"
-            )
+            && vm_receiver_classify::is_pseudo_method(method)
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept(
                 "callmethod",

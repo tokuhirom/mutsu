@@ -1,4 +1,3 @@
-use crate::meta_ns::MetaNs;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
@@ -235,22 +234,6 @@ impl MixinOverrides {
                 }
             }
         }
-    }
-
-    fn role_identity(&self, owner: &str) -> String {
-        self.get(MetaNs::RoleId.str_key_for_str(owner))
-            .and_then(|value| match value.view() {
-                ValueView::Int(id) if id != 0 => Some((id as u64).to_string()),
-                _ => None,
-            })
-            .unwrap_or_else(|| owner.to_string())
-    }
-
-    pub(crate) fn role_attribute_key(&self, owner: &str, name: &str) -> Symbol {
-        Symbol::intern(&format!(
-            "__mutsu_role_attr__\0{}\0{name}",
-            self.role_identity(owner)
-        ))
     }
 
     pub(crate) fn role_attribute(&self, owner: &str, name: &str) -> Option<Value> {
@@ -693,6 +676,7 @@ pub(crate) mod which_id;
 pub(crate) use match_lazy::{ActionWalkNode, MatchNode};
 mod mix_weight;
 mod mixin_added_methods;
+mod mixin_role_attr_key;
 mod mixin_type_name;
 use mixin_type_name::NameSuffixMemo;
 /// NaN-boxed 8-byte representation core (3b-1 step B): the packed word that
@@ -2419,6 +2403,19 @@ impl SubData {
         self.compiled_routine
             .as_ref()
             .is_none_or(|cf| cf.returns_container())
+    }
+
+    /// Whether the caller FETCHes a `Proxy` this code object returns: not when
+    /// it [returns a container](Self::returns_container), nor when its
+    /// compiled routine is a 6.c one
+    /// ([`crate::opcode::CompiledFunction::keeps_returned_proxy`], #21684).
+    // Cost: O(1).
+    pub(crate) fn fetches_returned_proxy(&self) -> bool {
+        !self.returns_container()
+            && !self
+                .compiled_routine
+                .as_ref()
+                .is_some_and(|cf| cf.keeps_returned_proxy)
     }
 
     /// [`Self::returns_container`] for a multi candidate: a compiled routine
@@ -4273,6 +4270,10 @@ pub(crate) enum ForLoopResumeState {
         /// continues: what a `take` or parked `await` in the middle of an
         /// expression leaves under itself (#19830, ADR-19820 §2).
         body_stack: Vec<Value>,
+        /// What a collecting loop (`my @r = do for ...`) had gathered from the
+        /// iterations before the suspension; the resumed loop continues
+        /// collecting onto it (#21727). Empty for a sink loop.
+        collected: Vec<Value>,
         inner: Option<Box<ForLoopResumeState>>,
     },
     /// Resume a lazy-gather for loop at the given element index.
@@ -4413,10 +4414,24 @@ impl ForLoopResumeState {
         body_start: usize,
         loop_end: usize,
     ) -> bool {
-        self.code_id() == Some(code_id)
-            && self
-                .loop_ip()
-                .is_some_and(|lip| lip >= body_start && lip < loop_end)
+        self.nested_loop_site(code_id)
+            .is_some_and(|lip| lip >= body_start && lip < loop_end)
+    }
+
+    /// The ip of the loop op that re-enters this state, when that op lives in
+    /// code `code_id`: a positional loop's or `TryCatch` region's own op, or
+    /// a `CStyleLoop` marker's recorded `site`. An enclosing loop resumes its
+    /// current iteration at this op, so a `take` inside a `while`/`loop`
+    /// nested in a `for` body continues that inner loop instead of the `for`
+    /// advancing past it (#21698). A `SunkPipe` is not a nested loop.
+    pub(crate) fn nested_loop_site(&self, code_id: usize) -> Option<usize> {
+        match self {
+            ForLoopResumeState::SunkPipe { .. } => None,
+            _ => {
+                let (cid, ip) = self.resume_op_site();
+                (cid == code_id).then_some(ip)
+            }
+        }
     }
 }
 

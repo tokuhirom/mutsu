@@ -34,7 +34,7 @@ impl Interpreter {
             || modifier_idx.is_some()
             || quoted
             || arg_sources_idx.is_some()
-            || self.accessor_ref_pending
+            || self.accessor_ref().get()
             || !self.stack.last().is_some_and(|v| v.is_nil())
         {
             return Ok(false);
@@ -43,8 +43,8 @@ impl Interpreter {
         let nil = crate::sym!("Nil");
         if (0..=7)
             .any(|arity| crate::builtins::method_table::owner_row(nil, name.sym, arity).is_some())
-            || super::vm_call_method_ops::nil_predispatch_verdict(method, &[]).is_some()
-            || !super::vm_call_method_ops::nil_dispatch_absorbs(method, &[])
+            || super::vm_protocol_verdicts::nil_predispatch_verdict(method, &[]).is_some()
+            || !super::vm_protocol_verdicts::nil_dispatch_absorbs(method, &[])
             || self.user_shadows_builtin(&Value::NIL, name.sym, &[], false)?
         {
             return Ok(false);

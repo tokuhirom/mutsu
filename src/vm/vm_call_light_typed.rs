@@ -642,9 +642,7 @@ impl Interpreter {
                 .pop_frame(saved_block_declared_vars);
             self.local_bind_pairs = std::mem::take(&mut saved_local_bind_pairs);
             self.current_unit = saved_unit;
-            if pushed_caller_frame {
-                self.pop_caller_env();
-            }
+            self.pop_light_call_caller_frame(pushed_caller_frame);
             return Err(e);
         }
         // The binding is done: the call site's `static_arg_types` must not
@@ -928,9 +926,7 @@ impl Interpreter {
                 // an enclosing `catch_unwind` boundary resumes the caller.
                 self.unwind_inline_given_scopes(entry_given_depth);
                 self.pop_routine();
-                if pushed_caller_frame {
-                    self.pop_caller_env();
-                }
+                self.pop_light_call_caller_frame(pushed_caller_frame);
                 if cf.code.is_routine {
                     self.set_when_matched(saved_when_matched);
                 }
@@ -978,9 +974,7 @@ impl Interpreter {
         // reaches this point, there is no early `return` between push and
         // here.
         self.pop_routine();
-        if pushed_caller_frame {
-            self.pop_caller_env();
-        }
+        self.pop_light_call_caller_frame(pushed_caller_frame);
 
         // Restore the caller's `when_matched` — a bare `when` inside this
         // routine body must not leak its match state to an enclosing given/with.

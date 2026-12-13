@@ -170,7 +170,7 @@ impl Interpreter {
             Err(callable) => {
                 // A code-object "name" is not an accessor read: drop any
                 // accessor-ref request so it cannot leak to a later dispatch.
-                self.accessor_ref_pending = false;
+                self.accessor_ref().set(false);
                 self.exec_dynamic_callable_method(
                     code,
                     callable,
@@ -432,10 +432,7 @@ impl Interpreter {
                 decontainerized: false,
                 ..
             } = self.stack[target_idx].deref_container().view()
-            && !matches!(
-                name.raw,
-                "VAR" | "WHICH" | "WHERE" | "HOW" | "WHY" | "REPR" | "DEFINITE"
-            )
+            && !vm_receiver_classify::answers_without_fetch(name.raw)
         {
             let proxy = self.stack[target_idx].deref_container();
             self.stack[target_idx] = self.auto_fetch_proxy(&proxy)?;
@@ -528,7 +525,7 @@ impl Interpreter {
             && !instance_front_missed
             && modifier_idx.is_none()
             && !Self::quoting_matters(quoted, name.raw)
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && !crate::runtime::find_method_intercept::any_user_find_method()
             && let Some(val) = self.try_accessor_lane(name.sym)
         {
@@ -551,7 +548,7 @@ impl Interpreter {
             && modifier_idx.is_none()
             && !quoted
             && arg_sources_idx.is_none()
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && !self.registry().method_name_ever_wrapped(name.raw)
             && !Self::scalar_early_lane_skips(name.raw)
             && !crate::runtime::find_method_intercept::any_user_find_method()
@@ -587,7 +584,7 @@ impl Interpreter {
             && modifier_idx.is_none()
             && !quoted
             && arg_sources_idx.is_none()
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && let Some(result) = self.try_array_count_lane(name.raw, name.sym)
         {
             self.pending_call_arg_source_slots.clear();
@@ -600,7 +597,7 @@ impl Interpreter {
             && modifier_idx.is_none()
             && !quoted
             && arg_sources_idx.is_none()
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && let Some(result) = self.try_mop_reflection_lane(name.raw)
         {
             self.pending_call_arg_source_slots.clear();
@@ -661,7 +658,7 @@ impl Interpreter {
         }
         // Consume (and unconditionally clear) the accessor-ref marker: it is
         // emitted immediately before this opcode and scoped to this one dispatch.
-        let want_ref = std::mem::take(&mut self.accessor_ref_pending);
+        let want_ref = self.accessor_ref().take();
         crate::alloc_scope_named!(_sc_cmm_dec, "cmm:decode-sources");
         let decoded_sources = self.decode_arg_sources_shared(code, arg_sources_idx);
         crate::alloc_scope_end!(_sc_cmm_dec);
@@ -715,9 +712,7 @@ impl Interpreter {
         // does (`my uint8 @e; @e.push(1, 300, 2)` stores 1, 44, 2). Done here,
         // before the several push/append dispatch branches below, so every one
         // of them sees already-wrapped values.
-        let args = if matches!(method, "push" | "unshift" | "append" | "prepend")
-            && !args.is_empty()
-        {
+        let args = if crate::builtins::method_table::appends_elements(method) && !args.is_empty() {
             // A scalar-held container (`my $a := array[uint8].new`) keeps its
             // live value, element-type metadata included, in its local slot only;
             // `native_int_element_constraint` reads the slot of a declared local.
@@ -747,7 +742,7 @@ impl Interpreter {
         // on a variable bound to a MISSING entry (`my $e := f('x'); $e.push: 5`
         // with `sub f($k) is rw { %h{$k} }`) reads the slot's token itself to
         // autovivify the entry (`hash_entry_invocant`).
-        let target = if matches!(method, "push" | "append" | "unshift" | "prepend")
+        let target = if crate::builtins::method_table::appends_elements(method)
             && !target_name.is_empty()
             && let Some(held) = self.vivify_bound_entry_variable(code, target_name)
         {
@@ -755,7 +750,9 @@ impl Interpreter {
         } else {
             target
         };
-        let target = if method != "VAR" && matches!(target.view(), ValueView::HashEntryRef { .. }) {
+        let target = if !vm_receiver_classify::reflects_container(method)
+            && matches!(target.view(), ValueView::HashEntryRef { .. })
+        {
             Self::hash_entry_invocant(method, &target)
         } else {
             target
@@ -967,41 +964,24 @@ impl Interpreter {
         // pure code (`@a.splice(1, 1, (7,8).map({...}))` flattens the Seq into
         // the array), so a still-deferred `.map` argument has to run first.
         self.reify_map_grep_seq_method_args(&target, method_sym, &args)?;
-        // `.of` of a reflected element cell (`($t,)[0].VAR.of`) is the type the
-        // cell was declared with, `Mu` for an unconstrained one (#15853).
-        if method == "of"
-            && args.is_empty()
-            && let ValueView::ContainerView(cell) = target.view()
+        // A reflected cell (`$x.VAR`) is a `Scalar`: its own methods (`.of`,
+        // `.name`) are `Scalar`'s rows, which answer before the cell is
+        // classified away below (receiver classification, ADR-21132 D5).
+        if let ValueView::ContainerView(_) = target.view()
+            && let Some(result) = crate::builtins::method_table::invoke_owner(
+                self,
+                &["Scalar"],
+                method,
+                &args,
+                || target.clone(),
+            )
         {
-            let of = crate::value::lookup_container_constraint(&cell)
-                .unwrap_or_else(|| "Mu".to_string());
-            self.stack.push(Value::package(Symbol::intern(&of)));
+            self.stack.push(result?);
             return Ok(());
         }
-        // Mutating methods reached through `.VAR` must retain the underlying
-        // cell so the established container writeback paths can update it.
-        let target = if !matches!(method, "WHAT" | "^name" | "VAR")
-            && let ValueView::ContainerView(cell) = target.view()
-        {
-            // The metamethods of a `.VAR` view describe the `Scalar`.
-            if method.starts_with('^') || method == "isa" {
-                Value::package(Symbol::intern("Scalar"))
-            } else {
-                Value::container_ref(cell.clone())
-            }
-        } else {
-            target
-        };
-        // A lexical receiver uses CallMethodMut even for a read-only method.
-        // Read through scalar itemization for Range methods, while retaining the
-        // wrapper for the renderers that expose itemization.
-        let target = if matches!(method, "ACCEPTS" | "combinations" | "int-bounds")
-            && target.descalarize().is_range()
-        {
-            target.descalarize().clone()
-        } else {
-            target
-        };
+        // Receiver classification (ADR-21132 D5): a `.VAR` view keeps its
+        // cell for a mutator; an itemized `Range` reads as the `Range`.
+        let target = Self::classify_mut_call_receiver(method, target);
         // ADR-0040 §9.2: a renderer resolves its receiver's `Proxy` elements
         // first — the third entry that needs this guard, alongside the
         // `CallMethod` opcode and `call_method_with_values_inner`. A method call
@@ -1062,6 +1042,12 @@ impl Interpreter {
         // `self.bless(named...)` is nominated the same way for the bless lane
         // (`vm_bless_lane`), which installs where the chain reaches the
         // native `bless`.
+        // Settle the generation before nominating: the plain-method lane's
+        // gate below refreshes it, and a refresh clears the candidate, so a
+        // first call after a registry change would reach the tail without its
+        // nomination and never install the user-new lane once the plan memo
+        // answers every later call (#21617).
+        self.refresh_method_caches_for_generation();
         self.caches.ctor_lane_candidate =
             Self::ctor_lane_key(&target, &args, modifier, quoted, want_ref, method_sym)
                 .or_else(|| {
@@ -1304,42 +1290,6 @@ impl Interpreter {
             ));
         }
 
-        // `Lock::Async.protect-or-queue-on-recursion` /
-        // `.with-lock-hidden-from-recursion-check`: the recursion-aware
-        // siblings of `.protect`. See `runtime::lock_async_recursion`.
-        if matches!(
-            method,
-            "protect-or-queue-on-recursion" | "with-lock-hidden-from-recursion-check"
-        ) && args.len() == 1
-            && let ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } = target.view()
-            && class_name == crate::sym!("Lock::Async")
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethodmut",
-                "lock-async-recursion",
-            );
-            let lock_id = match attributes.as_map().get("lock-id").map(Value::view) {
-                Some(ValueView::Int(id)) if id > 0 => id as u64,
-                _ => {
-                    return Err(RuntimeError::new(format!(
-                        "Lock::Async.{method} called on a Lock without lock-id"
-                    )));
-                }
-            };
-            let code_val = args.into_iter().next().unwrap_or(Value::NIL);
-            let result = if method == "protect-or-queue-on-recursion" {
-                self.exec_lock_protect_or_queue_on_recursion(lock_id, code_val)?
-            } else {
-                self.exec_lock_with_lock_hidden_from_recursion_check(lock_id, code_val)?
-            };
-            self.stack.push(result);
-            return Ok(());
-        }
-
         // A binding more than one thread can reach: `Array`'s rows write to its
         // one shared home (`Interpreter::shared_array_lane`, ADR-11276 §9.169).
         // Only that lane is asked here; any other call goes on to the full
@@ -1355,77 +1305,11 @@ impl Interpreter {
             }
         }
 
-        // A declaration of the program that takes the call from the built-in
-        // row goes to the interpreter's resolution: the one shadow query
-        // (ADR-11276 §2.3), as the `CallMethod` twin asks it. A quoted
-        // pseudo-method skips the native answer only when the class declares
-        // a method of that name: `$x."WHICH"()` on an `Int` is `Int|5`
-        // (#13055). A quoted `VAR` always skips.
-        let mut skip_native = (quoted && method == "VAR")
-            || self.user_shadows_builtin(&target, method_sym, &args, quoted)?;
-        // A callback that binds `$_` rw writes back into the named array
-        // (`@a.map({ $_++ })`): the interpreter's rw-writeback dispatch must
-        // see the call, not the `Any` rows (ADR-11276 §9.60).
-        if !skip_native
-            && matches!(method, "map" | "grep" | "first")
-            && target_name.starts_with('@')
-        {
-            skip_native = true;
-        }
-        // A `role R is Hash` pun (a Mixin around its storage instance) whose
-        // role declares `method keys`/`elems`/...: the role's method wins over
-        // the native Hash one.
-        if !skip_native
-            && let inner = Self::hash_pun_inner(&target).unwrap_or_else(|| target.clone())
-            && let ValueView::Instance { class_name, .. } = inner.view()
-            && self
-                .registry()
-                .role_associative_base(class_name.as_str())
-                .is_some()
-            && self.has_user_method_including_role(class_name.as_str(), method)
-        {
-            skip_native = true;
-        }
-        if !skip_native
-            && method == "keys"
-            && target_name.starts_with('%')
-            && loan_env!(self, var_hash_key_constraint(target_name)).is_some()
-        {
-            skip_native = true;
-        }
-        if !skip_native
-            && crate::builtins::method_table::carried_state_owners_of(&target).is_some_and(
-                |owners| {
-                    // `Proc::Async`'s rows answer through the interpreter's owner
-                    // lookup (ADR-11276 §9.128); the cascades must not.
-                    owners.iter().any(|owner| {
-                        crate::builtins::method_table::owner_declares(owner, Symbol::intern(method))
-                    })
-                },
-            )
-        {
-            skip_native = true;
-        }
-        // `skip_pseudo_method_native` exists for exactly one purpose: a *quoted*
-        // MOP pseudo-method call (`$obj."WHAT"()`) must dispatch a user-defined
-        // method of that name instead of the reflection macro
-        // (`dispatch_method_by_name_1` consumes it). It is NOT a general
-        // "this receiver skips native dispatch" signal, so it must be gated the
-        // same way its `CallMethod` twin gates it (`vm_call_method_ops.rs`).
-        // Setting it for every `skip_native` leaked the flag into the *first*
-        // nested dispatch of the same method name: `my $r = any("5","6");
-        // $r.raku` set it to `"raku"` (junction receiver), so the junction
-        // renderer's first `"5".raku` bypassed the native repr and fell to the
-        // stringifying catch-all, printing `any(5, "6")`.
-        if quoted
-            && skip_native
-            && matches!(
-                method,
-                "DEFINITE" | "WHAT" | "WHO" | "HOW" | "WHY" | "WHICH" | "WHERE" | "VAR"
-            )
-        {
-            self.dispatch.skip_pseudo_method_native = Some(method.to_string());
-        }
+        // Whether a call-site fact takes the call from the built-in rows: a
+        // shadowing declaration, a rw callback on a named array, a hash pun's
+        // role method, a typed-key hash, a carried-state owner (ADR-21132 D5).
+        let skip_native =
+            self.mut_call_skips_rows(target_name, &target, method_sym, &args, quoted)?;
         // .hyper/.race with named arguments (batch, degree): validated and
         // remembered for `.configuration` (ADR-11276 §9.137).
         if !skip_native && matches!(method, "hyper" | "race") && !args.is_empty() {
@@ -1706,7 +1590,7 @@ impl Interpreter {
                                 "native",
                             );
                             self.stack.push(
-                                if matches!(method, "push" | "append" | "prepend" | "unshift") {
+                                if crate::builtins::method_table::appends_elements(method) {
                                     updated_instance
                                 } else {
                                     result
@@ -1773,7 +1657,7 @@ impl Interpreter {
                         )
                         .or_else(|_| {
                             // Try non-mut dispatch for read-only methods
-                            self.vm_call_method_with_values(storage.clone(), method, vec![])
+                            self.try_compiled_method_or_interpret(storage.clone(), method, vec![])
                         })?;
                         // Read back the (potentially mutated) storage
                         if let Some(updated_storage) = self.env().get("__mutsu_array_tmp").cloned()

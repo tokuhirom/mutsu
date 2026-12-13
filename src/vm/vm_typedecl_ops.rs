@@ -390,6 +390,16 @@ impl Interpreter {
             // "packages were stubbed but not defined" at program exit.
             let storage_name = match self.lexical_class_pending_stub(&qualified_name) {
                 Some(pending_storage) => pending_storage,
+                // A `my class F { }` completes a package-scoped stub
+                // `class F { ... }` of the same package: rakudo finds the stub
+                // in the lexical scope (an `our` class is installed there
+                // too) and the definition is that type (Build::Graph, #21778).
+                None if *is_lexical
+                    && !*is_stub
+                    && self.registry().class_stubs.contains(&qualified_name) =>
+                {
+                    qualified_name.clone()
+                }
                 None if *is_lexical && *decl_id != 0 => {
                     let mangled = format!("{qualified_name}\u{0}{decl_id}");
                     self.record_lexical_class_pending(qualified_name.clone(), mangled.clone());
@@ -665,8 +675,14 @@ impl Interpreter {
             // own attributes and methods, as before.
             let declare_how_keyword = declarator.clone();
             let declare_how_keyword_text = declare_how_keyword.clone();
+            // A package the parse composed whose body still runs here
+            // (`body_runs`) keeps the HOW instance its parse-time compose
+            // built and filled: a fresh one would replace it on the type
+            // without being composed, so state its `compose` stored on the HOW
+            // was lost (Qwiratry's `transformer` declarator, whose molds live
+            // on the HOW).
             let (declare_how_installed, declare_how_has_compose) =
-                if let Some(keyword) = declare_how_keyword {
+                if let Some(keyword) = declare_how_keyword.filter(|_| !body_runs) {
                     let how_type = self.declarator_how_type(&keyword);
                     if let Some(how_type) = how_type {
                         (
@@ -1343,6 +1359,14 @@ impl Interpreter {
             // stored under (the qualified/lexical-mangled `storage_name`,
             // NOT the source-level bare `name`) for `PushLastRegisteredClass`
             // to consume — see `Interpreter::last_registered_class_key`.
+            // The name as written, when the enclosing package qualified it
+            // (by the compiler, `source_compound_name`, or here).
+            let written = source_compound_name
+                .as_deref()
+                .or(nested_compound.then_some(resolved_name.as_str()));
+            if !*is_lexical && let Some(written) = written {
+                self.install_into_outer_package(written, &qualified_name);
+            }
             self.record_module_owned_type(&storage_name);
             self.types.last_registered_class_key = Some(storage_name.clone());
 
@@ -1688,7 +1712,7 @@ impl Interpreter {
                 if adopted {
                     self.registry_mut().bump_method_generation();
                 }
-                self.give_role_captures_to_composed_classes(&qualified_name);
+                self.give_role_captures_to_composed_classes(&qualified_name, role_id);
                 // The declaration's value is the role, as for one it registers.
                 self.types.last_registered_role_key = Some(qualified_name.clone());
                 return Ok(());
@@ -1981,7 +2005,7 @@ impl Interpreter {
             self.record_role_body_bind_cells(code, &qualified_name, body_bind_source_slots);
             // A class composed before this registration ran (a hoisted shell)
             // copied the role's methods and attributes without these captures.
-            self.give_role_captures_to_composed_classes(&qualified_name);
+            self.give_role_captures_to_composed_classes(&qualified_name, *role_id);
 
             // A role declared through a superseded `role` declarator (or a
             // role-kind slang declarator) is built with that declarator's HOW.

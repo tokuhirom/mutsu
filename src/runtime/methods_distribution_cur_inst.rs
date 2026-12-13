@@ -358,19 +358,17 @@ impl Interpreter {
         let role_before: std::collections::HashSet<String> =
             self.registry().roles.keys().cloned().collect();
         if source_path.exists() {
+            // An ordinary compunit load (the same machinery as a `use`, minus
+            // the import), as a FileSystem repository's `need` does: the
+            // module counts as loaded, so a request a user repository answered
+            // with this unit imports from it (#21291).
             let saved = self.module.precomp_enabled;
             self.module.precomp_enabled = false;
-            // The module's own `use vX` pragma is lexical to it; restore ours
-            // once its mainline has run (same contract as `load_module`).
-            let saved_language_version = crate::parser::current_language_version();
-            let parsed = self.parse_module_source(&short_name, &source_path);
+            let loaded = self.load_module_from_repo(&short_name, source_path, None);
             self.module.precomp_enabled = saved;
-            let ran = match parsed {
-                Ok((stmts, _)) => self.run_block(&stmts).map(|_| ()),
-                Err(_) => Ok(()),
-            };
-            crate::parser::set_current_language_version(&saved_language_version);
-            ran?;
+            loaded?;
+            crate::runtime::cow_table_mut(&mut self.module.world.loaded_modules.write_guard())
+                .insert(short_name.clone());
         }
         let mut new_symbols: Vec<String> = Vec::new();
         for k in self.registry().classes.keys() {

@@ -66,6 +66,7 @@ pub(crate) use lvalue::{LvalueCall, invoke_lvalue};
 mod lazy_pull_hyper;
 mod lazy_pull_truth;
 mod lazy_refusal;
+pub(crate) mod lazy_role;
 pub(crate) use lazy_refusal::error as lazy_refusal_error;
 pub(crate) mod gist_str;
 pub(crate) mod lazy_stream;
@@ -78,7 +79,9 @@ pub(crate) mod rakuast_reflection;
 pub(crate) mod receiver_step;
 mod row;
 pub(crate) mod scalars;
+pub(crate) mod seq_prefix;
 pub(crate) mod seq_touch;
+pub(crate) mod seq_touch_call;
 mod seq_touch_late;
 mod table;
 mod table_const;
@@ -102,7 +105,7 @@ pub(crate) use collections::{
 };
 pub(crate) use ctors_mop::attribute::attribute_package;
 pub(crate) use ctors_mop::identity_where;
-pub(crate) use instances::archetypes::make as instances_archetypes;
+pub(crate) use instances::archetypes::shared_how as shared_how_archetypes;
 pub(crate) use instances::hyper_seq::answers_as_itself as hyper_seq_answers_as_itself;
 pub(crate) use instances::hyper_seq::owners_of as hyper_seq_owners_of;
 #[cfg(test)]
@@ -123,7 +126,7 @@ pub(crate) use io_concurrency::promise_channel::{
 pub(crate) use io_concurrency::supplier_scheduler;
 pub(crate) use io_concurrency::systemic::names as systemic_names;
 pub(crate) use mutating::autoviv::{
-    vivifies_undefined_receiver, writes_undefined_receiver_binding,
+    appends_elements, vivifies_undefined_receiver, writes_undefined_receiver_binding,
 };
 pub(crate) use mutating::subscript_bind::bind_key_in;
 pub(crate) use mutating::text::writes_receiver_value;

@@ -223,7 +223,10 @@ fn flatten_synthetic_blocks(stmts: &mut Vec<Stmt>) {
                 stmts.extend(rest);
             }
             // The other sequences: the typed bind groups took their arm above.
-            Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner) | Stmt::GroupDecl(inner) => {
+            Stmt::SyntheticBlock(inner)
+            | Stmt::WillGroup(inner)
+            | Stmt::GroupDecl(inner)
+            | Stmt::TermDeclGroup(inner) => {
                 stmts.extend(inner)
             }
             other => stmts.push(other),
@@ -732,11 +735,26 @@ pub(crate) fn split_var_decl(stmt: &Stmt) -> Option<(Stmt, Option<Stmt>)> {
         },
         where_constraint: where_constraint.clone(),
     };
-    let assign = has_init.then(|| Stmt::Assign {
-        name: name.clone(),
-        expr: init_expr.clone(),
-        op: AssignOp::Assign,
-        target_is_sigilless: false,
+    let assign = has_init.then(|| {
+        let assign = Stmt::Assign {
+            name: name.clone(),
+            expr: init_expr.clone(),
+            op: AssignOp::Assign,
+            target_is_sigilless: false,
+        };
+        // A role a lifted user trait mixed into the `@`/`%` sees this store
+        // as the container's initialization (#21609).
+        if marks.user_traits_lifted && name.starts_with(['@', '%']) {
+            Stmt::SyntheticBlock(vec![
+                Stmt::VarTrait {
+                    name: name.clone(),
+                    op: crate::ast::VarTraitOp::Initializer,
+                },
+                assign,
+            ])
+        } else {
+            assign
+        }
     });
     Some((static_decl, assign))
 }

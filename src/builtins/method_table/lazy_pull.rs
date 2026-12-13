@@ -95,7 +95,7 @@ pub(crate) static PULLS: &[LazyPull] = pulls![
 
 /// The methods that reify a lazy receiver whole before they run, when no
 /// pull answered: the lazy step's step 2 and the VM's forcing lanes
-/// (`lazy_list_needs_forcing`) read this one table.
+/// (`lazy_lane_reifies`) read this one table.
 ///
 /// It is a table, not "every method the reported type has a row for": on an
 /// infinite sequence Rakudo answers `Bool`, `is-lazy` and `lazy` without

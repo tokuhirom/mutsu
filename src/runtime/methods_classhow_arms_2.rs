@@ -340,18 +340,20 @@ impl Interpreter {
                 && crate::type_captures::is_capture(base_name)
                 || (invocant_name.len() > base_name.len()
                     && crate::type_captures::mentions_capture(&invocant_name));
-            Ok(crate::builtins::method_table::instances_archetypes(&[
-                ("composable", is_role),
+            // In `HOW_FLAGS` order: composable, nominal, nominalizable,
+            // generic, coercive, definite.
+            Ok(crate::builtins::method_table::shared_how_archetypes([
+                is_role,
                 // Classes, enums, and roles are nominal; subsets, coercion
                 // types, and definite types are not (JSON::Unmarshal's
                 // ClassLike subset — rakudo reports roles as nominal too).
-                ("nominal", !is_subset && !is_coercive && !is_definite),
+                !is_subset && !is_coercive && !is_definite,
                 // Subsets, coercion types, and definite types can be
                 // nominalized (^nominalize).
-                ("nominalizable", is_subset || is_coercive || is_definite),
-                ("generic", is_generic),
-                ("coercive", is_coercive),
-                ("definite", is_definite),
+                is_subset || is_coercive || is_definite,
+                is_generic,
+                is_coercive,
+                is_definite,
             ]))
     }
 

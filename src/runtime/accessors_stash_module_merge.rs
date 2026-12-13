@@ -51,6 +51,29 @@ impl Interpreter {
             .collect()
     }
 
+    /// The package a loaded module vivified as the head of a compound name it
+    /// declared (`Aa` of `unit class Aa::V`), when `name` is such a head and
+    /// nothing registered `name` itself: rakudo's merge installs that package
+    /// in the importing scope, so the bare word is the package (#21601).
+    // Cost: O(t), as `module_merge_tops`; reached only by a bare word that
+    // nothing else resolved.
+    pub(crate) fn module_vivified_head_package(&self, name: &str) -> Option<Value> {
+        let sym = Symbol::lookup(name)?;
+        if crate::qualified::is_qualified(sym) || !self.module_merge_tops().contains(&sym) {
+            return None;
+        }
+        Some(Value::package(sym))
+    }
+
+    /// What the GLOBAL stash, or a loaded module's merge, binds the bare word
+    /// `name` to: the last resorts of a bare word's resolution, such as the
+    /// head package `B` of `class B::C {}` (#21601).
+    // Cost: O(s + t), s = GLOBAL stash entries, t as `module_merge_tops`.
+    pub(crate) fn bare_global_symbol(&mut self, name: &str) -> Option<Value> {
+        Self::stash_lookup_symbol(&self.package_stash_value("GLOBAL"), name)
+            .or_else(|| self.module_vivified_head_package(name))
+    }
+
     /// The top-level names the program (not a module load) declared a type or
     /// package under. Such a name is the program's own `GLOBAL` member even
     /// when a module also declared something under it.

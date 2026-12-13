@@ -27,17 +27,21 @@ thread_local! {
     /// class composes it: a class that `does` one composes at parse time
     /// too (#20911). A parametric role keeps its parameters beside them,
     /// which a class binds to its arguments ahead of the body.
-    pub(super) static UNIT_COMPOSED_ROLES: std::cell::RefCell<rustc_hash::FxHashMap<String, ComposedRole>> =
+    pub(super) static UNIT_COMPOSED_ROLES: std::cell::RefCell<rustc_hash::FxHashMap<String, ComposedFamily>> =
         std::cell::RefCell::new(rustc_hash::FxHashMap::default());
     /// Set while [`role_bodies_at_parse`] asks whether a declaration
     /// composes once the bodies of the roles it does run with it.
     static RUNNING_ROLE_BODIES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// A role the parse composed: its parameters (empty for one that takes
-/// none, or whose body runs nothing) and the statements that run when a
-/// class composes it (see [`UNIT_COMPOSED_ROLES`]).
+/// A role candidate the parse composed: its parameters (empty for one that
+/// takes none) and the statements that run when a class composes it (see
+/// [`UNIT_COMPOSED_ROLES`]).
 type ComposedRole = (Vec<ParamDef>, Vec<Stmt>);
+
+/// The candidates of a role name the parse composed, in declaration order:
+/// one, or several parametric ones (`role R[$x]` beside `role R[$x, $y]`).
+type ComposedFamily = Vec<ComposedRole>;
 
 /// Whether `decl` is a parametric role (`role R[$x]`).
 // Cost: O(1).
@@ -50,6 +54,12 @@ fn is_parametric_role(decl: &Stmt) -> bool {
 /// declared a candidate of it, and once it declared another.
 const ROLE_CANDIDATE: &str = "\u{0}candidate";
 const ROLE_CANDIDATES: &str = "\u{0}candidates";
+/// The suffix once the unit declared a bare (non-parametric) candidate.
+const ROLE_PLAIN: &str = "\u{0}plain";
+/// The suffix once the unit declared a class stub that does a role (`class
+/// C does R { ... }`): its real declaration registers where it runs, after
+/// the stub has handed it those roles (#21790).
+const STUB_DOES: &str = "\u{0}stub-does";
 
 /// Note that the parse composed `decl`, a declaration named `full`, when it
 /// is a role (see [`UNIT_COMPOSED_ROLES`]).
@@ -69,13 +79,18 @@ pub(in crate::parser) fn note_composed_role(decl: &Stmt, full: &str) {
         runs.extend(does_entries(body).iter().flat_map(|(name, args)| {
             composed_role_runs(name, args.as_deref()).unwrap_or_default()
         }));
-        let params = if runs.is_empty() {
-            Vec::new()
-        } else {
-            type_param_defs.clone()
-        };
-        UNIT_COMPOSED_ROLES
-            .with(|roles| roles.borrow_mut().insert(full.to_string(), (params, runs)));
+        let candidate = (type_param_defs.clone(), runs);
+        // A later parametric candidate joins the family the parse composed
+        // (see [`first_package_declaration`]).
+        UNIT_COMPOSED_ROLES.with(|roles| {
+            let mut roles = roles.borrow_mut();
+            match roles.get_mut(full) {
+                Some(family) if is_parametric_role(decl) => family.push(candidate),
+                _ => {
+                    roles.insert(full.to_string(), vec![candidate]);
+                }
+            }
+        });
     }
 }
 
@@ -92,14 +107,16 @@ pub(in crate::parser) fn forget_composed_role(name: &str) {
 /// R`) is that scope's, not the unit's.
 // Cost: O(|name| + n + b), n = names the open nested scopes bind, b = the
 // statements returned.
+/// For a family of several candidates, the statements of all of them: a
+/// caller asks only whether any runs something.
 fn composed_role_body(name: &str) -> Option<Vec<Stmt>> {
-    composed_role(name).map(|(_, runs)| runs)
+    composed_role(name).map(|family| family.into_iter().flat_map(|(_, runs)| runs).collect())
 }
 
-/// [`composed_role_body`] with the role's parameters, empty for a role that
-/// takes none (or whose body runs nothing).
+/// The candidates of `name`, a role the parse composed, as
+/// [`composed_role_body`] resolves the name.
 // Cost: as [`composed_role_body`].
-fn composed_role(name: &str) -> Option<ComposedRole> {
+fn composed_role(name: &str) -> Option<ComposedFamily> {
     if super::begin_scope_vars::scope_binds_name(name) {
         return None;
     }
@@ -190,7 +207,29 @@ fn does_entries(body: &[Stmt]) -> Vec<(String, Option<Vec<Expr>>)> {
 /// constrained or non-scalar parameter, or a count that differs).
 // Cost: O(b + p), b = the statements returned, p = the parameters.
 fn composed_role_runs(name: &str, args: Option<&[Expr]>) -> Option<Vec<Stmt>> {
-    let (params, runs) = composed_role(name)?;
+    let family = composed_role(name)?;
+    let (params, runs) = if let [only] = family.as_slice() {
+        only.clone()
+    } else {
+        // A family: the one candidate whose parameters take the arguments.
+        // Every candidate must be plain positional scalars, so the count
+        // alone selects, as the run-time dispatch would (#20911 slice 3).
+        let args = args?;
+        if !family
+            .iter()
+            .all(|(params, _)| params.iter().all(binds_as_scalar))
+        {
+            return None;
+        }
+        let mut matching = family
+            .into_iter()
+            .filter(|(params, _)| params.len() == args.len());
+        let chosen = matching.next()?;
+        if matching.next().is_some() {
+            return None;
+        }
+        chosen
+    };
     if params.is_empty() || runs.is_empty() {
         return Some(runs);
     }
@@ -328,16 +367,28 @@ pub(in crate::parser) fn does_running_role(decl: &Stmt) -> bool {
 // Cost: O(b + |full|), b = the statements of the declaration's body.
 pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> bool {
     // A role's later candidate (`role R[$x]` beside `role R[$x, $y]` or a
-    // bare `role R`) joins its family. The unit's adoption of a role the
-    // parse composed gives the classes that composed the family the methods
-    // of one candidate (they are matched by name), so the parse composes
-    // only a family's first candidate, and no class against a family of
-    // several (#20911).
+    // bare `role R`) joins its family. A family of parametric candidates
+    // composes candidate by candidate, as the unit's adoption hands each
+    // composed class the bodies of the candidate it composed (#20911 slice
+    // 3). One with a bare candidate does not: the parse composes only its
+    // first candidate, and no class against the family.
     if let Stmt::RoleDecl { body, .. } = decl
         && !is_stub_body(body)
     {
         let first = UNIT_PACKAGE_DECLS
             .with(|decls| decls.borrow_mut().insert(format!("{full}{ROLE_CANDIDATE}")));
+        if !is_parametric_role(decl) {
+            UNIT_PACKAGE_DECLS
+                .with(|decls| decls.borrow_mut().insert(format!("{full}{ROLE_PLAIN}")));
+        }
+        let plain = || {
+            UNIT_PACKAGE_DECLS.with(|decls| decls.borrow().contains(&format!("{full}{ROLE_PLAIN}")))
+        };
+        let family_composed =
+            || UNIT_COMPOSED_ROLES.with(|roles| roles.borrow().contains_key(full));
+        if !first && is_parametric_role(decl) && !plain() && family_composed() {
+            return true;
+        }
         if !first {
             UNIT_PACKAGE_DECLS.with(|decls| {
                 decls
@@ -350,6 +401,20 @@ pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> b
                 UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().insert(full.to_string()));
                 crate::compile_time_loader::forget_composed_package(full);
             }
+            return false;
+        }
+    }
+    if let Stmt::ClassDecl {
+        body, does_parents, ..
+    } = decl
+    {
+        let stub_does = format!("{full}{STUB_DOES}");
+        if is_stub_body(body) {
+            if !does_parents.is_empty() {
+                UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().insert(stub_does));
+            }
+        } else if UNIT_PACKAGE_DECLS.with(|decls| decls.borrow().contains(&stub_does)) {
+            UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().insert(full.to_string()));
             return false;
         }
     }
@@ -717,6 +782,15 @@ pub(in crate::parser) fn compose_observable_reason(decl: &Stmt) -> Option<&'stat
 fn role_body_declares(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::SetLine(..) => true,
+        // A `BEGIN` of the body that ran at parse time leaves its replay
+        // (bindings of what it left in the unit's variables, then its
+        // value), which the unit runs once, ahead of its mainline, not per
+        // specialization.
+        Stmt::Phaser {
+            kind: crate::ast::PhaserKind::Begin,
+            body,
+            ..
+        } => super::prologue_effects::is_replay(body),
         Stmt::Ast(node) => matches!(
             node.as_ref(),
             ParsedStmt::RoutineTraits(traits) if traits.iter().all(|t| matches!(

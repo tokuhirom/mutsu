@@ -101,21 +101,34 @@ fn format_timezone(timezone: i64) -> String {
 }
 
 /// Extract (year, month, day) from a Date instance's attributes.
+/// An attribute's value with a container cell read through: a Date or
+/// DateTime subclass built by `self.bless(year => $y, ...)` holds its
+/// fields in cells (Date::Calendars).
+trait AttrDecont {
+    fn get_decont(&self, key: &str) -> Option<Value>;
+}
+
+impl AttrDecont for AttrMap {
+    fn get_decont(&self, key: &str) -> Option<Value> {
+        self.get(key).map(Value::deref_container)
+    }
+}
+
 pub(crate) fn date_attrs(attributes: &AttrMap) -> (i64, i64, i64) {
     // New format: year/month/day as separate attributes
-    if let Some(ValueView::Int(y)) = attributes.get("year").map(Value::view) {
-        let m = match attributes.get("month").map(Value::view) {
+    if let Some(ValueView::Int(y)) = attributes.get_decont("year").as_ref().map(Value::view) {
+        let m = match attributes.get_decont("month").as_ref().map(Value::view) {
             Some(ValueView::Int(m)) => m,
             _ => 1,
         };
-        let d = match attributes.get("day").map(Value::view) {
+        let d = match attributes.get_decont("day").as_ref().map(Value::view) {
             Some(ValueView::Int(d)) => d,
             _ => 1,
         };
         return (y, m, d);
     }
     // Legacy format: days as epoch days
-    if let Some(ValueView::Int(days)) = attributes.get("days").map(Value::view) {
+    if let Some(ValueView::Int(days)) = attributes.get_decont("days").as_ref().map(Value::view) {
         return epoch_days_to_civil(days);
     }
     (1970, 1, 1)
@@ -123,32 +136,32 @@ pub(crate) fn date_attrs(attributes: &AttrMap) -> (i64, i64, i64) {
 
 /// Extract DateTime components from attributes.
 pub(crate) fn datetime_attrs(attributes: &AttrMap) -> (i64, i64, i64, i64, i64, f64, i64) {
-    let year = match attributes.get("year").map(Value::view) {
+    let year = match attributes.get_decont("year").as_ref().map(Value::view) {
         Some(ValueView::Int(y)) => y,
         _ => 1970,
     };
-    let month = match attributes.get("month").map(Value::view) {
+    let month = match attributes.get_decont("month").as_ref().map(Value::view) {
         Some(ValueView::Int(m)) => m,
         _ => 1,
     };
-    let day = match attributes.get("day").map(Value::view) {
+    let day = match attributes.get_decont("day").as_ref().map(Value::view) {
         Some(ValueView::Int(d)) => d,
         _ => 1,
     };
-    let hour = match attributes.get("hour").map(Value::view) {
+    let hour = match attributes.get_decont("hour").as_ref().map(Value::view) {
         Some(ValueView::Int(h)) => h,
         _ => 0,
     };
-    let minute = match attributes.get("minute").map(Value::view) {
+    let minute = match attributes.get_decont("minute").as_ref().map(Value::view) {
         Some(ValueView::Int(m)) => m,
         _ => 0,
     };
-    let second = match attributes.get("second").map(Value::view) {
+    let second = match attributes.get_decont("second").as_ref().map(Value::view) {
         Some(ValueView::Num(s)) => s,
         Some(ValueView::Int(s)) => s as f64,
         _ => 0.0,
     };
-    let timezone = match attributes.get("timezone").map(Value::view) {
+    let timezone = match attributes.get_decont("timezone").as_ref().map(Value::view) {
         Some(ValueView::Int(tz)) => tz,
         _ => 0,
     };

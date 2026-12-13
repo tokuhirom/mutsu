@@ -39,6 +39,14 @@ impl Env {
         Some(Arc::new(Tier::new(map)))
     }
 
+    /// Whether this env's own overlay (not the chain above it) binds `key`:
+    /// a frame overlay's class-body statics (adopted or inserted) and role
+    /// bindings, never a caller's lexical seen through the parent chain.
+    // Cost: O(1) expected, one hash probe.
+    pub(crate) fn contains_key_own_tier_sym(&self, key: Symbol) -> bool {
+        self.inner.contains_key(&key)
+    }
+
     /// Take `tier` as this env's overlay when the overlay is still the shared
     /// empty one and nothing an insert would update is present: no
     /// tombstones (an insert untombstones its key), no frame-write log or

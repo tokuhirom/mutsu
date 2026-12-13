@@ -616,7 +616,7 @@ impl Value {
     /// every closure-creation field (`upvalues`, capture sets, `compiled_code`)
     /// left empty. The `make_sub*` constructors below each vary one or two fields
     /// on top of this; they used to repeat the whole literal.
-    fn new_code_object(
+    pub(crate) fn new_code_object(
         package: Symbol,
         name: Symbol,
         params: impl Into<std::sync::Arc<Vec<String>>>,
@@ -677,6 +677,23 @@ impl Value {
         Value::Sub(crate::gc::Gc::new(Self::new_code_object(
             package, name, params, param_defs, body, is_rw, env,
         )))
+    }
+
+    /// A bodiless bare `Block` in `package`: the `.code` of a backtrace frame
+    /// that ran an anonymous block.
+    // Cost: O(1).
+    pub(crate) fn make_bodiless_block(package: Symbol) -> Self {
+        let mut data = Self::new_code_object(
+            package,
+            Symbol::intern(""),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            false,
+            Env::new(),
+        );
+        data.is_bare_block = true;
+        Value::Sub(crate::gc::Gc::new(data))
     }
 
     /// [`Self::make_sub`] for a body that is already compiled (a synthesized

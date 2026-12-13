@@ -129,11 +129,59 @@ impl Interpreter {
         for saved in saved_errors.into_iter().rev() {
             self.env_mut().end_phaser_error_var(saved);
         }
+        let saved_programs: Vec<Option<(Value, Value)>> = self
+            .control
+            .check_phaser_program_values
+            .drain(entry_regions.min(self.control.check_phaser_program_values.len())..)
+            .collect();
+        for saved in saved_programs.into_iter().rev() {
+            self.leave_compile_time_program(saved);
+        }
         if let Some(&mark) = self.control.check_phaser_catch_marks.get(entry_regions) {
             self.control.catch_handlers.truncate(mark);
             self.control
                 .check_phaser_catch_marks
                 .truncate(entry_regions);
+        }
+    }
+
+    /// A BEGIN/CHECK region (a phaser body, a `constant` initializer) of a
+    /// module unit runs at the module's compile time, and in rakudo a module
+    /// compiles in its precompilation process, whose `$*PROGRAM` is the
+    /// module's own file, whoever imports it (#21922). Bind both names to that
+    /// file and answer what they held, for [`Self::leave_compile_time_program`].
+    /// `None` outside a module unit. The mainline still runs under the
+    /// importer's names, as in rakudo.
+    // Cost: O(1) outside a module; one `IO::Path` construction in one.
+    pub(crate) fn enter_compile_time_program(&mut self) -> Option<(Value, Value)> {
+        if !crate::unit_source_text::active_unit_is_module() {
+            return None;
+        }
+        let file = crate::unit_source_file::current()?;
+        let file = file.resolve();
+        let path = std::path::absolute(&file)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| file.to_string());
+        let saved = (
+            self.env().get("*PROGRAM").cloned().unwrap_or(Value::NIL),
+            self.env()
+                .get("*PROGRAM-NAME")
+                .cloned()
+                .unwrap_or(Value::NIL),
+        );
+        let io_path = self.make_io_path_instance(&path);
+        self.env_mut().insert("*PROGRAM".to_string(), io_path);
+        self.env_mut()
+            .insert("*PROGRAM-NAME".to_string(), Value::str(path));
+        Some(saved)
+    }
+
+    /// Put back what [`Self::enter_compile_time_program`] replaced.
+    // Cost: O(1).
+    pub(crate) fn leave_compile_time_program(&mut self, saved: Option<(Value, Value)>) {
+        if let Some((program, name)) = saved {
+            self.env_mut().insert("*PROGRAM".to_string(), program);
+            self.env_mut().insert("*PROGRAM-NAME".to_string(), name);
         }
     }
 
@@ -202,7 +250,7 @@ impl Interpreter {
         // recovered from — see `recover_call_frames_after_panic`.
         let entry_call_frame_depth = self.call_frames.len();
         let entry_stack_depth = self.stack.len();
-        let entry_caller_env_depth = self.caller_env_stack_depth();
+        let entry_caller_env_depth = self.caller_frame_depth();
         let entry_let_saves_mark = self.let_saves_len();
         let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
@@ -246,7 +294,7 @@ impl Interpreter {
         let prev = IN_VM_PANIC_BOUNDARY.with(|f| f.replace(true));
         let entry_call_frame_depth = self.call_frames.len();
         let entry_stack_depth = self.stack.len();
-        let entry_caller_env_depth = self.caller_env_stack_depth();
+        let entry_caller_env_depth = self.caller_frame_depth();
         let entry_let_saves_mark = self.let_saves_len();
         let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
@@ -646,7 +694,7 @@ impl Interpreter {
         self.topic_state.copy_in_smartmatch = false;
         self.dispatch.method_dispatch_pure = false;
         self.topic_state.container_ref_reversed = false;
-        self.accessor_ref_pending = false;
+        self.accessor_ref().set(false);
         self.topic_state.loop_cond_active = false;
         self.nested_run_depth += 1;
 
@@ -1044,7 +1092,7 @@ impl Interpreter {
         // recovered from — see `recover_call_frames_after_panic`.
         let entry_call_frame_depth = self.call_frames.len();
         let entry_stack_depth = self.stack.len();
-        let entry_caller_env_depth = self.caller_env_stack_depth();
+        let entry_caller_env_depth = self.caller_frame_depth();
         let entry_let_saves_mark = self.let_saves_len();
         let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
@@ -1462,24 +1510,15 @@ impl Interpreter {
     /// reifying first (found via Net::Netmask's `enumerate(:nets)` results
     /// compared through `Test::is`).
     ///
-    /// `mark_itemized()` must run too: a bare `%h<k> .= unique;` statement
-    /// discards the assignment expression's value in SINK context, and
-    /// `SeqBody::sink_inner` only exempts a body the `itemized` flag names
-    /// (checked separately from the `ItemSeq` view tag this itemizes to) —
-    /// the same flag the plain-scalar `$s = SEQ` store sets via its own
-    /// direct `mark_itemized()` call. Without it, the implicit sink poisons
-    /// the SAME shared core the element just stored, so the very next read
-    /// throws `X::Seq::Consumed` even though this is its first real read
-    /// (`t/lang/operators/dot-eq.t`'s `%a<foo>.=unique`).
+    /// The `ItemSeq` view is also what keeps a bare `%h<k> .= unique;`
+    /// statement's implicit sink from consuming the element it just stored
+    /// (ADR-21448 D1; `t/lang/operators/dot-eq.t`'s `%a<foo>.=unique`).
     pub(crate) fn itemize_value_for_element_store(val: Value) -> Value {
         if let ValueView::Seq(body) = val.view() {
             return match body.view() {
                 crate::value::SeqView::ItemList | crate::value::SeqView::ItemSeq => val,
                 crate::value::SeqView::List => Value::seq_body(body.as_item_list_view()),
-                crate::value::SeqView::Seq => {
-                    body.mark_itemized();
-                    Value::seq_body(body.as_item_seq_view())
-                }
+                crate::value::SeqView::Seq => Value::seq_body(body.as_item_seq_view()),
             };
         }
         Self::itemize_value(val)
@@ -1560,23 +1599,12 @@ impl Interpreter {
             // real Array. Retag the handle without pulling its source, exactly
             // as the Array arm changes List -> ItemList without copying data.
             //
-            // Every arm below also marks the shared reification core
-            // itemized (`SeqBody::mark_itemized`): a `$`-held Seq/List
-            // survives an implicit statement sink un-consumed (`my $s =
-            // (1,2,3).Seq;` alone must not exhaust it), exactly like the
-            // dedicated `body.mark_itemized()` call `SetLocal`'s own store
-            // path (`vm_var_assign_set_local.rs`) makes beside its own call
-            // into this function. Without it here too, a caller with no such
-            // separate call of its own -- the attribute-accessor store
-            // (`itemize_attr_store_value`) -- left the body un-itemized, so
-            // `$obj.w = (1,2,3).Seq;`'s own implicit sink silently consumed
-            // it before any later read (#9042).
-            ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemList => {
-                body.mark_itemized();
-                val
-            }
+            // The item view is what exempts a `$`-held Seq/List from an
+            // implicit statement sink (`my $s = (1,2,3).Seq;` alone must not
+            // exhaust it; `$obj.w = (1,2,3).Seq;` neither, #9042): the sink
+            // reads the handle, not the shared core (ADR-21448 D1).
+            ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemList => val,
             ValueView::Seq(body) if body.view() == crate::value::SeqView::List => {
-                body.mark_itemized();
                 Value::seq_body(body.as_item_list_view())
             }
             // A real `Seq` records the `$` container on the HANDLE (a second
@@ -1587,7 +1615,6 @@ impl Interpreter {
             // must stay a `Seq` to every consumer while `.raku` renders the
             // container. Retagging pulls nothing, so a lazy source stays lazy.
             ValueView::Seq(body) if body.view() == crate::value::SeqView::Seq => {
-                body.mark_itemized();
                 Value::seq_body(body.as_item_seq_view())
             }
             // Unlike Arrays and Hashes, a Range has no itemized representation

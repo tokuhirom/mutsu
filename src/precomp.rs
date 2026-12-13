@@ -66,6 +66,7 @@
 
 pub(crate) mod begin_log;
 pub(crate) mod bytecode;
+pub(crate) mod plan_file;
 pub(crate) mod private_files;
 
 use crate::ast::Stmt;
@@ -203,7 +204,11 @@ pub(crate) fn interpreter_version() -> String {
     // slice 3), which shift the discriminants after `WillGroup`.
     // 94: `Stmt` gained `DestructureGroup` (ADR-21128 slice 4).
     // 95: `Stmt` gained `GroupDecl` (ADR-21128 slice 5).
-    const CACHE_FORMAT_VERSION: u32 = 95;
+    // 96: `BindingDesc` gained `local_constraint` (#14702).
+    // 97: `Stmt` gained `TermDeclGroup` (ADR-21128 slice 6).
+    // 98: `CompiledFunction` gained `keeps_returned_proxy` (#21684).
+    // 99: `CompiledCode` gained `block_lexical_routines` (ADR-20766).
+    const CACHE_FORMAT_VERSION: u32 = 99;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
