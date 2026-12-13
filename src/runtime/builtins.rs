@@ -244,6 +244,17 @@ impl Interpreter {
         name: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        self.call_function_at(name, args, &crate::runtime::call_site::CallSite::none())
+    }
+
+    /// [`Self::call_function`] for the call at `site` (ADR-21711 E1): a name
+    /// that no builtin arm takes reaches the fallback with the site's facts.
+    pub(crate) fn call_function_at(
+        &mut self,
+        name: &str,
+        args: Vec<Value>,
+        site: &crate::runtime::call_site::CallSite,
+    ) -> Result<Value, RuntimeError> {
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
         self.test_pending_callsite_line = callsite_line;
         // ADR-0058: a builtin reads its arguments as plain Rust values, so a
@@ -265,12 +276,12 @@ impl Interpreter {
         if let Some(op) = name.strip_prefix("nqp::") {
             return self.dispatch_nqp_op(op, &args);
         }
-        self.call_function_arms(name, args, true)
+        self.call_function_arms(name, args, Some(site))
     }
 
     /// The builtin routine arms of [`Interpreter::call_function`]. A name
-    /// with no arm here goes to `call_function_fallback` when `fallback` is
-    /// set, and otherwise raises `X::Multi::NoMatch` -- the form
+    /// with no arm here goes to `call_function_fallback_with` for the call at
+    /// `fallback` when that is `Some`, and otherwise raises `X::Multi::NoMatch` -- the form
     /// `call_function_fallback` itself uses to try a core routine's own
     /// candidate after every user candidate of that name refused the call,
     /// without recursing back into itself.
@@ -279,7 +290,7 @@ impl Interpreter {
         &mut self,
         name: &str,
         mut args: Vec<Value>,
-        fallback: bool,
+        fallback: Option<&crate::runtime::call_site::CallSite>,
     ) -> Result<Value, RuntimeError> {
         // A plain gather argument is read the way Rakudo's routine reads it:
         // streamed, consumed or cached (ADR-11678 §8).
@@ -1114,7 +1125,9 @@ impl Interpreter {
                     Ok(Value::NIL)
                 }
             }
-            _ if fallback => self.call_function_fallback(name, &args),
+            _ if let Some(site) = fallback => {
+                self.call_function_fallback_with(name, &args, None, site)
+            }
             _ => Err(self.multi_no_match_error(name, &args)),
         }
     }

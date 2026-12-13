@@ -111,7 +111,7 @@ impl Interpreter {
             return Err(signal);
         }
         let (args, _) = self.sanitize_call_args_owned(args);
-        match self.call_function_arms(name, args.clone(), false) {
+        match self.call_function_arms(name, args.clone(), None) {
             // A `Cool` routine (`abs`, `uc`, `sqrt`, ...) is its invocant's
             // method of the same name.
             Err(err) if err.is_multi_no_match() && !args.is_empty() => {

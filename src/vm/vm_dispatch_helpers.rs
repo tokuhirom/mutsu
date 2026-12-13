@@ -1030,8 +1030,12 @@ impl Interpreter {
                 }
                 let mut proto_failed: Option<RuntimeError> = None;
                 if own_proto
-                    && let Some(def) =
-                        self.vm_resolve_trivial_proto_candidate(&name, &args, &mut proto_failed)
+                    && let Some(def) = self.vm_resolve_trivial_proto_candidate(
+                        &name,
+                        &args,
+                        &mut proto_failed,
+                        &crate::runtime::CallSite::none(),
+                    )
                 {
                     let empty_fns = CompiledFns::default();
                     return self.compile_and_call_function_def(

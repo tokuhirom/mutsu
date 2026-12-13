@@ -254,8 +254,9 @@ impl Interpreter {
         name: &str,
         args: &[Value],
         candidates: Vec<(String, Arc<FunctionDef>)>,
+        site: &CallSite,
     ) -> Resolved {
-        self.choose_best_matching_candidate_excluding(name, args, candidates, None)
+        self.choose_best_matching_candidate_excluding(name, args, candidates, None, site)
     }
 
     /// [`Self::choose_best_matching_candidate`] for a resolver that retries
@@ -274,6 +275,7 @@ impl Interpreter {
         args: &[Value],
         candidates: Vec<(String, Arc<FunctionDef>)>,
         rejected: Option<&mut std::collections::HashSet<u64>>,
+        site: &CallSite,
     ) -> Resolved {
         // Rank every candidate BEFORE trying to bind any of them.
         //
@@ -323,7 +325,7 @@ impl Interpreter {
         // An operator candidate only another compunit imported is not in
         // scope here (#9944, `runtime/operator_scope.rs`).
         self.retain_visible_operator_candidates(name, &mut candidates);
-        self.choose_best_in_scope_candidate(name, args, candidates, rejected)
+        self.choose_best_in_scope_candidate(name, args, candidates, rejected, site)
     }
 
     /// [`Self::choose_best_matching_candidate_excluding`] over candidates the
@@ -338,6 +340,7 @@ impl Interpreter {
         args: &[Value],
         candidates: Vec<(String, Arc<FunctionDef>)>,
         rejected: Option<&mut std::collections::HashSet<u64>>,
+        site: &CallSite,
     ) -> Resolved {
         let mut candidates = candidates;
         self.retain_candidates_not_outranked_by_core(name, args, &mut candidates);
@@ -364,7 +367,7 @@ impl Interpreter {
         let wanted = ranked.len();
         self.assign_tiers_memoised(&mut ranked, wanted, |(key, _)| key);
         ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
-        self.bind_ranked_candidates(name, args, fetched.as_deref(), ranked, rejected)
+        self.bind_ranked_candidates(name, args, fetched.as_deref(), ranked, rejected, site)
     }
 
     /// `args` with every `Proxy` argument (also under a `VarRef`) replaced by
@@ -399,6 +402,7 @@ impl Interpreter {
         fetched: Option<&[Value]>,
         ranked: Vec<(MultiRank, Arc<FunctionDef>)>,
         mut rejected: Option<&mut std::collections::HashSet<u64>>,
+        site: &CallSite,
     ) -> Resolved {
         // The duplicate-registry-key dedup that used to sit here now runs
         // before the ranking loop above -- see the comment there. It stops one
@@ -463,7 +467,7 @@ impl Interpreter {
                     }
                     _ => args,
                 };
-                self.args_match_multi_candidate_in_scope(match_args, &def)
+                self.args_match_multi_candidate_in_scope(match_args, &def, site)
             };
             let type_ok = match type_ok {
                 Ok(type_ok) => type_ok,

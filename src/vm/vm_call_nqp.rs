@@ -95,11 +95,10 @@ impl Interpreter {
     /// * the callee-string lookup and the walk down the table chain — the id
     ///   names the op and its owning table (`dispatch_nqp_op_by_id`).
     ///
-    /// `literal_native_args` is cleared for the duration rather than carried:
-    /// it ranks a `multi`'s native-vs-boxed candidates for the CALL it belongs
-    /// to, an nqp op ranks no candidates, and leaving the enclosing call's
-    /// mask visible would offer it to whatever an op dispatches into (an
-    /// `AT-KEY` override reached through `nqp::atkey`).
+    /// The enclosing call's literal-argument mask does not reach whatever an
+    /// op dispatches into (an `AT-KEY` override reached through
+    /// `nqp::atkey`): it travels in that call's [`CallSite`](crate::runtime::call_site::CallSite)
+    /// parameter, which an nqp op does not receive.
     pub(super) fn exec_nqp_op(&mut self, id: u16, arity: usize) -> Result<(), RuntimeError> {
         if self.stack.len() < arity {
             return Err(RuntimeError::new("Interpreter stack underflow in NqpOp"));
@@ -127,7 +126,6 @@ impl Interpreter {
         let start = self.stack.len() - arity;
         args.extend(self.stack.drain(start..).map(Self::unwrap_var_ref_value));
         loan_env!(self, set_pending_callsite_line(None));
-        let saved_literals = std::mem::replace(&mut self.literal_native_args, 0);
         // Keep the `MUTSU_VM_STATS` dispatch tally comparable across this
         // change: an nqp op used to reach `exec_call_func_op_inner`, which
         // counted it here.
@@ -138,7 +136,6 @@ impl Interpreter {
             self.fetch_nqp_proxy_operands(&mut args)
         };
         let result = fetched.and_then(|()| self.dispatch_nqp_op_by_id(id, &args));
-        self.literal_native_args = saved_literals;
         args.clear();
         self.nqp_arg_scratch = args;
         self.stack.push(result?);
@@ -161,10 +158,7 @@ impl Interpreter {
     ///   left them, on the stack, and a pure op keeps no reference to them;
     /// * the `VarRef` unwrap, the container deref and the `Proxy` FETCH —
     ///   `try_eval_native` declines every one of those operand shapes, so the
-    ///   general path is still the only place they are normalized;
-    /// * the `literal_native_args` save/clear/restore — that mask ranks a
-    ///   `multi`'s native-vs-boxed candidates for whatever an op dispatches
-    ///   into, and a pure op dispatches into nothing.
+    ///   general path is still the only place they are normalized.
     ///
     /// What is NOT dropped is `set_pending_callsite_line(None)`. The marker is
     /// a ONE-SHOT line a preceding call left for the next reader, and clearing
@@ -436,9 +430,7 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
-        let saved_literals = std::mem::replace(&mut self.literal_native_args, 0);
         let result = site.run(obj, val);
-        self.literal_native_args = saved_literals;
         self.stack.push(result?);
         Ok(())
     }
@@ -446,7 +438,7 @@ impl Interpreter {
     /// `OpCode::NqpCreateC` — `nqp::create` whose class operand is a bareword
     /// the site resolves, through its memo. The bookkeeping is
     /// [`Self::exec_nqp_op`]'s (the one-shot callsite-line clear, the
-    /// dispatch tally, the `literal_native_args` save); a type object has no
+    /// dispatch tally); a type object has no
     /// `VarRef` or `Proxy` to normalize.
     pub(super) fn exec_nqp_create_op(
         &mut self,
@@ -458,9 +450,7 @@ impl Interpreter {
         self.apply_pending_rw_writeback(code);
         loan_env!(self, set_pending_callsite_line(None));
         crate::vm::vm_stats::record_function_dispatch();
-        let saved_literals = std::mem::replace(&mut self.literal_native_args, 0);
         let result = self.nqp_create(ty);
-        self.literal_native_args = saved_literals;
         self.stack.push(result?);
         Ok(())
     }

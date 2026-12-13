@@ -38,6 +38,17 @@ impl Interpreter {
         self.loan_env_for(|i| i.call_function(name, args))
     }
 
+    /// [`Self::vm_call_function`] for the call at `site` (ADR-21711 E1).
+    #[inline]
+    pub(crate) fn vm_call_function_at(
+        &mut self,
+        name: &str,
+        args: Vec<Value>,
+        site: &crate::runtime::CallSite,
+    ) -> Result<Value, RuntimeError> {
+        self.loan_env_for(|i| i.call_function_at(name, args, site))
+    }
+
     #[inline]
     pub(crate) fn vm_call_sub_value(
         &mut self,

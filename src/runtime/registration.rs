@@ -897,13 +897,18 @@ impl Interpreter {
     /// Check if a user-defined function with the given name can accept the
     /// given args (arity + type check). Used to decide whether a user-defined
     /// sub should shadow a same-named builtin.
-    pub(crate) fn user_function_matches_call(&mut self, name: &str, args: &[Value]) -> Result<bool, RuntimeError> {
+    pub(crate) fn user_function_matches_call(
+        &mut self,
+        name: &str,
+        args: &[Value],
+        site: &CallSite,
+    ) -> Result<bool, RuntimeError> {
         let has_fn = self.has_declared_function_cached(name);
         let has_multi = self.has_multi_function_cached(name);
         if !has_fn && !has_multi {
             return Ok(false);
         }
-        let def = self.resolve_function_with_types(name, args).ok().flatten();
+        let def = self.resolve_function_with_types_at(name, args, site).ok().flatten();
         let Some(def) = def else {
             return Ok(false);
         };
@@ -913,7 +918,7 @@ impl Interpreter {
         // every key of the name's family -- ~1,400 per call for Red's
         // operators -- on each call of a user sub that shadows a builtin.
         if self.has_multi_function_cached(name) {
-            self.args_match_multi_candidate_in_scope(args, &def)
+            self.args_match_multi_candidate_in_scope(args, &def, site)
         } else {
             // In the sub's declaring package and compunit, as a multi
             // candidate is matched: a `where` clause (or the default it checks)
