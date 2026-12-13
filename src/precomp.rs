@@ -66,6 +66,7 @@
 
 pub(crate) mod begin_log;
 pub(crate) mod bytecode;
+pub(crate) mod plan_file;
 pub(crate) mod private_files;
 
 use crate::ast::Stmt;

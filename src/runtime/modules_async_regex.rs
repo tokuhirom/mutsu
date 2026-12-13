@@ -39,6 +39,7 @@ pub(crate) mod regex_parse_core;
 pub(crate) mod regex_parser;
 mod regex_plan_codec;
 mod regex_plan_inputs;
+pub(crate) mod regex_stored_plans;
 mod regex_parse_escape;
 mod regex_parse_grapheme;
 mod regex_parse_host;
