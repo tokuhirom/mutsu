@@ -870,10 +870,9 @@ impl Interpreter {
                             role_name,
                             &ops,
                             decl_file.as_deref(),
-                            false,
                         )
                         .and_then(|()| {
-                            self.run_composed_role_ancestor_bodies(role_name, role_name, false)
+                            self.run_composed_role_ancestor_bodies(role_name, role_name)
                         });
                     self.end_scoped_fixtures(class_scope);
                     body_result?;
