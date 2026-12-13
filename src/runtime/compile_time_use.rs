@@ -281,11 +281,14 @@ impl CompileTimeLoader for Interpreter {
         // An exported lexical type (`my class T is export`) has no registry
         // name of its own, only the bare name its export gives it.
         vars.retain(|name| types.binary_search(name).is_err());
+        let (table_vars, hook_vars) = self.loaded_var_entries(bare, site, &types);
         LoadedFacts {
             exports,
             declarators,
             types,
             vars,
+            table_vars,
+            hook_vars,
         }
     }
 
@@ -665,7 +668,7 @@ impl Interpreter {
             // A re-exported constant keeps the term key it was exported
             // under (`\name`).
             let symbol = symbol.strip_prefix('\\').map(str::to_string).unwrap_or(symbol);
-            if self.names_type_of(module, &symbol) {
+            if self.names_type_of(module, &symbol) || self.exports_type_object(module, &symbol) {
                 types.push(symbol);
             } else {
                 vars.push(symbol);
@@ -676,6 +679,67 @@ impl Interpreter {
             list.dedup();
         }
         (types, vars)
+    }
+
+    /// The entries of every variable and constant `module`'s export table
+    /// lists, under any tag (the export key and its tags), and the keys of
+    /// the map its `sub EXPORT` returned for parse site `site`, leaving out
+    /// the names that are types (`types`, sorted, or a type object the
+    /// module exports): those bind as types (ADR-17558 §7.28).
+    // Cost: O(v log t + k), v = table entries, t = types, k = hook keys.
+    fn loaded_var_entries(
+        &self,
+        module: &str,
+        site: u32,
+        types: &[String],
+    ) -> (Vec<(String, Vec<String>)>, Vec<String>) {
+        let is_type = |symbol: &str| {
+            let bare = symbol.strip_prefix('\\').unwrap_or(symbol);
+            types.binary_search_by(|t| t.as_str().cmp(bare)).is_ok()
+                || self.names_type_of(module, bare)
+                || self.exports_type_object(module, bare)
+        };
+        let mut table: Vec<(String, Vec<String>)> = self
+            .module
+            .world
+            .exported_vars
+            .read()
+            .get(module)
+            .map(|vars| {
+                vars.iter()
+                    .filter(|(name, _)| !name.is_empty() && !name.starts_with('&'))
+                    .map(|(name, tags)| {
+                        let mut tags: Vec<String> = tags.iter().cloned().collect();
+                        tags.sort();
+                        (name.clone(), tags)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        table.retain(|(name, _)| !is_type(name));
+        table.sort();
+        let mut hook: Vec<String> = self
+            .parse_time_hook_keys(module, site)
+            .into_iter()
+            .filter(|key| !key.is_empty() && !key.starts_with('&'))
+            .filter(|key| !is_type(key.strip_prefix('$').unwrap_or(key)))
+            .collect();
+        hook.sort();
+        hook.dedup();
+        (table, hook)
+    }
+
+    /// Whether the value `module` exports under the sigil-less `name` is a
+    /// type object: an export stash entry bound to a type (NativeLibs
+    /// re-binding NativeCall's `CArray`, `long`), a lexical class's export.
+    /// Those are types the importer sees, not variables.
+    // Cost: O(1) expected, plus one export value lookup.
+    fn exports_type_object(&self, module: &str, name: &str) -> bool {
+        if name.starts_with(['$', '@', '%', '&']) {
+            return false;
+        }
+        self.exported_var_value(module, name)
+            .is_some_and(|value| matches!(value.view(), ValueView::Package(_)))
     }
 
     /// Whether `name`, a symbol `module` exports, names a type the load
