@@ -514,7 +514,21 @@ jobs:
         # reason given on the Clippy step: on their own they rebuilt the
         # interpreter. They are a few dozen parser-only tests, so running them
         # serialized and under MUTSU_GC=on costs well under a second.
-        run: cargo test -p mutsu -p mutsu-cli -p mutsu-lsp -- --test-threads=1
+        #
+        # Only the library's own unit tests (`--lib`) need the serialization:
+        # the `COLLECTING` cross-talk is between `#[cfg(test)]` tests sharing
+        # one test process. The integration tests (`--test '*'`, ~374 of them,
+        # mostly spawning a `mutsu` child; the in-process ones build their own
+        # interpreters, which is supported concurrently -- see
+        # tests/gc_parallel_interpreters.rs) run on every core: 234s serial,
+        # 80-91s at 4 threads on a 4-core box, five runs all green. The three
+        # invocations name the same packages, so features unify the same way
+        # and nothing is compiled twice (the second only builds the test
+        # binaries, the third nothing).
+        run: |
+          cargo test -p mutsu -p mutsu-cli -p mutsu-lsp --lib -- --test-threads=1
+          cargo test -p mutsu -p mutsu-cli -p mutsu-lsp --bins --test '*'
+          cargo test -p mutsu -p mutsu-cli -p mutsu-lsp --doc
         env:
           RUST_MIN_STACK: 8388608
           MUTSU_GC: "on"
