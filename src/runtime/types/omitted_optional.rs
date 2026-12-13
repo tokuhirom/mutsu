@@ -81,6 +81,17 @@ impl Interpreter {
             if let Some(key) = self.unique_lexical_type_key(&name) {
                 return Value::package(Symbol::intern(&key));
             }
+            // An imported short name (`enum LP::Level is export` used as
+            // `Level :$level` inside `unit module LP`) names the exported
+            // type: `resolve_type_object` above only takes a binding whose
+            // type carries the very spelling (#21630).
+            if let Some(bound) = self.type_name_binding(&name)
+                && let ValueView::Package(p) = bound.view()
+                && p.as_str() != name
+                && self.has_type_direct(&p.resolve())
+            {
+                return bound;
+            }
         }
         // A package-relative type (`Column::List` written inside `unit class
         // SQ`, declared as `SQ::Column::List`) binds the declared type's
