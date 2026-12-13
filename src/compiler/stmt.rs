@@ -3940,6 +3940,12 @@ impl Compiler {
                         })];
                         &scoped_body
                     } else {
+                        // ADR-20766: the body's own routines may be frame
+                        // lexicals of this block. It hoists nothing, so its
+                        // routines are noted here.
+                        if !*is_statement_modifier {
+                            self.begin_block_lexical_routines(body);
+                        }
                         body
                     };
                     for (i, s) in body.iter().enumerate() {

@@ -143,6 +143,10 @@ pub(crate) const BUILTIN_INHERITABLE_TYPES: &[&str] = &[
     "CompUnit::DependencySpecification",
     "CompUnit::Repository::FileSystem",
     "CompUnit::Repository::Installation",
+    // A user distribution class subclasses these (CompUnit::Repository::Lib's
+    // `class Distribution::Lib is Distribution::Path`, #21914).
+    "Distribution::Hash",
+    "Distribution::Path",
     "CX::Return",
     "CX::Warn",
     "ComplexStr",
