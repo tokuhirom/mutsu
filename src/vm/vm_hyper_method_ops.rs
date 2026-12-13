@@ -249,8 +249,8 @@ fn method_value_callable_name(v: &Value) -> Option<String> {
 /// `eager` is not, as it is nodal only on `Seq`, `Hash` and `Range`.
 ///
 /// The metaobject introspectors (`.WHAT`/`.WHO`/`.HOW`/`.DEFINITE`/`.WHERE`)
-/// are not nodal either — they are not hyper-dispatched *at all*; see
-/// [`Interpreter::is_target_level_introspector`].
+/// are not nodal either: rakudo 2026.11 hypers them per element like any
+/// method (`(1,2)».WHAT` is `((Int) (Int))`, #21487).
 fn is_nodal_list_method(name: &str) -> bool {
     matches!(
         name,
@@ -444,19 +444,6 @@ impl Interpreter {
         self.locals_set_by_name(code, var, new_val);
     }
 
-    /// Whether a name is a metaobject introspector that Rakudo compiles as a
-    /// special form rather than a method call, so a hyper never applies to the
-    /// elements: `my @a = (1,2),(3,); (@a>>.WHAT).raku` is plain `Array`,
-    /// `(@a>>.WHO)` is the Array's Stash, `(@a>>.HOW)` its ClassHOW,
-    /// `(@a>>.DEFINITE)` a single Bool, and `@a>>.WHERE` == `@a.WHERE`.
-    ///
-    /// `.WHICH`, `.WHY` and `.VAR` are ordinary methods in Rakudo and *do*
-    /// hyper, so they are not listed. A *quoted* name (`@a>>."WHAT"()`) is a
-    /// genuine dynamic method call and hypers too — the caller checks that.
-    fn is_target_level_introspector(name: &str) -> bool {
-        matches!(name, "WHAT" | "WHO" | "HOW" | "DEFINITE" | "WHERE")
-    }
-
     /// `$b>>++` / `$b>>--` on a Bag/Mix/Set: apply the postfix op to each weight,
     /// return the *original* QuantHash, and write the in/decremented weights back
     /// to the source variable. A Bag count that reaches <= 0 (a Mix weight that
@@ -597,21 +584,6 @@ impl Interpreter {
             let items = hyper_source_items(&target);
             let result = items.into_iter().map(Value::deitemize_element).collect();
             self.stack.push(Value::array(result));
-            return Ok(());
-        }
-        // The metaobject introspectors are *not* hyper-dispatched in Rakudo:
-        // they are compiled as special forms, so `@a>>.WHAT` applies to the
-        // Array itself (`Array`, not a per-element list of `Int`s), and a Seq
-        // target is not consumed. `.WHICH`/`.WHY`/`.VAR` *are* ordinary methods
-        // and do hyper, so they are deliberately absent here.
-        if arity == 0 && !quoted && Self::is_target_level_introspector(method_raw) {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "hypermethodcall",
-                "target-introspector",
-            );
-            let (result, _) =
-                self.call_method_mut_with_temp_target(&target, method_raw, vec![], 0)?;
-            self.stack.push(result);
             return Ok(());
         }
         self.consume_hyper_seq_target(&target)?;

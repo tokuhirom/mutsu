@@ -42,18 +42,17 @@ is @flat>>.elems.raku, '(1, 1, 1)', '.elems at the node level over scalar elemen
 
 is (@flat >>+>> 10).raku, '[11, 12, 13]', 'a hyper operator over an Array still yields an Array';
 
-# --- the metaobject introspectors are not hyper-dispatched at all ------------
-# Rakudo compiles .WHAT/.WHO/.HOW/.DEFINITE as special forms, so `>>` never
-# reaches the elements: they apply to the target itself.
+# --- the metaobject introspectors hyper per element ---------------------------
+# rakudo 2026.11 hypers .WHAT/.WHO/.HOW/.DEFINITE like any other method, and
+# they are not nodal: a nested List is descended into (#21487; maintainer
+# decision, #21487 issuecomment-7661976002).
 
-is (@nested>>.WHAT).raku, 'Array', '>>.WHAT applies to the target, not the elements';
-is (@nested>>.DEFINITE).raku, 'Bool::True', '>>.DEFINITE applies to the target';
-# (mutsu renders a Stash as a plain Hash -- compare against the target's own
-# .WHO instead of pinning the type name.)
-is (@nested>>.WHO).raku, @nested.WHO.raku, '>>.WHO is the target package stash';
-is ((1, 2)>>.WHAT).raku, 'List', '>>.WHAT over a List is the List type object';
-is (%(:a(1))>>.WHAT).raku, 'Hash', '>>.WHAT over a Hash is the Hash type object';
-is (Int>>.DEFINITE).raku, 'Bool::False', '>>.DEFINITE over a type object is False';
+is (@nested>>.WHAT).raku, '[(Int, Int), (Int,)]', '>>.WHAT applies to the elements, descending';
+is (@nested>>.DEFINITE).raku, '[(Bool::True, Bool::True), (Bool::True,)]', '>>.DEFINITE applies to the elements';
+is (@nested>>.WHO).raku, '[({}, {}), ({},)]', '>>.WHO is each element\'s package stash';
+is ((1, 2)>>.WHAT).raku, '(Int, Int)', '>>.WHAT over a List is a List of the element types';
+is (%(:a(1))>>.WHAT).raku, '{:a(Int)}', '>>.WHAT over a Hash maps its values';
+is (Int>>.DEFINITE).raku, '(Bool::False,)', '>>.DEFINITE over a type object is a one-item List';
 
 # A *quoted* method name is a genuine dynamic method call and does hyper.
 is (@flat>>."WHAT"()).raku, '[Int, Int, Int]', 'a quoted >>."WHAT"() still hypers';
