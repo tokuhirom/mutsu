@@ -1,6 +1,6 @@
 use Test;
 
-plan 6;
+plan 7;
 
 # `shell($cmd, :in)` opens the child's stdin as an IO::Pipe, as `run` does
 # (MongoDB::Log pipes its log lines into `shell 'sort >> MongoDB.log', :in`).
@@ -12,6 +12,8 @@ isa-ok $p.in, IO::Pipe, ':in gives an IO::Pipe';
 $p.in.say('line one');
 $p.in.print("line two\n");
 $p.in.close;
+# Wait for `cat` to finish before reading what it wrote.
+is $p.exitcode, 0, 'cat exits cleanly';
 is $f.slurp, "line one\nline two\n", 'what is written reaches the command';
 
 # With :in and :out the command's output is read back.
