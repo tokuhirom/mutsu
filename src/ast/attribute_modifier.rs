@@ -83,7 +83,7 @@ pub(crate) fn expand(declaration: Stmt, condition: Expr, kind: DeclarationModifi
     };
     // Kept flat: the class-body attribute discovery flattens one level only.
     match declaration {
-        Stmt::SyntheticBlock(mut parts) => {
+        Stmt::SyntheticBlock(mut parts) | Stmt::AttributeDeclGroup(mut parts) => {
             parts.push(modifier);
             Stmt::SyntheticBlock(parts)
         }

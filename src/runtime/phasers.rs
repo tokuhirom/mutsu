@@ -228,7 +228,8 @@ fn flatten_synthetic_blocks(stmts: &mut Vec<Stmt>) {
             | Stmt::GroupDecl(inner)
             | Stmt::TermDeclGroup(inner)
             | Stmt::MethodAssignGroup(inner)
-            | Stmt::LoopCondDeclGroup(inner) => {
+            | Stmt::LoopCondDeclGroup(inner)
+            | Stmt::AttributeDeclGroup(inner) => {
                 stmts.extend(inner)
             }
             other => stmts.push(other),
