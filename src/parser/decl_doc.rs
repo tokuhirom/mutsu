@@ -113,6 +113,8 @@ struct Site {
     ident: SiteIdent,
     /// Where a `#=` may still sit, by line (see [`lines::SiteLines`]).
     lines: lines::SiteLines,
+    /// The line the declaration starts on ([`DocComment::line`]).
+    line: u32,
 }
 
 struct Table {
@@ -311,6 +313,7 @@ fn attach_claiming(
         e
     };
     let lines = lines::SiteLines::of(start, end, &ident, extends_to_eof);
+    let line = u32::try_from(crate::parser::primary::current_line_number(start)).unwrap_or(0);
     with_table(|t| {
         let e = if extends_to_eof { t.len } else { e };
         t.sites.insert(
@@ -320,6 +323,7 @@ fn attach_claiming(
                 claim_end: claim.max(e),
                 ident,
                 lines,
+                line,
             },
         );
     });

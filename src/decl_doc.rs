@@ -205,4 +205,9 @@ pub(crate) struct DocComment {
     /// on the node that starts there).
     #[serde(default)]
     pub(crate) start: usize,
+    /// The line the declaration starts on (0 when unknown). A named routine
+    /// matches its comment by name and line, so same-named lexical routines
+    /// of sibling blocks each find their own (#21908).
+    #[serde(default)]
+    pub(crate) line: u32,
 }

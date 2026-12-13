@@ -889,7 +889,7 @@ impl Interpreter {
             return Ok(why.clone());
         }
         // Return declarator doc comment attached to this type/package/sub
-        let keys: Vec<String> = match target.view() {
+        let mut keys: Vec<String> = match target.view() {
             // A lexical type's storage name (`TC\0<decl_id>`) is documented
             // under the name it was declared with.
             ValueView::Package(name) => {
@@ -1123,6 +1123,17 @@ impl Interpreter {
             && let Some(pod) = self.loaded_module_why(Some(unit), &keys, target)
         {
             return Ok(pod);
+        }
+        // A named routine matches the comment of its own declaration by name
+        // and line: same-named lexical routines of sibling blocks (and their
+        // multi candidates) are different declarations (#21908).
+        if let ValueView::Sub(sub_data) = target.view()
+            && let Some(found) = self.routine_doc_key_by_line(&sub_data)
+        {
+            match found {
+                Some(key) => keys.insert(0, key),
+                None => return Ok(Value::NIL),
+            }
         }
         // Try to find matching doc comment, checking cache first for each key
         for key in keys.iter().cloned() {

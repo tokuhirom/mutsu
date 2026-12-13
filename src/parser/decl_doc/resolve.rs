@@ -181,6 +181,7 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
             _ => {}
         }
     }
+    let mut sub_seen: HashMap<String, usize> = HashMap::new();
     let mut out = Vec::new();
     for (&s, site) in sites {
         let Some(doc) = docs.remove(&s) else {
@@ -189,6 +190,7 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
         let mut entry = DocComment {
             doc,
             start: s,
+            line: site.line,
             ..DocComment::default()
         };
         match &site.ident {
@@ -216,7 +218,17 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
                 let base = routine_key(s, name, *callable);
                 entry.key = match multi_index.get(&s) {
                     Some(n) => format!("{base}/multi.{n}"),
-                    None => base.clone(),
+                    // A second documented `sub` of one name (sibling blocks'
+                    // lexical routines) is filed apart, so neither replaces
+                    // the other; `.WHY` finds each by its line (#21908).
+                    None => {
+                        let seen = sub_seen.entry(base.clone()).or_insert(0);
+                        *seen += 1;
+                        match *seen {
+                            1 => base.clone(),
+                            n => format!("{base}/sub.{}", n - 1),
+                        }
+                    }
                 };
                 entry.wherefore_name = base;
                 entry.kind = DocDeclKind::Sub;
