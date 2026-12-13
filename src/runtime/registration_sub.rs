@@ -1412,7 +1412,8 @@ impl Interpreter {
         }
         // Type aliases, as for the return type above. Multi candidates retain
         // their existing alias-spelling registration behavior.
-        if resolve_aliases
+        if !multi
+            && resolve_aliases
             && let Some(defs) = self.canonical_signature_param_types(&effective_param_defs)
         {
             effective_param_defs = std::sync::Arc::new(defs);
