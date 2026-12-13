@@ -6617,6 +6617,8 @@ impl Interpreter {
                 self.sync_source_line(code, *ip);
                 let saved_error = self.env_mut().begin_phaser_error_var();
                 self.control.check_phaser_error_values.push(saved_error);
+                let saved_program = self.enter_compile_time_program();
+                self.control.check_phaser_program_values.push(saved_program);
                 self.control.check_phaser_depth += 1;
                 self.control
                     .check_phaser_kinds
@@ -6635,6 +6637,9 @@ impl Interpreter {
             OpCode::CheckPhaserEnd => {
                 if let Some(saved) = self.control.check_phaser_error_values.pop() {
                     self.env_mut().end_phaser_error_var(saved);
+                }
+                if let Some(saved) = self.control.check_phaser_program_values.pop() {
+                    self.leave_compile_time_program(saved);
                 }
                 self.control.check_phaser_depth = self.control.check_phaser_depth.saturating_sub(1);
                 self.control.check_phaser_kinds.pop();

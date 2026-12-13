@@ -100,12 +100,14 @@ impl Interpreter {
                     container_binding,
                     resume_body_ip,
                     body_stack,
+                    collected,
                     inner,
                     ..
                 } => {
                     self.async_state.gather_for_loop_resume = inner.map(|b| *b);
                     self.async_state.gather_resume_body_ip = resume_body_ip;
                     self.async_state.gather_resume_body_stack = body_stack;
+                    self.async_state.gather_resume_collected = Some(collected);
                     self.topic_state.container_ref_var = container_binding.map(|(name, slot)| {
                         (Symbol::intern(&name), slot, Self::resume_code_fp(code))
                     });

@@ -104,6 +104,8 @@ impl Compiler {
         // Plan-only, like every other hoist site: the source-order compile
         // hands the plan its bodies and the free-variable slot bakes, which
         // only that textual position can resolve (#9911).
+        // ADR-20766: a mainline block's own routines may be frame lexicals.
+        self.begin_block_lexical_routines(stmts);
         // A `proto` first: registering it clears its family (#20907).
         self.hoist_protos(stmts);
         for s in stmts.iter() {

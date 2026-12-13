@@ -1,0 +1,98 @@
+//! Type checks of a plain built-in `List`, `Array` or `Hash`, remembered per
+//! (container kind, type) in the memo `type_accepts_memo` keeps: such a
+//! container's class and roles are fixed by its built-in kind, so what it
+//! holds plays no part in a nominal check.
+
+use super::super::*;
+use crate::runtime::resolution_caches::MemoCheck;
+
+impl Interpreter {
+    /// The built-in type of a plain `List`, `Array` or `Hash` receiver, whose
+    /// nominal type checks the scalar memo may answer exactly as it answers a
+    /// plain scalar's, else `None`. Such a container's class and roles are
+    /// fixed by its built-in type: what it holds plays no part in a nominal
+    /// check. JSON::Fast's `jsonify` asks ~14 `nqp::istype` of every value,
+    /// and each one on a Hash or Array took the full check (~19k
+    /// instructions).
+    ///
+    /// An itemized container (`$[...]`, a Hash or Array held in a hash or
+    /// array element, which is what `jsonify` mostly sees) keys apart from
+    /// a bare one: it also answers `Scalar`. Anything that carries a type of
+    /// its own is left out: a shaped, lazy or native array, an nqp
+    /// typed list, a typed or defaulted element or key, a declared type (a
+    /// `Map`, an `is`-declared container), an object hash, a bound slice or
+    /// row view.
+    ///
+    /// A container's descriptor name (`.VAR.name`, which a `my %doc`
+    /// declaration stamps as `"%doc"`) is only reflected by `.VAR.name` and
+    /// error messages; no type check reads it, so a named container keys
+    /// like an unnamed one. `to-json(%doc)` hands `jsonify` the declared
+    /// hash itself, and refusing it cost ~19k instructions per check.
+    // Cost: O(1).
+    pub(crate) fn builtin_container_kind(left: &Value) -> Option<Symbol> {
+        // A raw collection or an `IterationBuffer` view decodes as a list but
+        // is no `List`: it smartmatches its own type only (ADR-12700).
+        if left.is_iteration_buffer_view() || left.is_vm_collection() {
+            return None;
+        }
+        match left.view() {
+            ValueView::Array(data, kind) => {
+                use crate::value::ArrayKind;
+                let plain = matches!(
+                    kind,
+                    ArrayKind::List | ArrayKind::Array | ArrayKind::ItemList | ArrayKind::ItemArray
+                ) && data.value_type.is_none()
+                    && data.key_type.is_none()
+                    && data.declared_type.is_none()
+                    && data.default.is_none()
+                    && data.shape.is_none()
+                    && data.native_storage_address().is_none()
+                    && matches!(data.nqp_elem, crate::value::NqpElemKind::Object)
+                    && !data.bound_slice
+                    && !data.row_view;
+                // An itemized container is also a `Scalar` to a type check,
+                // so it keys apart from the bare one.
+                plain.then(|| match kind {
+                    ArrayKind::Array => crate::sym!("Array"),
+                    ArrayKind::ItemArray => crate::sym!("\u{0}item:Array"),
+                    ArrayKind::ItemList => crate::sym!("\u{0}item:List"),
+                    _ => crate::sym!("List"),
+                })
+            }
+            ValueView::Hash(data) => (data.value_type.is_none()
+                && data.key_type.is_none()
+                && data.declared_type.is_none()
+                && data.original_keys.is_none()
+                && data.default.is_none())
+            .then(|| {
+                if left.hash_is_itemized() {
+                    crate::sym!("\u{0}item:Hash")
+                } else {
+                    crate::sym!("Hash")
+                }
+            }),
+            _ => None,
+        }
+    }
+
+    /// The memo key for `type_matches_value(constraint, value)` when `value`
+    /// is a plain built-in `List`, `Array` or `Hash`
+    /// ([`Self::builtin_container_kind`]): such a container's class and roles
+    /// are fixed by its built-in kind, so for a nominal type the memo admits
+    /// (no subset, enum or parameterization, and the name means its own type
+    /// here) the kind alone decides the answer. Without it every untyped `@`
+    /// parameter paid two full role walks per call (`Positional` and
+    /// `PositionalBindFailover`, ~9k instructions each inside a module).
+    // Cost: O(1) expected: one intern, one admission-table probe and one scope
+    // lookup of the name.
+    pub(crate) fn container_matches_memo_key(
+        &mut self,
+        value: &Value,
+        constraint: &str,
+    ) -> Option<(Symbol, Symbol, MemoCheck)> {
+        let kind = Self::builtin_container_kind(value)?;
+        let ty = Symbol::intern(constraint);
+        self.nominal_memo_type_admitted(ty, true)
+            .then_some((kind, ty, MemoCheck::ContainerMatches))
+    }
+}

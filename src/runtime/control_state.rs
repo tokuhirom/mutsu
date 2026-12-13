@@ -152,6 +152,10 @@ pub(crate) struct ControlState {
     /// The caller's `$!` at each BEGIN/CHECK entry. A phaser has its own
     /// exception variable even when its bytecode is inlined into the unit.
     pub(crate) check_phaser_error_values: Vec<Option<Value>>,
+    /// The `$*PROGRAM` / `$*PROGRAM-NAME` each BEGIN/CHECK entry replaced,
+    /// aligned with `check_phaser_kinds`: `Some` only for a region of a module
+    /// unit, whose compile-time code sees the module's own file (#21922).
+    pub(crate) check_phaser_program_values: Vec<Option<(Value, Value)>>,
     /// The block id (`CheckPhaserStart::scope`) of each open BEGIN-time
     /// region, aligned with `check_phaser_kinds`.
     pub(crate) check_phaser_scopes: Vec<u32>,

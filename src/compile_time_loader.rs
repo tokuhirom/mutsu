@@ -249,6 +249,14 @@ pub(crate) struct LoadedFacts {
     /// tags, as its export table spells them (`x` for `$x`, `@list`, `K`).
     /// Sorted.
     pub(crate) vars: Vec<String>,
+    /// Every variable and constant the module's export table lists, under
+    /// any tag, with its tags: the export key (`x` for `$x`, `@list`, `\K`
+    /// for a constant `K`). The block-scoped `use` binds the ones its tags
+    /// import (ADR-17558 §7.28).
+    pub(crate) table_vars: Vec<(String, Vec<String>)>,
+    /// The literal keys of the map a `sub EXPORT` returned for this `use`
+    /// that name no type (`'$x'`, `'@x'`, `'vrai'`).
+    pub(crate) hook_vars: Vec<String>,
 }
 
 /// Implemented by the interpreter that compiles and will run a unit.
