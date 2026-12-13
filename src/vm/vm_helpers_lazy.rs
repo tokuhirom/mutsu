@@ -856,7 +856,7 @@ impl Interpreter {
         // Rakudo implements these by iterating with `pull-one`, not by
         // reifying a List (which calls a user iterator's own `push-all`):
         // an iterator whose methods have side effects can tell (#17628).
-        let pull_one = crate::value::seq_method_pulls_one(method);
+        let pull_one = crate::builtins::method_table::seq_pulls_one(method);
         if crate::builtins::method_table::seq_consumes(method) {
             let (items, outcome) = if pull_one {
                 body.take(|source, out| self.pull_seq_source(source, out))?

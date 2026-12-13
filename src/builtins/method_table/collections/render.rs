@@ -42,7 +42,16 @@ pub(super) static PAIR_WHICH_ROWS: &[MethodRow] = &[MethodRow {
     named: &[],
 }];
 pub(super) static LIST_GIST_ROWS: &[MethodRow] =
-    rows!("gist" => collection_gist: "List", "Seq", "Hash", "Pair");
+    rows!("gist" => collection_gist: "List", "Hash", "Pair");
+/// `Seq.gist` iterates the `Seq` with `pull-one` ([`RowFlags::PULL_ONE`]).
+pub(super) static SEQ_GIST_ROWS: &[MethodRow] = &[MethodRow {
+    owner: "Seq",
+    name: "gist",
+    arity: 0,
+    handler: Handler::Narrow(collection_gist),
+    flags: RowFlags::PULL_ONE,
+    named: &[],
+}];
 pub(super) static QUANT_GIST_ROWS: &[MethodRow] =
     rows!("gist" => quant_gist: "Set", "SetHash", "Bag", "BagHash", "Mix", "MixHash");
 pub(super) static QUANT_RAKU_ROWS: &[MethodRow] =

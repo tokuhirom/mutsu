@@ -35,15 +35,51 @@ macro_rules! late {
 pub(super) static ROWS: &[MethodRow] = &[
     late!("Any", "Seq", 0, LATE.or(RowFlags::LAZY_OK), seq),
     late!("Any", "List", 0, LATE, list),
-    late!("Any", "Set", 0, LATE.or(RowFlags::CONSUMES), set),
-    late!("Any", "SetHash", 0, LATE.or(RowFlags::CONSUMES), set_hash),
-    late!("Any", "Bag", 0, LATE.or(RowFlags::CONSUMES), bag),
-    late!("Any", "BagHash", 0, LATE.or(RowFlags::CONSUMES), bag_hash),
-    late!("Any", "Mix", 0, LATE.or(RowFlags::CONSUMES), mix),
-    late!("Any", "MixHash", 0, LATE.or(RowFlags::CONSUMES), mix_hash),
-    late!("Any", "Map", 0, LATE, map),
-    late!("Any", "Hash", 0, LATE, hash_coerce),
-    late!("Any", "hash", 0, LATE, hash),
+    late!(
+        "Any",
+        "Set",
+        0,
+        LATE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        set
+    ),
+    late!(
+        "Any",
+        "SetHash",
+        0,
+        LATE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        set_hash
+    ),
+    late!(
+        "Any",
+        "Bag",
+        0,
+        LATE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        bag
+    ),
+    late!(
+        "Any",
+        "BagHash",
+        0,
+        LATE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        bag_hash
+    ),
+    late!(
+        "Any",
+        "Mix",
+        0,
+        LATE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        mix
+    ),
+    late!(
+        "Any",
+        "MixHash",
+        0,
+        LATE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        mix_hash
+    ),
+    late!("Any", "Map", 0, LATE.or(RowFlags::PULL_ONE), map),
+    late!("Any", "Hash", 0, LATE.or(RowFlags::PULL_ONE), hash_coerce),
+    late!("Any", "hash", 0, LATE.or(RowFlags::PULL_ONE), hash),
     late!(
         "Any",
         "slice",

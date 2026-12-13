@@ -136,15 +136,15 @@ const LIST_VIEW_PREEMPT: RowFlags = RowFlags::OWNER_ONLY
 pub(super) static ROWS: &[MethodRow] = &[
     twin!(
         "min",
-        TWIN.or(RowFlags::CONSUMES),
+        TWIN.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
         |interp, target, args| Some(interp.dispatch_min_max_method(target, "min", args))
     ),
     twin!(
         "max",
-        TWIN.or(RowFlags::CONSUMES),
+        TWIN.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
         |interp, target, args| Some(interp.dispatch_min_max_method(target, "max", args))
     ),
-    twin!("minmax", TWIN_DECLARED.or(RowFlags::CONSUMES), named: &["by"], |interp, target, args| interp
+    twin!("minmax", TWIN_DECLARED.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE), named: &["by"], |interp, target, args| interp
         .dispatch_minmax_method(target, "minmax", args)),
     twin!("minpairs", TWIN_NULLARY, |interp, target, _args| Some(
         interp.dispatch_minmaxpairs(target, "minpairs")
@@ -316,8 +316,12 @@ pub(super) static ROWS: &[MethodRow] = &[
         .collection_gist_with_dispatch(&target)),
     twin!("Map", "gist", TWIN_NULLARY, |interp, target, _args| interp
         .collection_gist_with_dispatch(&target)),
-    twin!("Seq", "gist", TWIN_NULLARY, |interp, target, _args| interp
-        .collection_gist_with_dispatch(&target)),
+    twin!(
+        "Seq",
+        "gist",
+        TWIN_NULLARY.or(RowFlags::PULL_ONE),
+        |interp, target, _args| interp.collection_gist_with_dispatch(&target)
+    ),
     twin!("Pair", "gist", TWIN_NULLARY, |interp, target, _args| interp
         .collection_gist_with_dispatch(&target)),
     // `raku` of a collection holding a value whose rendering is user code,

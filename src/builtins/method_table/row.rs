@@ -263,6 +263,15 @@ impl RowFlags {
     /// every row of the name on the owner a `Seq` resolves it to
     /// ([`seq_lazy_ok`](super::seq_lazy_ok)).
     pub(crate) const LAZY_OK: RowFlags = RowFlags(1 << 26);
+    /// The handler iterates a `Seq` receiver with `pull-one` (`sum`, `join`,
+    /// `min`, the QuantHash and Hash coercions, ...), as Rakudo's do, rather
+    /// than reifying it as a List (`List.from-iterator`, which calls a user
+    /// iterator's own `push-all`): an iterator whose methods have side
+    /// effects can tell (#17628). The consumption step pulls the receiver one
+    /// element at a time for such a row. Like [`Self::CONSUMES`], it is set on
+    /// every row of the name on the owner a `Seq` resolves it to
+    /// ([`seq_pulls_one`](super::seq_pulls_one)).
+    pub(crate) const PULL_ONE: RowFlags = RowFlags(1 << 27);
 
     /// The flags of both.
     // Cost: O(1).

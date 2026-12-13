@@ -50,6 +50,16 @@ pub(crate) fn seq_lazy_ok(method: &str) -> bool {
     seq_flags(method).contains(RowFlags::LAZY_OK)
 }
 
+/// Whether `method` iterates a `Seq` receiver with `pull-one` rather than
+/// reifying it as a List: the rows a `Seq` resolves it to carry
+/// [`RowFlags::PULL_ONE`] (`sum`, `join`, `min`, `gist`, the QuantHash and
+/// Hash coercions, ...). Measured against rakudo 2026.09 with a counting
+/// iterator (#17628).
+// Cost: O(log N) to find the name, N = distinct row names, then a memo read.
+pub(crate) fn seq_pulls_one(method: &str) -> bool {
+    seq_flags(method).contains(RowFlags::PULL_ONE)
+}
+
 /// The owner whose rows a `Seq` receiver resolves `method` to: the first
 /// owner in [`SEQ_OWNERS`] that declares it. `None` for a name no such owner
 /// declares. The `Seq` touches (`seq_touch`) are registered by this owner.
@@ -61,7 +71,7 @@ pub(crate) fn seq_resolved_owner(method: &str) -> Option<&'static str> {
 }
 
 /// The flags the rows a `Seq` resolves `method` to agree on (the tests pin
-/// that they agree on [`RowFlags::CONSUMES`] and [`RowFlags::LAZY_OK`]).
+/// that they agree on each of [`SEQ_FLAGS`]).
 // Cost: O(log N), N = distinct row names, then a memo read.
 fn seq_flags(method: &str) -> RowFlags {
     NAMES
@@ -90,7 +100,7 @@ fn resolved_flags() -> &'static [RowFlags] {
 }
 
 /// The flags that describe what a method does to a `Seq` receiver.
-const SEQ_FLAGS: &[RowFlags] = &[RowFlags::CONSUMES, RowFlags::LAZY_OK];
+const SEQ_FLAGS: &[RowFlags] = &[RowFlags::CONSUMES, RowFlags::LAZY_OK, RowFlags::PULL_ONE];
 
 /// The rows of `NAMES[name]` that a `Seq` receiver resolves to: those of the
 /// first owner in [`SEQ_OWNERS`] declaring it, leaving out deferral bases.
@@ -119,7 +129,7 @@ mod tests {
     use super::*;
 
     /// Every row of a name on the owner a `Seq` resolves it to agrees on
-    /// [`RowFlags::CONSUMES`] and [`RowFlags::LAZY_OK`]: the flag is the
+    /// each of [`SEQ_FLAGS`]: the flag is the
     /// method's, not one arity's or one handler kind's (a pure row and its
     /// interpreter twin).
     #[test]
@@ -216,6 +226,21 @@ mod tests {
             "elems", "gist", "raku", "cache", "is-lazy", "WHAT", "Seq", "no-such",
         ] {
             assert!(!seq_consumes(method), "Seq.{method} does not consume");
+        }
+    }
+
+    /// The methods that iterate a `Seq` with `pull-one` (the
+    /// `seq_method_pulls_one` list the rows replaced), and some that reify it.
+    #[test]
+    fn seq_pulls_one_matrix() {
+        for method in [
+            "sum", "join", "min", "max", "minmax", "gist", "reduce", "classify", "Set", "SetHash",
+            "Bag", "BagHash", "Mix", "MixHash", "Map", "Hash", "hash",
+        ] {
+            assert!(seq_pulls_one(method), "Seq.{method} iterates with pull-one");
+        }
+        for method in ["List", "elems", "sort", "Str", "no-such"] {
+            assert!(!seq_pulls_one(method), "Seq.{method} reifies");
         }
     }
 
