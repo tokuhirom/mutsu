@@ -8959,9 +8959,13 @@ pub(crate) struct LocalSlotIndex {
 /// A plain user variable name (as opposed to an internal `__mutsu_*` key, a
 /// special like `$_`/`$!`/`$/`, or a twigil'd dynamic/attribute): the only kind
 /// whose in-block mutation a scope-isolating block (`"{ ... }"`) lets through.
+///
+/// The BEGIN prologue's lazy-vivification flag of a scope variable
+/// (`__begin_vivified_N`, ADR-21236) counts as one: it is the variable's own
+/// lexical state, and a first touch inside an interpolation sets it (#21916).
 pub(crate) fn is_plain_user_var_name(name: &str) -> bool {
     if name.starts_with("__") {
-        return false;
+        return name.starts_with("__begin_vivified_");
     }
     let body = name.strip_prefix(['$', '@', '%', '&']).unwrap_or(name);
     if body.starts_with(['*', '!', '.', '?']) || body == "_" {
