@@ -39,6 +39,31 @@ class GLOBAL::Perl6::Compiler {
         my Mu $saver := $*CTXSAVE // Mu;
         __mutsu_compiler_eval(~$code, $outer_ctx, $saver, $!parsegrammar)
     }
+    # HLL::Compiler's `lineof`: the 1-based line of offset `$pos` in
+    # `$target`, every logical newline (`\n`, `\r\n`, `\r`, ...) counting
+    # once. `:cache` keeps the line starts of the last target, so a slang
+    # action asking for each statement's line scans the source once.
+    # `:directives` (`#line` directives) is accepted and ignored.
+    # Cost: O(log l) with a cache hit (plus an O(n) string compare),
+    # O(n) otherwise; n = the length of $target, l = its line count.
+    has Str $!lineof-target;
+    has $!lineof-starts;
+    method lineof(Mu $target, Int() $pos, :$cache, :$directives) {
+        my Str $s = ~$target;
+        unless $cache && $!lineof-target.defined && $!lineof-target eq $s {
+            my @starts = 0;
+            @starts.push: .to for $s.match(/\n/, :g);
+            $!lineof-target = $s;
+            $!lineof-starts = @starts.List;
+        }
+        my int $lo = 0;
+        my int $hi = $!lineof-starts.elems;
+        while $lo < $hi {
+            my int $mid = ($lo + $hi) div 2;
+            if $!lineof-starts[$mid] <= $pos { $lo = $mid + 1 } else { $hi = $mid }
+        }
+        $lo
+    }
     method version_string(:$shorten-versions, :$no-unicode) {
         my $raku = $no-unicode ?? 'Raku(R)' !! "Raku\x[AE]";
         "Welcome to {$*RAKU.compiler.name} {$*RAKU.compiler.version}.\n"
