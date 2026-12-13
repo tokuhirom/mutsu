@@ -155,12 +155,12 @@ pub(super) fn build_sigilless_bind_stmt(
     };
     // A scopeless expansion, as in expression position (`foo(my \x = 1)`):
     // a bind group when the term binds a container.
-    let wrap: fn(Vec<Stmt>) -> Stmt = if binds_a_container {
-        crate::ast::var_marks::bind_group
+    let wrap: fn(Stmt) -> Stmt = if binds_a_container {
+        |decl| crate::ast::var_marks::bind_group(vec![decl])
     } else {
-        Stmt::SyntheticBlock
+        crate::ast::sigilless_decl::term_decl_group
     };
-    wrap(vec![Stmt::VarDecl {
+    wrap(Stmt::VarDecl {
         marks: crate::ast::var_marks::VarMarks {
             sigilless_decl: true,
             bound: binds_a_container,
@@ -188,5 +188,5 @@ pub(super) fn build_sigilless_bind_stmt(
         constant: None,
         bind: None,
         where_constraint: None,
-    }])
+    })
 }

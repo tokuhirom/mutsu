@@ -1387,7 +1387,7 @@ impl Compiler {
                 // `DoBlockOrigin::SourceBlock` instead (GH-7635).
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);
             }
-            Stmt::SyntheticBlock(inner) if crate::ast::var_marks::is_term_decl_group(inner) => {
+            Stmt::TermDeclGroup(inner) => {
                 self.compile_synthetic_block_inline(inner);
             }
             // A `my @x := LIST` / `my %h := ...` declaration used in expression

@@ -13,9 +13,11 @@ impl<'a> Visit<'a> for SigillessPredecls<'a> {
             Stmt::VarDecl { name, marks, .. } if marks.sigilless_decl => {
                 self.names.push(name);
             }
-            // The parser wraps a sigilless declaration in a one-statement
-            // synthetic block without giving it a separate lexical scope.
-            Stmt::SyntheticBlock(inner) | Stmt::BindGroup(inner)
+            // A sigilless declaration comes in a one-statement group (a
+            // `BindGroup` when it binds a container) with no lexical scope of
+            // its own.
+            Stmt::TermDeclGroup(inner) => self.visit_stmts(inner),
+            Stmt::BindGroup(inner)
                 if crate::ast::sigilless_decl::is_single_statement_wrapper(inner) =>
             {
                 self.visit_stmts(inner);

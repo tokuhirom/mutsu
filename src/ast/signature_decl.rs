@@ -137,7 +137,7 @@ pub(crate) fn group_declaration(decls: Vec<Stmt>) -> Stmt {
 // Cost: O(1).
 pub(crate) fn declared_one_by_one(stmt: &Stmt) -> Option<&[Stmt]> {
     match stmt {
-        Stmt::GroupDecl(decls) => Some(decls),
+        Stmt::GroupDecl(decls) | Stmt::TermDeclGroup(decls) => Some(decls),
         Stmt::SyntheticBlock(inner) if declared_one_by_one_slice(inner) => Some(inner),
         _ => None,
     }
@@ -149,7 +149,7 @@ pub(crate) fn declared_one_by_one(stmt: &Stmt) -> Option<&[Stmt]> {
 // Cost: O(1).
 pub(crate) fn take_declared_one_by_one(stmt: &mut Stmt) -> Option<Vec<Stmt>> {
     match stmt {
-        Stmt::GroupDecl(decls) => Some(std::mem::take(decls)),
+        Stmt::GroupDecl(decls) | Stmt::TermDeclGroup(decls) => Some(std::mem::take(decls)),
         Stmt::SyntheticBlock(inner) if declared_one_by_one_slice(inner) => {
             Some(std::mem::take(inner))
         }
