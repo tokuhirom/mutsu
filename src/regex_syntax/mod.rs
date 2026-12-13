@@ -12,6 +12,7 @@ pub(crate) mod build;
 pub(crate) mod code_block_scan;
 pub(crate) mod code_interp;
 pub(crate) mod derived;
+pub(crate) mod grapheme;
 pub(crate) mod host;
 pub(crate) mod ltm_split;
 pub(crate) mod parse_state;
