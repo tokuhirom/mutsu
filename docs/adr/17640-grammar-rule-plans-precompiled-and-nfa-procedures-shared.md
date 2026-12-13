@@ -2,7 +2,8 @@
 
 - **Status**: Accepted (maintainer decision 2026-12-13; proposed 2026-12-13). Q1 is decided as
   recommended: the acceptance condition is rakudo's ratio, and 25% stays a stretch goal.
-  Amendment 1 (§7, proposed 2026-12-13) corrects §1's cost split and reorders §2.5.
+  Amendment 1 (§7, proposed 2026-12-13) corrects §1's cost split (the two blocks overlap, and the
+  per-body figure is wrong) and reorders §2.5.
 
 ## 1. Context
 
@@ -28,11 +29,11 @@ one is flat in the profile, with no single entry worth a slice:
    `(package, pattern text)` and invalidated by `TOKEN_DEFS_GEN`. Nothing survives the process,
    although the module that declares the grammar is precompiled (ADR-11756, ADR-12026). Its
    bytecode is cached; the regex plans its rules compile to are rebuilt on every run.
-2. **LTM NFAs, ~134M inclusive** (overlaps block 1; corrected in §7, Amendment 1). Each LTM root, which is a proto (13 here), an alternation (40)
+2. **LTM NFAs, ~134M inclusive.** Each LTM root, which is a proto (13 here), an alternation (40)
    or a declarative-prefix measurement, gets its own `NfaBuilder`. Every builder inlines the
    procedure of every rule it reaches (`NfaBuilder::procedure`, memoized only inside one builder).
    This run built 472 procedure bodies. A rule reached from several roots is built once per root,
-   at about 285K Ir per body (wrong: about 2K of builder work per body, §7).
+   at about 285K Ir per body.
 
 Rakudo does (1) when it compiles the grammar, and the precomp file keeps the result. It does (2)
 lazily at run time as well: a protoregex NFA is merged from the precompiled per-regex NFAs
@@ -307,7 +308,9 @@ least 5% of the first-parse extra measured in step 4. Measured on the same workl
   `#[inline(never)]`), so callgrind reports its call count `B` and inclusive cost `C`;
 - count the distinct `(rule, dispatch package, ignore_case)` keys `K` it is called with, from the
   same run (a debug-build counter, or `B` on a run with §2.4's shared table enabled);
-- the duplicated cost is `C * (B - K) / B`.
+- the duplicated cost is `C * (B - K) / B`. That assumes every body costs the same; when the
+  result is near 5%, count only the repeat builds (the calls after a key's first) and their cost
+  directly instead.
 
 If that is under 5%, §2.4 stays decided but unimplemented. If it lands, §2.4's steady-state
 threshold applies unchanged.
