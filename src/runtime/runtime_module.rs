@@ -675,6 +675,12 @@ impl Interpreter {
             self.module.pending_dist_selectors = saved;
             return Err(err);
         }
+        // A unit a user repository built over a stash has no registry
+        // entries to import: its exports are its export package's (#21291).
+        if import && self.import_stash_unit_exports(module, tags) {
+            self.module.pending_dist_selectors = saved;
+            return Ok(());
+        }
         // `suppress_exports` is set for the whole duration of an enclosing
         // `CompUnit::Repository.need` load (see `load_module_from_path`), so
         // its own compunit's `is export` subs never get registered as
