@@ -40,6 +40,12 @@ const BLOCK_ARGS: RowFlags = RowFlags::SLURPY
 /// refuses it with the `X::Multi::NoMatch` of the multi's other candidates.
 const PROTECT: RowFlags = BLOCK_ARGS.or(RowFlags::TYPE_OBJECT_OK);
 
+/// The recursion-aware siblings of `Lock::Async.protect`: one `&code`, which
+/// the handler calls as a closure (`runtime::lock_async_recursion`).
+const ONE_BLOCK: RowFlags = RowFlags::EFFECTS
+    .or(RowFlags::ANY_ARGS)
+    .or(RowFlags::OBJECT_ARGS);
+
 pub(super) static ROWS: &[MethodRow] = &[
     row!(
         "Lock",
@@ -56,6 +62,22 @@ pub(super) static ROWS: &[MethodRow] = &[
         Handler::Frame(protect_in_frame, protect),
         PROTECT
     ),
+    MethodRow {
+        owner: "Lock::Async",
+        name: "protect-or-queue-on-recursion",
+        arity: 1,
+        handler: Handler::Interp(protect_or_queue_on_recursion),
+        flags: ONE_BLOCK,
+        named: &[],
+    },
+    MethodRow {
+        owner: "Lock::Async",
+        name: "with-lock-hidden-from-recursion-check",
+        arity: 1,
+        handler: Handler::Interp(with_lock_hidden_from_recursion_check),
+        flags: ONE_BLOCK,
+        named: &[],
+    },
     row!("Lock::Async", "lock", Handler::Interp(lock)),
     row!("Lock::Async", "unlock", Handler::Interp(unlock)),
     row!(
@@ -110,6 +132,49 @@ fn protect_in_frame(
 // Cost: O(1) plus the wait for the lock and the block's own cost.
 fn protect(interp: &mut Interpreter, target: &Value, args: &[Value], _: Named<'_>) -> Answer {
     Some(interp.lock_protect_with(target, args, Interpreter::call_protect_block))
+}
+
+/// The `lock-id` of a `Lock::Async` receiver, for the method `method`.
+// Cost: O(1).
+fn async_lock_id(target: &Value, method: &str) -> Result<u64, RuntimeError> {
+    match attrs(target).and_then(|attrs| attrs.get("lock-id").and_then(Value::as_int)) {
+        Some(id) if id > 0 => Ok(id as u64),
+        _ => Err(RuntimeError::new(format!(
+            "Lock::Async.{method} called on a Lock without lock-id"
+        ))),
+    }
+}
+
+// `Lock::Async.protect-or-queue-on-recursion(&code)`: `.protect`, except that
+// a recursive call on the same lock queues `code` for the outer call to run.
+// Cost: O(1) plus the wait for the lock, the block's own cost and the cost of
+// the blocks queued while it ran.
+fn protect_or_queue_on_recursion(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    _: Named<'_>,
+) -> Answer {
+    let lock_id = match async_lock_id(target, "protect-or-queue-on-recursion") {
+        Ok(id) => id,
+        Err(err) => return Some(Err(err)),
+    };
+    Some(interp.exec_lock_protect_or_queue_on_recursion(lock_id, args.first()?.clone()))
+}
+
+// `Lock::Async.with-lock-hidden-from-recursion-check(&code)`.
+// Cost: O(r) to hide the lock, r = locks entered, plus the block's own cost.
+fn with_lock_hidden_from_recursion_check(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    _: Named<'_>,
+) -> Answer {
+    let lock_id = match async_lock_id(target, "with-lock-hidden-from-recursion-check") {
+        Ok(id) => id,
+        Err(err) => return Some(Err(err)),
+    };
+    Some(interp.exec_lock_with_lock_hidden_from_recursion_check(lock_id, args.first()?.clone()))
 }
 
 // Cost: O(1) plus the wait for the lock.
