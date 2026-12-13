@@ -94,6 +94,7 @@ pub(crate) mod regex_match;
 pub(crate) mod routine;
 pub(crate) mod runtime_objects;
 pub(crate) mod signature;
+pub(crate) mod scalar_view;
 pub(crate) mod stash;
 pub(crate) mod supply;
 pub(crate) mod temporal;
@@ -142,6 +143,7 @@ pub(super) static FAMILIES: &[&[MethodRow]] = &[
     failure::ROWS,
     signature::ROWS,
     parameter::ROWS,
+    scalar_view::ROWS,
     stash::ROWS,
     wrapper_role::ROWS,
     supply::ROWS,
