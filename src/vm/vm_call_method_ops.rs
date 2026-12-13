@@ -1416,30 +1416,9 @@ impl Interpreter {
         // (#12882).
 
         // A declaration of the program that takes the call from the built-in
-        // row (a user method or accessor, a role mixed in, an `augment`, a
-        // quoted pseudo-method the class overrides) sends it to the
-        // interpreter's resolution: the one shadow query (ADR-11276 §2.3).
-        // `VAR` is never a built-in row.
-        let mut skip_native = vm_receiver_classify::reflects_container(method)
-            || self.user_shadows_builtin(&target, method_sym, &args, quoted)?;
-        // Tag-probed from here on where a lazy Match receiver would otherwise
-        // reach a `view()` that materializes it (#12917).
-        if !skip_native
-            && crate::builtins::method_table::carried_state_owners_of(&target).is_some_and(
-                |owners| {
-                    // `Proc::Async`'s rows answer through the interpreter's owner
-                    // lookup (ADR-11276 §9.128); the cascades must not.
-                    owners.iter().any(|owner| {
-                        crate::builtins::method_table::owner_declares(owner, Symbol::intern(method))
-                    })
-                },
-            )
-        {
-            skip_native = true;
-        }
-        if quoted && skip_native && vm_receiver_classify::is_pseudo_method(method) {
-            self.dispatch.skip_pseudo_method_native = Some(method.to_string());
-        }
+        // row, `.VAR`, or a carried-state owner sends it to the interpreter's
+        // resolution (ADR-11276 §2.3, ADR-21132 D5).
+        let mut skip_native = self.call_skips_rows(&target, method_sym, &args, quoted)?;
         // Auto-FETCH Proxy containers for reads, including `.WHAT`: type
         // introspection describes the fetched value, not the Proxy container.
         // Skip auto-FETCH for Proxy subclass attribute access and decontainerized proxies

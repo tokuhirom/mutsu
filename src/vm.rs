@@ -269,6 +269,7 @@ pub(crate) mod vm_phase_step_lean;
 mod vm_pseudo_method_lane;
 mod vm_push_s_lexfree;
 mod vm_receiver_classify;
+mod vm_row_skip;
 mod vm_role_default_pun;
 mod vm_scalar_index_bind;
 mod vm_scalar_row_front;
