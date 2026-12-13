@@ -56,6 +56,7 @@ impl Interpreter {
         arg_kinds: CallArgKinds,
         arg_sources_idx: Option<u32>,
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Option<Result<(), RuntimeError>> {
         let generation = self.registry_write_generation();
         let sites = code.constants.len();
@@ -139,6 +140,7 @@ impl Interpreter {
                     None,
                     compiled_fns,
                     None,
+                    site,
                 )
             }
         };

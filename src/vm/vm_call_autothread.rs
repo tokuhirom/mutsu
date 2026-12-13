@@ -32,6 +32,7 @@ impl Interpreter {
         arg_sources: &Option<Vec<Option<String>>>,
         call_has_named: bool,
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Option<Value>, RuntimeError> {
         // Skip auto-threading for internal functions and junction constructors
         if name.starts_with("__mutsu_")
@@ -191,6 +192,7 @@ impl Interpreter {
                 arg_sources,
                 call_has_named,
                 compiled_fns,
+                site,
             )? {
                 results.push(recursive_result);
             } else {
@@ -206,6 +208,7 @@ impl Interpreter {
                     call_me_override,
                     compiled_fns,
                     None,
+                    site,
                 )?;
                 results.push(result);
             }

@@ -66,6 +66,7 @@ impl Interpreter {
             name,
             code.const_sym(name_idx),
             Some(code),
+            &crate::runtime::call_site::CallSite::none(),
         )?;
         let result = self.maybe_fetch_rw_proxy(result, !cf.returns_container())?;
         self.stack.push(result);

@@ -32,6 +32,7 @@ impl Interpreter {
         name_idx: u32,
         arity: u32,
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<bool, RuntimeError> {
         let name_sym = code.const_sym(name_idx);
         // The empty test first: a program that never took a multi's light
@@ -126,6 +127,7 @@ impl Interpreter {
                 name,
                 name_sym,
                 Some(code),
+                site,
             )
         } else {
             self.call_compiled_function_positional_light(
@@ -135,6 +137,7 @@ impl Interpreter {
                 name,
                 name_sym,
                 Some(code),
+                site,
             )
         };
         self.pop_samewith_context();

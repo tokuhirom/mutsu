@@ -46,6 +46,8 @@ pub(crate) struct TopicArgSite {
     /// is a plain scalar lexical: raku binds the implicit `$_` raw, so `my $b =
     /// { $_ = 9 }; $b($v)` leaves `$v` at 9.
     pub(crate) source: Option<String>,
+    /// The call site's facts for the callee's binder (ADR-21711 E1).
+    pub(crate) call: crate::runtime::call_site::CallSite,
 }
 
 impl Interpreter {
@@ -954,6 +956,7 @@ impl Interpreter {
                     }
                     return Err(self.enhance_binding_error_at_site(
                         e,
+                        &site.call,
                         data.package,
                         &data.name.resolve(),
                         &data.param_defs,
@@ -964,9 +967,6 @@ impl Interpreter {
         };
         self.arm_rw_param_rebinds(cc, &rw_bindings);
         self.finish_call_capture(&args);
-        // The binding is done: the call site's `static_arg_types` must not
-        // reach a call the body makes through a route that publishes none.
-        self.static_call_args = crate::runtime::StaticCallSite::default();
 
         // Placeholder parameters (`{ $^x = ... }`) are readonly aliases in
         // Raku, just like ordinary non-rw scalar parameters. They use the

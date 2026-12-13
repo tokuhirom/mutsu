@@ -1023,6 +1023,7 @@ impl Interpreter {
                         &name,
                         args.clone(),
                         compiled_fns.unwrap_or(&CompiledFns::default()),
+                        &crate::runtime::call_site::CallSite::none(),
                     )
                 {
                     return result;
@@ -1202,6 +1203,7 @@ impl Interpreter {
                     name_sym.as_str(),
                     name_sym,
                     None,
+                    &site.call,
                 );
             }
             // A value call is never compile-time-diagnosable: keep a binding

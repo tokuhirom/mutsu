@@ -229,7 +229,14 @@ impl Interpreter {
             // Prefer the routine's own nested-sub table over the caller's
             // (ADR-0019 C6e-3c) — see `compile_and_call_function_def`.
             let fns = cf.compiled_fns.as_deref().unwrap_or(compiled_fns);
-            return self.call_compiled_function_named(cf, args, fns, pkg_sym, name_sym);
+            return self.call_compiled_function_named(
+                cf,
+                args,
+                fns,
+                pkg_sym,
+                name_sym,
+                &crate::runtime::call_site::CallSite::none(),
+            );
         }
         if let Some(native_result) = self.try_native_function(name_sym, &mut args) {
             return native_result;
@@ -253,6 +260,7 @@ impl Interpreter {
                     compiled_fns,
                     pkg_sym,
                     crate::symbol::Symbol::intern(name),
+                    &crate::runtime::call_site::CallSite::none(),
                 );
             }
             if crate::qualified::is_qualified(name_sym) {
@@ -296,9 +304,12 @@ impl Interpreter {
         // same compiled path for both call forms; falling through to
         // `call_function_fallback` tree-walks the body's `my` declarations and
         // merges them by name into the caller's env.
-        if let Some(result) =
-            self.vm_try_run_nontrivial_proto_body(name, args.clone(), compiled_fns)
-        {
+        if let Some(result) = self.vm_try_run_nontrivial_proto_body(
+            name,
+            args.clone(),
+            compiled_fns,
+            &crate::runtime::call_site::CallSite::none(),
+        ) {
             return result;
         }
         // CARRIER (EVAL/pseudo-package) vs TODO: compile to bytecode (else branch =
@@ -750,10 +761,25 @@ impl Interpreter {
             // to `is_positional_light_call_eligible` above) -- eligibility
             // has therefore already refused any `has_rw_positional_param`
             // routine, so this is never asked to alias anything.
-            self.call_compiled_function_positional_light(&cf, &args, fns, &name, def.name, None)
+            self.call_compiled_function_positional_light(
+                &cf,
+                &args,
+                fns,
+                &name,
+                def.name,
+                None,
+                &crate::runtime::call_site::CallSite::none(),
+            )
         } else {
             self.set_pending_call_arg_sources(arg_sources);
-            self.call_compiled_function_named(&cf, args, fns, def.package, def.name)
+            self.call_compiled_function_named(
+                &cf,
+                args,
+                fns,
+                def.package,
+                def.name,
+                &crate::runtime::call_site::CallSite::none(),
+            )
         };
 
         self.pop_samewith_context();
@@ -832,7 +858,14 @@ impl Interpreter {
         let fns = cf.compiled_fns.as_deref().unwrap_or(&empty_fns);
         // `def.package` / `def.name` are already interned: neither the `&str`
         // view nor a re-intern inside the callee is needed (#7766).
-        self.call_compiled_function_named(&cf, args, fns, def.package, def.name)
+        self.call_compiled_function_named(
+            &cf,
+            args,
+            fns,
+            def.package,
+            def.name,
+            &crate::runtime::call_site::CallSite::none(),
+        )
     }
 
     /// Check if a function name is handled by the interpreter's Rust code

@@ -13,6 +13,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         func_name: &str,
         func_name_sym: Symbol,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         self.call_compiled_function_light_spec(
             cf,
@@ -21,6 +22,7 @@ impl Interpreter {
             func_name,
             func_name_sym,
             None,
+            site,
         )
     }
 
@@ -38,6 +40,7 @@ impl Interpreter {
         func_name: &str,
         func_name_sym: Symbol,
         named_spec: Option<&crate::opcode::NamedArgsSpec>,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         // ADR-0100: refuse the call while there is still stack left to raise
         // with, so deep recursion becomes a catchable exception instead of a
@@ -51,6 +54,7 @@ impl Interpreter {
                 func_name,
                 func_name_sym,
                 named_spec,
+                site,
             )
         );
         // GC safepoint (§9.2a `call`): the light-call boundary skips
@@ -76,6 +80,7 @@ impl Interpreter {
                 compiled_fns,
                 pkg_sym,
                 func_name_sym,
+                site,
             );
         };
         let saved_unit = self.enter_compilation_unit(cf);
@@ -303,6 +308,7 @@ impl Interpreter {
                             let err = self.light_param_type_failure(pd, tc, &val, func_name);
                             bind_err = Some(self.enhance_binding_error_at_site(
                                 err,
+                                site,
                                 cf.package_sym(),
                                 func_name,
                                 &cf.param_defs,
@@ -375,6 +381,7 @@ impl Interpreter {
                         ));
                         bind_err = Some(self.enhance_binding_error_at_site(
                             err,
+                            site,
                             cf.package_sym(),
                             func_name,
                             &cf.param_defs,
@@ -432,6 +439,7 @@ impl Interpreter {
                     );
                     bind_err = Some(self.enhance_binding_error_at_site(
                         err,
+                        site,
                         cf.package_sym(),
                         func_name,
                         &cf.param_defs,
@@ -505,6 +513,7 @@ impl Interpreter {
                 let err = self.light_param_type_failure(pd, tc, &v, func_name);
                 bind_err = Some(self.enhance_binding_error_at_site(
                     err,
+                    site,
                     cf.package_sym(),
                     func_name,
                     &cf.param_defs,
@@ -570,6 +579,7 @@ impl Interpreter {
                     ));
                     bind_err = Some(self.enhance_binding_error_at_site(
                         err,
+                        site,
                         cf.package_sym(),
                         func_name,
                         &cf.param_defs,
@@ -647,7 +657,6 @@ impl Interpreter {
         }
         // The binding is done: the call site's `static_arg_types` must not
         // reach a call the body makes through a route that publishes none.
-        self.static_call_args = crate::runtime::StaticCallSite::default();
         // A slot-only parameter that was not mirrored into `env` is not recorded
         // here: a reader of this frame by name is reached through
         // `push_caller_env`, which copies the live frame's slot-only locals,

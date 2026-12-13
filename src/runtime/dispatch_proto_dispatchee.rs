@@ -490,6 +490,7 @@ impl Interpreter {
         let fns = cf.compiled_fns.as_deref().unwrap_or(&empty_fns);
         Some(self.call_compiled_function_positional_light_verified(
             &cf, args, fns, name, name_sym, None,
+            &crate::runtime::call_site::CallSite::none(),
         ))
     }
 

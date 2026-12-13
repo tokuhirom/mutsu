@@ -8,8 +8,17 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         fn_package: Symbol,
         fn_name: Symbol,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
-        self.call_compiled_function_named_in(cf, args, compiled_fns, fn_package, fn_name, None)
+        self.call_compiled_function_named_in(
+            cf,
+            args,
+            compiled_fns,
+            fn_package,
+            fn_name,
+            None,
+            site,
+        )
     }
 
     /// [`Self::call_compiled_function_named`] for a routine whose code object
@@ -26,6 +35,7 @@ impl Interpreter {
         fn_package: Symbol,
         fn_name: Symbol,
         activation: Option<&crate::env::Env>,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         let cache_key: Vec<Value> = if cf.is_cached {
             args.iter()
@@ -74,6 +84,7 @@ impl Interpreter {
                 compiled_fns,
                 (fn_package, fn_name),
                 activation,
+                site,
             )
         } else {
             let snapshot = self.snapshot_routine_registry();
@@ -84,6 +95,7 @@ impl Interpreter {
                 compiled_fns,
                 (fn_package, fn_name),
                 activation,
+                site,
             );
             // A closure literal created during the call may have escaped via a
             // side channel (e.g. handed to `.tap`) rather than the return

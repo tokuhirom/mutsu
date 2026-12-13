@@ -294,7 +294,6 @@ impl Interpreter {
         // provenance mask. Native variables must retain their source type
         // when this call boxes them for ordinary multi dispatch.
         let saved = std::mem::replace(&mut self.literal_native_args, call.native_args);
-        let saved_static = std::mem::take(&mut self.static_call_args);
         // Only an `is rw` parameter was handed a container, so only then do
         // the arguments need keeping for the read-back below.
         let kept = (rw_mask != 0).then(|| args.clone());
@@ -303,8 +302,15 @@ impl Interpreter {
                 // The sibling runs in this frame's declaring activation when
                 // this frame is a frame-lexical one (`TrFrame::activation`).
                 self.trir.pending_activation = frame.frame_lexical.then_some(frame.activation);
-                let r =
-                    self.call_frame_lexical_target(None, target, args, None, false, compiled_fns);
+                let r = self.call_frame_lexical_target(
+                    None,
+                    target,
+                    args,
+                    None,
+                    false,
+                    compiled_fns,
+                    &crate::runtime::call_site::CallSite::none(),
+                );
                 self.trir.pending_activation = None;
                 r
             }
@@ -339,7 +345,6 @@ impl Interpreter {
             }
         };
         self.literal_native_args = saved;
-        self.static_call_args = saved_static;
         // Read the containers back, so an `is rw` parameter's write lands in
         // this frame's slot -- also when the callee died after assigning it
         // (`try f($n)`): rakudo aliases the container, so the write stands.

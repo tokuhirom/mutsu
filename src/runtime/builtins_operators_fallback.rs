@@ -53,6 +53,7 @@ impl Interpreter {
         name: &str,
         args: &[Value],
         mut prefailed: Option<RuntimeError>,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         // The re-entrant (EVAL / embedded-block) twin of the VM-side increment
         // dispatch in `exec_call_func_op`: rank the native `++`/`--` candidate
@@ -755,6 +756,7 @@ impl Interpreter {
                         self.pop_samewith_context();
                         return Err(self.enhance_binding_error_at_site(
                             e,
+                            site,
                             def.package,
                             &def.name.resolve(),
                             &def.param_defs,
@@ -762,9 +764,6 @@ impl Interpreter {
                         ));
                     }
                 };
-            // The binding is done: the call site's `static_arg_types` must not
-            // reach a call the body makes through a route that publishes none.
-            self.static_call_args = crate::runtime::StaticCallSite::default();
             let sub_val = Value::make_sub_for_routine(
                 def.package,
                 def.name,

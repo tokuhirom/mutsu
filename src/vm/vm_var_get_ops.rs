@@ -228,7 +228,14 @@ impl Interpreter {
         if let Some(cf) = self.find_compiled_function(compiled_fns, name, name_sym, &[]) {
             let pkg_sym = self.current_package_sym();
             // Slice 6.3 step 2: precise env_dirty from the named-call merge.
-            self.call_compiled_function_named(cf, Vec::new(), compiled_fns, pkg_sym, name_sym)
+            self.call_compiled_function_named(
+                cf,
+                Vec::new(),
+                compiled_fns,
+                pkg_sym,
+                name_sym,
+                &crate::runtime::call_site::CallSite::none(),
+            )
         } else if let Some(def) = loan_env!(self, resolve_function_with_types(name, &[]))
             .ok()
             .flatten()
@@ -1027,6 +1034,7 @@ impl Interpreter {
                     compiled_fns,
                     def.package,
                     name_sym,
+                    &crate::runtime::call_site::CallSite::none(),
                 )?
             } else {
                 self.compile_and_call_function_def(&def, Vec::new(), compiled_fns)?
