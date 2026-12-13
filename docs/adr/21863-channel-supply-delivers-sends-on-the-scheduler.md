@@ -1,6 +1,6 @@
 # ADR-21863: A `Channel.Supply` tap receives later sends on the scheduler, not inside `send`
 
-- **Status**: Proposed
+- **Status**: Accepted (approved by the maintainer, 2026-12-13)
 - **Date**: 2026-12-13
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#21863](https://github.com/tokuhirom/mutsu/issues/21863) (REA dist Log::Any
