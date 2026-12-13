@@ -749,11 +749,20 @@ impl Interpreter {
             return None;
         }
         let (cur, key) = self.package_scope_lexical_key(name)?;
-        self.lexicals
-            .package_lexicals
-            .read()
-            .get(cur)
-            .and_then(|m| m.get(key.as_ref()).cloned())
+        let table = self.lexicals.package_lexicals.read();
+        // A closure made in a role method runs under the role's package, but
+        // the role body's lexicals it closes over are the composing class's
+        // copy, which the method itself reads (`role R { my @a; method m {
+        // @a.map({ @a.elems }) } }`, #21714). The closure's creator record
+        // names that class as `?CLASS` beside the role as `?ROLE`.
+        if let Some(fixtures) = self.frame_fixtures()
+            && fixtures.role.is_some_and(|role| role.as_str() == cur)
+            && let Some(ValueView::Package(class)) = fixtures.class.as_ref().map(Value::view)
+            && let Some(value) = table.get(class.as_str()).and_then(|m| m.get(key.as_ref()))
+        {
+            return Some(value.clone());
+        }
+        table.get(cur).and_then(|m| m.get(key.as_ref()).cloned())
     }
 
     /// The package and the store key [`Self::package_scope_lexical`] looks
