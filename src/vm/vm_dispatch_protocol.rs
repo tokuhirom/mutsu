@@ -16,7 +16,7 @@
 
 use super::*;
 use crate::symbol::Symbol;
-use crate::vm::vm_call_method_ops::{
+use crate::vm::vm_protocol_verdicts::{
     NilPredispatchVerdict, nil_dispatch_absorbs, nil_predispatch_verdict,
 };
 

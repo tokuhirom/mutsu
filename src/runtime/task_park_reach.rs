@@ -226,7 +226,7 @@ impl Interpreter {
         name_idx: u32,
         name: &str,
     ) -> Option<Vec<Arc<CompiledFunction>>> {
-        if cc.lexical_routine(cc.const_sym(name_idx)).is_some() {
+        if cc.lexical_routine_at(name_idx).is_some() {
             return None;
         }
         // A deferred registration has no body to walk yet (ADR-21203): its

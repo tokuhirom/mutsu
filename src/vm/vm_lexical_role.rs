@@ -38,6 +38,18 @@ impl Interpreter {
         if let Some(storage) = self.lexical_role_continuation(qualified) {
             return (storage, true);
         }
+        // A `my role R { }` completes a package-scoped stub `role R { ... }`
+        // of the same package, as a `my class` completes a class stub
+        // (Build::Graph's `role Plugin { ... }` / `my role Plugin`, #21778).
+        if is_my_scoped
+            && self
+                .registry()
+                .roles
+                .get(qualified)
+                .is_some_and(|existing| existing.is_stub_role)
+        {
+            return (qualified.to_string(), false);
+        }
         let written_compound = has_source_compound_name
             || (crate::qualified::is_qualified(Symbol::intern(name))
                 && !crate::qualified::is_inside_package(

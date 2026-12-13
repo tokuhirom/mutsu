@@ -8,10 +8,6 @@ pub(crate) mod cclass;
 pub(crate) mod collation;
 pub(crate) mod comb;
 pub(crate) mod cross_product;
-#[cfg(test)]
-#[path = "emoji_name_gen.rs"]
-mod emoji_name_gen;
-pub(crate) mod emoji_name_table;
 mod functions;
 pub(crate) mod grapheme_index;
 pub(crate) mod iterator_construct;
@@ -55,13 +51,7 @@ pub(crate) use crate::ucd::normalize::nfc;
 // the `#[path]` form so `check-panic-surface` excludes them -- their
 // `expect`/`panic!` calls are test scaffolding, where failing loudly is the
 // correct behaviour, and should not consume the production panic budget.
-pub(crate) mod unicode_name;
-pub(crate) mod unicode_name_alias_table;
-mod unicode_name_data;
-#[cfg(test)]
-#[path = "unicode_name_gen.rs"]
-mod unicode_name_gen;
-pub(crate) mod unicode_named_sequence_table;
+pub(crate) use crate::ucd::unicode_name;
 pub(crate) mod unicode_prop_class;
 pub(crate) mod unicode_script;
 mod unicode_script_data;

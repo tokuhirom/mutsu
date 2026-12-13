@@ -136,6 +136,17 @@ impl Interpreter {
         file: &str,
         package_hint: Option<&str>,
     ) -> Result<(), RuntimeError> {
+        // `require 'file'` is `$*REPO.load($file.IO)`: a repository class of
+        // the program at the head of the chain answers it itself (it may read
+        // the file from an archive), passing what it does not hold down the
+        // chain.
+        if let Some(super::repo_chain::RepoLink::User(repo)) =
+            self.repo_chain_links().into_iter().next()
+        {
+            let io_path = self.make_io_path_instance(file);
+            self.call_method_with_values(repo, "load", vec![io_path])?;
+            return Ok(());
+        }
         let path = self
             .resolve_require_file_path(file)
             .ok_or_else(|| self.module_not_found(file))?;
@@ -682,6 +693,17 @@ impl Interpreter {
                 };
                 return Some((value, RequiredKey::Routine));
             }
+            // A unit `CompUnit::Loader.load-source` ran keeps its lexical
+            // `is export` routines only in its export package, where rakudo's
+            // `require` reads them.
+            if let Some(value) = Self::stash_entries(
+                &self.package_stash_value_ref(&format!("{module}::EXPORT::DEFAULT")),
+            )
+            .into_iter()
+            .find_map(|(key, value)| (key == symbol).then_some(value))
+            {
+                return Some((value, RequiredKey::Routine));
+            }
             // A package-less module declares its routines in GLOBAL.
             let global = Symbol::intern(&format!("GLOBAL::{name}"));
             return self
@@ -857,7 +879,7 @@ impl Interpreter {
         imports: &[String],
         set: Symbol,
     ) -> Result<(), RuntimeError> {
-        let mut values = HashMap::new();
+        let mut values = rustc_hash::FxHashMap::default();
         let mut missing = Vec::new();
         for symbol in imports {
             match self.required_symbol_materialized(module, symbol) {

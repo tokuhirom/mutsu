@@ -23,7 +23,7 @@ const MAX_HANDLES_NESTING: usize = 64;
 /// forwards the matching names, `*` forwards every unknown method, and a
 /// `Positional` (itemized or not) contributes each of its elements.
 // Cost: O(n), n = elements of the (possibly nested) value.
-fn handle_specs_from_value(
+pub(crate) fn handle_specs_from_value(
     value: &Value,
     depth: usize,
     out: &mut Vec<HandleSpec>,
@@ -35,6 +35,9 @@ fn handle_specs_from_value(
     }
     match value.view() {
         ValueView::VarRef { value, .. } => handle_specs_from_value(value, depth + 1, out)?,
+        // An itemized pair is still a pair: the colon pairs of a `«...»` word
+        // list come itemized (`handles«fg :bg-pattern<pattern>»`).
+        ValueView::Scalar(inner) => handle_specs_from_value(inner, depth + 1, out)?,
         ValueView::Whatever => out.push(HandleSpec::Wildcard),
         ValueView::Pair(key, target) => out.push(HandleSpec::Rename {
             exposed: key.to_string(),

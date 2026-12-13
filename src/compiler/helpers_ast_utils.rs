@@ -522,8 +522,8 @@ impl Compiler {
             // without this, this plan's `compiled_routine_keys` stays empty
             // forever (ADR-0019 C6e-3c: `CompiledSubDeclPlan` no longer has
             // an AST body to fall back to when that happens).
-            if let Some(fp) = self.code.sub_decl_plan_fingerprint(idx) {
-                self.hoisted_sub_plans.push((name, fp, idx));
+            if let Some(key) = Self::sub_decl_site_key(decl) {
+                self.hoisted_sub_plans.push((name, key, idx));
             }
         }
     }
@@ -638,6 +638,9 @@ impl Compiler {
     }
 
     pub(super) fn hoist_sub_decls(&mut self, stmts: &[Stmt], lexical_hoist: bool) {
+        if lexical_hoist {
+            self.begin_block_lexical_routines(stmts);
+        }
         self.seed_user_listop_shadows(stmts);
         // Every scope entry that hoists its routines also declares the
         // placeholders of its statically named `require`s (see
@@ -755,10 +758,41 @@ impl Compiler {
         // same declaration can hand it the bytecode it compiles (see
         // `Compiler::hoisted_sub_plans`).
         if let Stmt::SubDecl { name, .. } = stmt
-            && let Some(fp) = self.code.sub_decl_plan_fingerprint(idx)
+            && let Some(key) = Self::sub_decl_site_key(stmt)
         {
-            self.hoisted_sub_plans.push((*name, fp, idx));
+            self.hoisted_sub_plans.push((*name, key, idx));
         }
+    }
+
+    /// The key pairing a declaration's hoist-pass plan with its source-order
+    /// compile (`hoisted_sub_plans`): the registration fingerprint of the
+    /// declaration as written. The plans' own fingerprints hash the parameter
+    /// types after `constant` type aliases are resolved, and the source order
+    /// can resolve an alias the hoist pass had not seen yet (#21926). `None` for a declaration with a
+    /// computed name, which has no fingerprint.
+    // Cost: O(n), n = the declaration's signature and body size (one hash).
+    pub(super) fn sub_decl_site_key(stmt: &Stmt) -> Option<u64> {
+        let Stmt::SubDecl {
+            name_expr: None,
+            params,
+            param_defs,
+            body,
+            return_type,
+            multi,
+            is_rw,
+            is_raw,
+            ..
+        } = stmt
+        else {
+            return None;
+        };
+        Some(crate::ast::sub_registration_fingerprint_from(
+            crate::ast::function_body_fingerprint(params, param_defs, body),
+            return_type.as_ref(),
+            *multi,
+            *is_rw,
+            *is_raw,
+        ))
     }
 
     /// Hoist `my TYPE $var;` type constraints: emit `SetVarType` for every
@@ -1163,7 +1197,7 @@ impl Compiler {
                 ..
             } => {
                 let decl_id = *decl_id;
-                *body = Self::type_decl_shell_body(body);
+                *body = Self::type_decl_shell_body(body, nested);
                 // A nested shell is the compile-time declaration: it applies
                 // the user traits, once (#12708).
                 if !nested {
@@ -1232,7 +1266,7 @@ impl Compiler {
     /// (`our`/`my`-scoped) attributes with initializers are dropped too — their
     /// initializer is evaluated eagerly at registration and may depend on
     /// mainline state.
-    fn type_decl_shell_body(body: &[Stmt]) -> Vec<Stmt> {
+    fn type_decl_shell_body(body: &[Stmt], nested: bool) -> Vec<Stmt> {
         let mut shell = Vec::new();
         for s in body {
             match s {
@@ -1247,7 +1281,9 @@ impl Compiler {
                         continue;
                     }
                     let mut d = s.clone();
-                    if let Stmt::HasDecl { unknown_traits, .. } = &mut d {
+                    // A nested shell is the compile-time declaration: it runs
+                    // the attribute traits, once (#21944).
+                    if !nested && let Stmt::HasDecl { unknown_traits, .. } = &mut d {
                         unknown_traits.clear();
                     }
                     shell.push(d);
@@ -1270,7 +1306,7 @@ impl Compiler {
                 crate::ast::sequence!(inner) => {
                     // `has ($a, $b)` list form arrives as a SyntheticBlock of
                     // HasDecls; keep the declaration subset of it.
-                    let inner_shell = Self::type_decl_shell_body(inner);
+                    let inner_shell = Self::type_decl_shell_body(inner, nested);
                     if !inner_shell.is_empty() {
                         shell.push(Stmt::SyntheticBlock(inner_shell));
                     }
