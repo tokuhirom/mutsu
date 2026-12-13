@@ -160,6 +160,12 @@ impl Interpreter {
         } else {
             // An alias is declared under a plain identifier, and a spelling
             // nobody interned cannot be bound to anything.
+            // A native type's own name (`num`, `str`, `int32`) is the type
+            // itself, never an alias of its boxed counterpart: rewriting
+            // `multi f(num $x)` to `Num` merged it with `multi f(Num $x)`.
+            if crate::native_types::is_native_type_name(base) {
+                return None;
+            }
             let sym = crate::symbol::Symbol::lookup(base)?;
             if crate::qualified::is_qualified(sym) {
                 return None;
