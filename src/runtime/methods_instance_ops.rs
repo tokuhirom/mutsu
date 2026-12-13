@@ -1511,9 +1511,15 @@ impl Interpreter {
                 }
                 return Err(make_method_not_found_error(pm_name, &name.resolve(), true));
             }
-            // Package (type object) dispatch -- check user-defined methods
-            if self.grammar_has_user_method(&name.resolve(), method)
-                || self.package_has_applicable_user_method(&target, method, &args)?
+            // Package (type object) dispatch -- check user-defined methods.
+            // Not while a no-match of the user's candidates is running the
+            // built-in on this very type object (`run_core_type_builtin`):
+            // `class D { multi method Str(D:D:) }; D.Str` reaches `Mu.Str`
+            // there, and re-entering the user candidates would only repeat
+            // the no-match.
+            if !self.native_base_bypass_hit(&target, crate::symbol::Symbol::intern(method))
+                && (self.grammar_has_user_method(&name.resolve(), method)
+                    || self.package_has_applicable_user_method(&target, method, &args)?)
             {
                 // ADR-0019 F6: VM-level direct-dispatch path first (see
                 // `try_dispatch_compiled_method_direct`'s doc comment).

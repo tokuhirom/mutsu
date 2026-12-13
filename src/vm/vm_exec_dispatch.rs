@@ -3138,10 +3138,11 @@ impl Interpreter {
                 self.stack.push(Self::bind_index_marker(value, sources));
                 *ip += 1;
             }
-            // Cost: O(1).
+            // Cost: O(1); a sunk `$s<>;` adds the pull of the Seq's source.
             OpCode::DeitemizeZen => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 self.stack.push(Self::zen_slice_value(val));
+                self.sink_decontainerized_seq_statement(code, *ip)?;
                 *ip += 1;
             }
             // Cost: O(1) for a typed/contained aggregate; otherwise one `.list` method call.

@@ -301,9 +301,8 @@ fn jit_upgrade_threshold() -> u32 {
     })
 }
 
-/// `JitCodeState::calls` once the chunk is in its final tier: no more counting.
 #[cfg(feature = "jit")]
-const JIT_CALLS_SETTLED: u32 = u32::MAX;
+use super::vm_jit_call_count::{JIT_CALLS_SETTLED, count_call};
 
 /// Try to run a function body natively. Returns `None` when the body must run
 /// on the interpreter (JIT off / still cold / bailout chunk); `Some(result)`
@@ -324,7 +323,9 @@ pub(crate) fn try_enter(
     }
     let entry = code.jit.entry.load(Ordering::Acquire);
     let f: JitEntryFn = if entry == 0 {
-        let calls = code.jit.calls.fetch_add(1, Ordering::Relaxed) + 1;
+        // `None`: another thread settled the chunk and is publishing its
+        // entry; this call runs on the interpreter.
+        let calls = count_call(&code.jit.calls)?;
         if calls < jit_threshold() {
             return None;
         }
@@ -360,22 +361,21 @@ pub(crate) fn try_enter(
         return None;
     } else {
         // A fast-tier entry still counts its calls until it moves up.
-        let upgraded = if code.jit.calls.load(Ordering::Relaxed) != JIT_CALLS_SETTLED
-            && code.jit.calls.fetch_add(1, Ordering::Relaxed) + 1 >= jit_upgrade_threshold()
-        {
-            code.jit.calls.store(JIT_CALLS_SETTLED, Ordering::Relaxed);
-            super::vm_jit_compile::compile_chunk_in(
-                code,
-                &interp.jit_site_arms(code, 0, code.ops.len()),
-                super::vm_jit_engine::Tier::Speed,
-            )
-            .inspect(|f| {
-                code.jit.entry.store(*f as usize as u64, Ordering::Release);
-                crate::vm::vm_stats::record_jit_compile();
-            })
-        } else {
-            None
-        };
+        let upgraded =
+            if count_call(&code.jit.calls).is_some_and(|calls| calls >= jit_upgrade_threshold()) {
+                code.jit.calls.store(JIT_CALLS_SETTLED, Ordering::Relaxed);
+                super::vm_jit_compile::compile_chunk_in(
+                    code,
+                    &interp.jit_site_arms(code, 0, code.ops.len()),
+                    super::vm_jit_engine::Tier::Speed,
+                )
+                .inspect(|f| {
+                    code.jit.entry.store(*f as usize as u64, Ordering::Release);
+                    crate::vm::vm_stats::record_jit_compile();
+                })
+            } else {
+                None
+            };
         // The entry word only ever transitions 0 -> fn-pointer (a fast-tier
         // one, then possibly its speed-tier recompile; never back), and the
         // pointee is a finalized function in the leaked JIT module, so

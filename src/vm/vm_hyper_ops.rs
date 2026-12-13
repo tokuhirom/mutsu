@@ -314,6 +314,10 @@ impl Interpreter {
         // (`X::Multi::Ambiguous`); against a plain scalar it expands as its `.list`.
         let from_positional_object = self.is_positional_non_iterable_instance(&left)
             || self.is_positional_non_iterable_instance(&right);
+        // A `Buf`/`Blob` operand rebuilds the result with its own type (#21538).
+        let buf_class = crate::value::value_buf::buf_hyper_operand(&left)
+            .or_else(|| crate::value::value_buf::buf_hyper_operand(&right))
+            .map(|(class, _)| class);
         let (left, right) = self.hyper_positional_instance_operands(left, right)?;
         let left_itemized = Self::is_itemized_operand(&left);
         let right_itemized = Self::is_itemized_operand(&right);
@@ -392,6 +396,12 @@ impl Interpreter {
             _ => (left, right),
         };
         let result = self.hyper_op_pair(op_shape.as_ref(), &left, &right, dwim_left, dwim_right)?;
+        if let Some(class) = buf_class {
+            let items = crate::runtime::value_to_list(&result);
+            self.stack
+                .push(crate::value::value_buf::buf_hyper_result(class, items));
+            return Ok(());
+        }
         // The result inherits the itemization of the operand that donated its
         // structure (the left when listy, else the right): raku renders
         // `($a >>+<< (2,4,6)).raku` as `$(3, 6, 9)` for an itemized `$a`.

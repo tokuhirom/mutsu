@@ -1146,6 +1146,7 @@ mod expr_ops;
 mod expr_postfix;
 mod expr_routine_literal;
 mod expr_unary;
+mod for_multi_slot;
 pub(crate) mod for_topic_alias;
 mod for_topic_mirror;
 mod frame_lexical_ast_scan;
@@ -2006,6 +2007,8 @@ pub(crate) struct Compiler {
     /// `$` parameters of the routine being compiled that bind WITHOUT a Scalar
     /// container ([`crate::vm::ScalarParamBind::Decont`], e.g. `Positional
     /// $x`), so `for $x` iterates and `my @a = $x` flattens the bound value.
+    /// An `is raw` `$` parameter is here too: it binds the argument as passed,
+    /// so the value's own itemization (a Scalar argument's item) decides.
     /// A body `my $x` re-declaration removes the name (see the `VarDecl` arm).
     decont_scalar_params: std::collections::HashSet<String>,
     /// READONLY `$` parameters of the routine being compiled (no `is rw` /
@@ -5559,9 +5562,18 @@ impl Compiler {
     /// [`Self::decont_scalar_params`] (see [`crate::vm::ScalarParamBind`]).
     fn note_decont_scalar_params(&mut self, param_defs: &[crate::ast::ParamDef]) {
         for pd in param_defs {
+            // An `is raw` `$` parameter binds the argument itself (#21427):
+            // a Scalar argument keeps its item, but an Array, Range, Seq or
+            // Set argument has no Scalar around it, so the bound value's own
+            // itemization decides, as for a decontainerizing bind.
+            let raw_scalar = !pd.sigilless
+                && !pd.is_invocant
+                && !pd.name.starts_with(['@', '%', '&'])
+                && pd.traits.iter().any(|t| t == "raw");
             if !pd.name.is_empty()
-                && crate::runtime::Interpreter::scalar_param_bind(pd)
-                    == crate::vm::ScalarParamBind::Decont
+                && (raw_scalar
+                    || crate::runtime::Interpreter::scalar_param_bind(pd)
+                        == crate::vm::ScalarParamBind::Decont)
             {
                 self.decont_scalar_params.insert(pd.name.clone());
             }

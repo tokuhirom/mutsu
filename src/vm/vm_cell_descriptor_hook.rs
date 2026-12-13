@@ -157,9 +157,16 @@ impl Interpreter {
         else {
             return;
         };
-        let ValueView::ContainerRef(source) = static_cell.view() else {
+        let ValueView::ContainerRef(bound) = static_cell.view() else {
             return;
         };
+        // A closure that captures the static cell after the prologue rebound
+        // it (the lifted trait body binds the cell to the container the
+        // parse-time trait hooked) reads it through a binding cell
+        // (`Self::binding_cell_of`, #9207): the descriptor is on the container
+        // at the end of that chain (#21532).
+        let source = Self::value_cell_of(&bound);
+        let static_value_cell = Value::container_ref(source.clone());
         if !source.may_have_side_edges() {
             return;
         }
@@ -169,8 +176,13 @@ impl Interpreter {
         // The variable's own cell: the slot's, or the one its env binding
         // already holds (a closure's capture reads that one); never the
         // static cell it was copied from.
-        let own_cell =
-            |v: Option<Value>| v.filter(|v| v.is_container_ref() && !v.same_binding(&static_cell));
+        let own_cell = |v: Option<Value>| {
+            v.filter(|v| {
+                v.is_container_ref()
+                    && !v.same_binding(&static_cell)
+                    && !v.same_binding(&static_value_cell)
+            })
+        };
         let current = self.read_local_slot_or_name(code, slot, name);
         let celled = match own_cell(current.clone())
             .or_else(|| own_cell(self.env().get(name).cloned()))

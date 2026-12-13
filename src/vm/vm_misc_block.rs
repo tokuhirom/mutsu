@@ -315,9 +315,7 @@ impl Interpreter {
                 // SAFETY: aliased in-place element edit of the live array (see
                 // `gc_contents_mut`); `decont` never re-enters the interpreter.
                 unsafe { crate::value::gc_contents_mut(&arc_vec) }
-                    .live_mut()
-                    .iter_mut()
-                    .for_each(decont);
+                    .rewrite_items_raw(|_, item| decont(item));
                 snapshot
             }
             ValueView::Hash(arc_map) => {

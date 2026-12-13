@@ -603,6 +603,7 @@ pub(crate) use gather_origin::GatherOrigin;
 pub(crate) mod ancestor_stack;
 pub(crate) mod array_coerce;
 mod array_data_ops;
+mod array_elem_assign;
 mod array_holes;
 mod array_nil_store;
 pub(crate) use array_nil_store::{NativeNilStore, NativeNilStoreOp, native_store_refuses};
@@ -707,8 +708,10 @@ pub(crate) mod numeric_payload;
 mod param_copy;
 pub(crate) mod routine_cell;
 pub(crate) mod routine_context_handle;
-pub(crate) use routine_cell::{RoutineCell, RoutinePrototype};
+pub(crate) mod routine_prototype;
+pub(crate) use routine_cell::RoutineCell;
 pub(crate) use routine_context_handle::RoutineContextHandle;
+pub(crate) use routine_prototype::RoutinePrototype;
 mod quanthash_store;
 pub(crate) mod raku_repr;
 mod rakuast_arg_list;
@@ -833,7 +836,7 @@ pub(crate) use method_site::MethodSiteCaches;
 pub(in crate::value) use nanbox::NanBox;
 use native_backing::NativeBacking;
 pub(crate) use seq_body::{
-    MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken, SeqView, seq_method_pulls_one,
+    MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken, SeqView,
 };
 pub(crate) use type_decl_site::TypeDeclSiteCaches;
 

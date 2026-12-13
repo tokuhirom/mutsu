@@ -54,7 +54,7 @@ mod hyper;
 mod inplace;
 mod raw;
 mod slice;
-pub(crate) use hyper::buf_from_hyper_results;
+pub(crate) use hyper::{buf_from_hyper_results, buf_hyper_operand, buf_hyper_result};
 pub(crate) use inplace::{
     buf_storage_as, buf_target, install_empty_storage, pop_buf_elem, set_buf_elem, shift_buf_elem,
     with_buf_storage_mut,

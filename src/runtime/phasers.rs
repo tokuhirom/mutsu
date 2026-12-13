@@ -223,7 +223,9 @@ fn flatten_synthetic_blocks(stmts: &mut Vec<Stmt>) {
                 stmts.extend(rest);
             }
             // The other sequences: the typed bind groups took their arm above.
-            Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner) => stmts.extend(inner),
+            Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner) | Stmt::GroupDecl(inner) => {
+                stmts.extend(inner)
+            }
             other => stmts.push(other),
         }
     }

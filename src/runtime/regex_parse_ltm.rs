@@ -60,6 +60,14 @@ fn lower_static_execution_pattern(pattern: &str) -> Option<RegexPattern> {
         return None;
     }
     let (ratchet, ignore_case, ignore_mark, source) = static_execution_policy(pattern)?;
+    // `lower_execution` declines every bare `<name>` / `<.name>` subrule, so
+    // building the tree for such a pattern is work thrown away before the
+    // established parser runs anyway. Nearly every grammar rule body is one,
+    // and the tree parse runs each subrule's argument text through the full
+    // expression parser (#17640).
+    if super::regex_bare_subrule_scan::has_bare_subrule_call(source) {
+        return None;
+    }
     let tree = RegexTree::parse_static(source, false)?;
     tree.lower_execution(ratchet, ignore_case, ignore_mark)
 }

@@ -341,7 +341,7 @@ impl Interpreter {
     ///
     /// Also truncates further side-channel stacks that are pushed/popped
     /// separately from `call_frames` and would otherwise leak the same way:
-    /// `caller_env_stack`/`callframe_stack` (pushed by `push_caller_env`,
+    /// `callframe_stack` (pushed by `push_caller_env`,
     /// popped by `pop_caller_env`/`pop_caller_env_with_writeback` -- the
     /// `CALLER::`/backtrace machinery) back to `entry_caller_env_depth`,
     /// `let_saves` (the `let`/`temp` restore-on-exit log) back to

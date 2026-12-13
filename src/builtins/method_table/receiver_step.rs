@@ -404,6 +404,15 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
     if method == "gist" && has_role() && super::gist_str::gist_is_its_str(inner) {
         return Some(MixinStep::Decline);
     }
+    // A role mixed into a type object (`(Int but R).Str`) is still a type
+    // object, whose string-context warning names the composed type; only the
+    // interpreter's mixin dispatch knows that name (#20654).
+    if matches!(method, "Str" | "Stringy")
+        && has_role()
+        && matches!(inner.as_ref().view(), ValueView::Package(_))
+    {
+        return Some(MixinStep::Decline);
+    }
     // A Set/Bag/Mix names its own type in `.raku` and `.gist`, so a `but`-mixed
     // one names the role with it (`Set+{R}.new("a")`, `Set+{R}(a)`); only the
     // wrapper knows the mixed name.

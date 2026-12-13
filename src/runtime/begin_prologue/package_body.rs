@@ -172,13 +172,15 @@ fn split_body_stmt(stmt: Stmt, decls: &mut Vec<Stmt>, runtime: &mut Vec<Stmt>) {
                 None => decls.push(stmt),
             }
         }
-        // A group declaration `my ($a, @b);` splits member by member.
-        Stmt::SyntheticBlock(inner) if crate::ast::is_group_declaration(&inner) => {
-            for member in inner {
-                split_body_stmt(member, decls, runtime);
-            }
-        }
         Stmt::ClassDecl { .. } | Stmt::Package { .. } | crate::ast::sequence!(_) => {
+            // A group declaration `my ($a, @b);` splits member by member.
+            let mut stmt = stmt;
+            if let Some(members) = crate::ast::signature_decl::take_declared_one_by_one(&mut stmt) {
+                for member in members {
+                    split_body_stmt(member, decls, runtime);
+                }
+                return;
+            }
             let (decl, decl_runtime) = split_package_decl(stmt);
             decls.push(decl);
             runtime.extend(decl_runtime);
@@ -205,8 +207,8 @@ fn has_runtime_part(stmt: &Stmt) -> bool {
         }
         // Mirrors `split_body_stmt`: a group declaration splits member by
         // member, and any other block only splits the types it declares.
-        Stmt::SyntheticBlock(inner) if crate::ast::is_group_declaration(inner) => {
-            inner.iter().any(has_runtime_part)
+        stmt if let Some(members) = crate::ast::signature_decl::declared_one_by_one(stmt) => {
+            members.iter().any(has_runtime_part)
         }
         Stmt::SyntheticBlock(inner) => inner.iter().any(|s| {
             matches!(s, Stmt::ClassDecl { .. } | Stmt::Package { .. }) && has_runtime_part(s)

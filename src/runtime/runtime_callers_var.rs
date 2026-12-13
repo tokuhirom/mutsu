@@ -28,7 +28,7 @@ impl Interpreter {
             // that has the name answers; one that is not dynamic is a Failure
             // of `X::Symbol::NotDynamic` (`CALLER::` still throws
             // `X::Caller::NotDynamic`).
-            for depth in depth..=self.caller_env_stack.len() {
+            for depth in depth..=self.callframe_stack.len() {
                 match self.caller_frame_var(name, depth, false, true) {
                     Ok(Some(found)) => return Ok(found),
                     Ok(None) => {}
@@ -45,7 +45,7 @@ impl Interpreter {
             }
             return Ok(Value::NIL);
         }
-        let stack_len = self.caller_env_stack.len();
+        let stack_len = self.callframe_stack.len();
         if depth == 0 || depth > stack_len {
             // The program's mainline has no caller pad to walk, but its scope
             // still holds the routines it declares and imports.
@@ -56,14 +56,14 @@ impl Interpreter {
             }
             return Ok(Value::NIL);
         }
-        // caller_env_stack[stack_len - depth] is the depth-th caller (depth 1 =
+        // callframe_stack[stack_len - depth] is the depth-th caller (depth 1 =
         // the immediate caller at the top); older callers are at lower indices.
         // Cascade from there toward index 0.
         // A lexical routine (`&name`) needs no `is dynamic`: the caller pads
         // are searched for the routine itself, and a routine declared in a
         // caller's compilation unit (not bound in its env) resolves by name.
         let is_routine = name.starts_with('&');
-        for env in self.caller_env_stack[..=stack_len - depth].iter().rev() {
+        for env in self.caller_envs().take(stack_len - depth + 1).rev() {
             // A routine is a lexical: it is found where the caller's own scope
             // binds it, following that frame's static link, not through the
             // frames that called it (an import bound in the importer's env is

@@ -50,6 +50,51 @@ impl ArrayData {
         self.truncate(0);
     }
 
+    /// Rewrite every live element in place: `f(index, slot)` puts back a
+    /// value that is already an element value (a deep copy of the row, a
+    /// decontainerized slot, a cell boxing it), so no `Nil` decay applies.
+    // Cost: O(e) calls of `f`, e = live elements.
+    pub(crate) fn rewrite_items_raw(&mut self, mut f: impl FnMut(usize, &mut Value)) {
+        for (i, slot) in self.live_mut().iter_mut().enumerate() {
+            f(i, slot);
+        }
+    }
+
+    /// Put `value` into the existing slot `i` without `Nil` decay and return
+    /// what was there: a bind, a cell promotion, a hole marker, a rebuilt
+    /// row, an nqp slot write. Panics past the end, as indexing does.
+    // Cost: O(1).
+    pub(crate) fn replace_elem_raw(&mut self, i: usize, value: Value) -> Value {
+        std::mem::replace(&mut self.live_mut()[i], value)
+    }
+
+    /// The slot `i`, for a writer that descends into the element (a row of a
+    /// multidimensional write or delete) rather than storing into it.
+    /// `None` past the end.
+    // Cost: O(1).
+    pub(crate) fn elem_slot_raw(&mut self, i: usize) -> Option<&mut Value> {
+        self.live_mut().get_mut(i)
+    }
+
+    /// Store `value` into the existing slot `i` through the element's bound
+    /// cell, if it has one (`Value::assign_element_slot`), without `Nil`
+    /// decay: for a writer whose value is already decayed or checked.
+    /// Panics past the end, as indexing does.
+    // Cost: O(1).
+    pub(crate) fn assign_elem_through_raw(&mut self, i: usize, value: Value) {
+        Value::assign_element_slot(&mut self.live_mut()[i], value);
+    }
+
+    /// Hand the whole element vector to `edit`, an editor that is not an
+    /// element store: an nqp list op (`push`/`pop`/`shift`/`bindpos` on a
+    /// list's slots, whose `Nil` is Rakudo-legal) or the native address table
+    /// of a `CArray`. The caller keeps the hole record in step.
+    // Cost: as `items_mut` (O(1), or O(e) to compact a pending front offset),
+    // plus `edit`.
+    pub(crate) fn edit_items_raw<R>(&mut self, edit: impl FnOnce(&mut Vec<Value>) -> R) -> R {
+        edit(self.items_mut())
+    }
+
     /// The element vector, for a slot-level writer that must not decay `Nil`
     /// (nqp ops, binding, cell promotion). Every use outside `src/value/` is
     /// counted by `scripts/check-array-writes.sh`.

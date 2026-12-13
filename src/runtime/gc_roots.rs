@@ -149,7 +149,7 @@ impl Interpreter {
         for code in self.attached_leave_phasers() {
             visitor.visit_value(code);
         }
-        for env in &self.caller_env_stack {
+        for env in self.caller_envs() {
             env.visit_values(visitor);
         }
         // ADR-0078: `all_frames()`, not the `Deref` window — the window is the
@@ -220,6 +220,9 @@ impl Interpreter {
                 for (_, v) in cell.wrappers().unwrap_or_default() {
                     visitor.visit_value(&v);
                 }
+                if let Some(kept) = cell.do_call_target() {
+                    visitor.visit_value(&kept);
+                }
             }
             for kept in wraps.handle_routines.values() {
                 visitor.visit_value(kept);
@@ -249,6 +252,9 @@ impl Interpreter {
             for cell in cells {
                 for (_, v) in cell.wrappers().unwrap_or_default() {
                     visitor.visit_value(&v);
+                }
+                if let Some(kept) = cell.do_call_target() {
+                    visitor.visit_value(&kept);
                 }
             }
         }

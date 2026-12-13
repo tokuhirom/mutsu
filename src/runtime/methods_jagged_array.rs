@@ -252,7 +252,7 @@ impl Interpreter {
         target.with_array_mut(|items, _| {
             let items = crate::value::gc_data_mut(items);
             items.extend(new_rows);
-            if let Some(row) = items.live_mut().get_mut(i) {
+            if let Some(row) = items.elem_slot_raw(i) {
                 result = self.prepare_jagged_level(
                     row,
                     &shape[1..],

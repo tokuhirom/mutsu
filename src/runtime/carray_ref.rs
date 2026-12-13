@@ -153,7 +153,7 @@ fn table_set(attrs: &InstanceAttrs, key: Symbol, idx: usize, val: Value) {
                 // interpreter, and the read guard covers only the attribute
                 // map, which is not what is being mutated.
                 let data = unsafe { crate::value::gc_contents_mut(&items) };
-                put(data.items_raw_mut());
+                data.edit_items_raw(put);
                 return;
             }
             Some(ValueView::Array(items, _)) => items.to_vec(),

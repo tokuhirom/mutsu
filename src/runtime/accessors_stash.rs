@@ -540,7 +540,6 @@ impl Interpreter {
     // Cost: O(s), s = symbols of the stash (the lookup copies no value).
     pub(crate) fn stash_package_at_key(
         &mut self,
-        code: &CompiledCode,
         stash: &Value,
         key: &str,
     ) -> Result<Value, RuntimeError> {
@@ -570,16 +569,22 @@ impl Interpreter {
             "new_type",
             vec![Value::pair("name".to_string(), Value::str(name))],
         )?;
-        self.bind_stash_key(code, stash, key, minted.clone(), None)?;
+        self.bind_stash_key(None, stash, key, minted.clone(), None)?;
         Ok(minted)
     }
 
     /// Bind a key in a `Stash` to a new container.  Caller stashes replace the
     /// binding in the addressed lexical pad; package stashes install the symbol
     /// under its fully-qualified environment/`our` name.
+    ///
+    /// `source_name` is the variable the value was read from (`:=`'s
+    /// source), whose container the binding shares; `code` is the frame that
+    /// holds it, whose slot is updated too. A call without a frame (the
+    /// `Stash.BIND-KEY` row's fallback, ADR-21132 D1) passes neither and binds
+    /// the value.
     pub(crate) fn bind_stash_key(
         &mut self,
-        code: &CompiledCode,
+        code: Option<&CompiledCode>,
         stash: &Value,
         raw_key: &str,
         value: Value,
@@ -624,7 +629,9 @@ impl Interpreter {
             } else {
                 let cell = value.clone().into_container_ref();
                 self.set_env_with_main_alias(source_name, cell.clone());
-                self.update_local_if_exists(code, source_name, &cell);
+                if let Some(code) = code {
+                    self.update_local_if_exists(code, source_name, &cell);
+                }
                 cell
             }
         } else {
@@ -632,7 +639,7 @@ impl Interpreter {
         };
 
         if let Some(depth) = caller_depth {
-            // `caller_env_stack` deliberately omits light/inlined call paths,
+            // The caller envs deliberately omit light/inlined call paths,
             // while repeated CALLER components count semantic routine frames.
             // `routine_stack` retains those frames for backtraces, so validate
             // against it and let the runtime-name carrier below cross whatever

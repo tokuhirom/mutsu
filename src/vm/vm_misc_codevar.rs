@@ -445,7 +445,7 @@ impl Interpreter {
             let val = if let Some(first) = parts.next()
                 && Self::is_pseudo_package_name(first)
             {
-                let mut current = self.build_pseudo_stash(code, first);
+                let mut current = self.build_pseudo_stash(Some(code), first);
                 let mut found = true;
                 for part in parts {
                     let next = match current.view() {

@@ -59,6 +59,45 @@ fn atomic_name_slot(name: &str) -> (usize, u64) {
     (index >> 6, 1u64 << (index & 63))
 }
 
+/// The bits of [`ATOMIC_NAMES`] a fixed list of names occupies, merged per
+/// word: built once (a method's local slot names, for its slot frame), so the
+/// per-call question "could any of these be atomic?" is a few loads with no
+/// hashing (`any_possible`).
+#[derive(Debug, Default, Clone)]
+pub(crate) struct AtomicNameMask(Box<[(u8, u64)]>);
+
+impl AtomicNameMask {
+    /// The mask of `names`.
+    // Cost: O(n·m), n = names, m = name bytes.
+    pub(crate) fn of<'a>(names: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut words = [0u64; ATOMIC_NAME_WORDS];
+        for name in names {
+            let (word, bit) = atomic_name_slot(name);
+            words[word] |= bit;
+        }
+        Self(
+            words
+                .iter()
+                .enumerate()
+                .filter(|(_, bits)| **bits != 0)
+                .map(|(word, bits)| (word as u8, *bits))
+                .collect(),
+        )
+    }
+
+    /// Whether any of the names could be an atomic variable: the
+    /// [`Interpreter::atomic_name_possible`] of each, answered at once.
+    // Cost: O(w), w ≤ 16 words; O(1) when no atomic exists anywhere.
+    #[inline]
+    pub(crate) fn any_possible(&self) -> bool {
+        Interpreter::atomic_var_seen_anywhere()
+            && self
+                .0
+                .iter()
+                .any(|&(word, bits)| ATOMIC_NAMES[word as usize].load(Ordering::Relaxed) & bits != 0)
+    }
+}
+
 impl Interpreter {
     /// Record that atomic storage may exist under `name`: a typed `atomicint`
     /// declaration, or a legacy-lane mapping. Latches this interpreter's own

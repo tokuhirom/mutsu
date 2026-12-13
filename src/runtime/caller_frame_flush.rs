@@ -7,7 +7,7 @@
 use super::*;
 
 impl Interpreter {
-    /// Copy the slot-only locals of the frame that is making this call (returned, for the `caller_env_stack` / `callframe_stack` entries pushed right
+    /// Copy the slot-only locals of the frame that is making this call (returned, for the `callframe_stack` entry pushed right
     /// after), so a by-name read of the immediate caller (`CALLER::<$x>`, `CALLER::`, `callframe`)
     /// sees them although no store mirrored them into `env` (#14337, #15048).
     ///

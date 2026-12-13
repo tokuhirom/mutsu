@@ -266,6 +266,21 @@ impl<'ast> crate::ast_visit::Visit<'ast> for ScopeDeclaredVars<'_> {
     }
 }
 
+/// The value a parse-time `BEGIN` left in the unit's plain top-level
+/// variable `name` (the compiler's name), if the unit pad holds one
+/// (`UNIT_VARS`): `BEGIN my $t = &infix:<*>` leaves the routine there, which
+/// a later precedence trait names (`is tighter($t)`, #21262).
+// Cost: O(v), v = the unit's variables.
+pub(in crate::parser) fn unit_var_value_at_parse(name: &str) -> Option<crate::value::Value> {
+    UNIT_VARS.with(|vars| {
+        vars.borrow()
+            .iter()
+            .rev()
+            .find(|(var, _)| var == name)
+            .and_then(|(_, value)| value.clone())
+    })
+}
+
 /// Whether the unit's top-level statements finished so far declare the
 /// variable `name` (the compiler's name), at any depth.
 // Cost: O(1).
@@ -1003,9 +1018,24 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
         return UnitBeginValue::Kept;
     }
     match run_unit_begin_as(body, bare, true, false) {
-        // (The loader keeps both forms only for a statement-form one.)
-        UnitBegin::Ran(replay) | UnitBegin::RanReplayUnsafe(replay) => {
+        UnitBegin::Ran(replay) => {
             UnitBeginValue::Ran(value_replay(replay, tail_var.as_deref(), scope_container))
+        }
+        // A module's that a cache hit would not replay keeps its body as
+        // written beside the replay (ADR-21056 A2), in the expression's
+        // place.
+        UnitBegin::RanReplayUnsafe(replay) => {
+            let replay = match value_replay(replay, tail_var.as_deref(), scope_container) {
+                Expr::PhaserExpr { body, .. } => body,
+                value => vec![Stmt::Expr(value)],
+            };
+            UnitBeginValue::Ran(Expr::PhaserExpr {
+                kind: PhaserKind::Begin,
+                body: vec![Stmt::BeginRanAtParse {
+                    body: body.to_vec(),
+                    replay: Some(replay),
+                }],
+            })
         }
         UnitBegin::Failed(message) => UnitBeginValue::Failed(message),
         UnitBegin::Kept => UnitBeginValue::Kept,

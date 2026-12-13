@@ -459,7 +459,7 @@ pub(in crate::parser) fn register_use_exports(
 /// The routines the scan of a `use`d module's source found, held back by
 /// [`register_use_exports_deferring_routines`] until the parse knows whether
 /// the module's loaded unit answers for them (ADR-17558 plan A.3).
-pub(in crate::parser) struct DeferredScanRoutines(Option<Vec<super::InlineModuleExport>>);
+pub(in crate::parser) struct DeferredScanRoutines(Option<super::module_exports::DeferredScan>);
 
 impl DeferredScanRoutines {
     /// The routine names the scan found.
@@ -467,7 +467,7 @@ impl DeferredScanRoutines {
     pub(in crate::parser) fn names(&self) -> Vec<String> {
         self.0
             .iter()
-            .flatten()
+            .flat_map(|deferred| deferred.exports.iter())
             .map(|export| export.name.clone())
             .collect()
     }
@@ -479,8 +479,8 @@ impl DeferredScanRoutines {
     // e = the routines, n = built-in operator count.
     pub(in crate::parser) fn register(self) -> Vec<String> {
         match self.0 {
-            Some(exports) => {
-                capture_imported_functions(|| super::module_exports::apply_module_exports(&exports))
+            Some(deferred) => {
+                capture_imported_functions(|| super::module_exports::apply_deferred_scan(&deferred))
             }
             None => Vec::new(),
         }

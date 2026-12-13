@@ -233,7 +233,7 @@ pub(crate) fn set_op_values(op: SetOp, left: &Value, right: &Value) -> Result<Va
             Value::mix_with_original_keys(combine_mixes(op, a, b), originals)
         }
     };
-    Ok(shape_result(op, left, right, &l, &r, result))
+    Ok(shape_result(op, left, &l, &r, result))
 }
 
 /// Give a freshly built result the left operand's shape.
@@ -246,12 +246,14 @@ pub(crate) fn set_op_values(op: SetOp, left: &Value, right: &Value) -> Result<Va
 ///   left operand, so `SetHash+{R} ∪ set(3)` is a `SetHash+{R}`, while a
 ///   promotion (`SetHash+{R} ∪ bag(1)`) builds a fresh `BagHash`. The one
 ///   exception is `(+)` on a mutable Bag, which Rakudo always builds fresh.
-/// - **A Baggy subclass** (`class Foo is Bag`) survives `(+)` of two instances
-///   of the same class (roast S02-types/bag.t, rakudo#5190).
+/// - **A QuantHash subclass** on the left (`class Foo is Bag`, `class M is
+///   Mix`) is the result's type whenever the result stays at the left
+///   operand's level, whatever the right operand is: `M (.) mix(...)` is an
+///   `M`, while `S (+) S` of a `Set` subclass promotes to a plain `Bag`
+///   (rakudo; roast S02-types/bag.t, rakudo#5190; Clifford, #21554).
 fn shape_result(
     op: SetOp,
     left: &Value,
-    right: &Value,
     l: &Value,
     r: &Value,
     result: Value,
@@ -272,23 +274,13 @@ fn shape_result(
     {
         return Value::mixin_with_state(result, mixins.as_ref().clone());
     }
-    if op == SetOp::Addition
-        && level < SetLevel::Mix
-        && let (
-            ValueView::Instance {
-                class_name: lc,
-                attributes: la,
-                ..
-            },
-            ValueView::Instance {
-                class_name: rc,
-                attributes: ra,
-                ..
-            },
-        ) = (left.descalarize().view(), right.descalarize().view())
-        && lc == rc
+    if let ValueView::Instance {
+        class_name: lc,
+        attributes: la,
+        ..
+    } = left.descalarize().view()
         && la.contains_key(crate::symbol::wk::baggy_data())
-        && ra.contains_key(crate::symbol::wk::baggy_data())
+        && set_level(l) == level
     {
         let mut attrs = HashMap::new();
         attrs.insert("__baggy_data__".to_string(), result);
