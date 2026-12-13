@@ -227,7 +227,7 @@ impl Interpreter {
         );
         let target = Value::package(crate::symbol::Symbol::intern("Rakudo::Internals::JSON"));
         self.try_rakudo_internals_json_method(&target, name, args)
-            .expect("from-json/to-json on Rakudo::Internals::JSON always dispatches")
+            .unwrap_or_else(|| Err(RuntimeError::new(format!("Unknown JSON routine '{name}'"))))
     }
 
     /// Dispatch `Rakudo::Internals::JSON.from-json` / `.to-json`. Unlike the
