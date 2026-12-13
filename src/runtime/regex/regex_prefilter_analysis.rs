@@ -2,7 +2,7 @@
 //! over a parsed [`RegexPattern`] deriving a **first-character set** and a
 //! **minimum match length**, memoized alongside the pattern (see
 //! [`super::regex_prefilter`] for how the result is used, and
-//! `PatternDerived` for where it is cached).
+//! `PatternEngineCaches` for where it is cached).
 //!
 //! # What "sound" means here
 //!

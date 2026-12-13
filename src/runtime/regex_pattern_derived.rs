@@ -1,7 +1,9 @@
-//! Runtime analyses and compiled forms derived from parsed regex syntax.
+//! Analyses derived from parsed regex syntax, memoized on the pattern.
+//!
+//! The syntax-level memos are plain fields; the matcher's own caches sit in
+//! one type-erased [`EngineSlot`] (see `runtime::regex::regex_engine_caches`).
 
 use super::regex_types::RegexPattern;
-use rustc_hash::FxHashMap as HashMap;
 use std::sync::Arc;
 
 /// Runtime annotations and lazily-derived analyses attached to a
@@ -42,10 +44,6 @@ pub(crate) struct PatternDerived {
     /// body depends on the package and the token registry and is resolved
     /// per evaluation.
     pub(crate) max_graphemes: std::sync::OnceLock<Option<Option<usize>>>,
-    /// The unanchored-scan prefilter (ADR-0099 Stage 1), for a pattern that
-    /// mentions no rule name — a pure function of the pattern, so one slot.
-    pub(crate) prefilter:
-        std::sync::OnceLock<Arc<crate::runtime::regex::regex_prefilter::Prefilter>>,
     /// Whether the pattern mentions a `<subrule>` anywhere, which is what
     /// decides between the two memos above and below. Derived once because it
     /// is asked on every scan.
@@ -54,17 +52,6 @@ pub(crate) struct PatternDerived {
     /// value (a literal) every match must start with. Derived once; see
     /// `regex_prefilter::leading_var_name`.
     pub(crate) leading_var: std::sync::OnceLock<Option<Box<str>>>,
-    /// The same prefilter for a pattern that DOES mention a rule name, where
-    /// the derivation is not a pure function of the pattern: the same name
-    /// resolves to different bodies in different packages (`grammar H is G`
-    /// overriding `token x`) and to different bodies after any (re)definition.
-    /// So the entries are keyed by both, exactly as ADR-0099 §4 constraint 3
-    /// requires — see the `regex_prefilter_subrule` module (private to
-    /// `runtime::regex`, so not linkable from here).
-    ///
-    /// A short vector rather than a map: one pattern is scanned from a handful
-    /// of packages at most, and a stale `TOKEN_DEFS_GEN` clears the lot.
-    pub(crate) prefilter_in_pkg: std::sync::Mutex<Vec<PkgPrefilter>>,
     /// Whether this pattern's subtree contains a backreference anywhere
     /// inside it (`atom_contains_backref`'s per-pattern memo). A pure
     /// function of the pattern shape, asked on every match/backtrack attempt
@@ -84,40 +71,35 @@ pub(crate) struct PatternDerived {
     /// on every group match otherwise — same #8510 backtrack-retry cost shape
     /// as `contains_backref` above.
     pub(crate) capture_group_count: std::sync::OnceLock<usize>,
-    /// This pattern's own capture-name multiplicity map, entered with no
-    /// ambient list context (`pattern_name_mult`'s per-pattern memo, used to
-    /// seed an untaken `|` branch's list-valued names as empty lists rather
-    /// than leaving them absent — #9675). A pure function of the pattern
-    /// shape, otherwise re-walked, and every `$<name>=` alias re-interned, on
-    /// every alternation-branch attempt — same #8510 backtrack-retry cost
-    /// shape as `contains_backref` above.
-    pub(crate) name_mult: std::sync::OnceLock<
-        Arc<HashMap<crate::symbol::Symbol, crate::runtime::regex::regex_helpers::NameMult>>,
-    >,
     /// The names `name_mult` marks `Many`, sorted: the capture names this
     /// pattern's own Match renders as lists however many times they bind
     /// (`<e>? ':' <e>?` matching ":" leaves `$<e>` = `[]`), marked at the
     /// start of every walk of the pattern.
     pub(crate) many_names: std::sync::OnceLock<Arc<[crate::symbol::Symbol]>>,
-    /// The declarative-prefix NFA of this pattern as a `|` branch (ADR-0125),
-    /// one entry per package it was ranked from. Building one resolves rule
-    /// names, so, like `prefilter_in_pkg`, the entries are keyed by package
-    /// and `TOKEN_DEFS_GEN`.
-    pub(crate) ltm_nfa: crate::runtime::regex::regex_ltm_nfa::LtmNfaSlots,
-    /// The pattern compiled to a flat backtracking program (ADR-0135), or
-    /// `None` when it holds a construct the compiled engine does not cover
-    /// yet and keeps the tree walk. A pure function of the pattern: a subrule
-    /// call is resolved when it is reached, not when the pattern compiles.
-    pub(crate) rx_program: std::sync::OnceLock<Option<Arc<crate::runtime::regex::RxProgram>>>,
-    /// The markless compile of a mark-stripped whole-`:m` rule body
-    /// (`rx_compile::compile_markless`), or `None` when it declines.
-    pub(crate) rx_markless_program:
-        std::sync::OnceLock<Option<Arc<crate::runtime::regex::RxProgram>>>,
+    /// The matcher's own caches (`runtime::regex::regex_engine_caches`):
+    /// compiled programs, prefilters and the LTM NFA, whose types belong to
+    /// the engine. Held type-erased so this struct names nothing above the
+    /// regex syntax and can live below the runtime (#20250).
+    pub(crate) engine: EngineSlot,
 }
 
-/// One package's entry in [`PatternDerived::prefilter_in_pkg`].
-pub(crate) struct PkgPrefilter {
-    pub(crate) pkg: crate::symbol::Symbol,
-    pub(crate) token_defs_gen: u64,
-    pub(crate) prefilter: Arc<crate::runtime::regex::regex_prefilter::Prefilter>,
+/// A slot one owner above the regex syntax fills with its own per-pattern
+/// caches, created on first use. The syntax layer never looks inside it.
+///
+/// The same type-erasure as `RoutineContextHandle`: a lower layer holds state
+/// whose type belongs to a layer above it, without naming that layer.
+#[derive(Default)]
+pub(crate) struct EngineSlot(std::sync::OnceLock<Box<dyn std::any::Any + Send + Sync>>);
+
+impl EngineSlot {
+    /// The slot's contents as a `T`, created with `T::default()` on first
+    /// use. `None` only if the slot was first filled with a different type,
+    /// which a slot with a single owner never is.
+    // Cost: O(1): an initialized-check and a type-id compare.
+    #[inline]
+    pub(crate) fn get_or_default<T: std::any::Any + Default + Send + Sync>(&self) -> Option<&T> {
+        self.0
+            .get_or_init(|| Box::new(T::default()))
+            .downcast_ref::<T>()
+    }
 }

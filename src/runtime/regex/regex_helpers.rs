@@ -1388,7 +1388,7 @@ fn atom_name_mult(
 }
 
 /// [`atom_name_mult`] over a whole pattern, memoized on the pattern's own
-/// [`PatternDerived::name_mult`] for `ambient_list == false` — the only
+/// [`PatternEngineCaches::name_mult`](super::regex_engine_caches::PatternEngineCaches::name_mult) for `ambient_list == false` — the only
 /// shape that is a pure function of the pattern alone; entering with
 /// `ambient_list == true` reuses that memo (every name reachable at all
 /// becomes `Many` under an ambient list, so no re-walk is needed — see the
@@ -1409,7 +1409,7 @@ fn pattern_name_mult(
     ambient_list: bool,
 ) -> Arc<HashMap<crate::symbol::Symbol, NameMult>> {
     let base = Arc::clone(
-        pat.derived
+        pat.engine()
             .name_mult
             .get_or_init(|| Arc::new(pattern_name_mult_uncached(pat))),
     );

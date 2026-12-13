@@ -92,7 +92,7 @@ pub(crate) fn prefilter_enabled() -> bool {
 
 /// Everything derived from one parsed pattern that can narrow a scan.
 ///
-/// Derived once per pattern and cached in its `PatternDerived`, because
+/// Derived once per pattern and cached in its `PatternEngineCaches`, because
 /// static patterns are shared through the regex parse cache: the derivation
 /// walks the whole token tree and evaluates every character class over the
 /// ASCII range, which would swamp the scan it saves if it were repeated per

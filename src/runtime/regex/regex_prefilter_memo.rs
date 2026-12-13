@@ -39,7 +39,7 @@ use std::sync::Arc;
 /// This pattern's memoized [`Prefilter`], for a pattern that mentions no rule
 /// name — the derivation is then a pure function of the pattern.
 pub(super) fn pattern_prefilter(pattern: &RegexPattern) -> &Arc<Prefilter> {
-    pattern.derived.prefilter.get_or_init(|| {
+    pattern.engine().prefilter.get_or_init(|| {
         Arc::new(Prefilter::build(
             &mut Analyzer::pattern_only(),
             pattern,
@@ -64,7 +64,7 @@ pub(super) fn pattern_prefilter_in_pkg(
 ) -> Arc<Prefilter> {
     let generation =
         crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
-    if let Ok(slots) = pattern.derived.prefilter_in_pkg.lock()
+    if let Ok(slots) = pattern.engine().prefilter_in_pkg.lock()
         && let Some(hit) = slots
             .iter()
             .find(|e| e.pkg == pkg && e.token_defs_gen == generation)
@@ -75,7 +75,7 @@ pub(super) fn pattern_prefilter_in_pkg(
     let built = Arc::new(Prefilter::build(&mut analyzer, pattern, pkg));
     let resolved_subrule = analyzer.resolved_subrule();
     crate::vm::vm_stats::record_regex_prefilter_subrule(resolved_subrule);
-    if let Ok(mut slots) = pattern.derived.prefilter_in_pkg.lock() {
+    if let Ok(mut slots) = pattern.engine().prefilter_in_pkg.lock() {
         // A generation bump invalidates every entry at once, so the stale ones
         // are dropped rather than searched past forever.
         slots.retain(|e| e.token_defs_gen == generation);
@@ -86,7 +86,7 @@ pub(super) fn pattern_prefilter_in_pkg(
         if slots.len() >= MAX_SLOTS {
             slots.clear();
         }
-        slots.push(crate::runtime::regex_types::PkgPrefilter {
+        slots.push(super::regex_engine_caches::PkgPrefilter {
             pkg,
             token_defs_gen: generation,
             prefilter: Arc::clone(&built),
