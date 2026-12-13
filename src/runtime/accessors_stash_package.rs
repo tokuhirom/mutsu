@@ -691,7 +691,9 @@ impl Interpreter {
             let Some(rest) = Self::stash_member_tail(class_name, &package_name) else {
                 continue;
             };
-            if rest.is_empty() {
+            // An anonymous declaration (`class { }`, `anon class Foo { }`) is
+            // installed nowhere (#21636).
+            if rest.is_empty() || Self::is_anon_declaration_key(rest) {
                 continue;
             }
             // `class M::c2` inside `module M` is the plain member `c2`.
@@ -739,7 +741,7 @@ impl Interpreter {
             let Some(rest) = Self::stash_member_tail(role_name, &package_name) else {
                 continue;
             };
-            if rest.is_empty() {
+            if rest.is_empty() || Self::is_anon_declaration_key(rest) {
                 continue;
             }
             if let Some(head) = Self::stash_tail_sub_package(rest) {

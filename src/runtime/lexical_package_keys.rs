@@ -104,16 +104,22 @@ impl Interpreter {
     /// block (`my package G { }` in `module M`, stored as `M::G`), as rakudo
     /// installs that lexical: it shadows a same-named outer type in the
     /// block, whose env tier drops the binding when it ends (#18481).
+    /// `written_short` says the declaration spelled the short name itself (a
+    /// `my package` with a storage name): it is bound whatever package is
+    /// running, so a method body's `my package V` (compiled under its class,
+    /// run under its caller's package) is reachable as `V` (#21335).
     // Cost: O(1) expected: one name split, one env probe and insert.
     pub(crate) fn bind_nested_package_short_name(
         &mut self,
         name: &str,
         value: &crate::value::Value,
+        written_short: bool,
     ) {
         let name_sym = Symbol::intern(name);
-        let parent = self.current_package_sym();
-        if crate::qualified::package_parent(name_sym) != Some(parent)
-            || self.is_role(parent.as_str())
+        let Some(parent) = crate::qualified::package_parent(name_sym) else {
+            return;
+        };
+        if (!written_short && parent != self.current_package_sym()) || self.is_role(parent.as_str())
         {
             return;
         }

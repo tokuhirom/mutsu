@@ -130,7 +130,8 @@ impl Interpreter {
                 .unwrap_or_default();
         }
         if let ValueView::Instance { class_name, .. } = left.view()
-            && self.has_user_method(&class_name.resolve(), "Str")
+            && (self.has_user_method(&class_name.resolve(), "Str")
+                || Self::is_systemic_class(&class_name.resolve()))
             && let Ok(v) = self.call_method_with_values(left.clone(), "Str", vec![])
         {
             return v.to_string_value();
@@ -2116,10 +2117,7 @@ impl Interpreter {
             // stringification, which is their name. The documented idiom for
             // picking a platform.
             (ValueView::Instance { class_name: cn, .. }, ValueView::Str(s))
-                if matches!(
-                    cn.resolve().as_ref(),
-                    "Kernel" | "Distro" | "VM" | "Raku" | "Perl" | "Compiler"
-                ) =>
+                if Self::is_systemic_class(&cn.resolve()) =>
             {
                 let s = s.clone();
                 self.call_method_with_values(left.clone(), "Str", vec![])
@@ -2408,4 +2406,17 @@ impl Interpreter {
             .unwrap_or_else(|| self.smart_match_into(lhs_elem, rhs_elem, err))
     }
 
+}
+
+impl Interpreter {
+    /// The `Systemic` objects (`$*KERNEL`, `$*DISTRO`, `$*VM`, `$*RAKU`, `$*PERL`,
+    /// `$*RAKU.compiler`): a string match (`~~ 'linux'`, `~~ /linux/`) reads their
+    /// `.Str`, which is their name.
+    // Cost: O(1).
+    pub(crate) fn is_systemic_class(class_name: &str) -> bool {
+        matches!(
+            class_name,
+            "Kernel" | "Distro" | "VM" | "Raku" | "Perl" | "Compiler"
+        )
+    }
 }

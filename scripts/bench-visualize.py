@@ -176,7 +176,7 @@ def parse_det_rows(text):
 # but does not mean what the chart next to it suggests.
 #
 # Both rakupp notes were established on rakupp v5.0.1 (docs/rakupp-gap-survey.md)
-# and re-checked when bench.yml moved to v5.9.0: its `bin/rakupp` is still an
+# and re-checked when bench.yml moved to v5.9.0 and v5.12.0: its `bin/rakupp` is still an
 # ELF `EXEC` (non-PIE) binary, and it still ships its native JSON routines
 # (`rakupp-from-json`, `Rakupp::Internals::JSON`). Re-check them on every rakupp
 # bump: a rakupp that ran JSON::Fast's Raku code would show as a several-fold

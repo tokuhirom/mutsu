@@ -46,6 +46,7 @@ pub(crate) mod registration_sub;
 pub(crate) mod enum_auto_value;
 mod deferred_decl_name;
 mod registration_twins;
+mod registration_alias_twin;
 mod registration_subset;
 mod registry;
 pub(crate) mod routine_context;
