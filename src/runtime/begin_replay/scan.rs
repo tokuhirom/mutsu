@@ -97,6 +97,13 @@ fn op_is_recordable(code: &CompiledCode, op: &OpCode, declared: &[u32]) -> bool 
         | OpCode::CheckReadOnly(_)
         | OpCode::CheckReadOnlyModify(_)
         | OpCode::Pop
+        // Stack and tag ops: a body ending in a bare variable reads it
+        // through its cell, and a typed `for` parameter duplicates its value.
+        // A cell that escapes into the value is caught by the faithful check
+        // (a container reached twice).
+        | OpCode::Dup
+        | OpCode::WrapVarRef { .. }
+        | OpCode::CaptureVarCell
         | OpCode::Jump(_)
         | OpCode::JumpIfFalse(_)
         | OpCode::JumpIfNotNil(_)
