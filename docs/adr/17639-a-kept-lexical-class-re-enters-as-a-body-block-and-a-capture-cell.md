@@ -1,6 +1,6 @@
 # ADR-17639: A kept lexical class re-enters as a block of its routine and one capture-cell write
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-13, by tokuhirom)
 - Related: #17639 (the carrier), #16978 (`registration_class_site`: a purely
   declarative `my class` is kept across entries), #18070 (the `per_entry` mode
   of `run_class_body`), #22000 (slice 1 of #17639, no decision), ADR-12529
