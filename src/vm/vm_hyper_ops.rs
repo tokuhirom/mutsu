@@ -27,7 +27,7 @@ impl Interpreter {
         //     topic value itself.
         // A smartmatch RHS (`$x ~~ tr///`) writes through to the matched
         // variable, so it is never blocked here.
-        if !non_destructive && !self.topic_state.in_smartmatch_rhs {
+        if !non_destructive && !self.in_own_smartmatch_rhs() {
             let mixin_ro = matches!(
                 target.view(),
                 ValueView::Mixin(_, overrides) if overrides.contains_key("__mutsu_topic_ro__")
@@ -83,16 +83,16 @@ impl Interpreter {
             self.note_caller_env_write("_");
             // The shared topic-source writer also updates an attribute's
             // actual cell, not only its env mirror (#19597).
-            if !self.topic_state.in_smartmatch_rhs {
+            if !self.in_own_smartmatch_rhs() {
                 self.write_topic_to_source_var(code, &translated_value);
             }
         }
         // Signal destructive tr/// to the smartmatch handler so it returns the
         // StrDistance result directly instead of comparing it.
-        if self.topic_state.in_smartmatch_rhs && !non_destructive {
+        if self.in_own_smartmatch_rhs() && !non_destructive {
             self.topic_state.transliterate_in_smartmatch = true;
         }
-        if self.topic_state.in_smartmatch_rhs && non_destructive {
+        if self.in_own_smartmatch_rhs() && non_destructive {
             self.topic_state.copy_in_smartmatch = true;
         }
         // tr/// (destructive) returns a StrDistance object holding both the
