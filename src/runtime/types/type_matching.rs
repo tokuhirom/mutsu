@@ -1591,6 +1591,15 @@ impl Interpreter {
         {
             return true;
         }
+        // The INET type object does it too (`IO::Socket::INET ~~ IO::Socket`,
+        // a `IO::Socket ::T = IO::Socket::INET` role parameter default,
+        // #21781). `IO::Socket::Async` is no `IO::Socket` in rakudo.
+        if constraint == "IO::Socket"
+            && let ValueView::Package(class_name) = value.view()
+            && class_name == crate::sym!("IO::Socket::INET")
+        {
+            return true;
+        }
         if constraint == "Inf" {
             return matches!(value.view(), ValueView::Num(n) if n.is_infinite() && n.is_sign_positive());
         }

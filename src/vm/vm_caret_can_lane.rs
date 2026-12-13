@@ -29,7 +29,7 @@ impl Interpreter {
         if method != "can"
             || arity != 1
             || quoted
-            || self.accessor_ref_pending
+            || self.accessor_ref().get()
             || modifier_idx.map(|idx| Self::const_str(code, idx)) != Some("^")
             || self.registry().method_name_ever_wrapped("can")
             || crate::runtime::find_method_intercept::any_user_find_method()

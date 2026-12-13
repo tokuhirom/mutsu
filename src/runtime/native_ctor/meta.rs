@@ -89,11 +89,19 @@ impl Interpreter {
                     .get("frames")
                     .map(crate::runtime::utils::value_to_list);
                 if let Some(list) = list {
-                    let mut frames = vec![crate::vm::setting_frame(
+                    let head = crate::vm::setting_frame(
                         "new",
                         Value::str("SETTING::src/core.c/Backtrace.rakumod".to_string()),
                         Value::int(96),
-                    )];
+                    );
+                    // It is `Backtrace`'s own method: a caller-package walk
+                    // (`$frame.code.package`) skips it rather than reading
+                    // `GLOBAL` (#21860).
+                    if let ValueView::Instance { attributes, .. } = head.view() {
+                        attributes.insert("package".to_string(), Value::str_from("Backtrace"));
+                        attributes.insert("is-method".to_string(), Value::TRUE);
+                    }
+                    let mut frames = vec![head];
                     frames.extend(list);
                     attributes.insert("frames".to_string(), Value::array(frames));
                 }
