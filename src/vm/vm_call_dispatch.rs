@@ -444,6 +444,7 @@ impl Interpreter {
             is_raw: def.is_raw,
             is_hidden_from_backtrace: def.is_hidden_from_backtrace,
             uses_return_rw: crate::opcode::body_uses_return_rw(&def.body),
+            keeps_returned_proxy: false,
             has_rw_positional_param: false,
             has_sigilless_positional_param: false,
             has_copy_positional_param: false,
