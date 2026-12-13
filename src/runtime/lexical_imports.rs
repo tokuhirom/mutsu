@@ -604,6 +604,17 @@ impl Interpreter {
                     } else {
                         dispatcher
                     }
+                } else if Self::is_builtin_routine_name(&name.resolve())
+                    && !capture.declared_protos.contains(&name)
+                {
+                    // A proto-less `multi` named like a core routine adds
+                    // candidates to CORE's proto (Future's
+                    // `multi await(Future $f) is export`): a call none of
+                    // them accepts is the core routine's own. The family
+                    // still hides an outer user family (#19950).
+                    Self::with_lexical_family_marker(Self::with_builtin_operator_fallback(
+                        dispatcher,
+                    ))
                 } else {
                     // The family is the import's candidates alone (#19950).
                     Self::with_lexical_family_marker(dispatcher)
