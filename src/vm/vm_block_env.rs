@@ -193,7 +193,7 @@ mod tests {
     fn a_flattened_block_env_answers_only_the_block_writes() {
         let mut enclosing = Env::new();
         enclosing.insert("xml".into(), Value::int(1));
-        let (mut block, _parent) = Env::open_block_tier(enclosing).ok().expect("a tier");
+        let (mut block, _parent) = Env::open_block_tier(enclosing).expect("a tier");
         block.insert("mine".into(), Value::int(2));
         let mut flat = block.flattened_for_frame();
         flat.insert("later".into(), Value::int(3));
