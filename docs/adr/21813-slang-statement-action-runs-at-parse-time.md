@@ -72,18 +72,20 @@ whole, as in rakudo, where the `statement` rule wraps the label or prefix:
 
 **Exactly once.** The parser parses speculatively and memoizes statements (`STMT_MEMO`,
 `src/parser/stmt/mod.rs`). For example, `{ … }` is tried as a hash and then re-parsed as a block,
-and the second parse is a memo hit. So the action is keyed by the statement's start offset in
-the unit:
+and the second parse is a memo hit. So the action is keyed by the statement's source range in
+the unit: its start and end offsets, the same range a `MemoKey` covers.
 
-- It runs at most once per offset.
-- The lexical declarations it merges (§2.3) are recorded under that offset, in a table kept
-  beside `STMT_ANON_STATES_TLS` and cleared with it.
-- When a statement at an offset that already ran is committed again, by a memo hit or by the
+- It runs at most once per range.
+- The lexical declarations it merges (§2.3) and its replacement node are recorded under that
+  range, in a table kept beside `STMT_ANON_STATES_TLS` and cleared with it.
+- When a statement with a range that already ran is committed again, by a memo hit or by the
   re-parse after a discarded attempt, the action does not run again. Its recorded declarations
   are re-applied to the scope that commits it, in the same way the memo replays a statement's
   anonymous-state names.
+- A statement committed at the same start offset but with a different end offset is a
+  different statement, so the action runs again for it and its record replaces the old one.
 
-A replacement node is recorded the same way and re-used. A statement in a discarded attempt
+The recorded replacement node is re-used in the same way. A statement in a discarded attempt
 that never commits runs its action only if a statement list inside that attempt committed it.
 Its declarations then sit in a scope that is thrown away, and the surviving parse re-applies
 them, so the result is the same as a single run.
