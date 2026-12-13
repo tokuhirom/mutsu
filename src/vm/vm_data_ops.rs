@@ -198,6 +198,8 @@ impl Interpreter {
                     Self::extend_with_slip_items(&mut elems, &mut lazy_slots, &items);
                 }
                 ValueView::Array(_, kind) if kind.is_itemized() => elems.push(val),
+                // An item-view Seq (`$s.item`, ADR-21448 D3) is one element too.
+                ValueView::Seq(body) if body.view().is_item() => elems.push(val),
                 // Scalar-wrapped values (.item / $()) are never flattened.
                 ValueView::Scalar(_) => elems.push(val),
                 // Set/Bag/Mix are Iterable but NOT Positional, so they do not
