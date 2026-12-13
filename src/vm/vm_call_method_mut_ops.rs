@@ -170,7 +170,7 @@ impl Interpreter {
             Err(callable) => {
                 // A code-object "name" is not an accessor read: drop any
                 // accessor-ref request so it cannot leak to a later dispatch.
-                self.accessor_ref_pending = false;
+                self.accessor_ref().set(false);
                 self.exec_dynamic_callable_method(
                     code,
                     callable,
@@ -525,7 +525,7 @@ impl Interpreter {
             && !instance_front_missed
             && modifier_idx.is_none()
             && !Self::quoting_matters(quoted, name.raw)
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && !crate::runtime::find_method_intercept::any_user_find_method()
             && let Some(val) = self.try_accessor_lane(name.sym)
         {
@@ -548,7 +548,7 @@ impl Interpreter {
             && modifier_idx.is_none()
             && !quoted
             && arg_sources_idx.is_none()
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && !self.registry().method_name_ever_wrapped(name.raw)
             && !Self::scalar_early_lane_skips(name.raw)
             && !crate::runtime::find_method_intercept::any_user_find_method()
@@ -584,7 +584,7 @@ impl Interpreter {
             && modifier_idx.is_none()
             && !quoted
             && arg_sources_idx.is_none()
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && let Some(result) = self.try_array_count_lane(name.raw, name.sym)
         {
             self.pending_call_arg_source_slots.clear();
@@ -597,7 +597,7 @@ impl Interpreter {
             && modifier_idx.is_none()
             && !quoted
             && arg_sources_idx.is_none()
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && let Some(result) = self.try_mop_reflection_lane(name.raw)
         {
             self.pending_call_arg_source_slots.clear();
@@ -658,7 +658,7 @@ impl Interpreter {
         }
         // Consume (and unconditionally clear) the accessor-ref marker: it is
         // emitted immediately before this opcode and scoped to this one dispatch.
-        let want_ref = std::mem::take(&mut self.accessor_ref_pending);
+        let want_ref = self.accessor_ref().take();
         crate::alloc_scope_named!(_sc_cmm_dec, "cmm:decode-sources");
         let decoded_sources = self.decode_arg_sources_shared(code, arg_sources_idx);
         crate::alloc_scope_end!(_sc_cmm_dec);
@@ -1318,7 +1318,7 @@ impl Interpreter {
         // see the call, not the `Any` rows (ADR-11276 §9.60).
         if !skip_native
             && matches!(method, "map" | "grep" | "first")
-            && target_name.starts_with('@')
+            && (target_name.starts_with('@') || target_name.starts_with('%'))
         {
             skip_native = true;
         }
