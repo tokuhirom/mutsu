@@ -215,6 +215,15 @@ impl Interpreter {
                 distribution,
             };
         }
+        // A `load-source` unit is a compunit of its own: it is not written
+        // inside the routine that called the loader.
+        if is_eval_unit && self.module.standalone_eval_unit_depth == Some(self.routine_stack.len()) {
+            return CarrierPackageContext {
+                scope: "GLOBAL".to_string(),
+                enclosing_package: None,
+                distribution: None,
+            };
+        }
         let current_package = self.current_package();
         let (scope, enclosing_package) = if let Some(frame) = self.routine_stack.last() {
             (
