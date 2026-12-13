@@ -808,6 +808,28 @@ fn candidate_shard_for(node: &ErasedGc) -> &'static Mutex<Vec<ErasedWeakGc>> {
     &candidate_shards()[id & (CANDIDATE_SHARDS - 1)]
 }
 
+/// Drop the entries of a full shard whose node already died a refcount death,
+/// before the push that would grow it.
+///
+/// Such an entry is no cycle suspect (see [`upgrade_candidates`]), but its
+/// `Weak` keeps the dead node's allocation until a collect drains the shard.
+/// A thread that never reaches a safepoint -- a non-executing parse
+/// (`--dump-ast`, the analysis API), or an embedder parsing many units in one
+/// process -- never collects, so those allocations piled up without bound.
+///
+/// Runs only when the shard is full, and leaves room for as many entries
+/// again as survive, so a shard is rescanned only after its live count
+/// doubles: amortized O(1) per push, like the `Vec` growth it stands in for.
+fn prune_dead_candidates(buf: &mut Vec<ErasedWeakGc>) {
+    let before = buf.len();
+    buf.retain(|weak| weak.strong_count() > 0);
+    let removed = before - buf.len();
+    let _ = APPROX_BUFFERED.try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+        Some(v.saturating_sub(removed))
+    });
+    buf.reserve(buf.len());
+}
+
 /// Record `node` as a possible cycle root: mark it `Purple` and push a `Weak`
 /// handle to it, unless it is already buffered (deduped). Wires the design doc
 /// §8 candidate counters. The `node` argument is a transient strong clone made
@@ -833,6 +855,9 @@ fn buffer_candidate(node: ErasedGc) {
         .fetch_add(1, Ordering::Relaxed)
         .saturating_add(1);
     if let Ok(mut buf) = candidate_shard_for(&node).lock() {
+        if buf.len() == buf.capacity() {
+            prune_dead_candidates(&mut buf);
+        }
         buf.push(Arc::downgrade(&node));
     }
     record_gc_candidate_push();
@@ -1313,6 +1338,46 @@ mod tests {
         // After draining, the buffered flag is cleared so it can be re-buffered.
         gc.buffer_as_candidate();
         assert_eq!(drain_candidates().len(), 1);
+    }
+
+    #[test]
+    fn a_full_shard_drops_dead_entries_before_it_grows() {
+        let _serial = lock_buffer_tests();
+        // Nodes that die after being buffered, with no collect in between (a
+        // non-executing parse never reaches one): without pruning, every
+        // entry would stay and pin its node's allocation.
+        drain_candidates();
+        // A drain keeps each shard's capacity, and pruning runs only when a
+        // shard is full, so capacity left by earlier tests in this process
+        // would hold dead entries past the bound below. Start from empty
+        // shards.
+        for shard in candidate_shards() {
+            shard.lock().unwrap().shrink_to_fit();
+        }
+        const DEAD: usize = 10_000;
+        for _ in 0..DEAD {
+            Gc::new(Leaf).buffer_as_candidate();
+        }
+        let kept = take_candidate_entries();
+        assert!(
+            kept.len() < DEAD / 10,
+            "{} of {DEAD} dead entries were kept",
+            kept.len()
+        );
+        assert!(kept.iter().all(|weak| weak.strong_count() == 0));
+
+        // A live node survives the pruning and still drains.
+        let live = Gc::new(Leaf);
+        live.buffer_as_candidate();
+        for _ in 0..DEAD {
+            Gc::new(Leaf).buffer_as_candidate();
+        }
+        let drained = drain_candidates();
+        assert_eq!(drained.len(), 1, "only the live node upgrades");
+        assert!(std::ptr::addr_eq(
+            Arc::as_ptr(&drained[0]),
+            Arc::as_ptr(&live.erased())
+        ));
     }
 
     #[test]
