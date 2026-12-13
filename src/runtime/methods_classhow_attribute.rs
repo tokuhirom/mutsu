@@ -366,6 +366,7 @@ impl Interpreter {
                     compiled_code,
                     compiled_fns,
                     is_decl_expr_thunk,
+                    named_anon: false,
                     compiled_routine: None,
                     source_line: None,
                     // The thunk is lexical to the unit that declared the attribute, wherever

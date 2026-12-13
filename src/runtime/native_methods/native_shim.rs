@@ -102,6 +102,7 @@ pub(in crate::runtime) fn native_method_shim(
         compiled_fns: Some(fns),
         compiled_routine: None,
         is_decl_expr_thunk: false,
+        named_anon: false,
         source_line: None,
         source_file: None,
         owned_captures: Vec::new(),

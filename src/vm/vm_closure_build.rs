@@ -87,6 +87,15 @@ impl Interpreter {
         if !is_multi_candidate_value {
             self.closures_created += 1;
         }
+        let named_anon = code.stmt_pool.get(idx as usize).is_some_and(|stmt| {
+            matches!(
+                stmt,
+                crate::ast::Stmt::SubDecl {
+                    scope: crate::ast::SubScope::Anon,
+                    ..
+                }
+            )
+        });
         let compiled_code = Self::resolve_closure_code(code, cc_idx);
         self.note_frame_lexical_closure_body(code, idx, &compiled_code);
         // A block closes over its creator's topic binding. Share its container
@@ -229,6 +238,7 @@ impl Interpreter {
             compiled_fns,
             compiled_routine: None,
             is_decl_expr_thunk: false,
+            named_anon,
             source_line,
             // Not `current_source_file()`: that reads the dynamically-scoped
             // `?FILE` env var, which only tracks the unit currently being

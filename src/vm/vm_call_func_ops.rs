@@ -176,8 +176,9 @@ impl Interpreter {
     pub(crate) fn env_callable_is_lexical_override(val: &Value, name: &str) -> bool {
         if let ValueView::Sub(sub) = val.view() {
             let stored = sub.name.resolve();
-            // Anonymous block or mismatched name => lexical override.
-            stored.is_empty() || stored != name
+            // Anonymous block or mismatched name => lexical override. So is
+            // an `anon sub NAME`: its name is no registered routine's.
+            stored.is_empty() || stored != name || sub.named_anon
         } else {
             false
         }

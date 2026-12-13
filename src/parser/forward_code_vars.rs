@@ -184,10 +184,17 @@ impl<'ast> Visit<'ast> for ClosureNames<'_> {
             Expr::BareWord(name) if self.closure_depth > 0 && name == self.bare => {
                 self.found = true;
             }
+            // `anon sub NAME { ... }` is a closure too: a mainline block's
+            // routine is one (`block_routine_vars`).
             Expr::AnonSub { .. }
             | Expr::AnonSubParams { .. }
             | Expr::Lambda { .. }
             | Expr::Block(_) => {
+                self.closure_depth += 1;
+                walk_expr(self, expr);
+                self.closure_depth -= 1;
+            }
+            Expr::DoStmt(stmt) if matches!(stmt.as_ref(), Stmt::SubDecl { .. }) => {
                 self.closure_depth += 1;
                 walk_expr(self, expr);
                 self.closure_depth -= 1;

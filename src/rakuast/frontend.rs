@@ -149,6 +149,8 @@ pub(crate) fn finish_unit_in(
         unit.commit(stmt);
     }
     unit.finish(&mut stmts)?;
+    // A mainline block's routine is its `&name` lexical (ADR-20766, #21848).
+    crate::parser::block_routine_vars::rewrite_mainline_blocks(&mut stmts);
     crate::parser::forward_code_vars::hoist_nested(&mut stmts);
     crate::parser::p6_frame_state::lower_program(&mut stmts);
     Ok(stmts)

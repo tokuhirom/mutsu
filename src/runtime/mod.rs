@@ -3205,6 +3205,7 @@ mod tests {
             compiled_fns: None,
             compiled_routine: None,
             is_decl_expr_thunk: false,
+            named_anon: false,
             source_line: None,
             source_file: None,
             owned_captures: Vec::new(),

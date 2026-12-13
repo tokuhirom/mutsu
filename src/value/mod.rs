@@ -1995,6 +1995,10 @@ pub struct SubData {
     /// bind its (possibly typed) parameters — an early `t/exception-types.t`
     /// regression from trusting that signal caught this.
     pub(crate) is_decl_expr_thunk: bool,
+    /// Built from `anon sub NAME { ... }` (a mainline block's routine is its
+    /// `&NAME` lexical holding one, ADR-20766): `NAME` names no registered
+    /// routine, so an `&NAME` binding holding it shadows the registry's.
+    pub(crate) named_anon: bool,
     /// Source line number (1-based) where this block/sub was defined.
     pub(crate) source_line: Option<u32>,
     /// Source file path where this block/sub was defined.

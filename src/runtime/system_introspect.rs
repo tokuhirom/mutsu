@@ -377,6 +377,7 @@ impl Interpreter {
             compiled_fns: None,
             compiled_routine: None,
             is_decl_expr_thunk: false,
+            named_anon: false,
             source_line: line,
             source_file: file,
             owned_captures: Vec::new(),

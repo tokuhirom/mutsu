@@ -52,6 +52,8 @@ fn lower_normalized(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Stmt>, 
     crate::parser::qualify_type_names(&mut stmts);
     // A closure that names a code variable its block declares later sees it,
     // as after a parse (#18248).
+    // A mainline block's routine is its `&name` lexical (ADR-20766, #21848).
+    crate::parser::block_routine_vars::rewrite_mainline_blocks(&mut stmts);
     crate::parser::forward_code_vars::hoist_nested(&mut stmts);
     // The frame-reading `nqp::p6*` ops are placed on the tree, as after a parse.
     crate::parser::p6_frame_state::lower_program(&mut stmts);
