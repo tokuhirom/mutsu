@@ -79,12 +79,19 @@ impl Interpreter {
         // index must reach a candidate that takes the assigned value, not
         // only some candidate of the name (a read-only candidate for another
         // class is not called because an unrelated class has an assignment
-        // form).
+        // form). The function-table resolution cannot see a candidate set a
+        // block's `use` imported or a `sub EXPORT` hook handed the unit, so
+        // with either in scope a miss proves nothing and the probe runs.
         let (assigned, _) = Self::unwrap_bind_index_value(self.stack[self.stack.len() - 2].clone());
         let assign_form_args = vec![target.clone(), index.clone(), assigned];
-        if !self
+        let table_assign_form = self
             .resolve_function_with_types(op_name, &assign_form_args)?
-            .is_some_and(|def| Self::is_assign_form_candidate(&def))
+            .is_some_and(|def| Self::is_assign_form_candidate(&def));
+        if !table_assign_form
+            && !self.lexical_operator_in_scope(op_name)
+            && self
+                .unit_visible_captured_family(Symbol::intern(op_name))
+                .is_none()
         {
             return Ok(());
         }
