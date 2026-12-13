@@ -19,5 +19,5 @@ pub(crate) fn expand(decl: Stmt, name: String, value: Expr) -> Stmt {
         op: AssignOp::Assign,
         target_is_sigilless: false,
     };
-    Stmt::SyntheticBlock(vec![decl, assign])
+    Stmt::DeclCompoundGroup(vec![decl, assign])
 }
