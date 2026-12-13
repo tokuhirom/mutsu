@@ -31,6 +31,7 @@ impl Interpreter {
         name_sym: Symbol,
         args: &[Value],
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Option<Result<Value, RuntimeError>> {
         let name = name_sym.as_str();
         // The general entry runs a dispatchee and the deprecation report; a
@@ -68,16 +69,19 @@ impl Interpreter {
             &cf,
             args,
             fns,
-            name,
-            name_sym,
+            (name, name_sym),
             Some(code),
+            site,
         );
         self.pop_samewith_context();
         if pushed_dispatch {
             self.pop_multi_dispatch();
         }
         Some(result.and_then(|value| {
-            loan_env!(self, maybe_fetch_rw_proxy(value, !cf.returns_container()))
+            loan_env!(
+                self,
+                maybe_fetch_rw_proxy(value, cf.fetches_returned_proxy())
+            )
         }))
     }
 }

@@ -398,7 +398,7 @@ impl Interpreter {
         // Slice F: clear any rw-writeback sources left undrained by a sibling
         // call so this dispatch's call site only sees this call's own sources
         // (see call_compiled_function_named for the full rationale).
-        self.pending_rw_writeback_sources.clear();
+        self.coherence.pending_rw_writeback_sources.clear();
 
         // Apply assumed args from .assuming().
         args = Self::merge_assumed_args(data, args);
@@ -954,6 +954,7 @@ impl Interpreter {
                     }
                     return Err(self.enhance_binding_error_at_site(
                         e,
+                        &crate::runtime::call_site::CallSite::none(),
                         data.package,
                         &data.name.resolve(),
                         &data.param_defs,
@@ -964,9 +965,6 @@ impl Interpreter {
         };
         self.arm_rw_param_rebinds(cc, &rw_bindings);
         self.finish_call_capture(&args);
-        // The binding is done: the call site's `static_arg_types` must not
-        // reach a call the body makes through a route that publishes none.
-        self.static_call_args = crate::runtime::StaticCallSite::default();
 
         // Placeholder parameters (`{ $^x = ... }`) are readonly aliases in
         // Raku, just like ordinary non-rw scalar parameters. They use the
@@ -1775,10 +1773,11 @@ impl Interpreter {
         // state so both this closure's next invocation and its creator observe
         // the writeback.
         let pending_sources: rustc_hash::FxHashSet<Symbol> = self
+            .coherence
             .pending_rw_writeback_sources
             .iter()
             .map(|name| Symbol::intern(name))
-            .chain(self.pending_caller_var_writeback.iter().copied())
+            .chain(self.coherence.pending_caller_var_writeback.iter().copied())
             .collect();
         for source in pending_sources {
             // Dynamic variables belong to the live dynamic frame, never to the
@@ -1880,7 +1879,8 @@ impl Interpreter {
         // without the reverse `sync_locals_from_env` pull. The values land in
         // `restored_env`, which becomes `self.env` before this function returns.
         if !rw_bindings.is_empty() {
-            self.pending_rw_writeback_sources
+            self.coherence
+                .pending_rw_writeback_sources
                 .extend(rw_bindings.iter().map(|(_, source)| source.clone()));
         }
 
@@ -1970,7 +1970,8 @@ impl Interpreter {
                         && restored_env.contains_key_sym_through_callers(*k)
                         && Self::free_var_changed(old.as_ref(), self.env().get_sym(*k))
                     {
-                        self.pending_rw_writeback_sources
+                        self.coherence
+                            .pending_rw_writeback_sources
                             .push(k.resolve().to_string());
                     }
                 }
@@ -2133,7 +2134,7 @@ impl Interpreter {
         // so the narrowing would cost more than it saves).
         let end_refresh_keys: Vec<Symbol> =
             if self.has_end_phasers() && data.env.len_upper_bound() > 0 {
-                if self.pending_runtime_name_writes.is_empty()
+                if self.coherence.pending_runtime_name_writes.is_empty()
                     && self.control.inline_env_write_gen == inline_control_writes_at_entry
                     && self.env().len() < data.env.len_upper_bound()
                 {

@@ -8,6 +8,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         (fn_package_sym, fn_name_sym): (Symbol, Symbol),
         activation: Option<&crate::env::Env>,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         // ADR-0100: refuse the call while there is still stack left to raise
         // with, so deep recursion becomes a catchable exception instead of a
@@ -20,6 +21,7 @@ impl Interpreter {
                 compiled_fns,
                 (fn_package_sym, fn_name_sym),
                 activation,
+                site,
             )
         );
         // Slice 6.3 step 2: signal env_dirty *precisely* (like
@@ -34,7 +36,7 @@ impl Interpreter {
         // did not drain (a non-rw path), so it can never be written into the
         // wrong slot. Nested calls in the body self-drain via their own call opcode
         // ops, leaving the list empty before this frame records its own sources.
-        self.pending_rw_writeback_sources.clear();
+        self.coherence.pending_rw_writeback_sources.clear();
         // RAII (`MarkContextGuard`,
         // `todo/deep/mark-context-flags-leak-across-live-call-boundary.md`):
         // isolate the "mark context" one-shot flag family (bind_context et
@@ -287,6 +289,7 @@ impl Interpreter {
                     *self.env_mut() = frame.saved_env;
                     return Err(self.enhance_binding_error_at_site(
                         e,
+                        site,
                         cf.package_sym(),
                         fn_name,
                         &cf.param_defs,
@@ -299,7 +302,6 @@ impl Interpreter {
         self.finish_call_capture(&args);
         // The binding is done: the call site's `static_arg_types` must not
         // reach a call the body makes through a route that publishes none.
-        self.static_call_args = crate::runtime::StaticCallSite::default();
         self.prepare_definite_return_slot(return_spec.as_deref());
 
         // Raku: $! is scoped per routine — fresh Nil on entry.
@@ -658,9 +660,14 @@ impl Interpreter {
         // callee's declaring package before restoring the caller package;
         // otherwise a return such as `PinterestURL:D` is checked from GLOBAL
         // and is compared as an unknown type name.
-        let effective_return_spec = return_spec
-            .as_deref()
-            .map(|spec| self.resolve_return_spec_in(def_package, spec));
+        let (effective_return_spec, return_memo) = match return_spec.as_deref() {
+            Some(spec) => {
+                let (resolved, memo) =
+                    self.resolve_routine_return_spec(cf, def_package, def_package_sym, spec);
+                (Some(resolved), memo)
+            }
+            None => (None, None),
+        };
 
         let frame = self.pop_call_frame();
         let restored_env = frame.saved_env;
@@ -713,7 +720,8 @@ impl Interpreter {
             // straight through to the caller's local slot, keeping it coherent
             // without relying on the reverse `sync_locals_from_env` pull.
             if !rw_sources.is_empty() {
-                self.pending_rw_writeback_sources
+                self.coherence
+                    .pending_rw_writeback_sources
                     .extend(rw_sources.iter().cloned());
                 // Slice F (carrier completeness, open-question #2): when this sub
                 // runs *inside a carrier* (an interpreter routine like
@@ -724,7 +732,7 @@ impl Interpreter {
                 // `writeback_carrier_writes` reconciles the carrier-caller's slot
                 // — otherwise the write is invisible to the carrier and the slot
                 // stays stale once the reverse pull is gone.
-                if self.carrier_writes.is_some() {
+                if self.coherence.carrier_writes.is_some() {
                     for source in &rw_sources {
                         self.note_caller_env_write(source);
                     }
@@ -793,8 +801,9 @@ impl Interpreter {
                 // A name this frame declares was its own: the write has reached
                 // its binding, so there is nothing left to carry further up
                 // (ADR-12529 §3, slice 40).
-                if !self.pending_runtime_name_writes.is_empty() {
-                    self.pending_runtime_name_writes
+                if !self.coherence.pending_runtime_name_writes.is_empty() {
+                    self.coherence
+                        .pending_runtime_name_writes
                         .retain(|n| !callee_private(n));
                 }
             }
@@ -821,7 +830,11 @@ impl Interpreter {
                 };
                 loan_env!(
                     self,
-                    finalize_return_with_spec(base_result, effective_return_spec.as_deref())
+                    finalize_return_with_spec_memo(
+                        base_result,
+                        effective_return_spec.as_deref(),
+                        return_memo
+                    )
                 )
             }
             Err(e) => Err(e),

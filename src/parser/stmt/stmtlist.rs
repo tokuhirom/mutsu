@@ -347,6 +347,10 @@ fn stmt_list_inner(
         return wrapped;
     }
     let mut stmts = Vec::new();
+    // The lexicals a slang's `statement` action merged into this scope
+    // (ADR-21813 §2.3): compile-time lexicals of the whole block, so they
+    // open the list (see `with_merged`).
+    let mut merged_lexicals: Vec<Stmt> = Vec::new();
     let mut rest = input;
     let mut saw_compunit_declarator = false;
     // Whether the previous statement's parse stopped short of its own `;`
@@ -371,7 +375,7 @@ fn stmt_list_inner(
         for tail in empty_tails {
             let at = crate::parser::primary::source_offset(tail);
             let empty = crate::ast::Expr::spelled(
-                crate::ast::Expr::Literal(crate::value::Value::NIL),
+                crate::ast::Expr::Literal(crate::ast::Literal::NIL),
                 || crate::ast::spelled::Spelling::EmptyStatement,
             );
             stmts.push(Stmt::Expr(match at {
@@ -387,7 +391,7 @@ fn stmt_list_inner(
             if !stmts.is_empty() {
                 trace::end_of_list(r);
             }
-            return Ok((r, stmts));
+            return Ok((r, with_merged(merged_lexicals, stmts)));
         }
         // VCS conflict markers (`<<<<<<<` ... `=======` ... `>>>>>>>`): record the
         // opening-marker line and skip the whole block, so the surrounding code
@@ -417,7 +421,7 @@ fn stmt_list_inner(
                 *body = tail_stmts;
             }
             stmts.push(main_sub);
-            return Ok((tail_rest, stmts));
+            return Ok((tail_rest, with_merged(merged_lexicals, stmts)));
         }
         if allow_mainline_capture
             && let Some(after_multi) = keyword("multi", r)
@@ -593,7 +597,7 @@ fn stmt_list_inner(
                 }
                 None => decl,
             });
-            return Ok((tail_rest, stmts));
+            return Ok((tail_rest, with_merged(merged_lexicals, stmts)));
         }
         // Emit source line info for deprecation tracking and error reporting.
         let line = crate::parser::primary::current_line_number(r);
@@ -848,6 +852,10 @@ fn stmt_list_inner(
                 // `BEGIN`s, which the list holds one by one.
                 // A declaration's user variable traits run now, when the
                 // loader takes them (#20166).
+                // A slang's `statement` action sees the statement as the list
+                // commits it (ADR-21813).
+                let (stmt, merged) =
+                    super::slang_statement_offer::offer_statement(input_before_stmt, r, stmt)?;
                 let members = super::var_traits_of(input_before_stmt, stmt)
                     .map_err(|message| PError::fatal_at(message, input_before_stmt))?;
                 let members: Vec<Stmt> = members
@@ -863,6 +871,10 @@ fn stmt_list_inner(
                 }
                 stmts.extend(hook);
                 stmts.extend(members);
+                for stmt in &merged {
+                    super::simple::begin_scope_vars::note_scope_statement(stmt);
+                }
+                merged_lexicals.extend(merged);
                 stmts.extend(compose_replay);
                 rest = consume_trailing_comma(r);
                 // In Raku, a stray `)` before `;` at statement level is allowed
@@ -912,6 +924,21 @@ fn stmt_list_inner(
             }
         }
     }
+}
+
+/// `stmts` with the lexicals a slang's `statement` action merged into the
+/// list's scope ahead of them. Such a lexical is a compile-time lexical of
+/// the scope in rakudo, bound before the block runs: the statements before
+/// the merge (a call resolved after the parse) and an `ENTER` phaser see it
+/// too (ADR-21813 §2.3). Its value is fixed at parse time, so declaring it
+/// first runs nothing earlier than its statement would.
+// Cost: O(n), n = statements of the list.
+fn with_merged(mut merged: Vec<Stmt>, stmts: Vec<Stmt>) -> Vec<Stmt> {
+    if merged.is_empty() {
+        return stmts;
+    }
+    merged.extend(stmts);
+    merged
 }
 
 /// Consume zero or more semicolons.

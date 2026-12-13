@@ -989,3 +989,33 @@ form too (`names_outer_package`: CORE's `X`/`CX`, or a global type). The
 run-time half, `X::Imported` existing as a package after the load, is
 #21572. The scan's remaining families (variables, enum values, terms,
 declarators) are still registered from the scan.
+
+### 7.28 Plan A.3, variables: a loaded `use` adds what the loaded unit exports (2026-12-13)
+
+A `use` the parse loaded now adds to the scan's record of the module's
+exported variables and constants (`exported_vars`) the entries the loaded
+unit lists and the scan missed: its export table under every tag
+(`LoadedFacts::table_vars`), and the literal keys of the map its
+`sub EXPORT` returned for that `use` (`LoadedFacts::hook_vars`). A name that
+is a type, by the loaded facts or because the export is a type object
+(`exports_type_object`), is left to the types. A module the scan could not
+know (a computed export stash, `None`) gets the loaded list once it lists
+anything, so a block's `use` of it binds those names in the block as
+rakudo's pad import does.
+
+The scan's own entries stay. They know the package a variable is declared
+in and the values of an exported enum, which the export table does not
+list. The measurement over the `t/` files that `use` a module found the
+scan-only names to be scan artifacts (a named argument `v =>` taken for an
+export, a stash loop's variables): harmless bindings of `Any`, kept for now.
+Replacing the scan's list outright needs the loaded unit to report enum
+values and declaring packages first.
+
+The export table lists an exported enum's values under their bare names, as
+it lists a scalar `$x` (`x`). The loaded entries give a bare name whose
+exported value is an enum value the term key (`\K`), so the block binds it
+as a term and not as a `$` scalar (a follow-up to #21997).
+
+A module unit's mainline compile and its cache validation still read the
+canonical scans (`CanonicalScans`, ADR-11756 §2.2), so the compile cache's
+`BlockImportedVars` answer is unchanged there.

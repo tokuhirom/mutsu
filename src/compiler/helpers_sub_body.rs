@@ -174,7 +174,7 @@ impl Compiler {
                     value: Some(e),
                     ..
                 } => Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::str(name.clone()))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(name.clone()))),
                     op: crate::token_kind::TokenKind::FatArrow,
                     right: Box::new(e.clone()),
                     form: Default::default(),
@@ -182,9 +182,9 @@ impl Compiler {
                 crate::ast::CallArg::Named {
                     name, value: None, ..
                 } => Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::str(name.clone()))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(name.clone()))),
                     op: crate::token_kind::TokenKind::FatArrow,
-                    right: Box::new(Expr::Literal(Value::TRUE)),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::TRUE)),
                     form: Default::default(),
                 },
                 crate::ast::CallArg::Slip(e) => Expr::Unary {
@@ -475,7 +475,7 @@ impl Compiler {
             // Collect all ENTER phaser bodies for potential value production
             let mut enter_bodies: Vec<Vec<Stmt>> = Vec::new();
             // The routine's plain declarations exist before its ENTER phasers
-            // run, so a phaser may assign them (`is_bare_enter_hoistable_decl`).
+            // run, so a phaser may assign them (`is_enter_hoistable_decl`).
             let routine_has_enter = body.iter().any(|s| {
                 matches!(
                     s,
@@ -486,7 +486,7 @@ impl Compiler {
                 )
             });
             for stmt in body.iter() {
-                if routine_has_enter && Compiler::is_bare_enter_hoistable_decl(stmt) {
+                if routine_has_enter && Compiler::is_enter_hoistable_decl(stmt) {
                     sub_compiler.compile_stmt(stmt);
                     continue;
                 }
@@ -529,7 +529,7 @@ impl Compiler {
                 let is_last_enter = i == enter_bodies.len() - 1;
                 if is_last_enter && last_is_enter {
                     if enter_body.is_empty() {
-                        sub_compiler.compile_expr(&Expr::Literal(Value::NIL));
+                        sub_compiler.compile_expr(&Expr::Literal(crate::ast::Literal::NIL));
                     } else {
                         for (j, inner) in enter_body.iter().enumerate() {
                             if j == enter_body.len() - 1 {
@@ -539,7 +539,9 @@ impl Compiler {
                                     }
                                     _ => {
                                         sub_compiler.compile_stmt(inner);
-                                        sub_compiler.compile_expr(&Expr::Literal(Value::TRUE));
+                                        sub_compiler.compile_expr(&Expr::Literal(
+                                            crate::ast::Literal::TRUE,
+                                        ));
                                     }
                                 }
                             } else {
@@ -741,12 +743,16 @@ impl Compiler {
         );
         sub_compiler.code.package = Some(sub_compiler.compile_time_package_sym());
         let whatever_sites = std::mem::take(&mut sub_compiler.whatever_closure_sites);
+        let return_spec_capture_free =
+            return_type.is_some_and(|spec| sub_compiler.return_spec_capture_free(spec));
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(sub_compiler.code),
             source_file: None,
             params: params.to_vec().into(),
             param_defs: param_defs.to_vec().into(),
             return_type: return_type.cloned(),
+            return_spec_capture_free,
+            return_spec_cache: Default::default(),
             fingerprint,
             // Named subs with no params and no param_defs that don't use @_/%_ have
             // explicit empty signature :() and should reject any arguments.
@@ -759,6 +765,9 @@ impl Compiler {
             // ADR-0067's third rw-capability fact, computed here because a
             // compiled routine keeps no body AST to re-derive it from.
             uses_return_rw: crate::opcode::body_uses_return_rw(body),
+            keeps_returned_proxy: super::compile_inputs::current_language_version_starts_with(
+                "6.c",
+            ),
             has_rw_positional_param: false,
             has_sigilless_positional_param: false,
             has_copy_positional_param: false,
@@ -1749,7 +1758,7 @@ impl Compiler {
                 crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers)
                     .unwrap_or(usize::MAX);
             // The body's plain declarations exist before its ENTER phasers run
-            // (`is_bare_enter_hoistable_decl`).
+            // (`is_enter_hoistable_decl`).
             let closure_has_enter = body.iter().any(|s| {
                 matches!(
                     s,
@@ -1760,10 +1769,7 @@ impl Compiler {
                 )
             });
             if closure_has_enter {
-                for stmt in body
-                    .iter()
-                    .filter(|s| Compiler::is_bare_enter_hoistable_decl(s))
-                {
+                for stmt in body.iter().filter(|s| Compiler::is_enter_hoistable_decl(s)) {
                     sub_compiler.compile_stmt(stmt);
                 }
             }
@@ -1787,7 +1793,9 @@ impl Compiler {
                                         }),
                                         _ => {
                                             sub_compiler.compile_stmt(inner);
-                                            sub_compiler.compile_expr(&Expr::Literal(Value::TRUE));
+                                            sub_compiler.compile_expr(&Expr::Literal(
+                                                crate::ast::Literal::TRUE,
+                                            ));
                                         }
                                     }
                                 } else {
@@ -1811,7 +1819,7 @@ impl Compiler {
             // Body (excluding phasers)
             let body_stmts: Vec<&Stmt> = body
                 .iter()
-                .filter(|s| !(closure_has_enter && Compiler::is_bare_enter_hoistable_decl(s)))
+                .filter(|s| !(closure_has_enter && Compiler::is_enter_hoistable_decl(s)))
                 .filter(|s| {
                     !matches!(
                         s,

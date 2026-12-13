@@ -38,6 +38,13 @@ impl Drop for TypeCheckNesting {
 impl Interpreter {
     pub(crate) fn type_arg_value_from_name(&self, name: &str) -> Value {
         let trimmed = name.trim().trim_start_matches('(').trim_end_matches(')');
+        // A value argument recorded by its source spelling (`does R['team']`)
+        // is the string it quotes, not a type named `'team'`: compared with
+        // the `Str` a constraint `R['team']` evaluates to, the quoted
+        // spelling never matched (#21979).
+        if let Some(text) = Self::plain_quoted_literal(trimmed) {
+            return Value::str_from(text);
+        }
         if let Some((base, args)) = Self::parse_parametric_type_name(trimmed)
             && self.is_role_type_name(&base)
         {
@@ -49,6 +56,24 @@ impl Interpreter {
             );
         }
         Value::package(Symbol::intern(trimmed))
+    }
+
+    /// The text of a string literal spelled `'...'` or `"..."` with nothing
+    /// that would need evaluating (no backslash; in double quotes no `$`,
+    /// `@`, `%`, `&` or `{`). `None` for anything else.
+    // Cost: O(n), n = length of the spelling.
+    fn plain_quoted_literal(spelling: &str) -> Option<&str> {
+        let inner = spelling
+            .strip_prefix('\'')
+            .and_then(|rest| rest.strip_suffix('\''))
+            .filter(|inner| !inner.contains(['\'', '\\']))
+            .or_else(|| {
+                spelling
+                    .strip_prefix('"')
+                    .and_then(|rest| rest.strip_suffix('"'))
+                    .filter(|inner| !inner.contains(['"', '\\', '$', '@', '%', '&', '{']))
+            })?;
+        Some(inner)
     }
 
     /// The class name behind an instance value, looking through a `but`/role
@@ -775,6 +800,13 @@ impl Interpreter {
         // An instance of a user class against a nominal user type: answered
         // per (class, type) while the registry is unchanged (#17331).
         if let Some(key) = self.type_matches_memo_key(value, constraint) {
+            return self.memoized_instance_type_check(key, |vm| {
+                vm.type_matches_value_why_uncached(constraint, value, why)
+            });
+        }
+        // A plain built-in List/Array/Hash against a nominal type: answered
+        // per (container kind, type) while the registry is unchanged.
+        if let Some(key) = self.container_matches_memo_key(value, constraint) {
             return self.memoized_instance_type_check(key, |vm| {
                 vm.type_matches_value_why_uncached(constraint, value, why)
             });
@@ -1588,6 +1620,15 @@ impl Interpreter {
         if constraint == "IO::Socket"
             && let ValueView::Instance { class_name, .. } = value.view()
             && crate::sym_in!(class_name, "IO::Socket::INET" | "IO::Socket::Async")
+        {
+            return true;
+        }
+        // The INET type object does it too (`IO::Socket::INET ~~ IO::Socket`,
+        // a `IO::Socket ::T = IO::Socket::INET` role parameter default,
+        // #21781). `IO::Socket::Async` is no `IO::Socket` in rakudo.
+        if constraint == "IO::Socket"
+            && let ValueView::Package(class_name) = value.view()
+            && class_name == crate::sym!("IO::Socket::INET")
         {
             return true;
         }
@@ -2505,8 +2546,12 @@ impl Interpreter {
             } else if Self::type_matches(constraint, cn)
                 // A type minted under an earlier type's name is a different
                 // type: the demangled name is not its identity (#14711).
+                // Neither is a registered type that the constraint names by
+                // that spelling: a block's `my class K` instance is no
+                // instance of the unit's package `class K` (#21834).
                 || (!crate::runtime::metamodel_new_type::is_minted_type_name(cn)
-                    && Self::type_matches(constraint, &shown))
+                    && Self::type_matches(constraint, &shown)
+                    && !self.names_other_registered_type(constraint, cn))
             {
                 return true;
             }

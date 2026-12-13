@@ -127,7 +127,7 @@ impl Interpreter {
                 let mut body = vec![crate::ast::Stmt::VarDecl { marks: Default::default(),
                     anonymous: false,
                     name: "self".to_string(),
-                    expr: crate::ast::Expr::Literal(outer_self),
+                    expr: crate::ast::Expr::Literal(crate::ast::Literal::from(outer_self)),
                     type_constraint: None,
                     is_state: false,
                     is_our: false,
@@ -223,7 +223,7 @@ impl Interpreter {
             // same-named lexical from its caller shadow it.
             let mut env = sub_data.env.clone();
             env.insert("__mutsu_declared_method_capture".to_string(), Value::int(2));
-            crate::term_names::bind_lexical_types_by_bare_name(&mut env);
+            crate::env::bind_lexical_types_by_bare_name(&mut env);
             Some(env)
         };
         MethodDef {
@@ -254,6 +254,7 @@ impl Interpreter {
             // `is predicate`) can still resolve `attr` after its creating
             // sub returns. Only carried when the env actually holds captures.
             captured_env,
+            capture_cell: None,
             source_file: sub_data.source_file.clone(),
             role_param_bindings: None,
             nested_capture_index: None,

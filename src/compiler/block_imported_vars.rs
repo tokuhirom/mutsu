@@ -50,6 +50,11 @@ impl Compiler {
             if !listed.contains(&key.as_str()) {
                 continue;
             }
+            if let Some(term) = key.strip_prefix('\\') {
+                self.imported_terms.insert(term.to_string());
+            } else if !key.starts_with(['$', '@', '%', '&']) {
+                self.imported_terms.insert(key.clone());
+            }
             let name_idx = self
                 .code
                 .add_constant(Value::str(if hook { key } else { source }));
@@ -316,10 +321,10 @@ impl Compiler {
             return;
         };
         let mut args = args.clone();
-        args.push(Expr::Literal(Value::pair(
+        args.push(Expr::Literal(crate::ast::Literal::from(Value::pair(
             "__mutsu_require_set".to_string(),
             Value::str(set_id),
-        )));
+        ))));
         let call = Expr::Call {
             name: *name,
             args,

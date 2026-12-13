@@ -109,7 +109,7 @@ impl Compiler {
                 let lookup = Expr::MethodCall {
                     target: Box::new(Expr::Var("?CLASS".to_string())),
                     name: crate::symbol::Symbol::intern("lookup"),
-                    args: vec![Expr::Literal(Value::str(name.resolve()))],
+                    args: vec![Expr::Literal(crate::ast::Literal::str(name.resolve()))],
                     modifier: Some('^'),
                     quoted: false,
                     sugar: false,
@@ -1461,7 +1461,10 @@ impl Compiler {
                 self.compile_expr(&Expr::ArrayLiteral(values));
             }
             // The other sequences: the typed bind groups took their arms above.
-            Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner) => {
+            Stmt::SyntheticBlock(inner)
+            | Stmt::WillGroup(inner)
+            | Stmt::MethodAssignGroup(inner)
+            | Stmt::LoopCondDeclGroup(inner) => {
                 // Synthesized by a compile site, not written as braces, so it
                 // opens no scope a save could resolve at.
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);

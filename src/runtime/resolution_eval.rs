@@ -152,7 +152,7 @@ impl Interpreter {
     }
 
     fn eval_unit_in_routine(&self) -> bool {
-        match self.pending_eval_context_routine {
+        match self.eval.context_routine {
             Some(EvalContextRoutineState::Live(_)) => true,
             Some(EvalContextRoutineState::Mainline) | Some(EvalContextRoutineState::Dead) => false,
             None => self.enclosing_routine_exists(),
@@ -215,11 +215,20 @@ impl Interpreter {
                 distribution,
             };
         }
+        // A `load-source` unit is a compunit of its own: it is not written
+        // inside the routine that called the loader.
+        if is_eval_unit && self.module.standalone_eval_unit_depth == Some(self.routine_stack.len()) {
+            return CarrierPackageContext {
+                scope: "GLOBAL".to_string(),
+                enclosing_package: None,
+                distribution: None,
+            };
+        }
         let current_package = self.current_package();
         let (scope, enclosing_package) = if let Some(frame) = self.routine_stack.last() {
             (
                 format!("{}::&{}", frame.package, frame.name),
-                Some(if is_eval_unit && self.pending_eval_context_routine.is_some() {
+                Some(if is_eval_unit && self.eval.context_routine.is_some() {
                     current_package.clone()
                 } else {
                     frame.package.resolve()
@@ -280,6 +289,7 @@ impl Interpreter {
             crate::unit_source_file::UnitSourceFileGuard::enter(self.current_source_file_sym());
         let mut compiler = crate::compiler::Compiler::new();
         compiler.static_class_hidden = self.current_class_is_hidden();
+        let mut eval_routine_names: Vec<crate::symbol::Symbol> = Vec::new();
         if is_eval_unit {
             compiler.mark_as_eval_unit();
             // A closure's lexical outer may live in a parent env tier. The
@@ -306,6 +316,13 @@ impl Interpreter {
             }
             if let Some(code) = self.running_code() {
                 compiler.seed_eval_caller_code_vars(code.eval_scope_names.iter().map(String::as_str));
+                // The routines around the `EVAL` call are around the unit too:
+                // their bindings shadow a same-named class/package `my`, in the
+                // unit's own code and in the closures it makes (#21673).
+                eval_routine_names = code.eval_routine_scoped_names.clone();
+                compiler
+                    .routine_scoped_names
+                    .extend(eval_routine_names.iter().map(|sym| sym.as_str().to_string()));
             }
         } else {
             // A body nothing owns (a regex code block, a `where` clause run by
@@ -336,7 +353,7 @@ impl Interpreter {
         // ADR-0037 §2.3: only meaningful together with `is_routine == false`
         // — see the field's doc comment on `Compiler`.
         compiler.eval_context_dead_routine = is_eval_unit
-            && self.pending_eval_context_routine == Some(EvalContextRoutineState::Dead);
+            && self.eval.context_routine == Some(EvalContextRoutineState::Dead);
         // Let a nested closure in this body recognize the enclosing routine's
         // sigilless parameters (`\attr`) as lexical captures rather than
         // barewords. The fresh compiler otherwise has no signature context.
@@ -380,6 +397,9 @@ impl Interpreter {
             Self::set_shared_raku_language_version(&version);
         }
         let (mut code, mut fns) = compiler.compile(body);
+        if !eval_routine_names.is_empty() {
+            code.routine_scoped_free = eval_routine_names;
+        }
         if let Some(saved) = saved_version {
             crate::parser::set_current_language_version(&saved);
         }
@@ -398,7 +418,7 @@ impl Interpreter {
         // a routine the snippet itself declares.
         if is_eval_unit
             && let Some(EvalContextRoutineState::Live(Some(target_id))) =
-                self.pending_eval_context_routine
+                self.eval.context_routine
         {
             code.eval_context_target_callable_id = Some(target_id);
         }
@@ -611,7 +631,7 @@ impl Interpreter {
             },
             distribution: package.distribution,
             eval_context_routine: if is_eval_unit {
-                self.pending_eval_context_routine
+                self.eval.context_routine
             } else {
                 None
             },
@@ -1302,7 +1322,7 @@ impl Interpreter {
                     && fname != "%_"
                     && !params.iter().any(|p| p == fname)
                 {
-                    self.pending_rw_writeback_sources.push(fname.to_string());
+                    self.coherence.pending_rw_writeback_sources.push(fname.to_string());
                 }
             });
         }

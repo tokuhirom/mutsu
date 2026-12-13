@@ -276,7 +276,7 @@ impl Interpreter {
             // `builtins_operators_fallback.rs`) should hand the operand's
             // container, not its name (ADR-19693 D1); this path predates it.
             self.assign_varref_target(&name, index, new.clone())?;
-            self.pending_rw_writeback_sources.push(name);
+            self.coherence.pending_rw_writeback_sources.push(name);
         } else {
             // An element operand (`@a[0]++`) arrives as its location.
             Self::store_element_location(arg, new.clone());

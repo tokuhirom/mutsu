@@ -376,6 +376,8 @@ impl Registry {
             compound_identity_bindings,
             compound_binding_identities,
             class_stubs,
+            stub_class_pending_does,
+            stub_class_pending_is,
             package_stubs,
             // Diagnostics already reported on the creating thread.
             reported_stub_errors: _,
@@ -445,6 +447,8 @@ impl Registry {
             composed_role_bodies,
             // Keyed by a declaration's id, which every fork shares.
             nested_shell_traits_applied: _,
+            // Keyed by the class's storage name; a fork reads the same shells.
+            nested_shell_attr_traits: _,
             class_role_param_bindings,
             // A cache of `Gc` handles owned by the creating thread.
             mixin_what_cache: _,
@@ -531,6 +535,8 @@ impl Registry {
         copy(compound_identity_bindings, &mut dst.compound_identity_bindings, names);
         copy(compound_binding_identities, &mut dst.compound_binding_identities, names);
         copy(class_stubs, &mut dst.class_stubs, names);
+        copy(stub_class_pending_does, &mut dst.stub_class_pending_does, names);
+        copy(stub_class_pending_is, &mut dst.stub_class_pending_is, names);
         copy(package_stubs, &mut dst.package_stubs, names);
         copy(package_kinds, &mut dst.package_kinds, names);
         copy(hidden_defer_parents, &mut dst.hidden_defer_parents, names);

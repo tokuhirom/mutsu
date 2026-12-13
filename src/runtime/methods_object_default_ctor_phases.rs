@@ -74,14 +74,18 @@ impl Interpreter {
             // them. A `fail` inside BUILD yields a `Failure` instance to return.
             // The write frame records which attributes BUILD assigned, so the
             // deferred initializers skip them (attr_build_defaults).
-            if !deferred.is_empty() {
+            // The `is required` check below reads it too: an attribute BUILD
+            // bound is initialized whatever it got.
+            let track_writes =
+                !deferred.is_empty() || class_attrs.iter().any(|a| a.is_required.is_some());
+            if track_writes {
                 self.push_build_write_frame(&inv);
             }
             let build_result = self.run_build_phase(class_name, &inv, args);
-            let build_writes = if deferred.is_empty() {
-                Default::default()
-            } else {
+            let build_writes = if track_writes {
                 self.pop_build_write_frame()
+            } else {
+                Default::default()
             };
             match build_result {
                 Ok(Ok(())) => {}
@@ -112,16 +116,7 @@ impl Interpreter {
                 if let Some(reason) = &attr.is_required {
                     let storage_key =
                         super::attribute_storage_key(class_attrs, attr_name, attr.sigil);
-                    // The pre-BUILD seed for an unset untyped attribute is
-                    // the Any type object (not Nil), so treat it as unset too.
-                    let is_set = !matches!(
-                        attrs.get(storage_key).map(Value::view),
-                        Some(ValueView::Nil) | None
-                    ) && !matches!(
-                        attrs.get(storage_key).map(Value::view),
-                        Some(ValueView::Package(n)) if n == crate::sym!("Any")
-                    );
-                    if !is_set {
+                    if self.required_attr_unset_after_build(cn_resolved, &attrs, attr_name, storage_key, &build_writes) {
                         let attr_full_name = format!("{}!{}", attr.sigil, attr_name);
                         return Some(Err(RuntimeError::attribute_required(
                             &attr_full_name,

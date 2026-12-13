@@ -115,6 +115,11 @@ impl Interpreter {
             if !matches!(method, "new" | "CALL-ME")
                 && let Some(punned) = self.role_default_pun_redirect(&target, name, method_sym)?
             {
+                // The pun class's `proto method` body runs first: a proto
+                // check on the role itself finds none, a role being no class.
+                if let Some(result) = self.try_proto_method_body(&punned, method, &args) {
+                    return result;
+                }
                 return self.try_compiled_method_or_interpret_inner(punned, method_sym, args);
             }
             if !self.registry().classes.contains_key(role_name)

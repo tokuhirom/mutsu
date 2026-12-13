@@ -132,13 +132,13 @@ pub(crate) fn group_declaration(decls: Vec<Stmt>) -> Stmt {
 /// The plain declarations `stmt` makes one by one in the enclosing scope, as
 /// a pass that splits a declaration's static half from its run-time half, or
 /// lists the declared variables, reads them: a [`Stmt::GroupDecl`]'s members,
-/// or the declaration a one-declaration plain sequence wraps (`my T $x .= m`,
-/// `my \x = …`), which has no typed variant yet (ADR-21128).
+/// the declaration of a [`Stmt::TermDeclGroup`] (`my \x = …`), or that of a
+/// [`Stmt::MethodAssignGroup`] that is one declaration (`my T $x .= m`).
 // Cost: O(1).
 pub(crate) fn declared_one_by_one(stmt: &Stmt) -> Option<&[Stmt]> {
     match stmt {
         Stmt::GroupDecl(decls) | Stmt::TermDeclGroup(decls) => Some(decls),
-        Stmt::SyntheticBlock(inner) if declared_one_by_one_slice(inner) => Some(inner),
+        Stmt::MethodAssignGroup(inner) if declared_one_by_one_slice(inner) => Some(inner),
         _ => None,
     }
 }
@@ -150,7 +150,7 @@ pub(crate) fn declared_one_by_one(stmt: &Stmt) -> Option<&[Stmt]> {
 pub(crate) fn take_declared_one_by_one(stmt: &mut Stmt) -> Option<Vec<Stmt>> {
     match stmt {
         Stmt::GroupDecl(decls) | Stmt::TermDeclGroup(decls) => Some(std::mem::take(decls)),
-        Stmt::SyntheticBlock(inner) if declared_one_by_one_slice(inner) => {
+        Stmt::MethodAssignGroup(inner) if declared_one_by_one_slice(inner) => {
             Some(std::mem::take(inner))
         }
         _ => None,

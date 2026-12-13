@@ -909,3 +909,44 @@ fn scan_interp_method_chain(chars: &[char], start: usize) -> Option<usize> {
     }
     saw_call.then_some(i)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interpolate_array_var_into_alternation() {
+        let mut interp = Interpreter::default();
+        interp.env.insert(
+            "@list".to_string(),
+            Value::array(vec![
+                Value::str_from("x"),
+                Value::str_from("xx"),
+                Value::str_from("xxxx"),
+            ]),
+        );
+        let interpolated = interp.interpolate_regex_scalars(" ||@list ").unwrap();
+        // ADR-0046 Slice 1: the spliced alternation is wrapped in
+        // `NON_DECLARATIVE_INTERP_MARK` (`\u{1}`) so the tokenizer marks its
+        // tokens as non-declarative for LTM ranking (array interpolation
+        // terminates the declarative prefix unconditionally, ADR §2.1). The
+        // `||` sequential-alternation separator is still correctly detected
+        // from the real preceding text, not the mark.
+        assert_eq!(
+            interpolated,
+            format!(
+                " ||{mark}x||xx||xxxx{mark} ",
+                mark = crate::runtime::regex_parser::RegexParser::NON_DECLARATIVE_INTERP_MARK
+            )
+        );
+    }
+
+    #[test]
+    fn scalar_inside_single_quoted_regex_atom_is_literal() {
+        let interp = Interpreter::default();
+        let interpolated = interp.interpolate_regex_scalars("'$param'").unwrap();
+        // $ inside single-quoted regex atoms should not be interpolated —
+        // the $ is kept literal per Raku spec.
+        assert_eq!(interpolated, "'$param'");
+    }
+}

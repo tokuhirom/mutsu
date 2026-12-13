@@ -423,7 +423,7 @@ impl Interpreter {
             && let Stmt::Expr(Expr::Literal(lit)) = effective[0]
             && matches!(lit.view(), ValueView::Regex(_))
         {
-            return Some(lit.clone());
+            return Some(crate::value::Value::from(lit.clone()));
         }
         None
     }

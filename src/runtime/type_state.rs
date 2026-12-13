@@ -295,6 +295,9 @@ pub(crate) struct TypeState {
     pub(crate) squish_iterator_meta: HashMap<usize, SquishIteratorMeta>,
     /// Metadata for custom types created by Metamodel::Primitives.create_type.
     pub(crate) custom_type_data: HashMap<u64, CustomTypeData>,
+    /// Types whose finalization `Metamodel::Primitives.configure_destroy($type,
+    /// 0)` turned off: their instances' `DESTROY` is not run.
+    pub(crate) finalize_disabled: HashSet<crate::symbol::Symbol>,
     /// `configure_type_checking` on a declared class, keyed by class name.
     pub(crate) class_type_checks: HashMap<String, super::class_type_check::ClassTypeCheck>,
     /// Rebless mapping: instance_id -> new HOW value.
@@ -331,6 +334,9 @@ pub(crate) struct TypeState {
     /// type check answers by itself (`subset Int of Any where ...`): that
     /// check then must not short-cut past the subset's `where` (#19013).
     pub(crate) core_scalar_name_subset: bool,
+    /// What a user `trait_mod:<is>` handler mixed in while it ran
+    /// (ADR-21711 E4); see [`TraitWritebackCapture`](crate::runtime::trait_capture::TraitWritebackCapture).
+    pub(crate) trait_capture: crate::runtime::trait_capture::TraitWritebackCapture,
 }
 
 impl TypeState {
@@ -339,6 +345,7 @@ impl TypeState {
             open_role_group: None,
             user_declared_classes: Default::default(),
             core_scalar_name_subset: false,
+            trait_capture: Default::default(),
             method_class_stack: Vec::new(),
             constructing_class: None,
             last_registered_class_key: None,
@@ -387,6 +394,7 @@ impl TypeState {
             default_role_parametrizations: HashMap::new(),
             squish_iterator_meta: HashMap::new(),
             custom_type_data: HashMap::new(),
+            finalize_disabled: HashSet::new(),
             class_type_checks: HashMap::new(),
             rebless_map: HashMap::new(),
             published_mixins: Default::default(),
@@ -404,6 +412,7 @@ impl TypeState {
     pub(crate) fn fork_for_thread(&self) -> Self {
         Self {
             core_scalar_name_subset: self.core_scalar_name_subset,
+            trait_capture: Default::default(),
             open_role_group: None,
             method_class_stack: Vec::new(),
             constructing_class: None,
@@ -477,6 +486,7 @@ impl TypeState {
             default_role_parametrizations: HashMap::new(),
             squish_iterator_meta: HashMap::new(),
             custom_type_data: self.custom_type_data.clone(),
+            finalize_disabled: self.finalize_disabled.clone(),
             class_type_checks: self.class_type_checks.clone(),
             rebless_map: self.rebless_map.clone(),
             published_mixins: Arc::clone(&self.published_mixins),

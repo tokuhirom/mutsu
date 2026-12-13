@@ -126,9 +126,10 @@ pub(crate) use io_concurrency::promise_channel::{
 pub(crate) use io_concurrency::supplier_scheduler;
 pub(crate) use io_concurrency::systemic::names as systemic_names;
 pub(crate) use mutating::autoviv::{
-    vivifies_undefined_receiver, writes_undefined_receiver_binding,
+    appends_elements, vivifies_as_hash, vivifies_undefined_receiver,
+    writes_undefined_receiver_binding,
 };
-pub(crate) use mutating::subscript_bind::bind_key_in;
+pub(crate) use mutating::subscript_bind::{bind_key_in, binds_argument_source};
 pub(crate) use mutating::text::writes_receiver_value;
 pub(crate) use scalars::{
     blob, coerce, complex_math, numeric_base, numeric_coerce, numify, real, real_misc, str,

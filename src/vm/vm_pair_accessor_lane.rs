@@ -79,8 +79,8 @@ impl Interpreter {
         if !crate::sym_in!(code.const_sym(name_idx), "key" | "value") {
             return None;
         }
-        if !self.pending_rw_writeback_sources.is_empty()
-            || !self.pending_local_updates.is_empty()
+        if !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
             || !Self::method_site_static_ok(code, ip)
         {
             return None;
@@ -192,7 +192,7 @@ impl Interpreter {
             || modifier_idx.is_some()
             || quoted
             || !crate::sym_in!(name, "key" | "value")
-            || (self.accessor_ref_pending && name != crate::sym!("value"))
+            || (self.accessor_ref().get() && name != crate::sym!("value"))
             || self.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
@@ -217,7 +217,7 @@ impl Interpreter {
         // cost ~3,000 instructions a call. The row reads the receiver where it
         // sits; it is popped once the row has answered.
         let target = self.stack.last()?;
-        let value = if self.accessor_ref_pending {
+        let value = if self.accessor_ref().get() {
             pair_value_ref(target).map(Ok)
         } else if name == crate::sym!("key") {
             crate::builtins::method_table::pair_key_row(target, &[])
@@ -225,7 +225,7 @@ impl Interpreter {
             crate::builtins::method_table::pair_value_row(target, &[])
         }?;
         self.stack.pop();
-        self.accessor_ref_pending = false;
+        self.accessor_ref().set(false);
         self.pending_call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
         self.dispatch.method_dispatch_pure = true;

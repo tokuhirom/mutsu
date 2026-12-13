@@ -213,6 +213,17 @@ the dist's, and staggering worker start only to hide it would be a band-aid (mai
 2026-11-29, #19484)."""
 
 [[divergence]]
+dist = "panda"
+file = "t/installer.t"
+shape = { verdict = "fail", ok = 7, nok = 1, plan = 8, first_failure = "mutsu installed" }
+issue = 20156
+reason = """the test installs `testmodules/compiled__module`, which ships a prebuilt `lib/foo.moarvm`, \
+and checks for `lib/foo.{$*VM.precomp-ext}`. mutsu's precompilation target is `mutsu`, not \
+`moarvm` (D1 in docs/rakudo-divergences.md; user decisions 2026-09-25, #12829, and 2026-12-03, \
+#20156), so it looks for `lib/foo.mutsu`, which the fixture does not have. The installer itself \
+copies every file, as on rakudo."""
+
+[[divergence]]
 dist = "ParaSeq"
 file = "t/08-grep.rakutest"
 shape = { verdict = "timeout", ok = 0, nok = 0, first_failure = "SWEEP-TIMEOUT" }
@@ -288,3 +299,47 @@ write that log. `MVM_SPESH_LOG` is a MoarVM implementation artefact the language
 and mutsu has no spesh; the issue recommended accepting the divergence and the maintainer closed it \
 as completed (2026-11-08, #16953)."""
 
+[[divergence]]
+dist = "Rakudo::Perl6::Tracer"
+file = "t/01-shebang.t"
+shape = { verdict = "die", ok = 0, nok = 0, plan = 1, first_failure = "Could not find symbol '&Grammar' in 'GLOBAL::Perl6'" }
+issue = 21952
+reason = """the dist parses source through Rakudo::Perl6::Parsing, which loads rakudo's own compiler \
+grammar and actions (`use Perl6::Grammar:from<NQP>; use Perl6::Actions:from<NQP>`) and walks \
+their match tree. Those are rakudo's compiler internals, not a language API; mutsu has its own \
+parser and does not ship them (maintainer decision, #21952)."""
+
+[[divergence]]
+dist = "Rakudo::Perl6::Tracer"
+file = "t/02-routines.t"
+shape = { verdict = "die", ok = 0, nok = 0, plan = 3, first_failure = "Could not find symbol '&Grammar' in 'GLOBAL::Perl6'" }
+issue = 21952
+reason = """same as t/01-shebang.t: rakudo's `Perl6::Grammar:from<NQP>` (maintainer decision, #21952)."""
+
+
+[[divergence]]
+dist = "Trait::Traced"
+file = "t/04-variables.t"
+shape = { verdict = "fail", ok = 28, nok = 4, plan = 32, first_failure = "...producing output..." }
+issue = 21871
+reason = """the dist traces a variable by swapping its container descriptor through rakudo's \
+internals (`nqp::getattr($var, Scalar, '$!descriptor')` / `nqp::bindattr` with a \
+`ContainerDescriptor` subclass). The 4 failing tests are the `&`-sigil declarations \
+(`my &foo is traced`, `my Int:D &answer is traced`), whose descriptor hook depends on how rakudo \
+builds a Callable container at compile time. That is a rakudo implementation detail, not a \
+language API (maintainer policy 2026-12-13: REA dists that depend on rakudo internals are graded \
+accepted)."""
+
+[[divergence]]
+dist = "Test::Fuzz"
+file = "t/05-run-tests.t"
+shape = { verdict = "die", ok = 13, nok = 0, plan = 14, first_failure = "" }
+issue = 21947
+reason = """the test counts one subtest that exists only because rakudo applies a routine trait \
+at compile time to a `sub` in a later block: the third block's `sub func(Int $a) is fuzzed` is \
+registered before the first block runs, so the first block's bare `run-tests` also fuzzes `func` \
+through its compile-time closure. mutsu applies the trait when the block is entered, so it runs \
+13 of the 14 planned tests. Matching that needs every nested routine declaration to become a \
+clone of a trait-applied compile-time object, an ADR-sized change with regression risk for one \
+subtest (maintainer policy 2026-12-13: a dist that relies on a rakudo implementation detail is \
+graded accepted)."""

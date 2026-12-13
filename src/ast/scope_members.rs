@@ -119,10 +119,9 @@ impl<'a> Iterator for ScopeMembersMut<'a> {
 mod tests {
     use super::*;
     use crate::ast::Expr;
-    use crate::value::Value;
 
     fn lit(n: i64) -> Stmt {
-        Stmt::Expr(Expr::Literal(Value::int(n)))
+        Stmt::Expr(Expr::Literal(crate::ast::Literal::int(n)))
     }
 
     fn ints(members: Vec<&Stmt>) -> Vec<i64> {

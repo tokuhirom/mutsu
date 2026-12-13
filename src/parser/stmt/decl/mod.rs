@@ -29,6 +29,7 @@ pub(in crate::parser) use handles::handles_clause_term;
 pub(in crate::parser::stmt) use handles::parse_handle_specs;
 pub(in crate::parser::stmt) use has_decl::has_decl;
 pub(in crate::parser::stmt) use helpers::parse_array_shape_suffix;
+pub(in crate::parser::stmt) use helpers::register_term_symbol_from_decl_name;
 pub(in crate::parser::stmt) use my_decl::{my_decl, my_decl_expr};
 pub(crate) use use_decl::leading_version_pragma_end;
 pub(in crate::parser::stmt) use use_decl::{import_stmt, need_stmt, no_stmt, use_stmt};
@@ -105,18 +106,18 @@ pub(crate) fn typed_default_expr(type_name: &str) -> Expr {
     if base == "Mu" {
         Expr::BareWord("Mu".to_string())
     } else if shadowed {
-        Expr::Literal(Value::NIL)
+        Expr::Literal(crate::ast::Literal::NIL)
     } else if crate::native_types::is_native_int_type(base) {
         // Includes the C-width aliases (`ulong`, `size_t`, …): an
         // uninitialized `my size_t $sz;` reads as 0, not Nil (DBDish::Pg's
         // `escapeBytea` declares its out-length slot exactly this way).
-        Expr::Literal(Value::int(0))
+        Expr::Literal(crate::ast::Literal::int(0))
     } else if base == "num" || base == "num32" || base == "num64" {
-        Expr::Literal(Value::num(0.0))
+        Expr::Literal(crate::ast::Literal::num(0.0))
     } else if base == "str" {
-        Expr::Literal(Value::str("".to_string()))
+        Expr::Literal(crate::ast::Literal::str("".to_string()))
     } else {
-        Expr::Literal(Value::NIL)
+        Expr::Literal(crate::ast::Literal::NIL)
     }
 }
 
@@ -130,14 +131,14 @@ pub(crate) fn default_decl_expr(
         if let Some(dims) = shape_dims {
             helpers::shaped_array_new_expr(dims.to_vec())
         } else {
-            Expr::Literal(Value::real_array(Vec::new()))
+            Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new())))
         }
     } else if is_hash {
         Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer)
     } else if let Some(tc) = type_constraint {
         typed_default_expr(tc)
     } else {
-        Expr::Literal(Value::NIL)
+        Expr::Literal(crate::ast::Literal::NIL)
     }
 }
 

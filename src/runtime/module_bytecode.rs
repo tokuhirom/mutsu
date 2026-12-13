@@ -150,6 +150,12 @@ pub(crate) struct MainlineParts<'a> {
 }
 
 impl ModuleCodeSlot {
+    /// [`compile_session::content_capture_session_id`] of this load.
+    // Cost: O(1).
+    pub(crate) fn capture_session_id(&self) -> u64 {
+        compile_session::content_capture_session_id(self.unit.unit_key, self.unit.occurrence)
+    }
+
     /// A slot for the load's unit, or `None` when the bytecode cache is off
     /// or the unit may not use it.
     // Cost: O(n) on a miss (the AST is encoded for the entry), O(g) on a
@@ -229,7 +235,7 @@ fn trace(slot: &ModuleCodeSlot, what: &str) {
 }
 
 // Cost: O(1) after the first call.
-fn verify_enabled() -> bool {
+pub(crate) fn verify_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("MUTSU_PRECOMP_VERIFY").is_ok_and(|v| v != "0"))
 }

@@ -9,7 +9,7 @@
 //! grouped declarations of a `SyntheticBlock`.
 
 use super::cell_ast::slot_read;
-use super::{Edit, Frame, Walker, next_slot};
+use super::{Edit, Frame, Walker, lazy_vivify, next_slot};
 use crate::ast::{Expr, ParamDef, PhaserKind, Stmt};
 use crate::ast_visit::{VisitMut, walk_expr_mut, walk_stmt_mut};
 
@@ -94,7 +94,7 @@ impl Walker<'_> {
     pub(super) fn finish_scope(&mut self, list: &mut Vec<Stmt>) {
         let len = list.len();
         let frame = self.frames.pop().expect("a scope is being walked");
-        if frame.edits.is_empty() && frame.entry.is_empty() {
+        if frame.edits.is_empty() && frame.entry.is_empty() && frame.lazy.is_empty() {
             return;
         }
         let mut edits: Vec<Option<Edit>> = (0..len).map(|_| None).collect();
@@ -114,6 +114,8 @@ impl Walker<'_> {
                 }
             }
         }
+        lazy_vivify::detach_assignments(&mut out, &frame.lazy);
+        lazy_vivify::insert_refreshes(&mut out, &frame.lazy);
         head.extend(frame.entry);
         head.append(&mut out);
         *list = head;

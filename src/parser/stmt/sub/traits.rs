@@ -261,11 +261,15 @@ pub(crate) fn parse_sub_traits_upto(
                         crate::ast::Expr::ArrayLiteral(
                             words
                                 .into_iter()
-                                .map(|w| crate::ast::Expr::Literal(Value::str(w.to_string())))
+                                .map(|w| {
+                                    crate::ast::Expr::Literal(crate::ast::Literal::from(
+                                        Value::str(w.to_string()),
+                                    ))
+                                })
                                 .collect(),
                         )
                     } else {
-                        crate::ast::Expr::Literal(Value::str(arg))
+                        crate::ast::Expr::Literal(crate::ast::Literal::str(arg))
                     });
                 }
                 r = r2;
@@ -332,7 +336,7 @@ pub(crate) fn parse_sub_traits_upto(
                     };
                     associativity = Some(value.to_string());
                     source_argument = Some(TraitArgument::Parentheses(crate::ast::Expr::Literal(
-                        Value::str(value.to_string()),
+                        crate::ast::Literal::str(value.to_string()),
                     )));
                 } else {
                     // For custom traits, parse the parenthesized content as an expression

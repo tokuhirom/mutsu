@@ -3,7 +3,6 @@ use crate::ast::Expr;
 use crate::parser::expr::expression;
 use crate::parser::primary::var::parse_var_name_from_str;
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 use super::helpers::literal_str;
 
@@ -103,11 +102,11 @@ fn obsolete_p5_deref_throw(sigil: char, inner: &str) -> Expr {
     let err = crate::value::RuntimeError::obsolete_p5_deref(sigil, inner);
     let payload = match err.exception {
         Some(exception) => *exception,
-        None => literal_str(err.message.to_string()),
+        None => literal_str(err.message.to_string()).into_value(),
     };
     Expr::Call {
         name: Symbol::intern("die"),
-        args: vec![Expr::Literal(payload)],
+        args: vec![Expr::Literal(crate::ast::Literal::from(payload))],
         listop: false,
     }
 }
@@ -173,7 +172,7 @@ pub(crate) fn try_interpolate_var<'a>(
             let index_val: i64 = digits.parse().unwrap_or(0);
             let expr = Expr::Index {
                 target: Box::new(Expr::Var("/".to_string())),
-                index: Box::new(Expr::Literal(Value::int(index_val))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::int(index_val))),
                 is_positional: true,
                 spelling: Default::default(),
             };
@@ -290,14 +289,14 @@ pub(crate) fn try_interpolate_var<'a>(
             if var_name == "?LINE" {
                 let line = crate::parser::primary::current_line_number(rest);
                 parts.push(crate::parser::primary::var::compiler_var(
-                    Expr::Literal(Value::int(line)),
+                    Expr::Literal(crate::ast::Literal::int(line)),
                     "$?LINE",
                 ));
                 return Some(var_rest);
             }
             if var_name == "?TABSTOP" {
                 parts.push(crate::parser::primary::var::compiler_var(
-                    Expr::Literal(Value::int(8)),
+                    Expr::Literal(crate::ast::Literal::int(8)),
                     "$?TABSTOP",
                 ));
                 return Some(var_rest);

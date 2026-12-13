@@ -79,6 +79,7 @@ impl Interpreter {
         let code = entry
             .code
             .as_ref()
+            .filter(|frame| !self.frame_code_is_other_multi_body(frame, entry))
             .map(|frame| self.code_frame_value(frame))
             .unwrap_or_else(|| self.routine_frame_code(entry));
         let env = self.caller_entry_env(entry);
@@ -146,6 +147,22 @@ impl Interpreter {
         }
         out.extend(real.cloned());
         std::borrow::Cow::Owned(out)
+    }
+
+    /// Whether `frame` is a lazy frame of a multi whose compiled body is not
+    /// the one the entry's routine ran: a candidate dispatched from a proto
+    /// with a block body runs inside the proto's code frame, so that frame
+    /// names the proto while the routine record names the candidate. The
+    /// routine record wins (#21662).
+    // Cost: O(1) unless the frame is a lazy routine frame of a multi.
+    fn frame_code_is_other_multi_body(&self, frame: &CodeFrame, entry: &CallFrameEntry) -> bool {
+        let (CodeFrame::Lazy(l), Some(f)) = (frame, entry.routine) else {
+            return false;
+        };
+        f.code != 0
+            && f.name == l.name
+            && std::sync::Arc::as_ptr(&l.cf.code) as usize != f.code
+            && self.has_multi_candidates_unindexed(&l.name.resolve())
     }
 
     /// `callframe_stack` with each light-call stub (ADR-7565) rebuilt into the
@@ -231,6 +248,52 @@ impl Interpreter {
         // A multi's frame keeps the name-only stand-in, since the name answers
         // the dispatcher, not the candidate that ran.
         let qualified = crate::qualified::qualified(package, name);
+        // A frame of a multi, told apart by the code it ran: the proto's own
+        // frame is the dispatcher, a candidate's frame is that candidate.
+        if let Some(Some(f)) = entry.routine.map(|f| (f.code != 0).then_some(f))
+            && self.has_multi_candidates_unindexed(&name.resolve())
+        {
+            let short = name.resolve();
+            let ran = |def: &crate::ast::FunctionDef| {
+                def.compiled_fn()
+                    .is_some_and(|cf| std::sync::Arc::as_ptr(&cf.code) as usize == f.code)
+            };
+            if self
+                .resolve_proto_function_shared(&short)
+                .is_some_and(|def| ran(&def))
+            {
+                let dispatcher = self.resolve_code_var_unshadowed(&short);
+                if !dispatcher.is_nil() {
+                    return dispatcher;
+                }
+            }
+            if let Some(def) = self
+                .resolve_all_multi_candidates(&short)
+                .into_iter()
+                .find(|def| ran(def))
+            {
+                let candidate = self.sub_value_from_function_def((*def).clone());
+                if let ValueView::Sub(data) = candidate.view() {
+                    let mut data = (**data).clone();
+                    data.env
+                        .insert("__mutsu_is_multi_candidate".to_string(), Value::TRUE);
+                    return Value::sub_value(crate::gc::Gc::new(data));
+                }
+            }
+            // A candidate whose running copy no registered candidate shares:
+            // still a `.multi` candidate of that name.
+            let mut env = Env::new();
+            env.insert("__mutsu_is_multi_candidate".to_string(), Value::TRUE);
+            return Value::make_sub(
+                package,
+                name,
+                std::sync::Arc::new(Vec::new()),
+                std::sync::Arc::new(Vec::new()),
+                vec![],
+                false,
+                env,
+            );
+        }
         let registered = self.resolve_code_var_unshadowed(qualified.as_str());
         if let ValueView::Sub(data) = registered.view()
             && data.compiled_routine.is_some()

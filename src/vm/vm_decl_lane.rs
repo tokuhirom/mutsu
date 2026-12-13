@@ -224,7 +224,7 @@ impl Interpreter {
                 && (!lean_term || code.alias_sym(idx).is_none())
                 && !scalar_bind_ok)
             || !self.local_bind_pairs.is_empty()
-            || !self.pending_alias_bind_names.is_empty()
+            || !self.coherence.pending_alias_bind_names.is_empty()
         {
             return None;
         }

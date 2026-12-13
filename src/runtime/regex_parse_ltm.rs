@@ -88,51 +88,6 @@ fn lower_static_execution_tree(pattern: &str, tree: &RegexTree) -> Option<RegexP
     tree.lower_execution(ratchet, ignore_case, ignore_mark)
 }
 
-/// If the iterator is positioned right after a `<` that opens a code
-/// assertion (`<?{ ... }>`, `<!{ ... }>`) or closure interpolation
-/// (`<{ ... }>`), consume the whole thing verbatim into `current` and
-/// return `true`. Otherwise leave the iterator untouched and return `false`.
-///
-/// The body is arbitrary Raku code and may contain unbalanced `<`/`>` (e.g.
-/// `<=`, `>=`), which would desynchronize a naive angle-bracket depth
-/// counter and hide a top-level `|` that follows the assertion — see
-/// `split_top_level_alternation`. Mirrors the real `CodeAssertion` scanner
-/// in `regex_parse_core.rs`, which tracks braces only, not angle brackets.
-pub(super) fn consume_code_assertion_verbatim(
-    open_ch: char,
-    chars: &mut std::iter::Peekable<std::str::Chars>,
-    current: &mut String,
-) -> bool {
-    let mut lookahead = chars.clone();
-    let marker = lookahead.next();
-    let opens_code = matches!(marker, Some('?') | Some('!')) && lookahead.peek() == Some(&'{')
-        || marker == Some('{');
-    if !opens_code {
-        return false;
-    }
-    current.push(open_ch); // '<'
-    if marker != Some('{') {
-        current.push(chars.next().unwrap()); // '?' or '!'
-    }
-    current.push(chars.next().unwrap()); // '{'
-    let mut brace_depth = 1usize;
-    for ch in chars.by_ref() {
-        current.push(ch);
-        if ch == '{' {
-            brace_depth += 1;
-        } else if ch == '}' {
-            brace_depth -= 1;
-            if brace_depth == 0 {
-                break;
-            }
-        }
-    }
-    if chars.peek() == Some(&'>') {
-        current.push(chars.next().unwrap());
-    }
-    true
-}
-
 impl Interpreter {
     /// Parse a runtime (`Match`-mode) regex pattern, returning a shared
     /// `Arc<RegexPattern>`. For a static pattern the compiled tree is memoized
@@ -168,13 +123,33 @@ impl Interpreter {
             });
             if let Some(cached) = cached {
                 crate::vm::vm_stats::record_regex_parse_cache(true);
+                let inputs = cached.derived.plan_inputs.get().map(|p| &**p);
+                crate::regex_syntax::plan_inputs::merge(inputs);
+                if let Some(inputs) = inputs {
+                    self.verify_plan_inputs_hold(pattern, inputs);
+                }
                 return Some(cached);
             }
             crate::vm::vm_stats::record_regex_parse_cache(false);
-            let parsed = lower_static_execution_pattern(pattern)
-                .or_else(|| self.parse_regex_uncached(pattern, RegexParseMode::Match))
-                .map(std::sync::Arc::new);
+            let stored = self.stored_rule_plan(pattern);
+            if let Some(stored) = &stored {
+                self.verify_stored_rule_plan(pattern, stored);
+            }
+            let parsed = match stored.or_else(|| lower_static_execution_pattern(pattern)) {
+                // The tree path lowers only text it can lower without asking
+                // the registry anything: it declines every `<name>`. (A stored
+                // plan already carries its own inputs; this set is a no-op.)
+                Some(lowered) => {
+                    let _ = lowered.derived.plan_inputs.set(std::sync::Arc::default());
+                    Some(lowered)
+                }
+                None => self.parse_regex_uncached(pattern, RegexParseMode::Match),
+            }
+            .map(std::sync::Arc::new);
             if let Some(ref p) = parsed {
+                crate::vm::vm_stats::record_regex_plan_inputs(
+                    p.derived.plan_inputs.get().is_some_and(|i| !i.uncacheable),
+                );
                 REGEX_PARSE_CACHE.with(|c| {
                     c.borrow_mut()
                         .entry(cache_key)

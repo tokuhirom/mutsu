@@ -30,9 +30,10 @@ impl Interpreter {
         name: &str,
         args: &[Value],
         arg_sources: &Option<Vec<Option<String>>>,
-        call_has_named: bool,
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Option<Value>, RuntimeError> {
+        let call_has_named = site.arg_kinds.named;
         // Skip auto-threading for internal functions and junction constructors
         if name.starts_with("__mutsu_")
             || Self::core_candidate_takes_junction(name)
@@ -189,8 +190,8 @@ impl Interpreter {
                 name,
                 &threaded_args,
                 arg_sources,
-                call_has_named,
                 compiled_fns,
+                site,
             )? {
                 results.push(recursive_result);
             } else {
@@ -206,16 +207,20 @@ impl Interpreter {
                     call_me_override,
                     compiled_fns,
                     None,
+                    site,
                 )?;
                 results.push(result);
             }
             // Capture this iteration's recorded captured-outer writes before the
             // next iteration's dispatch clears the list.
-            accumulated_writeback.extend(std::mem::take(&mut self.pending_rw_writeback_sources));
+            accumulated_writeback.extend(std::mem::take(
+                &mut self.coherence.pending_rw_writeback_sources,
+            ));
         }
 
         // Re-publish the accumulated sources so the call site drains them.
-        self.pending_rw_writeback_sources
+        self.coherence
+            .pending_rw_writeback_sources
             .extend(accumulated_writeback);
 
         Ok(Some(Value::junction(kind, results)))
@@ -534,6 +539,17 @@ impl Interpreter {
                 // its parameters by the same rules as an instance: a `Mu` parameter
                 // takes the junction whole.
                 match target.view() {
+                    ValueView::Instance { class_name, .. } | ValueView::Package(class_name)
+                        if let Some(pds) =
+                            self.proto_method_with_body_params(&class_name.resolve(), method) =>
+                    {
+                        // A `proto method` with a body binds its own signature
+                        // first: a `|capture` proto takes the junction whole,
+                        // runs its body, and its `{*}` threads (LibTmux's
+                        // `proto method command(|operation)` refuses a
+                        // Junction before dispatch).
+                        self.autothread_indices_for_params(args, &junction_indices, &pds)
+                    }
                     ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => {
                         let resolved_args: Vec<Value> =
                             args.iter().map(Self::unwrap_junction_deep).collect();
@@ -603,6 +619,24 @@ impl Interpreter {
                             }
                             std::option::Option::None => junction_indices,
                         }
+                    }
+                    // A role-mixed value (`$v but role { multi method m(Junction $j) }`)
+                    // binds by the candidates its composed roles declare, as
+                    // a class instance binds by its class's.
+                    ValueView::Mixin(_, mixins) => {
+                        let roles: Vec<String> = mixins
+                            .keys()
+                            .filter_map(|k| k.strip_prefix("__mutsu_role__"))
+                            .map(str::to_string)
+                            .collect();
+                        let mut indices = junction_indices;
+                        self.retain_indices_no_owner_candidate_takes_whole(
+                            &roles,
+                            method,
+                            args,
+                            &mut indices,
+                        );
+                        indices
                     }
                     _ => junction_indices,
                 }
@@ -688,9 +722,30 @@ impl Interpreter {
         if indices.is_empty() {
             return;
         }
+        let owners: Vec<String> = self
+            .class_mro(class_name)
+            .iter()
+            .map(|cn| cn.resolve())
+            .collect();
+        self.retain_indices_no_owner_candidate_takes_whole(&owners, method, args, indices);
+    }
+
+    /// [`Self::retain_indices_no_candidate_takes_whole`] over an explicit list
+    /// of method owners (a class's MRO, or the roles a mixin composes).
+    /// Cost: O(o * c * p), o = owners, c = candidates, p = parameters.
+    fn retain_indices_no_owner_candidate_takes_whole(
+        &mut self,
+        owners: &[String],
+        method: &str,
+        args: &[Value],
+        indices: &mut Vec<usize>,
+    ) {
+        if indices.is_empty() {
+            return;
+        }
         let bare = method.strip_prefix('!').unwrap_or(method);
         let mut overloads = Vec::new();
-        for cn in self.class_mro(class_name).iter() {
+        for cn in owners {
             if let Some(found) = self
                 .registry()
                 .get_method_overloads_with_role_fallback(cn.as_str(), bare)
@@ -982,6 +1037,13 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Option<Vec<crate::ast::ParamDef>> {
+        // A `proto` with a body binds its own signature first: a `|capture`
+        // proto takes the Junction whole and its `{*}` threads.
+        if let Some(proto) = self.resolve_proto_function_shared(name)
+            && Interpreter::proto_has_own_body(&proto)
+        {
+            return Some(proto.param_defs.as_ref().clone());
+        }
         // A candidate that takes the Junction whole (`Junction $j`, `Mu $x`) wins
         // over threading, whatever the other candidates declare: rakudo tries the
         // Junction as it is first and threads only when nothing accepts it.

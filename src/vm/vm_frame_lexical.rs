@@ -215,9 +215,9 @@ impl Interpreter {
     pub(super) fn frame_lexical_call_def(
         &self,
         code: &CompiledCode,
-        name: Symbol,
+        name_idx: u32,
     ) -> Option<&Arc<crate::ast::FunctionDef>> {
-        let r = code.lexical_routine(name)?;
+        let r = code.lexical_routine_at(name_idx)?;
         let def = self.lexicals.frame_lexical_routines.get(&r)?.def.as_ref()?;
         // A wrapped routine runs its chain (ADR-20889 W1).
         if self.any_routine_wrapped() && def.routine_cell.has_wrappers() {
@@ -258,7 +258,13 @@ impl Interpreter {
             track_sources: false,
             call_has_named: false,
         };
-        let out = self.exec_frame_lexical_call(code, r, call, compiled_fns)?;
+        let out = self.exec_frame_lexical_call(
+            code,
+            r,
+            call,
+            compiled_fns,
+            &crate::runtime::call_site::CallSite::none(),
+        )?;
         if out.is_none() {
             // Declined with the arguments untouched: take them back, so the
             // by-name fallback starts from the stack it expects.
@@ -330,6 +336,7 @@ impl Interpreter {
         r: FrameLexicalRef,
         site: FrameLexicalCallSite,
         compiled_fns: &CompiledFns,
+        call_site: &crate::runtime::call_site::CallSite,
     ) -> Result<Option<Value>, RuntimeError> {
         let Some(target) = self.lexicals.frame_lexical_routines.get(&r).cloned() else {
             return Ok(None);
@@ -367,13 +374,20 @@ impl Interpreter {
             self.auto_fetch_proxy_args(args)?
         };
         self.set_pending_callsite_line(callsite_line);
+        let call_site = crate::runtime::call_site::CallSite {
+            arg_kinds: crate::vm::CallArgKinds {
+                named: call_has_named,
+                ..call_site.arg_kinds
+            },
+            ..call_site.clone()
+        };
         let result = self.call_frame_lexical_target(
             Some(code),
             &target,
             args,
             arg_sources,
-            call_has_named,
             compiled_fns,
+            &call_site,
         );
         // Captured-outer and `is rw` writes the callee recorded reach the
         // caller's slots on either exit, as for any compiled call.
@@ -390,9 +404,10 @@ impl Interpreter {
         target: &FrameLexicalTarget,
         args: Vec<Value>,
         arg_sources: Option<Vec<Option<String>>>,
-        call_has_named: bool,
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
+        let call_has_named = site.arg_kinds.named;
         // The declaring activation a TRIR caller handed over is for the TRIR
         // door below alone: taken now, so no other code that runs first (a
         // wrap chain, an autothreaded call) can inherit it.
@@ -418,8 +433,8 @@ impl Interpreter {
             target,
             &args,
             &arg_sources,
-            call_has_named,
             compiled_fns,
+            site,
         )? {
             return Ok(threaded);
         }
@@ -439,7 +454,7 @@ impl Interpreter {
                 r
             }
         {
-            return self.maybe_fetch_rw_proxy(result?, !cf.returns_container());
+            return self.maybe_fetch_rw_proxy(result?, cf.fetches_returned_proxy());
         }
         let result = if args.is_empty() && !cf.is_raw && Self::is_fast_call_eligible(cf, name) {
             self.call_compiled_function_fast(cf, name, name_sym, compiled_fns)?
@@ -456,9 +471,9 @@ impl Interpreter {
                 cf,
                 &args,
                 compiled_fns,
-                name,
-                name_sym,
+                (name, name_sym),
                 code,
+                site,
             )?
         } else if Self::is_light_call_eligible(cf, name)
             && !Self::call_shares_container_into_named_scalar_param(
@@ -467,15 +482,21 @@ impl Interpreter {
                 arg_sources.as_deref(),
             )
         {
-            self.call_compiled_function_light(cf, &args, compiled_fns, name, name_sym)?
+            self.call_compiled_function_light(cf, &args, compiled_fns, name, name_sym, site)?
         } else {
             self.set_pending_call_arg_sources(arg_sources);
-            let result =
-                self.call_compiled_function_named(cf, args, compiled_fns, target.package, name_sym);
+            let result = self.call_compiled_function_named(
+                cf,
+                args,
+                compiled_fns,
+                target.package,
+                name_sym,
+                site,
+            );
             self.set_pending_call_arg_sources(None);
             result?
         };
-        self.maybe_fetch_rw_proxy(result, !cf.returns_container())
+        self.maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy())
     }
 
     /// Junction autothreading for a frame-lexical call: the same rule as
@@ -487,8 +508,8 @@ impl Interpreter {
         target: &FrameLexicalTarget,
         args: &[Value],
         arg_sources: &Option<Vec<Option<String>>>,
-        call_has_named: bool,
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Option<Value>, RuntimeError> {
         let junction_indices: Vec<usize> = args
             .iter()
@@ -522,12 +543,16 @@ impl Interpreter {
                 target,
                 threaded,
                 arg_sources.clone(),
-                call_has_named,
                 compiled_fns,
+                site,
             )?);
-            writeback.extend(std::mem::take(&mut self.pending_rw_writeback_sources));
+            writeback.extend(std::mem::take(
+                &mut self.coherence.pending_rw_writeback_sources,
+            ));
         }
-        self.pending_rw_writeback_sources.extend(writeback);
+        self.coherence
+            .pending_rw_writeback_sources
+            .extend(writeback);
         Ok(Some(Value::junction(kind, results)))
     }
 }

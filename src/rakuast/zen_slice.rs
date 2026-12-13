@@ -11,7 +11,7 @@ use super::RakuAstNode;
 use super::view::{subscript_dims_node, view_expr};
 use crate::ast::{Expr, IndexSpelling};
 use crate::scope::NameScope;
-use crate::value::{RuntimeError, Value};
+use crate::value::RuntimeError;
 
 /// The subscript node of the zen slice `expr` written with `bracket`
 /// (`'<'` or `'{'`); `expr` is the `ZenSlice` or, for a hash, the hash itself.
@@ -28,7 +28,7 @@ pub(super) fn view(
     if bracket == '<' {
         let angle = Expr::Index {
             target: Box::new(target.clone()),
-            index: Box::new(Expr::Literal(Value::str(String::new()))),
+            index: Box::new(Expr::Literal(crate::ast::Literal::str(String::new()))),
             is_positional: false,
             spelling: IndexSpelling::Angle,
         };

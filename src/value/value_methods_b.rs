@@ -454,10 +454,14 @@ impl Value {
     /// Unwrap a `Scalar` container, returning a reference to the inner value.
     /// RECURSIVE: nested `$($(...))` are fully stripped. Non-Scalar values are
     /// returned as-is. See the decont family note above; this is the Scalar axis only.
+    // Inlined: every typed parameter bind and return check asks, and the
+    // answer for anything but a `Scalar` is one tag probe.
+    #[inline]
     pub fn descalarize(&self) -> &Value {
-        // A lazy Match is no Scalar, and viewing it would force its
+        // Only a `Scalar` word has anything to strip. Probing the tag first
+        // also keeps a lazy Match from being viewed, which would force its
         // materialization (`MatchNode::force_attrs`).
-        if self.is_lazy_match_value() {
+        if !self.0.is_scalar_item() {
             return self;
         }
         match self.view() {
@@ -677,6 +681,23 @@ impl Value {
         Value::Sub(crate::gc::Gc::new(Self::new_code_object(
             package, name, params, param_defs, body, is_rw, env,
         )))
+    }
+
+    /// A bodiless bare `Block` in `package`: the `.code` of a backtrace frame
+    /// that ran an anonymous block.
+    // Cost: O(1).
+    pub(crate) fn make_bodiless_block(package: Symbol) -> Self {
+        let mut data = Self::new_code_object(
+            package,
+            Symbol::intern(""),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            false,
+            Env::new(),
+        );
+        data.is_bare_block = true;
+        Value::Sub(crate::gc::Gc::new(data))
     }
 
     /// [`Self::make_sub`] for a body that is already compiled (a synthesized

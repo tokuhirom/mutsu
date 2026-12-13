@@ -764,7 +764,7 @@ impl Interpreter {
                     );
                     let param = "__wc_0".to_string();
                     let body = vec![Stmt::Expr(Expr::Binary {
-                        left: Box::new(Expr::Literal(left.clone())),
+                        left: Box::new(Expr::Literal(crate::ast::Literal::from(left.clone()))),
                         op: crate::token_kind::TokenKind::Ident("x".to_string()),
                         right: Box::new(Expr::Var(param.clone())), form: Default::default(),
                     })];

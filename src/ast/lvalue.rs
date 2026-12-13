@@ -39,7 +39,7 @@ impl Expr {
     // Cost: O(|name|).
     pub fn sigiled_var_name(&self) -> Option<String> {
         match self {
-            Expr::Var(name) => Some(crate::env::sigiled_scalar_name(name)),
+            Expr::Var(name) => Some(crate::env_key_names::sigiled_scalar_name(name)),
             Expr::ArrayVar(_) | Expr::HashVar(_) => self.container_var_key(),
             _ => None,
         }
@@ -274,7 +274,7 @@ mod tests {
             Some("$x")
         );
         assert_eq!(
-            Expr::Var(crate::env::LEX_SELF.into())
+            Expr::Var(crate::env_key_names::LEX_SELF.into())
                 .sigiled_var_name()
                 .as_deref(),
             Some("$self")
@@ -285,7 +285,9 @@ mod tests {
     fn index_path_is_innermost_first() {
         let idx = |target: Expr, i: i64, pos: bool| Expr::Index {
             target: Box::new(target),
-            index: Box::new(Expr::Literal(crate::value::Value::int(i))),
+            index: Box::new(Expr::Literal(crate::ast::Literal::from(
+                crate::value::Value::int(i),
+            ))),
             is_positional: pos,
             spelling: Default::default(),
         };

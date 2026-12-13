@@ -261,3 +261,44 @@ alternative is gone.
 A temporary check panicked on a `SyntheticBlock` ending in a term declaration that reached the
 expression arm or the predeclaration scan. It ran over every `t/` file and the whitelisted roast,
 and found nothing. `synthetic-block-consumers` is 36.
+
+### 6.7 Slice 7: the `.=` declaration is `Stmt::MethodAssignGroup`
+
+A written `.=` declaration lowers to `Stmt::MethodAssignGroup(Vec<Stmt>)`. The group holds either
+the one declaration `my T $x = T.m(...)`, or the untyped `my $x; $x = $x.m(...)`, followed by the
+postfix chain if there is one. It is built only by `ast::method_assign_decl::expand`, and is an
+alternative of `ast::sequence!`. Two readers used to recognize the plain sequence by its shape:
+
+- `declared_one_by_one` / `take_declared_one_by_one` matched any one-`VarDecl` `SyntheticBlock`.
+  They now match a one-declaration `MethodAssignGroup` instead. A plain sequence is no longer
+  read by contents anywhere in `src/ast`.
+- the statement-modifier split's `lowered_method_assign_declaration` matches the variant beside
+  `TermDeclGroup` (`my \x .= m`).
+
+Some sites reached the plain sequence as a `SyntheticBlock` and read it for another reason. They
+name the variant beside it, so they see the same statements as before: the phaser flattening,
+`split_compound_decl` (`my $x .= m for ...`), the generic expression arm of
+`compile_block_stmt_value`, and the package-body `has_runtime_part`.
+
+A temporary check panicked when either reader met a `SyntheticBlock` that it would have read
+before. It ran over every `t/` file and the whitelisted roast, and found nothing.
+`synthetic-block-consumers` is 35.
+
+### 6.8 Slice 8: the hoisted loop-condition declaration is `Stmt::LoopCondDeclGroup`
+
+`while my $x { }` / `until my $done { }` (a condition that is a bare declaration with no
+initializer) lowers to `Stmt::LoopCondDeclGroup(Vec<Stmt>)`: the hoisted `VarDecl`, then the
+`While` that re-reads the variable. It is built only by `ast::loop_cond_decl::expand`, and is an
+alternative of `ast::sequence!`.
+
+The one reader that recognized the plain sequence by its shape was the supply lowering's
+`split_loop_decl` (`[VarDecl, While]`), which splits the pair so a hoisted `CLOSE` registration can
+land between the declaration and the loop. It now matches the variant.
+
+Three sites reached the plain sequence as a `SyntheticBlock` for another reason. They name the
+variant beside it, so they see the same statements as before: the phaser flattening,
+`split_compound_decl`, and the generic expression arm of `compile_block_stmt_value`.
+
+A temporary check panicked when the statement compiler or `split_loop_decl` met a plain
+`[VarDecl, While]` sequence. It ran over every `t/` file and the whitelisted roast, and found
+nothing. `synthetic-block-consumers` is 34.

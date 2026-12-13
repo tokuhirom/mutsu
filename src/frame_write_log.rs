@@ -46,6 +46,11 @@ impl FrameWriteLog {
     }
 
     #[inline]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
+
+    #[inline]
     pub(crate) fn get(&self, i: usize) -> Symbol {
         self.list[i]
     }

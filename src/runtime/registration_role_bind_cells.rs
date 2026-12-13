@@ -32,7 +32,7 @@ impl Interpreter {
             saved.push(RoleBindCellSaved {
                 sym,
                 prior: self.env.get_sym(sym).cloned(),
-                was_pending_writeback: self.pending_caller_var_writeback.contains(&sym),
+                was_pending_writeback: self.coherence.pending_caller_var_writeback.contains(&sym),
             });
             self.env.insert_sym(sym, cell);
         }
@@ -55,7 +55,7 @@ impl Interpreter {
         } in saved.into_iter().rev()
         {
             if !was_pending_writeback {
-                self.pending_caller_var_writeback.remove(&sym);
+                self.coherence.pending_caller_var_writeback.remove(&sym);
             }
             match prior {
                 Some(value) => {

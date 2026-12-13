@@ -5,9 +5,10 @@ use super::*;
 impl Compiler {
     /// Compile `left OP right` as a fused `StrEqLocalConst` when `OP` is `eq`
     /// or `ne`, `left` is a plain lexical that compiles to a bare `GetLocal`
-    /// and `right` is a `Str` literal, outside every lexical-import scope
-    /// (which would put a `LexImportBuiltinOp` prefix before the operator).
-    /// Returns `false`, having emitted nothing, when the shape does not
+    /// and `right` is a `Str` literal. Inside a lexical-import scope the
+    /// fused op takes the operator's `LexImportBuiltinOp` prefix, as the
+    /// unfused `StrEq` would (its slow arm consults the scoped candidates
+    /// through `user_infix_override`, #18211). Returns `false`, having emitted nothing, when the shape does not
     /// qualify; `true` once it has compiled the whole expression, fused or
     /// not.
     // Cost: O(1) beyond compiling the operands.
@@ -26,7 +27,6 @@ impl Compiler {
             return false;
         };
         if literal.as_str().is_none()
-            || !self.lexical_import_chain.is_empty()
             || !Self::is_plain_lexical_name(name)
             || !self.local_map.contains_key(name)
         {
@@ -43,15 +43,27 @@ impl Compiler {
         if self.code.ops.len() == start + 1
             && let OpCode::GetLocal(slot) = self.code.ops[start]
         {
-            let const_idx = self.code.add_constant(literal.clone());
-            self.code.ops[start] = OpCode::StrEqLocalConst {
+            let const_idx = self
+                .code
+                .add_constant(crate::value::Value::from(literal.clone()));
+            let fused = OpCode::StrEqLocalConst {
                 slot,
                 const_idx,
                 negate,
             };
+            // The prefix takes the `GetLocal`'s index and the fused op follows
+            // it, so the prefix scopes exactly the op after it.
+            match self.lex_import_builtin_infix_prefix(opcode) {
+                Some(prefix) => {
+                    self.code.ops[start] = prefix;
+                    self.code.emit(fused);
+                }
+                None => self.code.ops[start] = fused,
+            }
             return true;
         }
         self.compile_expr(right);
+        self.emit_lex_import_builtin_op(opcode);
         self.note_numeric_operands(opcode, Some(left), right);
         self.code.emit(opcode.clone());
         true

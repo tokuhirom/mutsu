@@ -233,10 +233,12 @@ impl Interpreter {
             return Ok(compiler.clone());
         }
         self.ensure_repl_compiler_prelude()?;
-        // The attributes the prelude class declares (`parsegrammar`/`parseactions`).
+        // The attributes the prelude class declares (`parsegrammar`/`parseactions`
+        // and `lineof`'s cache).
         let mut attrs = HashMap::new();
-        attrs.insert("parsegrammar".to_string(), Value::NIL);
-        attrs.insert("parseactions".to_string(), Value::NIL);
+        for name in ["parsegrammar", "parseactions", "lineof-target", "lineof-starts"] {
+            attrs.insert(name.to_string(), Value::NIL);
+        }
         let compiler = Value::make_instance(Symbol::intern("Perl6::Compiler"), attrs);
         self.eval.repl_compiler.compiler = Some(compiler.clone());
         Ok(compiler)
@@ -332,7 +334,8 @@ impl Interpreter {
         // method happened to call `.eval`: its subs are the unit's own, not
         // closures local to that method.
         let saved_routine = self
-            .pending_eval_context_routine
+            .eval
+            .context_routine
             .replace(EvalContextRoutineState::Mainline);
         // The unit is compiled inside the outer context's unit, or, with no
         // outer context, inside nothing the calling program declared.
@@ -342,7 +345,7 @@ impl Interpreter {
         crate::parser::set_slang_preseed(slangs);
         let result = self.builtin_eval_repl_unit(code, parent);
         crate::parser::set_slang_preseed(Vec::new());
-        self.pending_eval_context_routine = saved_routine;
+        self.eval.context_routine = saved_routine;
         self.eval.repl_compiler.capture_request = false;
         self.eval.repl_compiler.capture_base = saved_base;
         let captured = self.eval.repl_compiler.captured.take();

@@ -16,7 +16,6 @@
 
 use crate::ast::{AssignOp, Expr, Stmt};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 /// Bind one destructure target, assigning unless the target must be declared.
 pub(crate) fn bind_stmt(name: String, expr: Expr) -> Stmt {
@@ -189,7 +188,7 @@ pub(crate) fn destructure_binds(
             };
             let hash_lookup = Expr::Index {
                 target: Box::new(Expr::Var(target_name.to_string())),
-                index: Box::new(Expr::Literal(Value::str(lookup_name.clone()))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::str(lookup_name.clone()))),
                 is_positional: false,
                 spelling: Default::default(),
             };
@@ -197,7 +196,7 @@ pub(crate) fn destructure_binds(
                 cond: Box::new(Expr::MethodCall {
                     target: Box::new(Expr::Var(target_name.to_string())),
                     name: Symbol::intern("can"),
-                    args: vec![Expr::Literal(Value::str(lookup_name.clone()))],
+                    args: vec![Expr::Literal(crate::ast::Literal::str(lookup_name.clone()))],
                     modifier: Some('^'),
                     quoted: false,
                     sugar: false,
@@ -226,7 +225,7 @@ pub(crate) fn destructure_binds(
                     sugar: false,
                 }),
                 name: Symbol::intern("EXISTS-KEY"),
-                args: vec![Expr::Literal(Value::str(lookup_name.clone()))],
+                args: vec![Expr::Literal(crate::ast::Literal::str(lookup_name.clone()))],
                 modifier: None,
                 quoted: false,
                 sugar: false,
@@ -234,10 +233,10 @@ pub(crate) fn destructure_binds(
             if sub.required {
                 bind_stmts.push(Stmt::Expr(Expr::Ternary {
                     cond: Box::new(passed()),
-                    then_expr: Box::new(Expr::Literal(Value::NIL)),
+                    then_expr: Box::new(Expr::Literal(crate::ast::Literal::NIL)),
                     else_expr: Box::new(Expr::Call {
                         name: Symbol::intern("die"),
-                        args: vec![Expr::Literal(Value::str(format!(
+                        args: vec![Expr::Literal(crate::ast::Literal::str(format!(
                             "Required named argument '{lookup_name}' not passed in sub-signature"
                         )))],
                         listop: false,
@@ -316,7 +315,9 @@ pub(crate) fn destructure_binds(
             let slice_expr = Expr::Index {
                 target: Box::new(method(capture_of(), "list")),
                 index: Box::new(Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::int(positional_index as i64))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::int(
+                        positional_index as i64,
+                    ))),
                     op: crate::token_kind::TokenKind::DotDot,
                     right: Box::new(Expr::Whatever),
                     form: Default::default(),
@@ -329,7 +330,7 @@ pub(crate) fn destructure_binds(
             let taken: Vec<Expr> = sub_params
                 .iter()
                 .filter(|p| p.named && !p.is_variadic())
-                .map(|p| Expr::Literal(Value::str(named_lookup_name(&p.name))))
+                .map(|p| Expr::Literal(crate::ast::Literal::str(named_lookup_name(&p.name))))
                 .collect();
             if !taken.is_empty() {
                 bind_stmts.push(Stmt::Expr(method(
@@ -379,7 +380,7 @@ pub(crate) fn destructure_binds(
             let taken: Vec<Expr> = sub_params
                 .iter()
                 .filter(|p| p.named && !p.is_variadic())
-                .map(|p| Expr::Literal(Value::str(named_lookup_name(&p.name))))
+                .map(|p| Expr::Literal(crate::ast::Literal::str(named_lookup_name(&p.name))))
                 .collect();
             if !taken.is_empty() {
                 bind_stmts.push(Stmt::Expr(Expr::MethodCall {
@@ -402,7 +403,9 @@ pub(crate) fn destructure_binds(
             let rest_slice = Expr::Index {
                 target: Box::new(Expr::Var(target_name.to_string())),
                 index: Box::new(Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::int(positional_index as i64))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::int(
+                        positional_index as i64,
+                    ))),
                     op: crate::token_kind::TokenKind::DotDot,
                     right: Box::new(Expr::Whatever),
                     form: Default::default(),
@@ -414,7 +417,9 @@ pub(crate) fn destructure_binds(
         } else {
             let element_expr = Expr::Index {
                 target: Box::new(Expr::Var(target_name.to_string())),
-                index: Box::new(Expr::Literal(Value::int(positional_index as i64))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::int(
+                    positional_index as i64,
+                ))),
                 is_positional: false,
                 spelling: Default::default(),
             };
@@ -439,8 +444,8 @@ pub(crate) fn destructure_binds(
                     None => {
                         let mut marked = sub.clone();
                         marked.mark_block_param();
-                        Expr::Literal(crate::runtime::Interpreter::missing_optional_param_value(
-                            &marked,
+                        Expr::Literal(crate::ast::Literal::from(
+                            crate::runtime::Interpreter::missing_optional_param_value(&marked),
                         ))
                     }
                 };
@@ -455,7 +460,9 @@ pub(crate) fn destructure_binds(
                             sugar: false,
                         }),
                         op: crate::token_kind::TokenKind::Gt,
-                        right: Box::new(Expr::Literal(Value::int(positional_index as i64))),
+                        right: Box::new(Expr::Literal(crate::ast::Literal::int(
+                            positional_index as i64,
+                        ))),
                         form: Default::default(),
                     }),
                     then_expr: Box::new(element_expr),
@@ -560,7 +567,7 @@ pub(crate) fn destructure_declaring(
             *stmt = crate::ast::var_marks::with_term_mark(
                 decl_stmt(
                     name.clone(),
-                    std::mem::replace(expr, Expr::Literal(Value::NIL)),
+                    std::mem::replace(expr, Expr::Literal(crate::ast::Literal::NIL)),
                 ),
                 crate::ast::var_marks::TermMark::Readonly,
             );

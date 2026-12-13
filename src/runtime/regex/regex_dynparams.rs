@@ -148,7 +148,7 @@ pub(crate) fn resolve_rule_routine_reads(body: &mut [crate::ast::Stmt], package:
             }
             _ => continue,
         };
-        *v = rewritten;
+        *v = crate::ast::Literal::from(rewritten);
     }
 }
 
@@ -471,11 +471,11 @@ impl Interpreter {
             // to the caller's variable before the parameter is un-shadowed.
             if let Some((param, caller)) = super::regex_rule_params::split_rw_alias_key(&key) {
                 if let Some(value) = self.env.get(param).cloned() {
-                    if let Some(set) = self.carrier_writes.as_mut() {
+                    if let Some(set) = self.coherence.carrier_writes.as_mut() {
                         set.insert(caller.to_string());
                     }
                     self.env.insert(caller.to_string(), value.clone());
-                    self.pending_local_updates.push((caller.to_string(), value));
+                    self.coherence.pending_local_updates.push((caller.to_string(), value));
                 }
                 continue;
             }

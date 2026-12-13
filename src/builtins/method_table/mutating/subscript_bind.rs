@@ -37,6 +37,14 @@ macro_rules! row {
     };
 }
 
+/// Whether a row of this name binds the element to the caller's variable
+/// (`self.BIND-POS($pos, $lval)`), so its receiver place must carry the
+/// call's argument sources, which a detached place has none of.
+// Cost: O(1), a short name compare.
+pub(crate) fn binds_argument_source(name: &str) -> bool {
+    name == "BIND-POS"
+}
+
 pub(super) static ROWS: &[MethodRow] = &[
     row!("Hash", "BIND-KEY", hash_bind_key),
     row!("Array", "BIND-POS", array_bind_pos),

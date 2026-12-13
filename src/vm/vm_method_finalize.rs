@@ -3,6 +3,23 @@
 
 use super::*;
 
+/// A resolved return type: freshly resolved, or shared with a routine's
+/// cache (ADR-21102 §2.2), so neither path copies the spelling.
+pub(crate) enum ResolvedReturnSpec {
+    Owned(String),
+    Shared(std::sync::Arc<str>),
+}
+
+impl std::ops::Deref for ResolvedReturnSpec {
+    type Target = str;
+    fn deref(&self) -> &str {
+        match self {
+            Self::Owned(s) => s,
+            Self::Shared(s) => s,
+        }
+    }
+}
+
 impl Interpreter {
     /// A method body's result: its explicit `return` value, else the value it
     /// ended in. When the method's return type is to be checked
@@ -105,6 +122,63 @@ impl Interpreter {
     /// and a core type name themselves. Shared by the named call and a call
     /// through the routine's code object (an imported `multi`).
     // Cost: O(1) for a core type; else one owner walk of `def_package`.
+    /// [`Self::resolve_return_spec_in`] for compiled routine `cf`, through
+    /// its per-routine cache when its spec can name nothing an activation
+    /// binds (ADR-21102 §2.1-§2.2). Also hands back the instance memo's
+    /// type key for the spec, read in the routine's scope (§2.3): `Some` only
+    /// for a cached-capable routine, holding `None` when the memo refuses
+    /// the spec.
+    // Cost: O(|spec|) and one lock on a hit in the same generation and
+    // package; else as `resolve_return_spec_in` plus the key's scope reads.
+    pub(crate) fn resolve_routine_return_spec(
+        &mut self,
+        cf: &crate::opcode::CompiledFunction,
+        def_package: &str,
+        def_package_sym: Symbol,
+        spec: &str,
+    ) -> (ResolvedReturnSpec, Option<Option<(Symbol, bool)>>) {
+        // A core type resolves to itself in a few compares, cheaper than the
+        // cache: it keeps the uncached path, as before.
+        if !cf.return_spec_capture_free
+            || crate::runtime::utils::is_known_type_constraint(
+                crate::type_smiley::strip_type_smiley(spec),
+            )
+        {
+            return (
+                ResolvedReturnSpec::Owned(self.resolve_return_spec_in(def_package, spec)),
+                None,
+            );
+        }
+        let generation = self.registry_write_generation();
+        if let Some(entry) = cf.return_spec_cache.get(generation, def_package_sym, spec) {
+            // A resolution rule the cache does not know about shows up here
+            // in a debug build instead of silently diverging.
+            debug_assert_eq!(
+                &*entry.resolved,
+                self.resolve_return_spec_in(def_package, spec).as_str(),
+                "ADR-21102: cached return type of a capture-free routine diverged"
+            );
+            return (
+                ResolvedReturnSpec::Shared(entry.resolved),
+                Some(entry.memo_type),
+            );
+        }
+        let resolved: std::sync::Arc<str> = self.resolve_return_spec_in(def_package, spec).into();
+        let memo_type = self.return_spec_memo_type(&resolved);
+        // Resolution or the key's admission may have written the registry:
+        // the entry is only good for the generation it was computed in.
+        if self.registry_write_generation() == generation {
+            cf.return_spec_cache.set(crate::opcode::ReturnSpecEntry {
+                generation,
+                def_package: def_package_sym,
+                spec: spec.into(),
+                resolved: resolved.clone(),
+                memo_type,
+            });
+        }
+        (ResolvedReturnSpec::Shared(resolved), Some(memo_type))
+    }
+
     pub(crate) fn resolve_return_spec_in(&mut self, def_package: &str, spec: &str) -> String {
         // An enum value of the routine's own package (#21484).
         if let Some(qualified) = self.package_enum_value_spec(def_package, spec) {

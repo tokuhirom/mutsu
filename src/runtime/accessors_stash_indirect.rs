@@ -268,6 +268,16 @@ impl Interpreter {
         {
             return Value::package(Symbol::intern(&own));
         }
+        // Inside a method, the class body that holds it is the lexical scope
+        // a nested type's short name was installed in: `::('P')` in a method
+        // of `class G` finds `G::P` wherever the method was called from
+        // (Build::Graph's `::(%value<type>.tclc)`, #21865).
+        if !name_is_qualified
+            && !name.starts_with(['$', '@', '%', '&'])
+            && let Some(own) = self.type_in_method_class_scope(name_sym)
+        {
+            return Value::package(own);
+        }
 
         // `M::Nested::In` through a package a stash binding placed under `M`.
         if name_is_qualified && let Some(found) = self.stash_bound_member(name) {
@@ -339,4 +349,68 @@ impl Interpreter {
 
         current
     }
+
+    /// [`Self::resolve_indirect_type_name`] for a source `::($name)`: a
+    /// `my class` of the running code, looked up before its declaration
+    /// statement is reached in this entry, answers the type a shell or an
+    /// earlier entry already registered, since a lexical type is bound for its
+    /// whole scope at compile time (#22010). Internal type-name resolution
+    /// (`resolve_declared_type_name`) keeps the plain lookup.
+    // Cost: as `resolve_indirect_type_name`, plus O(c) on a miss, c = the
+    // class declarations of the running code.
+    pub(crate) fn resolve_source_indirect_type_name(&self, name: &str) -> Value {
+        let found = self.resolve_indirect_type_name(name);
+        let missed = matches!(
+            found.view(),
+            ValueView::Instance { class_name, .. }
+                if crate::value::failure_class::is_failure_class(class_name)
+        );
+        if missed
+            && !name.starts_with(['$', '@', '%', '&'])
+            && !crate::qualified::is_qualified_str(name)
+            && let Some(storage) = self.running_code_lexical_type(Symbol::intern(name))
+        {
+            return Value::package(Symbol::intern(&storage));
+        }
+        found
+    }
+
+    /// The storage name (`Name\0<decl-id>`, ADR-0047) of a lexical class
+    /// the running code declares under `name`, when that class is registered.
+    // Cost: O(c), c = the class declarations of the running code.
+    fn running_code_lexical_type(&self, name: Symbol) -> Option<String> {
+        let code = self.running_code()?;
+        code.class_decl_plans
+            .iter()
+            .filter(|plan| {
+                plan.is_lexical
+                    && !plan.in_nested_scope
+                    && !plan.is_stub
+                    && plan.decl_id != 0
+                    && plan.name == name
+            })
+            .map(|plan| format!("{}\u{0}{}", plan.name.as_str(), plan.decl_id))
+            .find(|storage| self.has_class(storage))
+    }
 }
+
+impl Interpreter {
+    /// The type `<C>::name` (or one enclosing package of the running method's
+    /// class `C` qualifies) that is a declared class, role, enum or subset:
+    /// the nested type a method's class body names by its short `name`.
+    // Cost: O(d), d = package nesting depth of the method's class.
+    fn type_in_method_class_scope(&self, name: Symbol) -> Option<Symbol> {
+        let class = self.method_class_stack_top_sym()?;
+        crate::qualified::package_ancestors(class)
+            .map(|pkg| crate::qualified::qualified(pkg, name))
+            .find(|candidate| {
+                let candidate = candidate.as_str();
+                !self.is_my_scoped_type_name(candidate)
+                    && (self.has_class(candidate)
+                        || self.is_role(candidate)
+                        || self.registry().enum_types.contains_key(candidate)
+                        || self.is_package_scoped_subset(candidate))
+            })
+    }
+}
+

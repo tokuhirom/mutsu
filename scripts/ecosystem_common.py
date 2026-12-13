@@ -1086,7 +1086,11 @@ def _shape_value_matches(key: str, want, got) -> bool:
     crashes non-deterministically (heap corruption in a native library) prints
     a different first line on each run. Each alternative is an exact string,
     or `re:<pattern>` matched against the whole line (ADR-0130 amendment
-    2026-11-17)."""
+    2026-11-17). An empty `first_failure` matches a record that has none: a
+    run that only stops short of its plan prints no error line, and
+    `side_result` then leaves the key out."""
+    if key == "first_failure" and want == "":
+        return got is None or got == ""
     if key != "first_failure" or not isinstance(want, list):
         return got == want
     if not isinstance(got, str):
@@ -1498,6 +1502,23 @@ def _self_test() -> int:
         ]
         for name, args, want in cases:
             if (accepted_entry(got, *args) is not None) != want:
+                print(f"accepted_entry: {name}: want {want}", file=sys.stderr)
+                failures += 1
+
+        # An empty first_failure: a run that stops short of its plan with no
+        # error line, whose record has no first_failure key.
+        with open(acc, "w", encoding="utf-8") as fh:
+            fh.write(entry_text.replace(
+                'verdict = "fail", nok = 1, first_failure = "not ok 6 -"',
+                'verdict = "die", ok = 13, plan = 14, first_failure = ""'))
+        got = load_accepted(acc)
+        short = {"verdict": "die", "ok": 13, "nok": 0, "plan": 14}
+        for name, side, want in (
+                ("no first_failure matches an empty one", short, True),
+                ("an error line does not match an empty one",
+                 {**short, "first_failure": "Died"}, False),
+                ("another count does not match", {**short, "ok": 12}, False)):
+            if (accepted_entry(got, "A::B", "t/x.t", side) is not None) != want:
                 print(f"accepted_entry: {name}: want {want}", file=sys.stderr)
                 failures += 1
 

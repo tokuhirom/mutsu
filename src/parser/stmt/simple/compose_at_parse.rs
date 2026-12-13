@@ -56,6 +56,11 @@ const ROLE_CANDIDATE: &str = "\u{0}candidate";
 const ROLE_CANDIDATES: &str = "\u{0}candidates";
 /// The suffix once the unit declared a bare (non-parametric) candidate.
 const ROLE_PLAIN: &str = "\u{0}plain";
+/// The suffix once the unit declared a class stub that does a role or names
+/// a parent (`class C is P does R { ... }`): its real declaration registers
+/// where it runs, after the stub has handed it those roles and parents
+/// (#21790, #21975).
+const STUB_DOES: &str = "\u{0}stub-does";
 
 /// Note that the parse composed `decl`, a declaration named `full`, when it
 /// is a role (see [`UNIT_COMPOSED_ROLES`]).
@@ -397,6 +402,24 @@ pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> b
                 UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().insert(full.to_string()));
                 crate::compile_time_loader::forget_composed_package(full);
             }
+            return false;
+        }
+    }
+    if let Stmt::ClassDecl {
+        body,
+        parents,
+        does_parents,
+        ..
+    } = decl
+    {
+        let stub_does = format!("{full}{STUB_DOES}");
+        if is_stub_body(body) {
+            // A grammar stub's default `Grammar` parent is not a trait.
+            if !does_parents.is_empty() || parents.iter().any(|p| p != "Grammar") {
+                UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().insert(stub_does));
+            }
+        } else if UNIT_PACKAGE_DECLS.with(|decls| decls.borrow().contains(&stub_does)) {
+            UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().insert(full.to_string()));
             return false;
         }
     }

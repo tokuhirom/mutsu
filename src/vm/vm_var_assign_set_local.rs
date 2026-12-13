@@ -544,7 +544,7 @@ impl Interpreter {
             .locals
             .get(idx)
             .is_some_and(Value::is_bound_decont_holder)
-            || !self.pending_alias_bind_names.is_empty()
+            || !self.coherence.pending_alias_bind_names.is_empty()
             || self.slot_is_bind_pair_source(idx)
             || self.slot_has_sigilless_readonly_marker(code, idx)
             || code
@@ -892,6 +892,11 @@ impl Interpreter {
         // The same for a `$` scalar's `my $x := <value>` declaration (see
         // `exec_set_local_bind_decl_fast`).
         if self.exec_set_local_bind_decl_fast(code, idx) {
+            return Ok(());
+        }
+        // And `my $x := $y` between two such slots (see
+        // `exec_set_local_bind_decl_var_fast`).
+        if self.exec_set_local_bind_decl_var_fast(code, idx) {
             return Ok(());
         }
         // A re-assignment to a tied container (`my %h is Foo; %h = ...`, Foo
@@ -1361,35 +1366,15 @@ impl Interpreter {
                     // `Arc<SeqBody>`), so the in-place reify above already
                     // updated it — no rebuild needed.
                 }
-            } else if !name.starts_with('&') {
-                // A `$`-sigil local is stored under its BARE name (the locals
-                // table holds `"s"` for `my $s`, while `@`/`%` keep their
-                // sigil), so this arm must be "not `@`/`%`/`&`" — testing
-                // `starts_with('$')` here made it unreachable, and the
-                // LazyList twin below has always used the right test. That
-                // was invisible while `map` produced a `LazyList`; ADR-0058
-                // step 2 made it produce a `Seq`, and this arm went dead.
-                //
-                // A plain `$s = SEQ` (or `my $s = SEQ`) assignment itemizes
-                // the Seq into a Scalar container (raku container
-                // semantics): from this point on a later "discarded in sink
-                // context" read of this same value — even a bare `$s;`, or
-                // this value flowing back out through a routine/closure
-                // return whose caller discards it — must NOT force it
-                // (`$s;` after `my $s = (gather die)[];` only warns "Useless
-                // use of $s in sink context", it does not run the gather;
-                // measured against raku). See `SeqBody::mark_itemized`.
-                body.mark_itemized();
             }
         }
         // The `gather`/`take` coroutine machinery still represents a lazy
         // sequence as `ValueView::LazyList` (docs/adr/0034's `Seq`/`SeqBody`
         // split has not yet subsumed it) rather than `ValueView::Seq`, so it
-        // needs the identical itemization exemption via its own value-level
-        // `itemized` flag (LazyList has no shared mutable core to flip in
-        // place the way `SeqBody::mark_itemized` does — the flag travels by
+        // needs its own value-level `itemized` flag, the counterpart of a
+        // `Seq` handle's `ItemSeq` view (ADR-21448): the flag travels by
         // replacing the stored value with a tagged clone, same pattern as
-        // `.cache`'s `with_cached_no_sink`).
+        // `.cache`'s `with_cached_no_sink`.
         if !is_bind
             && !is_rebind
             && let ValueView::LazyList(list) = raw_popped.view()
@@ -4168,7 +4153,8 @@ impl Interpreter {
                 // variable; record it so the call-site drain writes the env
                 // value through to the caller's local slot (without relying on
                 // the reverse pull).
-                self.pending_rw_writeback_sources
+                self.coherence
+                    .pending_rw_writeback_sources
                     .push(current_alias.clone());
             }
             let next_key = runtime::sigilless_alias_key(&current_alias);

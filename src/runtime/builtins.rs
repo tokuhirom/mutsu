@@ -394,6 +394,7 @@ impl Interpreter {
             "__mutsu_quotewords_atom" => self.builtin_quotewords_atom(&args),
             "__mutsu_words_atom" => self.builtin_words_atom(&args),
             "undefine" => Ok(Value::package(crate::symbol::wk::any())),
+            "from-json" | "to-json" => self.builtin_core_json(name, &args),
             // Compiled in front of every `undefine`: the use is a deprecation.
             "__mutsu_deprecated_undefine" => {
                 let file = self
@@ -1035,6 +1036,30 @@ impl Interpreter {
             // Cost: O(n) expected, n = length of the file name (interned).
             "__mutsu_outer_var" => Ok(Self::builtin_outer_var(&args)),
             "__mutsu_slang_shim" => self.builtin_slang_shim(&args),
+            // A parse-time `statement` action's `$*R` (ADR-21813 §2.2, §2.3).
+            // Cost: O(1) to record a merge; O(s) for a lookup, s = open scopes.
+            "__mutsu_slang_merge_lexical" => {
+                let name = args.first().map(Value::to_string_value).unwrap_or_default();
+                let value = args.get(1).cloned().unwrap_or(Value::NIL);
+                if !crate::rakuast::slang_statement_action::note_merge(name.clone(), value) {
+                    return Err(RuntimeError::new(format!(
+                        "merge-generated-lexical-declaration of '{name}' outside a parse"
+                    )));
+                }
+                Ok(Value::NIL)
+            }
+            // Cost: O(i), i = the unit's parse-time imports.
+            "__mutsu_slang_parse_lexical_value" => {
+                let name = args.first().map(Value::to_string_value).unwrap_or_default();
+                Ok(self.parse_time_import_value(&name).unwrap_or(Value::NIL))
+            }
+            "__mutsu_slang_parse_lexical" => {
+                let name = args.first().map(Value::to_string_value).unwrap_or_default();
+                let current_only = args.get(1).is_some_and(Value::truthy);
+                Ok(Value::truth(Self::in_unit_parse_state(|| {
+                    crate::parser::parse_scope_declares(&name, current_only)
+                })))
+            }
             "__mutsu_slang_named_language" => self.builtin_slang_named_language(&args),
             "__mutsu_grammar_match" => self.builtin_grammar_match(&args),
             // Cost: O(log n), n = built-in operator count.

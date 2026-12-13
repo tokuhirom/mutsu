@@ -32,7 +32,9 @@ pub(crate) fn lower(node: Modified) -> Result<Stmt, RuntimeError> {
     // same: it is installed, and runs, whatever the modifier says (#18148).
     if let Stmt::SubDecl { .. } | Stmt::Phaser { .. } = stmt {
         let value = lower(Modified {
-            stmt: Box::new(Stmt::Expr(Expr::Literal(Value::NIL))),
+            stmt: Box::new(Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
+                Value::NIL,
+            )))),
             condition,
             loop_,
             body: crate::ast::SrcSpan::NONE,
@@ -292,7 +294,7 @@ fn rewrite_placeholder_block(stmt: Stmt, value: &Expr) -> Stmt {
             expr: if idx == 0 {
                 value.clone()
             } else {
-                Expr::Literal(Value::NIL)
+                Expr::Literal(crate::ast::Literal::NIL)
             },
             type_constraint: None,
             is_state: false,
@@ -511,6 +513,8 @@ fn split_compound_decl(stmt: Stmt) -> (Option<Stmt>, Stmt) {
         Stmt::SyntheticBlock(stmts) => (stmts, Stmt::SyntheticBlock),
         Stmt::BindGroup(stmts) => (stmts, Stmt::BindGroup),
         Stmt::DestructureGroup(stmts) => (stmts, Stmt::DestructureGroup),
+        Stmt::MethodAssignGroup(stmts) => (stmts, Stmt::MethodAssignGroup),
+        Stmt::LoopCondDeclGroup(stmts) => (stmts, Stmt::LoopCondDeclGroup),
         // `my ($a, $b) for ...` declares the whole group once, outside the
         // loop; the body is left with nothing to run.
         group @ Stmt::GroupDecl(_) => return (Some(group), Stmt::SyntheticBlock(Vec::new())),

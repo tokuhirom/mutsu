@@ -1,4 +1,3 @@
-use crate::meta_ns::MetaNs;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
@@ -235,22 +234,6 @@ impl MixinOverrides {
                 }
             }
         }
-    }
-
-    fn role_identity(&self, owner: &str) -> String {
-        self.get(MetaNs::RoleId.str_key_for_str(owner))
-            .and_then(|value| match value.view() {
-                ValueView::Int(id) if id != 0 => Some((id as u64).to_string()),
-                _ => None,
-            })
-            .unwrap_or_else(|| owner.to_string())
-    }
-
-    pub(crate) fn role_attribute_key(&self, owner: &str, name: &str) -> Symbol {
-        Symbol::intern(&format!(
-            "__mutsu_role_attr__\0{}\0{name}",
-            self.role_identity(owner)
-        ))
     }
 
     pub(crate) fn role_attribute(&self, owner: &str, name: &str) -> Option<Value> {
@@ -693,6 +676,7 @@ pub(crate) mod which_id;
 pub(crate) use match_lazy::{ActionWalkNode, MatchNode};
 mod mix_weight;
 mod mixin_added_methods;
+mod mixin_role_attr_key;
 mod mixin_type_name;
 use mixin_type_name::NameSuffixMemo;
 /// NaN-boxed 8-byte representation core (3b-1 step B): the packed word that
@@ -768,7 +752,7 @@ mod value_async;
 pub(crate) use value_async::{UnhandledBreak, unhandled_promise_text};
 mod value_channel_taps;
 pub(crate) use buf_bytes::BufBytes;
-pub(crate) use value_channel_taps::ChannelEnd;
+pub(crate) use value_channel_taps::{ChannelEnd, TapPoll};
 pub(crate) mod value_buf;
 pub(crate) mod value_buf_repr;
 pub(crate) mod value_carray;
@@ -2419,6 +2403,19 @@ impl SubData {
         self.compiled_routine
             .as_ref()
             .is_none_or(|cf| cf.returns_container())
+    }
+
+    /// Whether the caller FETCHes a `Proxy` this code object returns: not when
+    /// it [returns a container](Self::returns_container), nor when its
+    /// compiled routine is a 6.c one
+    /// ([`crate::opcode::CompiledFunction::keeps_returned_proxy`], #21684).
+    // Cost: O(1).
+    pub(crate) fn fetches_returned_proxy(&self) -> bool {
+        !self.returns_container()
+            && !self
+                .compiled_routine
+                .as_ref()
+                .is_some_and(|cf| cf.keeps_returned_proxy)
     }
 
     /// [`Self::returns_container`] for a multi candidate: a compiled routine
@@ -4273,6 +4270,10 @@ pub(crate) enum ForLoopResumeState {
         /// continues: what a `take` or parked `await` in the middle of an
         /// expression leaves under itself (#19830, ADR-19820 §2).
         body_stack: Vec<Value>,
+        /// What a collecting loop (`my @r = do for ...`) had gathered from the
+        /// iterations before the suspension; the resumed loop continues
+        /// collecting onto it (#21727). Empty for a sink loop.
+        collected: Vec<Value>,
         inner: Option<Box<ForLoopResumeState>>,
     },
     /// Resume a lazy-gather for loop at the given element index.
@@ -4785,9 +4786,6 @@ struct ChannelState {
     /// exactly one consumer -- a tap, a `receive`/`poll`, or a react `whenever`
     /// draining the queue -- never for several.
     taps: Vec<ChannelTap>,
-    /// Round-robin cursor over `taps`: which tap the next value pumped out of
-    /// the queue goes to.
-    tap_turn: usize,
     next_tap_id: u64,
     /// Drive-loop wakers to poke on every send/close/fail, so a react
     /// polling this channel wakes immediately instead of on its poll cap.
@@ -4795,12 +4793,18 @@ struct ChannelState {
 }
 
 /// One tap of a `Channel.Supply`: the emitter of the on-demand supply that
-/// tap started. Values pumped out of the channel queue for this tap are
-/// emitted on it.
+/// tap started, and the callable a send notification invokes for it
+/// (ADR-21863). Each notification makes the tap poll the queue once, on the
+/// scheduler the tap started under.
 #[derive(Debug, Clone)]
 struct ChannelTap {
     id: u64,
     emitter: Value,
+    /// Invoked (with `True`) on the notifying thread once per send, close or
+    /// fail: polls inline for a `CurrentThreadScheduler` tap, forwards to the
+    /// tap's drain worker or its scheduler's `.cue` otherwise. `None` until
+    /// the producer has built it.
+    notifier: Option<Value>,
     /// The thread whose `.tap` call attached it.
     thread: std::thread::ThreadId,
     /// Set once that `.tap` call has registered its callback

@@ -39,3 +39,5 @@ in_lvalue_assignment
 local_bind_pairs
 rw_return_context
 test_pending_callsite_line
+# ADR-21711 E3: SlotCoherence, the dual-store reconciliation log (src/runtime/slot_coherence.rs).
+coherence

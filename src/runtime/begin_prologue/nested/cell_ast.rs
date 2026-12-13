@@ -26,7 +26,7 @@ pub(super) fn static_scalar(name: &str) -> Stmt {
     Stmt::VarDecl { marks: Default::default(),
         anonymous: false,
         name: name.to_string(),
-        expr: Expr::Literal(crate::value::Value::NIL),
+        expr: Expr::Literal(crate::ast::Literal::NIL),
         type_constraint: None,
         is_state: false,
         is_our: false,
@@ -95,6 +95,7 @@ pub(super) fn renamed_static_decl(static_decl: &Stmt, cell_name: &str) -> Stmt {
         name,
         type_constraint,
         is_export,
+        is_state,
         export_tags,
         marks,
         has_initializer,
@@ -103,6 +104,8 @@ pub(super) fn renamed_static_decl(static_decl: &Stmt, cell_name: &str) -> Stmt {
     } = &mut decl
     {
         *name = cell_name.to_string();
+        // The cell of a `state` variable is a plain unit-level one.
+        *is_state = false;
         *is_export = false;
         export_tags.clear();
         *has_initializer = false;
@@ -138,11 +141,11 @@ pub(super) fn untyped_cell_decl(mut decl: Stmt) -> Stmt {
         *type_constraint = None;
         *where_constraint = None;
         if sigil_of(name).is_empty() {
-            *expr = Expr::Literal(crate::value::Value::NIL);
+            *expr = Expr::Literal(crate::ast::Literal::NIL);
             marks.begin_static_definite = false;
             custom_traits.push((
                 "default".to_string(),
-                Some(Expr::Literal(crate::value::Value::NIL)),
+                Some(Expr::Literal(crate::ast::Literal::NIL)),
             ));
         }
     }
@@ -203,7 +206,7 @@ pub(super) fn clone_decl_from_cell(static_decl: &Stmt, cell_name: &str) -> Stmt 
     } = &mut decl
     {
         *expr = Expr::MethodCall {
-            target: Box::new(std::mem::replace(expr, Expr::Literal(crate::value::Value::NIL))),
+            target: Box::new(std::mem::replace(expr, Expr::Literal(crate::ast::Literal::NIL))),
             name: crate::symbol::Symbol::intern("clone"),
             args: Vec::new(),
             modifier: None,

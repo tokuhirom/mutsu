@@ -4,7 +4,6 @@
 use crate::ast::{Expr, SignatureDecl, Stmt};
 use crate::symbol::Symbol;
 use crate::value::RuntimeError;
-use crate::value::Value;
 
 /// Split a declaration under `if` / `unless` into its unconditional
 /// declaration and gated initializer (`rakuast::modifier_lower`).
@@ -112,7 +111,7 @@ fn is_declaration(stmt: &Stmt) -> bool {
 // Cost: O(1).
 fn lowered_method_assign_declaration(stmt: &Stmt) -> Option<&[Stmt]> {
     // `my \x .= new` is a typed `.=` too.
-    let (Stmt::SyntheticBlock(parts) | Stmt::TermDeclGroup(parts)) = stmt else {
+    let (Stmt::MethodAssignGroup(parts) | Stmt::TermDeclGroup(parts)) = stmt else {
         return None;
     };
     match parts.as_slice() {
@@ -370,7 +369,7 @@ fn split_decl_for_topic_modifier(
     if matches!(stmt, Stmt::VarDecl { constant, .. } if constant.is_some()) {
         return Ok(None);
     }
-    let always = Expr::Literal(Value::TRUE);
+    let always = Expr::Literal(crate::ast::Literal::TRUE);
     Ok(match try_split_decl_modifier(stmt, &always, false)? {
         None => None,
         Some(Stmt::SyntheticBlock(mut parts)) if parts.len() == 2 => {

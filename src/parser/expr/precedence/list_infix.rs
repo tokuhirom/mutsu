@@ -43,7 +43,9 @@ fn wrap_left_exclusive_sequence(op_str: &str, expr: Expr) -> Expr {
             Expr::MethodCall {
                 target: Box::new(expr),
                 name: crate::symbol::Symbol::intern("skip"),
-                args: vec![Expr::Literal(crate::value::Value::int(1))],
+                args: vec![Expr::Literal(crate::ast::Literal::from(
+                    crate::value::Value::int(1),
+                ))],
                 modifier: None,
                 quoted: false,
                 sugar: false,
@@ -147,7 +149,7 @@ pub(crate) fn attach_trailing_adverbs<'a>(
                     op,
                     right,
                     ..
-                } = std::mem::replace(left, Expr::Literal(crate::value::Value::NIL))
+                } = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL))
                 else {
                     unreachable!()
                 };

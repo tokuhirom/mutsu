@@ -54,8 +54,8 @@ impl Interpreter {
         ) {
             return None;
         }
-        if !self.pending_rw_writeback_sources.is_empty()
-            || !self.pending_local_updates.is_empty()
+        if !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
             || crate::runtime::find_method_intercept::any_user_find_method()
             || !Self::method_site_static_ok(code, ip)
             || self.wrap_chains_may_reach(receiver)
@@ -145,7 +145,7 @@ impl Interpreter {
         self.dispatch.method_dispatch_pure = true;
         // The accessor-ref request, if any, is consumed: see
         // [`Self::is_inert_scalar_receiver`].
-        self.accessor_ref_pending = false;
+        self.accessor_ref().set(false);
         if let Some(top) = self.stack.last_mut() {
             *top = value;
         }

@@ -60,7 +60,7 @@ pub(crate) fn word_quote_items(quotewords: bool, val: bool, text: &str) -> Optio
             text.split_whitespace()
                 .map(|w| {
                     WordItem::Expr(Expr::Literal(if val {
-                        angle_word_value(w)
+                        crate::ast::Literal::from(angle_word_value(w))
                     } else {
                         literal_str(w)
                     }))

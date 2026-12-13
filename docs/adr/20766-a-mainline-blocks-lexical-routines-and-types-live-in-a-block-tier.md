@@ -171,3 +171,41 @@ registry entry or tier.**
 - Whether `our`-scoped declarations in a block (`class K` inside `{ }`) need
   anything: they are package members visible to every routine in rakudo, so
   this ADR leaves them as they are.
+
+## 7. Implementation
+
+1. **Closed routines (§2 step 3).** A mainline block's own routine that is
+   *closed* needs no capture of the block, so it needs no tier either: the
+   compiler (`src/compiler/block_lexical_routines.rs`) makes it a frame
+   lexical of the block, as ADR-0113 does in a routine body. It registers
+   nothing; the block's call sites, and those of closures and routines
+   declared in the block, dispatch through the chunk's lexical routine table.
+   Because the unit shares one chunk across its blocks, the table is keyed
+   by constant index (`CompiledCode::block_lexical_routines`): each block's
+   calls get a constant of their own, so two blocks declaring the same `h`,
+   and the unit's own `h`, never meet. A routine is closed when its body
+   names no free variable, holds no `state`/`once`/cached/flip-flop state, is
+   not a `multi`, has one declaration in the block, and the block neither
+   reads `&h` nor runs `EVAL`. Every other block routine keeps the registry
+   form until step 2 lands, and so do types.
+2. **Types hidden by name (§2 step 4's first half).** A mainline block
+   already runs in an env tier of its own (`OpCode::BlockScope`'s
+   `open_block_env_tier`), but that tier also carries the block's by-name
+   writes to outer variables, so a unit-level frame cannot skip it whole.
+   Instead the unit's existing hide set (`CompiledCode::unit_hidden_lexicals`,
+   #13604/#17630) gains the block's `my class`/`my role` spellings and their
+   type-only keys, also where the unit itself declares a package type of the
+   same spelling: the unit-level routine's lookup stops at its frame root and
+   the bareword falls through to the package type.
+   `Env::get_lexical_type_binding` honours the hide set. A unit-level
+   `my class K` shadowed by a block's `my class K` is not covered (hiding
+   would lose the unit's own lexical binding), nor is a role a unit-level
+   routine composes by name into a class it declares (`class :: does R`).
+   The type identity check let a block's `K` instance pass as the unit's
+   `K` through the demangled spelling; #21834 limits that bridge to a
+   spelling that names no other registered type.
+3. **Remaining (#21848).** `my enum`/`my subset`/`my constant`, the cases item 2
+   names, and routines that are not closed, need the block tier and the
+   unconditional capture of §2 steps 2 and 4, with Red's whole-suite
+   measurement.
+
