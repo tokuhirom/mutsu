@@ -1,6 +1,6 @@
 use Test;
 
-plan 9;
+plan 10;
 
 # A mainline block's `my class`/`my role` is the block's own lexical: a
 # routine declared at the unit's top level resolves its free type name to the
@@ -38,3 +38,11 @@ sub gr() { R.^name ~ '/' ~ R.r }
     my role R { method r { "inner" } }
     is gr(), 'R/top', 'a block role is hidden from a unit-level routine too';
 }
+
+# The issue's own shape: a BEGIN in the block calls the unit routine.
+my $begin-saw;
+{
+    my class K { method n { "inner" } }
+    BEGIN $begin-saw = g();
+}
+is $begin-saw, 'top', 'a BEGIN in the block sees the unit type through the routine';
