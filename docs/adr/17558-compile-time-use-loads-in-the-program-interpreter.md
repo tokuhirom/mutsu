@@ -1019,3 +1019,32 @@ as a term and not as a `$` scalar (a follow-up to #21997).
 A module unit's mainline compile and its cache validation still read the
 canonical scans (`CanonicalScans`, ADR-11756 §2.2), so the compile cache's
 `BlockImportedVars` answer is unchanged there.
+
+### 7.29 Amendment (Proposed, 2026-12-14): `dynamic_export_stash` stays, for analysis only
+
+§3 and §6 slice 2 said the `dynamic_export_stash` scan flag would be deleted
+together with `parse_time_exports.rs` and `begin_calls_loaded_routine`. The
+other two are gone. This flag stays, with a narrower job.
+
+In a compiling parse the flag no longer decides anything that the load does
+not override. It sets the scan's record of the module's variables and types
+to "unknown" (`None`), and the loaded facts then give the real export set
+(§7.27, §7.28). An analysis parse loads nothing (§2.5), so there the flag is
+the only thing that keeps the importer conservative about a module that
+exports under computed stash keys. Without it, `--dump-*` and the other
+non-executing paths would treat such a module as exporting only its
+`is export` traits, and they would report undeclared names that the run
+then imports.
+
+The flag is therefore kept as an analysis-side input of the static scan.
+Plan A.3 measured the other scan families against the loaded unit:
+
+- Routines and types read the loaded unit (§7.26, §7.27).
+- Variables read the union of the scan and the loaded unit (§7.28).
+- Enum values stay on the scan, for two reasons. An `our` enum's values are
+  global terms whether or not the enum is exported, and the export table does
+  not list them. An enum whose value list is computed is still empty when the
+  loaded unit reaches the parse (#22053).
+
+With this amendment the plan of §6 is complete. Further scan retirement is
+tracked per bug, not under #17558.
