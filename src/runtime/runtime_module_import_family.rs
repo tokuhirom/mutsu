@@ -120,6 +120,32 @@ impl Interpreter {
             &target_single,
             &mut function_entries,
         );
+        // A bare-file module's exports are GLOBAL routines, so `MOD::name`
+        // is only theirs when a plain `use` moved a hidden tagged export
+        // there. A class named like the module owns that key as well: its
+        // lexical `sub name` is registered under `MOD::name` (IConv's
+        // `class IConv` declares a 5-argument native `sub iconv` beside the
+        // exported 1-argument `sub iconv`), and it is not the export. Keep
+        // only the routines the module's own export alias family holds; when
+        // none is left, the alias fallback below imports the export.
+        if bare_file_module && !function_entries.is_empty() {
+            let own_alias = format!("{module}::EXPORT::ALL::{name}");
+            let registry = self.routines();
+            let mut exported: Vec<Arc<FunctionDef>> = registry
+                .functions
+                .family_keys(&own_alias)
+                .iter()
+                .filter_map(|key| registry.functions.get(key).cloned())
+                .collect();
+            if let Some(def) = registry.functions.get(&Symbol::intern(&own_alias)) {
+                exported.push(def.clone());
+            }
+            drop(registry);
+            if !exported.is_empty() {
+                function_entries
+                    .retain(|(_, def)| exported.iter().any(|have| Arc::ptr_eq(have, def)));
+            }
+        }
         // A unit module's top-level multi candidates are registered under
         // GLOBAL::name/<arity>, while the unit-module export table records
         // the public name under the module. The ordinary exact-key lookup

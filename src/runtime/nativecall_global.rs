@@ -103,6 +103,9 @@ impl Interpreter {
             ty,
             offset: 0,
         };
+        // `errno` read through its symbol shows the program's native calls'
+        // code, not the runtime's own I/O's.
+        load_native_errno();
         // SAFETY: as above. Reading the declared type out of the variable the
         // symbol names is exactly what `cglobal` is for; a wrong declaration is
         // undefined behaviour in Rakudo too.
@@ -224,4 +227,52 @@ impl Interpreter {
             }
         }
     }
+}
+
+thread_local! {
+    /// The C `errno` as the program's native calls last left it.
+    ///
+    /// The runtime's own I/O (a precomp cache `mkdir` that finds the directory,
+    /// a module search `stat` that misses) also writes the thread's `errno`.
+    /// rakudo's program never sees those, so a NativeCall user reading
+    /// `cglobal('libc.so.6', 'errno', int32)` gets 0 at startup and, after a
+    /// call, the code that call set (IConv's `t/02-conversion.t` read the
+    /// `EEXIST` of mutsu's precomp `mkdir`). This holds the program's view: it
+    /// is loaded into `errno` before each native call and before a `cglobal`
+    /// read, and saved from `errno` after each native call returns.
+    static NATIVE_ERRNO: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+}
+
+/// A pointer to the calling thread's C `errno`.
+// Cost: O(1).
+fn errno_location() -> *mut i32 {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    // SAFETY: `__errno_location` has no preconditions.
+    unsafe {
+        libc::__errno_location()
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+    // SAFETY: `__error` has no preconditions.
+    unsafe {
+        libc::__error()
+    }
+}
+
+/// Load the program's `errno` (see [`NATIVE_ERRNO`]) into the C `errno`,
+/// right before a native call or a `cglobal` read.
+// Cost: O(1).
+pub(crate) fn load_native_errno() {
+    let saved = NATIVE_ERRNO.with(|c| c.get());
+    // SAFETY: `errno_location` points at this thread's `errno`, which only this
+    // thread reads or writes.
+    unsafe { *errno_location() = saved };
+}
+
+/// Save the C `errno` as the program's `errno` (see [`NATIVE_ERRNO`]), right
+/// after a native call returns.
+// Cost: O(1).
+pub(crate) fn save_native_errno() {
+    // SAFETY: as in `load_native_errno`.
+    let now = unsafe { *errno_location() };
+    NATIVE_ERRNO.with(|c| c.set(now));
 }

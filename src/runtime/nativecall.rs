@@ -577,9 +577,16 @@ pub fn call_native_with_out_args(
     // re-enters as a mutator (`gc::foreign_callback_mutator`).
     let raw = {
         let _blocking = crate::runtime::worker_pool::enter_foreign_call();
-        // SAFETY: the CIF matches the declared signature; arg pointers outlive
-        // the call via `owners`.
-        crate::gc::foreign_call_quiescent(|| unsafe { raw_ffi_call(&cif, code, &ffi_args, spec.ret) })
+        // The program's `errno` goes in and comes back out around the call, so
+        // the runtime's own I/O never shows through `cglobal` errno.
+        crate::gc::foreign_call_quiescent(|| {
+            crate::runtime::nativecall_global::load_native_errno();
+            // SAFETY: the CIF matches the declared signature; arg pointers
+            // outlive the call via `owners`.
+            let ret = unsafe { raw_ffi_call(&cif, code, &ffi_args, spec.ret) };
+            crate::runtime::nativecall_global::save_native_errno();
+            ret
+        })
     };
     // SAFETY: a `Str` return is a C string pointer the callee handed back,
     // read before anything else runs on this thread.
