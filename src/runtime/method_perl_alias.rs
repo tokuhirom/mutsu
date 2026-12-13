@@ -37,16 +37,56 @@ impl Interpreter {
             if matches!(target.descalarize().view(), ValueView::Package(_))
                 && self.user_perl_in_reach(target)
                 && !self.user_method_in_reach(target, wk::raku())
+                && !self.user_perl_type_object_multis(target, false)
             {
                 return wk::perl();
             }
             return method;
         }
-        if method != wk::perl() || self.user_perl_in_reach(target) {
+        if method != wk::perl()
+            || (self.user_perl_in_reach(target) && !self.user_perl_type_object_multis(target, true))
+        {
             method
         } else {
             wk::raku()
         }
+    }
+
+    /// Whether `target` is a type object whose class's own `perl` candidates
+    /// are all `multi`s (with `defined_only`, all on a defined invocant,
+    /// `multi method perl(::?CLASS:D:)`). Rakudo's `Mu.perl` is a proto, so
+    /// such multis join it: `find_method("perl").package` stays `Mu` and a
+    /// type object's `Mu.raku` answers the type name without calling `perl`;
+    /// a type object's `perl` that no user candidate accepts reaches Mu's
+    /// catch-all, which is `self.raku`.
+    fn user_perl_type_object_multis(&mut self, target: &Value, defined_only: bool) -> bool {
+        let ValueView::Package(name) = target.descalarize().view() else {
+            return false;
+        };
+        let owner = name.resolve();
+        let perl = wk::perl();
+        let mro = self.class_mro(&owner);
+        let registry = self.registry();
+        for level in mro.iter() {
+            let Some(defs) = registry.user_method_overloads_sym(*level, perl) else {
+                continue;
+            };
+            let public: Vec<_> = defs.iter().filter(|d| !d.is_private).collect();
+            if public.is_empty() {
+                continue;
+            }
+            return public.iter().all(|def| {
+                def.is_multi
+                    && (!defined_only
+                        || def.param_defs.iter().any(|p| {
+                        p.is_invocant
+                            && p.type_constraint
+                                .as_deref()
+                                .is_some_and(|t| t.ends_with(":D"))
+                        }))
+            });
+        }
+        false
     }
 
     /// Whether a user-declared `perl` (a class's, a composed or mixed-in
