@@ -314,10 +314,17 @@ impl Interpreter {
         let mut run_result = Ok(());
         let mut body_finished = false;
 
+        // A gather handles an unlabeled `last` that leaves its body: the
+        // gather ends with what it took so far (#22015).
+        let gather_last_guard = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
         let polls = crate::vm::vm_poll::DispatchPolls::enter(&cc);
         while ip < cc.ops.len() {
             match self.exec_one_backedge_polled(&cc, &mut ip, run_fns, polls) {
                 Ok(()) => {}
+                Err(e) if e.is_last() && e.label.is_none() => {
+                    ip = cc.ops.len();
+                    break;
+                }
                 Err(e) if e.is_warn() => {
                     if !self.warning_suppressed() {
                         self.write_warn_to_stderr(&e.message);
@@ -359,6 +366,7 @@ impl Interpreter {
             }
         }
 
+        drop(gather_last_guard);
         // If we exited the loop normally (ip >= cc.ops.len()), body is finished
         if run_result.is_ok() && ip >= cc.ops.len() {
             body_finished = true;
