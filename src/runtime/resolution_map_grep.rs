@@ -105,6 +105,22 @@ pub(crate) fn sub_is_call_carrier(data: &SubData) -> bool {
         || data.env.contains_key_sym(wk::assuming_callee_marker())
 }
 
+/// Whether a map/grep callback is a routine (`sub`), whose `return` ends that
+/// call with the returned value. The inline fast path runs the body as a bare
+/// block, so such a callback has to take the real call path. A WhateverCode
+/// cannot contain `return`, and a placeholder block (`{ $^x.value }`) is a
+/// Block even though its compile flags `is_routine`. A body-less routine Sub
+/// (plan-derived, ADR-0019 C6e-3) carries only bytecode, which only the call
+/// path dispatches.
+// Cost: O(b), b = statements of the body (the placeholder scan).
+pub(crate) fn callback_is_routine(data: &SubData) -> bool {
+    (!data.is_bare_block
+        && data.compiled_code.as_ref().is_some_and(|cc| cc.is_routine)
+        && !sub_is_whatever_code(data)
+        && crate::ast::collect_placeholders_shallow(&data.body).is_empty())
+        || (data.body.is_empty() && data.compiled_routine.is_some())
+}
+
 /// Whether `data` is tagged as a WhateverCode (`__mutsu_callable_type`).
 // Cost: O(1).
 pub(crate) fn sub_is_whatever_code(data: &SubData) -> bool {
