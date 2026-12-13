@@ -1347,6 +1347,13 @@ mod tests {
         // non-executing parse never reaches one): without pruning, every
         // entry would stay and pin its node's allocation.
         drain_candidates();
+        // A drain keeps each shard's capacity, and pruning runs only when a
+        // shard is full, so capacity left by earlier tests in this process
+        // would hold dead entries past the bound below. Start from empty
+        // shards.
+        for shard in candidate_shards() {
+            shard.lock().unwrap().shrink_to_fit();
+        }
         const DEAD: usize = 10_000;
         for _ in 0..DEAD {
             Gc::new(Leaf).buffer_as_candidate();
