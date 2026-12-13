@@ -2,7 +2,7 @@
 
 - **Status**: Accepted (decision: the maintainer, 2026-11-17: "match rakudo"; route B of the
   2026-11-12 decision recorded in ADR-17557). The open questions of §5 are answered by §7.
-  §7.29 amendment Proposed.
+  §7.29 amendment Accepted (the maintainer, 2026-12-14).
 - Date: 2026-11-17
 - Deciders: tokuhirom, Claude
 - Issue: [#17558](https://github.com/tokuhirom/mutsu/issues/17558)
@@ -1023,7 +1023,7 @@ A module unit's mainline compile and its cache validation still read the
 canonical scans (`CanonicalScans`, ADR-11756 §2.2), so the compile cache's
 `BlockImportedVars` answer is unchanged there.
 
-### 7.29 Amendment (Proposed, 2026-12-14): what `dynamic_export_stash` still decides
+### 7.29 Amendment (Accepted, 2026-12-14): what `dynamic_export_stash` still decides
 
 §3 and §6 slice 2 said the `dynamic_export_stash` scan flag would be deleted
 together with `parse_time_exports.rs` and `begin_calls_loaded_routine`. The
