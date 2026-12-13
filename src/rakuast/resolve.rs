@@ -434,7 +434,7 @@ fn outer_dispatcher(name: &str, key: &str, scopes: &Scopes) -> bool {
         return true;
     }
     match name.split_once(":<") {
-        Some(("infix", op)) => crate::compiled_operator::is_builtin_infix(op.trim_end_matches('>')),
+        Some(("infix", op)) => crate::op_names::is_builtin_infix(op.trim_end_matches('>')),
         // Any other operator category: assume the setting has one.
         Some(_) => true,
         None => false,
