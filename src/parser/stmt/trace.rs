@@ -416,7 +416,7 @@ fn constant_truth(mut expr: &Expr) -> Option<bool> {
                         | ValueView::Str(_)
                         | ValueView::Bool(_)
                 )
-                .then(|| value.truthy() != negated);
+                .then(|| value.value().truthy() != negated);
             }
             _ => return None,
         }

@@ -1073,12 +1073,12 @@ impl Compiler {
             _ => false,
         };
         match expr {
-            Expr::Literal(v) => number(v),
+            Expr::Literal(v) => number(v.value()),
             Expr::Unary {
                 op: crate::token_kind::TokenKind::Minus | crate::token_kind::TokenKind::Plus,
                 expr,
                 ..
-            } => matches!(expr.as_ref(), Expr::Literal(v) if number(v)),
+            } => matches!(expr.as_ref(), Expr::Literal(v) if number(v.value())),
             _ => false,
         }
     }

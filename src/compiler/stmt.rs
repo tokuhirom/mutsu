@@ -750,7 +750,7 @@ impl Compiler {
     fn for_index_is_definite_single(index: &Expr) -> bool {
         match index {
             Expr::Literal(v) | Expr::LiteralSrc(v, _) => {
-                !v.is_range() && v.as_list_items().is_none()
+                !v.value().is_range() && v.value().as_list_items().is_none()
             }
             _ => false,
         }

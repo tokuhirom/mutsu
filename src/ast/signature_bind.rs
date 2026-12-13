@@ -136,7 +136,7 @@ fn param_infos(expr: &Expr) -> Option<Vec<ParamInfo>> {
     let Expr::Literal(literal) = expr else {
         return None;
     };
-    signature_param_infos(literal)
+    signature_param_infos(literal.value())
 }
 
 /// [`param_infos`] of a `Signature` value.

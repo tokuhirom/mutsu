@@ -71,7 +71,7 @@ const STATIC_ENUM_DEPTH_LIMIT: usize = 16;
 
 fn literal_value(expr: &Expr) -> Option<&Value> {
     match expr.peel_parens() {
-        Expr::Literal(value) | Expr::LiteralSrc(value, _) => Some(value),
+        Expr::Literal(value) | Expr::LiteralSrc(value, _) => Some(value.value()),
         _ => None,
     }
 }

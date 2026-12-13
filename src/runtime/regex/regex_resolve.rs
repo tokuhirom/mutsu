@@ -611,7 +611,7 @@ impl Interpreter {
                         inner = g;
                     }
                     match inner {
-                        crate::ast::Expr::Literal(v) => found = Some(v),
+                        crate::ast::Expr::Literal(v) => found = Some(v.value()),
                         _ => return None,
                     }
                 }

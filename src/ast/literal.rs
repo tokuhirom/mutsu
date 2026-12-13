@@ -8,7 +8,7 @@
 //! change its representation to a value-free enum and move the readers off
 //! `Deref`.
 
-use crate::value::Value;
+use crate::value::{Value, ValueView};
 
 /// A constant in the AST. See the module documentation.
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
@@ -67,6 +67,42 @@ impl Literal {
         &self.0
     }
 
+    /// The runtime value this literal stands for, mutably.
+    #[inline]
+    pub(crate) fn value_mut(&mut self) -> &mut Value {
+        &mut self.0
+    }
+
+    /// A borrowed view of the literal's value, for matching on its kind.
+    #[inline]
+    pub(crate) fn view(&self) -> ValueView<'_> {
+        self.0.view()
+    }
+
+    /// The literal's text, if it is a string.
+    #[inline]
+    pub(crate) fn as_str(&self) -> Option<&str> {
+        self.0.as_str()
+    }
+
+    /// The literal's integer, if it is one that fits in 64 bits.
+    #[inline]
+    pub(crate) fn as_int(&self) -> Option<i64> {
+        self.0.as_int()
+    }
+
+    /// Whether the literal is `Nil`.
+    #[inline]
+    pub(crate) fn is_nil(&self) -> bool {
+        self.0.is_nil()
+    }
+
+    /// The literal's string form (`Str` coercion).
+    #[inline]
+    pub(crate) fn to_string_value(&self) -> String {
+        self.0.to_string_value()
+    }
+
     /// Consumes the literal, returning its runtime value.
     #[inline]
     pub(crate) fn into_value(self) -> Value {
@@ -78,22 +114,6 @@ impl From<Value> for Literal {
     #[inline]
     fn from(value: Value) -> Self {
         Literal(value)
-    }
-}
-
-impl std::ops::Deref for Literal {
-    type Target = Value;
-
-    #[inline]
-    fn deref(&self) -> &Value {
-        &self.0
-    }
-}
-
-impl std::ops::DerefMut for Literal {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut Value {
-        &mut self.0
     }
 }
 

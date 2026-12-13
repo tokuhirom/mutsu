@@ -28,7 +28,7 @@ pub(crate) struct RegexPlaceholders {
 // Cost: O(1).
 pub(crate) fn regex_literal_source(expr: &Expr) -> Option<String> {
     match expr {
-        Expr::Literal(value) => regex_value_source(value),
+        Expr::Literal(value) => regex_value_source(value.value()),
         Expr::MatchRegex(value)
         | Expr::RegexLiteral { value, .. }
         | Expr::MatchRegexTree { value, .. }

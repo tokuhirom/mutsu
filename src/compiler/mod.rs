@@ -4751,7 +4751,7 @@ impl Compiler {
         // rank native in a unit that declares an operator (which turns folding
         // off entirely).
         match arg {
-            Expr::Literal(v) if is_native_scalar(v) => return true,
+            Expr::Literal(v) if is_native_scalar(v.value()) => return true,
             Expr::Unary {
                 op: TokenKind::Minus,
                 expr,

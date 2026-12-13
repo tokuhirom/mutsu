@@ -117,7 +117,7 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
         let (rest, arg) = super::super::super::primary::colonpair_expr(rest)?;
         if let Expr::Binary { left, right, .. } = &arg
             && let (Expr::Literal(name), Expr::Literal(value)) = (left.as_ref(), right.as_ref())
-            && value.as_bool() == Some(true)
+            && value.value().as_bool() == Some(true)
             && let Some(newline) = match name.as_str() {
                 Some("lf") => Some("\n"),
                 Some("cr") => Some("\r"),
