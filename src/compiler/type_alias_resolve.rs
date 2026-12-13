@@ -124,11 +124,27 @@ impl Compiler {
     /// constant S = P::S::S` there is the class, not the nested package
     /// `P::S` the spelling suggests, and the compiler sees neither. The
     /// alias's own name then resolves at run time, to the constant's value.
+    /// A compound name of a class the current package scope declares is the
+    /// exception: it names that class's registered key.
     // Cost: O(a + n), a = the alias chain's length (at most 16), n = the
     // resolved name's length.
     fn declared_type_alias_target(&self, tc: &str) -> String {
         let resolved = self.resolve_type_alias_constraint(tc);
         if resolved != tc && crate::qualified::is_qualified_str(&resolved) {
+            // A compound name of a class this package scope declares
+            // (`class In::K {}; my constant T = In::K` in `package P`) is
+            // that class: name it by its registered key, which no stash
+            // decides and no caller's same-named alias can stand in for
+            // (#21726).
+            let (base, smiley) = crate::runtime::types::strip_type_smiley(&resolved);
+            let key = if self.current_package == "GLOBAL" {
+                base.to_string()
+            } else {
+                crate::qualified::qualified_text(self.current_package.as_str(), base).resolve()
+            };
+            if self.class_names_current_scope.contains(&key) {
+                return format!("{key}{}", smiley.unwrap_or(""));
+            }
             return tc.to_string();
         }
         resolved
