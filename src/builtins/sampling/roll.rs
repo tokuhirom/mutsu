@@ -61,8 +61,8 @@ pub(super) fn roll_one(target: &Value) -> Option<Result<Value, RuntimeError>> {
 
 /// `.roll($count)`.
 // Cost: O(k), k = elements rolled, on an Array, a List, a reified Seq or an
-// integer Range; O(e + k) on any other list-like, e = elements (decomposed
-// into the sampling pool first). `.roll(*)` copies the pool once, O(e).
+// integer Range; O(e + k) on any other list-like or a non-integer Range,
+// e = elements (decomposed into the sampling pool once). `.roll(*)` copies the pool once, O(e).
 pub(super) fn roll_n(target: &Value, arg: &Value) -> Option<Result<Value, RuntimeError>> {
     let count = match arg.view() {
         ValueView::Int(i) if i > 0 => Some(i as usize),
@@ -167,6 +167,10 @@ pub(super) fn roll_n(target: &Value, arg: &Value) -> Option<Result<Value, Runtim
         }
         return Some(Ok(Value::seq(result)));
     }
+    // A non-integer range (`'a'..'z'`, `0.chr .. 0xc3bf.chr`) is sampled from
+    // its enumeration, built once for the whole call rather than per pick
+    // (Test::Fuzz rolls hundreds of characters from a 50k-element Str range).
+    let enumerated: std::cell::OnceCell<Vec<Value>> = std::cell::OnceCell::new();
     let sample_from_range = |range: &Value| -> Option<Value> {
         let random_i64 = |lo: i64, hi: i64| -> Value {
             if hi <= lo {
@@ -223,7 +227,8 @@ pub(super) fn roll_n(target: &Value, arg: &Value) -> Option<Result<Value, Runtim
                 let unbounded = matches!(end.view(), ValueView::Whatever)
                     || matches!(end.view(), ValueView::Num(f) if f.is_infinite());
                 if !unbounded {
-                    let vals = crate::runtime::utils::value_to_list(range);
+                    let vals =
+                        enumerated.get_or_init(|| crate::runtime::utils::value_to_list(range));
                     if !vals.is_empty() {
                         let idx = (crate::builtins::rng::builtin_rand() * vals.len() as f64)
                             as usize

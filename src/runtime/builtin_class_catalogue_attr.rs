@@ -24,6 +24,8 @@ use crate::value::ValueMap;
 /// list and [`build_all`] in step.
 pub(super) const ATTR_CLASS_ROWS: &str = concat!(
     "Compiler\t\t\n",
+    "Distribution::Hash\t\t\n",
+    "Distribution::Path\t\t\n",
     "Distro\t\t\n",
     "Encoding::Builtin\t\t\n",
     "IO::ArgFiles\t\t\n",
@@ -301,6 +303,32 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
         argfiles.parents = vec!["IO::CatHandle".to_string()];
         argfiles.mro = sym_mro(&["IO::ArgFiles", "IO::CatHandle", "IO::Handle"]);
         classes.insert("IO::ArgFiles".to_string(), argfiles);
+    }
+    // The two core distribution classes a user distribution subclasses
+    // (CompUnit::Repository::Lib's `class Distribution::Lib is
+    // Distribution::Path`, #21914). Their instances keep the native rows
+    // (`content`, ...); the attributes are what a subclass's own methods and
+    // `TWEAK` read through `self.meta` / `self.prefix`.
+    for (dist_class, attrs) in [
+        ("Distribution::Hash", &["prefix", "meta"][..]),
+        ("Distribution::Path", &["prefix", "meta", "meta-file"][..]),
+    ] {
+        classes.insert(
+            dist_class.to_string(),
+            ClassDef {
+                parents: Vec::new(),
+                attributes: systemic_attributes(attrs),
+                native_methods: HashSet::new(),
+                mro: sym_mro(&[dist_class]),
+                attribute_types: HashMap::new(),
+                attribute_smileys: HashMap::new(),
+                attribute_built: HashMap::new(),
+                embedded_attributes: HashSet::new(),
+                wildcard_handles: Vec::new(),
+                alias_attributes: HashSet::new(),
+                class_level_attrs: ValueMap::default(),
+            },
+        );
     }
     classes.insert(
         "Distro".to_string(),

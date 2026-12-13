@@ -207,7 +207,8 @@ pub(crate) fn interpreter_version() -> String {
     // 96: `BindingDesc` gained `local_constraint` (#14702).
     // 97: `Stmt` gained `TermDeclGroup` (ADR-21128 slice 6).
     // 98: `CompiledFunction` gained `keeps_returned_proxy` (#21684).
-    const CACHE_FORMAT_VERSION: u32 = 98;
+    // 99: `CompiledCode` gained `block_lexical_routines` (ADR-20766).
+    const CACHE_FORMAT_VERSION: u32 = 99;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

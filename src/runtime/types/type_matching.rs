@@ -779,6 +779,13 @@ impl Interpreter {
                 vm.type_matches_value_why_uncached(constraint, value, why)
             });
         }
+        // A plain built-in List/Array/Hash against a nominal type: answered
+        // per (container kind, type) while the registry is unchanged.
+        if let Some(key) = self.container_matches_memo_key(value, constraint) {
+            return self.memoized_instance_type_check(key, |vm| {
+                vm.type_matches_value_why_uncached(constraint, value, why)
+            });
+        }
         self.type_matches_value_why_uncached(constraint, value, why)
     }
 

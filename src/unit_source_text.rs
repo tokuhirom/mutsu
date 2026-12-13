@@ -432,6 +432,13 @@ pub(crate) fn is_late_import(name: &str) -> bool {
     })
 }
 
+/// Whether the innermost unit is a module file being loaded
+/// (`mark_module_unit`).
+// Cost: O(1).
+pub(crate) fn active_unit_is_module() -> bool {
+    UNITS.with(|units| units.borrow().last().is_some_and(|unit| unit.module_file))
+}
+
 /// The innermost unit is a module file being loaded.
 // Cost: O(1).
 pub(crate) fn mark_module_unit() {

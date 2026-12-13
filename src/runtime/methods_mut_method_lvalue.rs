@@ -912,6 +912,15 @@ impl Interpreter {
             // own container, assigned through exactly as for a type object above.
             // Any other method on a builtin value is not an lvalue.
             _ if matches!(method, "AT-POS" | "AT-KEY") && method_args.len() == 1 => {
+                // `%h.AT-KEY('a').AT-KEY('b') = v` on a missing `a`: the
+                // invocant is the deferred token, extended rather than read
+                // as `Any` (#21875).
+                if method == "AT-KEY"
+                    && let Some(deeper) = Self::deferred_token_at_key(&target, &method_args[0])
+                    && let Some(assigned) = self.assign_lvalue_container(&deeper, value.clone())
+                {
+                    return assigned;
+                }
                 let was_lvalue = self.in_lvalue_assignment;
                 self.in_lvalue_assignment = true;
                 let saved_sources = self.take_pending_call_arg_sources();

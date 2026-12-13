@@ -3128,7 +3128,7 @@ fn lower_assign_parts(
     let raw = variable_spelling(left).map_err(|_| unsupported(node))?;
     // The user lexical `$self` keeps its sigil as the key (ADR-0061).
     let name = match raw.strip_prefix('$') {
-        Some(bare) if raw != crate::env::LEX_SELF => bare.to_string(),
+        Some(bare) if raw != crate::env_key_names::LEX_SELF => bare.to_string(),
         _ => raw,
     };
     let expr = lower_expr(names, named_child(node, "right")?)?;
@@ -3568,7 +3568,7 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, R
     let is_dynamic = is_dynamic || dynamic_trait.is_some();
     let name = if sigil == "$" && twigil.is_empty() && desigil == "self" {
         // The user lexical `$self` is keyed apart from the invocant (ADR-0061).
-        crate::env::LEX_SELF.to_string()
+        crate::env_key_names::LEX_SELF.to_string()
     } else if sigil == "$" {
         format!("{twigil}{desigil}")
     } else {
@@ -5503,7 +5503,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 "%" => Expr::HashVar(bare.to_string()),
                 "&" => Expr::CodeVar(bare.to_string()),
                 // The user lexical `$self` is keyed apart from the invocant (ADR-0061).
-                "$" if bare == "self" => Expr::Var(crate::env::LEX_SELF.to_string()),
+                "$" if bare == "self" => Expr::Var(crate::env_key_names::LEX_SELF.to_string()),
                 _ => Expr::Var(bare.to_string()),
             })
         }

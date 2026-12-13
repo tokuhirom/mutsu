@@ -522,7 +522,7 @@ impl Interpreter {
         // ADR-0113: a frame-lexical callee must not be served by the
         // name-keyed light-call cache below (which could hold a same-named
         // package sub); the materializing fallback reaches its dispatch.
-        let frame_lexical = code.lexical_routine(code.const_sym(name_idx)).is_some();
+        let frame_lexical = code.lexical_routine_at(name_idx).is_some();
         // Fast path: light-call cache hit, spec-aware binding. Mirrors the
         // CallFunc light-cache block, with the container/junction guards
         // folded into one conservative scan (an Array/Hash value anywhere
@@ -678,7 +678,7 @@ impl Interpreter {
         let kinds = Self::stack_arg_kinds(code, arg_sources_idx);
         if kinds.named
             || kinds.slip
-            || code.lexical_routine(name_sym).is_some()
+            || code.lexical_routine_at(name_idx).is_some()
             || name_sym.flags()
                 & (crate::symbol::flags::NQP_OP | crate::symbol::flags::NATIVE_ATOMIC_HELPER)
                 != 0
@@ -1101,7 +1101,7 @@ impl Interpreter {
     ) -> Option<Result<(), RuntimeError>> {
         // ADR-0113: a frame-lexical routine is resolved at compile time and is
         // in no registry the name-keyed dispatch below could consult.
-        if let Some(r) = code.lexical_routine(code.const_sym(name_idx)) {
+        if let Some(r) = code.lexical_routine_at(name_idx) {
             match self.exec_frame_lexical_call(
                 code,
                 r,

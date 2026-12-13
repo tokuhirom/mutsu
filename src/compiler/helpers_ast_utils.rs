@@ -642,6 +642,9 @@ impl Compiler {
     }
 
     pub(super) fn hoist_sub_decls(&mut self, stmts: &[Stmt], lexical_hoist: bool) {
+        if lexical_hoist {
+            self.begin_block_lexical_routines(stmts);
+        }
         self.seed_user_listop_shadows(stmts);
         // Every scope entry that hoists its routines also declares the
         // placeholders of its statically named `require`s (see

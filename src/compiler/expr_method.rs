@@ -971,6 +971,21 @@ impl Compiler {
                     is_positional: *is_positional,
                 });
             }
+            // `S.AT-KEY(k)` on a sigilless binding (`\SELF`) holding a
+            // missing element's deferred token: the token itself is the
+            // receiver, so `AT-KEY` extends its path (`deferred_token_at_key`)
+            // instead of reading `Any` (Rakudo::Slippy::Semilist's recursive
+            // `SELF.AT-KEY(idx)` descent, #21875).
+            Expr::BareWord(bare)
+                if *name == crate::sym!("AT-KEY")
+                    && args.len() == 1
+                    && modifier.is_none()
+                    && self.sigilless_locals.contains(bare.as_str()) =>
+            {
+                if !self.emit_bind_chain_raw_target(target) {
+                    self.compile_expr(target);
+                }
+            }
             _ => self.compile_expr(target),
         }
         // A vivifying method on a public `is rw` attribute accessor

@@ -1173,6 +1173,23 @@ impl Compiler {
                     arg_sources_idx: None,
                 });
             }
+            // `S.AT-KEY(k)` on a sigilless binding: the receiver is read
+            // through its raw slot so a missing element's deferred token
+            // survives (`compile_expr_method_generic`, #21875). `AT-KEY`
+            // writes nothing back to the binding.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted,
+                ..
+            } if *name == crate::sym!("AT-KEY")
+                && args.len() == 1
+                && matches!(target.as_ref(), Expr::BareWord(bare) if self.sigilless_locals.contains(bare.as_str())) =>
+            {
+                self.compile_expr_method_generic(target, name, args, &None, *quoted);
+            }
             Expr::MethodCall {
                 target,
                 name,

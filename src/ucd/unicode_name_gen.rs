@@ -197,7 +197,7 @@ fn verify_committed_tables_match_unicode_names2() {
     let t = build();
     if std::env::var_os("MUTSU_UPDATE_NAME_TABLE").is_some() {
         let path = format!(
-            "{}/src/builtins/unicode_name_data.rs",
+            "{}/src/ucd/unicode_name_data.rs",
             env!("CARGO_MANIFEST_DIR")
         );
         std::fs::write(&path, render(&t)).expect("write generated table");

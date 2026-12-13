@@ -145,6 +145,13 @@ pub(in crate::parser) fn parse_handle_specs<'a>(
         let (rest, expr) = crate::parser::expr::expression_no_assign(r)?;
         specs.push(HandleSpec::Expr(Box::new(expr)));
         *rest_out = rest;
+    } else if r.starts_with('«') || r.starts_with("<<") {
+        // An interpolating word list, whose colon pairs are renames:
+        // `handles«fg bg :bg-pattern<pattern>»` (Vikna's `Vikna::Widget`).
+        // Composition expands its words and pairs (`expand_handle_specs`).
+        let (rest, expr) = crate::parser::primary::primary(r)?;
+        specs.push(HandleSpec::Expr(Box::new(expr)));
+        *rest_out = rest;
     } else if r.starts_with('<') {
         let (rest, ()) = parse_handle_word_list(r, specs)?;
         *rest_out = rest;

@@ -1674,20 +1674,40 @@ impl Interpreter {
         // subscript at all but a PARAMETERIZATION (`role Doc[Str $d]` invoked as
         // `Doc[$doc]` compiles to this same op), and `Instance`/`Mixin` are left
         // to their own subscript protocol.
-        if is_positional
-            && (match target.view() {
-                ValueView::Package(..) | ValueView::Mixin(..) => false,
-                // An instance of an `is Array` subclass is a positional
-                // container: its `AT-POS` takes an `Int`.
-                ValueView::Instance { class_name, .. } => {
-                    self.class_inherits_array(&class_name.resolve())
+        // A class with its own `AT-POS` is subscripted through CORE's
+        // `postcircumfix:<[ ]>`, which calls `AT-POS(pos.Int)`: a numeric
+        // string reaches it as its `Int`, any other as the coercion's Failure
+        // (#21966).
+        let user_at_pos = is_positional
+            && matches!(index.view(), ValueView::Str(_))
+            && match target.view() {
+                ValueView::Instance { .. } | ValueView::Mixin(..) => {
+                    self.sequence_declares_at_pos(&target)
                 }
-                _ => true,
-            })
+                _ => false,
+            };
+        if is_positional
+            && (user_at_pos
+                || match target.view() {
+                    ValueView::Package(..) | ValueView::Mixin(..) => false,
+                    // An instance of an `is Array` subclass is a positional
+                    // container: its `AT-POS` takes an `Int`.
+                    ValueView::Instance { class_name, .. } => {
+                        self.class_inherits_array(&class_name.resolve())
+                    }
+                    _ => true,
+                })
             && let ValueView::Str(s) = index.view()
         {
             match crate::runtime::str_numeric::parse_raku_str_to_numeric(&s) {
                 Some(n) => index = Value::int(Self::numeric_index_to_int(&n)),
+                None if user_at_pos => {
+                    let failure = crate::builtins::methods_0arg::str_numeric_failure(&s);
+                    let value =
+                        self.try_compiled_method_or_interpret(target, "AT-POS", vec![failure])?;
+                    self.stack.push(value);
+                    return Ok(());
+                }
                 None => {
                     // raku hands the coercion Failure on to `AT-POS`, where it
                     // surfaces as the read's result.

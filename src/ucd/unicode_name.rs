@@ -194,3 +194,33 @@ pub(crate) fn char_by_name(name: &str) -> Option<char> {
     }
     char::from_u32(cp)
 }
+
+/// Name prefixes Rakudo parses *algorithmically* in the `uniparse` direction:
+/// `<prefix>-<hex>` yields that codepoint with **no range check**, so
+/// `uniparse('TANGUT IDEOGRAPH-99999')` returns U+99999 even though its
+/// `.uniname` is `<reserved-99999>`. Verified against `raku` prefix by prefix:
+/// these three are unranged, while every other derived family
+/// (`TANGUT COMPONENT`, `NUSHU CHARACTER`, `KHITAN SMALL SCRIPT CHARACTER`,
+/// `EGYPTIAN HIEROGLYPH`, …) *is* range-checked and resolves through the
+/// `unicode_name` table instead.
+const UNRANGED_NAME_PREFIXES: &[&str] = &[
+    "CJK UNIFIED IDEOGRAPH",
+    "CJK COMPATIBILITY IDEOGRAPH",
+    "TANGUT IDEOGRAPH",
+];
+
+/// Parse a derived `<prefix>-<hex>` name back into its codepoint — the inverse
+/// of `builtins::unicode::derived_char_name`, for `uniparse` / `\c[...]`. Consulted only after
+/// the `unicode_name` table lookup, so it never shadows a real name.
+pub(crate) fn char_from_derived_name(name: &str) -> Option<char> {
+    let (prefix, hex) = name.rsplit_once('-')?;
+    if !UNRANGED_NAME_PREFIXES.contains(&prefix) {
+        return None;
+    }
+    // Reject a signed / `0x`-prefixed / overlong spelling: only plain hex digits
+    // name a codepoint.
+    if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    char::from_u32(u32::from_str_radix(hex, 16).ok()?)
+}
