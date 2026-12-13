@@ -52,7 +52,7 @@ pub(crate) fn lower_pending(stmt: Stmt) -> Result<Stmt, crate::value::RuntimeErr
 pub(crate) fn signature_decl(decl: SignatureDecl) -> Result<Stmt, crate::value::RuntimeError> {
     crate::parser::check_signature(&decl)?;
     Ok(match &decl.init {
-        None => Stmt::SyntheticBlock(expand_bare(&decl)),
+        None => crate::ast::signature_decl::group_declaration(expand_bare(&decl)),
         Some(_) => {
             let (mut stmts, result) = expand_with_rhs(&decl)?;
             stmts.push(Stmt::Expr(result));
@@ -529,6 +529,6 @@ mod destructure_group_tests {
         }
         // `my ($a, $b);` declares and destructures nothing.
         let bare = super::signature_decl(decl(None)).unwrap();
-        assert!(matches!(bare, Stmt::SyntheticBlock(_)), "{bare:?}");
+        assert!(matches!(bare, Stmt::GroupDecl(_)), "{bare:?}");
     }
 }

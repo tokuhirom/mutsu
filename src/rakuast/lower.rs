@@ -5794,8 +5794,8 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             let postfix = named_child(node, "postfix")?;
             let mut lowered_operand = lower_expr(names, operand_node)?;
             // Rakudo omits the parentheses that let the parser represent a
-            // subscript store through inline declarations as one synthetic
-            // declaration block. Restore that form only for a subscript
+            // subscript store through inline declarations as one group
+            // declaration (`Stmt::GroupDecl`). Restore that form only for a subscript
             // lvalue; metaassignment targets need individual declaration terms.
             if postfix.class == RakuAstClass::PostcircumfixArrayIndex
                 && named_child(postfix, "assignee").is_ok()
@@ -5808,15 +5808,17 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 let Expr::ArrayLiteral(items) = lowered_operand else {
                     unreachable!()
                 };
-                lowered_operand = Expr::DoStmt(Box::new(Stmt::SyntheticBlock(
-                    items
-                        .into_iter()
-                        .map(|item| match item {
-                            Expr::DoStmt(stmt) => *stmt,
-                            _ => unreachable!("all operands checked as declarations"),
-                        })
-                        .collect(),
-                )));
+                lowered_operand = Expr::DoStmt(Box::new(
+                    crate::ast::signature_decl::group_declaration(
+                        items
+                            .into_iter()
+                            .map(|item| match item {
+                                Expr::DoStmt(stmt) => *stmt,
+                                _ => unreachable!("all operands checked as declarations"),
+                            })
+                            .collect(),
+                    ),
+                ));
             }
             let operand = super::postfix_grouping::restore(node, operand_node, lowered_operand)?;
             match postfix.class {

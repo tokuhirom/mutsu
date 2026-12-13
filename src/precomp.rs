@@ -202,7 +202,8 @@ pub(crate) fn interpreter_version() -> String {
     // 93: `Stmt` gained `BindGroup` and `ReadonlyBindGroup` (ADR-21128
     // slice 3), which shift the discriminants after `WillGroup`.
     // 94: `Stmt` gained `DestructureGroup` (ADR-21128 slice 4).
-    const CACHE_FORMAT_VERSION: u32 = 94;
+    // 95: `Stmt` gained `GroupDecl` (ADR-21128 slice 5).
+    const CACHE_FORMAT_VERSION: u32 = 95;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
