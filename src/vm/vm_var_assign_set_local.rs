@@ -949,6 +949,11 @@ impl Interpreter {
         // itself explicitly right after this store. `vardecl_context` is
         // consumed inside the inner handler, so snapshot it here.
         let is_vardecl = self.vardecl_context().get();
+        // A `:=` declaration seats the SOURCE's container in the slot; boxing
+        // must not name that container after this alias (rakudo first-name-wins
+        // keeps the source's name, ADR-21433).
+        let decl_is_bind =
+            is_vardecl && (self.bind_context().get() || self.scalar_bind_context().get());
         // A `:=` declaration decides its own readonly state inside the inner
         // handler (an immutable bind marks it, a container bind aliases a
         // binding decided elsewhere), so only a plain `=` declaration is a
@@ -1030,6 +1035,11 @@ impl Interpreter {
                     code.needs_cell_named_sub.contains(sym)
                         || code.dynamic_declared_sym.contains(sym)
                 }) || code.needs_cell_ref_capture_slots.contains(&idx))
+                && !(decl_is_bind
+                    && self
+                        .locals
+                        .get(idx as usize)
+                        .is_some_and(Value::is_container_ref))
             {
                 self.box_decl_local_cell(code, idx as usize);
                 if decl_is_plain_store {

@@ -5,7 +5,7 @@ use Test;
 # and writes the variable agrees with one taken after (the slot is boxed at
 # its declaration), and `$a := $b` makes `$a.VAR` name `$b`'s container.
 
-plan 12;
+plan 14;
 
 {
     my $a = 1;
@@ -65,4 +65,16 @@ ok in-a-sub(), 'the same inside a sub';
     bump();
     %seen{$v.VAR.WHICH}++;
     is %seen.elems, 1, 'a hash keyed by .VAR.WHICH collects one key';
+}
+
+# A `:=` alias that is reflected and captured keeps the source's name on the
+# shared container (first name wins), and still writes through to it.
+{
+    my $y = 1;
+    my $t := $y;
+    my $n = $t.VAR.name;
+    my &f = { $t = 10 };
+    f();
+    is $y.VAR.name, '$y', 'boxing a reflected alias does not rename the source';
+    is $y, 10, 'the captured alias still writes the source';
 }

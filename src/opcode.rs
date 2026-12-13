@@ -13601,7 +13601,8 @@ impl CompiledCode {
         // cell's from the first statement on. Slot-addressed: a same-named
         // local of a sibling block is a different declaration.
         for slot in std::mem::take(&mut self.var_reflected_slots) {
-            if needs_cell_slots.contains(&slot) && !self.needs_cell_ref_capture_slots.contains(&slot)
+            if needs_cell_slots.contains(&slot)
+                && !self.needs_cell_ref_capture_slots.contains(&slot)
             {
                 self.needs_cell_ref_capture_slots.push(slot);
             }
