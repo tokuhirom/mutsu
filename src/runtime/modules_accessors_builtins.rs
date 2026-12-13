@@ -54,6 +54,7 @@ mod builtins_io_fs;
 mod builtins_io_stream;
 mod builtins_dot_assign_store;
 mod builtins_lvalue;
+mod proxy_return;
 mod builtins_method_lvalue_slice;
 mod builtins_multidim;
 mod builtins_multidim_assign;
