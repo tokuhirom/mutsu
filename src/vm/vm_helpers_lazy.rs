@@ -811,45 +811,15 @@ impl Interpreter {
             }
             return Ok(target);
         };
-        if matches!(method, "is-lazy" | "gist" | "map" | "grep") {
-            self.resolve_seq_iterator_laziness(&body)?;
-        }
-        // `.map`/`.grep` on a lazy, untouched iterator Seq consumes the Seq
-        // but must not drain the (possibly infinite) iterator: hand the
-        // iterator to a fresh lazy Seq, which `is_lazy_pipe_source` turns into
-        // a pull-on-demand stage (#10891).
-        if matches!(method, "map" | "grep")
-            && body.is_empty()
-            && let Some(iterator) = body.take_iterator_source()?
+        use crate::builtins::method_table::seq_touch::{Phase, TouchCtx, touch_of};
+        let ctx = TouchCtx { handle_iterator };
+        // The method's own touch on an unreified `Seq` (`Bool` pulls one
+        // element, `map`/`grep`/`first`/`lazy` stream a gather, `elems` asks
+        // for `count-only`, ...): registered with its row (ADR-21132 D3).
+        if let Some(touch) = touch_of(method, Phase::Early)
+            && let Some(answer) = touch(self, &target, &body, &ctx)
         {
-            let lazy = body.is_lazy();
-            let fresh = SeqBody::deferred(SeqSource::Iterator(iterator));
-            if lazy {
-                fresh.mark_lazy();
-            }
-            return Ok(Value::seq_body(fresh));
-        }
-        // `.lazy`, `.map`, `.grep` and `.first` on a plain gather consume the
-        // Seq, as Rakudo's do, and stream it: the `LazyList` paths drive a
-        // pipe that pulls the Seq one element at a time (ADR-11678 §2.3). On a
-        // cached Seq `.map`/`.grep`/`.first` pipe over it, leaving it readable.
-        if matches!(method, "lazy" | "map" | "grep" | "first")
-            && body.is_gather_source()
-            && (method != "lazy" || body.shared_gather_source().is_none())
-        {
-            let stream = self.gather_stream(target.clone());
-            if matches!(stream.view(), ValueView::LazyList(_)) {
-                return Ok(stream);
-            }
-        }
-        // `.map`/`.grep` on a not-yet-run `.map`/`.grep` Seq chains onto its
-        // source (`MapGrepItems::Chain`, #11176) instead of running the
-        // upstream callback over everything first: `dispatch_map_method` /
-        // `dispatch_grep` steal the source themselves.
-        if matches!(method, "map" | "grep")
-            && (body.has_map_grep_stream_source() || body.has_io_lines_pipe_source())
-        {
-            return Ok(target);
+            return answer;
         }
         // `.pairs` / `.rotor` / ... on an untouched `IO::Handle.lines` Seq are
         // lazy stages over it (`lazy_stream`, #16065): the stage takes the
@@ -867,25 +837,6 @@ impl Interpreter {
         {
             return Ok(target);
         }
-        // `.lazy` on a `Seq.new($iterator)` nothing has pulled hands the
-        // iterator to a Seq that is lazy by definition (`collections::lazy::lazy`)
-        // instead of draining a possibly unbounded one first.
-        if method == "lazy" && body.unpulled_iterator().is_some() {
-            return Ok(target);
-        }
-        // `.Bool` on a `Seq.new($iterator)` nothing has pulled asks the
-        // iterator for one element only (as `so $seq` does) and leaves the
-        // rest for later reads, instead of draining an unbounded iterator.
-        if method == "Bool" && body.unpulled_iterator().is_some() {
-            self.reify_map_grep_prefix(&target, 1)?;
-            return Ok(target);
-        }
-        // `.elems` on a `Seq.new($iterator)` nothing has pulled asks the
-        // iterator for its `count-only` (`seq_elems_late`) and leaves the
-        // Seq and the iterator unpulled.
-        if method == "elems" && self.seq_unpulled_count_only(&target).is_some() {
-            return Ok(target);
-        }
         // A row that answers from the type, the identity or a flag
         // (`RowFlags::LAZY_OK`: `is-lazy`, `cache`, `Seq`, `WHICH`, `isa`, ...)
         // gets the Seq untouched. `WHAT`, `HOW` and `VAR` are macros, not
@@ -896,241 +847,11 @@ impl Interpreter {
         {
             return Ok(target);
         }
-        // A lazy, not-yet-pulled iterator Seq gists as `(...)` without being
-        // pulled (`gist_value`), as Rakudo's does.
-        if method == "gist" && body.gists_as_lazy_placeholder() {
-            return Ok(target);
-        }
         let body = Arc::clone(&body);
-        // `Seq.new($predictiveIterator)` (`try_native_seq_construct`) builds
-        // an EMPTY already-`Reified` body and tracks its iterator out of
-        // band, in `self.types.predictive_seq_iters` keyed by this sequence's
-        // identity (`SeqBody::identity`, the shared reification core's
-        // address) — so `.tail`/`.Numeric` can use the count-only path
-        // instead of eagerly draining. A `seq_consumes` touch (e.g.
-        // `.tail` is one) must NOT steal this placeholder: `take` returning
-        // `SeqTaken::Taken` would rebuild the result as a FRESH `Value::seq`
-        // with a NEW `Arc` address, permanently orphaning the
-        // `predictive_seq_iters` association (the lookup key no longer
-        // matches anything). Leave it completely untouched here; the
-        // specific dispatch handlers (`dispatch_tail`, `.Numeric`) do their
-        // own `predictive_seq_iter_for` lookup against the UNCHANGED body.
-        // ... but only for the two methods that actually TAKE the shortcut.
-        // A predictive-iterator Seq is an ordinary deferred body now (so that
-        // consuming it pulls — `Seq.new($predictive).list` used to answer `()`),
-        // and the out-of-band association is a count-only shortcut on top of
-        // that rather than the body's only contents. Skipping the touch for
-        // every method would make every consumption answer empty; not skipping
-        // it for these two lets the touch rebuild the body under a new
-        // identity and orphan the association, which is what the paragraph
-        // above describes.
-        if body.is_empty()
-            && matches!(method, "tail" | "Numeric")
-            && self.predictive_seq_iter_for(body.identity()).is_some()
+        if let Some(touch) = touch_of(method, Phase::Late)
+            && let Some(answer) = touch(self, &target, &body, &ctx)
         {
-            return Ok(target);
-        }
-        if method == "sink" {
-            self.sink_seq_body_explicit(&body)?;
-            return Ok(target);
-        }
-        // `.kv` on a not-yet-touched `IO::Handle.lines`/`.words` Seq still
-        // CONSUMES the original (measured against raku: `$s.kv; $s.List`
-        // throws `X::Seq::Consumed`, matching every other `seq_consumes`
-        // entry — this is not an exemption), but must not eagerly PULL
-        // anything: the returned replacement is a NEW deferred Seq over the
-        // SAME handle with the `IoLines` source's own `kv` flag flipped on,
-        // so a following `for $fh.lines.kv -> \k, \v {}` still finds a
-        // claimable `IoLines` source on THAT value and streams one line at a
-        // time (`vm_for_loop_dispatch.rs`'s `claim_io_lines_for_streaming`,
-        // keyed on `$fh.tell` reflecting the current read position —
-        // `roast/S16-filehandles/io_in_for_loops.t`). `claim_io_lines_for_streaming`
-        // (not the non-destructive peek) is what marks the ORIGINAL body
-        // `Taken` here, so `$s.kv` outside a `for`-loop still consumes `$s`
-        // correctly (`t/seq-consumption-matrix.t`) even though the value it
-        // returns stays lazy. Every other shape (already reified, already
-        // taken, cache-requested, or a non-IoLines deferred source) falls
-        // through to the ordinary handling below.
-        if method == "kv"
-            && let Some((handle, words, _kv)) = body.claim_io_lines_for_streaming()?
-        {
-            return Ok(Value::seq_deferred(crate::value::SeqSource::IoLines {
-                handle,
-                words,
-                kv: true,
-            }));
-        }
-        if matches!(method, "raku") {
-            // Pulls if the source is still available (needed to render real
-            // elements); an already-`Taken` source must NOT throw here — the
-            // renderer shows the `Seq.new()` placeholder instead (verified
-            // against raku: `.raku` on an already-consumed Seq does not
-            // throw, unlike `.Str`/`.gist`). Only that `Consumed` is
-            // swallowed: an exception the pull itself dies with is the
-            // caller's, as it is for `.gist` (#12048).
-            match self.reify_seq_body(&body) {
-                Err(err) if !crate::value::is_seq_consumed_error(&err) => return Err(err),
-                _ => {}
-            }
-            return Ok(target);
-        }
-        if method == "list" {
-            // `@$s` and an explicit `.list` reach this arm under the same name.
-            // The explicit call is consumed before dispatch by
-            // `OpCode::ConsumeReifiedSeq` (#9930), so what arrives here is the
-            // re-readable contextualizer (or an internal caller): steal a
-            // genuinely deferred source (`IO::Handle.lines`, pinned by
-            // `t/io-handle-lines-words-seq.t`) but never a body already
-            // `Reified`, which `@$s` must keep re-reading
-            // (`t/seq-array-context-reiterate.t`). A bare `@$s` on a deferred
-            // source is thus over-strict relative to raku (unpinned).
-            // A gather stays a lazily pulled list: `for $g.list` interleaves
-            // with its body, and `(gather { loop {...} }).list[2]` answers.
-            if body.is_gather_source() && body.is_cached() {
-                return Ok(target);
-            }
-            // A not-yet-run `.map`/`.grep` becomes a List view over the same
-            // pipeline (the handle `.cache` returns), reified as it is read:
-            // `@.sources.head` runs the callback up to the first result only,
-            // as rakudo's lazily reified List does (#17773).
-            if body.is_map_grep_source() && body.is_empty() {
-                body.mark_cache_requested();
-                return Ok(Value::seq_list_view(&body));
-            }
-            if body.has_deferred_source() {
-                let (items, outcome) = self.take_seq_body(&body)?;
-                return Ok(if matches!(outcome, SeqTaken::Taken) {
-                    Value::seq(items)
-                } else {
-                    target
-                });
-            }
-            self.reify_seq_body(&body)?;
-            return Ok(target);
-        }
-        if method == "iterator" && !handle_iterator {
-            // An OUTER pre-check layer (see
-            // `reify_or_consume_seq_target_authoritative`'s doc comment):
-            // `.iterator` must NOT be consumed here. Pass `target` through
-            // completely untouched — not even a non-destructive peek — and
-            // let the call chain's single authoritative layer
-            // (`call_method_with_values`) do the real work exactly once.
-            // Touching it here too (even non-destructively) would race two
-            // different notions of "first touch" between this layer and the
-            // authoritative one for no benefit, since this layer's own
-            // result is discarded once the chain reaches the real one.
-            return Ok(target);
-        }
-        if method == "iterator" {
-            if let Some(iterator) = body.take_iterator_source()? {
-                return Ok(iterator);
-            }
-            // A plain gather: the iterator resumes the coroutine per
-            // `pull-one` (ADR-11678 §2.4).
-            if body.is_gather_source() {
-                let stream = self.gather_stream(target.clone());
-                if matches!(stream.view(), ValueView::LazyList(_)) {
-                    return self.dispatch_iterator_method(stream);
-                }
-            }
-            // A not-yet-finished `.map`/`.grep`: the iterator streams the
-            // source, running the callback once per element it hands out
-            // (#10186). A `.squish(:as, :with)` replay is keyed by this
-            // body's identity, so leave that one to the path below.
-            if !self
-                .types
-                .squish_iterator_meta
-                .contains_key(&body.identity())
-                && let Some((prefix, source)) = body.take_map_grep_stream_source()
-            {
-                return Ok(
-                    crate::runtime::iterator_map_grep_stream::map_grep_stream_iterator(
-                        prefix,
-                        source,
-                        body.is_lazy(),
-                    ),
-                );
-            }
-            // `.iterator` builds its FINAL result (an `Iterator` instance)
-            // here, in place of returning a still-`ValueView::Seq` target
-            // for a LATER dispatch layer to call `.iterator` on again. Two
-            // reasons, both required together:
-            //
-            // 1. **Redundant dispatch layers.** The VM's own call chain
-            //    invokes `reify_or_consume_seq_target` through more than one
-            //    fallback layer for a SINGLE logical `.iterator()` call
-            //    (`vm_call_method_ops.rs`'s outer native-dispatch guard,
-            //    then `vm_call_method_compiled_interpret.rs`'s inner one,
-            //    when no native row exists — verified with `rust-gdb`).
-            //    Returning a still-`Seq` target from the outer call lets the
-            //    inner layer's OWN `reify_or_consume_seq_target` call see the
-            //    body already `Taken` by the FIRST call and throw
-            //    `X::Seq::Consumed` on what is, from the user's code, the
-            //    FIRST and only `.iterator()` call. Building the final
-            //    Instance here means the redundant inner call sees a
-            //    non-`Seq` `target` and no-ops (this function's very first
-            //    line), so it is naturally idempotent no matter how many
-            //    layers re-run it. This is why the outer layers must not
-            //    even PEEK at `.iterator` (the arm just above this one) —
-            //    only the ONE authoritative call
-            //    (`reify_or_consume_seq_target_authoritative`, `handle_iterator
-            //    == true`) reaches here.
-            // 2. **Arc identity for side-table lookups.** `take_seq_body`'s
-            //    `Taken` outcome would otherwise get wrapped in a FRESH
-            //    `Value::seq(items)` (a new Arc) by the generic branch
-            //    below. `dispatch_iterator_method` looks up
-            //    `squish_iterator_meta` (a lazy-replay `.squish(:as, :with)`
-            //    iterator) keyed by the body's ORIGINAL `Arc::as_ptr`
-            //    address — a fresh Arc orphans that lookup, and `.iterator`
-            //    silently falls back to a plain, already-fully-drained array
-            //    iterator (surfaced by `roast/S32-list/squish.t`'s
-            //    ":as + :with, iterator use" subtest: every callback fired
-            //    upfront instead of one per `.pull-one`).
-            //
-            // `take_seq_body` still runs first (unchanged): it fills `gens`
-            // for a genuinely deferred source, or marks an already-`Reified`
-            // body `Taken` in place — `dispatch_iterator_method` then reads
-            // the SAME body (identity preserved either way) to build the
-            // instance, so its `squish_iterator_meta`/`Deref`-based fallback
-            // both see the correct, final data.
-            let (items, _) = self.take_seq_body(&body)?;
-            // A genuinely deferred source (`SeqSource::MapGrep`,
-            // `IoLines`, `Iterator`) hands its elements to the caller rather
-            // than storing them, but `dispatch_iterator_method` reads THIS
-            // body back through `Deref` — see `SeqBody::store_taken_elements`.
-            body.store_taken_elements(items);
-            return self.dispatch_iterator_method(target);
-        }
-        // `.List` on a plain gather: a List that keeps pulling its coroutine
-        // (ADR-11678 §2.4).
-        // `.AT-POS` / `.EXISTS-POS` on a gather pull only the prefix the index
-        // needs, as `[i]` does: `pos_method_seq_target` already did that where
-        // the index is known. Non-consuming.
-        if matches!(method, "AT-POS" | "EXISTS-POS") && body.is_gather_source() {
-            return Ok(target);
-        }
-        // `.Bool` / `.so` / `.not` on a gather run its body to the first `take`
-        // only, as Rakudo's do (and as `?$g` does).
-        if matches!(method, "Bool" | "so" | "not") && body.is_gather_source() {
-            let body = Arc::clone(&body);
-            body.extend_gather_prefix(1, |list, from, n| self.pull_gather_window(list, from, n))?;
-            return Ok(target);
-        }
-        // Rakudo's `Seq.values` is `.list`.
-        if matches!(method, "List" | "values") {
-            if let Some(view) = body.take_gather_as_list() {
-                return Ok(Value::seq_body(view));
-            }
-            // A cached gather (`.cache`, a subscript, `?`) stays readable: its
-            // List is a List view over the same core, which keeps pulling as
-            // it is read. A List view is already that List (an outer dispatch
-            // layer converted it).
-            if body.is_gather_source() && body.is_cached() {
-                return Ok(match body.view() {
-                    crate::value::SeqView::List | crate::value::SeqView::ItemList => target,
-                    _ => Value::seq_body(body.as_list_view()),
-                });
-            }
+            return answer;
         }
         // Rakudo implements these by iterating with `pull-one`, not by
         // reifying a List (which calls a user iterator's own `push-all`):

@@ -50,6 +50,16 @@ pub(crate) fn seq_lazy_ok(method: &str) -> bool {
     seq_flags(method).contains(RowFlags::LAZY_OK)
 }
 
+/// The owner whose rows a `Seq` receiver resolves `method` to: the first
+/// owner in [`SEQ_OWNERS`] that declares it. `None` for a name no such owner
+/// declares. The `Seq` touches (`seq_touch`) are registered by this owner.
+// Cost: O(log N) to find the name, N = distinct row names, then O(o * k) as
+// [`seq_rows`]; callers memoize.
+pub(crate) fn seq_resolved_owner(method: &str) -> Option<&'static str> {
+    let name = NAMES.binary_search(method).ok()?;
+    seq_rows(name).next().map(|row| row.owner())
+}
+
 /// The flags the rows a `Seq` resolves `method` to agree on (the tests pin
 /// that they agree on [`RowFlags::CONSUMES`] and [`RowFlags::LAZY_OK`]).
 // Cost: O(log N), N = distinct row names, then a memo read.
