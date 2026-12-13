@@ -427,6 +427,7 @@ impl Interpreter {
     /// this does after `SetVarDynamic`'s env-free branch and the declaration
     /// steps. See [`ElementBindDecl`] for what the caller still runs.
     // Cost: O(1) plus the subscript's own cost.
+    #[cfg(feature = "jit")]
     pub(super) fn try_fused_element_bind_decl(
         &mut self,
         code: &CompiledCode,
@@ -519,6 +520,7 @@ impl Interpreter {
     /// slot `dst` of a `SetVarDynamic` naming `name_idx`: no pending store
     /// flavour, an untyped plain `$` scalar whose slot is its only home.
     // Cost: O(1).
+    #[cfg(feature = "jit")]
     fn bind_decl_target_ok(&self, code: &CompiledCode, dst: usize, name_idx: u32) -> bool {
         if dst >= self.locals.len()
             || !self.mark_ctx.store_flags_clear()
@@ -538,6 +540,7 @@ impl Interpreter {
 }
 
 /// What [`Interpreter::try_fused_element_bind_decl`] did.
+#[cfg(feature = "jit")]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum ElementBindDecl {
     /// Nothing ran: the statement's ops run as compiled.
