@@ -388,6 +388,11 @@ pub(crate) struct ModuleState {
     /// built-in link's `need` reached meanwhile only continues the walk
     /// (`Interpreter::consulting_repo_need`). `None` outside a consultation.
     pub(crate) repo_consultation: Option<String>,
+    /// For a module a user repository answered with a unit built over a
+    /// stash (`CompUnit::Handle.from-unit`), the package its
+    /// `export-package<DEFAULT>` names: a `require` with an import list
+    /// reads the listed symbols from it (#21291).
+    pub(crate) stash_unit_exports: HashMap<String, crate::symbol::Symbol>,
     /// Modules the compile-time loader consulted the chain for, each once:
     /// the `use`'s own run in position takes its token instead of asking the
     /// chain a second time for the same statement.
@@ -898,6 +903,7 @@ impl ModuleState {
             operator_import_gen: 0,
             used_repositories: Vec::new(),
             repo_consultation: None,
+            stash_unit_exports: HashMap::new(),
             parse_time_repo_consulted: Vec::new(),
             bundled_lib_paths: std::sync::OnceLock::new(),
             require_propagates_missing_module: false,
@@ -996,6 +1002,7 @@ impl ModuleState {
             operator_import_gen: self.operator_import_gen,
             used_repositories: self.used_repositories.clone(),
             repo_consultation: None,
+            stash_unit_exports: self.stash_unit_exports.clone(),
             parse_time_repo_consulted: Vec::new(),
             bundled_lib_paths: self.bundled_lib_paths.clone(),
             require_propagates_missing_module: false,

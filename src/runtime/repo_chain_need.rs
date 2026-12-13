@@ -236,17 +236,49 @@ impl Interpreter {
     /// `GLOBALish` contributions -- the whole stash, `$handle.globalish-package`
     /// -- are merged into `GLOBAL`, as rakudo's `require` merges them, and the
     /// module counts as loaded, so the request's load step finds it there.
-    // TODO(#21291): a `use` or a `require` with an import list should import
-    // from the unit's `export-package`; mutsu's import step reads a loaded
-    // module's own registry entries instead.
-    // Cost: O(s), s = the stash's symbols.
+    /// Its `export-package<DEFAULT>` (the unit's `EXPORT` package's
+    /// `DEFAULT`) is recorded for a `require` with an import list to read
+    /// (`stash_unit_export`).
+    // TODO(#21291): a `use` of such a unit imports its `DEFAULT` exports
+    // too; only a `require` with an import list reads them so far.
+    // Cost: O(s + e), s = the stash's symbols, e = the EXPORT package's.
     fn merge_stash_unit(&mut self, module: &str, unit: &Value) {
         let symbols = Self::stash_entries(unit);
         for (key, value) in &symbols {
             self.bind_package_stash_entry("GLOBAL", key, value);
         }
+        let package_named = |value: &Value| match value.deref_container().view() {
+            ValueView::Package(name) => Some(name),
+            _ => None,
+        };
+        let default = symbols
+            .iter()
+            .find(|(key, _)| key == "EXPORT")
+            .and_then(|(_, export)| package_named(export))
+            .and_then(|export| {
+                Self::stash_entries(&self.package_stash_value_ref(export.as_str()))
+                    .into_iter()
+                    .find(|(key, _)| key == "DEFAULT")
+                    .and_then(|(_, default)| package_named(&default))
+            });
+        match default {
+            Some(default) => self.module.stash_unit_exports.insert(module.to_string(), default),
+            None => self.module.stash_unit_exports.remove(module),
+        };
         crate::runtime::cow_table_mut(&mut self.module.world.loaded_modules.write_guard())
             .insert(module.to_string());
+    }
+
+    /// The value `symbol` names in the `export-package<DEFAULT>` of the unit
+    /// a user repository built over a stash for `module` (#21291), as
+    /// rakudo's `require` with an import list reads it.
+    // Cost: O(e), e = the export stash's entries.
+    pub(crate) fn stash_unit_export(&self, module: &str, symbol: &str) -> Option<Value> {
+        let package = self.module.stash_unit_exports.get(module)?;
+        let stash = self.package_stash_value_ref(package.as_str());
+        Self::stash_entries(&stash)
+            .into_iter()
+            .find_map(|(key, value)| (key == symbol).then_some(value))
     }
 
     /// A built-in link's `need` reached while the chain is consulted for the
