@@ -621,6 +621,24 @@ impl Interpreter {
             self.stack.push(field_val);
             return Ok(());
         }
+        // A built-in Pair keeps its `$!key` / `$!value` in the value itself,
+        // not in an attribute map: a method an `augment class Pair` adds reads
+        // them from there (Duo's `Duo.new($!key, $!value)`).
+        if matches!(name, "!key" | "!value")
+            && let Some(self_val) = self.get_env_self()
+            && let Some(part) = self_val.with_deref(|value| match value.view() {
+                ValueView::Pair(k, v) => Some(if name == "!key" {
+                    Value::str(k.clone())
+                } else {
+                    v.clone()
+                }),
+                ValueView::ValuePair(k, v) => Some(if name == "!key" { k.clone() } else { v.clone() }),
+                _ => None,
+            })
+        {
+            self.stack.push(part);
+            return Ok(());
+        }
         // Method frames seed attribute locals from their declarations. On a
         // type-object invocant those defaults are metadata, not instance
         // storage: reading `$!attr` must fail before the seeded local can make
