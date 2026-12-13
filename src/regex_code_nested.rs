@@ -126,7 +126,10 @@ fn starts_enumerated_class(source: &[char], start: usize) -> bool {
 // Cost: O(1).
 pub(crate) fn continues_name(c: char) -> bool {
     c.is_alphanumeric()
-        || matches!(c, '_' | '-' | ':' | '$' | '@' | '%' | '&' | '.' | '!' | '^' | '*' | '\'')
+        || matches!(
+            c,
+            '_' | '-' | ':' | '$' | '@' | '%' | '&' | '.' | '!' | '^' | '*' | '\''
+        )
 }
 
 /// When `source[start..]` (a `q` or `Q`) begins a `q`/`qq`/`Q`/`qw`/`qqw`

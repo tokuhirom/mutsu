@@ -277,8 +277,9 @@ fn skip_interp_block(chars: &mut std::str::CharIndices<'_>) -> Option<()> {
         }
         match ch {
             // `q["]`, `qq{…}`: a quote whose text is literal (#21791).
-            'q' | 'Q' if !before.is_some_and(crate::regex_code_nested::continues_name)
-                && skip_q_construct(chars, ch, &mut seen) =>
+            'q' | 'Q'
+                if !before.is_some_and(crate::regex_code_nested::continues_name)
+                    && skip_q_construct(chars, ch, &mut seen) =>
             {
                 prev_sig = seen.last().copied();
                 prev = prev_sig;
@@ -336,11 +337,17 @@ fn skip_interp_block(chars: &mut std::str::CharIndices<'_>) -> Option<()> {
 /// characters are appended to `seen`. The same recognizer as
 /// [`crate::regex_code_nested::q_construct_end`].
 // Cost: O(n), n = quoted source length.
-fn skip_q_construct(chars: &mut std::str::CharIndices<'_>, first: char, seen: &mut Vec<char>) -> bool {
+fn skip_q_construct(
+    chars: &mut std::str::CharIndices<'_>,
+    first: char,
+    seen: &mut Vec<char>,
+) -> bool {
     let rest = chars.as_str();
     // The prefix (`q`, `qq`, `qw`, adverbs) is short: look at a bounded window
     // first, so a plain `q` in a name costs O(1).
-    let probe: Vec<char> = std::iter::once(first).chain(rest.chars().take(32)).collect();
+    let probe: Vec<char> = std::iter::once(first)
+        .chain(rest.chars().take(32))
+        .collect();
     let Some(prefix_end) = crate::regex_code_nested::q_construct_open(&probe, 0) else {
         return false;
     };
