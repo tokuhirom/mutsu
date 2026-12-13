@@ -395,6 +395,14 @@ role GLOBAL::Metamodel::MultipleInheritance {
     ("RoleContainer", "role GLOBAL::Metamodel::RoleContainer { }\n"),
     ("AttributeContainer", "role GLOBAL::Metamodel::AttributeContainer { }\n"),
     ("MethodContainer", "role GLOBAL::Metamodel::MethodContainer { }\n"),
+    // The same for the MRO computation, the build plan, multi-method
+    // incorporation and REPR composition: the native HOW does them. A
+    // metaclass written from rakudo's roles names them all in its `does`
+    // list (Inline::Perl5::ClassHOW, #21795).
+    ("C3MRO", "role GLOBAL::Metamodel::C3MRO { }\n"),
+    ("BUILDPLAN", "role GLOBAL::Metamodel::BUILDPLAN { }\n"),
+    ("MultiMethodContainer", "role GLOBAL::Metamodel::MultiMethodContainer { }\n"),
+    ("REPRComposeProtocol", "role GLOBAL::Metamodel::REPRComposeProtocol { }\n"),
 ];
 
 /// Builtin `X::Wrapper` role (Rakudo core since ~2023.10; see
