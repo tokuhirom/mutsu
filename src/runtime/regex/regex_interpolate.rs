@@ -631,7 +631,7 @@ impl Interpreter {
                         // (Rakudo inlines them at compile time — ADR-0022 §2).
                         let is_const = self.is_compile_time_constant_scalar(&name);
                         if !is_const {
-                            out.push(Interpreter::NON_DECLARATIVE_INTERP_MARK);
+                            out.push(crate::runtime::regex_parser::RegexParser::NON_DECLARATIVE_INTERP_MARK);
                         }
                         match value.view() {
                             ValueView::Regex(pat) => out.push_str(&pat),
@@ -640,7 +640,7 @@ impl Interpreter {
                             }
                         }
                         if !is_const {
-                            out.push(Interpreter::NON_DECLARATIVE_INTERP_MARK);
+                            out.push(crate::runtime::regex_parser::RegexParser::NON_DECLARATIVE_INTERP_MARK);
                         }
                     } else {
                         out.extend(chars[start..end].iter());

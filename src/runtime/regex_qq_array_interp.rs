@@ -155,7 +155,7 @@ impl Interpreter {
         // Slice 5); only a body of compile-time constants is inlined.
         let mark = !self.qq_body_is_constant(&body);
         if mark {
-            out.push(Self::NON_DECLARATIVE_INTERP_MARK);
+            out.push(crate::runtime::regex_parser::RegexParser::NON_DECLARATIVE_INTERP_MARK);
         }
         out.push('\'');
         for c in text.chars() {
@@ -166,7 +166,7 @@ impl Interpreter {
         }
         out.push('\'');
         if mark {
-            out.push(Self::NON_DECLARATIVE_INTERP_MARK);
+            out.push(crate::runtime::regex_parser::RegexParser::NON_DECLARATIVE_INTERP_MARK);
         }
         Some(close + 1)
     }

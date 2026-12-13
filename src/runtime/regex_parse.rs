@@ -1164,7 +1164,7 @@ mod tests {
             interpolated,
             format!(
                 " ||{mark}x||xx||xxxx{mark} ",
-                mark = Interpreter::NON_DECLARATIVE_INTERP_MARK
+                mark = crate::runtime::regex_parser::RegexParser::NON_DECLARATIVE_INTERP_MARK
             )
         );
     }
