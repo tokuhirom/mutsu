@@ -343,12 +343,20 @@ impl Interpreter {
                 attr_name_str, cx.name,
             )));
         }
+        // Rakudo complains only when it would have to generate the accessor:
+        // a method of that name declared in the class body suppresses the
+        // generated ones (Opt::Handler: `has @.modes; has %.modes; method
+        // modes`).
         if crate::runtime::attribute_accessor_conflicts(
             &cx.class_def.attributes,
             &attr_name_str,
             decl.sigil,
             decl.is_public,
-        ) {
+        ) && !cx
+            .method_decls
+            .iter()
+            .any(|m| !m.is_private && m.name.as_str() == attr_name_str)
+        {
             self.set_current_package(cx.saved_package.clone());
             self.env = cx.saved_env.clone();
             return Err(RuntimeError::new(format!(

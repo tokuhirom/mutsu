@@ -977,6 +977,12 @@ impl Value {
         self.0.is_seq()
     }
 
+    /// Whether this is a `$`-held (item-view) `Seq` handle (ADR-21448 D1).
+    // Cost: O(1).
+    pub(crate) fn is_item_seq(&self) -> bool {
+        matches!(self.view(), ValueView::Seq(body) if body.view().is_item())
+    }
+
     /// Whether this could be, or could be hiding, a list that
     /// `Interpreter::list_str_needs_interpreter` would have to scan. A pure tag
     /// probe (see [`Self::is_junction_value`]); a `false` here is a definitive

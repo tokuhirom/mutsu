@@ -325,7 +325,7 @@ impl Interpreter {
             || arity != 0
             || quoted
             || arg_sources_idx.is_some()
-            || self.accessor_ref_pending
+            || self.accessor_ref().get()
             || modifier_idx.map(|idx| Self::const_str(code, idx)) != Some("^")
             // Only a wrap of a `name` method can change the answer (a module
             // that `.wrap`s some other method keeps the lane).
@@ -440,7 +440,7 @@ impl Interpreter {
         if arity != 0
             || quoted
             || arg_sources_idx.is_some()
-            || self.accessor_ref_pending
+            || self.accessor_ref().get()
             || modifier_idx.map(|idx| Self::const_str(code, idx)) != Some("^")
             || self.registry().method_name_ever_wrapped(method)
             || crate::runtime::find_method_intercept::any_user_find_method()
