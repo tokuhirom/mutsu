@@ -1448,6 +1448,13 @@ impl Interpreter {
                 .resolve_function_with_types(op_name, &args)
                 .ok()
                 .flatten()
+                // Without a user `proto`, CORE's read candidates join the
+                // family and outrank a user candidate with a capture or a
+                // slurpy unless it is narrower than them (#21928).
+                .filter(|def| {
+                    !self.core_subscript_candidates_compete(op_name)
+                        || !self.core_read_candidate_outranks(def, &index)
+                })
             {
                 let result = self.call_routine_def(&def, args)?;
                 self.stack.push(result);
