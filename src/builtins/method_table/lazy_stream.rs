@@ -75,12 +75,18 @@ fn streamed_owners(target: &Value) -> Option<&'static [&'static str]> {
         return None;
     }
     match target.view() {
-        ValueView::LazyList(ll) => (ll.is_genuinely_lazy()
+        // A gather that has not run to its end may never end either
+        // (`gather { take $_ for 1..* }`), though it does not report lazy:
+        // its stages stream too, as Rakudo's iterators do (#22017).
+        ValueView::LazyList(ll) => ((ll.is_genuinely_lazy() || ll.draws_on_open_gather())
             && (ll.lazy_pipe.is_some() || ll.needs_vm_lazy_dispatch()))
         .then(|| super::lazy_pull::owners_of(target)),
         // An untouched `IO::Handle.lines` / `.words` Seq: its stages pull the
         // handle a line at a time (#16065), as the `Seq` it is.
-        ValueView::Seq(body) if body.has_io_lines_pipe_source() => {
+        // A gather that has not run to its end, which may never end
+        // (`gather { take $_ for 1..* }`): its stages pull it one element at
+        // a time (#22017).
+        ValueView::Seq(body) if body.has_io_lines_pipe_source() || body.is_gather_source() => {
             Some(super::lazy_pull::owners_of(target))
         }
         _ if Interpreter::is_lazy_pipe_source(target) => Some(RANGE),

@@ -71,7 +71,7 @@ impl Interpreter {
         {
             self.discard_pending_call_arg_sources();
             self.pending_skip_constraint_recheck = false;
-            self.pending_rw_writeback_sources.clear();
+            self.coherence.pending_rw_writeback_sources.clear();
             self.stack.push(value);
             return Ok(());
         }
@@ -104,7 +104,7 @@ impl Interpreter {
         // `call_compiled_method_in_unit`'s entry, which clears the rw
         // writeback list this call's site drains.
         self.pending_skip_constraint_recheck = false;
-        self.pending_rw_writeback_sources.clear();
+        self.coherence.pending_rw_writeback_sources.clear();
         let empty_fns = CompiledFns::default();
         let fns_ref = def.compiled_fns.as_deref().unwrap_or(&empty_fns);
         let method_result = if plan.lean && self.lean_args_ok(def, &args) {

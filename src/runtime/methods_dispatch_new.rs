@@ -446,6 +446,19 @@ impl Interpreter {
                 let base_instance = self.dispatch_bless_unallocated(inner.as_ref(), args, user_hook)?;
                 return self.compose_mixin_type_roles(base_instance, mixins);
             }
+            // `self.bless` on an object that carries roles (a role pun's
+            // instance, `$obj but R`): a fresh object of the same type, so
+            // the base class is blessed and the roles composed again, as on
+            // the mixin type object above. Future's `$f.bless`, on an object
+            // made from `Future.bless` in a role with defaulted parameters.
+            ValueView::Mixin(inner, mixins) if matches!(inner.view(), ValueView::Instance { .. }) => {
+                let base_type = match inner.view() {
+                    ValueView::Instance { class_name, .. } => Value::package(class_name),
+                    _ => inner.as_ref().clone(),
+                };
+                let base_instance = self.dispatch_bless_unallocated(&base_type, args, user_hook)?;
+                return self.compose_mixin_type_roles(base_instance, mixins);
+            }
             // `self.bless` inside a role's own `method new`, called on a
             // parameterised role (`Heap[-*].new(...)`): the role puns to the
             // class composed from `R[args]`, and that class is what is blessed.

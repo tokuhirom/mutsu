@@ -21,6 +21,7 @@ mod qualified_param_type;
 mod readonly_set;
 mod rw_writeback_slots;
 pub(crate) mod setting_subs;
+mod slot_coherence;
 mod supply_derived_prewire;
 mod supply_interval;
 mod synth_closure;
@@ -2076,13 +2077,6 @@ pub struct Interpreter {
     /// declared native variable); bit `16 + i` marks it as written as a
     /// literal, which is boxed for dispatch ([`LITERAL_MASK_SHIFT`]).
     pub(crate) literal_native_args: u32,
-    /// `rw-arg writeback source name -> caller local slot`, captured at arg-binding
-    /// time (clobber-safe: before the callee body runs) from
-    /// `pending_call_arg_source_slots`. The value also records the call-frame depth
-    /// that owns the slot. The rw writeback drain (`apply_pending_rw_writeback`)
-    /// prefers this slot over the by-name resolution only at that depth, so a
-    /// nested frame with a same-named local cannot consume the pending writeback.
-    pub(crate) pending_rw_writeback_slots: rw_writeback_slots::RwWritebackSlots,
     /// The callsite line a pending test assertion should report, set by every
     /// call dispatch and cleared by `exec_nqp_op`.
     ///
@@ -2126,24 +2120,6 @@ pub struct Interpreter {
     pub(crate) args_scratch_pool: Vec<Vec<Value>>,
     block_stack: Vec<CodeFrame>,
     block_scope_depth: usize,
-    /// The subset of [`Self::pending_caller_var_writeback`] that came from a write
-    /// whose TARGET NAME was resolved at RUN TIME — `$::($n) = v`, `::('$x') = v`,
-    /// an assignment inside an `EVAL`'d snippet. Only these names are carried
-    /// across a frame boundary by `propagate_pending_caller_writes`.
-    ///
-    /// Kept separate on purpose: the main list is fed by many long-standing
-    /// mechanisms (an `is rw` writeback whose slot is not in this frame, a Proxy
-    /// STORE, a `$CALLER::x` write, the shared-var lane), and replaying *those*
-    /// into every intervening caller env is far too blunt — it broke a
-    /// `given $in { when IO::Handle {...} }` dispatch in the bundled Text::CSV by
-    /// carrying an unrelated frame's `in` upward. A runtime-name write is exactly
-    /// the case the compile-time filters cannot see, so it is the only one that
-    /// needs the extra hop.
-    ///
-    /// Entries are dropped by `apply_pending_caller_var_writeback` at the same
-    /// moment the main list drops them: when a frame that actually owns the slot
-    /// has absorbed the value.
-    pub(crate) pending_runtime_name_writes: Vec<String>,
     /// When true, rw routine calls should not auto-FETCH Proxy return values.
     pub(crate) in_lvalue_assignment: bool,
     /// When true, a bare block is evaluating the tail of an `is rw` routine
@@ -2154,8 +2130,6 @@ pub struct Interpreter {
     /// Recursion guards for `.raku`/`.gist` renders of self-referencing
     /// structures (the `guards` subsystem, ADR-10779).
     pub(crate) raku_cycle_guards: raku_cycle_guards::RakuCycleGuards,
-    /// Pending env updates from regex code blocks, to be synced to VM locals.
-    pub(crate) pending_local_updates: Vec<(String, Value)>,
 
     // === Merged VM execution registers (CP-3 collapse: the bytecode VM was
     // dissolved into the Interpreter; these were the per-execution fields of the
@@ -2246,12 +2220,6 @@ pub struct Interpreter {
     /// (#9359); the reader checks `code` against `current_code`, so code a
     /// nested call runs meanwhile cannot misread it.
     pub(crate) numeric_op_site: (usize, usize),
-    /// When `Some`, a *carrier* (EVAL / interpreter fallback) is running and
-    /// every by-name env write through `set_env_with_main_alias` logs its name
-    /// here. On carrier return, exactly these names are written back into the
-    /// caller's slots (`writeback_carrier_writes`). See docs/vm-single-store.md
-    /// Slice B.
-    pub(crate) carrier_writes: Option<std::collections::HashSet<String>>,
     /// Resume point for a `.resume`d control signal: `(code_fp, ip)` where
     /// `code_fp` identifies the CompiledCode the ip belongs to (see
     /// `Interpreter::resume_code_fp`). Consumers must verify the fp matches the
@@ -2290,33 +2258,11 @@ pub struct Interpreter {
     /// been set, so the `SetLocal` write-through fast path only pays the marker
     /// lookup when at least one `=`-array-shared scalar exists.
     pub(crate) array_share_active: bool,
-    /// Slice F (env<->locals coherence): the caller-variable *source* names that
-    /// the most recent compiled-function return wrote back via an `is rw` /
-    /// `is raw` / aliased-container parameter (`apply_rw_bindings_to_env`). The
-    /// writeback mutates the caller's variable in `env` by name; the call-site op
-    /// (which holds the caller's `code`) drains this list and writes each value
-    /// straight through to the caller's local slot, so the slot stays coherent
-    /// without the reverse `sync_locals_from_env` pull.
-    pub(crate) pending_rw_writeback_sources: Vec<String>,
-    /// Like `pending_rw_writeback_sources` but for writes that target a *caller
-    /// frame's* lexical by name (`callframe(d).my.<$x> = v` / `$CALLER::x = v`).
-    /// These differ in two ways: (1) the target slot lives several frames up, not
-    /// in the immediate caller, so a source unmatched at one call site must be
-    /// RETAINED (not dropped) until it reaches the frame that owns the slot — an
-    /// intervening *deeper* call (the writer making another call before returning)
-    /// must not consume it; (2) the value is read from env at drain time, same as
-    /// the rw list. Drained at the same call sites, with retain-on-miss semantics.
-    ///
-    /// A **set**, not a list: the entries are an unordered pending-work set (each
-    /// names a distinct variable, so no two of them target the same slot and the
-    /// drain order cannot matter), every producer already deduplicated against it
-    /// before pushing, and retain-on-miss means it is long-lived — after loading a
-    /// handful of modules it holds hundreds of names that no frame will ever own
-    /// (enum values, constants, exported symbols; see
-    /// `apply_pending_caller_var_writeback_slow`). A `Vec` made both the
-    /// dedup-on-insert and the drain linear in that accumulated size.
-    pub(crate) pending_caller_var_writeback: rustc_hash::FxHashSet<Symbol>,
     pub(crate) local_bind_pairs: Vec<(usize, usize)>,
+    /// The dual-store reconciliation log (ADR-21711 E3): by-name `env`
+    /// writes waiting to reach the slot of the frame that owns the variable.
+    /// Embedded, not boxed, so a field access stays one offset from `self`.
+    pub(crate) coherence: slot_coherence::SlotCoherence,
     /// Slots of the current call's scalar `is rw` parameters that its body
     /// may rebind with `:=`, each with the value it held when first rebound
     /// (#10361; see `vm_rw_param_rebind`). Saved per call frame.
@@ -2327,7 +2273,6 @@ pub struct Interpreter {
     /// result). Pushed by `PushEnterResult` in the ENTER section and popped by
     /// `LoadEnterResult` at the end of the block body.
     pub(crate) enter_result_stack: Vec<Value>,
-    pub(crate) pending_alias_bind_names: Vec<(String, String)>,
     /// Depth of `with_nested_registers` re-entry (nested VM runs: closure
     /// bodies dispatched from native code, EVAL, dies-ok blocks, ...). The
     /// uncaught-CX::Return -> X::ControlFlow::Return conversion in `run_inner`

@@ -5900,7 +5900,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 RakuAstClass::Postfix
                     if leaf_str(postfix, "operator").is_ok_and(|op| op == "i")
                         && let Expr::Literal(number) = &operand
-                        && let Some(im) = imaginary_part(number) =>
+                        && let Some(im) = imaginary_part(number.value()) =>
                 {
                     Ok(Expr::Literal(crate::ast::Literal::from(Value::complex(
                         0.0, im,

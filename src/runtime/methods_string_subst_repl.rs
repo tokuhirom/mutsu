@@ -276,7 +276,7 @@ impl Interpreter {
                 // callback. Without this the write reached env but the caller's
                 // slot relied on the blanket reconcile (being retired — see
                 // docs/captured-outer-cell-sharing.md).
-                self.pending_rw_writeback_sources.push(name);
+                self.coherence.pending_rw_writeback_sources.push(name);
             }
         }
         self.env = saved;

@@ -99,8 +99,14 @@ impl Env {
     // Cost: O(1) when the chain holds no static link; else O(d + l + n),
     // d = tiers above the frame root, l = the capture's layers, n = `name`
     // (the `&name` key is interned only in a frame linked to an activation).
+    #[inline]
     pub(crate) fn frame_activation_binds_routine(&self, name: &str) -> bool {
-        if !self.chain_has_static_link || suppressed() {
+        self.chain_has_static_link && self.linked_frame_activation_binds_routine(name)
+    }
+
+    #[inline(never)]
+    fn linked_frame_activation_binds_routine(&self, name: &str) -> bool {
+        if suppressed() {
             return false;
         }
         let Some(view) = self.frame_activation() else {

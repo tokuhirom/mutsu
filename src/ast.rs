@@ -9,7 +9,8 @@ use std::hash::{Hash, Hasher};
 /// enclosing scope: a plain [`Stmt::SyntheticBlock`] or a typed desugaring
 /// stored the same way ([`Stmt::WillGroup`], [`Stmt::BindGroup`],
 /// [`Stmt::ReadonlyBindGroup`], [`Stmt::DestructureGroup`],
-/// [`Stmt::GroupDecl`], [`Stmt::TermDeclGroup`], [`Stmt::MethodAssignGroup`]),
+/// [`Stmt::GroupDecl`], [`Stmt::TermDeclGroup`], [`Stmt::MethodAssignGroup`],
+/// [`Stmt::LoopCondDeclGroup`]),
 /// binding the statements. Code that only flattens or walks a sequence matches
 /// with this, so a desugaring that gets a typed variant (ADR-21128) is seen by every such site at once; code
 /// that needs to know *which* desugaring a block is matches its variant.
@@ -23,6 +24,7 @@ macro_rules! sequence {
             | $crate::ast::Stmt::GroupDecl($stmts)
             | $crate::ast::Stmt::TermDeclGroup($stmts)
             | $crate::ast::Stmt::MethodAssignGroup($stmts)
+            | $crate::ast::Stmt::LoopCondDeclGroup($stmts)
     };
 }
 pub(crate) use sequence;
@@ -3023,6 +3025,12 @@ pub(crate) enum Stmt {
     /// the enclosing scope. Built only by [`method_assign_decl::expand`]
     /// (ADR-21128).
     MethodAssignGroup(Vec<Stmt>),
+    /// A `while`/`until` loop whose condition is a bare declaration with no
+    /// initializer, `until my $done { ... }`, lowered: the hoisted `VarDecl`,
+    /// then the `While` that re-reads the variable as its condition. Declared
+    /// in the enclosing scope, so the variable persists across iterations.
+    /// Built only by [`loop_cond_decl::expand`] (ADR-21128).
+    LoopCondDeclGroup(Vec<Stmt>),
     /// Opens the region of a loop iteration whose early exit runs the loop's
     /// exit phasers; closed by the matching [`Stmt::LoopExitGuardEnd`] later in
     /// the same statement list. Emitted only by `expand_loop_phasers`.

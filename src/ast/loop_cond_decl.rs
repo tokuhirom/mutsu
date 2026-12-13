@@ -3,7 +3,7 @@
 //!
 //! The parser declares the variable once, before the loop, so it is not
 //! re-declared (and reset) on every iteration, and re-reads it as the
-//! condition: a scopeless `SyntheticBlock([VarDecl, While { cond: $x }])` (or
+//! condition: a scopeless `LoopCondDeclGroup([VarDecl, While { cond: $x }])` (or
 //! `!$x` for `until`). RakuAST has no such split: the declaration *is* the
 //! loop's condition (`Loop::Until(condition => VarDeclaration::Simple)`).
 //!
@@ -13,10 +13,10 @@
 
 use super::{Expr, Stmt};
 
-/// `SyntheticBlock([decl, loop])`.
+/// `LoopCondDeclGroup([decl, loop])`.
 // Cost: O(1).
 pub(crate) fn expand(decl: Stmt, loop_stmt: Stmt) -> Stmt {
-    Stmt::SyntheticBlock(vec![decl, loop_stmt])
+    Stmt::LoopCondDeclGroup(vec![decl, loop_stmt])
 }
 
 /// Split an inline no-initializer declaration out of a `while`/`until`

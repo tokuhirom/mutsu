@@ -750,7 +750,7 @@ impl Compiler {
     fn for_index_is_definite_single(index: &Expr) -> bool {
         match index {
             Expr::Literal(v) | Expr::LiteralSrc(v, _) => {
-                !v.is_range() && v.as_list_items().is_none()
+                !v.value().is_range() && v.value().as_list_items().is_none()
             }
             _ => false,
         }
@@ -5518,11 +5518,24 @@ impl Compiler {
                 }
                 self.record_scope_type_decl(stmt);
                 let stmt = self.qualify_decl_name(stmt);
-                let idx = self.add_class_decl_plan(&stmt, Default::default());
+                // ADR-17639 D2: a routine's class body with a simple per-entry
+                // part runs that part as statements of the routine.
+                let inline = self.split_inline_class_body(&stmt);
+                let stmt = match &inline {
+                    Some(split) => {
+                        self.declare_inline_class_body_lexicals(&split.per_entry);
+                        &split.decl
+                    }
+                    None => &stmt,
+                };
+                let idx = self.add_class_decl_plan(stmt, Default::default());
                 self.code.emit(OpCode::RegisterDecl(idx));
                 // #10999: bound this frame's env-sync set by what the class
                 // registration actually reads by name, instead of every local.
                 self.note_class_decl_env_sync(idx);
+                if let Some(split) = &inline {
+                    self.compile_inline_class_body(&split.decl, &split.per_entry);
+                }
             }
             Stmt::AugmentClass { name, body, .. } => {
                 let site_id = self.augment_site_id(&name.resolve(), body);

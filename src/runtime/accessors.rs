@@ -867,6 +867,17 @@ impl Interpreter {
             {
                 return Ok(value);
             }
+            // Inside a role with defaulted parameters the role's own name is
+            // bound to its pun class (`Box\0default[Any]`), which is the very
+            // type `Box` names (#17206). An object made from the role type
+            // object (`Box.bless` in a `--> Box` method) is a `Box` but not
+            // an instance of that pun class, so it is checked against the
+            // role itself.
+            if let std::borrow::Cow::Owned(role) = crate::value::identity::type_identity_name(spec)
+                && self.type_matches_value(&role, &checked)
+            {
+                return Ok(value);
+            }
             return Err(self.throw_type_check_return(spec, &checked));
         }
         Ok(value)

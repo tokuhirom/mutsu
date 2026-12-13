@@ -1084,6 +1084,7 @@ mod declaration_plan_tests {
 mod adverb_interp;
 mod amp_scope;
 mod attr_aggregate_slot;
+mod class_body_inline;
 mod deferred_slip;
 mod expr_incdec_method;
 mod fatalize;
@@ -4751,7 +4752,7 @@ impl Compiler {
         // rank native in a unit that declares an operator (which turns folding
         // off entirely).
         match arg {
-            Expr::Literal(v) if is_native_scalar(v) => return true,
+            Expr::Literal(v) if is_native_scalar(v.value()) => return true,
             Expr::Unary {
                 op: TokenKind::Minus,
                 expr,

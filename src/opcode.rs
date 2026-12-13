@@ -5867,7 +5867,7 @@ impl DeclTraitArg {
         match self {
             DeclTraitArg::Literal(value) => Some(value),
             DeclTraitArg::Ast(expr) => match &**expr {
-                Expr::Literal(value) => Some(value),
+                Expr::Literal(value) => Some(value.value()),
                 _ => None,
             },
             DeclTraitArg::Compiled(_) => None,

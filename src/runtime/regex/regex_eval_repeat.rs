@@ -288,10 +288,10 @@ impl Interpreter {
                 // reconciles it precisely and the blanket `env_dirty` net can be
                 // dropped for non-EVAL carriers as well. Logging a superset is
                 // safe — the writeback filters by the caller's compiled slots.
-                if let Some(set) = self.carrier_writes.as_mut() {
+                if let Some(set) = self.coherence.carrier_writes.as_mut() {
                     set.insert(name.clone());
                 }
-                self.pending_local_updates.push((name, v.clone()));
+                self.coherence.pending_local_updates.push((name, v.clone()));
             }
         }
         // The match entry point handles both exceptions and non-local returns

@@ -1592,6 +1592,13 @@ impl Env {
         // Taken, not borrowed: the `remove_sym` below would otherwise log the
         // very keys it is removing, and taking it also leaves the `Arc`
         // uniquely owned so the filter below runs in place with no allocation.
+        match &self.frame_writes {
+            None => return false,
+            // A frame that wrote no name of its own (the common light call):
+            // nothing to filter, and no `Arc::make_mut` uniqueness check.
+            Some(writes) if writes.is_empty() => return true,
+            Some(_) => {}
+        }
         let Some(mut writes) = self.frame_writes.take() else {
             return false;
         };

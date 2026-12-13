@@ -527,12 +527,12 @@ impl VisitMut for Finalize<'_> {
         // finalized, so the value carries the finalized tree.
         match expr {
             Expr::Literal(value) => {
-                if let Some(tree) = value.regex_source_tree()
+                if let Some(tree) = value.value().regex_source_tree()
                     && carried::has_code(tree)
                 {
                     let mut tree = tree.clone();
                     crate::ast_visit::walk_regex_tree_mut(self, &mut tree);
-                    *value = crate::ast::Literal::from(value.with_regex_source_tree(tree));
+                    *value = crate::ast::Literal::from(value.value().with_regex_source_tree(tree));
                 }
             }
             Expr::RegexLiteral { value, tree } | Expr::MatchRegexTree { value, tree }

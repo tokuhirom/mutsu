@@ -29,7 +29,7 @@ impl Compiler {
     /// `env_dirty` re-sync: a plain regex match writes only `$/`/captures, never
     /// an arbitrary caller variable — UNLESS the pattern runs an embedded `{ }`
     /// code block (which the *runtime* half catches precisely via
-    /// `Interpreter::pending_local_updates`). Excludes `RegexWithAdverbs`
+    /// `SlotCoherence::pending_local_updates`). Excludes `RegexWithAdverbs`
     /// (`:pos`/`:g`/… carry match state across calls), named/Sub regexes,
     /// substitution, transliteration, and non-regex smartmatch — all of which
     /// keep the conservative mark.
@@ -470,7 +470,7 @@ impl Compiler {
                 // the predicate (for example `Str.first: { ... }`).
                 match right {
                     Expr::Literal(value) if matches!(value.view(), ValueView::Regex(_)) => {
-                        self.compile_match_regex(value)
+                        self.compile_match_regex(value.value())
                     }
                     Expr::RegexLiteral { value, .. } | Expr::MatchRegex(value) => {
                         self.compile_match_regex(value)

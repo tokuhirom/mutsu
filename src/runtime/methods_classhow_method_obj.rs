@@ -423,10 +423,10 @@ impl Interpreter {
         else {
             return None;
         };
-        if let Some(src) = lit.regex_declared_source() {
+        if let Some(src) = lit.value().regex_declared_source() {
             return Some(src.to_string());
         }
-        let tree = lit.regex_source_tree()?;
+        let tree = lit.value().regex_source_tree()?;
         let kind = match tree.declaration_kind? {
             crate::regex_tree::RegexDeclKind::Token => "token",
             crate::regex_tree::RegexDeclKind::Rule => "rule",

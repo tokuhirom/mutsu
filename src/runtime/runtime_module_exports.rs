@@ -1246,7 +1246,7 @@ impl Interpreter {
                         Some('$' | '@' | '%') => target[1..].to_string(),
                         _ => target.clone(),
                     };
-                    self.pending_rw_writeback_sources.push(slot_name);
+                    self.coherence.pending_rw_writeback_sources.push(slot_name);
                 }
                 // Part of the LOADING module's own lexical scope, whether or not
                 // it is new to `env` (see `module_imported_names`).

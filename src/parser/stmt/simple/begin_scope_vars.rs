@@ -275,7 +275,7 @@ fn literal_term_constant(stmt: &Stmt) -> Option<&Value> {
             custom_traits,
             where_constraint: None,
             ..
-        } if custom_traits.is_empty() => Some(value),
+        } if custom_traits.is_empty() => Some(value.value()),
         _ => None,
     }
 }

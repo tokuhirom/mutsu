@@ -201,7 +201,7 @@ impl Interpreter {
         // `run_resolved_method_celled`'s bracket: the sibling writes queued
         // for the caller are kept and merged with this body's own, and
         // `call_compiled_method_in_unit` starts the body's list empty.
-        let saved_pending = std::mem::take(&mut self.pending_rw_writeback_sources);
+        let saved_pending = std::mem::take(&mut self.coherence.pending_rw_writeback_sources);
         let empty_fns = CompiledFns::default();
         let fns_ref = def.compiled_fns.as_deref().unwrap_or(&empty_fns);
         let call = LeanMethodCall {
@@ -218,12 +218,12 @@ impl Interpreter {
         };
         let result = self.call_compiled_method_lean(&call, args.to_vec(), inv.clone());
         let mut merged = saved_pending;
-        for src in std::mem::take(&mut self.pending_rw_writeback_sources) {
+        for src in std::mem::take(&mut self.coherence.pending_rw_writeback_sources) {
             if !merged.contains(&src) {
                 merged.push(src);
             }
         }
-        self.pending_rw_writeback_sources = merged;
+        self.coherence.pending_rw_writeback_sources = merged;
         Some(match result {
             Ok((v, reconciled)) => {
                 if def.is_submethod

@@ -661,7 +661,7 @@ impl Interpreter {
         let cc = method_def.compiled_code.clone().unwrap();
         let empty_fns = crate::opcode::CompiledFns::default();
         let fns_ref = method_def.compiled_fns.as_deref().unwrap_or(&empty_fns);
-        let saved_pending = std::mem::take(&mut self.pending_rw_writeback_sources);
+        let saved_pending = std::mem::take(&mut self.coherence.pending_rw_writeback_sources);
         crate::alloc_scope_end!(_sc_cc);
         crate::alloc_scope_named!(_sc_call, "resolved-method-celled:call");
         let saved_unit = self.current_unit;
@@ -693,12 +693,12 @@ impl Interpreter {
         // records nothing, so this is inert; it becomes correct once the gate is
         // relaxed for captured-outer-writing bodies.
         let mut merged = saved_pending;
-        for src in std::mem::take(&mut self.pending_rw_writeback_sources) {
+        for src in std::mem::take(&mut self.coherence.pending_rw_writeback_sources) {
             if !merged.contains(&src) {
                 merged.push(src);
             }
         }
-        self.pending_rw_writeback_sources = merged;
+        self.coherence.pending_rw_writeback_sources = merged;
         match call_result {
             Ok((v, reconciled)) => {
                 if method_def.is_submethod

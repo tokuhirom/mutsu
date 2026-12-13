@@ -91,7 +91,7 @@ pub(crate) fn strip_execution_spellings(stmts: &mut Vec<Stmt>) {
                 *expr = spelled.expr;
             }
             match expr {
-                Expr::Literal(value) => self.regex_value(value),
+                Expr::Literal(value) => self.regex_value(value.value_mut()),
                 Expr::MatchRegex(value)
                 | Expr::RegexLiteral { value, .. }
                 | Expr::MatchRegexTree { value, .. }

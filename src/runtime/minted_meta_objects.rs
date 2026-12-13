@@ -40,7 +40,7 @@ pub(crate) fn adopted_routine_cell(
         .iter()
         .find(|(name, _)| name == MINTED_ROUTINE_TRAIT)
         .and_then(|(_, arg)| match arg.as_ref()? {
-            Expr::Literal(stand_in) => routine_cell_of(stand_in),
+            Expr::Literal(stand_in) => routine_cell_of(stand_in.value()),
             _ => None,
         })
 }

@@ -88,7 +88,7 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, R
     let (Expr::Literal(value) | Expr::LiteralSrc(value, _)) = expr else {
         return Err(unsupported("nonconstant signature literal postconstraint"));
     };
-    let type_name = super::literal_parameter::value_type(value)
+    let type_name = super::literal_parameter::value_type(value.value())
         .ok_or_else(|| unsupported("signature literal postconstraint value"))?;
     Ok(node(
         C::Parameter,

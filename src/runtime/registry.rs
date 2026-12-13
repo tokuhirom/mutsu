@@ -538,6 +538,10 @@ pub(crate) struct Registry {
     /// stub only adds them to the type: a role that is itself still a stub
     /// at that point is filled in by then (#21790).
     pub(crate) stub_class_pending_does: Sharded<String, Vec<String>>,
+    /// The `is` parents a class stub (`class C is P { ... }`) names. rakudo
+    /// adds them to the type, so the real declaration inherits from them
+    /// before its own parents, even when it names none (#21975).
+    pub(crate) stub_class_pending_is: Sharded<String, Vec<String>>,
     /// Forward-declared package stubs.
     pub(crate) package_stubs: CowTable<HashSet<String>>,
     /// Names already reported by `check_unresolved_stubs_excluding` as an
