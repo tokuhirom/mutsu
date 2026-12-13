@@ -556,18 +556,28 @@ fn refuse_scoped_group<S: serde::Serializer>(
 fn refuse_scoped_group_de<'de, D: serde::Deserializer<'de>>(
     _deserializer: D,
 ) -> Result<(RegexPattern, Arc<crate::value::ValueMap>), D::Error> {
-    Err(serde::de::Error::custom("a scoped capture-isolated group is never stored"))
+    Err(serde::de::Error::custom(
+        "a scoped capture-isolated group is never stored",
+    ))
 }
 
 /// `code_cache_id` is stored as whether it was set; a set one is minted again.
 mod code_cache_id_codec {
-    pub(super) fn serialize<S: serde::Serializer>(id: &u64, serializer: S) -> Result<S::Ok, S::Error> {
+    pub(super) fn serialize<S: serde::Serializer>(
+        id: &u64,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
         serde::Serialize::serialize(&(*id != 0), serializer)
     }
 
-    pub(super) fn deserialize<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+    pub(super) fn deserialize<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<u64, D::Error> {
         let set: bool = serde::Deserialize::deserialize(deserializer)?;
-        Ok(if set { crate::value::next_instance_id() } else { 0 })
+        Ok(if set {
+            crate::value::next_instance_id()
+        } else {
+            0
+        })
     }
 }
-
