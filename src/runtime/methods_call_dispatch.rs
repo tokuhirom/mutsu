@@ -626,6 +626,21 @@ impl Interpreter {
         {
             return answer;
         }
+        // A user subclass of a core distribution class (`class Distribution::Lib
+        // is Distribution::Path`) answers the parent's rows (`content`) that
+        // its own class and the attribute accessors do not (#21914).
+        if let ValueView::Instance { class_name, .. } = target.view()
+            && let Some(owners) = self.distribution_parent_owners(class_name)
+            && let Some(answer) = crate::builtins::method_table::invoke_owner(
+                self,
+                owners,
+                method,
+                &args,
+                || target.clone(),
+            )
+        {
+            return answer;
+        }
 
         // The receiver step (ADR-11276 §2.4): a container is transparent, a
         // hash-like receiver and a `Match` answer `Any`'s `self.list.METHOD`
@@ -1923,3 +1938,27 @@ impl Interpreter {
         Ok(Value::capture(positional, named))
     }
 }
+
+impl Interpreter {
+    /// The row owners of the core distribution class (`Distribution::Path`,
+    /// `Distribution::Hash`) a user class `class_name` inherits from, if any.
+    // Cost: O(m), m = the class's MRO length.
+    fn distribution_parent_owners(&self, class_name: Symbol) -> Option<&'static [&'static str]> {
+        const PATH: &[&str] = &["Distribution::Path"];
+        const HASH: &[&str] = &["Distribution::Hash"];
+        let class = class_name.resolve();
+        if class.starts_with("Distribution::") && matches!(class.as_str(), "Distribution::Path" | "Distribution::Hash") {
+            return None;
+        }
+        self.class_mro(&class).iter().find_map(|name| {
+            if *name == crate::sym!("Distribution::Path") {
+                Some(PATH)
+            } else if *name == crate::sym!("Distribution::Hash") {
+                Some(HASH)
+            } else {
+                None
+            }
+        })
+    }
+}
+

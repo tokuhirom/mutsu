@@ -1103,6 +1103,7 @@ mod atomic_target;
 pub(crate) mod begin_use;
 mod bind_ternary;
 mod block_imported_vars;
+mod block_lexical_routines;
 mod block_lexical_types;
 mod block_lexsubs;
 mod block_operator_sets;
@@ -1363,6 +1364,12 @@ pub(crate) struct Compiler {
     /// for the closures nested in it, as `(local_scopes depth, name)`; see
     /// `block_lexsubs.rs` (ADR-12529 phase 2).
     block_lexsub_decls: Vec<(usize, Symbol)>,
+    /// Mainline blocks whose routines may be block-lexical frame lexicals,
+    /// innermost last (ADR-20766, `block_lexical_routines.rs`).
+    block_lex_marks: Vec<block_lexical_routines::BlockLexMark>,
+    /// The `local_scopes` levels of the scopes pushed for a desugar that owns
+    /// no declarations (`push_dynamic_scope_lexical`'s `owns_decls`).
+    decl_transparent_levels: Vec<usize>,
     /// Sub declaration plans (by decl index) whose static view
     /// (`CompiledSubDeclPlan::static_view_slots`) is baked when the scope at
     /// the given depth closes (ADR-12529 amendment A1 (b)).
@@ -2445,6 +2452,8 @@ impl Compiler {
             scope_routine_decls: Vec::new(),
             inherited_scope_routine_decls: Vec::new(),
             block_lexsub_decls: Vec::new(),
+            block_lex_marks: Vec::new(),
+            decl_transparent_levels: Vec::new(),
             static_view_pending: Vec::new(),
             enclosing_lexsubs: Vec::new(),
             block_lexical_type_decls: Vec::new(),
@@ -4130,6 +4139,7 @@ impl Compiler {
         };
         let frame = std::rc::Rc::unwrap_or_clone(frame);
         let depth = self.local_scopes.len();
+        self.finish_block_lexical_routines(depth + 1);
         // A nested block of the unit (the popped frame sat above its root).
         if !self.in_lexical_scope && depth > self.unit_root_scope {
             self.unit_block_lexicals.extend(frame.keys().cloned());
@@ -6231,9 +6241,13 @@ impl Compiler {
     /// before the statement itself) can already assign it, and the later
     /// declaration statement must not reset what the phaser stored
     /// (`{ my $f; ENTER { $f = 1 }; say $f }` prints 1).
-    pub(super) fn is_bare_enter_hoistable_decl(stmt: &Stmt) -> bool {
-        matches!(
-            stmt,
+    ///
+    /// So is a `&name` constant whose value the parse fixed (`Expr::Literal`),
+    /// which a slang's `statement` action merges into the scope: rakudo binds
+    /// it before the block runs, so its `ENTER` phaser can call it (ADR-21813
+    /// §2.3). Declaring it first runs nothing.
+    pub(super) fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
+        match stmt {
             Stmt::VarDecl {
                 has_initializer: false,
                 is_state: false,
@@ -6243,8 +6257,21 @@ impl Compiler {
                 where_constraint: None,
                 custom_traits,
                 ..
-            } if custom_traits.is_empty()
-        )
+            } => custom_traits.is_empty(),
+            Stmt::VarDecl {
+                constant: Some(crate::ast::ConstantSigil::Code),
+                expr: Expr::Literal(_),
+                type_constraint: None,
+                is_state: false,
+                is_our: false,
+                is_export: false,
+                bind: None,
+                where_constraint: None,
+                custom_traits,
+                ..
+            } => custom_traits.is_empty(),
+            _ => false,
+        }
     }
 
     pub(super) fn compile_phaser_block_scope(&mut self, stmts: &[Stmt], mode: PhaserBlockResult) {
@@ -6288,7 +6315,7 @@ impl Compiler {
         );
         // The block's plain declarations come into existence before its ENTER
         // phasers run (the phasers may assign them); see
-        // `is_bare_enter_hoistable_decl`.
+        // `is_enter_hoistable_decl`.
         let has_enter = stmts.iter().any(|s| {
             matches!(
                 s,
@@ -6299,10 +6326,7 @@ impl Compiler {
             )
         });
         if has_enter {
-            for s in stmts
-                .iter()
-                .filter(|s| Self::is_bare_enter_hoistable_decl(s))
-            {
+            for s in stmts.iter().filter(|s| Self::is_enter_hoistable_decl(s)) {
                 self.compile_stmt(s);
             }
         }
@@ -6356,7 +6380,7 @@ impl Compiler {
         let mut raw_tail = false;
         let body_stmts: Vec<&Stmt> = stmts
             .iter()
-            .filter(|s| !(has_enter && Self::is_bare_enter_hoistable_decl(s)))
+            .filter(|s| !(has_enter && Self::is_enter_hoistable_decl(s)))
             .filter(|s| {
                 !matches!(
                     s,

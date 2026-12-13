@@ -1638,14 +1638,20 @@ impl Interpreter {
         // Recorded under the package the FIRST run installed it in, which is
         // not this one's when the role body re-runs for a caller's package, so
         // the whole table is asked; only reached when a conflict would be raised.
+        // The hoisted twin of this declaration registered under its own
+        // fingerprint when this run resolved a type alias the hoist pass
+        // could not see (#21926); its install is this declaration's too.
         let same_site_reexecution = || {
             !multi
-                && site_fingerprint.is_some_and(|site_fp| {
-                    self.dispatch
-                        .registered_fn_fingerprints
-                        .values()
-                        .any(|(fp, _)| *fp == site_fp)
-                })
+                && [site_fingerprint, pass.hoisted_twin]
+                    .into_iter()
+                    .flatten()
+                    .any(|site_fp| {
+                        self.dispatch
+                            .registered_fn_fingerprints
+                            .values()
+                            .any(|(fp, _)| *fp == site_fp)
+                    })
         };
         // A sub declared inside `EVAL` is lexically scoped to that EVAL and its
         // registry is restored afterwards, so it may shadow an `&name` that

@@ -50,7 +50,7 @@ pub(super) fn named_routine_call(
 // Cost: O(n), n = identifier length.
 pub(super) fn written_variable(sigil: &str, name: &str) -> RakuAstNode {
     // The user lexical `$self` is keyed `"$self"` (ADR-0061); it reads `$self`.
-    let name = if sigil == "$" && name == crate::env::LEX_SELF {
+    let name = if sigil == "$" && name == crate::env_key_names::LEX_SELF {
         "self"
     } else {
         name

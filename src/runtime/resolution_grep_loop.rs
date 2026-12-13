@@ -247,7 +247,11 @@ impl Interpreter {
                 // carries only bytecode — the compile-the-AST fast path below
                 // would evaluate an empty predicate; run the real call path.
                     || (data.body.is_empty() && data.compiled_routine.is_some())
-                    || super::resolution_map_grep::sub_reads_block_var(&data));
+                    || super::resolution_map_grep::sub_reads_block_var(&data)
+                    // A `sub` callback's `return` ends that call (routine
+                    // semantics); run inline, a `return False` escaped the
+                    // enclosing routine (Test::Fuzz's type generator).
+                    || super::resolution_map_grep::callback_is_routine(&data));
             if needs_full_binding {
                 if let Some(feed) = feed.take() {
                     list_items = feed.window(1);

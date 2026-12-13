@@ -143,6 +143,10 @@ pub(crate) const BUILTIN_INHERITABLE_TYPES: &[&str] = &[
     "CompUnit::DependencySpecification",
     "CompUnit::Repository::FileSystem",
     "CompUnit::Repository::Installation",
+    // A user distribution class subclasses these (CompUnit::Repository::Lib's
+    // `class Distribution::Lib is Distribution::Path`, #21914).
+    "Distribution::Hash",
+    "Distribution::Path",
     "CX::Return",
     "CX::Warn",
     "ComplexStr",
@@ -538,6 +542,7 @@ impl Interpreter {
             body_plan,
             is_hoisted_shell,
             false,
+            traits_ran_in_shell,
         )?;
         // `also is Parent` applies at its position in the BODY, so its parent
         // is resolved here -- after the body has had its chance to introduce

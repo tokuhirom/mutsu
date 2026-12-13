@@ -65,6 +65,15 @@ impl Interpreter {
             // `list` is the one-item list of itself, so `.hash` dies with
             // the odd-number-of-elements error. Only for a class whose
             // whole MRO is user-declared: a builtin ancestor owns its `hash`.
+            // `my % = self` fills the hash from `self.iterator`: a class
+            // that declares its own `iterator` (JsonC's `JSON-A does
+            // Iterable`) answers its pairs.
+            if method == "hash" && self.has_user_method(&cn, "iterator") {
+                let seq = self.call_method_with_values(target.clone(), "Seq", Vec::new())?;
+                return self
+                    .call_method_with_values(seq, "hash", Vec::new())
+                    .map(Some);
+            }
             if method == "hash" && self.is_plain_user_class(&cn) {
                 let one = Value::array(vec![target.clone()]);
                 return self

@@ -76,10 +76,10 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
     /// The statement the parser returns next is the replay a parse-time
     /// `BEGIN` left for the prologue, which is no prologue effect of its own.
-    static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(super) static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// A `BEGIN` nested in the top-level statement being parsed ran at parse
     /// time, leaving its replay inside the statement (ADR-20166).
-    static NESTED_REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(super) static NESTED_REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// A `DOC BEGIN` is parsed as a phaser before its `DOC` wrapper is built;
     /// it must not run through the ordinary parse-time loader.
     static DOC_PHASER_PARSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

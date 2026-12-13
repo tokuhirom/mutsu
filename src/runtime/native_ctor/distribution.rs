@@ -121,8 +121,14 @@ impl Interpreter {
                                 auth_matcher = Some(value.clone());
                             }
                         }
-                        "version-matcher" => version_matcher = Some(as_version(value)),
-                        "api-matcher" => api_matcher = Some(as_version(value)),
+                        // `True` is the default matcher (it matches any
+                        // version), as an omitted one is.
+                        "version-matcher" if !matches!(value.view(), ValueView::Bool(true)) => {
+                            version_matcher = Some(as_version(value))
+                        }
+                        "api-matcher" if !matches!(value.view(), ValueView::Bool(true)) => {
+                            api_matcher = Some(as_version(value))
+                        }
                         _ => {}
                     }
                 }
@@ -215,6 +221,40 @@ impl Interpreter {
                 Symbol::intern("Distribution::Hash"),
                 attrs,
             ))
+    }
+
+    /// `CompUnit::Repository::Distribution.new($dist, :repo, :dist-id,
+    /// :repo-name)` (or `:dist($dist)`): rakudo's wrapper a repository hands
+    /// out for a distribution object, any class doing `Distribution` (a
+    /// repository of the program's own builds one over its own distribution
+    /// class). It keeps `$dist` for `content` and `prefix` and its `meta`,
+    /// read once here as rakudo's `TWEAK` does.
+    // Cost: O(a) plus one `.meta` call, a = arguments.
+    pub(super) fn ctor_compunit_repository_distribution(
+        &mut self,
+        c: &CtorCall<'_>,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let mut attrs = HashMap::new();
+        let mut dist = None;
+        for arg in &args {
+            match arg.view() {
+                ValueView::Pair(key, value) => match key.as_str() {
+                    "dist" => dist = Some(value.clone()),
+                    "repo" | "dist-id" | "repo-name" => {
+                        attrs.insert(key.to_string(), value.clone());
+                    }
+                    _ => {}
+                },
+                _ => dist = Some(arg.clone()),
+            }
+        }
+        if let Some(dist) = dist {
+            let meta = self.call_method_with_values(dist.clone(), "meta", Vec::new())?;
+            attrs.insert("meta".to_string(), meta);
+            attrs.insert("dist".to_string(), dist);
+        }
+        Ok(Value::make_instance(c.class_name, attrs))
     }
 
     /// The state an instance of a user subclass of a repository class holds

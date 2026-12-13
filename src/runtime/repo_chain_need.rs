@@ -204,6 +204,13 @@ impl Interpreter {
         {
             return Ok(());
         }
+        // A unit `CompUnit::Loader` ran (a repository that reads its sources
+        // itself, from an archive say): it has declared what it declares.
+        if Self::compunit_over_loaded_source(answer) {
+            crate::runtime::cow_table_mut(&mut self.module.world.loaded_modules.write_guard())
+                .insert(module.to_string());
+            return Ok(());
+        }
         let link = match repo.view() {
             ValueView::Instance { class_name, .. } => class_name.resolve(),
             _ => "A user repository".to_string(),
@@ -237,6 +244,22 @@ impl Interpreter {
         for name in &names {
             cur_repo.pending_global_symbols.remove(name);
         }
+    }
+
+    /// Whether `compunit`'s handle is one `CompUnit::Loader` built over a
+    /// unit it ran here.
+    // Cost: O(1).
+    fn compunit_over_loaded_source(compunit: &Value) -> bool {
+        let ValueView::Instance { attributes, .. } = compunit.view() else {
+            return false;
+        };
+        let Some(handle) = attributes.as_map().get("handle").map(Value::deref_container) else {
+            return false;
+        };
+        matches!(handle.view(), ValueView::Instance { attributes, .. }
+            if attributes.as_map().contains_key(
+                super::class_methods_loader::LOADED_SOURCE_HANDLE_ATTR,
+            ))
     }
 
     /// The stash of a `CompUnit` whose handle a repository built over it
