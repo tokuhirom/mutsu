@@ -229,27 +229,65 @@ coroutine stays on the thread that started it (its **owner**), and a pull from a
 a **resume request** to the owner:
 
 1. The requesting thread posts the request (the gather's id and the pull's limit) on the owner's
-   request queue and blocks on its reply through the GC's blocking choke point (`gc::wait_until`),
-   like any other mutsu wait. The puller's dynamic scope travels with the request (§2.4), as values.
-2. The owner serves its queue wherever it can run code:
-   - at the blocking choke points (`gc::block_quiescent`, `gc::wait_until`), which every mutsu wait
-     goes through (`await`, a channel receive, `sleep`, a join, a lock), the same places where a
-     blocked worker already helps run queued tasks (ADR-0123 §7);
-   - at the VM's safe points (statement boundaries), when it is running code;
-   - in a pool worker's idle loop.
-3. The owner resumes the coroutine, which runs on the owner's thread until the next yield, and
+   request queue and blocks on its reply in `gc::wait_until`, like any other mutsu wait. The
+   puller's dynamic scope travels with the request (§2.4), as values.
+2. The owner serves its queue only at points where running a resumed body cannot break what the
+   owner is in the middle of:
+   - **inside `gc::wait_until`**, the condvar wait that `await`, a channel receive and a lock
+     acquisition go through, which already re-checks its condition every 10 ms and is where a
+     blocked worker helps run queued tasks (ADR-0123 §7). A request wakes the waiter. It serves the
+     request between two checks, then goes back to waiting;
+   - in a pool worker's **idle loop**, before it parks.
+
+   `gc::block_quiescent` is not a serving point. It runs one blocking OS operation (a join, a
+   `sleep`) with the thread counted quiescent, and that operation cannot be interrupted to run
+   code. Running Raku code there would also mean mutating the `Gc` graph while counted quiescent,
+   so it would first have to leave quiescence through the checked protocol and re-enter it after.
+   Rather than add that, a request to an owner inside `block_quiescent` waits until the operation
+   returns: a `sleep` delays it, and a join is covered by the deadlock scope below. The slice lists
+   the `block_quiescent` sites that wait on another Raku thread and moves them to `wait_until` where
+   that is needed to serve.
+3. Even at a serving point, the owner defers the request while it **holds a Raku lock** (the
+   per-thread hold count in `native_methods::thread_lock_count`) or is **inside a supply/react
+   serialization section**. A Raku `Lock` is re-entrant per OS thread, so a body resumed on the
+   owner while the owner holds a lock would enter the owner's critical section as if it were the
+   owner. Serving only with no lock held keeps mutual exclusion.
+4. The owner resumes the coroutine, which runs on the owner's thread until the next yield, and
    sends back the taken values or the final `Result`. The requester then continues as if it had
    pulled itself.
+5. Each entry in the coroutine table is **idle** (parked) or **busy** (running). A request for a busy
+   gather (the owner is serving it, or the body itself is the one waiting) is not resumed. It stays
+   queued until the entry is idle again. A serving point inside a resumed body can serve another
+   request, so serving nests. The stack floor and every other switch-scoped thread-local (§2.10)
+   are saved and restored in LIFO order, one save per resume.
+
+Statement boundaries were considered as a third serving point, so that a busy owner that never
+waits would not starve a requester. They are left out. A statement boundary can sit inside a
+critical section or a serialized section, so it would need the same checks as point 3 on every
+statement, for a case (an owner busy for a long time without ever waiting, while another thread
+reads its gather) that only delays the requester and does not deadlock it.
 
 A pool worker that owns a parked coroutine does not exit after its idle grace period, so an owner
 never disappears under a parked gather. When the last parked coroutine it owns is dropped or
 finished, the worker may exit again.
 
-The case this cannot serve is an owner blocked outside mutsu's choke points, in a native call
-(NativeCall) that waits for the requester. Then the two threads deadlock. Today such a pull
-would run the body on the requester. That narrow case is recorded in `docs/rakudo-divergences.md`
-when the slice lands, and it needs the user's approval before then. A gather in snapshot mode is
-not affected: it moves between threads as before.
+The cases this cannot serve are an owner that waits for the requester without reaching a serving
+point:
+
+- inside a native call (NativeCall);
+- inside a `block_quiescent` operation that waits on the requester (a join);
+- while holding a Raku lock (point 3) or inside a serialized supply section.
+
+Then the two threads deadlock. Today such a pull runs the body on the requester. These cases are
+recorded in `docs/rakudo-divergences.md` when the slice lands, and they need the user's approval
+before then. Two threads that read each other's parked gathers while both wait in `wait_until` do
+not deadlock: each serves the other's request at its own wait. The slice tests that.
+
+A body resumed for a requester runs on the owner's thread, so `$*THREAD` in the body (and in a
+callee it resumes) is the owner's thread. rakudo runs a continuation on the thread that resumes
+it, so there it is the requester's. This is recorded as a divergence too, needing the same
+approval. A gather in snapshot mode is not affected by any of this: it moves between threads as
+before.
 
 ### 2.9 Miri
 
@@ -258,6 +296,25 @@ The required `miri` job runs the `gc::` tests with `--no-default-features --feat
 the coroutine. Its soundness rests on `corosensei`'s own API and a `security-audit` pass on the
 slice that adds it. Because §2.2 shares no `&mut` across a switch, no mutsu code depends on an
 aliasing argument that Miri would have to check.
+
+### 2.10 Thread-locals
+
+mutsu has about 250 `thread_local!` statics. A switch moves execution between the body and the
+puller on the same thread, so each one has to be classified before the slice lands:
+
+- **Caches and interning tables** (memo maps, symbol and key tables, encode tables). A body and its
+  puller may share them, as two calls on one thread do. Nothing is saved.
+- **Thread identity** (`MUTSU_THREAD_ID`, the interpreter-thread registration, the lock hold count
+  and lock re-entry map). These describe the OS thread, and the body runs on it, so they are not
+  swapped. The lock state is why point 3 of §2.8 defers a request while a lock is held.
+- **Execution-scoped state** (the stack floor and segment count of §2.3, depth counters, the
+  current source line, the current unit source, in-progress and re-entry guards, held container
+  stripes and read cells). These describe the code that is running now. Each switch saves the
+  current values and installs the target's, in LIFO order.
+
+The slice adds one registry of switch-scoped thread-locals, which the switch walks, and a
+`make checks` ratchet that fails on a new `thread_local!` that is not classified in a list file, so
+that a later thread-local cannot silently leak between a body and its puller.
 
 ## 3. Consequences
 
@@ -269,7 +326,8 @@ aliasing argument that Miri would have to check.
 - The first slice's tests pin the three programs of §1.1 and the dynamic lookup of §1.3, both for a
   take in the body of a stackful gather and for a take in a callee. They also pin the `LEAVE`
   behavior and the `last` of §2.5, a gather started on a worker and read further on the main thread
-  (§2.8), and dropping a parked gather from another thread.
+  (§2.8), two threads reading each other's parked gathers without deadlock, a request deferred
+  while the owner holds a `Lock`, and dropping a parked gather from another thread.
 - Stack memory: each parked stackful gather holds one pooled stack, reserved with guard pages. Only
   the touched pages are committed.
 - **Known limit: a cycle through a parked stack leaks.** The cycle collector does not trace a
