@@ -10,7 +10,8 @@ body first and the trait once per iteration.
 
 The nested shell now runs the attribute traits when their handlers are in
 scope at compile time, before it runs the role bodies. The in-place
-registration does not dispatch them again: it reads CORE's effects (`is rw`
+registration does not dispatch them again. It reads CORE's effects (`is rw`
 and friends that a handler re-dispatched to) off the attribute's stored
-meta-object, and queues the `compose` hooks the traits mixed in, which run at
-the real declaration like a class trait's HOW hook (#21944).
+meta-object, adds again the methods the traits added through the MOP, and
+queues the `compose` hooks the traits mixed in, which run at the real
+declaration like a class trait's HOW hook (#21944).

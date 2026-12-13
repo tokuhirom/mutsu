@@ -9,8 +9,20 @@
 //! did instead of running them again.
 
 use super::attribute_core_traits::AttrCoreTraitEffects;
-use super::registration_class_body::ClassBodyCx;
+use super::registration_class_body::{ClassBodyCx, PendingAttrCompose};
 use super::*;
+
+/// What the traits of one attribute left for its class when a nested
+/// declaration's shell ran them (see `Registry::nested_shell_attr_traits`).
+#[derive(Clone, Default)]
+pub(crate) struct ShellAttrTraits {
+    /// The `compose` hooks the traits mixed in, held for the real
+    /// declaration.
+    composes: Vec<PendingAttrCompose>,
+    /// The methods the traits added through the MOP (`^add_method`,
+    /// `^add_multi_method`), in the order they were added.
+    methods: Vec<(Symbol, MethodDef)>,
+}
 
 impl Interpreter {
     /// Run the traits of one class-body attribute, or reuse the run of the
@@ -18,13 +30,15 @@ impl Interpreter {
     ///
     /// The shell of a nested declaration runs them when every one of them has
     /// a handler in scope at compile time, and records the `compose` hooks
-    /// they queued in `Registry::nested_shell_attr_traits` instead of running
-    /// them. The in-place registration of that declaration then queues those
-    /// hooks for the class it builds and reads CORE's effects off the
+    /// they queued (instead of running them) and the methods they added in
+    /// `Registry::nested_shell_attr_traits`. The in-place registration of that
+    /// declaration, which starts the class's methods afresh, then queues those
+    /// hooks, adds those methods again and reads CORE's effects off the
     /// attribute's stored meta-object, without dispatching any trait again. An attribute the
     /// shell left alone (a handler declared later than the shell runs) has
     /// its traits run in place, as before.
-    // Cost: O(t) handler lookups plus the handlers, t = the attribute's traits.
+    // Cost: O(t + m) plus the handlers, t = the attribute's traits, m = the
+    // class's user method rows (a shell compares them before and after).
     pub(super) fn apply_attribute_traits_once(
         &mut self,
         cx: &mut ClassBodyCx<'_>,
@@ -37,9 +51,13 @@ impl Interpreter {
         let key = (cx.name.to_string(), attr_name.to_string());
         if cx.traits_ran_in_shell
             && !cx.is_hoisted_shell.is_shell()
-            && let Some(composes) = self.registry().nested_shell_attr_traits.get(&key).cloned()
+            && let Some(left) = self.registry().nested_shell_attr_traits.get(&key).cloned()
         {
-            cx.pending_attr_composes.extend(composes);
+            cx.pending_attr_composes.extend(left.composes);
+            let owner = Symbol::intern(cx.name);
+            for (name, def) in left.methods {
+                self.registry_mut().push_user_method(owner, name, def);
+            }
             return Ok(self
                 .registry()
                 .class_attribute_trait_objects
@@ -54,15 +72,31 @@ impl Interpreter {
             return Ok(AttrCoreTraitEffects::default());
         }
         let queued_before = cx.pending_attr_composes.len();
+        let owner = Symbol::intern(cx.name);
+        let methods_before: HashMap<Symbol, usize> = self
+            .registry()
+            .user_method_rows_for_owner(owner)
+            .into_iter()
+            .map(|(name, defs)| (name, defs.len()))
+            .collect();
         let effects =
             self.apply_attribute_traits(decl, attr_name, cx.name, &mut cx.pending_attr_composes)?;
+        let methods = self
+            .registry()
+            .user_method_rows_for_owner(owner)
+            .into_iter()
+            .flat_map(|(name, defs)| {
+                let known = methods_before.get(&name).copied().unwrap_or(0);
+                defs.into_iter().skip(known).map(move |def| (name, def))
+            })
+            .collect();
         // The hooks run at the real declaration, as a class trait's HOW
         // `compose` hook does: the in-place registration rebuilds the class's
         // methods, so a method a hook adds in the shell would not survive.
         let composes = cx.pending_attr_composes.split_off(queued_before);
         self.registry_mut()
             .nested_shell_attr_traits
-            .insert(key, composes);
+            .insert(key, ShellAttrTraits { composes, methods });
         Ok(effects)
     }
 

@@ -12,7 +12,7 @@ mod role_body_sub_traits;
 mod registration_class_body;
 mod registration_class_body_aliases;
 mod registration_class_body_attr;
-mod registration_class_body_attr_shell;
+pub(crate) mod registration_class_body_attr_shell;
 mod registration_class_body_does;
 mod registration_class_body_exit;
 mod registration_class_body_reentry;

@@ -2,7 +2,7 @@ use lib 't/lib';
 use Test;
 use NestedOrdRole;
 
-plan 3;
+plan 4;
 
 # A class declared inside code is composed once, at compile time: its
 # attribute traits run first, then the bodies of the roles it does, and the
@@ -34,3 +34,14 @@ for ^2 {
     @hi.push: E.new.hello;
 }
 is @hi.join(','), 'hi,hi', "a trait's HOW compose hook adds its method on every entry";
+
+multi sub trait_mod:<is>(Attribute $a, :$shout!) {
+    my $name = $a.name.substr(2);
+    $a.package.^add_method("{$name}-loud", method { self."$name"().uc });
+}
+my @loud;
+for ^2 {
+    class F { has $.word is shout; }
+    @loud.push: F.new(word => 'hey').word-loud;
+}
+is @loud.join(','), 'HEY,HEY', 'a method a trait added through the MOP is there on every entry';
