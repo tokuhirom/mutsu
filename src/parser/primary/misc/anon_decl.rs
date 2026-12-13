@@ -373,6 +373,34 @@ pub(crate) fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
 /// a postfix follows the closing brace (`role R { … }.^name`), which the
 /// statement parser declines for exactly that reason.
 pub(crate) fn anon_role_expr(input: &str) -> PResult<'_, Expr> {
+    anon_role_expr_scoped(input, false)
+}
+
+/// [`anon_role_expr`] for a `my role ...` term: a named role declared with
+/// `my` is lexical, as at statement position.
+pub(crate) fn anon_role_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr> {
+    // A named role takes the statement parser's full header — traits
+    // (`role R is tr { ... }.new`), `does`, adverbs — with the trailing
+    // postfix left to the caller (#22065).
+    if let Some(after) = keyword("role", input)
+        && let Ok((after, _)) = ws1(after)
+        && after.starts_with(crate::parser::helpers::is_raku_identifier_start)
+    {
+        match crate::parser::stmt::class::role_decl_term(input) {
+            Ok((rest, mut stmt)) => {
+                if let Stmt::RoleDecl {
+                    is_lexical: lexical,
+                    ..
+                } = &mut stmt
+                {
+                    *lexical = is_lexical;
+                }
+                return Ok((rest, Expr::DoStmt(Box::new(stmt))));
+            }
+            Err(err) if err.is_fatal() => return Err(err),
+            Err(_) => {}
+        }
+    }
     let rest = keyword("role", input).ok_or_else(|| PError::expected("anonymous role"))?;
     let (rest, _) = ws(rest)?;
     // Accept optional `::` (null name) before the block
@@ -418,7 +446,7 @@ pub(crate) fn anon_role_expr(input: &str) -> PResult<'_, Expr> {
             export_tags: Vec::new(),
             body,
             is_rw: false,
-            is_lexical: false,
+            is_lexical,
             language_version: crate::parser::current_language_version(),
             custom_traits: Vec::new(),
             decl_id: crate::ast::next_class_decl_id(),

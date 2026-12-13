@@ -33,7 +33,7 @@
 //! makes for a `Nil` or a container. Anything else declines, and the caller
 //! takes the untyped entry.
 
-use super::vm_closure_light_def_bind::light_def_arg_is_plain_value;
+use super::vm_closure_light_def_bind::{light_def_arg_is_object, light_def_arg_is_plain_value};
 use super::*;
 use crate::light_closure_shape::LightClosureShape;
 use crate::value::LightCallLegacy;
@@ -334,12 +334,17 @@ impl Interpreter {
             // reads, and the body assigns nothing. An `is raw` parameter
             // aliases the variable itself, which a callee the body reaches
             // (a user `infix:<+>`) could write between two reads.
+            // An instance or a type object binds as well when the parameter
+            // checks no implicit `Any` (a block's), as `self` handed to a
+            // pointy block does.
             LightBind::Def(params) => {
-                args.iter().all(light_def_arg_is_plain_value)
-                    && !(sources_any
-                        && params
-                            .iter()
-                            .any(|p| p.bind() == crate::vm::ScalarParamBind::Keep))
+                params.iter().zip(args).all(|(p, a)| {
+                    light_def_arg_is_plain_value(a)
+                        || (!p.implicit_any() && light_def_arg_is_object(a))
+                }) && !(sources_any
+                    && params
+                        .iter()
+                        .any(|p| p.bind() == crate::vm::ScalarParamBind::Keep))
             }
             // A placeholder takes the general binder's `ParamDef` path, as
             // a plain `$` parameter does above (a block's `Mu` parameter, so
