@@ -459,6 +459,28 @@ impl Interpreter {
     /// handed back a container (ADR-0059) and `value` is stored through it, or
     /// it handed back a plain value and the assignment is `X::Assignment::RO`
     /// with Rakudo's `Cannot modify an immutable <Type> (<value>)` wording.
+    /// Whether `value` is a non-empty `List` (not a real `Array`) every
+    /// element of which is a container a store can write through.
+    // Cost: O(k), k = elements.
+    pub(crate) fn is_list_of_containers(value: &Value) -> bool {
+        match value.view() {
+            ValueView::Array(items, kind)
+                if !kind.is_real_array() && kind != crate::value::ArrayKind::Shaped =>
+            {
+                !items.is_empty()
+                    && items.iter().all(|v| {
+                        matches!(
+                            v.view(),
+                            ValueView::ContainerRef(_)
+                                | ValueView::Proxy { .. }
+                                | ValueView::HashEntryRef { .. }
+                        )
+                    })
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn assign_through_rw_result(
         &mut self,
         result: Value,
@@ -470,8 +492,16 @@ impl Interpreter {
         if let Some(stored) = self.store_into_quanthash_lvalue(&result, value.clone()) {
             return stored;
         }
-        if let Some(stored) = self.store_into_aggregate_lvalue(&result, value) {
+        if let Some(stored) = self.store_into_aggregate_lvalue(&result, value.clone()) {
             return Ok(stored);
+        }
+        // A `List` of containers (an `is raw` routine's `(x, y)` tail, or the
+        // `nqp::p6bindattrinvres(nqp::create(List), List, '$!reified', $buf)`
+        // a postcircumfix builds from `AT-KEY` containers) is a list
+        // assignment into each element: rakudo's `List.STORE`
+        // (Rakudo::Slippy::Semilist's `%h{||@a} = 42`, #21875).
+        if Self::is_list_of_containers(&result) {
+            return self.assign_to_expression_value(result, value);
         }
         // Rakudo renders the refused value with `.gist`, so a `Pair` reads
         // `a => hash` rather than its tab-joined string coercion (`a\thash`),

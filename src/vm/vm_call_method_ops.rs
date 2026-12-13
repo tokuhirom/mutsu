@@ -675,6 +675,16 @@ impl Interpreter {
         // Rakudo's method reads it (ADR-11678 §8.3).
         let mut args = self.method_gather_args(&target, method, args)?;
         self.coerce_assoc_key_arg(&target, method, &mut args)?;
+        // `.AT-KEY(k)` on a missing element's vivification token extends the
+        // token instead of reading `Any` (`deferred_token_at_key`, #21875).
+        if method == "AT-KEY"
+            && modifier_idx.is_none()
+            && let [key] = args.as_slice()
+            && let Some(deeper) = Self::deferred_token_at_key(&target, key)
+        {
+            self.stack.push(deeper);
+            return Ok(());
+        }
         // A raw `VMArray`/`VMHash` has no methods (ADR-12666).
         if crate::runtime::boot_collection::is_boot_collection_invocant(&target)
             && let Some(result) = Interpreter::vm_collection_method(&target, method)
