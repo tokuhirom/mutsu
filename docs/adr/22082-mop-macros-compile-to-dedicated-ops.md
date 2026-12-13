@@ -1,6 +1,6 @@
 # ADR-22082: MOP macros compile to dedicated ops, not method calls
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Relates to**: ADR-21132 (amends D6: the MOP macros are neither cascade arms nor protocol
   steps, and this ADR removes them from dispatch), ADR-11276 (built-in methods are handler rows),
   ADR-0019 (`classify_call_receiver`, the receiver step)
