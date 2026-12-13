@@ -372,6 +372,8 @@ pub(crate) mod vm_jit;
 #[cfg(feature = "jit")]
 mod vm_jit_bareword_step;
 #[cfg(feature = "jit")]
+mod vm_jit_call_count;
+#[cfg(feature = "jit")]
 mod vm_jit_compile;
 #[cfg(feature = "jit")]
 mod vm_jit_concat_step;
