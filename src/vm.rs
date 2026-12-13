@@ -651,6 +651,7 @@ mod vm_set_ops;
 mod vm_sigilless_aggregate_store;
 mod vm_sink_call;
 mod vm_sink_lazy_pipe;
+mod vm_seq_str_reify;
 mod vm_sink_pop_op;
 pub(crate) mod vm_smart_match;
 mod vm_smartmatch_numeric_literal;
