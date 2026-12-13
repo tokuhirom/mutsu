@@ -238,6 +238,11 @@ impl Interpreter {
         // Register EXPORT namespace aliases so that EXPORT::TAG::name and
         // Package::EXPORT::TAG::name resolve via normal function lookup.
         let fq_sym = crate::qualified::qualified_text(package, name);
+        // The family reads below see a deferred registration under the same
+        // base name only once it is registered (ADR-21203, #21652).
+        self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
+            fq_sym,
+        ));
         // Hoist the clone to a `let` so the read guard drops before the
         // registry_mut writes below (read->write on the same lock deadlocks).
         let def = self.routines().functions.get(&fq_sym).cloned();
