@@ -9,10 +9,15 @@
 
 rakudo has two more repository roles besides `CompUnit::Repository`:
 
-- `CompUnit::Repository::Locally`: a repository rooted at a directory. It has `$.prefix`
-  (an `IO::Path`) and private `$!abspath`/`$!WHICH`/`$!path-spec`, a `new(Str:D :$prefix)` that
-  returns one instance per class and absolute path, `Str`/`gist`/`raku`/`WHICH` multis,
-  `path-spec` (`short-id ~ '#' ~ abspath`), `source-file`, `id`, and a required `short-id`.
+- `CompUnit::Repository::Locally` (`src/core.c/CompUnit/Repository/Locally.rakumod`): a
+  repository rooted at a directory. It has `$.prefix` (`is built(:bind)`) and the public
+  `$.abspath`, `$.WHICH` and `$.path-spec` (`is built(False)`). Its `new(Any:D :$prefix)` keeps an
+  `IO::Path` prefix as given and resolves anything else with `$*SPEC.rel2abs`, returns one
+  instance per absolute path under a lock, and right after the `bless` calls `!SET-SELF`, which
+  settles `abspath`, `WHICH` and `path-spec` (`short-id ~ '#' ~ abspath`, from the `short-id`
+  the class gives). It also has `Str`/`gist`/`raku` multis, `source-file`, `id` (the SHA-1 of
+  the `path-spec`, or of `path-spec ~ ',' ~ next-repo.id` when there is a next repository) and a
+  required `short-id`.
 - `CompUnit::Repository::Installable`: does `CompUnit::Repository`, requires `install` and
   `can-install`, and provides `installed`.
 
@@ -30,9 +35,11 @@ user class to compose.
    when its source composes the role (`does CompUnit::Repository::Locally` /
    `::Installable`) and does not declare it. Composing `::Installable` also brings in the
    `CompUnit::Repository` prelude, since Installable does it.
-2. Locally's private state is derived from `$!prefix` on first use, not set in a `TWEAK`: a role
-   submethod would clash with the composing class's own `TWEAK` (Lib has one). Its instance
-   cache is keyed by class name and absolute path.
+2. The Locally prelude follows rakudo's role as written: the same public attributes and traits,
+   `new(Any:D :$prefix, *%_)` passing the rest to `bless`, the instance cache serialized with a
+   `Lock`, `!SET-SELF` called from `new` right after the `bless`, and `id` computed with
+   `nqp::sha1` exactly as rakudo does. The cache is keyed by class name and absolute path: as in
+   rakudo, two repository classes on one directory stay two objects.
 3. The built-in `FileSystem`/`Installation` repositories keep their native implementations and
    keep claiming the roles through the catalogue. They do not take the source bodies.
 
@@ -43,8 +50,10 @@ user class to compose.
 - Two implementations of Locally's behaviour exist: the native one in the built-in
   repositories and the prelude. Their observable spellings (`Str`, `gist`, `raku`, `path-spec`)
   are kept the same, and a test pins the prelude's.
-- The prelude's `id` is the `path-spec`, not rakudo's SHA-1 over it. Every known user repository
-  (Lib included) overrides `id`.
+- The role a prelude declares is the same type as the catalogue's role name: a class composed
+  in a compunit with the prelude passes a `CompUnit::Repository::Locally` constraint in a
+  compunit without it, and the built-in `$*REPO` still smartmatches the role in a compunit that
+  has the prelude. A test pins both directions.
 
 ## Alternatives
 

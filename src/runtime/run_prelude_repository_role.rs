@@ -27,30 +27,47 @@ role GLOBAL::CompUnit::Repository {
 }
 "#;
 
-/// rakudo's `CompUnit::Repository::Locally`: a repository rooted at a
-/// directory (`$.prefix`), one instance per class and absolute path, with the
-/// `Str`/`gist`/`raku`/`path-spec` spellings the built-in `FileSystem`
-/// repository answers (#21780). The private state is derived from `$!prefix`
-/// on first use rather than set by a `TWEAK`, which would clash with a
-/// composing class's own.
+/// rakudo's `CompUnit::Repository::Locally`
+/// (`src/core.c/CompUnit/Repository/Locally.rakumod`): a repository rooted
+/// at a directory (`$.prefix`), one instance per class and absolute path.
+/// `new` settles `$.abspath`, `$.WHICH` and `$.path-spec` right after the
+/// `bless`, from the `short-id` the class gives, as rakudo's `!SET-SELF`
+/// does (#21780).
 const LOCALLY_ROLE_PRELUDE: &str = r#"
 role GLOBAL::CompUnit::Repository::Locally {
-    has IO::Path $.prefix;
-    has Str $!abspath;
-    has $!WHICH;
+    use nqp;
+    has IO::Path $.prefix is built(:bind);
+    has Str $.abspath is built(False);
+    has ValueObjAt $.WHICH is built(False);
+    has Str $.path-spec is built(False);
     my %instances;
-    method new(Str:D :$prefix, *%rest) {
-        my $abspath = $*SPEC.rel2abs($prefix);
-        %instances{self.^name ~ '|' ~ $abspath} //= self.bless(:prefix($abspath.IO), |%rest)
+    my $instances-lock = Lock.new;
+    method new(Any:D :$prefix, *%_) {
+        my $abspath = $prefix ~~ IO::Path ?? $prefix.absolute !! $*SPEC.rel2abs($prefix.Str);
+        my $io = $prefix ~~ IO::Path ?? $prefix !! $abspath.IO;
+        my $key = self.^name ~ '|' ~ $abspath;
+        $instances-lock.protect: {
+            %instances{$key} //= do {
+                my $repo = self.bless(:prefix($io), |%_);
+                $repo!SET-SELF($abspath);
+                $repo
+            }
+        }
     }
-    method !abspath() { $!abspath //= $!prefix.absolute }
-    multi method Str(::?CLASS:D:) { self!abspath }
-    multi method gist(::?CLASS:D:) { self.path-spec }
-    multi method raku(::?CLASS:D:) { self.^name ~ '.new(prefix => ' ~ self!abspath.raku ~ ')' }
-    multi method WHICH(::?CLASS:D:) { $!WHICH //= ValueObjAt.new(self.^name ~ '|' ~ self!abspath) }
-    method path-spec() { self.short-id ~ '#' ~ self!abspath }
-    method source-file(Str $name --> IO::Path) { self.prefix.add($name) }
-    method id() { self.path-spec }
+    method !SET-SELF(Str:D $abspath) {
+        $!abspath = $abspath;
+        $!WHICH = ValueObjAt.new(self.^name ~ '|' ~ $abspath);
+        $!path-spec = self.short-id ~ '#' ~ $abspath;
+        self
+    }
+    multi method Str(::?CLASS:D:) { $!abspath }
+    multi method gist(::?CLASS:D:) { $!path-spec }
+    multi method raku(::?CLASS:D:) { self.^name ~ '.new(prefix => ' ~ $!abspath.raku ~ ')' }
+    method source-file(Str:D $name --> IO::Path:D) { $!prefix.add($name) }
+    method id() {
+        my $next = self.?next-repo;
+        nqp::sha1($next ?? $!path-spec ~ ',' ~ $next.id !! $!path-spec)
+    }
     method short-id() { ... }
 }
 "#;

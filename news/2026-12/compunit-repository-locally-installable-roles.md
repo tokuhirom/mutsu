@@ -8,7 +8,8 @@ mutsu knew the two names only as type names, so
 
 Both roles are Raku source preludes, the same way the `CompUnit::Repository`
 role body is provided (ADR-20604). A program or module gets them only when it
-composes them. Locally gives `$.prefix`, one instance per class and path from
-`new(:prefix)`, and the `Str`, `gist`, `raku`, `path-spec` and `source-file`
-methods. Installable does `CompUnit::Repository` and requires `install` and
-`can-install`. The decision is recorded as ADR-21780.
+composes them. Locally follows rakudo's role: `$.prefix`, the public
+`$.abspath`, `$.WHICH` and `$.path-spec` that `new(:prefix)` settles, one
+instance per class and path, `Str`, `gist`, `raku`, `source-file`, and an `id`
+that is the SHA-1 of the path-spec. Installable does `CompUnit::Repository`
+and requires `install` and `can-install`. The decision is recorded as ADR-21780.
