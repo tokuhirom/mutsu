@@ -980,7 +980,10 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Result<(), RuntimeError> {
-        if !matches!(method, "AT-POS" | "EXISTS-POS") || !Self::is_gather_seq(target) {
+        if crate::builtins::method_table::seq_prefix::prefix_call(method, args)
+            != Some(crate::builtins::method_table::seq_prefix::PrefixCall::Index)
+            || !Self::is_gather_seq(target)
+        {
             return Ok(());
         }
         let ValueView::Seq(body) = target.view() else {
@@ -1014,12 +1017,9 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Option<Value>, RuntimeError> {
         self.pull_pos_method_gather_prefix(target, method, args)?;
-        let n = match method {
-            "first" if args.is_empty() => 1,
-            _ => match Self::gather_head_bound(method, args) {
-                Some(n) => n,
-                None => return Ok(None),
-            },
+        let call = crate::builtins::method_table::seq_prefix::prefix_call(method, args);
+        let Some(n) = call.and_then(|call| call.count()) else {
+            return Ok(None);
         };
         // A Seq in a Scalar cell (`.tree`'s `$(...)`, a Seq read out of an
         // element) is taken through the cell, as `reify_or_consume_seq_target`
@@ -1062,7 +1062,15 @@ impl Interpreter {
             // `.head(n)` is a lazy Seq over the iterator: rakudo pulls nothing
             // until the result is consumed (BinaryHeap `extract(n)`).
             Some(crate::value::PrefixSource::Iterator(iterator))
-                if method == "head" && args.len() == 1 =>
+                if matches!(
+                    call,
+                    Some(
+                        crate::builtins::method_table::seq_prefix::PrefixCall::Head {
+                            lazy_result: true,
+                            ..
+                        }
+                    )
+                ) =>
             {
                 let mut attrs = std::collections::HashMap::new();
                 attrs.insert("head_src".to_string(), iterator);
@@ -1118,7 +1126,14 @@ impl Interpreter {
     /// answer, so the caller must not dispatch `head` on it a second time.
     // Cost: O(1).
     pub(crate) fn is_lazy_head_result(result: &Value, method: &str, args: &[Value]) -> bool {
-        if method != "head" || args.len() != 1 {
+        use crate::builtins::method_table::seq_prefix::{PrefixCall, prefix_call};
+        if !matches!(
+            prefix_call(method, args),
+            Some(PrefixCall::Head {
+                lazy_result: true,
+                ..
+            })
+        ) {
             return false;
         }
         let ValueView::Seq(body) = result.view() else {
@@ -1130,17 +1145,12 @@ impl Interpreter {
         )
     }
 
+    /// The count a `.head` call reads (`seq_prefix::prefix_call`), for the
+    /// lazy lanes that force only that prefix of a lazy list.
+    // Cost: O(1).
     pub(super) fn gather_head_bound(method: &str, args: &[Value]) -> Option<usize> {
-        if method != "head" {
-            return None;
-        }
-        match args {
-            [] => Some(1),
-            [v] => match v.view() {
-                ValueView::Int(n) => Some(n.max(0) as usize),
-                ValueView::Num(f) => Some((f as i64).max(0) as usize),
-                _ => None,
-            },
+        match crate::builtins::method_table::seq_prefix::prefix_call(method, args)? {
+            crate::builtins::method_table::seq_prefix::PrefixCall::Head { n, .. } => Some(n),
             _ => None,
         }
     }

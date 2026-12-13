@@ -78,6 +78,7 @@ pub(crate) mod rakuast_reflection;
 pub(crate) mod receiver_step;
 mod row;
 pub(crate) mod scalars;
+pub(crate) mod seq_prefix;
 pub(crate) mod seq_touch;
 mod seq_touch_late;
 mod table;
