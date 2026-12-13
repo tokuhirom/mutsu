@@ -111,6 +111,8 @@ SYNTAX = [
     # The parse-time execution seams; they become the `ParseHost` trait
     # (ADR-21905 D6), which the syntax crate defines.
     "compile_time_loader", "slang_link", "slang_replay",
+    # Env-key spelling classifiers, moved below `env` (ADR-21905 slice 2).
+    "env_key_names",
 ]
 # lib.rs re-exports of modules outside SYNTAX, reachable as `crate::<Name>`.
 OUTSIDE_REEXPORTS = [

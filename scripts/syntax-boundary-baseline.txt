@@ -5,11 +5,11 @@
 # Re-cut with
 #   scripts/check-layer-deps.py --update
 
-src/ast.rs                                                     25
+src/ast.rs                                                     23
 src/ast/anon_state.rs                                           2
 src/ast/atomic_op.rs                                            1
 src/ast/fingerprint_tests.rs                                    1
-src/ast/lvalue.rs                                               3
+src/ast/lvalue.rs                                               2
 src/ast/method_assign_decl.rs                                   2
 src/ast/package_header.rs                                       1
 src/ast/parsed.rs                                               2
@@ -39,7 +39,7 @@ src/parser/expr/precedence/custom_infix.rs                      1
 src/parser/expr/precedence/list_infix.rs                        2
 src/parser/expr/precedence_meta_ops/arith.rs                    1
 src/parser/expr/precedence_meta_ops/infix_term.rs               1
-src/parser/expr/precedence_meta_ops/meta_bracket.rs             7
+src/parser/expr/precedence_meta_ops/meta_bracket.rs             6
 src/parser/expr/tests.rs                                        1
 src/parser/expr/tests_errors.rs                                 2
 src/parser/expr/tests_postfix.rs                                1
@@ -59,7 +59,6 @@ src/parser/primary/container/paren.rs                           1
 src/parser/primary/container/sigil_context.rs                   1
 src/parser/primary/hexfloat.rs                                  1
 src/parser/primary/ident/anon_regex.rs                          1
-src/parser/primary/ident/anon_sub.rs                            2
 src/parser/primary/ident/circumfix.rs                           1
 src/parser/primary/ident/identifier_call.rs                     2
 src/parser/primary/ident/listop.rs                              1
@@ -70,7 +69,6 @@ src/parser/primary/misc/anon_decl.rs                            2
 src/parser/primary/misc/colonpair.rs                            4
 src/parser/primary/misc/hash.rs                                 1
 src/parser/primary/misc/lambda.rs                               2
-src/parser/primary/misc/reduction.rs                            1
 src/parser/primary/mod.rs                                       1
 src/parser/primary/number.rs                                   10
 src/parser/primary/quote_adverbs.rs                             1
@@ -86,7 +84,7 @@ src/parser/primary/string/quotewords.rs                         1
 src/parser/primary/var/scalar.rs                                1
 src/parser/primary/var/sigil_vars.rs                            5
 src/parser/sink_describe.rs                                     2
-src/parser/sink_warn.rs                                         3
+src/parser/sink_warn.rs                                         1
 src/parser/stmt/args.rs                                         1
 src/parser/stmt/assign.rs                                       1
 src/parser/stmt/class/attr_checks.rs                            1
@@ -115,7 +113,7 @@ src/parser/stmt/decl/my_decl_assign.rs                          2
 src/parser/stmt/decl/my_decl_dispatch.rs                        1
 src/parser/stmt/decl/my_decl_helpers.rs                         1
 src/parser/stmt/decl/use_decl.rs                                3
-src/parser/stmt/idents.rs                                       3
+src/parser/stmt/idents.rs                                       2
 src/parser/stmt/modifier.rs                                     5
 src/parser/stmt/simple.rs                                       3
 src/parser/stmt/simple/begin_at_parse.rs                       25
@@ -181,7 +179,7 @@ src/rakuast/begin_ran_view.rs                                   1
 src/rakuast/block_queries.rs                                    5
 src/rakuast/call_origins.rs                                     1
 src/rakuast/capture_term.rs                                     1
-src/rakuast/carried.rs                                          2
+src/rakuast/carried.rs                                          1
 src/rakuast/chain.rs                                            1
 src/rakuast/class_constructor.rs                                1
 src/rakuast/cli_uses.rs                                         1
@@ -260,7 +258,7 @@ src/rakuast/literal_queries.rs                                  2
 src/rakuast/literalize.rs                                       2
 src/rakuast/loop_bind.rs                                        3
 src/rakuast/loop_step.rs                                        1
-src/rakuast/lower.rs                                            5
+src/rakuast/lower.rs                                            2
 src/rakuast/match_vars.rs                                       3
 src/rakuast/meta_infix.rs                                       1
 src/rakuast/method_assign_decl.rs                               1
@@ -328,7 +326,7 @@ src/rakuast/regex_symbolic_origins.rs                           1
 src/rakuast/regex_variable_alias.rs                             1
 src/rakuast/regex_view.rs                                       1
 src/rakuast/render.rs                                           5
-src/rakuast/resolve.rs                                          2
+src/rakuast/resolve.rs                                          1
 src/rakuast/resolve/dispatcher.rs                               1
 src/rakuast/resolve/regex_lookup.rs                             1
 src/rakuast/resolve/scope.rs                                    1
@@ -358,7 +356,7 @@ src/rakuast/sink_propagation.rs                                 1
 src/rakuast/slang_block_scope.rs                                1
 src/rakuast/slang_bridge.rs                                     1
 src/rakuast/slang_statement_action.rs                           2
-src/rakuast/source_identifier.rs                                2
+src/rakuast/source_identifier.rs                                1
 src/rakuast/spelled_nodes.rs                                    1
 src/rakuast/statement_insert.rs                                 1
 src/rakuast/statements.rs                                       1
@@ -400,7 +398,7 @@ src/rakuast/var_decl_constructor.rs                             1
 src/rakuast/var_does.rs                                         1
 src/rakuast/var_queries.rs                                      1
 src/rakuast/var_will.rs                                         1
-src/rakuast/view.rs                                             4
+src/rakuast/view.rs                                             3
 src/rakuast/visit_order.rs                                      3
 src/rakuast/whatever_origins.rs                                 2
 src/rakuast/why_doc.rs                                          2
@@ -414,8 +412,7 @@ src/regex_tree.rs                                              83
 src/regex_tree/expression_source.rs                            15
 src/slang_link.rs                                               2
 src/slang_replay.rs                                             1
-src/symbol.rs                                                   9
-src/term_names.rs                                               3
+src/symbol.rs                                                   5
 src/token_kind.rs                                               6
 src/unit_source_text.rs                                         1
 src/unit_source_text/fingerprint.rs                             1
