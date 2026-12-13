@@ -1208,8 +1208,11 @@ impl Interpreter {
             // knows; the interpreter-level builtins (`die`, `fail`, `note`,
             // `say`, ...) live in `call_function`'s arms, which raise this
             // same NoMatch for a name they do not serve. (An ambiguity among
-            // the user candidates was already raised above.)
-            if Self::is_builtin_function(name) {
+            // the user candidates was already raised above.) The arms answer
+            // names beyond `BUILTIN_FUNCTION_NAMES` too (`await`, `sleep`):
+            // Future's `multi await(Future $f) is export` left
+            // `await $promise` with only its own candidate.
+            if Self::is_builtin_routine_name(name) {
                 self.reify_map_grep_seq_args(args)?;
                 return self.call_function_arms(name, args.to_vec(), false);
             }
