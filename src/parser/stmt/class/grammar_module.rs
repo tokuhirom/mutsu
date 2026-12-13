@@ -378,11 +378,10 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
 /// Parse `module Name { ... }` declaration (non-unit form).
 pub(crate) fn module_decl(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("module", input).ok_or_else(|| PError::expected("module declaration"))?;
-    let (rest, _) = ws1(rest)?;
-    let name_start = rest;
-    let (rest, name) = qualified_ident(rest)?;
-    let name_span = crate::parser::primary::source_span(name_start, rest);
-    check_pseudo_package_in_decl(&name)?;
+    let (rest, (name, name_span, is_anon)) = super::package_syntax::package_name_or_anon(
+        rest,
+        crate::anon_names::next_anon_module_name,
+    )?;
     let (rest, traits) = parse_declarator_traits(rest)?;
     let (rest, _) = ws(rest)?;
     // `module FcName is export { ... }` (FontConfig::Raw) publishes the module
@@ -402,7 +401,7 @@ pub(crate) fn module_decl(input: &str) -> PResult<'_, Stmt> {
     }
     // Record exported subs from inline module so `import` can register them at parse time.
     let exported = extract_exported_subs(&body);
-    if !exported.is_empty() {
+    if !exported.is_empty() && !is_anon {
         super::super::simple::register_inline_module_exports(&name, exported);
     }
     let adverbs = traits
@@ -411,7 +410,9 @@ pub(crate) fn module_decl(input: &str) -> PResult<'_, Stmt> {
         .collect();
     // A module is a type name: a same-named `sub` declared later does not
     // turn a bare `name` term into a call (`module foo {}; sub foo {}; foo.HOW`).
-    super::super::simple::register_user_type(&name);
+    if !is_anon {
+        super::super::simple::register_user_type(&name);
+    }
     let package_stmt = Stmt::Package {
         name: Symbol::intern(&name),
         body,
