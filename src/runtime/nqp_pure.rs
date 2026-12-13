@@ -361,7 +361,23 @@ pub(crate) fn eval(op: NqpPure, args: &[Value]) -> Value {
 /// did — an `nqp::` op never rejects an arity.
 #[inline]
 fn iarg(args: &[Value], i: usize) -> i64 {
-    args.get(i).map(crate::runtime::to_int).unwrap_or(0)
+    args.get(i).map(native_int_operand).unwrap_or(0)
+}
+
+/// An `nqp::*_i` operand as the 64-bit register MoarVM would hold. A value
+/// in `uint64` range above `int64` (a `uint64` variable holding
+/// `0xFFFF_FFFF_FFFF_FFFF`) is that unsigned word, so it reads as its bit
+/// pattern (`-1`): Bits' `bitcnt(uint64)` is a SWAR popcount over
+/// `bitshiftr_i`/`sub_i`. Every other value converts as `to_int` does.
+// Cost: O(1).
+fn native_int_operand(v: &Value) -> i64 {
+    use num_traits::ToPrimitive;
+    if let crate::value::ValueView::BigInt(n) = v.deref_container().view()
+        && let Some(word) = n.to_u64()
+    {
+        return word as i64;
+    }
+    crate::runtime::to_int(v)
 }
 
 #[inline]
