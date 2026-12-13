@@ -536,6 +536,17 @@ impl Interpreter {
                 // its parameters by the same rules as an instance: a `Mu` parameter
                 // takes the junction whole.
                 match target.view() {
+                    ValueView::Instance { class_name, .. } | ValueView::Package(class_name)
+                        if let Some(pds) =
+                            self.proto_method_with_body_params(&class_name.resolve(), method) =>
+                    {
+                        // A `proto method` with a body binds its own signature
+                        // first: a `|capture` proto takes the junction whole,
+                        // runs its body, and its `{*}` threads (LibTmux's
+                        // `proto method command(|operation)` refuses a
+                        // Junction before dispatch).
+                        self.autothread_indices_for_params(args, &junction_indices, &pds)
+                    }
                     ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => {
                         let resolved_args: Vec<Value> =
                             args.iter().map(Self::unwrap_junction_deep).collect();
@@ -984,6 +995,13 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Option<Vec<crate::ast::ParamDef>> {
+        // A `proto` with a body binds its own signature first: a `|capture`
+        // proto takes the Junction whole and its `{*}` threads.
+        if let Some(proto) = self.resolve_proto_function_shared(name)
+            && Interpreter::proto_has_own_body(&proto)
+        {
+            return Some(proto.param_defs.as_ref().clone());
+        }
         // A candidate that takes the Junction whole (`Junction $j`, `Mu $x`) wins
         // over threading, whatever the other candidates declare: rakudo tries the
         // Junction as it is first and threads only when nothing accepts it.

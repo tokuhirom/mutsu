@@ -67,7 +67,7 @@ impl Interpreter {
             Some(code),
             &crate::runtime::call_site::CallSite::none(),
         )?;
-        let result = self.maybe_fetch_rw_proxy(result, !cf.returns_container())?;
+        let result = self.maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy())?;
         self.stack.push(result);
         Ok(true)
     }

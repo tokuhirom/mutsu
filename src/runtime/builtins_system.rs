@@ -381,6 +381,11 @@ pub(super) struct ProcOptions {
     pub(super) in_pipe_pid: Option<i64>,
     pub(super) in_pipe_content: Option<String>,
     pub(super) bin: bool,
+    /// `:nl` (`:nl-in` too): the line separator the Proc's text pipes split
+    /// `lines`/`get` on.
+    pub(super) nl: Option<String>,
+    /// `:enc`: the encoding the Proc's text pipes decode with.
+    pub(super) enc: Option<String>,
     pub(super) win_verbatim_args: bool,
     /// When :out is given an IO::Handle, store the handle ID to dup the fd
     pub(super) out_handle_id: Option<usize>,

@@ -94,13 +94,32 @@ class GLOBAL::CompUnit::PrecompilationRepository::Default {
 }
 "#;
 
+/// The types [`PRECOMP_API_PRELUDE`] declares. A unit that declares one of
+/// them itself does not get the prelude; a unit that declares some *other*
+/// `CompUnit::Precompilation...` type, such as Pod::To::Cached's
+/// `class CompUnit::PrecompilationRepository::Document is
+/// CompUnit::PrecompilationRepository::Default`, still needs it (#21779).
+const PRECOMP_API_TYPES: &[&str] = &[
+    "CompUnit::PrecompilationId",
+    "CompUnit::PrecompilationDependency",
+    "CompUnit::PrecompilationDependency::File",
+    "CompUnit::PrecompilationStore",
+    "CompUnit::PrecompilationStore::File",
+    "CompUnit::PrecompilationStore::FileSystem",
+    "CompUnit::PrecompilationRepository::Default",
+];
+
 impl Interpreter {
     /// Prepend [`PRECOMP_API_PRELUDE`] to a program (or module) that names
     /// the precompilation API. Skipped when it declares its own.
-    // Cost: O(n), n = source bytes (one substring search when absent).
+    // Cost: O(n * t), n = source bytes, t = the 7 prelude types (substring
+    // searches; one search when the unit names no precompilation type).
     pub(super) fn inject_precomp_api_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
         if !source.contains("CompUnit::Precompilation")
-            || source.contains("class CompUnit::Precompilation")
+            || PRECOMP_API_TYPES.iter().any(|name| {
+                source.contains_name(&format!("class {name}"))
+                    || source.contains_name(&format!("role {name}"))
+            })
         {
             return;
         }

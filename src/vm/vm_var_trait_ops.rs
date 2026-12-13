@@ -1150,6 +1150,20 @@ impl Interpreter {
             }
             _ => var_obj,
         };
+        // The handler's `$v.var` is the cell `cell_scalar_for_user_trait` gave
+        // the scalar above. A handler that cannot see the variable by name (an
+        // `our` scalar of a package body, read from a handler declared outside
+        // it) reaches it through the `Variable` object, which must therefore
+        // carry the cell, not a snapshot of what it holds: each `$v.var` then
+        // answers the same container (#21984).
+        if !name.starts_with(['@', '%', '&'])
+            && let ValueView::Instance { attributes, .. } = var_obj.view()
+            && let Some(cell) = self
+                .read_local_slot_or_name(code, slot, name)
+                .filter(Value::is_container_ref)
+        {
+            attributes.insert("__mutsu_var_value", cell);
+        }
         let named_arg = Value::pair(trait_name.clone(), trait_value);
         // Arm the trait_mod writeback relay (`runtime::mod`'s
         // `trait_mod_writeback_key`/`value`) so that a mixin performed via

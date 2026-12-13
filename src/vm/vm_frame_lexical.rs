@@ -215,9 +215,9 @@ impl Interpreter {
     pub(super) fn frame_lexical_call_def(
         &self,
         code: &CompiledCode,
-        name: Symbol,
+        name_idx: u32,
     ) -> Option<&Arc<crate::ast::FunctionDef>> {
-        let r = code.lexical_routine(name)?;
+        let r = code.lexical_routine_at(name_idx)?;
         let def = self.lexicals.frame_lexical_routines.get(&r)?.def.as_ref()?;
         // A wrapped routine runs its chain (ADR-20889 W1).
         if self.any_routine_wrapped() && def.routine_cell.has_wrappers() {
@@ -454,7 +454,7 @@ impl Interpreter {
                 r
             }
         {
-            return self.maybe_fetch_rw_proxy(result?, !cf.returns_container());
+            return self.maybe_fetch_rw_proxy(result?, cf.fetches_returned_proxy());
         }
         let result = if args.is_empty() && !cf.is_raw && Self::is_fast_call_eligible(cf, name) {
             self.call_compiled_function_fast(cf, name, name_sym, compiled_fns)?
@@ -496,7 +496,7 @@ impl Interpreter {
             self.set_pending_call_arg_sources(None);
             result?
         };
-        self.maybe_fetch_rw_proxy(result, !cf.returns_container())
+        self.maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy())
     }
 
     /// Junction autothreading for a frame-lexical call: the same rule as

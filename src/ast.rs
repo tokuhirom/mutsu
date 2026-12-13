@@ -561,7 +561,7 @@ pub(crate) fn is_param_placeholder_name(name: &str) -> bool {
 /// including one nested in a destructuring sub-signature (`sub f([$self, $x])`).
 ///
 /// Such a parameter is stored under the reserved
-/// [`crate::env::LEX_SELF`] key ([`ParamDef::storage_name`], ADR-0061).
+/// [`crate::env_key_names::LEX_SELF`] key ([`ParamDef::storage_name`], ADR-0061).
 pub(crate) fn signature_declares_self_lexical(param_defs: &[ParamDef]) -> bool {
     param_defs.iter().any(|pd| {
         pd.declares_self_lexical()
@@ -585,11 +585,11 @@ pub(crate) fn param_names_declare_self_lexical(params: &[String]) -> bool {
 
 /// Build the read expression for a `$`-sigiled scalar whose bare (sigil-less)
 /// name is `name`, applying the reserved-`$self` rename: `self` is a *term*, so
-/// a `$`-sigiled `self` is a user lexical and takes [`crate::env::LEX_SELF`]
+/// a `$`-sigiled `self` is a user lexical and takes [`crate::env_key_names::LEX_SELF`]
 /// rather than the invocant's key (ADR-0061).
 pub(crate) fn scalar_var_expr(name: String) -> Expr {
     if name == "self" {
-        Expr::Var(crate::env::LEX_SELF.to_string())
+        Expr::Var(crate::env_key_names::LEX_SELF.to_string())
     } else {
         Expr::Var(name)
     }
@@ -804,7 +804,7 @@ impl ParamDef {
             std::borrow::Cow::Owned(crate::term_names::term_key(&self.name))
         } else if self.declares_self_lexical() {
             // `$self` is a user lexical, never the `self` term (ADR-0061).
-            std::borrow::Cow::Borrowed(crate::env::LEX_SELF)
+            std::borrow::Cow::Borrowed(crate::env_key_names::LEX_SELF)
         } else {
             std::borrow::Cow::Borrowed(&self.name)
         }
@@ -1499,6 +1499,18 @@ pub(crate) struct DeclPass {
     /// The declarator a `my method` / `my submethod` declaration lowered to a
     /// routine plan was written with (`Sub` for every ordinary routine).
     pub(crate) declarator: RoutineDeclarator,
+    /// The site fingerprint the hoist pass registered this same declaration
+    /// under, set on the source-order plan when the two differ: the source
+    /// order resolves a `constant` type alias the hoist pass could not see
+    /// yet, which changes the parameter types the fingerprint hashes. The
+    /// source-order registration then still knows the `&name` the hoisted run
+    /// installed is its own, not a redeclaration (#21926).
+    pub(crate) hoisted_twin: Option<u64>,
+    /// The structural body fingerprint of that hoisted twin
+    /// (`CompiledRoutineMetadata::body_fingerprint`), which hashes the
+    /// unresolved parameter types too: it identifies the twin a `multi`
+    /// candidate's source-order registration retires.
+    pub(crate) hoisted_twin_body: Option<u64>,
 }
 
 /// The source spelling of an [`Expr::Hash`] literal.
@@ -2606,9 +2618,12 @@ pub(crate) struct VarTraitSite {
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) enum VarTraitOp {
     /// Applies the user trait `trait_name` (with its argument) to the variable.
+    /// `is_our` marks an `our` declaration, which the handler reads as
+    /// `$*SCOPE`.
     Apply {
         trait_name: String,
         arg: Option<Expr>,
+        is_our: bool,
     },
     /// Sets, or with `None` clears, the declaration site the traits applied
     /// after it file their `Variable.block` phasers under.

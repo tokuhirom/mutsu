@@ -92,7 +92,7 @@ impl Interpreter {
     pub(crate) fn module_lexical_import_set(
         &self,
         id: Symbol,
-    ) -> Option<std::sync::Arc<HashMap<Symbol, crate::runtime::lexical_imports::LexicalImport>>>
+    ) -> Option<std::sync::Arc<rustc_hash::FxHashMap<Symbol, crate::runtime::lexical_imports::LexicalImport>>>
     {
         self.module.lexical_imports.read().sets.get(&id).cloned()
     }

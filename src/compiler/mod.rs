@@ -1103,6 +1103,7 @@ mod atomic_target;
 pub(crate) mod begin_use;
 mod bind_ternary;
 mod block_imported_vars;
+mod block_lexical_routines;
 mod block_lexical_types;
 mod block_lexsubs;
 mod block_operator_sets;
@@ -1195,7 +1196,7 @@ mod module_unit_sets;
 mod native_str_coercion;
 mod nqp_atomic_forms;
 mod nqp_cond_forms;
-mod nqp_container_test;
+pub(crate) mod nqp_container_test;
 pub(crate) mod nqp_forms;
 mod nqp_istype_site;
 mod nqp_lexical_forms;
@@ -1363,6 +1364,12 @@ pub(crate) struct Compiler {
     /// for the closures nested in it, as `(local_scopes depth, name)`; see
     /// `block_lexsubs.rs` (ADR-12529 phase 2).
     block_lexsub_decls: Vec<(usize, Symbol)>,
+    /// Mainline blocks whose routines may be block-lexical frame lexicals,
+    /// innermost last (ADR-20766, `block_lexical_routines.rs`).
+    block_lex_marks: Vec<block_lexical_routines::BlockLexMark>,
+    /// The `local_scopes` levels of the scopes pushed for a desugar that owns
+    /// no declarations (`push_dynamic_scope_lexical`'s `owns_decls`).
+    decl_transparent_levels: Vec<usize>,
     /// Sub declaration plans (by decl index) whose static view
     /// (`CompiledSubDeclPlan::static_view_slots`) is baked when the scope at
     /// the given depth closes (ADR-12529 amendment A1 (b)).
@@ -2061,6 +2068,15 @@ pub(crate) struct Compiler {
     use_declared_names: std::collections::HashSet<String>,
     /// True for an `EVAL`'d unit (`mark_as_eval_unit`).
     in_eval_unit: bool,
+    /// This code is compiled inside an `EVAL` unit, at any depth: its compiler
+    /// does not see the declarations of the scope the `EVAL` runs in.
+    in_eval_lineage: bool,
+    /// The sigilless names a `use` in this frame bound to what the module
+    /// exports (`bind_block_imported_vars`): fixed once the import ran.
+    imported_terms: std::collections::HashSet<String>,
+    /// The [`Self::imported_terms`] of the frames around this one that no
+    /// frame in between re-binds as another sigilless name.
+    enclosing_imported_terms: std::collections::HashSet<String>,
     /// Term names visible at the EVAL call site. A type the EVAL declares
     /// under one of these names must outrank the caller's term binding.
     eval_outer_term_names: std::collections::HashSet<String>,
@@ -2436,6 +2452,8 @@ impl Compiler {
             scope_routine_decls: Vec::new(),
             inherited_scope_routine_decls: Vec::new(),
             block_lexsub_decls: Vec::new(),
+            block_lex_marks: Vec::new(),
+            decl_transparent_levels: Vec::new(),
             static_view_pending: Vec::new(),
             enclosing_lexsubs: Vec::new(),
             block_lexical_type_decls: Vec::new(),
@@ -2560,6 +2578,9 @@ impl Compiler {
             lexical_type_shadows: std::collections::HashSet::new(),
             use_declared_names: std::collections::HashSet::new(),
             in_eval_unit: false,
+            in_eval_lineage: false,
+            imported_terms: std::collections::HashSet::new(),
+            enclosing_imported_terms: std::collections::HashSet::new(),
             eval_outer_term_names: std::collections::HashSet::new(),
             lexical_types_in_scope: std::collections::HashSet::new(),
             constant_vars_current_scope: std::collections::HashSet::new(),
@@ -3418,6 +3439,84 @@ impl Compiler {
             })
     }
 
+    /// Whether the return spec `spec` of the routine this compiler compiles
+    /// can name nothing an activation binds (ADR-21102 §2.1): each of its
+    /// names (the base and each type argument, smileys stripped) is declared
+    /// in no scope around the declaration, or only as a lexical type. A type
+    /// capture, a sigilless or other local, a constant, a spelling this does
+    /// not parse, or code inside an `EVAL` makes it `false`. Call it once the
+    /// routine's parameters are declared.
+    // Cost: O(n·s), n = names in the spec, s = scopes in the enclosing chain.
+    pub(super) fn return_spec_capture_free(&self, spec: &str) -> bool {
+        if self.in_eval_lineage {
+            return false;
+        }
+        let strip = |name: &str| -> Option<String> {
+            let base = crate::type_smiley::strip_type_smiley(name.trim());
+            let plain = !base.is_empty()
+                && base.split("::").all(|seg| {
+                    !seg.is_empty()
+                        && seg.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                        && seg
+                            .chars()
+                            .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+                });
+            plain.then(|| base.to_string())
+        };
+        let mut names = Vec::new();
+        match spec.split_once('[') {
+            None => names.push(strip(spec)),
+            Some((base, rest)) => {
+                let Some(args) = rest.strip_suffix(']') else {
+                    return false;
+                };
+                if args.contains(['[', ']', '(', ')']) {
+                    return false;
+                }
+                names.push(strip(base));
+                names.extend(args.split(',').map(strip));
+            }
+        }
+        names.into_iter().all(|name| {
+            let Some(name) = name else {
+                return false;
+            };
+            let head = name.split("::").next().unwrap_or(&name).to_string();
+            [name.as_str(), head.as_str()]
+                .into_iter()
+                .all(|n| self.names_no_activation_binding(n))
+        })
+    }
+
+    /// Whether the bare `name` is bound by no scope around this code to
+    /// anything but a lexical type (a helper of
+    /// [`Self::return_spec_capture_free`]).
+    // Cost: O(s), s = scopes in the enclosing chain.
+    fn names_no_activation_binding(&self, name: &str) -> bool {
+        let captured = self.type_capture_locals.contains(name)
+            || self.enclosing_type_captures.contains(name)
+            || self.role_type_param_names.iter().any(|p| {
+                p == name
+                    || p.strip_prefix(crate::ast::TYPE_CAPTURE_PREFIX)
+                        .is_some_and(|captured| captured == name)
+            });
+        // A name a `use` bound is the module's export, the same in every
+        // activation, unless a sigilless binding of this frame shadows it.
+        let imported = if self.sigilless_locals.contains(name) {
+            self.imported_terms.contains(name)
+        } else {
+            self.enclosing_imported_terms.contains(name)
+        };
+        let bound = (!imported
+            && (self.sigilless_locals.contains(name) || self.enclosing_sigilless.contains(name)))
+            || self.constant_vars_in_scope.contains(name)
+            || self.enclosing_term_constants.contains(name)
+            || self.eval_outer_term_names.contains(name)
+            || ((self.local_map.contains_key(name) || self.enclosing_local_names.contains(name))
+                && !self.lexical_types_in_scope.contains(name));
+        !captured && !bound
+    }
+
     fn inherit_enclosing_scopes(&self, sub: &mut Compiler) {
         for op in &self.lexical_infix_ops {
             if !sub.lexical_infix_ops.contains(op) {
@@ -3427,6 +3526,16 @@ impl Compiler {
         sub.enclosing_scopes = self.full_scope_chain();
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
+        sub.in_eval_lineage |= self.in_eval_lineage;
+        sub.enclosing_imported_terms.extend(
+            self.imported_terms
+                .iter()
+                .chain(self.enclosing_imported_terms.iter())
+                .filter(|name| {
+                    self.imported_terms.contains(*name) || !self.sigilless_locals.contains(*name)
+                })
+                .cloned(),
+        );
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
         sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);
         // Hand down every sigilless binding visible here (this frame's own plus
@@ -3950,6 +4059,7 @@ impl Compiler {
 
     pub(crate) fn mark_as_eval_unit(&mut self) {
         self.in_eval_unit = true;
+        self.in_eval_lineage = true;
         self.unit_tail_on_stack = true;
         self.push_local_scope();
         // The EVAL'd unit's declarations now land in this freshly-pushed frame,
@@ -4029,6 +4139,7 @@ impl Compiler {
         };
         let frame = std::rc::Rc::unwrap_or_clone(frame);
         let depth = self.local_scopes.len();
+        self.finish_block_lexical_routines(depth + 1);
         // A nested block of the unit (the popped frame sat above its root).
         if !self.in_lexical_scope && depth > self.unit_root_scope {
             self.unit_block_lexicals.extend(frame.keys().cloned());
@@ -6130,9 +6241,13 @@ impl Compiler {
     /// before the statement itself) can already assign it, and the later
     /// declaration statement must not reset what the phaser stored
     /// (`{ my $f; ENTER { $f = 1 }; say $f }` prints 1).
-    pub(super) fn is_bare_enter_hoistable_decl(stmt: &Stmt) -> bool {
-        matches!(
-            stmt,
+    ///
+    /// So is a `&name` constant whose value the parse fixed (`Expr::Literal`),
+    /// which a slang's `statement` action merges into the scope: rakudo binds
+    /// it before the block runs, so its `ENTER` phaser can call it (ADR-21813
+    /// §2.3). Declaring it first runs nothing.
+    pub(super) fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
+        match stmt {
             Stmt::VarDecl {
                 has_initializer: false,
                 is_state: false,
@@ -6142,8 +6257,21 @@ impl Compiler {
                 where_constraint: None,
                 custom_traits,
                 ..
-            } if custom_traits.is_empty()
-        )
+            } => custom_traits.is_empty(),
+            Stmt::VarDecl {
+                constant: Some(crate::ast::ConstantSigil::Code),
+                expr: Expr::Literal(_),
+                type_constraint: None,
+                is_state: false,
+                is_our: false,
+                is_export: false,
+                bind: None,
+                where_constraint: None,
+                custom_traits,
+                ..
+            } => custom_traits.is_empty(),
+            _ => false,
+        }
     }
 
     pub(super) fn compile_phaser_block_scope(&mut self, stmts: &[Stmt], mode: PhaserBlockResult) {
@@ -6187,7 +6315,7 @@ impl Compiler {
         );
         // The block's plain declarations come into existence before its ENTER
         // phasers run (the phasers may assign them); see
-        // `is_bare_enter_hoistable_decl`.
+        // `is_enter_hoistable_decl`.
         let has_enter = stmts.iter().any(|s| {
             matches!(
                 s,
@@ -6198,10 +6326,7 @@ impl Compiler {
             )
         });
         if has_enter {
-            for s in stmts
-                .iter()
-                .filter(|s| Self::is_bare_enter_hoistable_decl(s))
-            {
+            for s in stmts.iter().filter(|s| Self::is_enter_hoistable_decl(s)) {
                 self.compile_stmt(s);
             }
         }
@@ -6255,7 +6380,7 @@ impl Compiler {
         let mut raw_tail = false;
         let body_stmts: Vec<&Stmt> = stmts
             .iter()
-            .filter(|s| !(has_enter && Self::is_bare_enter_hoistable_decl(s)))
+            .filter(|s| !(has_enter && Self::is_enter_hoistable_decl(s)))
             .filter(|s| {
                 !matches!(
                     s,

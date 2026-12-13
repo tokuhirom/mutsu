@@ -2319,10 +2319,6 @@ pub struct Interpreter {
     /// `Arc<RwLock<String>>`/`Arc<AtomicU32>` backing works) — see
     /// `crate::vm::vm_call_state_guard`'s module doc for the full history.
     pub(crate) mark_ctx: Box<crate::runtime::mark_context::MarkContextState>,
-    /// Set by `MarkAccessorRefContext` immediately before a CallMethod(Mut)
-    /// whose result is wanted as a container (`:=` bind RHS / `.VAR` chain).
-    /// Consumed and unconditionally cleared at CallMethod entry.
-    pub(crate) accessor_ref_pending: bool,
     /// Slice 2a: cheap gate — `true` once any `__mutsu_array_share::` marker has
     /// been set, so the `SetLocal` write-through fast path only pays the marker
     /// lookup when at least one `=`-array-shared scalar exists.

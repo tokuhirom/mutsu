@@ -411,7 +411,9 @@ fn describe_useless(expr: &Expr) -> Option<String> {
         Expr::Var(n) if n.starts_with("__ANON_STATE#") => Some("unnamed $ variable".to_string()),
         // The reserved `$self` lexical key already carries its sigil (ADR-0061),
         // so it must be reported before the generic sigiled-name skip below.
-        Expr::Var(n) if n == crate::env::LEX_SELF => Some(crate::env::LEX_SELF.to_string()),
+        Expr::Var(n) if n == crate::env_key_names::LEX_SELF => {
+            Some(crate::env_key_names::LEX_SELF.to_string())
+        }
         Expr::Var(n) if n.starts_with(['$', '@', '%', '&']) => None,
         // `$.name` / `@.name` / `%.name` is a method call on `self`
         // (`gather { $.take-subs }` in Test::Describe), never a useless value.

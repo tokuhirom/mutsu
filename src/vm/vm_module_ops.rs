@@ -168,6 +168,38 @@ impl Interpreter {
         self.stack.push(value);
     }
 
+    /// The qualified name of the package the bare `spelled` names in scope
+    /// (`Note` declared inside `package P` is `P::Note`), when that package
+    /// exports something under its qualified name and nothing is exported
+    /// under `spelled` itself: a bound package value first, else the nearest
+    /// enclosing package that holds `spelled`.
+    // Cost: O(d * n), d = package nesting depth, n = length of the name.
+    fn imported_package_in_scope(&self, spelled: &str) -> Option<String> {
+        let world = &self.module.world;
+        let exports_under = |name: &str| {
+            world.exported_subs.read().contains_key(name)
+                || world.exported_vars.read().contains_key(name)
+        };
+        if exports_under(spelled) {
+            return None;
+        }
+        if let Some(value) = self.env().get(spelled)
+            && let ValueView::Package(pkg) = value.view()
+        {
+            let qualified = pkg.resolve();
+            if qualified != spelled && exports_under(&qualified) {
+                return Some(qualified);
+            }
+        }
+        let current = self.current_package();
+        if crate::qualified::is_global_name(&current) {
+            return None;
+        }
+        crate::qualified::package_ancestors(Symbol::intern(&current))
+            .map(|pkg| crate::qualified::qualified_text(pkg, spelled).resolve())
+            .find(|qualified| exports_under(qualified))
+    }
+
     pub(super) fn exec_import_module_op(
         &mut self,
         code: &CompiledCode,
@@ -181,6 +213,10 @@ impl Interpreter {
             ValueView::Package(pkg) if pkg.with_str(|p| p.contains('\u{0}')) => Some(pkg.resolve()),
             _ => None,
         });
+        // `import Note` of a class declared in the enclosing package names
+        // that package's `P::Note`, which its exports are registered under
+        // (#21786).
+        let lexical = lexical.or_else(|| self.imported_package_in_scope(spelled));
         let module = lexical.as_deref().unwrap_or(spelled);
         let tags = tags_idx
             .and_then(|idx| code.constants.get(idx as usize))
@@ -354,6 +390,11 @@ impl Interpreter {
         if paths.iter().any(String::is_empty) {
             return false;
         }
+        // A spec naming a repository class the program defines is built by
+        // calling that class's `new`, which the unit's own run does.
+        if paths.iter().any(|path| UserRepoSpec::parse(path).is_some()) {
+            return false;
+        }
         for path in paths {
             let spec = self.absolute_lib_spec(Self::strip_file_repo_spec(path.clone()));
             self.register_lib_spec(spec.clone());
@@ -368,6 +409,9 @@ impl Interpreter {
             return Err(RuntimeError::new(
                 "X::LibEmpty: Repository specification can not be an empty string.  Did you mean 'use lib \".\"' ?",
             ));
+        }
+        if self.user_repo_spec(&path).is_some() {
+            return self.use_user_repo_spec(&path);
         }
         // Re-prepending the path that is already at the front of the chain
         // changes nothing, so skip it. That is what makes the BEGIN-time preload
@@ -423,6 +467,24 @@ impl Interpreter {
             .filter(|c| !matches!(c, std::path::Component::CurDir))
             .collect();
         clean.to_string_lossy().into_owned()
+    }
+
+    /// The [`UserRepoSpec`] `spec` spells, when its class is one the program
+    /// knows.
+    // Cost: O(n), n = length of the spec.
+    pub(crate) fn user_repo_spec(&self, spec: &str) -> Option<UserRepoSpec> {
+        UserRepoSpec::parse(spec).filter(|spec| self.has_class(&spec.class))
+    }
+
+    /// `use lib "CLASS#opt(v)#PATH"`: build the repository as rakudo's
+    /// `CompUnit::RepositoryRegistry.repository-for-spec` does,
+    /// `CLASS.new(:prefix(PATH), |%options)`, and put it at the head of
+    /// `$*REPO` as `use-repository` does (#21942).
+    // Cost: as the repository's constructor.
+    fn use_user_repo_spec(&mut self, spec: &str) -> Result<(), RuntimeError> {
+        let repo = self.repo_registry_for_spec(spec)?;
+        self.repo_registry_use_repository(repo)?;
+        Ok(())
     }
 
     /// A `file#PATH` repository spec names the same CompUnit::Repository::FileSystem
@@ -562,5 +624,73 @@ impl Interpreter {
         // spelling: a scalar sigil-less, every other sigil leading.
         let sigil = if sigil == "$" { "" } else { sigil };
         self.publish_our_pseudo_stash_symbol(&format!("{sigil}OUR::{bare}"), &value);
+    }
+}
+
+/// A repository spec naming a repository class by its full name, with
+/// options: `CompUnit::Repository::Lib#name(site)#/path` (rakudo's
+/// `CompUnit::Repository::Spec`). The built-in short ids (`file`, `inst`) and
+/// the built-in classes [`Interpreter::repo_spec`] maps are not one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct UserRepoSpec {
+    pub(crate) class: String,
+    pub(crate) options: Vec<(String, String)>,
+    pub(crate) path: String,
+}
+
+impl UserRepoSpec {
+    // Cost: O(n), n = length of the spec.
+    pub(crate) fn parse(spec: &str) -> Option<Self> {
+        let (class, rest) = spec.split_once('#')?;
+        if matches!(
+            class,
+            "file"
+                | "inst"
+                | "CompUnit::Repository::FileSystem"
+                | "CompUnit::Repository::Installation"
+                | "CompUnit::Repository::Staging"
+        ) || class.is_empty()
+            // A type name's characters only: a path (`/`, `.`) is not one;
+            // whether the class exists is the caller's question.
+            || !class
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ':'))
+        {
+            return None;
+        }
+        let mut options = Vec::new();
+        let mut rest = rest;
+        // `NAME(VALUE)#` / `NAME<VALUE>#` / `NAME[VALUE]#` options before the path.
+        while let Some((head, tail)) = rest.split_once('#') {
+            let Some(open) = head.find(['(', '<', '[']) else {
+                break;
+            };
+            let close = match head.as_bytes()[open] {
+                b'(' => ')',
+                b'<' => '>',
+                _ => ']',
+            };
+            let (key, value) = head.split_at(open);
+            let Some(value) = value[1..].strip_suffix(close) else {
+                break;
+            };
+            if key.is_empty()
+                || !key
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+            {
+                break;
+            }
+            options.push((key.to_string(), value.to_string()));
+            rest = tail;
+        }
+        if rest.is_empty() {
+            return None;
+        }
+        Some(Self {
+            class: class.to_string(),
+            options,
+            path: rest.to_string(),
+        })
     }
 }

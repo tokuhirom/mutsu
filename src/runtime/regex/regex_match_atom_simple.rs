@@ -302,6 +302,9 @@ impl Interpreter {
                 if let Some(result) = self.try_wrapped_token_end(chars, pos, pkg, "ws") {
                     return result;
                 }
+                if let Some(result) = self.user_sigspace_ws_end(chars, pos, pkg) {
+                    return result;
+                }
                 return super::regex_helpers::ws_rule_end(chars, pos);
             }
             RegexAtom::CodeAssertion { .. } => {

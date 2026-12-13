@@ -166,8 +166,7 @@ pub(crate) fn at_key(target: &Value, args: &[Value]) -> Option<Result<Value, Run
 /// which creates the entry only on the first write and reads as the hash's
 /// default until then. `None` when `target` is not a hash whose elements are
 /// containers: a `Map` (its elements are values), a `PseudoStash`, a hash
-/// bound to bare values,
-/// and an object hash's missing key (no string path to vivify through).
+/// bound to bare values.
 // Cost: O(k) expected, k = the key's string length (one or two probes).
 pub(crate) fn hash_element_container(target: &Value, arg: &Value) -> Option<Value> {
     let ValueView::Hash(map) = target.view() else {
@@ -185,7 +184,13 @@ pub(crate) fn hash_element_container(target: &Value, arg: &Value) -> Option<Valu
         } else {
             let plain = arg.to_string_value();
             if !map.contains_key(&plain) {
-                return None;
+                // A missing key's deferred token carries only the `.WHICH`
+                // string: record the key object now so the write through the
+                // token stores under it, as a `:=` bind to `%oh{$k}` does
+                // (`IndexAutovivifyLazy`). Rakudo::Slippy::Semilist's
+                // `%oh{||@objects} = v` (#21875).
+                target.hash_record_original_key(&which, arg);
+                return target.hash_slot_ref(&which, true);
             }
             plain
         }

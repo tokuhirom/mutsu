@@ -230,7 +230,7 @@ fn is_valid_reduction_op(op: &str) -> bool {
         return true;
     }
     // Hyper operator forms: >>op<<, >>op>>, <<op<<, <<op>>, and Unicode variants
-    if let Some(inner) = crate::compiled_operator::strip_hyper_delimiters(s) {
+    if let Some(inner) = crate::op_names::strip_hyper_delimiters(s) {
         return is_valid_reduction_op(inner);
     }
     is_custom_reduction_op(s)

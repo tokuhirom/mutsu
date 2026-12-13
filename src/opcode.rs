@@ -2010,7 +2010,7 @@ pub(crate) enum OpCode {
     /// so the mutation was either silently lost, or (worse) misapplied to the
     /// CALLEE's own same-named attribute if one happened to exist (#8904).
     ///
-    /// Consumes (and unconditionally clears) `accessor_ref_pending`: when set,
+    /// Consumes (and unconditionally clears) the `ACCESSOR_REF` mark bit: when set,
     /// pops the plain value [`Self::GetLocal`] just pushed and replaces it
     /// with `self`'s attribute promoted to its shared `ContainerRef` cell, so
     /// the argument aliases the SAME cell every other read/write of that
@@ -2130,7 +2130,7 @@ pub(crate) enum OpCode {
     /// callee rather than over-approximating over every routine that shares a
     /// name.
     ///
-    /// Sets the same `accessor_ref_pending` flag as the other four producers,
+    /// Sets the same `ACCESSOR_REF` mark bit as the other four producers,
     /// deliberately: the consumer (`try_fast_accessor_read`'s `want_ref`
     /// branch) must stay one code path, or the container a `:=` bind gets and
     /// the container an argument gets could drift apart.
@@ -7489,6 +7489,10 @@ const LOCAL_READ_PLAIN_AGGREGATE: u8 = 2;
 const LOCAL_READ_PLAIN_USER_ARRAY: u8 = 3;
 /// The `%` twin of [`LOCAL_READ_PLAIN_USER_ARRAY`].
 const LOCAL_READ_PLAIN_USER_HASH: u8 = 4;
+/// A plain scalar that is also a sigilless parameter sharing its name with a
+/// captured outer lexical (forced free var): `local_read_plain`, but not
+/// `local_read_front_plain`, since `GetLocal` reads such a slot deitemized.
+const LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW: u8 = 5;
 
 #[derive(Debug, Clone)]
 pub(crate) struct CompiledCode {
@@ -8216,6 +8220,14 @@ pub(crate) struct CompiledCode {
     /// Empty for almost every chunk, so the call handlers' probe is one
     /// `is_empty` test.
     pub(crate) lexical_routines: Vec<FrameLexicalRef>,
+    /// Frame-lexical routines a mainline block declares (ADR-20766): each
+    /// `(name constant, routine)` pair is one block's binding of the name.
+    /// Unlike [`Self::lexical_routines`], whose entry covers the whole chunk,
+    /// this one covers only the call sites inside the declaring block: the
+    /// compiler gave those sites a name constant of their own
+    /// (`compiler::block_lexical_routines`), so a call of the same name
+    /// elsewhere in the chunk keeps resolving by name.
+    pub(crate) block_lexical_routines: Vec<(u32, FrameLexicalRef)>,
     /// Bare call names (`f(...)`) this chunk compiled as a call on the code
     /// variable `&f` because a `my &f` binding (or `&f` parameter) in scope
     /// shadows any routine of that name. A runtime path that compiles this
@@ -8959,9 +8971,13 @@ pub(crate) struct LocalSlotIndex {
 /// A plain user variable name (as opposed to an internal `__mutsu_*` key, a
 /// special like `$_`/`$!`/`$/`, or a twigil'd dynamic/attribute): the only kind
 /// whose in-block mutation a scope-isolating block (`"{ ... }"`) lets through.
+///
+/// The BEGIN prologue's lazy-vivification flag of a scope variable
+/// (`__begin_vivified_N`, ADR-21236) counts as one: it is the variable's own
+/// lexical state, and a first touch inside an interpolation sets it (#21916).
 pub(crate) fn is_plain_user_var_name(name: &str) -> bool {
     if name.starts_with("__") {
-        return false;
+        return name.starts_with("__begin_vivified_");
     }
     let body = name.strip_prefix(['$', '@', '%', '&']).unwrap_or(name);
     if body.starts_with(['*', '!', '.', '?']) || body == "_" {
@@ -9197,6 +9213,28 @@ impl CompiledCode {
             .iter()
             .find(|r| r.name == name)
             .copied()
+    }
+
+    /// The frame-lexical routine a bare call naming constant `name_idx`
+    /// denotes: a mainline block's own routine when the site is inside that
+    /// block (ADR-20766), else the chunk-wide one of
+    /// [`Self::lexical_routine`].
+    // Cost: O(b + l), b = block-scoped entries, l = chunk-wide entries (both
+    // short lists, empty for almost every chunk).
+    #[inline]
+    pub(crate) fn lexical_routine_at(&self, name_idx: u32) -> Option<FrameLexicalRef> {
+        if !self.block_lexical_routines.is_empty()
+            && let Some((_, r)) = self
+                .block_lexical_routines
+                .iter()
+                .find(|(idx, _)| *idx == name_idx)
+        {
+            return Some(*r);
+        }
+        if self.lexical_routines.is_empty() {
+            return None;
+        }
+        self.lexical_routine(self.const_sym(name_idx))
     }
 
     pub(crate) fn remap_sub_decl_compiled_routine_keys(
@@ -9579,6 +9617,7 @@ impl CompiledCode {
             free_var_call_arg_syms: Vec::new(),
             named_sub_captures: Vec::new(),
             lexical_routines: Vec::new(),
+            block_lexical_routines: Vec::new(),
             amp_shadowed_calls: Vec::new(),
             routine_shadowed_calls: Vec::new(),
             lexsub_refs: Vec::new(),
@@ -9725,6 +9764,19 @@ impl CompiledCode {
     /// runs on the single most frequent opcode in the VM, and the byte tests
     /// plus the attribute-key probe are a pure function of the chunk.
     pub(crate) fn local_read_plain(&self, idx: usize) -> bool {
+        matches!(
+            self.local_read_class(idx),
+            LOCAL_READ_PLAIN_SCALAR | LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW
+        )
+    }
+
+    /// [`Self::local_read_plain`], and also none of the arms `GetLocal`
+    /// runs *before* its scalar fast path applies by the slot alone: not a
+    /// slot frame's attribute read (an attribute slot is never plain) and not
+    /// a sigilless parameter shadowing a forced free var. The rest of that
+    /// fast path's conditions are runtime facts the caller checks (#20170).
+    // Cost: O(1) (memoized per chunk with `local_read_plain`).
+    pub(crate) fn local_read_front_plain(&self, idx: usize) -> bool {
         self.local_read_class(idx) == LOCAL_READ_PLAIN_SCALAR
     }
 
@@ -9784,6 +9836,13 @@ impl CompiledCode {
                             }
                         }
                         Some(b'@') | Some(b'%') => LOCAL_READ_PLAIN_AGGREGATE,
+                        _ if self.local_sym(i).is_some_and(|sym| {
+                            self.forced_free_var_syms.contains(&sym)
+                                && self.param_locals.contains(&sym)
+                        }) =>
+                        {
+                            LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW
+                        }
                         _ => LOCAL_READ_PLAIN_SCALAR,
                     }
                 })
@@ -14700,6 +14759,18 @@ impl CompiledCode {
         idx
     }
 
+    /// Append `value` as a constant of its own, never shared with an equal
+    /// one: a mainline block's call sites of its frame-lexical routine are
+    /// told from the chunk's other sites of the same name by their constant
+    /// index (ADR-20766, [`Self::block_lexical_routines`]).
+    // Cost: O(1).
+    pub(crate) fn add_unshared_constant(&mut self, value: Value) -> u32 {
+        let idx = self.constants.len() as u32;
+        self.push_const_sym(&value);
+        self.constants.push(value);
+        idx
+    }
+
     /// Extend `const_syms` for a constant about to be appended, so the table
     /// stays index-aligned with `constants`.
     ///
@@ -14914,6 +14985,23 @@ impl CompiledCode {
             return None;
         };
         self.sub_decl_plans[*plan_idx as usize].fingerprint
+    }
+
+    /// Record on the source-order plan `decl_idx` the fingerprints of its
+    /// hoisted twin `twin_idx` (see [`crate::ast::DeclPass::hoisted_twin`]).
+    // Cost: O(1).
+    pub(crate) fn set_sub_decl_hoisted_twin(&mut self, decl_idx: u32, twin_idx: u32) {
+        let (Some(CompiledDeclPlanRef::Sub(plan_idx)), Some(CompiledDeclPlanRef::Sub(twin_plan))) = (
+            self.decl_plans.get(decl_idx as usize),
+            self.decl_plans.get(twin_idx as usize),
+        ) else {
+            panic!("declaration plan is not a sub");
+        };
+        let twin = &self.sub_decl_plans[*twin_plan as usize];
+        let (fingerprint, body) = (twin.fingerprint, twin.routine_metadata.body_fingerprint);
+        let pass = &mut self.sub_decl_plans[*plan_idx as usize].pass;
+        pass.hoisted_twin = fingerprint;
+        pass.hoisted_twin_body = Some(body);
     }
 
     pub(crate) fn set_sub_decl_compiled_routine_keys(&mut self, decl_idx: u32, keys: Vec<Symbol>) {
@@ -15948,6 +16036,58 @@ impl FastParamCheck {
     }
 }
 
+/// A routine's resolved return type, cached for one registry write
+/// generation and one declaring package (ADR-21102 §2.2): the spelling it was
+/// resolved from, what `resolve_return_spec_in` made of it, and the type half
+/// of the instance type-check memo's key for it (§2.3), `None` when the memo
+/// refuses the spec.
+#[derive(Debug, Clone)]
+pub(crate) struct ReturnSpecEntry {
+    pub(crate) generation: u64,
+    pub(crate) def_package: Symbol,
+    pub(crate) spec: Arc<str>,
+    pub(crate) resolved: Arc<str>,
+    pub(crate) memo_type: Option<(Symbol, bool)>,
+}
+
+/// The one-entry cache of [`ReturnSpecEntry`] a routine keeps. It follows the
+/// method-site memo's synchronization (`MethodSiteCaches`): one lock per
+/// entry, tagged with the interpreter's registry write generation, which
+/// starts in a range of its own per interpreter. A cloned routine starts cold.
+#[derive(Debug, Default)]
+pub(crate) struct ReturnSpecCache(std::sync::Mutex<Option<ReturnSpecEntry>>);
+
+impl Clone for ReturnSpecCache {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl ReturnSpecCache {
+    /// The entry for `spec` declared in `def_package`, when it was filled in
+    /// `generation`.
+    // Cost: O(|spec|) for the spelling compare, one uncontended lock.
+    pub(crate) fn get(
+        &self,
+        generation: u64,
+        def_package: Symbol,
+        spec: &str,
+    ) -> Option<ReturnSpecEntry> {
+        let guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .as_ref()
+            .filter(|e| {
+                e.generation == generation && e.def_package == def_package && &*e.spec == spec
+            })
+            .cloned()
+    }
+
+    // Cost: one uncontended lock.
+    pub(crate) fn set(&self, entry: ReturnSpecEntry) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(entry);
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct CompiledFunction {
     pub(crate) code: Arc<CompiledCode>,
@@ -15957,6 +16097,13 @@ pub(crate) struct CompiledFunction {
     pub(crate) params: Arc<Vec<String>>,
     pub(crate) param_defs: Arc<Vec<ParamDef>>,
     pub(crate) return_type: Option<String>,
+    /// Whether the return type can name nothing an activation binds: no type
+    /// capture, sigilless or other local, or constant of any scope around the
+    /// declaration, and not compiled inside an `EVAL` (ADR-21102 §2.1).
+    /// `false` when in doubt; only then is the resolved spec cached.
+    pub(crate) return_spec_capture_free: bool,
+    /// The resolved return type of the last call (ADR-21102 §2.2).
+    pub(crate) return_spec_cache: ReturnSpecCache,
     pub(crate) fingerprint: u64,
     /// Whether this routine's frame is omitted from backtraces.
     pub(crate) is_hidden_from_backtrace: bool,
@@ -15976,6 +16123,11 @@ pub(crate) struct CompiledFunction {
     /// declaration's body is still in hand; a compiled routine keeps no body
     /// AST to re-derive it from.
     pub(crate) uses_return_rw: bool,
+    /// A routine compiled under `use v6.c`: its non-`rw` return hands a
+    /// `Proxy` back unFETCHed, as rakudo's `nqp::p6decontrv_6c` does (a
+    /// `Scalar` is still decontainerized). See
+    /// [`CompiledFunction::fetches_returned_proxy`].
+    pub(crate) keeps_returned_proxy: bool,
     /// True when at least one positional `param_defs` entry carries exactly
     /// the `rw` trait (ADR-0109). Gates the positional-light call path's
     /// per-call alias-capture pre-pass (`capture_var_cell` promotion of a
@@ -16204,6 +16356,15 @@ impl CompiledFunction {
     /// [`Interpreter::routine_is_rw_capable`]: crate::runtime::Interpreter::routine_is_rw_capable
     pub(crate) fn returns_container(&self) -> bool {
         self.is_raw || self.is_rw || self.uses_return_rw
+    }
+
+    /// Whether the caller FETCHes a `Proxy` this routine returns: an ordinary
+    /// routine does, one that [returns a container](Self::returns_container)
+    /// does not, and neither does a 6.c routine
+    /// ([`Self::keeps_returned_proxy`], Proxy::Watched, #21684).
+    // Cost: O(1).
+    pub(crate) fn fetches_returned_proxy(&self) -> bool {
+        !self.returns_container() && !self.keeps_returned_proxy
     }
 
     /// Whether the body declares an `is export` routine nested in it that
@@ -16801,6 +16962,8 @@ mod compiled_fns_identity {
             params: Default::default(),
             param_defs: Default::default(),
             return_type: None,
+            return_spec_capture_free: false,
+            return_spec_cache: Default::default(),
             fingerprint: 1,
             is_hidden_from_backtrace: false,
             empty_sig: false,
@@ -16808,6 +16971,7 @@ mod compiled_fns_identity {
             is_cached: false,
             is_raw: false,
             uses_return_rw: false,
+            keeps_returned_proxy: false,
             has_rw_positional_param: false,
             has_sigilless_positional_param: false,
             has_copy_positional_param: false,

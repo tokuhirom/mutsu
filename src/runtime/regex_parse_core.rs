@@ -863,7 +863,7 @@ impl RegexParser<'_> {
         // A `Match` parse always carries the runtime (`Interpreter`'s wrappers
         // build it so); a `Validate` parse has none to interpolate from.
         let match_rt = match mode {
-            RegexParseMode::Match => self.rt(),
+            RegexParseMode::Match => self.rt_for_interpolation(),
             RegexParseMode::Validate => None,
         };
         let hoisted;
@@ -953,6 +953,7 @@ impl RegexParser<'_> {
                 .filter(|(entry_gen, _)| *entry_gen == tok_gen)
                 .map(|(_, p)| std::sync::Arc::clone(p))
         }) {
+            crate::regex_syntax::plan_inputs::merge(hit.derived.plan_inputs.get().map(|p| &**p));
             return Some((*hit).clone());
         }
         // Run the parse with a cleared ambient-read flag so it reports only its
@@ -962,9 +963,15 @@ impl RegexParser<'_> {
         // back into this function for its own sub-patterns.
         let ambient = &crate::runtime::regex_parse::PARSE_CONSULTED_AMBIENT_STATE;
         let outer_read = ambient.with(|f| f.replace(false));
+        let recording = crate::regex_syntax::plan_inputs::RecordScope::enter();
         let parsed = self.parse_regex_structural(interpolated, mode);
+        if parsed.is_some() && ambient.with(|f| f.get()) {
+            crate::regex_syntax::plan_inputs::mark_uncacheable();
+        }
+        let inputs = recording.finish();
         let this_read = ambient.with(|f| f.replace(outer_read || f.get()));
         let stored = std::sync::Arc::new(parsed?);
+        let _ = stored.derived.plan_inputs.set(inputs);
         if !this_read {
             crate::runtime::regex_parse::REGEX_SUBPATTERN_PARSE_CACHE.with(|c| {
                 let mut cache = c.borrow_mut();
@@ -1218,11 +1225,6 @@ impl RegexParser<'_> {
         } else {
             source.trim()
         };
-        // For multiline :s patterns, trailing indentation before the closing
-        // delimiter is layout whitespace, not a semantic sigspace token.
-        if sigspace && source.contains('\n') {
-            source = source.trim_end();
-        }
         // A regex whose entire body (or a recursed branch/group body) is empty
         // or whitespace-only is a null regex; Raku rejects these at parse time
         // with X::Syntax::Regex::NullRegex (e.g. `/ /`, `s//b/`, an empty

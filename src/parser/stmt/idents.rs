@@ -150,7 +150,7 @@ pub(crate) fn qualified_ident(input: &str) -> PResult<'_, String> {
 }
 
 /// [`var_name`] with the reserved-`$self` rename applied (ADR-0061): a scalar
-/// spelled `$self` yields [`crate::env::LEX_SELF`] instead of the plain key
+/// spelled `$self` yields [`crate::env_key_names::LEX_SELF`] instead of the plain key
 /// `self`, which belongs to a method's invocant.
 ///
 /// Use this at DECLARATION and ASSIGNMENT sites (`my $self`, `$self = ...`,
@@ -162,7 +162,7 @@ pub(crate) fn qualified_ident(input: &str) -> PResult<'_, String> {
 pub(crate) fn lexical_var_name(input: &str) -> PResult<'_, String> {
     let (rest, name) = var_name(input)?;
     if input.starts_with('$') && name == "self" {
-        return Ok((rest, crate::env::LEX_SELF.to_string()));
+        return Ok((rest, crate::env_key_names::LEX_SELF.to_string()));
     }
     Ok((rest, name))
 }

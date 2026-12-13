@@ -451,13 +451,13 @@ impl RegexTree {
         ratchet: bool,
         ignore_case: bool,
         ignore_mark: bool,
-    ) -> Option<crate::runtime::RegexPattern> {
+    ) -> Option<crate::regex_syntax::types::RegexPattern> {
         fn token(
-            atom: crate::runtime::RegexAtom,
-            quant: crate::runtime::RegexQuant,
+            atom: crate::regex_syntax::types::RegexAtom,
+            quant: crate::regex_syntax::types::RegexQuant,
             ratchet: bool,
-        ) -> crate::runtime::RegexToken {
-            crate::runtime::RegexToken {
+        ) -> crate::regex_syntax::types::RegexToken {
+            crate::regex_syntax::types::RegexToken {
                 atom,
                 quant,
                 named_capture: None,
@@ -474,18 +474,20 @@ impl RegexTree {
         }
 
         fn pattern(
-            tokens: Vec<crate::runtime::RegexToken>,
+            tokens: Vec<crate::regex_syntax::types::RegexToken>,
             ignore_case: bool,
             ignore_mark: bool,
-        ) -> crate::runtime::RegexPattern {
-            crate::runtime::RegexPattern::from_syntax(crate::runtime::RegexPatternSyntax {
-                tokens,
-                anchor_start: false,
-                anchor_end: false,
-                ignore_case,
-                ignore_mark,
-                exact_mark: false,
-            })
+        ) -> crate::regex_syntax::types::RegexPattern {
+            crate::regex_syntax::types::RegexPattern::from_syntax(
+                crate::regex_syntax::types::RegexPatternSyntax {
+                    tokens,
+                    anchor_start: false,
+                    anchor_end: false,
+                    ignore_case,
+                    ignore_mark,
+                    exact_mark: false,
+                },
+            )
         }
 
         /// A combining mark (or a `\r`, which joins a following `\n`) means the
@@ -508,7 +510,7 @@ impl RegexTree {
             rule_sigspace: bool,
             root: bool,
             anchor_start: &mut bool,
-        ) -> Option<Vec<crate::runtime::RegexToken>> {
+        ) -> Option<Vec<crate::regex_syntax::types::RegexToken>> {
             match node {
                 RegexNode::Literal(text) => {
                     // These characters are syntax in an unquoted runtime
@@ -558,8 +560,8 @@ impl RegexTree {
                         text.chars()
                             .map(|ch| {
                                 token(
-                                    crate::runtime::RegexAtom::Literal(ch),
-                                    crate::runtime::RegexQuant::One,
+                                    crate::regex_syntax::types::RegexAtom::Literal(ch),
+                                    crate::regex_syntax::types::RegexQuant::One,
                                     ratchet,
                                 )
                             })
@@ -574,8 +576,8 @@ impl RegexTree {
                         text.chars()
                             .map(|ch| {
                                 token(
-                                    crate::runtime::RegexAtom::Literal(ch),
-                                    crate::runtime::RegexQuant::One,
+                                    crate::regex_syntax::types::RegexAtom::Literal(ch),
+                                    crate::regex_syntax::types::RegexQuant::One,
                                     ratchet,
                                 )
                             })
@@ -591,7 +593,7 @@ impl RegexTree {
                 // The remaining backslash classes lower to exactly the atoms
                 // the runtime parser's `\\X` arm builds (ADR-0088 section 78).
                 RegexNode::CharClass(CharClassAtom::Backslash { class, negated }) => {
-                    use crate::runtime::{CharClass, ClassItem, RegexAtom};
+                    use crate::regex_syntax::types::{CharClass, ClassItem, RegexAtom};
                     let set = |item: ClassItem| {
                         RegexAtom::CharClass(CharClass {
                             negated: *negated,
@@ -627,12 +629,16 @@ impl RegexTree {
                         // digit-following rule; `\b` is obsolete syntax.
                         BackslashClass::Nul | BackslashClass::BackSpace => return None,
                     };
-                    Some(vec![token(atom, crate::runtime::RegexQuant::One, ratchet)])
+                    Some(vec![token(
+                        atom,
+                        crate::regex_syntax::types::RegexQuant::One,
+                        ratchet,
+                    )])
                 }
                 // `.` is the runtime parser's `Any` atom.
                 RegexNode::CharClass(CharClassAtom::Any) => Some(vec![token(
-                    crate::runtime::RegexAtom::Any,
-                    crate::runtime::RegexQuant::One,
+                    crate::regex_syntax::types::RegexAtom::Any,
+                    crate::regex_syntax::types::RegexQuant::One,
                     ratchet,
                 )]),
                 // The other classes keep the runtime parser's plan.
@@ -646,47 +652,47 @@ impl RegexTree {
                     }
                 }
                 RegexNode::AnchorBeginningOfLine => Some(vec![token(
-                    crate::runtime::RegexAtom::StartOfLine,
-                    crate::runtime::RegexQuant::One,
+                    crate::regex_syntax::types::RegexAtom::StartOfLine,
+                    crate::regex_syntax::types::RegexQuant::One,
                     ratchet,
                 )]),
                 RegexNode::AnchorEndOfString => Some(vec![token(
-                    crate::runtime::RegexAtom::EndOfString,
-                    crate::runtime::RegexQuant::One,
+                    crate::regex_syntax::types::RegexAtom::EndOfString,
+                    crate::regex_syntax::types::RegexQuant::One,
                     ratchet,
                 )]),
                 RegexNode::AnchorLeftWordBoundary => Some(vec![token(
-                    crate::runtime::RegexAtom::LeftWordBoundary,
-                    crate::runtime::RegexQuant::One,
+                    crate::regex_syntax::types::RegexAtom::LeftWordBoundary,
+                    crate::regex_syntax::types::RegexQuant::One,
                     ratchet,
                 )]),
                 RegexNode::AnchorRightWordBoundary => Some(vec![token(
-                    crate::runtime::RegexAtom::RightWordBoundary,
-                    crate::runtime::RegexQuant::One,
+                    crate::regex_syntax::types::RegexAtom::RightWordBoundary,
+                    crate::regex_syntax::types::RegexQuant::One,
                     ratchet,
                 )]),
                 // Match markers keep the runtime parser's plan.
                 RegexNode::MatchFrom => Some(vec![token(
-                    crate::runtime::RegexAtom::CaptureStartMarker,
-                    crate::runtime::RegexQuant::One,
+                    crate::regex_syntax::types::RegexAtom::CaptureStartMarker,
+                    crate::regex_syntax::types::RegexQuant::One,
                     ratchet,
                 )]),
                 RegexNode::MatchTo => Some(vec![token(
-                    crate::runtime::RegexAtom::CaptureEndMarker,
-                    crate::runtime::RegexQuant::One,
+                    crate::regex_syntax::types::RegexAtom::CaptureEndMarker,
+                    crate::regex_syntax::types::RegexQuant::One,
                     ratchet,
                 )]),
                 // `<?>`: the null assertion.
                 RegexNode::AssertionPass => Some(vec![token(
-                    crate::runtime::RegexAtom::ZeroWidth,
-                    crate::runtime::RegexQuant::One,
+                    crate::regex_syntax::types::RegexAtom::ZeroWidth,
+                    crate::regex_syntax::types::RegexQuant::One,
                     ratchet,
                 )]),
                 // `<!>` keeps the runtime parser's plan.
                 RegexNode::AssertionFail => None,
                 RegexNode::AnchorEndOfLine => Some(vec![token(
-                    crate::runtime::RegexAtom::EndOfLine,
-                    crate::runtime::RegexQuant::One,
+                    crate::regex_syntax::types::RegexAtom::EndOfLine,
+                    crate::regex_syntax::types::RegexQuant::One,
                     ratchet,
                 )]),
                 RegexNode::Sequence(nodes) => {
@@ -709,8 +715,8 @@ impl RegexTree {
                             && matches!(child, RegexNode::WithWhitespace(_))
                         {
                             tokens.push(token(
-                                crate::runtime::RegexAtom::WsRule,
-                                crate::runtime::RegexQuant::One,
+                                crate::regex_syntax::types::RegexAtom::WsRule,
+                                crate::regex_syntax::types::RegexQuant::One,
                                 ratchet,
                             ));
                         }
@@ -734,8 +740,8 @@ impl RegexTree {
                         })
                         .collect::<Option<Vec<_>>>()?;
                     Some(vec![token(
-                        crate::runtime::RegexAtom::Alternation(alternatives),
-                        crate::runtime::RegexQuant::One,
+                        crate::regex_syntax::types::RegexAtom::Alternation(alternatives),
+                        crate::regex_syntax::types::RegexQuant::One,
                         ratchet,
                     )])
                 }
@@ -756,8 +762,8 @@ impl RegexTree {
                         })
                         .collect::<Option<Vec<_>>>()?;
                     Some(vec![token(
-                        crate::runtime::RegexAtom::SequentialAlternation(alternatives),
-                        crate::runtime::RegexQuant::One,
+                        crate::regex_syntax::types::RegexAtom::SequentialAlternation(alternatives),
+                        crate::regex_syntax::types::RegexQuant::One,
                         ratchet,
                     )])
                 }
@@ -772,8 +778,12 @@ impl RegexTree {
                         anchor_start,
                     )?;
                     Some(vec![token(
-                        crate::runtime::RegexAtom::Group(pattern(tokens, ignore_case, ignore_mark)),
-                        crate::runtime::RegexQuant::One,
+                        crate::regex_syntax::types::RegexAtom::Group(pattern(
+                            tokens,
+                            ignore_case,
+                            ignore_mark,
+                        )),
+                        crate::regex_syntax::types::RegexQuant::One,
                         ratchet,
                     )])
                 }
@@ -788,12 +798,12 @@ impl RegexTree {
                         anchor_start,
                     )?;
                     Some(vec![token(
-                        crate::runtime::RegexAtom::CaptureGroup(pattern(
+                        crate::regex_syntax::types::RegexAtom::CaptureGroup(pattern(
                             tokens,
                             ignore_case,
                             ignore_mark,
                         )),
-                        crate::runtime::RegexQuant::One,
+                        crate::regex_syntax::types::RegexQuant::One,
                         ratchet,
                     )])
                 }
@@ -841,12 +851,12 @@ impl RegexTree {
                             anchor_start,
                         )?;
                         let mut outer = token(
-                            crate::runtime::RegexAtom::Group(pattern(
+                            crate::regex_syntax::types::RegexAtom::Group(pattern(
                                 inner,
                                 ignore_case,
                                 ignore_mark,
                             )),
-                            crate::runtime::RegexQuant::One,
+                            crate::regex_syntax::types::RegexQuant::One,
                             ratchet,
                         );
                         outer.named_capture = Some(name.clone());
@@ -869,12 +879,12 @@ impl RegexTree {
                     // after its first character, as Rakudo's does.)
                     if !*hash && matches!(regex.as_ref(), RegexNode::Quote(_)) && tokens.len() > 1 {
                         let mut outer = token(
-                            crate::runtime::RegexAtom::Group(pattern(
+                            crate::regex_syntax::types::RegexAtom::Group(pattern(
                                 tokens,
                                 ignore_case,
                                 ignore_mark,
                             )),
-                            crate::runtime::RegexQuant::One,
+                            crate::regex_syntax::types::RegexQuant::One,
                             ratchet,
                         );
                         outer.named_capture = Some(name.clone());
@@ -885,12 +895,12 @@ impl RegexTree {
                     // goes around the run as one group.
                     if tokens.len() > 1 && !*hash && !*array {
                         let mut outer = token(
-                            crate::runtime::RegexAtom::Group(pattern(
+                            crate::regex_syntax::types::RegexAtom::Group(pattern(
                                 tokens,
                                 ignore_case,
                                 ignore_mark,
                             )),
-                            crate::runtime::RegexQuant::One,
+                            crate::regex_syntax::types::RegexQuant::One,
                             ratchet,
                         );
                         outer.named_capture = Some(name.clone());
@@ -933,10 +943,10 @@ impl RegexTree {
                 {
                     let source = args.source.as_deref()?;
                     Some(vec![token(
-                        crate::runtime::RegexAtom::Named(
+                        crate::regex_syntax::types::RegexAtom::Named(
                             format!("{}{name}({source})", if *capturing { "" } else { "." }).into(),
                         ),
-                        crate::runtime::RegexQuant::One,
+                        crate::regex_syntax::types::RegexQuant::One,
                         ratchet,
                     )])
                 }
@@ -952,10 +962,10 @@ impl RegexTree {
                     capturing,
                     args,
                 } => Some(vec![token(
-                    crate::runtime::RegexAtom::Named(
+                    crate::regex_syntax::types::RegexAtom::Named(
                         subrule_alias_inner_source(alias, name, *capturing, args).into(),
                     ),
-                    crate::runtime::RegexQuant::One,
+                    crate::regex_syntax::types::RegexQuant::One,
                     ratchet,
                 )]),
                 RegexNode::Lookaround {
@@ -979,12 +989,12 @@ impl RegexTree {
                     let mut inner = pattern(inner_tokens, ignore_case, ignore_mark);
                     inner.anchor_start = inner_anchor_start;
                     Some(vec![token(
-                        crate::runtime::RegexAtom::Lookaround {
+                        crate::regex_syntax::types::RegexAtom::Lookaround {
                             pattern: inner,
                             negated: *negated,
                             is_behind: *is_behind,
                         },
-                        crate::runtime::RegexQuant::One,
+                        crate::regex_syntax::types::RegexQuant::One,
                         ratchet,
                     )])
                 }
@@ -1009,12 +1019,12 @@ impl RegexTree {
                     let mut inner = pattern(inner_tokens, ignore_case, ignore_mark);
                     inner.anchor_start = inner_anchor_start;
                     let mut lookaround = token(
-                        crate::runtime::RegexAtom::Lookaround {
+                        crate::regex_syntax::types::RegexAtom::Lookaround {
                             pattern: inner,
                             negated: false,
                             is_behind: *is_behind,
                         },
-                        crate::runtime::RegexQuant::One,
+                        crate::regex_syntax::types::RegexQuant::One,
                         ratchet,
                     );
                     if *capturing {
@@ -1032,8 +1042,8 @@ impl RegexTree {
                 // parser keeps it.
                 RegexNode::Interpolation { name, .. } if name.starts_with('*') => None,
                 RegexNode::Interpolation { name, .. } => Some(vec![token(
-                    crate::runtime::RegexAtom::VarInterp(name.clone()),
-                    crate::runtime::RegexQuant::One,
+                    crate::regex_syntax::types::RegexAtom::VarInterp(name.clone()),
+                    crate::regex_syntax::types::RegexQuant::One,
                     ratchet,
                 )]),
                 RegexNode::ArrayInterpolation { .. }
@@ -1045,41 +1055,41 @@ impl RegexTree {
                     negated,
                     body,
                 } => {
-                    crate::runtime::regex::regex_helpers::note_regex_code_lowered();
+                    crate::regex_syntax::parse_state::note_regex_code_lowered();
                     Some(vec![token(
-                        crate::runtime::RegexAtom::CodeAssertion {
+                        crate::regex_syntax::types::RegexAtom::CodeAssertion {
                             code: code.clone(),
                             negated: *negated,
                             is_assertion: true,
                             body: Some(std::sync::Arc::new(body.clone())),
                             code_cache_id: crate::value::next_instance_id(),
                         },
-                        crate::runtime::RegexQuant::One,
+                        crate::regex_syntax::types::RegexQuant::One,
                         ratchet,
                     )])
                 }
                 RegexNode::CodeBlock { code, body } => {
-                    crate::runtime::regex::regex_helpers::note_regex_code_lowered();
+                    crate::regex_syntax::parse_state::note_regex_code_lowered();
                     Some(vec![token(
-                        crate::runtime::RegexAtom::CodeAssertion {
+                        crate::regex_syntax::types::RegexAtom::CodeAssertion {
                             code: code.clone(),
                             negated: false,
                             is_assertion: false,
                             body: Some(std::sync::Arc::new(body.clone())),
                             code_cache_id: crate::value::next_instance_id(),
                         },
-                        crate::runtime::RegexQuant::One,
+                        crate::regex_syntax::types::RegexQuant::One,
                         ratchet,
                     )])
                 }
                 RegexNode::InterpolatedBlock { code, body, .. } => {
-                    crate::runtime::regex::regex_helpers::note_regex_code_lowered();
+                    crate::regex_syntax::parse_state::note_regex_code_lowered();
                     Some(vec![token(
-                        crate::runtime::RegexAtom::ClosureInterpolation {
+                        crate::regex_syntax::types::RegexAtom::ClosureInterpolation {
                             code: code.clone(),
                             body: Some(std::sync::Arc::new(body.clone())),
                         },
-                        crate::runtime::RegexQuant::One,
+                        crate::regex_syntax::types::RegexQuant::One,
                         ratchet,
                     )])
                 }
@@ -1090,9 +1100,15 @@ impl RegexTree {
                         return None;
                     }
                     let quant = match quantifier.kind {
-                        QuantifierKind::ZeroOrMore => crate::runtime::RegexQuant::ZeroOrMore,
-                        QuantifierKind::OneOrMore => crate::runtime::RegexQuant::OneOrMore,
-                        QuantifierKind::ZeroOrOne => crate::runtime::RegexQuant::ZeroOrOne,
+                        QuantifierKind::ZeroOrMore => {
+                            crate::regex_syntax::types::RegexQuant::ZeroOrMore
+                        }
+                        QuantifierKind::OneOrMore => {
+                            crate::regex_syntax::types::RegexQuant::OneOrMore
+                        }
+                        QuantifierKind::ZeroOrOne => {
+                            crate::regex_syntax::types::RegexQuant::ZeroOrOne
+                        }
                         QuantifierKind::Range { .. } | QuantifierKind::Block(_) => return None,
                     };
                     let mut tokens = lower_node(
@@ -1109,7 +1125,11 @@ impl RegexTree {
                         return Some(tokens);
                     }
                     Some(vec![token(
-                        crate::runtime::RegexAtom::Group(pattern(tokens, ignore_case, ignore_mark)),
+                        crate::regex_syntax::types::RegexAtom::Group(pattern(
+                            tokens,
+                            ignore_case,
+                            ignore_mark,
+                        )),
                         quant,
                         ratchet,
                     )])

@@ -163,6 +163,7 @@ pub(crate) fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Optio
         free_var_call_arg_syms,
         named_sub_captures,
         lexical_routines,
+        block_lexical_routines,
         amp_shadowed_calls,
         routine_shadowed_calls,
         lexsub_refs,

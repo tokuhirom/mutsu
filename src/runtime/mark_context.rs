@@ -38,6 +38,7 @@ pub(crate) mod bit {
     pub(crate) const BIND: u16 = 1 << 0;
     pub(crate) const SCALAR_BIND: u16 = 1 << 1;
     pub(crate) const PARAM_RAW_BIND: u16 = 1 << 2;
+    pub(crate) const ACCESSOR_REF: u16 = 1 << 3;
     pub(crate) const REBIND: u16 = 1 << 4;
     pub(crate) const CONSTANT: u16 = 1 << 5;
     pub(crate) const ARRAY_SHARE: u16 = 1 << 6;
@@ -72,8 +73,14 @@ impl MarkContextState {
     /// Save the whole family and clear it, as a call boundary does: every
     /// member is a one-shot mark.
     #[inline]
+    ///
+    /// [`bit::ACCESSOR_REF`] is dropped rather than saved (ADR-21711 E2): its
+    /// consumer is the method-call op that a `Mark*` op immediately precedes,
+    /// which takes it at entry, before any path that reaches a call
+    /// boundary. A bit still set here was never consumed, and restoring it
+    /// after the call would hand it to an unrelated later call.
     pub(crate) fn take_all(&self) -> (u16, Option<String>) {
-        let flags = self.flags.get();
+        let flags = self.flags.get() & !bit::ACCESSOR_REF;
         self.flags.set(0);
         // `Cell::take` on a `None` is a 24-byte move either way; there is no
         // cheaper peek on a `Cell`, and the bit that would gate it
@@ -152,6 +159,16 @@ impl MarkContextState {
             | bit::BOUND_VALUE;
         let pending = self.flags.get() & Self::CONSUMED_BY_STORE;
         pending & bit::VARDECL != 0 && pending & !ALLOWED == 0
+    }
+
+    /// [`Self::only_scalar_bind_declaration_marks`] for a variable source
+    /// (`my $x := $y`), whose compile adds the plain bind mark.
+    // Cost: O(1).
+    pub(crate) fn only_scalar_var_bind_declaration_marks(&self) -> bool {
+        const REQUIRED: u16 = bit::VARDECL | bit::SCALAR_BIND | bit::BIND;
+        const ALLOWED: u16 = REQUIRED | bit::DECL_TYPECHECKED;
+        let pending = self.flags.get() & Self::CONSUMED_BY_STORE;
+        pending & REQUIRED == REQUIRED && pending & !ALLOWED == 0
     }
 
     /// [`Self::only_declaration_marks`] for a `$` scalar's `:=` declaration
@@ -270,6 +287,14 @@ impl<'a> MarkFlag<'a> {
         self.word
             .set(if value { w | self.mask } else { w & !self.mask });
     }
+
+    /// Read the flag and clear it.
+    #[inline]
+    pub(crate) fn take(self) -> bool {
+        let w = self.word.get();
+        self.word.set(w & !self.mask);
+        w & self.mask != 0
+    }
 }
 
 /// The per-flag accessors. Each hands out a `MarkFlag` bound to its bit, so
@@ -277,6 +302,16 @@ impl<'a> MarkFlag<'a> {
 /// `Box<Cell<bool>>` field: `self.vardecl_context().get()`,
 /// `self.bind_context().set(true)`.
 impl crate::runtime::Interpreter {
+    /// Set by `MarkAccessorRefContext` (and the three run-time-gated
+    /// `Mark*RefContext` producers) immediately before a `CallMethod(Mut)`
+    /// whose result is wanted as a container (`:=` bind RHS / `.VAR` chain).
+    /// Consumed and cleared by that call op at its entry (ADR-21711 E2); a
+    /// call boundary drops it (see [`MarkContextState::take_all`]).
+    #[inline]
+    pub(crate) fn accessor_ref(&self) -> MarkFlag<'_> {
+        MarkFlag::new(&self.mark_ctx.flags, bit::ACCESSOR_REF)
+    }
+
     /// Set by `MarkBindContext` just before a `:=` target's own store op.
     #[inline]
     pub(crate) fn bind_context(&self) -> MarkFlag<'_> {

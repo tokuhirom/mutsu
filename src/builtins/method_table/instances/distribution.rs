@@ -46,7 +46,11 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!(REPO_DIST, "prefix", 0, Handler::Interp(prefix)),
     row!(REPO_DIST, "content", 1, Handler::Interp(content)),
     row!(REPO_DIST, "Str", 0, Handler::Narrow(identity)),
-    row!(REPO_DIST, "dist-id", 0, Handler::Narrow(identity)),
+    row!(REPO_DIST, "dist-id", 0, Handler::Narrow(repo_dist_id)),
+    row!(REPO_DIST, "id", 0, Handler::Narrow(id_digest)),
+    row!(REPO_DIST, "dist", 0, Handler::Narrow(wrapped_dist)),
+    row!(REPO_DIST, "repo", 0, Handler::Narrow(repo)),
+    row!(REPO_DIST, "repo-name", 0, Handler::Narrow(repo_name)),
     row!(LAZY, "meta", 0, Handler::Narrow(meta)),
     row!(LAZY, "prefix", 0, Handler::Interp(prefix)),
     row!(LAZY, "content", 1, Handler::Interp(content)),
@@ -61,6 +65,14 @@ fn attr(target: &Value, key: &str) -> Option<Option<Value>> {
         return None;
     };
     Some(attributes.as_map().get(key).cloned())
+}
+
+/// The distribution object a `CompUnit::Repository::Distribution` built by
+/// `.new($dist)` wraps: its `content` and `prefix` answer for the wrapper, as
+/// rakudo's `has Distribution $!dist handles <content prefix>`.
+// Cost: O(1).
+fn wrapped(target: &Value) -> Option<Value> {
+    attr(target, "dist")?.filter(|dist| !dist.is_nil())
 }
 
 /// The distribution's prefix as text: its `prefix` attribute, or the
@@ -83,6 +95,9 @@ fn meta(target: &Value, _args: &[Value]) -> Answer {
 /// `.prefix`: the distribution's directory as an `IO::Path`.
 // Cost: O(p), p = chars of the prefix.
 fn prefix(interp: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    if let Some(dist) = wrapped(target) {
+        return Some(interp.call_method_with_values(dist, "prefix", Vec::new()));
+    }
     let prefix = prefix_text(target)?;
     Some(Ok(interp.make_io_path_instance(&prefix)))
 }
@@ -95,6 +110,9 @@ fn prefix(interp: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>) -
 /// under the prefix.
 // Cost: O(p + m), p = chars of the path, m = provided modules.
 fn content(interp: &mut Interpreter, target: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    if let Some(dist) = wrapped(target) {
+        return Some(interp.call_method_with_values(dist, "content", args.to_vec()));
+    }
     let address = args.first()?.to_string_value();
     let prefix = prefix_text(target)?;
     let files = match attr(target, "files")? {
@@ -177,6 +195,46 @@ fn identity(target: &Value, _args: &[Value]) -> Answer {
         field(&["auth", "authority"]),
         field(&["api"]),
     ))))
+}
+
+/// `CompUnit::Repository::Distribution.dist-id`: the id its repository gave
+/// it (`:dist-id`), else its identity string (a module's `$?DISTRIBUTION`).
+// Cost: O(n), n = chars of the identity.
+fn repo_dist_id(target: &Value, args: &[Value]) -> Answer {
+    match attr(target, "dist-id")? {
+        Some(id) => Some(Ok(id)),
+        None => identity(target, args),
+    }
+}
+
+/// `CompUnit::Repository::Distribution.id`: the SHA-1 of its `.Str`, upper
+/// hex, as rakudo's `nqp::sha1(self.Str)`.
+// Cost: O(m), m = chars of the identity string.
+fn id_digest(target: &Value, args: &[Value]) -> Answer {
+    let ident = match identity(target, args)? {
+        Ok(ident) => ident,
+        Err(err) => return Some(Err(err)),
+    };
+    let digest = crate::builtins::sha1::sha1_hex_uppercase(ident.to_string_value().as_bytes());
+    Some(Ok(Value::str(digest)))
+}
+
+/// `CompUnit::Repository::Distribution.dist`: the distribution it wraps.
+// Cost: O(1).
+fn wrapped_dist(target: &Value, _args: &[Value]) -> Answer {
+    Some(Ok(attr(target, "dist")?.unwrap_or(Value::NIL)))
+}
+
+/// `CompUnit::Repository::Distribution.repo`.
+// Cost: O(1).
+fn repo(target: &Value, _args: &[Value]) -> Answer {
+    Some(Ok(attr(target, "repo")?.unwrap_or(Value::NIL)))
+}
+
+/// `CompUnit::Repository::Distribution.repo-name`.
+// Cost: O(1).
+fn repo_name(target: &Value, _args: &[Value]) -> Answer {
+    Some(Ok(attr(target, "repo-name")?.unwrap_or(Value::NIL)))
 }
 
 /// An installed distribution's `.dist-id`: the id it is stored under.

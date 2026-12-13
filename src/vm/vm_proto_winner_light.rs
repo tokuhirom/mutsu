@@ -78,7 +78,10 @@ impl Interpreter {
             self.pop_multi_dispatch();
         }
         Some(result.and_then(|value| {
-            loan_env!(self, maybe_fetch_rw_proxy(value, !cf.returns_container()))
+            loan_env!(
+                self,
+                maybe_fetch_rw_proxy(value, cf.fetches_returned_proxy())
+            )
         }))
     }
 }

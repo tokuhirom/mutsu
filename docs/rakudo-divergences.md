@@ -746,6 +746,32 @@ the native attribute case differs. Both agree that the attribute is an
   [#21420](https://github.com/tokuhirom/mutsu/pull/21420),
   `t/oo/attribute/attribute-int-array-initializer.t`.
 
+### C23. An `@`/`%` whose static container was stored into and emptied again is not shared
+
+An `@`/`%` that a nested `BEGIN` gave a static cell starts each entry of its scope with a fresh
+container, and binds the static container at its first touch once something has stored into the
+static container (ADR-21236 amendment 2). rakudo decides by whether the static container has
+*ever* been stored into, and mutsu decides by whether it holds an element *now*. So the two differ
+when every stored element was removed again before an entry's first touch:
+
+```raku
+sub f { my @w; BEGIN { @w.push(1); @w.shift }; @w.push(2); say @w.raku }; f() for 1..3
+```
+
+- raku: `[2]`, `[2, 2]`, `[2, 2, 2]`.
+- mutsu: `[2]`, `[2]`, `[2]`.
+
+A direct `@w.STORE(...)` call on an entry that shares the static container also gives the entry
+its own storage in rakudo, so the static container and a BEGIN-time closure keep theirs. On mutsu
+it stores into the shared container. A plain assignment `@w = ...`, `.=` and a list assignment
+detach on mutsu too.
+
+- Reason: mutsu's `Array`/`Hash` values keep no record of a past store, and adding one to every
+  container for these shapes is not worth its cost (ADR-21236 amendment 2, "Remaining divergence").
+- Refs: [ADR-21236](adr/21236-lazy-vivification-of-a-scope-variable-from-its-static-cell.md)
+  (amendment 2), [#21798](https://github.com/tokuhirom/mutsu/issues/21798),
+  [#10333](https://github.com/tokuhirom/mutsu/issues/10333).
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself
@@ -940,9 +966,11 @@ failure shapes are in `ecosystem/accepted-divergences.toml`
 | MCP::Server `t/21-elicitation-dispatch` | cold-pool task order (D3) | [#17724](https://github.com/tokuhirom/mutsu/issues/17724), [#14684](https://github.com/tokuhirom/mutsu/issues/14684) |
 | NativeHelpers::Blob `t/02-cstruct` | `$*VM.name` is not `moar` (D1) | [#12829](https://github.com/tokuhirom/mutsu/issues/12829) |
 | Object::Delayed `t/02-basic` | thread-timing race (D3) | [#16898](https://github.com/tokuhirom/mutsu/issues/16898) |
+| panda `t/installer.t` | the fixture ships `foo.moarvm`; `$*VM.precomp-ext` is `mutsu` (D1) | [#20156](https://github.com/tokuhirom/mutsu/issues/20156) |
 | ParaSeq `t/08-grep`, `t/20-unique` | a race in ParaSeq 0.2.7 itself | [#17723](https://github.com/tokuhirom/mutsu/issues/17723) |
 | ParaSeq `t/27-batch` | ParaSeq 0.2.7's unclamped `nqp::slice` on a short final batch; rakudo hangs the same way with a fixed batch size | [#19144](https://github.com/tokuhirom/mutsu/issues/19144) |
 | Rakudo::Options `t/02-with` | `MVM_SPESH_LOG` (D1) | [#16953](https://github.com/tokuhirom/mutsu/issues/16953) |
+| Rakudo::Perl6::Tracer `t/01-shebang`, `t/02-routines` | rakudo's compiler grammar `Perl6::Grammar:from<NQP>` | [#21952](https://github.com/tokuhirom/mutsu/issues/21952) |
 | SOAP::Client `t/05-simple-service`, URI::FetchFile `t/060-http-useragent` | bundled module runs its real flow (D2) | [#15525](https://github.com/tokuhirom/mutsu/issues/15525) |
 
 A related policy, which is not a behaviour divergence: a distribution that does

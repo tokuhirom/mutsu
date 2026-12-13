@@ -48,6 +48,11 @@ pub(crate) fn code_block_body_len(rest: &[char]) -> Option<usize> {
             '\'' if i > 0
                 && rest[i - 1].is_alphanumeric()
                 && rest.get(i + 1).is_some_and(|next| next.is_alphabetic()) => {}
+            'q' | 'Q' if let Some(end) = q_construct_end(rest, i) => {
+                prev_sig = rest[end - 1];
+                i = end;
+                continue;
+            }
             '{' => depth += 1,
             '}' => {
                 depth -= 1;
@@ -112,8 +117,94 @@ fn quoted_end(source: &[char], start: usize) -> Option<usize> {
 // Cost: O(1).
 fn starts_enumerated_class(source: &[char], start: usize) -> bool {
     source.get(start + 1) == Some(&'[')
-        || matches!(source.get(start + 1), Some('-' | '+' | '!'))
+        || matches!(source.get(start + 1), Some('-' | '+' | '!' | '?'))
             && source.get(start + 2) == Some(&'[')
+}
+
+/// Can `c` continue an identifier or a sigiled name, so that a `q` after it
+/// is part of a name rather than a quote (`seq`, `$q`, `.q`)?
+// Cost: O(1).
+pub(crate) fn continues_name(c: char) -> bool {
+    c.is_alphanumeric()
+        || matches!(
+            c,
+            '_' | '-' | ':' | '$' | '@' | '%' | '&' | '.' | '!' | '^' | '*' | '\''
+        )
+}
+
+/// When `source[start..]` (a `q` or `Q`) begins a `q`/`qq`/`Q`/`qw`/`qqw`
+/// quote prefix, adverbs included, followed by a bracketing delimiter, the
+/// index of that opening bracket; `None` otherwise.
+// Cost: O(k), k = prefix length.
+pub(crate) fn q_construct_open(source: &[char], start: usize) -> Option<usize> {
+    let mut i = start;
+    match source.get(i) {
+        Some('Q') => i += 1,
+        Some('q') => {
+            i += 1;
+            if source.get(i) == Some(&'q') {
+                i += 1;
+            }
+            if source.get(i) == Some(&'w') {
+                i += 1;
+            }
+        }
+        _ => return None,
+    }
+    // Adverbs: `:x`, `:to`, `:!s`.
+    while source.get(i) == Some(&':') {
+        i += 1;
+        if source.get(i) == Some(&'!') {
+            i += 1;
+        }
+        let name_start = i;
+        while source.get(i).is_some_and(|c| c.is_alphanumeric()) {
+            i += 1;
+        }
+        if i == name_start {
+            return None;
+        }
+    }
+    // `q(…)` is a call to a routine named `q`, not a quote.
+    matches!(source.get(i), Some('[' | '{' | '<')).then_some(i)
+}
+
+/// When `source[start..]` opens a `q`/`qq`/`Q`/`qw`/`qqw` quote with a
+/// bracketing delimiter (`q["]`, `qq{…}`, `Q:b<…>`), the index just past its
+/// closing bracket; `None` otherwise. The quote's text is literal, so a `"`
+/// or a brace in it is not code (#21791). Only bracketing delimiters are
+/// recognized: `q` followed by another character is too easily a name, and
+/// `q(…)` is a call.
+// Cost: O(n), n = quoted source length; O(1) auxiliary space.
+pub(crate) fn q_construct_end(source: &[char], start: usize) -> Option<usize> {
+    if start > 0 && source.get(start - 1).copied().is_some_and(continues_name) {
+        return None;
+    }
+    let mut i = q_construct_open(source, start)?;
+    let open = *source.get(i)?;
+    let close = match open {
+        '[' => ']',
+        '{' => '}',
+        '<' => '>',
+        _ => return None,
+    };
+    let mut depth = 0usize;
+    while let Some(&ch) = source.get(i) {
+        if ch == '\\' {
+            i += 2;
+            continue;
+        }
+        if ch == open {
+            depth += 1;
+        } else if ch == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(i + 1);
+            }
+        }
+        i += 1;
+    }
+    None
 }
 
 // Cost: O(n), n = enumerated class length; O(1) auxiliary space.
@@ -270,9 +361,20 @@ mod tests {
             " \u{201c}}\u{201d} }tail",
             " \u{ff62}\\\u{ff63} }tail",
             " don't(); 7 }tail",
+            // A `q`/`qq`/`Q` quote's text is literal (#21791).
+            " q[\"] }tail",
+            " qq{ {\"} } Q:b<\"> }tail",
+            // Not quotes: a name ending in `q`, and a call `q(…)`.
+            " seq[0]; q(1) }tail",
         ] {
             check_body(source);
         }
+    }
+
+    #[test]
+    fn an_enumerated_assertion_class_is_literal() {
+        // `<?[ … ]>` in a nested regex: its `"` opens no string (#21791).
+        check_body(" .match(/^<?[\\$\"`]>/) }tail");
     }
 
     #[test]

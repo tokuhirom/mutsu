@@ -660,9 +660,14 @@ impl Interpreter {
         // callee's declaring package before restoring the caller package;
         // otherwise a return such as `PinterestURL:D` is checked from GLOBAL
         // and is compared as an unknown type name.
-        let effective_return_spec = return_spec
-            .as_deref()
-            .map(|spec| self.resolve_return_spec_in(def_package, spec));
+        let (effective_return_spec, return_memo) = match return_spec.as_deref() {
+            Some(spec) => {
+                let (resolved, memo) =
+                    self.resolve_routine_return_spec(cf, def_package, def_package_sym, spec);
+                (Some(resolved), memo)
+            }
+            None => (None, None),
+        };
 
         let frame = self.pop_call_frame();
         let restored_env = frame.saved_env;
@@ -823,7 +828,11 @@ impl Interpreter {
                 };
                 loan_env!(
                     self,
-                    finalize_return_with_spec(base_result, effective_return_spec.as_deref())
+                    finalize_return_with_spec_memo(
+                        base_result,
+                        effective_return_spec.as_deref(),
+                        return_memo
+                    )
                 )
             }
             Err(e) => Err(e),

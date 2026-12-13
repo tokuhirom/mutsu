@@ -1,4 +1,5 @@
 mod regex_alias_subcap;
+mod regex_sigspace_ws;
 mod regex_reduce_dispatch;
 mod regex_rule_def_file;
 pub(crate) use crate::regex_syntax::arg_purity as regex_arg_purity;
