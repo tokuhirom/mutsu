@@ -1,11 +1,11 @@
 //! Per-element parsing helpers for a grouped declaration
 //! (`my ($a is rw, (\b, $c)) = ...`).
 
-use super::parse_list_separator;
 use super::super::super::super::helpers::{ws, ws1};
 use super::super::super::super::parse_result::{PError, parse_char};
 use super::super::super::{ident, keyword};
 use super::super::helpers::register_term_symbol_from_decl_name;
+use super::parse_list_separator;
 use crate::ast::{ParamTrait, SignatureGroup, SignatureVar as DestructureVar};
 
 /// Parse the `is rw` / `is raw` / `is copy` / `is readonly` traits a
