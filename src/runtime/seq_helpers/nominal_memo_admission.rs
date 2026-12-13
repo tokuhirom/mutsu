@@ -130,14 +130,34 @@ impl Interpreter {
     pub(super) fn parameterized_memo_type_key(&mut self, ty: Symbol) -> Option<Symbol> {
         let text = ty.as_str();
         let (base, args) = text.strip_suffix(']')?.split_once('[')?;
-        let plain_segment = |seg: &str| {
-            !seg.is_empty()
-                && !seg.as_bytes()[0].is_ascii_digit()
-                && seg
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        // Identifier segments joined by double colons; a single colon is a
+        // smiley (`R:D`) and keeps the full check.
+        let plain = |name: &str| {
+            let bytes = name.as_bytes();
+            let mut i = 0;
+            let mut segment_start = true;
+            while i < bytes.len() {
+                match bytes[i] {
+                    b':' => {
+                        if segment_start || bytes.get(i + 1) != Some(&b':') {
+                            return false;
+                        }
+                        i += 2;
+                        segment_start = true;
+                        continue;
+                    }
+                    b if b.is_ascii_alphanumeric() || b == b'_' || b == b'-' => {
+                        if segment_start && b.is_ascii_digit() {
+                            return false;
+                        }
+                        segment_start = false;
+                    }
+                    _ => return false,
+                }
+                i += 1;
+            }
+            !segment_start
         };
-        let plain = |name: &str| name.split("::").all(plain_segment);
         let names = || std::iter::once(base).chain(args.split(',').map(str::trim));
         if !names().all(plain) {
             return None;
