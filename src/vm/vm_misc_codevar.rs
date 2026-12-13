@@ -501,6 +501,22 @@ impl Interpreter {
         // For %::("x"), look up "%x" (hashes are stored with sigil).
         // For &::("x"), resolve as a code variable (function lookup).
         if sigil == "&" {
+            // `&CALLER::LEXICAL::("infix:<==>")` (`cmp-ok`'s operator lookup)
+            // names the routine the *caller's* scope sees, an operator its
+            // unit imported included; resolving the bare name here would find
+            // this routine's own scope's. A name the caller's stash lacks
+            // falls through to the ordinary lookup (a built-in operator).
+            if let Some(at) = name.find("LEXICAL::")
+                && let Some(depth) =
+                    Self::caller_lexical_stash_depth(&name[..at + "LEXICAL::".len()])
+            {
+                let key = format!("&{}", &name[at + "LEXICAL::".len()..]);
+                self.materialize_all_pending();
+                if let Some(found) = self.caller_lexical_stash_entries(depth).get(&key) {
+                    self.stack.push(found.clone());
+                    return;
+                }
+            }
             let mut val = loan_env!(self, resolve_code_var(&name));
             // An indirect name is also looked up in the package (`OUR::`), as
             // `::("x")` does in raku: an `our sub` whose declaring scope (an
