@@ -71,6 +71,12 @@ dependency tracking, not a hand-maintained key: a rule added in a subclass, an `
 mixin changes an answer and rejects the plan. One that does not change an answer cannot change the
 parse.
 
+The package itself is not a question. Only what the parse asked *about* it is. So a plan parsed
+under the grammar that declares a rule is valid under a subclass grammar whenever the subclass
+gives the same answers, and one stored plan serves every package that agrees with it (§2.2). If a
+plan has to embed the package (a symbol that names it in the pattern), the parse records
+`package -> P` as a question as well, and that plan is valid only under `P`.
+
 A pattern that is not static, or whose parse asks an unrecorded question, is never cached. The
 recorder marks the parse uncacheable when the parse reaches `rt()` outside the recorded methods.
 Uncacheable is always a correct answer.
@@ -78,11 +84,16 @@ Uncacheable is always a correct answer.
 ### 2.2 The plans are built at precompile time and stored in the declaring module's entry
 
 When a module is precompiled, after its mainline has registered, a pass parses every static rule
-body visible from each grammar the module declares. It walks the grammar's MRO, so the rules it
-inherits through `is`/`also is` from other modules are included, and each is parsed under that
-grammar's package, the one `parse_candidate_in_pkg` will use. Each plan and its `PlanInputs` log go
-into a new section of the module's precomp entry. A body that fails to parse is skipped: the error
-stays where it is today, at the first match.
+body the module **declares**, under the grammar that declares it. Each plan and its `PlanInputs` log
+go into a new section of that module's precomp entry. One plan is stored per declaration, not one
+per grammar that inherits it (§6, Q3 explains the size estimate behind this). A body that fails to
+parse is skipped: the error stays where it is today, at the first match.
+
+Inherited rules are covered by the declaring module's entry. `parse_candidate_in_pkg` parses an
+inherited rule under the dispatch (subclass) package. On that miss, the cache re-asks the
+declaration's recorded questions in the subclass package. If the answers agree, the stored plan is
+used there too. If they do not (the subclass overrides a rule the body names, say), the rule is
+parsed as today and memoized per process.
 
 On a precomp hit, the section is decoded lazily, like routine bodies (ADR-12026 §2.2). The first
 `parse_regex` miss for a `(package, text)` the section holds re-asks the recorded questions. If
@@ -102,18 +113,59 @@ pattern's parse runs none.
 - Process-local identity is not serialized. `code_cache_id` is minted again on decode, and an
   `Arc`-shared code body is encoded once and shared again.
 - Runtime caches on the pattern (`engine().ltm_nfa`, `derived`) are skipped and start empty.
-- `MUTSU_PRECOMP_VERIFY=1` parses anyway on a hit and compares the result with the decoded plan,
-  as §2.5 there requires.
+- `MUTSU_PRECOMP_VERIFY=1` parses anyway on a hit and compares the fresh plan with the decoded one,
+  byte for byte, as §2.5 there requires. A mismatch exits 70, like a compiled-section mismatch.
+
+**Where verify runs.** The nightly `precomp-verify` job (`.github/workflows/stress.yml`) already runs
+all of `t/` and the whole roast whitelist with `MUTSU_PRECOMP_VERIFY=1` over one shared cache that
+starts empty. That covers the plans of every grammar in those suites with no change. Two additions
+cover grammars large enough to exercise inheritance and the class fold:
+
+- a step in the same job that runs the test suites of a fixed set of grammar-heavy distributions
+  under verify: CSS::Module (the #17640 workload: 28 grammars, 973 rule declarations, inherited
+  through `also is` across modules) and JSON::Tiny (a small grammar with protos, the shape of
+  `bench-grammar-json-tiny`). The list lives in one file next to the job and is pinned by
+  distribution version, as the ecosystem sweep pins it. A distribution where a plan-cache bug is
+  ever found is added to it;
+- in the PR that lands slice 3, a manual run of the same step, quoted in the PR body.
+
+The per-PR CI jobs keep verify off, as today. A verify failure is a wrong answer, so the nightly
+failure path already reports it to a person (the `ci:stress` tracking issue).
 
 ### 2.4 An LTM procedure is built once per (rule, package, `:i`, generation) and shared
 
-`NfaBuilder::procedure`'s memo moves out of the builder into a process-wide table keyed by
-`(rule, dispatch package, ignore_case, TOKEN_DEFS_GEN)`. A procedure becomes its own NFA fragment
+`NfaBuilder::procedure`'s memo moves out of the builder into a per-thread table keyed by
+`(rule, dispatch package, ignore_case)`. A procedure becomes its own NFA fragment
 (`Arc<NfaProcedure>`). `NfaNode::Call` refers to a fragment instead of a node index in the caller's
 arena, and the simulation steps into the fragment and back. Recursive calls refer to the entry
 before its body is built, as they do today. Every LTM root then reuses the fragments the roots
 before it built. This is rakudo's shape too: a protoregex NFA merges per-regex NFAs and does not
 re-derive them.
+
+**Threads.** The table is a `thread_local!`, like every cache it sits next to (`REGEX_PARSE_CACHE`,
+`PARSED_TOKEN_CANDIDATES`, `RAW_TOKEN_CANDIDATES`). A fragment is immutable once built and held by
+`Arc`, so a root NFA that refers to it can still move between threads, as root NFAs already do
+through the `LtmNfaSlots` on a shared `RegexPattern`. No lock is added. A grammar
+used from N threads builds its procedures at most N times. That is a bounded cost, and it keeps
+lock traffic off the match path. A shared table can replace it later if a measurement shows that
+matters.
+
+**Generations.** The table stores the `TOKEN_DEFS_GEN` it was filled under, once for the whole
+table. A lookup under a newer generation clears the whole table before it builds anything. No
+entry from an older generation is ever read, and stale fragments are freed as soon as the last root
+NFA that refers to them goes. Root NFAs are already dropped by generation
+(`regex_ltm_nfa::cached_ltm_nfa`). Clearing everything at once matches how the generation is used:
+it moves when any token is registered, which in practice happens in bursts while modules load,
+not during a parse.
+
+**Steady-state cost, as a number.** A call into another fragment must not slow the match. The
+acceptance threshold for slice 2 is measured with `scripts/bench-det.sh`, in both lanes
+(`MUTSU_JIT=off` and `+jit`), on `bench-grammar-parse.raku`, `bench-grammar-parse-big.raku`,
+`bench-grammar-parse-deep.raku` and `bench-grammar-json-tiny.raku`, plus the #17640 workload's
+steady parse (three parses minus one). No row may grow by more than **1.0%** in instructions or
+allocations against same-session `main`. 1% is three times the run-to-run variation the skill
+records for these series (0.01-0.3%), so a real regression shows and noise does not. A slice that
+misses it is reworked or reverted, not landed with a note.
 
 This part needs no precomp, and it removes the duplicated procedure builds in every process,
 including EVAL'd and unprecompiled grammars. Whether fragments are persisted as well is decided
@@ -171,11 +223,24 @@ skill. #17640 closes only on its stated goal.
 ## 6. Open questions
 
 - **Q1 (maintainer).** #17640's goal of under 25% is stricter than rakudo's own ~105% on the same
-  workload. Keep it, which commits to Q2, or restate it as a ratio against rakudo's first-parse
-  extra?
+  workload. **Recommended:** the acceptance condition becomes rakudo's ratio. #17640 closes when
+  mutsu's first-parse extra, as a share of its own steady parse, is at or below rakudo's on the
+  same workload, measured in the same session (about 105% today). The 25% stays in the issue as a
+  stretch goal, and Q2 is decided against it after the issue closes. The final call is the
+  maintainer's: the goal is the issue's, and this ADR does not change it.
 - **Q2.** If the goal stands after §2.5 step 3, are LTM procedures persisted in the precomp entry
   too? Their inputs are the plans' inputs plus the candidate lists they resolved. The recorder
   extends to them the same way.
-- **Q3.** Should the precompile pass parse every inherited rule under each subclass grammar,
-  or only rules the subclass reaches from its own rules and `TOP`? The first is simpler. The
-  second keeps entries small for a large grammar that is subclassed many times.
+- **Q3 (decided by the estimate below; kept here for the record).** Should the precompile pass
+  parse every inherited rule under each subclass grammar, or store one plan per declaration?
+  The estimate, on the #17640 closure: CSS::Module and its six dependencies have 45 precomp
+  entries totalling 3.57 MB (0.77 MB of AST sections, 2.80 MB of compiled sections). They declare
+  973 rules across 28 grammars. A plan is a lowered form of the rule's source tree, which the AST
+  section already holds. So a plan is expected to cost about what its share of the AST section does:
+  roughly 0.5-1 KB, or 0.5-1 MB for one plan per declaration (+14-28%). Storing every inherited rule
+  under each composite grammar multiplies that by how many grammars see each rule. CSS3 alone
+  reaches ~375 bodies, and the four composite grammars (CSS1, CSS2.1, CSS3, SVG) each see a few
+  hundred, so it adds about 3-5x more for no extra hits: the stored plan is valid under a subclass
+  whenever its recorded answers agree (§2.1). §2.2 therefore stores one plan per declaration.
+  Slice 3 measures the real section size and reports it against this estimate. If it is more than
+  twice the estimate, the encoding is revisited before landing.
