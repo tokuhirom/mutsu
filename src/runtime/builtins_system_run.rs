@@ -48,7 +48,48 @@ impl Interpreter {
         Ok(out)
     }
 
+    /// `run(...)`: [`Self::run_proc`], then the `:nl` separator onto the Proc
+    /// and its captured pipes.
     pub(super) fn builtin_run(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let proc = self.run_proc(args)?;
+        let opts = Self::extract_proc_options(args, 0);
+        Ok(Self::tag_proc_nl(proc, opts.nl, opts.enc))
+    }
+
+    /// Record `:nl` and `:enc` on a Proc and on the `out`/`err` pipes it
+    /// already holds: a pipe's `lines`/`get` split on the separator and
+    /// decode with the encoding (Shell::Capture's `:nl('#')`,
+    /// `:enc('ISO-8859-1')`). A live Proc's pipes are made later from the
+    /// Proc, which passes both on.
+    // Cost: O(1).
+    fn tag_proc_nl(proc: Value, nl: Option<String>, enc: Option<String>) -> Value {
+        let tags: Vec<(&str, String)> = [("nl", nl), ("enc", enc)]
+            .into_iter()
+            .filter_map(|(k, v)| v.map(|v| (k, v)))
+            .collect();
+        if tags.is_empty() {
+            return proc;
+        }
+        if let ValueView::Instance { attributes, .. } = proc.view() {
+            let pipes: Vec<Value> = {
+                let map = attributes.as_map();
+                ["out", "err"].iter().filter_map(|s| map.get(*s).cloned()).collect()
+            };
+            for pipe in pipes {
+                if let ValueView::Instance { attributes: pa, .. } = pipe.view() {
+                    for (k, v) in &tags {
+                        pa.insert(k.to_string(), Value::str(v.clone()));
+                    }
+                }
+            }
+            for (k, v) in tags {
+                attributes.insert(k.to_string(), Value::str(v));
+            }
+        }
+        proc
+    }
+
+    fn run_proc(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         if args.is_empty() {
             return Ok(Self::make_proc_instance(
                 -1,
@@ -481,6 +522,12 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_shell(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let proc = self.shell_proc(args)?;
+        let opts = Self::extract_proc_options(args, 1);
+        Ok(Self::tag_proc_nl(proc, opts.nl, opts.enc))
+    }
+
+    fn shell_proc(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         let command_str = args
             .first()
             .map(|v| v.to_string_value())
