@@ -441,6 +441,10 @@ struct InlinePackageSubCollector {
     /// The enclosing brace-scoped packages, outermost first; empty outside
     /// every package.
     packages: Vec<String>,
+    /// The package a `unit package`/`unit module` declaration names, which
+    /// qualifies an outermost brace-scoped package (`class Note` in
+    /// `unit package P` is `P::Note`, #21786); `None` before one.
+    unit_package: Option<String>,
     /// Below the statement list of the unit or of the enclosing package.
     nested: bool,
     /// Inside a class body: only exported routines are collected.
@@ -457,7 +461,7 @@ impl InlinePackageSubCollector {
         let package = if let Some(absolute) = name.strip_prefix("GLOBAL::") {
             absolute.to_string()
         } else {
-            match self.packages.last() {
+            match self.packages.last().or(self.unit_package.as_ref()) {
                 Some(parent) => {
                     crate::qualified::qualified(Symbol::intern(parent), Symbol::intern(&name))
                         .resolve()
@@ -567,6 +571,16 @@ impl<'ast> Visit<'ast> for InlinePackageSubCollector {
                 let saved = std::mem::replace(&mut self.nested, false);
                 self.in_package(*name, body, true);
                 self.nested = saved;
+            }
+            // A `unit package P;` / `unit module P;` makes `P` the package the
+            // unit's later declarations are in.
+            Stmt::Package {
+                name,
+                is_unit: true,
+                is_my: false,
+                ..
+            } if self.packages.is_empty() => {
+                self.unit_package = Some(name.resolve());
             }
             // A `my package`, a `unit package` and any other class-like body
             // are packages this pass does not install into.
