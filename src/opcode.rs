@@ -10661,26 +10661,29 @@ impl CompiledCode {
     /// a spelling the compiler did not find `plain` (a builtin type name with
     /// no smiley, coercion or parameterization), or a second declaration
     /// spelling another text, keeps the slot out of the bake (#14702).
-    pub(crate) fn note_declared_constraint_text(&mut self, name: &str, tc_idx: u32, plain: bool) {
+    pub(crate) fn note_declared_constraint_text(
+        &mut self,
+        name: &str,
+        tc_idx: u32,
+        plain: bool,
+        hoisted: bool,
+    ) {
         use crate::binding_desc::DeclaredConstraintText;
-        let incoming = if plain {
-            DeclaredConstraintText::One(tc_idx)
-        } else {
-            DeclaredConstraintText::Conflicting
-        };
+        // The hoisted registration repeats its declaration's own text.
+        if hoisted && plain {
+            return;
+        }
         let entry = self
             .pending_declared_constraints
             .entry(name.to_string())
             .or_default();
-        entry.text = match (entry.text, incoming) {
-            (DeclaredConstraintText::None, x) => x,
-            (DeclaredConstraintText::One(a), DeclaredConstraintText::One(b))
-                if a == b
-                    || self.constants.get(a as usize).and_then(|c| c.as_str())
-                        == self.constants.get(b as usize).and_then(|c| c.as_str()) =>
-            {
-                DeclaredConstraintText::One(a)
-            }
+        // One declaration per slot. A second one (sibling blocks each
+        // declaring `my Int $x`, which share the slot) may run in a scope
+        // whose record the slot's readers do not see, and a store between
+        // the first scope's exit and the second declaration finds no
+        // constraint in force: the bake cannot tell those apart.
+        entry.text = match (entry.text, plain) {
+            (DeclaredConstraintText::None, true) => DeclaredConstraintText::One(tc_idx),
             _ => DeclaredConstraintText::Conflicting,
         };
     }
