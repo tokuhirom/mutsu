@@ -442,7 +442,7 @@ impl Interpreter {
                 param_values.push((
                     param_name.as_str(),
                     param_syms[idx],
-                    self.itemize_fast_method_arg(pd, val.clone()),
+                    self.itemize_method_param(method_def, idx, val.clone()),
                 ));
             }
         }

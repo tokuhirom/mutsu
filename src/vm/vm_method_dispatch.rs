@@ -1953,7 +1953,7 @@ impl Interpreter {
                     param_values.push((
                         binding_name,
                         binding_sym,
-                        self.itemize_fast_method_arg(Some(pd), val),
+                        self.itemize_method_param(method_def, idx, val),
                     ));
                     arg_idx += 1;
                     continue;
@@ -2046,7 +2046,7 @@ impl Interpreter {
                         param_values.push((
                             binding_name,
                             binding_sym,
-                            self.itemize_fast_method_arg(pd, val),
+                            self.itemize_method_param(method_def, idx, val),
                         ));
                         arg_idx += 1;
                         continue;
@@ -2091,7 +2091,7 @@ impl Interpreter {
                 param_values.push((
                     binding_name,
                     binding_sym,
-                    self.itemize_fast_method_arg(pd, val),
+                    self.itemize_method_param(method_def, idx, val),
                 ));
                 arg_idx += 1;
             } else if let Some(pd) = pd.filter(|pd| pd.default.is_some())
@@ -2111,7 +2111,7 @@ impl Interpreter {
                 param_values.push((
                     binding_name,
                     binding_sym,
-                    self.itemize_fast_method_arg(Some(pd), val),
+                    self.itemize_method_param(method_def, idx, val),
                 ));
             } else if let Some(pd) =
                 pd.filter(|pd| pd.default.is_some() && method_def.default_prologue(idx))

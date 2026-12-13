@@ -332,9 +332,15 @@ impl Interpreter {
                 match method_def.param_defs.get(idx) {
                     Some(pd) if pd.is_invocant => invocant.clone(),
                     Some(pd) if pd.slurpy => Value::NIL,
-                    pd => args
+                    _ => args
                         .get_mut(idx - inv_offset)
-                        .map(|v| this.itemize_fast_method_arg(pd, std::mem::replace(v, Value::NIL)))
+                        .map(|v| {
+                            this.itemize_method_param(
+                                method_def,
+                                idx,
+                                std::mem::replace(v, Value::NIL),
+                            )
+                        })
                         .unwrap_or(Value::NIL),
                 }
             };
