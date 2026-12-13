@@ -87,7 +87,10 @@ impl Compiler {
         // marked.
         if level <= self.unit_root_scope + 1
             || self.decl_transparent_levels.last() == Some(&level)
-            || self.block_lex_marks.last().is_some_and(|m| m.level >= level)
+            || self
+                .block_lex_marks
+                .last()
+                .is_some_and(|m| m.level >= level)
         {
             return;
         }
@@ -143,7 +146,11 @@ impl Compiler {
     // Cost: O(r + c + f), r = the block's ops, c = the closures and f = the
     // routine bodies compiled inside it (each scanned once).
     pub(super) fn finish_block_lexical_routines(&mut self, level: usize) {
-        if !self.block_lex_marks.last().is_some_and(|m| m.level == level) {
+        if !self
+            .block_lex_marks
+            .last()
+            .is_some_and(|m| m.level == level)
+        {
             return;
         }
         let mark = self.block_lex_marks.pop().expect("checked above");
@@ -183,7 +190,9 @@ impl Compiler {
             visit_code(&cf.code, &mut |c| {
                 stateful |= !c.state_locals.is_empty()
                     || c.has_once
-                    || c.ops.iter().any(|op| matches!(op, OpCode::FlipFlopExpr { .. }));
+                    || c.ops
+                        .iter()
+                        .any(|op| matches!(op, OpCode::FlipFlopExpr { .. }));
             });
             if stateful {
                 names.remove(&name);

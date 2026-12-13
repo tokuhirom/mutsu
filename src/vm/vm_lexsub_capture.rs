@@ -117,10 +117,7 @@ impl Interpreter {
             let def = self.lexicals.frame_lexical_routines.get(&r)?.def.as_ref()?;
             return Some(self.sub_value_from_function_def((**def).clone()));
         }
-        if plan.multi
-            || plan.name_chunk.is_some()
-            || plan.name.with_str(|n| n.contains(':'))
-        {
+        if plan.multi || plan.name_chunk.is_some() || plan.name.with_str(|n| n.contains(':')) {
             return None;
         }
         let key = crate::qualified::qualified(self.current_package_sym(), plan.name);
