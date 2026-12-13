@@ -215,12 +215,18 @@ impl Interpreter {
         // `class_subs` tail-probe (search "Check if any new functions were
         // registered" further down) still sees a hoisted sub as newly
         // registered when the walk reaches its normal position.
-        let saved_functions_keys: HashSet<String> = self
-            .routines()
-            .functions
-            .keys_materialized()
-            .map(|k| k.resolve())
-            .collect();
+        // A per-entry run publishes nothing (`publish_class_body_op` is not
+        // called), so it skips this snapshot, whose size is every routine of
+        // the program (#17639).
+        let saved_functions_keys: HashSet<String> = if per_entry {
+            HashSet::new()
+        } else {
+            self.routines()
+                .functions
+                .keys_materialized()
+                .map(|k| k.resolve())
+                .collect()
+        };
         // Hoist every `sub` this class body declares before running any of
         // its statements — Raku hoists a `sub`'s name to the top of its
         // enclosing scope at compile time regardless of what kind of scope
