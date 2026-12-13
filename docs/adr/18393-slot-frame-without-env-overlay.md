@@ -1,6 +1,6 @@
 # ADR-18393: A call frame is slots plus a slim record — no `Env` overlay, readonly scope or fat record per call; the name view is materialised on demand
 
-- **Status**: Accepted (maintainer approved, 2026-11-21; proposed 2026-11-21). Amendment A1 (§8): Proposed, 2026-12-13
+- **Status**: Accepted (maintainer approved, 2026-11-21; proposed 2026-11-21). Amendment A1 (§8): Accepted (maintainer approved, 2026-12-13; proposed 2026-12-13)
 - **Issue**: [#18393](https://github.com/tokuhirom/mutsu/issues/18393), a child of
   [#12529](https://github.com/tokuhirom/mutsu/issues/12529). Goal: the ecosystem ledger at
   100%. The two files still short are AttrX::Mooish `t/090-concurrent.custom` (240 s
@@ -411,9 +411,9 @@ target also needs the per-op floor work (ADR-18244 O3).
 - Whether stage 2's readonly-as-slot-property can retire the name-keyed readonly set for *all*
   frames, or only slot frames, is decided by stage 2's measurement and roast run.
 
-## 8. Amendment A1 (Proposed, 2026-12-13): stage 2 does not extend the slot frame to the general fast binder; that frame is made cheaper in place
+## 8. Amendment A1 (Accepted, 2026-12-13): stage 2 does not extend the slot frame to the general fast binder; that frame is made cheaper in place
 
-- **Status**: Proposed (2026-12-13). Awaiting the maintainer's decision.
+- **Status**: Accepted (maintainer approved, 2026-12-13; proposed 2026-12-13).
 - **Changes**: only the third bullet of §4 stage 2 (the general fast binder's frame), and the parts
   of §1.5 and §5 that rest on it. D1–D4, stage 1 (#18455, with #21580 and #21634) and stages 3–6
   keep their rationale. §8.3 moves stages 3–6 to issues of their own.
@@ -460,6 +460,9 @@ number of fast-binder calls measured.
 | + by-name reads of the static scope (`GetBareWord`, `CallFunc`, `CallDefined`, `GetGlobal`) | 8.5% | 2.2% | 0.0% |
 | + `$_` / `$/` (`ROUTINE_STATE`) | 18.0% | 2.4% | 0.0% |
 | + closures (stage 3) | 18.0% | 2.4% | 0.0% |
+
+The CSS::Properties denominator here (18,338) is from the all-op run. The first table's run counted
+18,341 fast-binder entries; the two runs differ by three calls.
 
 Every row past the first crosses a `NAME_VIEW` or `ROUTINE_STATE` exclusion that D2 keeps
 permanent "until a later ADR".
@@ -513,7 +516,7 @@ The ledger goal that motivated this ADR is also met another way. AttrX::Mooish a
 MCP::Server::Tool::Web are both green on the ledger (run of 2026-12-12): `090-concurrent.custom`
 passes in 220 s, under its 480 s override.
 
-### 8.3 Decision (proposed)
+### 8.3 Decision
 
 1. **Stage 2's fast-binder item is withdrawn.** The slot frame is not extended to
    `call_compiled_method_fast_in_unit`, and its admission is not widened past D2 for the fast
@@ -527,7 +530,10 @@ passes in 220 s, under its 480 s override.
      share is in bodies with calls (ripemd's lambda, bench-fib/tak)
      ([#18393, F7, 2026-12-01](https://github.com/tokuhirom/mutsu/issues/18393#issuecomment-7325052323));
    - **stages 5–6** (class-body statics, retiring the overlay builders): with stage 3, since they
-     follow from the static link.
+     follow from the static link;
+   - **widening the lean frame's admission** (role-composed owners, `captured_env` owners: the
+     12 and 9 of the 27 planned AttrX::Mooish methods in #18393's 2026-12-13 measurement) stays
+     open as a `todo:perf` issue of its own.
 3. **The general fast binder's frame is made cheaper in place**, for every method it runs. This
    follows the idea of ADR-15737 D1: decide once what does not change per call. The form differs.
    D1 is a per-call-site resolved plan keyed on the receiver class's and the registry's stamps.
