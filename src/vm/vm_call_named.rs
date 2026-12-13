@@ -67,6 +67,9 @@ impl Interpreter {
         // lexical routine is removed on return — UNLESS it escapes by being
         // returned (then its registry entry must survive so it stays callable
         // by name). The snapshot is cheap relative to the rare case it guards.
+        // ADR-20766: a unit-level routine sees the unit's routines, not a
+        // mainline block's (`runtime/block_routine_shadow.rs`).
+        let saved_view = self.enter_routine_view(&cf.code);
         let result = if !cf.declares_inner_routines {
             self.call_compiled_function_named_inner(
                 cf,
@@ -97,6 +100,7 @@ impl Interpreter {
             }
             r
         };
+        self.leave_routine_view(saved_view);
         self.restore_pragma_state(saved_pragmas);
         self.current_unit = saved_unit;
         self.rw_return_context = saved_rw_context;

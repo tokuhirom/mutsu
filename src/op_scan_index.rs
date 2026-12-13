@@ -69,6 +69,10 @@ pub(crate) struct BlockRangeFacts {
     /// rebinding (`MarkRebindContext` plus a store to `_`). A plain `$_ = ...`
     /// assignment is not one.
     pub(crate) binds_own_topic: bool,
+    /// Whether the range registers a declaration (`RegisterDecl`: a `sub`,
+    /// `proto`, class, role or token). A branch scope that does must take the
+    /// routine registry back on exit, or the branch's `sub` outlives it.
+    pub(crate) declares_routines: bool,
 }
 
 impl BlockRangeFacts {
@@ -96,6 +100,7 @@ impl BlockRangeFacts {
                 | OpCode::DoGivenExpr { .. }
                 | OpCode::When { .. } => facts.binds_own_topic = true,
                 OpCode::MarkRebindContext => rebind_context = true,
+                OpCode::RegisterDecl(_) => facts.declares_routines = true,
                 OpCode::SetGlobal(idx)
                     if code
                         .constants

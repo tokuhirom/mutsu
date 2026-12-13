@@ -703,6 +703,16 @@ impl Compiler {
             || !super::require_stubs::static_require_targets(stmts).is_empty()
     }
 
+    /// Whether a branch body declares a `sub`/`proto` in its own scope. Such a
+    /// branch runs under `BlockLocalScope`, whose exit takes the routine back
+    /// out of the registry: a branch's `sub` is lexical to the branch (#21848).
+    // Cost: O(n), n = top-level statements.
+    pub(super) fn branch_declares_routine(stmts: &[Stmt]) -> bool {
+        stmts
+            .iter()
+            .any(|s| matches!(s, Stmt::SubDecl { .. } | Stmt::ProtoDecl { .. }))
+    }
+
     /// Compile an `if`/`unless`/`else` branch body wrapped in a `BlockLocalScope`
     /// opcode (see `branch_declares_block_local`). The opcode runs the body once
     /// under the loop bodies' shadow-only restore, fixing the body-local `my`

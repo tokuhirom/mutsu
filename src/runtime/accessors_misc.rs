@@ -72,10 +72,12 @@ impl Interpreter {
 
     pub(crate) fn restore_routine_registry(&mut self, snapshot: RoutineRegistrySnapshot) {
         self.restore_routine_registry_impl(snapshot, false);
+        self.prune_block_routine_shadows();
     }
 
     pub(crate) fn restore_routine_registry_eval(&mut self, snapshot: RoutineRegistrySnapshot) {
         self.restore_routine_registry_impl(snapshot, true);
+        self.prune_block_routine_shadows();
     }
 
     /// Whether every table `snapshot` holds is still the very `Arc` installed

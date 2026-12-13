@@ -329,6 +329,16 @@ impl Interpreter {
         let facts = code.block_range_facts(*ip, body_end);
         let owned_slots = &facts.owned_slots;
         let state_slots = &facts.state_slots;
+        // A branch is a block, so a `sub` it declares is lexical to it: take
+        // the routine registry back on exit, as `OpCode::BlockScope` and
+        // `DoBlockExpr`'s `scope_routines` do, and raise `block_scope_depth`
+        // so a closure escaping the branch still reaches the routine (#21848).
+        let routine_snapshot = facts
+            .declares_routines
+            .then(|| self.snapshot_routine_registry());
+        if routine_snapshot.is_some() {
+            self.push_block_scope_depth();
+        }
         // Snapshot the env keys present before the branch runs so that on exit
         // we can tell a *fresh* block-local `my` (no outer binding of that name)
         // apart from one that merely *shadows* an existing outer binding (which
@@ -450,6 +460,10 @@ impl Interpreter {
         // Restore shadowed outer bindings on every exit path (including errors
         // such as `next`/`last`/`return`/exceptions) so the scope stays balanced.
         self.pop_loop_local_scope(code);
+        if let Some(snapshot) = routine_snapshot {
+            self.pop_block_scope_depth();
+            self.restore_routine_registry(snapshot);
+        }
         // A branch is its own lexical scope: a `my $x` declared inside it that
         // does NOT shadow an outer binding must not leak out (Raku semantics).
         // `pop_loop_local_scope` only restores names that shadowed an existing
