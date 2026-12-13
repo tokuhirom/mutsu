@@ -1806,7 +1806,11 @@ impl Compiler {
                     .traits
                     .iter()
                     .any(|t| t == "rw" || t == "copy" || t == "raw");
-                is_native && !has_rw_or_copy
+                // `:$!attr` / `:$.attr` binds the attribute itself, which a
+                // later `$!attr = ...` assigns like any attribute (LibGit2's
+                // `submethod BUILD(uint32 :$!mode)`, #21784).
+                let binds_attribute = pd.name.starts_with(['!', '.']);
+                is_native && !has_rw_or_copy && !binds_attribute
             })
             .map(|pd| pd.name.as_str())
             .collect();
