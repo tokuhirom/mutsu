@@ -233,10 +233,12 @@ impl Interpreter {
             return Ok(compiler.clone());
         }
         self.ensure_repl_compiler_prelude()?;
-        // The attributes the prelude class declares (`parsegrammar`/`parseactions`).
+        // The attributes the prelude class declares (`parsegrammar`/`parseactions`
+        // and `lineof`'s cache).
         let mut attrs = HashMap::new();
-        attrs.insert("parsegrammar".to_string(), Value::NIL);
-        attrs.insert("parseactions".to_string(), Value::NIL);
+        for name in ["parsegrammar", "parseactions", "lineof-target", "lineof-starts"] {
+            attrs.insert(name.to_string(), Value::NIL);
+        }
         let compiler = Value::make_instance(Symbol::intern("Perl6::Compiler"), attrs);
         self.eval.repl_compiler.compiler = Some(compiler.clone());
         Ok(compiler)

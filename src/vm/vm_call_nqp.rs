@@ -104,6 +104,9 @@ impl Interpreter {
         if self.stack.len() < arity {
             return Err(RuntimeError::new("Interpreter stack underflow in NqpOp"));
         }
+        if arity == 3 && self.exec_nqp_attr_slot_test(id) {
+            return Ok(());
+        }
         if self.exec_nqp_pure_op(id, arity) {
             return Ok(());
         }
@@ -313,6 +316,36 @@ impl Interpreter {
     /// binary search. Like [`Self::exec_nqp_pure_op`], the one-shot
     /// callsite-line clear and the dispatch tally are kept.
     // Cost: O(1).
+    /// The attribute-slot form of a container test (`nqp::iscont($!a)`'s
+    /// first try, #18832) without the general path's argument vector and
+    /// by-name dispatch; `Nil` sends the compiled code to its `.VAR` form.
+    /// `false` when op `id` is not that form.
+    // Cost: O(1) expected, see `nqp_attr_slot_container_test`.
+    fn exec_nqp_attr_slot_test(&mut self, id: u16) -> bool {
+        let op = crate::runtime::nqp_op_ids::nqp_op_name(id);
+        if !matches!(
+            op,
+            "iscont" | "iscont_i" | "iscont_n" | "iscont_s" | "isrwcont"
+        ) {
+            return false;
+        }
+        let n = self.stack.len();
+        if !matches!(self.stack[n - 1].view(), ValueView::Str(s)
+            if s.as_str() == crate::compiler::nqp_container_test::ATTR_SLOT_OPERAND)
+        {
+            return false;
+        }
+        let args = [self.stack[n - 3].clone(), self.stack[n - 2].clone()];
+        self.stack.truncate(n - 3);
+        loan_env!(self, set_pending_callsite_line(None));
+        crate::vm::vm_stats::record_function_dispatch();
+        let result = self
+            .nqp_attr_slot_container_test(op, &args)
+            .map_or(Value::NIL, |b| Value::int(i64::from(b)));
+        self.stack.push(result);
+        true
+    }
+
     fn exec_nqp_identity_op(&mut self, id: u16, arity: usize) -> bool {
         static IDS: std::sync::OnceLock<(Option<u16>, Option<u16>)> = std::sync::OnceLock::new();
         let (null_id, eqaddr_id) = *IDS.get_or_init(|| {

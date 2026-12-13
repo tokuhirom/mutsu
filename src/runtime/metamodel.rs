@@ -19,6 +19,7 @@ impl Interpreter {
             "install_method_cache" => self.mp_install_method_cache(args),
             "set_parameterizer" => self.mp_set_parameterizer(args),
             "parameterize_type" => self.mp_parameterize_type(args),
+            "configure_destroy" => self.mp_configure_destroy(args),
             _ => Err(RuntimeError::new(format!(
                 "X::Method::NotFound: No such method '{}' for Metamodel::Primitives",
                 method
