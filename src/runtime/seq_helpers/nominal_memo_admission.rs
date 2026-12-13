@@ -109,5 +109,118 @@ impl Interpreter {
     }
 }
 
+impl Interpreter {
+    /// The type half of the instance type-check memo's key for the spelling
+    /// `ty`, a parameterization `Base[A, B, ...]` of plain type names, against
+    /// an instance (not a mixin) whose class decides its checks; `None` when
+    /// the full check must run. The class of such an instance fixes its whole
+    /// composition, role type arguments included, so the answer reads only
+    /// that class, the registry and the type each name of the spelling means
+    /// here. Each name must mean one nominal type
+    /// ([`Self::nominal_type_admission`]): itself, or the type an import, a
+    /// package alias or a type capture binds it to in the running scope. The
+    /// key spells every name as that type, so two scopes that bind a short
+    /// name differently never share an answer. A nested parameterization, a
+    /// smiley or a value argument (`R[1]`, `R["x"]`) keeps the full check.
+    /// `NativeCall`'s `--> CArray[Str]` return type is checked this way on
+    /// every call (#21074).
+    // Cost: O(n) in the spelling's length, plus per name one admission lookup
+    // (O(1) expected) and one scope check; one intern for the key when a name
+    // resolves to another type.
+    pub(super) fn parameterized_memo_type_key(&mut self, ty: Symbol) -> Option<Symbol> {
+        let text = ty.as_str();
+        let (base, args) = text.strip_suffix(']')?.split_once('[')?;
+        // Identifier segments joined by double colons; a single colon is a
+        // smiley (`R:D`) and keeps the full check.
+        let plain = |name: &str| {
+            let bytes = name.as_bytes();
+            let mut i = 0;
+            let mut segment_start = true;
+            while i < bytes.len() {
+                match bytes[i] {
+                    b':' => {
+                        if segment_start || bytes.get(i + 1) != Some(&b':') {
+                            return false;
+                        }
+                        i += 2;
+                        segment_start = true;
+                        continue;
+                    }
+                    b if b.is_ascii_alphanumeric() || b == b'_' || b == b'-' => {
+                        if segment_start && b.is_ascii_digit() {
+                            return false;
+                        }
+                        segment_start = false;
+                    }
+                    _ => return false,
+                }
+                i += 1;
+            }
+            !segment_start
+        };
+        let names = || std::iter::once(base).chain(args.split(',').map(str::trim));
+        if !names().all(plain) {
+            return None;
+        }
+        let mut canonical: Vec<Symbol> = Vec::new();
+        let mut renamed = false;
+        for name in names() {
+            let meant = self.nominal_meaning(name)?;
+            renamed |= meant.as_str() != name;
+            canonical.push(meant);
+        }
+        if !renamed {
+            return Some(ty);
+        }
+        let mut key = canonical[0].as_str().to_string();
+        key.push('[');
+        for (i, arg) in canonical[1..].iter().enumerate() {
+            if i > 0 {
+                key.push(',');
+            }
+            key.push_str(arg.as_str());
+        }
+        key.push(']');
+        Some(Symbol::intern(&key))
+    }
+
+    /// The nominal type the plain type name `name` means in the running
+    /// scope, for [`Self::parameterized_memo_type_key`]: the name itself, or
+    /// what a type capture, package alias or scope binding resolves it to,
+    /// when that type in turn names itself.
+    // Cost: one admission lookup (O(1) expected) and one scope check, twice
+    // when the name resolves to another type.
+    fn nominal_meaning(&mut self, name: &str) -> Option<Symbol> {
+        if let Some(sym) = self.self_naming_nominal(name) {
+            return Some(sym);
+        }
+        let resolved = match self.try_resolved_type_capture_name_known(name, false) {
+            Some(resolved) => Symbol::intern(&resolved),
+            None => match self.type_name_binding_sym(name, Symbol::intern(name))?.view() {
+                ValueView::Package(p) => p,
+                _ => return None,
+            },
+        };
+        if resolved.as_str() == name {
+            return None;
+        }
+        self.self_naming_nominal(resolved.as_str())
+    }
+
+    /// `name`'s symbol when it is admitted as a nominal type and names
+    /// itself in the running scope.
+    // Cost: one admission lookup (O(1) expected) and one scope check.
+    fn self_naming_nominal(&mut self, name: &str) -> Option<Symbol> {
+        let (admission, base_sym) = self.nominal_type_admission(Symbol::intern(name), false);
+        (admission != NominalAdmission::Refused
+            && self.admitted_type_names_itself(
+                base_sym.as_str(),
+                base_sym,
+                admission == NominalAdmission::Registered,
+            ))
+        .then_some(base_sym)
+    }
+}
+
 /// The most spellings the admission table holds before it starts over.
 const NOMINAL_ADMISSION_CAP: usize = 4096;

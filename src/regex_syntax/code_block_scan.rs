@@ -5,7 +5,7 @@
 /// to and including its matching `}`: nested braces count, and a brace or
 /// bracket inside a string literal of the code does not.
 // Cost: O(n), n = length of the block.
-pub(super) fn copy_regex_code_block(
+pub(crate) fn copy_regex_code_block(
     chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
     body: &mut String,
 ) {

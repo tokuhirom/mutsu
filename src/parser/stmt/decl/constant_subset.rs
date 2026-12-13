@@ -207,6 +207,15 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         // read from the colon pairs as written, before a parse-time run puts
         // their value in the expression's place.
         let tag_keys = colon_pair_keys(&expr);
+        // An operator's code reference, which a precedence trait naming the
+        // constant reads without a run (#21549).
+        if constant == crate::ast::ConstantSigil::Term
+            && !anonymous
+            && let crate::ast::Expr::CodeVar(op) = &expr
+            && crate::op_prec::split_op_name(op).is_some()
+        {
+            super::super::simple::register_operator_constant(&name, format!("&{op}"));
+        }
         let expr = constant_value_at_parse(expr_input, &name, constant, anonymous, expr)?;
         // Track compile-time string constants for operator name resolution
         if let crate::ast::Expr::Literal(v) = &expr

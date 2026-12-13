@@ -26,6 +26,12 @@ pub(super) fn evaluated_precedence_target(arg: &str) -> Option<String> {
     if is_operator_spelling {
         return None;
     }
+    // A constant holding an operator's code reference names it
+    // without a run, so an analysis parse (a module's export scan, which
+    // has no loader) reads it too (#21549).
+    if let Some(op) = crate::parser::stmt::simple::lookup_operator_constant(text) {
+        return Some(op);
+    }
     let (rest, expr) = super::expression(text).ok()?;
     if !rest.trim().is_empty() || matches!(expr, Expr::Literal(_)) {
         return None;

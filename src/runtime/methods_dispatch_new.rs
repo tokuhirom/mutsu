@@ -82,6 +82,16 @@ impl Interpreter {
             ValueView::Instance { class_name, .. } => class_name.resolve(),
             _ => crate::value::type_name::value_type_name(target).to_string(),
         };
+        // A user `is BagHash`/`is MixHash`/... subclass builds its base's
+        // QuantHash from the pairs and carries it as its storage (#21579).
+        if !matches!(
+            type_name.as_str(),
+            "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
+        ) && self.quanthash_base_kind(&type_name).is_some()
+            && let Some(built) = self.quanthash_subclass_new_from_pairs(&type_name, args.clone())
+        {
+            return built;
+        }
         // Check for lazy iterables
         for arg in &args {
             if Self::is_lazy_for_set_ops(arg) {

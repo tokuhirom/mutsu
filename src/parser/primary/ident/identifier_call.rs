@@ -2147,7 +2147,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // it as a block here. `BEGIN { ... }` is the one shape that wants a block
     // regardless: it is a phaser, not a call taking a first argument.
     if r.starts_with('{')
-        && !is_keyword(&name)
+        && !is_unshadowed_keyword(&name)
         // A nullary term keyword (`self`, `Mu`, ...) is a complete term, so a
         // brace after it subscripts it (`self{$k}:exists`) rather than opening
         // a listop's block argument.
@@ -2495,7 +2495,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             && last.chars().any(|c| c.is_ascii_lowercase())
     }) && !crate::parser::stmt::simple::is_user_declared_sub(&name)
         && !crate::parser::stmt::simple::is_imported_function(&name);
-    if !is_keyword(&name)
+    if !is_unshadowed_keyword(&name)
         && !is_declarator_head
         && !is_nullary_term_keyword
         // A declared type is a complete term. It can be called with adjacent
@@ -3171,4 +3171,15 @@ fn die_call_args(input: &str) -> PResult<'_, Vec<Expr>> {
         items.push(next);
         r = next_r;
     }
+}
+
+/// A keyword that still reads as one: not a loop-control word (`next`,
+/// `last`, `redo`) that a routine of the same name in scope shadows. Such a
+/// routine is called as a listop (`next floor($x) - 1, { ... }`, Date::Calendars'
+/// `Algorithms`), as the statement and bare-term forms already decide.
+// Cost: O(s), s = open parser scopes (only for those three names).
+fn is_unshadowed_keyword(name: &str) -> bool {
+    is_keyword(name)
+        && !(matches!(name, "next" | "last" | "redo")
+            && crate::parser::stmt::simple::is_user_declared_sub(name))
 }
