@@ -37,18 +37,22 @@ pub(super) struct LazyVar {
     pub(super) flag: String,
 }
 
-/// Whether the scalar `name` with the static half `static_decl` takes the
+/// Whether the variable `name` with the static half `static_decl` takes the
 /// cell's value at its first touch: one with no initializer. `static_decl` is
 /// the static half `split_var_decl` split off: an initializer is the separate
-/// assignment (`has_no_assign` says there is none), and a `:D` one is marked `begin_static_definite`.
-/// A `state` one copies once per clone of its block instead, and an `@`/`%`
-/// stays bound to its cell on every entry (#10333).
-// Cost: O(1).
+/// assignment (`has_no_assign` says there is none), and a `:D` one is marked
+/// `begin_static_definite`. A `state` one copies once per clone of its block
+/// instead. An `@`/`%` qualifies only without a trait: one with user traits
+/// clones its cell on every entry (#21607); at its first touch a lazy one
+/// binds the cell once the cell holds an element (ADR-21236 amendment 2).
+// Cost: O(t), t = the declaration's traits.
 pub(super) fn is_lazy(name: &str, static_decl: &Stmt, has_no_assign: bool) -> bool {
-    super::cell_ast::sigil_of(name).is_empty()
+    let aggregate = matches!(super::cell_ast::sigil_of(name), "@" | "%");
+    (aggregate || super::cell_ast::sigil_of(name).is_empty())
         && has_no_assign
-        && matches!(static_decl, Stmt::VarDecl { marks, bind: None, is_state: false, .. }
-            if !marks.begin_static_definite)
+        && matches!(static_decl, Stmt::VarDecl { marks, bind: None, is_state: false, custom_traits, .. }
+            if !marks.begin_static_definite
+                && !(aggregate && custom_traits.iter().any(|(t, _)| !t.starts_with("__"))))
 }
 
 /// The flag's declaration in the scope's head: false on each entry. With
@@ -83,25 +87,180 @@ pub(super) fn flag_decl(flag: &str, seeded: Option<(&str, &str)>) -> Stmt {
     decl
 }
 
-/// `if $flag { } else { VAR = CELL; $flag = True }`.
+/// `if $flag { } else { VAR = CELL; $flag = True }`. An `@`/`%` binds its
+/// cell instead, and only when the cell holds an element: until something
+/// stores into the static container, each entry keeps its own fresh one
+/// (ADR-21236 amendment 2).
 fn refresh(var: &LazyVar) -> Stmt {
-    let assign = |name: &str, expr: Expr| Stmt::Assign {
+    let assign = |name: &str, expr: Expr, op| Stmt::Assign {
         name: name.to_string(),
         expr,
-        op: crate::ast::AssignOp::Assign,
+        op,
         target_is_sigilless: false,
+    };
+    let take = if matches!(super::cell_ast::sigil_of(&var.name), "@" | "%") {
+        Stmt::If {
+            cond: holds_elements(&var.cell),
+            then_branch: vec![assign(&var.name, read_var(&var.cell), crate::ast::AssignOp::Bind)],
+            else_branch: Vec::new(),
+            binding_var: None,
+            is_statement_modifier: true,
+            is_unless: false,
+            with_kind: None,
+        }
+    } else {
+        assign(&var.name, read_var(&var.cell), crate::ast::AssignOp::Assign)
     };
     Stmt::If {
         cond: read_var(&var.flag),
         then_branch: Vec::new(),
         else_branch: vec![
-            assign(&var.name, read_var(&var.cell)),
-            assign(&var.flag, Expr::Literal(crate::value::Value::TRUE)),
+            take,
+            assign(
+                &var.flag,
+                Expr::Literal(crate::value::Value::TRUE),
+                crate::ast::AssignOp::Assign,
+            ),
         ],
         binding_var: None,
         is_statement_modifier: true,
         is_unless: false,
         with_kind: None,
+    }
+}
+
+/// `CELL.is-lazy || ?CELL`: whether the cell holds an element, without
+/// reifying a lazy one (a lazy list counts as holding elements).
+fn holds_elements(cell: &str) -> Expr {
+    Expr::Binary {
+        left: Box::new(method_call(read_var(cell), "is-lazy")),
+        op: crate::token_kind::TokenKind::OrOr,
+        right: Box::new(Expr::Unary {
+            op: crate::token_kind::TokenKind::Question,
+            expr: Box::new(read_var(cell)),
+            word: false,
+        }),
+        form: crate::ast::BinaryForm::Infix,
+    }
+}
+
+fn method_call(target: Expr, name: &str) -> Expr {
+    Expr::MethodCall {
+        target: Box::new(target),
+        name: crate::symbol::Symbol::intern(name),
+        args: Vec::new(),
+        modifier: None,
+        quoted: false,
+        sugar: false,
+    }
+}
+
+/// `@w =:= CELL`: whether the variable shares its cell.
+fn shares_cell(var: &LazyVar) -> Expr {
+    Expr::Binary {
+        left: Box::new(read_var(&var.name)),
+        op: crate::token_kind::TokenKind::Ident("=:=".to_string()),
+        right: Box::new(read_var(&var.cell)),
+        form: crate::ast::BinaryForm::Infix,
+    }
+}
+
+/// The statements that store `rhs` into a fresh container of the cell's type
+/// and bind the variable to it: `my @t := CELL.WHAT.new; @t = RHS; @w := @t`.
+/// An entry that shares the cell stops sharing on a whole assignment, as an
+/// rakudo entry's Array gets its own storage on `STORE` (ADR-21236
+/// amendment 2).
+fn detach(var: &LazyVar, rhs: Expr) -> Vec<Stmt> {
+    let sigil = super::cell_ast::sigil_of(&var.name);
+    let tmp = format!("{sigil}{}", super::next_slot("__begin_detached_"));
+    let mut decl = super::cell_ast::static_scalar(&tmp);
+    if let Stmt::VarDecl { expr, .. } = &mut decl {
+        *expr = method_call(method_call(read_var(&var.cell), "WHAT"), "new");
+    }
+    let assign = |name: &str, expr: Expr, op| Stmt::Assign {
+        name: name.to_string(),
+        expr,
+        op,
+        target_is_sigilless: false,
+    };
+    vec![
+        crate::ast::bind_decl::expand(decl),
+        assign(&tmp, rhs, crate::ast::AssignOp::Assign),
+        assign(&var.name, read_var(&tmp), crate::ast::AssignOp::Bind),
+    ]
+}
+
+/// Rewrites every whole assignment to an `@`/`%` lazy variable in `stmts`
+/// (`@w = RHS`, also inside an expression and as the expansion of `.=`) so it
+/// detaches the variable from its cell first when it shares it ([`detach`]).
+/// Stores into elements (`push`, `@w[0] = ...`) keep sharing.
+// Cost: O(n), n = size of `stmts`.
+pub(super) fn detach_assignments(stmts: &mut Vec<Stmt>, vars: &[LazyVar]) {
+    for var in vars {
+        if matches!(super::cell_ast::sigil_of(&var.name), "@" | "%") {
+            Detacher { var }.visit_stmts_mut(stmts);
+        }
+    }
+}
+
+struct Detacher<'a> {
+    var: &'a LazyVar,
+}
+
+impl VisitMut for Detacher<'_> {
+    fn visit_stmts_mut(&mut self, body: &mut Vec<Stmt>) {
+        for stmt in body.iter_mut() {
+            // A declaration of the same name shadows the variable for the
+            // rest of the list.
+            if matches!(&*stmt, Stmt::VarDecl { name, .. } if *name == self.var.name) {
+                return;
+            }
+            self.visit_stmt_mut(stmt);
+        }
+    }
+
+    fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+        crate::ast_visit::walk_stmt_mut(self, stmt);
+        if let Stmt::Assign {
+            name,
+            expr,
+            op: crate::ast::AssignOp::Assign,
+            ..
+        } = stmt
+            && *name == self.var.name
+        {
+            let rhs = expr.clone();
+            let plain = stmt.clone();
+            *stmt = Stmt::If {
+                cond: shares_cell(self.var),
+                then_branch: detach(self.var, rhs),
+                else_branch: vec![plain],
+                binding_var: None,
+                is_statement_modifier: false,
+                is_unless: false,
+                with_kind: None,
+            };
+        }
+    }
+
+    fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        walk_expr_mut(self, expr);
+        if let Expr::AssignExpr {
+            name,
+            expr: rhs,
+            is_bind: false,
+        } = expr
+            && *name == self.var.name
+        {
+            let mut body = detach(self.var, (**rhs).clone());
+            body.push(Stmt::Expr(read_var(&self.var.name)));
+            let plain = expr.clone();
+            *expr = Expr::Ternary {
+                cond: Box::new(shares_cell(self.var)),
+                then_expr: Box::new(Expr::desugar_block(body)),
+                else_expr: Box::new(plain),
+            };
+        }
     }
 }
 
