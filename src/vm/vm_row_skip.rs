@@ -14,8 +14,9 @@ use super::vm_receiver_classify::{is_pseudo_method, reflects_container};
 use super::*;
 
 /// The callbacks that bind `$_` rw: on a named array (`@a.map({ $_++ })`)
-/// each element they change is written back, so the interpreter's
-/// rw-writeback dispatch must see the call (ADR-11276 §9.60).
+/// or hash (`%h.map({ .value++ })`, through each Pair's value) each element
+/// they change is written back, so the interpreter's rw-writeback dispatch
+/// must see the call (ADR-11276 §9.60).
 // Cost: O(1).
 #[inline]
 fn writes_back_through_callback(method: &str) -> bool {
@@ -57,7 +58,7 @@ impl Interpreter {
     /// Whether a `CallMethodMut` call on the variable `target_name` skips the
     /// built-in rows. Beyond the `CallMethod` questions: a quoted `.VAR`
     /// always skips (an unquoted one is the container view), a rw callback on
-    /// a named array writes back, a `role R is Hash` pun whose role declares
+    /// a named array or hash writes back, a `role R is Hash` pun whose role declares
     /// the method answers it, and `.keys` on a hash with a declared key type
     /// reads that type from the variable.
     // Cost: O(1) for most calls; the shadow query, role lookup and variable
@@ -73,7 +74,8 @@ impl Interpreter {
         let method = method_sym.as_str();
         let skip = (quoted && reflects_container(method))
             || self.user_shadows_builtin(target, method_sym, args, quoted)?
-            || (writes_back_through_callback(method) && target_name.starts_with('@'))
+            || (writes_back_through_callback(method)
+                && (target_name.starts_with('@') || target_name.starts_with('%')))
             || self.hash_pun_role_declares(target, method)
             || (reads_declared_key_type(method)
                 && target_name.starts_with('%')

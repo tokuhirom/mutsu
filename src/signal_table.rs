@@ -97,17 +97,3 @@ pub(crate) fn signal_number(name: &str) -> i64 {
         .find(|(n, _)| &n[3..] == bare)
         .map_or(0, |(_, num)| *num)
 }
-
-/// The signal names indexed by number (`Kernel.signals`): slot `n` holds the
-/// name of signal `n`, `None` where no signal has that number (slot 0 always).
-// Cost: O(s), s = SIGNALS.len().
-pub(crate) fn names_by_number() -> Vec<Option<&'static str>> {
-    let max = SIGNALS.iter().map(|(_, n)| *n).max().unwrap_or(0) as usize;
-    let mut slots = vec![None; max + 1];
-    for (name, num) in SIGNALS {
-        if num > 0 {
-            slots[num as usize] = Some(name);
-        }
-    }
-    slots
-}

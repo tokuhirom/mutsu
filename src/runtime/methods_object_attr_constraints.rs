@@ -292,6 +292,26 @@ impl Interpreter {
                 continue;
             }
             let scope = self.attribute_decl_scope(attr, class_name);
+            // On an `@` or `%` attribute the `where` refines the element type,
+            // as the declared type does: rakudo checks each element (each
+            // value of a hash), never the collection (#21857).
+            if matches!(*sigil, '@' | '%') {
+                let elements: Vec<Value> = match value.view() {
+                    ValueView::Array(items, _) => items.iter().cloned().collect(),
+                    ValueView::Hash(map) => map.values().cloned().collect(),
+                    _ => vec![value.clone()],
+                };
+                for element in elements {
+                    if !self.check_attribute_where_constraint(pred, &element, scope) {
+                        return Err(self.type_check_assignment_failure(
+                            &format!("{}!{}", sigil, attr_name),
+                            "<anon>",
+                            &element,
+                        ));
+                    }
+                }
+                continue;
+            }
             if !self.check_attribute_where_constraint(pred, value, scope) {
                 // Rakudo throws a typed X::TypeCheck::Assignment, naming the
                 // anonymous `where` refinement as the expected type.
