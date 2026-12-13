@@ -1,4 +1,3 @@
-use crate::meta_ns::MetaNs;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
@@ -235,22 +234,6 @@ impl MixinOverrides {
                 }
             }
         }
-    }
-
-    fn role_identity(&self, owner: &str) -> String {
-        self.get(MetaNs::RoleId.str_key_for_str(owner))
-            .and_then(|value| match value.view() {
-                ValueView::Int(id) if id != 0 => Some((id as u64).to_string()),
-                _ => None,
-            })
-            .unwrap_or_else(|| owner.to_string())
-    }
-
-    pub(crate) fn role_attribute_key(&self, owner: &str, name: &str) -> Symbol {
-        Symbol::intern(&format!(
-            "__mutsu_role_attr__\0{}\0{name}",
-            self.role_identity(owner)
-        ))
     }
 
     pub(crate) fn role_attribute(&self, owner: &str, name: &str) -> Option<Value> {
@@ -693,6 +676,7 @@ pub(crate) mod which_id;
 pub(crate) use match_lazy::{ActionWalkNode, MatchNode};
 mod mix_weight;
 mod mixin_added_methods;
+mod mixin_role_attr_key;
 mod mixin_type_name;
 use mixin_type_name::NameSuffixMemo;
 /// NaN-boxed 8-byte representation core (3b-1 step B): the packed word that
