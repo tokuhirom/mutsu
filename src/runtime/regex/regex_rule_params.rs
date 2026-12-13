@@ -37,11 +37,7 @@ use super::super::*;
 use super::regex_dynparams::SavedDynParams;
 use crate::ast::{FunctionDef, ParamDef};
 
-/// Opens and closes the declaration block of a rule's runtime parameters at
-/// the start of its pattern text. A reserved control character, like
-/// `NON_DECLARATIVE_INTERP_MARK`: it never appears in written pattern source
-/// and never survives the structural parser.
-pub(crate) const RULE_PARAMS_MARK: char = '\u{2}';
+pub(crate) use crate::regex_syntax::rule_params::{RULE_PARAMS_MARK, split_rule_params};
 
 /// Set the first time a rule declaring a positional parameter is registered;
 /// gates [`Interpreter::runtime_rule_params`] so a program without one pays a
@@ -116,20 +112,6 @@ pub(crate) fn add_runtime_names(names: &[String], text: &str) -> String {
     }
     mark_rule_params(&all, rest)
 }
-
-/// Split a pattern text into the runtime parameter names its leading
-/// declaration block declares and the text after the block; `None` when it
-/// has no block.
-// Cost: O(n), n = the block's length.
-pub(crate) fn split_rule_params(text: &str) -> Option<(impl Iterator<Item = &str>, &str)> {
-    let rest = text.strip_prefix(RULE_PARAMS_MARK)?;
-    let end = rest.find(RULE_PARAMS_MARK)?;
-    Some((
-        rest[..end].split(' ').filter(|n| !n.is_empty()),
-        &rest[end + RULE_PARAMS_MARK.len_utf8()..],
-    ))
-}
-
 /// Note a freshly registered rule's signature (see
 /// [`ANY_POSITIONAL_TOKEN_PARAM`]).
 pub(crate) fn note_token_def_positional_params(param_defs: &[ParamDef]) {
