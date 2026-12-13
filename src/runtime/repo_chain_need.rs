@@ -195,6 +195,10 @@ impl Interpreter {
             self.merge_stash_unit(module, &unit);
             return Ok(());
         }
+        // A unit an Installation repository loaded keeps the types it
+        // declared hidden until a `merge-symbols`; the request that asked for
+        // it merges them, as rakudo's `require` merges its GLOBALish.
+        self.reveal_globalish_symbols(answer);
         if self.module.world.loaded_modules.read().contains(module)
             || self.resolve_module_source(module).is_some()
         {
@@ -204,14 +208,35 @@ impl Interpreter {
             ValueView::Instance { class_name, .. } => class_name.resolve(),
             _ => "A user repository".to_string(),
         };
-        // TODO(#21291): import from a `CompUnit` an off-chain Installation
-        // answered; its `need` runs the unit with its symbols hidden and never
-        // marks it loaded.
         Err(RuntimeError::new(format!(
             "{link} answered `need` for {module} with a CompUnit mutsu cannot import from yet: \
              only a unit a CompUnit::Repository::FileSystem loaded, or one over a \
              CompUnit::Handle.from-unit stash, is supported"
         )))
+    }
+
+    /// Make the types a `CompUnit` lists as its `globalish-symbols` (what an
+    /// Installation repository's `need` loaded and kept hidden) visible by
+    /// name.
+    // Cost: O(g), g = the listed symbols.
+    fn reveal_globalish_symbols(&mut self, compunit: &Value) {
+        let ValueView::Instance { attributes, .. } = compunit.view() else {
+            return;
+        };
+        let Some(symbols) = attributes.as_map().get("globalish-symbols").cloned() else {
+            return;
+        };
+        let names: Vec<String> = symbols
+            .into_array()
+            .map(|(items, _)| items.iter().map(Value::to_string_value).collect())
+            .unwrap_or_default();
+        if names.is_empty() {
+            return;
+        }
+        let mut cur_repo = self.module.world.cur_repo.write_guard();
+        for name in &names {
+            cur_repo.pending_global_symbols.remove(name);
+        }
     }
 
     /// The stash of a `CompUnit` whose handle a repository built over it
