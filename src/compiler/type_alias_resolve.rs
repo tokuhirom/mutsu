@@ -136,14 +136,15 @@ impl Compiler {
             // that class: name it by its registered key, which no stash
             // decides and no caller's same-named alias can stand in for
             // (#21726).
-            let (base, smiley) = crate::runtime::types::strip_type_smiley(&resolved);
-            let key = if self.current_package == "GLOBAL" {
-                base.to_string()
-            } else {
-                crate::qualified::qualified_text(self.current_package.as_str(), base).resolve()
-            };
-            if self.class_names_current_scope.contains(&key) {
-                return format!("{key}{}", smiley.unwrap_or(""));
+            // At the top of the unit the alias's own name already resolves
+            // to the class wherever the routine is called from.
+            if self.current_package != "GLOBAL" {
+                let (base, smiley) = crate::runtime::types::strip_type_smiley(&resolved);
+                let key =
+                    crate::qualified::qualified_text(self.current_package.as_str(), base).resolve();
+                if self.class_names_current_scope.contains(&key) {
+                    return format!("{key}{}", smiley.unwrap_or(""));
+                }
             }
             return tc.to_string();
         }
