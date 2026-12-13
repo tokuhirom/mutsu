@@ -132,6 +132,12 @@ impl Interpreter {
                     }
                     return Ok(Value::TRUE);
                 }
+                // rakudo hands a `run :in` pipe out without a descriptor.
+                "native-descriptor" => {
+                    return Err(RuntimeError::new(
+                        "This pipe does not have an associated native descriptor",
+                    ));
+                }
                 _ => {}
             }
         }
@@ -270,6 +276,31 @@ impl Interpreter {
                 "encoding" => return Ok(Value::str("utf8".to_string())),
                 "IO" | "path" => {
                     return Ok(Value::package(crate::symbol::Symbol::intern("IO::Path")));
+                }
+                // The OS descriptor of the child's stdout/stderr pipe end, as
+                // rakudo's `IO::Pipe.native-descriptor` answers it: a caller
+                // can add it to an epoll set and wait for it to be readable
+                // (epoll). Reads still go through this handle.
+                "native-descriptor" => {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::io::AsRawFd;
+                        if let Ok(map) = super::builtins_system::live_proc_map().lock()
+                            && let Some(state) = map.get(&live_pid)
+                        {
+                            let fd = if pipe_type == "err" {
+                                state.child.stderr.as_ref().map(|s| s.as_raw_fd())
+                            } else {
+                                state.child.stdout.as_ref().map(|s| s.as_raw_fd())
+                            };
+                            if let Some(fd) = fd {
+                                return Ok(Value::int(fd as i64));
+                            }
+                        }
+                    }
+                    return Err(RuntimeError::new(
+                        "native-descriptor: pipe has no file descriptor",
+                    ));
                 }
                 _ => {}
             }
