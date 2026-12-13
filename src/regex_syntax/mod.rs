@@ -8,6 +8,7 @@
 //! surfaces when the regex is compiled, not when it first matches (#18925).
 
 pub(crate) mod derived;
+pub(crate) mod host;
 pub(crate) mod types;
 
 use crate::symbol::Symbol;

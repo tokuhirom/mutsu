@@ -460,10 +460,8 @@ impl RegexParser<'_> {
         Self::note_regex_parse_ambient_read();
         let rt = self.rt()?;
         let value = rt
-            .env
-            .get(var_name)
-            .cloned()
-            .or_else(|| rt.env.get(&format!("${var_name}")).cloned())?
+            .env_var(var_name)
+            .or_else(|| rt.env_var(&format!("${var_name}")))?
             .into_deref();
         match value.view() {
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
@@ -502,9 +500,7 @@ impl RegexParser<'_> {
         let value = self
             .rt()
             .and_then(|rt| {
-                rt.env
-                    .get(env_key)
-                    .cloned()
+                rt.env_var(env_key)
                     .or_else(|| rt.regex_package_chain_var_fallback(env_key))
                     .or_else(|| rt.get_env_with_main_alias(env_key))
             })

@@ -8,8 +8,9 @@
 //! program is still being compiled, and must read none of that, because none
 //! of it exists yet.
 //!
-//! The parser carries the runtime as an `Option`: `Match` parses get the
-//! interpreter, and a `Validate` parse gets `None`. A runtime read in a
+//! The parser carries the runtime as an `Option<&dyn RegexParseHost>`
+//! (`crate::regex_syntax::host`): `Match` parses get the interpreter, and a
+//! `Validate` parse gets `None`. A runtime read in a
 //! validation is therefore not a convention to keep but impossible to write.
 //! The parse-time validator used to borrow a whole thread-local
 //! `Interpreter::new()` as its receiver instead -- a second full start-up
@@ -18,11 +19,12 @@
 //! [`RegexParseMode`]: super::regex_parse::RegexParseMode
 
 use super::Interpreter;
+use crate::regex_syntax::host::RegexParseHost;
 
 /// See the module docs.
 #[derive(Clone, Copy)]
 pub(crate) struct RegexParser<'a> {
-    rt: Option<&'a Interpreter>,
+    rt: Option<&'a dyn RegexParseHost>,
 }
 
 impl<'a> RegexParser<'a> {
@@ -30,14 +32,14 @@ impl<'a> RegexParser<'a> {
     /// (`None`: a parse-time `Validate`).
     // Cost: O(1).
     #[inline]
-    pub(crate) fn new(rt: Option<&'a Interpreter>) -> Self {
+    pub(crate) fn new(rt: Option<&'a dyn RegexParseHost>) -> Self {
         Self { rt }
     }
 
     /// The running interpreter, or `None` while validating at parse time.
     // Cost: O(1).
     #[inline]
-    pub(super) fn rt(&self) -> Option<&'a Interpreter> {
+    pub(super) fn rt(&self) -> Option<&'a dyn RegexParseHost> {
         self.rt
     }
 
@@ -51,7 +53,7 @@ impl<'a> RegexParser<'a> {
     pub(super) fn package_sym(&self) -> crate::symbol::Symbol {
         self.rt.map_or_else(
             || crate::symbol::Symbol::intern("GLOBAL"),
-            Interpreter::current_package_sym,
+            |rt| rt.current_package_sym(),
         )
     }
 
@@ -60,7 +62,7 @@ impl<'a> RegexParser<'a> {
     // Cost: O(|name|) expected, a token-table probe.
     pub(super) fn grammar_defines_token(&self, name: &str) -> bool {
         self.rt.is_some_and(|rt| {
-            !rt.current_package().is_empty() && rt.resolve_token_defs(name).is_some()
+            !rt.current_package().is_empty() && rt.defines_token(name)
         })
     }
 
@@ -71,7 +73,7 @@ impl<'a> RegexParser<'a> {
         self.rt.is_some_and(|rt| {
             let pkg = rt.current_package();
             !pkg.is_empty()
-                && (rt.resolve_token_defs(name).is_some()
+                && (rt.defines_token(name)
                     || rt.has_proto_token_in_pkg(name, crate::symbol::Symbol::intern(&pkg)))
         })
     }
@@ -83,7 +85,7 @@ impl<'a> RegexParser<'a> {
         self.rt.is_some_and(|rt| {
             !crate::qualified::is_global_package(crate::symbol::Symbol::intern(
                 &rt.current_package(),
-            )) && rt.resolve_token_defs(name).is_some()
+            )) && rt.defines_token(name)
         })
     }
 }

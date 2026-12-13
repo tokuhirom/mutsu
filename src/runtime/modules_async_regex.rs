@@ -39,6 +39,7 @@ pub(crate) mod regex_parse_core;
 pub(crate) mod regex_parser;
 mod regex_parse_escape;
 mod regex_parse_grapheme;
+mod regex_parse_host;
 mod regex_parse_ltm;
 mod regex_parse_modifier;
 mod regex_variable_alias;
