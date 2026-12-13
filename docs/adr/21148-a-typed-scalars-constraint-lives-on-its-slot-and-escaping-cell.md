@@ -1,6 +1,6 @@
 # ADR-21148: A typed scalar's constraint lives on its slot and on the cell it escapes in, not under its name
 
-- **Status**: Proposed (2026-12-13)
+- **Status**: Accepted (2026-12-13, by tokuhirom)
 - Related: ADR-0042 (a type constraint belongs to the container), ADR-0097
   (a binding descriptor addressed by slot; §10 and §20), ADR-13757 (declared
   slot constraints), ADR-15309 (native-typed cells), #14702 (the baked slot
