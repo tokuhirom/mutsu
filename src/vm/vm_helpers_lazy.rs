@@ -826,6 +826,17 @@ impl Interpreter {
         {
             return Ok(target);
         }
+        // On a gather that has not run to its end, which may never end
+        // (`gather { take $_ for 1..* }`), they stage over the gather's
+        // stream (`gather_stream`), as `.map` does: the call spends the
+        // `Seq`, and the stage pulls the gather one element at a time
+        // (#22017). A stage that declines its arguments forces the stream,
+        // which reads the same elements.
+        if body.is_gather_source()
+            && crate::builtins::method_table::lazy_stream::stream_of(&target, method).is_some()
+        {
+            return Ok(self.gather_stream(target));
+        }
         // `.pairs` / `.antipairs` / `.rotor` / ... on a `Seq.new($iterator)`
         // nothing has pulled are lazy stages over it as well (#16132): the
         // iterator is pulled by the stage's consumer, not by the call.
