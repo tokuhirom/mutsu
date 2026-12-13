@@ -36,7 +36,7 @@ impl Interpreter {
         // did not drain (a non-rw path), so it can never be written into the
         // wrong slot. Nested calls in the body self-drain via their own call opcode
         // ops, leaving the list empty before this frame records its own sources.
-        self.pending_rw_writeback_sources.clear();
+        self.coherence.pending_rw_writeback_sources.clear();
         // RAII (`MarkContextGuard`,
         // `todo/deep/mark-context-flags-leak-across-live-call-boundary.md`):
         // isolate the "mark context" one-shot flag family (bind_context et
@@ -720,7 +720,8 @@ impl Interpreter {
             // straight through to the caller's local slot, keeping it coherent
             // without relying on the reverse `sync_locals_from_env` pull.
             if !rw_sources.is_empty() {
-                self.pending_rw_writeback_sources
+                self.coherence
+                    .pending_rw_writeback_sources
                     .extend(rw_sources.iter().cloned());
                 // Slice F (carrier completeness, open-question #2): when this sub
                 // runs *inside a carrier* (an interpreter routine like
@@ -731,7 +732,7 @@ impl Interpreter {
                 // `writeback_carrier_writes` reconciles the carrier-caller's slot
                 // — otherwise the write is invisible to the carrier and the slot
                 // stays stale once the reverse pull is gone.
-                if self.carrier_writes.is_some() {
+                if self.coherence.carrier_writes.is_some() {
                     for source in &rw_sources {
                         self.note_caller_env_write(source);
                     }
@@ -800,8 +801,9 @@ impl Interpreter {
                 // A name this frame declares was its own: the write has reached
                 // its binding, so there is nothing left to carry further up
                 // (ADR-12529 §3, slice 40).
-                if !self.pending_runtime_name_writes.is_empty() {
-                    self.pending_runtime_name_writes
+                if !self.coherence.pending_runtime_name_writes.is_empty() {
+                    self.coherence
+                        .pending_runtime_name_writes
                         .retain(|n| !callee_private(n));
                 }
             }

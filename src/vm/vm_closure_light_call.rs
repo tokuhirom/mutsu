@@ -434,7 +434,7 @@ impl Interpreter {
         crate::vm::vm_poll::poll(crate::gc::SafepointKind::Call, 0);
         // What the binders consume on every call, so a later writeback in the
         // caller's frame cannot pick this call's sources up.
-        self.pending_rw_writeback_sources.clear();
+        self.coherence.pending_rw_writeback_sources.clear();
         self.discard_pending_call_arg_sources();
         self.pending_call_arg_source_slots.clear();
 

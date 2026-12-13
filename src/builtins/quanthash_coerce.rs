@@ -772,3 +772,26 @@ pub(crate) fn to_mixhash(target: Value) -> Result<Value, RuntimeError> {
     });
     Ok(coerced)
 }
+
+/// A QuantHash family, the answer of `.Setty` / `.Baggy` / `.Mixy`.
+#[derive(Clone, Copy)]
+pub(crate) enum QuantFamily {
+    Set,
+    Bag,
+    Mix,
+}
+
+impl QuantFamily {
+    /// The family's type name, its `*Hash` flavor when `hashy`.
+    // Cost: O(1).
+    pub(crate) fn type_name(self, hashy: bool) -> &'static str {
+        match (self, hashy) {
+            (QuantFamily::Set, false) => "Set",
+            (QuantFamily::Set, true) => "SetHash",
+            (QuantFamily::Bag, false) => "Bag",
+            (QuantFamily::Bag, true) => "BagHash",
+            (QuantFamily::Mix, false) => "Mix",
+            (QuantFamily::Mix, true) => "MixHash",
+        }
+    }
+}

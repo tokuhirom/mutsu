@@ -40,6 +40,7 @@ fn module_our_variables_are_not_left_pending() {
             let output = interp.run(&program).unwrap();
             assert_eq!(output, "4\n");
             let left: Vec<String> = interp
+                .coherence
                 .pending_caller_var_writeback
                 .iter()
                 .map(|name| name.resolve())

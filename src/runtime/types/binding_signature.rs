@@ -591,7 +591,7 @@ impl Interpreter {
         for (_, source) in rw_bindings {
             if let Some(&slot) = arg_source_slots.get(&crate::symbol::Symbol::intern(source)) {
                 let owner_depth = self.call_frames.len().saturating_sub(1);
-                self.pending_rw_writeback_slots
+                self.coherence.pending_rw_writeback_slots
                     .insert(source.clone(), slot, owner_depth);
             }
         }
@@ -3614,13 +3614,13 @@ impl Interpreter {
                                 .filter(|slot| *slot != u32::MAX)
                             {
                                 let owner_depth = self.call_frames.len().saturating_sub(1);
-                                self.pending_rw_writeback_slots.insert_if_absent(
+                                self.coherence.pending_rw_writeback_slots.insert_if_absent(
                                     source_name.clone(),
                                     slot,
                                     owner_depth,
                                 );
                                 if writeback_source != source_name {
-                                    self.pending_rw_writeback_slots.insert_if_absent(
+                                    self.coherence.pending_rw_writeback_slots.insert_if_absent(
                                         writeback_source.clone(),
                                         slot,
                                         owner_depth,
@@ -3783,8 +3783,8 @@ impl Interpreter {
                                     rw_bindings.retain(|(param, _)| param != storage_name.as_ref());
                                     let owner_depth = self.call_frames.len().saturating_sub(1);
                                     let root = self.resolve_sigilless_alias_source_name(&source_name);
-                                    self.pending_rw_writeback_slots.remove(&source_name, owner_depth);
-                                    self.pending_rw_writeback_slots.remove(&root, owner_depth);
+                                    self.coherence.pending_rw_writeback_slots.remove(&source_name, owner_depth);
+                                    self.coherence.pending_rw_writeback_slots.remove(&root, owner_depth);
                                 } else if !source_names_other_param {
                                     rw_shared_cell_key = Some(source_name.clone());
                                 }

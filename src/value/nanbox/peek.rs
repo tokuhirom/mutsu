@@ -874,6 +874,12 @@ impl NanBox {
         }
     }
 
+    /// Whether this word is a `Scalar` item — a pure tag probe.
+    #[inline]
+    pub(in crate::value) fn is_scalar_item(&self) -> bool {
+        matches!(classify(self.0.get()), Classified::Kind(Kind::Scalar))
+    }
+
     /// Whether this word is a `Seq` — a pure tag probe.
     #[inline]
     pub(in crate::value) fn is_seq(&self) -> bool {

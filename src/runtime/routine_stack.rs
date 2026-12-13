@@ -131,11 +131,19 @@ impl RoutineStack {
     /// that revision (ADR-17287): while the frame is live the parser's
     /// current revision is the one its declaring file was written for.
     // Cost: O(1) when every loaded unit shares one revision; else one probe.
-    #[inline]
+    #[inline(always)]
     fn enter_revision(&mut self) {
-        if !crate::parser::unit_revisions::revisions_mixed() {
-            return;
+        if crate::parser::unit_revisions::revisions_mixed() {
+            self.enter_revision_mixed();
         }
+    }
+
+    /// [`Self::enter_revision`] once units of more than one revision are
+    /// loaded. Kept out of line so the common check above inlines into every
+    /// push as one atomic load.
+    #[cold]
+    #[inline(never)]
+    fn enter_revision_mixed(&mut self) {
         let idx = self.frames.len() - 1;
         let Some(file) = self.frames[idx].def_file else {
             return;
@@ -311,16 +319,34 @@ impl RoutineStack {
     }
 
     pub(crate) fn pop(&mut self) -> Option<RoutineFrame> {
-        let frame = self.frames.pop()?;
-        self.leave_revisions(self.frames.len());
-        if frame.fixtures != 0 {
-            self.fixtures.truncate(frame.fixtures as usize - 1);
+        let frame = *self.frames.last()?;
+        self.pop_discard();
+        Some(frame)
+    }
+
+    /// [`Self::pop`] for a caller that does not want the frame back: every
+    /// routine return. Reads the two fields it needs in place instead of
+    /// moving the whole frame out.
+    // Cost: O(1) unless snapshot nodes or revision saves are being cut.
+    #[inline]
+    pub(crate) fn pop_discard(&mut self) {
+        let Some(frame) = self.frames.last() else {
+            return;
+        };
+        let fixtures = frame.fixtures;
+        let had_lexical_package = frame.lexical_package.is_some();
+        let len = self.frames.len() - 1;
+        self.frames.truncate(len);
+        if !self.revision_saves.is_empty() {
+            self.leave_revisions(len);
+        }
+        if fixtures != 0 {
+            self.fixtures.truncate(fixtures as usize - 1);
         }
         self.cut_nodes();
-        if frame.lexical_package.is_some() {
+        if had_lexical_package {
             self.lexical_package_frames -= 1;
         }
-        Some(frame)
     }
 
     /// Drop every frame above `len`.

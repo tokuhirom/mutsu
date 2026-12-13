@@ -105,7 +105,7 @@ impl Interpreter {
             }
         }
         visit_opt(visitor, &self.eval.last_value);
-        for (_, v) in &self.pending_local_updates {
+        for (_, v) in &self.coherence.pending_local_updates {
             visitor.visit_value(v);
         }
         visit_slice(visitor, &self.enter_result_stack);

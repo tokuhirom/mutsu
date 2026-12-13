@@ -633,7 +633,8 @@ type CarriedParents<'a> = (
 impl Interpreter {
     /// Hold a class stub's `does` roles until the real declaration, and give
     /// them back to it (#21790). rakudo only adds a stub's roles to the type;
-    /// they compose with the real body.
+    /// they compose with the real body. The stub's `is` parents are given to
+    /// the real declaration as well (#21975).
     // Cost: O(p * d), p = the parents, d = the `does` roles; no allocation
     // for a class that is not and has not been a stub with roles.
     fn carry_stub_class_does<'a>(
@@ -647,6 +648,22 @@ impl Interpreter {
         use std::borrow::Cow;
         let aligned = parent_pre_args.len() == parents.len();
         if is_stub_body {
+            // The stub's `is` parents stay on the stub and are given to the
+            // real declaration too (#21975). One with bracket arguments is
+            // left to the stub alone.
+            let is_parents: Vec<String> = parents
+                .iter()
+                .enumerate()
+                .filter(|(i, p)| {
+                    !does_parents.contains(p) && !(aligned && parent_pre_args[*i].is_some())
+                })
+                .map(|(_, p)| p.clone())
+                .collect();
+            if !is_parents.is_empty() {
+                self.registry_mut()
+                    .stub_class_pending_is
+                    .insert(name.to_string(), is_parents);
+            }
             if does_parents.is_empty() {
                 return (parents, does_parents, Cow::Borrowed(parent_pre_args));
             }
@@ -689,12 +706,35 @@ impl Interpreter {
             return (kept_parents, kept_does, Cow::Owned(pre_args));
         }
         // Kept, not taken: a hoisted shell and the real body both register.
-        let Some(pending) = self.registry().stub_class_pending_does.get(name).cloned() else {
+        let pending = self.registry().stub_class_pending_does.get(name).cloned();
+        let pending_is = self.registry().stub_class_pending_is.get(name).cloned();
+        if pending.is_none() && pending_is.is_none() {
             return (parents, does_parents, Cow::Borrowed(parent_pre_args));
-        };
+        }
         let (mut parents, mut does_parents) = (parents, does_parents);
         let mut pre_args = parent_pre_args.to_vec();
-        for role in pending {
+        // rakudo's MRO puts the stub's parents before the real declaration's
+        // own (`class D is P { ... }; class D is Q { }` is `D P Q`).
+        // A stub parent the real declaration already inherits through one of
+        // its own (a grammar stub's default `Grammar`) is not added again.
+        let stub_parents: Vec<String> = pending_is
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| {
+                let sym = Symbol::intern(p);
+                !parents.contains(p)
+                    && !parents
+                        .iter()
+                        .any(|own| self.class_mro(own).iter().skip(1).any(|a| *a == sym))
+            })
+            .collect();
+        if !stub_parents.is_empty() {
+            if aligned {
+                pre_args.splice(0..0, std::iter::repeat_n(None, stub_parents.len()));
+            }
+            parents.splice(0..0, stub_parents);
+        }
+        for role in pending.unwrap_or_default() {
             if does_parents.contains(&role) {
                 continue;
             }

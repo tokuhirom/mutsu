@@ -540,7 +540,7 @@ impl Interpreter {
             // the env write above is the only thing that reaches it. Record the
             // alias target so the call-site drain writes it through to the
             // caller's local slot (no-op if it is not a caller local).
-            self.pending_rw_writeback_sources.push(alias_name);
+            self.coherence.pending_rw_writeback_sources.push(alias_name);
         }
         if let Some(attr) = name.strip_prefix('.') {
             self.env_mut().insert(format!("!{}", attr), val.clone());
@@ -869,10 +869,10 @@ impl Interpreter {
     /// Lazily convert pending alias bind names (from closure `:=` bindings)
     /// into local_bind_pairs now that we have access to the outer code.
     pub(crate) fn resolve_pending_alias_binds(&mut self, code: &CompiledCode) {
-        if self.pending_alias_bind_names.is_empty() {
+        if self.coherence.pending_alias_bind_names.is_empty() {
             return;
         }
-        let pending = std::mem::take(&mut self.pending_alias_bind_names);
+        let pending = std::mem::take(&mut self.coherence.pending_alias_bind_names);
         for (target_name, source_name) in pending {
             if let Some(target_idx) = code.locals.iter().position(|n| n == &target_name)
                 && let Some(source_idx) = code.locals.iter().position(|n| n == &source_name)

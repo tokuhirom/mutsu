@@ -572,9 +572,19 @@ impl Interpreter {
         // `EVAL_UNIT_PARENTS` lock. On `benchmarks/bench-fib.raku`, which
         // declares no module and no `EVAL`, that dead work was 4.9% of the run
         // (#7788).
+        //
+        // Even the two lock reads are measurable per call (~50 instructions
+        // on `bench-tak`), so the "both empty" answer is remembered for the
+        // epoch it was seen under: the tables only grow, and an insert bumps
+        // the epoch (`bump_unit_scope_epoch`).
+        let epoch = crate::runtime::unit_scope_epoch();
+        if self.module.no_module_packages_epoch.get() == epoch {
+            return None;
+        }
         if self.module.world.unit_module_packages.read().is_empty()
             && self.module.world.module_source_packages.read().is_empty()
         {
+            self.module.no_module_packages_epoch.set(epoch);
             return None;
         }
         // `def_file` is already interned; hand the `Symbol` straight to the
@@ -586,7 +596,6 @@ impl Interpreter {
         // does, which bumps the epoch (#15048). The unit the walk starts from is
         // a function of `def_file` alone, except for a frame with no file, which
         // starts from the running unit.
-        let epoch = crate::runtime::unit_scope_epoch();
         let ambient = if def_file.is_none() {
             Some(self.current_unit)
         } else {
@@ -950,10 +959,12 @@ impl Interpreter {
     }
 
     pub(crate) fn pop_routine(&mut self) {
-        if let Some(frame) = self.routine_stack.last() {
+        if !self.lexicals.lexsub_call_cells.is_empty()
+            && let Some(frame) = self.routine_stack.last()
+        {
             self.lexicals.lexsub_call_cells.remove(&frame.invocation_id);
         }
-        self.routine_stack.pop();
+        self.routine_stack.pop_discard();
     }
 
     /// The package of the frame `CALLER::` names — the one below the frame
