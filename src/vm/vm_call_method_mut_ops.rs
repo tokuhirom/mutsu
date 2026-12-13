@@ -1066,6 +1066,12 @@ impl Interpreter {
         // `self.bless(named...)` is nominated the same way for the bless lane
         // (`vm_bless_lane`), which installs where the chain reaches the
         // native `bless`.
+        // Settle the generation before nominating: the plain-method lane's
+        // gate below refreshes it, and a refresh clears the candidate, so a
+        // first call after a registry change would reach the tail without its
+        // nomination and never install the user-new lane once the plan memo
+        // answers every later call (#21617).
+        self.refresh_method_caches_for_generation();
         self.caches.ctor_lane_candidate =
             Self::ctor_lane_key(&target, &args, modifier, quoted, want_ref, method_sym)
                 .or_else(|| {
