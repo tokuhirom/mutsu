@@ -57,7 +57,7 @@ impl Interpreter {
     /// `classhow_find_method` calls this with `false` instead.
     // Cost: O(1) for a repeated lookup on a class (one hash probe); the first
     // lookup per (class, method) after a registry change is `classhow_lookup_uncached`.
-    fn classhow_lookup_impl(
+    pub(super) fn classhow_lookup_impl(
         &mut self,
         invocant: &Value,
         method_name: &str,
