@@ -67,6 +67,9 @@ impl Interpreter {
             return Some(EnvStashMember::Value(stash_key));
         }
         let rest = Self::stash_member_tail(effective_key, package_name)?;
+        if Self::is_anon_declaration_key(rest) {
+            return None;
+        }
         // A member whose tail is itself qualified (`foo::bar` seen from
         // GLOBAL) does not name a symbol of THIS package -- it names a
         // symbol of a *sub-package*. The stash member is that
@@ -128,6 +131,23 @@ impl Interpreter {
         )))
     }
 
+    /// Whether a stash member tail `key` (the key past the listed package)
+    /// is the registry name of an anonymous declaration: an unnamed one's `__ANON_<KIND>_<n>__` marker
+    /// (`class { }`, `role { }`), or a named `anon class Foo { }`'s
+    /// NUL-mangled site name. Rakudo installs an anonymous package nowhere,
+    /// so no stash lists it (#21636).
+    // Cost: O(|key|); a key holding `__ANON_` also walks its memoized
+    // package ancestors, O(s), s = segments.
+    pub(super) fn is_anon_declaration_key(key: &str) -> bool {
+        key.contains('\u{0}')
+            || (key.contains("__ANON_")
+                && crate::qualified::package_ancestors(Symbol::intern(key)).any(|name| {
+                    crate::value::is_internal_anon_type_name(
+                        crate::qualified::last_segment(name).as_str(),
+                    )
+                }))
+    }
+
     /// Whether `key` is a key of the enum `package_name` itself, or of an enum
     /// declared directly in the package `package_name`.
     // Cost: O(e * v), e = declared enums, v = their keys; only for a
@@ -170,6 +190,9 @@ impl Interpreter {
             return Some(EnvStashMember::Value(stash_key));
         }
         let rest = Self::stash_member_tail(key, package_name)?;
+        if Self::is_anon_declaration_key(rest) {
+            return None;
+        }
         if let Some(member) = Self::self_qualified_member(rest, package_name) {
             return Some(EnvStashMember::Value(Self::stash_symbol_key_from_env_tail(
                 member,

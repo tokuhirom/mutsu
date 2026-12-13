@@ -1,12 +1,9 @@
 # Existing Interpreter fields classified as handoff by ADR-10779 D2.
 accessor_ref_pending
-array_share_active
 container_element_proxy
 element_share_pending
 in_does_rhs
-in_lvalue_assignment
 literal_native_args
-local_bind_pairs
 pending_call_arg_source_slots
 pending_call_arg_sources
 pending_call_topic_bare
@@ -16,11 +13,9 @@ pending_eval_context_routine
 pending_raw_invocant
 pending_skip_constraint_recheck
 recorded_free_var_writes
-rw_return_context
 shaped_decl_context
 static_call_args
 subset_where_fail
-test_pending_callsite_line
 trait_mod_attr_writeback_value
 trait_mod_writeback_key
 trait_mod_writeback_value

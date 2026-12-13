@@ -22,10 +22,15 @@ pub(crate) fn pointy_topic_bind(pd: &ParamDef) -> Stmt {
     // the compiler emits the matching `ExitPointyTopic` immediately after it, inside
     // any `BlockLocalScope` that wraps the body.
     if pd.name != "_" {
-        if !matches!(binding, Stmt::SyntheticBlock(_) | Stmt::BindGroup(_)) {
+        if !matches!(
+            binding,
+            Stmt::SyntheticBlock(_) | Stmt::BindGroup(_) | Stmt::TermDeclGroup(_)
+        ) {
             binding = Stmt::SyntheticBlock(vec![binding]);
         }
-        let (Stmt::SyntheticBlock(stmts) | Stmt::BindGroup(stmts)) = &mut binding else {
+        let (Stmt::SyntheticBlock(stmts) | Stmt::BindGroup(stmts) | Stmt::TermDeclGroup(stmts)) =
+            &mut binding
+        else {
             unreachable!()
         };
         if let Some(Stmt::VarDecl { marks, .. }) = stmts

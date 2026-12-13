@@ -146,7 +146,7 @@ impl Interpreter {
                 // declared constraint onto that promoted cell; other callers
                 // of `capture_var_cell_inner` (notably raw lvalue returns)
                 // have different mutability semantics and must not inherit it.
-                self.register_container_cell_constraint_for_name(&cell, &source_name);
+                self.register_slot_cell_constraint(code, slot_hint, &cell, &source_name);
                 elems.push(cell);
                 continue;
             }

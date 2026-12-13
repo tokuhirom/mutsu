@@ -616,7 +616,7 @@ impl Value {
     /// every closure-creation field (`upvalues`, capture sets, `compiled_code`)
     /// left empty. The `make_sub*` constructors below each vary one or two fields
     /// on top of this; they used to repeat the whole literal.
-    fn new_code_object(
+    pub(crate) fn new_code_object(
         package: Symbol,
         name: Symbol,
         params: impl Into<std::sync::Arc<Vec<String>>>,

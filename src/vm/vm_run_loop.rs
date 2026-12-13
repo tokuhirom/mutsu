@@ -202,7 +202,7 @@ impl Interpreter {
         // recovered from — see `recover_call_frames_after_panic`.
         let entry_call_frame_depth = self.call_frames.len();
         let entry_stack_depth = self.stack.len();
-        let entry_caller_env_depth = self.caller_env_stack_depth();
+        let entry_caller_env_depth = self.caller_frame_depth();
         let entry_let_saves_mark = self.let_saves_len();
         let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
@@ -246,7 +246,7 @@ impl Interpreter {
         let prev = IN_VM_PANIC_BOUNDARY.with(|f| f.replace(true));
         let entry_call_frame_depth = self.call_frames.len();
         let entry_stack_depth = self.stack.len();
-        let entry_caller_env_depth = self.caller_env_stack_depth();
+        let entry_caller_env_depth = self.caller_frame_depth();
         let entry_let_saves_mark = self.let_saves_len();
         let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
@@ -1045,7 +1045,7 @@ impl Interpreter {
         // recovered from — see `recover_call_frames_after_panic`.
         let entry_call_frame_depth = self.call_frames.len();
         let entry_stack_depth = self.stack.len();
-        let entry_caller_env_depth = self.caller_env_stack_depth();
+        let entry_caller_env_depth = self.caller_frame_depth();
         let entry_let_saves_mark = self.let_saves_len();
         let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();

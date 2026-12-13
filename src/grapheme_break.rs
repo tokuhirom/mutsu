@@ -128,6 +128,12 @@ fn class_of(c: char) -> u8 {
     }
 }
 
+/// Whether `c` is `Grapheme_Cluster_Break=Extend`.
+// Cost: O(log t), t = ranges in the table.
+pub(crate) fn is_extend(c: char) -> bool {
+    class_of(c) & GCB_MASK == EXTEND
+}
+
 /// Whether `c` is `Grapheme_Cluster_Break=Prepend` (U+0600 ARABIC NUMBER
 /// SIGN, ...): it joins the codepoint after it into one cluster.
 // Cost: O(log t), t = ranges in the table.

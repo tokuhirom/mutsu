@@ -1499,10 +1499,17 @@ impl Interpreter {
         // A parameter some by-name reader of this frame reads (`needs_env_sync`:
         // a grammar's token code block, an attribute default or a nested
         // routine declared in the body) is in the env as well (#15863).
+        // The shadow probe asks the frame's own overlay only: its class-body
+        // statics and role bindings are what the parameter must hide. The
+        // overlay sits over the caller's env, and a caller lexical of the same
+        // name (`$pos` of NativeCall's `postcircumfix:<[ ]>` calling
+        // `ASSIGN-POS($pos, ...)`) is outside the method's scope: no by-name
+        // read the slot leaves uncovered reaches it (`names_by_string` and
+        // `needs_env_sync` are), and `CALLER::` sees only dynamic variables.
         !(slot_only
             && !names_by_string
             && !cc.local_needs_env_sync(param_name)
-            && !env.contains_key_sym(param_sym))
+            && !env.contains_key_own_tier_sym(param_sym))
     }
 
     /// Insert the fast path's bound parameters into the current frame env,

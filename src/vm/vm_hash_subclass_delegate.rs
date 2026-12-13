@@ -290,7 +290,7 @@ impl Interpreter {
         // twin of the branch above) still names the instance's own class.
         if matches!(method, "raku" | "gist") {
             return Some(
-                self.vm_call_method_with_values(storage.clone(), method, args.to_vec())
+                self.try_compiled_method_or_interpret(storage.clone(), method, args.to_vec())
                     .map(|text| {
                         Value::str(crate::value::raku_repr::rename_map_subclass_repr(
                             &cn,
@@ -329,7 +329,7 @@ impl Interpreter {
             Ok(v) => Ok(v),
             // Try non-mut dispatch for read-only methods the mut fast paths
             // above don't special-case.
-            Err(_) => self.vm_call_method_with_values(storage.clone(), method, args.to_vec()),
+            Err(_) => self.try_compiled_method_or_interpret(storage.clone(), method, args.to_vec()),
         };
         let result = match dispatched {
             Ok(v) => v,

@@ -1,0 +1,1 @@
+`warn` now returns `0` once the warning is resumed (by the default handler, `quietly`, or a `CONTROL` block's `.resume`), as rakudo does, so `open(...) || warn(...)` yields `0` instead of `Nil`. Git::Config's tests depend on it.

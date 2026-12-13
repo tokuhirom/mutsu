@@ -565,11 +565,14 @@ impl Interpreter {
         // `control_handler_depth == 0` guarantees there is no `CONTROL`/`when
         // CX::Warn` block on the stack, there is no `succeed`/unwind target to
         // honour, so resolving the warn locally is complete and correct here.
+        // Rakudo's `warn` answers 0 once the warning is resumed, whoever
+        // resumes it (the default handler, `quietly`, a CONTROL block's
+        // `.resume`): `$fh || warn(...)` is then 0 (Git::Config).
         if self.control.control_handler_depth == 0 {
             if !self.warning_suppressed() {
                 self.write_warn_to_stderr(&message);
             }
-            return Ok(Value::NIL);
+            return Ok(Value::int(0));
         }
         // A CONTROL handler is active somewhere up the dynamic call stack. Run
         // it INLINE here, at the raise site, as rakudo does (#9510): returning
@@ -579,7 +582,7 @@ impl Interpreter {
         // `warn`. A handler that ends its region without resuming (`when
         // CX::Warn { }`) comes back as a warn signal stamped with that region's
         // verdict, which the region applies as it unwinds.
-        self.try_control_inline(&message)
+        self.try_control_inline(&message).map(|_| Value::int(0))
     }
 
     /// The `Str` COERCION of a `Regex`, or `None` when `v` is not one.

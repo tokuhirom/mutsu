@@ -851,9 +851,7 @@ impl Interpreter {
                 None => self.positional_light_type_error(cf, func_name, args_base, param_idx, tc),
             };
             self.stack.truncate(args_base);
-            if pushed_caller_frame {
-                self.pop_caller_env();
-            }
+            self.pop_light_call_caller_frame(pushed_caller_frame);
             return Err(err);
         }
         // Whether the site reads the result only for its value, kept for
@@ -1317,9 +1315,7 @@ impl Interpreter {
                 // an enclosing `catch_unwind` boundary resumes the caller.
                 self.unwind_inline_given_scopes(entry_given_depth);
                 self.pop_routine();
-                if pushed_caller_frame {
-                    self.pop_caller_env();
-                }
+                self.pop_light_call_caller_frame(pushed_caller_frame);
                 if cf.code.is_routine {
                     self.set_when_matched(saved_when_matched);
                 }
@@ -1367,9 +1363,7 @@ impl Interpreter {
         // reaches this point, there is no early `return` between push and
         // here.
         self.pop_routine();
-        if pushed_caller_frame {
-            self.pop_caller_env();
-        }
+        self.pop_light_call_caller_frame(pushed_caller_frame);
 
         // Restore the caller's `when_matched` — a bare `when` inside this
         // routine body must not leak its match state to an enclosing given/with.
