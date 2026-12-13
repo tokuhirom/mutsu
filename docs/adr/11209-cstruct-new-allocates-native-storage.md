@@ -59,6 +59,8 @@ is the object's state.**
    when the last alias of the instance dies, with no `Drop` impl and no leak. Alignment is
    guaranteed by over-allocating and storing the aligned address, not by trusting the allocator.
    A C library that keeps the pointer past the object's life reads freed memory, as in Rakudo.
+   A C `free()` of the body while the object lives is absorbed
+   ([ADR-21683](21683-c-free-of-an-owned-cstruct-body-is-absorbed.md), Proposed).
 
 4. **Writes go through to C memory.** `$!x = v` inside a method stores in the attribute cell as
    before and, when the instance owns a body, also writes the field's bytes (`write_field`); so do

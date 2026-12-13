@@ -514,6 +514,44 @@ pub(crate) fn owned_field_is_set(
     })
 }
 
+/// Whether `v` points at the native body of a CStruct/CUnion object that
+/// mutsu allocated and still owns: the object itself, or a cast of it
+/// (`nativecast(Pointer[void], $struct)`), whose address is that body's.
+/// A C `free()` of such a pointer is absorbed (ADR-21683): the body stays
+/// valid until the object dies, which then releases it once.
+// Cost: O(1).
+#[cfg(feature = "libffi")]
+pub(crate) fn is_owned_body_pointer(v: &Value) -> bool {
+    let addr = crate::runtime::nativecall::value_c_address(v);
+    if addr == 0 {
+        return false;
+    }
+    let owner_at = |value: &Value| -> bool { owner_body_address(value) == Some(addr) };
+    if owner_at(v) {
+        return true;
+    }
+    crate::runtime::carray_view::cast_source(v).is_some_and(|source| owner_at(&source))
+}
+
+/// The address of the body `v` owns, if it is a body-owning object.
+// Cost: O(1).
+#[cfg(feature = "libffi")]
+fn owner_body_address(v: &Value) -> Option<usize> {
+    let attributes = match v.view() {
+        ValueView::Instance { attributes, .. } => attributes,
+        ValueView::Mixin(inner, _) => return owner_body_address(&inner),
+        ValueView::Scalar(inner) => return owner_body_address(inner),
+        _ => return None,
+    };
+    if !owns_body(&attributes) {
+        return None;
+    }
+    match attributes.as_map().get(&address_key()).map(Value::view) {
+        Some(ValueView::Int(i)) => Some(i as usize),
+        _ => None,
+    }
+}
+
 /// Whether the attribute map `map` belongs to an object that owns a native body.
 // Cost: O(1).
 pub(crate) fn map_owns_body(map: &crate::value::AttrMap) -> bool {

@@ -328,6 +328,15 @@ impl Interpreter {
         // The address-to-value half is shared with `Pointer[T].deref`, which
         // Rakudo defines as `nativecast(self.of, self)` — see
         // `runtime::nativecall_cast`.
-        Ok(self.nativecast_address(&target, addr))
+        let cast = self.nativecast_address(&target, addr);
+        // A plain `Pointer` cast views the source's memory too: it holds the
+        // source, so the source cannot die under it, and a C `free()` of it
+        // can recognize a body mutsu owns (ADR-21683).
+        if addr != 0
+            && matches!(target.rsplit("::").next(), Some("Pointer" | "OpaquePointer"))
+        {
+            crate::runtime::keep_cast_source(&cast, source);
+        }
+        Ok(cast)
     }
 }

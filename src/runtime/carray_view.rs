@@ -115,6 +115,22 @@ pub(crate) fn keep_cast_source(cast: &Value, source: &Value) {
     attributes.insert(CAST_SOURCE_ATTR.to_string(), source.clone());
 }
 
+/// The value a cast object was cast from ([`keep_cast_source`]), if any.
+// Cost: O(1).
+#[cfg(feature = "libffi")]
+pub(crate) fn cast_source(cast: &Value) -> Option<Value> {
+    let attributes = match cast.view() {
+        ValueView::Instance { attributes, .. } => attributes,
+        ValueView::Mixin(inner, _) => match inner.view() {
+            ValueView::Instance { attributes, .. } => attributes,
+            _ => return None,
+        },
+        ValueView::Scalar(inner) => return cast_source(&inner),
+        _ => return None,
+    };
+    attributes.as_map().get(CAST_SOURCE_ATTR).cloned()
+}
+
 /// The C address an unmanaged CArray views -- a `nativecast(CArray[T], ...)`
 /// result, numeric or reference-element -- or `None` for any other value
 /// (an owned CArray, whose storage is the address, answers `None` too).

@@ -415,6 +415,17 @@ pub fn call_native_with_out_args(
         )));
     }
 
+    // A C `free()` of a body mutsu allocated for a CStruct object is absorbed:
+    // the object owns its body and releases it when it dies, so calling the C
+    // allocator on it would be an invalid (or later a double) free
+    // (ADR-21683). NativeHelpers::iovec's `method free` does this.
+    if spec.entry.is_none()
+        && spec.symbol == "free"
+        && args.len() == 1
+        && crate::runtime::cstruct_body::is_owned_body_pointer(&args[0])
+    {
+        return Ok((Value::NIL, Vec::new()));
+    }
     let func_ptr: *const std::ffi::c_void = match spec.entry {
         // `nativecast(<Signature>, $ptr)`: the entry point is the address itself.
         Some(addr) if addr != 0 => addr as *const std::ffi::c_void,
