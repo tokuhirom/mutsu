@@ -165,11 +165,25 @@ impl Interpreter {
             ));
         }
 
-        let program = &positional[0];
-        let rest_args = &positional[1..];
-
         // Build the command tuple for .command attribute
         let command_val = Value::array(positional.iter().map(|s| Value::str(s.clone())).collect());
+        self.spawn_proc(&positional, command_val, opts, first_arg_io_path)
+    }
+
+    /// Spawn `argv` (program first) with `run`'s stream, cwd and environment
+    /// options and build the resulting `Proc`. Shared by `run` and `shell`
+    /// (rakudo's `shell` is `run` of `sh -c`), so both honour `:in`, `:out`,
+    /// `:err` and `:merge` the same way.
+    // Cost: O(a + o), a = argv length, o = captured output bytes.
+    fn spawn_proc(
+        &self,
+        positional: &[String],
+        command_val: Value,
+        opts: ProcOptions,
+        first_arg_io_path: bool,
+    ) -> Result<Value, RuntimeError> {
+        let program = &positional[0];
+        let rest_args = &positional[1..];
         // run() defaults the child's working directory to the dynamic $*CWD
         // (set by `indir`), not the interpreter process's actual cwd.
         let opts_cwd = opts
@@ -543,112 +557,19 @@ impl Interpreter {
             ));
         }
 
-        let opts = Self::extract_proc_options(args, 1);
-
-        let command_val = Value::str(command_str.clone());
-
-        let mut command = if cfg!(windows) {
-            let mut cmd = Command::new("cmd");
-            cmd.arg("/C").arg(&command_str);
-            cmd
+        let mut opts = Self::extract_proc_options(args, 1);
+        // As for `run`: `:merge` captures the combined stream in `.out`.
+        if opts.merge && !opts.out_explicit {
+            opts.capture_out = true;
+        }
+        // Rakudo's `Proc.shell` spawns `/bin/sh -c $cmd` (`cmd /c` on
+        // Windows) and reports the command string alone as `.command`.
+        let argv: Vec<String> = if cfg!(windows) {
+            vec!["cmd".into(), "/C".into(), command_str.clone()]
         } else {
-            let mut cmd = Command::new("sh");
-            cmd.arg("-c").arg(&command_str);
-            cmd
+            vec!["sh".into(), "-c".into(), command_str.clone()]
         };
-
-        // `:out($handle)` redirects the child's stdout into that file, as for
-        // `run`; with `:merge` stderr follows it.
-        let mut stdout_file_for_merge: Option<std::fs::File> = None;
-        if let Some(handle_id) = opts.out_handle_id {
-            let (cloned, merge_file) = self.out_handle_files(handle_id, opts.merge)?;
-            stdout_file_for_merge = merge_file;
-            command.stdout(std::process::Stdio::from(cloned));
-        } else if opts.capture_out {
-            command.stdout(std::process::Stdio::piped());
-        } else if opts.out_explicit {
-            command.stdout(std::process::Stdio::null());
-        } else {
-            command.stdout(std::process::Stdio::inherit());
-        }
-        if let Some(file) = stdout_file_for_merge {
-            command.stderr(std::process::Stdio::from(file));
-        } else if let Some(handle_id) = opts.err_handle_id {
-            let (file, _) = self.out_handle_files(handle_id, false)?;
-            command.stderr(std::process::Stdio::from(file));
-        } else if opts.capture_err {
-            command.stderr(std::process::Stdio::piped());
-        } else if opts.err_explicit {
-            command.stderr(std::process::Stdio::null());
-        } else {
-            command.stderr(std::process::Stdio::inherit());
-        }
-
-        if let Some(handle_id) = opts.in_handle_id {
-            let (file, _) = self.out_handle_files(handle_id, false)?;
-            command.stdin(std::process::Stdio::from(file));
-        }
-
-        // shell() defaults the child's working directory to the dynamic $*CWD
-        // (set by `indir`), matching run().
-        if let Some(cwd) = opts
-            .cwd
-            .clone()
-            .or_else(|| self.get_dynamic_string("$*CWD"))
-        {
-            command.current_dir(cwd);
-        }
-        // See the matching comment in `builtin_run` above: no `:env` override
-        // means explicitly apply mutsu's own `%*ENV` rather than relying on
-        // default OS-level inheritance; either hash is the whole environment.
-        if opts.env_explicit {
-            command.env_clear();
-            for (k, v) in opts.env {
-                command.env(k, v);
-            }
-        } else if let Some(ValueView::Hash(map)) = self.process_env_hash().as_ref().map(Value::view) {
-            command.env_clear();
-            for (k, v) in map.iter() {
-                command.env(k, v.to_string_value());
-            }
-        }
-
-        match command.spawn() {
-            Ok(mut child) => {
-                let pid = child.id() as i64;
-                let captured_out = if opts.capture_out {
-                    child.stdout.take().map(super::exit_aware_read::slurp_pipe).transpose()?
-                } else {
-                    None
-                };
-                let captured_err = if opts.capture_err {
-                    child.stderr.take().map(super::exit_aware_read::slurp_pipe).transpose()?
-                } else {
-                    None
-                };
-                match super::builtins_system_proc_wait::wait_child(&mut child)? {
-                    Ok(status) => {
-                        let (exitcode, signal) = super::builtins_system::exit_status_parts(&status);
-                        Ok(Self::make_proc_instance(
-                            exitcode,
-                            signal,
-                            pid,
-                            command_val,
-                            captured_err,
-                            captured_out,
-                        ))
-                    }
-                    Err(_) => Ok(Self::make_proc_instance(
-                        -1,
-                        0,
-                        pid,
-                        command_val,
-                        captured_err,
-                        captured_out,
-                    )),
-                }
-            }
-            Err(_) => Ok(Self::make_proc_instance(-1, 0, 0, command_val, None, None)),
-        }
+        let command_val = Value::array(vec![Value::str(command_str)]);
+        self.spawn_proc(&argv, command_val, opts, false)
     }
 }
