@@ -243,5 +243,5 @@ fn method_call(form: &MethodAssignDecl, target: Expr) -> Expr {
 pub(crate) fn expand(form: MethodAssignDecl) -> Stmt {
     let mut stmts = expanded_declaration(&form);
     stmts.extend(form.chain.map(|chain| Stmt::Expr(*chain)));
-    Stmt::SyntheticBlock(stmts)
+    Stmt::MethodAssignGroup(stmts)
 }

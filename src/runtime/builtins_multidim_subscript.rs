@@ -45,7 +45,9 @@ impl Interpreter {
                 "__mutsu_push_through_accessor expects instance, attr_name, method, and values",
             ));
         }
-        let target = args[0].clone();
+        // A target that is itself a method call's result (`@k.tail` of
+        // `push @k.tail.types, $x`) can arrive in its element container.
+        let target = args[0].deref_container();
         let attr_name = args[1].to_string_value();
         let method = args[2].to_string_value();
         let push_args: Vec<Value> = args[3..].to_vec();

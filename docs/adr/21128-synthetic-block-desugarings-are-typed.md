@@ -261,3 +261,25 @@ alternative is gone.
 A temporary check panicked on a `SyntheticBlock` ending in a term declaration that reached the
 expression arm or the predeclaration scan. It ran over every `t/` file and the whitelisted roast,
 and found nothing. `synthetic-block-consumers` is 36.
+
+### 6.7 Slice 7: the `.=` declaration is `Stmt::MethodAssignGroup`
+
+A written `.=` declaration lowers to `Stmt::MethodAssignGroup(Vec<Stmt>)`. The group holds either
+the one declaration `my T $x = T.m(...)`, or the untyped `my $x; $x = $x.m(...)`, followed by the
+postfix chain if there is one. It is built only by `ast::method_assign_decl::expand`, and is an
+alternative of `ast::sequence!`. Two readers used to recognize the plain sequence by its shape:
+
+- `declared_one_by_one` / `take_declared_one_by_one` matched any one-`VarDecl` `SyntheticBlock`.
+  They now match a one-declaration `MethodAssignGroup` instead. A plain sequence is no longer
+  read by contents anywhere in `src/ast`.
+- the statement-modifier split's `lowered_method_assign_declaration` matches the variant beside
+  `TermDeclGroup` (`my \x .= m`).
+
+Some sites reached the plain sequence as a `SyntheticBlock` and read it for another reason. They
+name the variant beside it, so they see the same statements as before: the phaser flattening,
+`split_compound_decl` (`my $x .= m for ...`), the generic expression arm of
+`compile_block_stmt_value`, and the package-body `has_runtime_part`.
+
+A temporary check panicked when either reader met a `SyntheticBlock` that it would have read
+before. It ran over every `t/` file and the whitelisted roast, and found nothing.
+`synthetic-block-consumers` is 35.

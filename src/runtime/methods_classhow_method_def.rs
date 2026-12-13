@@ -254,6 +254,7 @@ impl Interpreter {
             // `is predicate`) can still resolve `attr` after its creating
             // sub returns. Only carried when the env actually holds captures.
             captured_env,
+            capture_cell: None,
             source_file: sub_data.source_file.clone(),
             role_param_bindings: None,
             nested_capture_index: None,

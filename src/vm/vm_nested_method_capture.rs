@@ -35,7 +35,7 @@ impl Interpreter {
         method_def: &crate::runtime::MethodDef,
         frame: &crate::env::Env,
     ) {
-        let Some(captured) = method_def.captured_env.as_ref() else {
+        let Some(captured) = method_def.capture_env() else {
             return;
         };
         let group_key = crate::symbol::wk::nested_capture_group();
@@ -225,7 +225,7 @@ impl Interpreter {
         let mut found = None;
         self.registry_mut().map_user_methods_in_place(owner, |def| {
             if found.is_none() && def.nested_capture_index == Some(spec.group) {
-                found = def.captured_env.clone();
+                found = def.capture_env();
             }
         });
         found

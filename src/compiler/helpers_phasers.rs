@@ -301,7 +301,7 @@ impl Compiler {
             body
         };
         // A plain `my $x;` of the body comes into existence before the ENTER
-        // phasers run, so a phaser may assign it (`is_bare_enter_hoistable_decl`).
+        // phasers run, so a phaser may assign it (`is_enter_hoistable_decl`).
         let body_has_enter = body.iter().any(|s| {
             matches!(
                 s,
@@ -313,7 +313,7 @@ impl Compiler {
         }) || !enter_exprs.is_empty();
         let mut hoisted_decls = Vec::new();
         for stmt in body {
-            if body_has_enter && Self::is_bare_enter_hoistable_decl(stmt) {
+            if body_has_enter && Self::is_enter_hoistable_decl(stmt) {
                 hoisted_decls.push(stmt.clone());
                 continue;
             }

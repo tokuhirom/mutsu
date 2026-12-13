@@ -103,24 +103,7 @@ impl Interpreter {
             self.clear_constant_marker(name);
         }
         self.clear_bind_decl_name_keys(code, idx);
-        // A cell or Proxy an earlier binding of the name left in the visible
-        // env must not outlive this fresh binding: a later `$x = v` lazy-syncs
-        // a Proxy from env and would run ITS STORE (#9244). The general
-        // declaration store replaces it the same way; a name that was never
-        // an env key cannot have one.
-        if let Some(sym) = sym
-            && crate::symbol::maybe_env_key(sym)
-            && matches!(
-                self.env().get_sym(sym).map(Value::view),
-                Some(ValueView::ContainerRef(_) | ValueView::Proxy { .. })
-            )
-        {
-            if self.lexicals.our_scalar_cell_names.contains(name) {
-                self.env_mut().remove_sym(sym);
-            } else {
-                self.env_mut().insert_sym(sym, Value::NIL);
-            }
-        }
+        self.drop_stale_env_binding(sym, name);
         // The bind's own verdict, as the general store applies it.
         let Some(kind) = kind else {
             self.locals[idx] = Self::update_proxy_closure_envs(v, name);
@@ -149,5 +132,165 @@ impl Interpreter {
             self.env_mut().remove_sym(sym);
         }
         self.clear_lean_term_alias(code, idx);
+    }
+
+    /// A cell or Proxy an earlier binding of the name left in the visible
+    /// env must not outlive a fresh binding: a later `$x = v` lazy-syncs a
+    /// Proxy from env and would run ITS STORE (#9244). The general
+    /// declaration store replaces it the same way; a name that was never an
+    /// env key cannot have one.
+    // Cost: O(d) env probe, d = env chain depth; O(1) when the name was
+    // never an env key.
+    fn drop_stale_env_binding(&mut self, sym: Option<crate::symbol::Symbol>, name: &str) {
+        if let Some(sym) = sym
+            && crate::symbol::maybe_env_key(sym)
+            && matches!(
+                self.env().get_sym(sym).map(Value::view),
+                Some(ValueView::ContainerRef(_) | ValueView::Proxy { .. })
+            )
+        {
+            if self.lexicals.our_scalar_cell_names.contains(name) {
+                self.env_mut().remove_sym(sym);
+            } else {
+                self.env_mut().insert_sym(sym, Value::NIL);
+            }
+        }
+    }
+
+    /// The `SetLocal` store of `my $x := $y` (#17874): a `$` scalar's `:=`
+    /// declaration whose source is another `$` scalar of this frame, both
+    /// slots their variables' only homes (no closure, named sub, reflective
+    /// lookup or thread reaches either name; `env_free_scalar_bind_static`).
+    ///
+    /// The general store binds such a pair by seating one shared
+    /// `ContainerRef` cell in both slots: the source's own cell when it has
+    /// one, else a fresh cell around its value, decided writable. Everything
+    /// else it does is name-keyed -- the env mirrors of both names, the
+    /// ancestor-frame splice, the sigilless alias key -- and nothing reads
+    /// those for env-free slots. So the lane does the declaration's own
+    /// clearing steps (`exec_set_local_bind_decl_fast`'s) and seats the cell.
+    ///
+    /// Declines (`false`, nothing consumed) for anything else: a typed or
+    /// readonly source or target, a source that is an attribute, the topic,
+    /// an aggregate, a code value or holds a binding cell, a source cell
+    /// another variable reached by name, or any pending store flavour beyond
+    /// the declaration's bind.
+    // Cost: O(1).
+    pub(super) fn exec_set_local_bind_decl_var_fast(
+        &mut self,
+        code: &CompiledCode,
+        idx: u32,
+    ) -> bool {
+        let idx = idx as usize;
+        if !self.mark_ctx.only_scalar_var_bind_declaration_marks()
+            || self.array_share_source_pending()
+        {
+            return false;
+        }
+        let Some(top) = self.stack.last() else {
+            return false;
+        };
+        // The compile-time slot `WrapVarRef` resolved for the source.
+        let (ValueView::VarRef { name: src_sym, .. }, Some(src)) = (top.view(), top.varref_slot())
+        else {
+            return false;
+        };
+        let src = src as usize;
+        if src == idx
+            || src >= self.locals.len()
+            || code.locals_sym.get(src).copied() != Some(src_sym)
+            || crate::symbol::wk::is_topic_slot_sym(src_sym)
+        {
+            return false;
+        }
+        let (Some(name), Some(src_name)) = (code.locals.get(idx), code.locals.get(src)) else {
+            return false;
+        };
+        // A plain lexical: no topic, twigil (attribute, dynamic, `our`) or
+        // sigil'd aggregate name.
+        if src_name == "_" || !src_name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+            return false;
+        }
+        // A readonly source (a parameter) makes its alias readonly too, which
+        // the general store records by name.
+        if !self.no_readonly_vars() && self.readonly_kind_sym(src_sym).is_some() {
+            return false;
+        }
+        let (Some(desc), Some(_)) = (
+            code.simple_scalar_local_desc(idx),
+            code.simple_scalar_local_desc(src),
+        ) else {
+            return false;
+        };
+        if code.declared_constraint(idx) != crate::binding_desc::DeclaredConstraint::Untyped
+            || code.declared_constraint(src) != crate::binding_desc::DeclaredConstraint::Untyped
+            || self.env_free_bind_decl_slot(code, name, idx).is_none()
+            || self.env_free_bind_decl_slot(code, src_name, src).is_none()
+            || !self.set_local_scalar_metadata_lanes_clear(code, idx, desc)
+            || !self.locals[idx].is_plain_scalar_store_slot()
+        {
+            return false;
+        }
+        // The source's container: its own cell (not a binding cell, whose
+        // rebind semantics the general store keeps), or its plain value,
+        // which a fresh cell boxes. An aggregate or code value is aliased by
+        // the general store's whole-container arm instead.
+        let source = &self.locals[src];
+        let cell = match source.view() {
+            ValueView::ContainerRef(cell) => {
+                if source.container_ref_is_itemized() || Self::binding_cell_of(source).is_some() {
+                    return false;
+                }
+                Some(cell.clone())
+            }
+            ValueView::Array(..) | ValueView::Hash(..) | ValueView::Sub(..) => return false,
+            _ if source.is_plain_scalar_store_slot() && !source.is_nil() => None,
+            _ => return false,
+        };
+        // -- committed: from here the store cannot fall back --
+        self.stack.pop();
+        self.mark_ctx.consume_for_store();
+        // The declaration steps the general store runs for every `my`.
+        self.clear_var_default(name);
+        let sym = code.locals_sym.get(idx).copied();
+        if !self.no_readonly_vars()
+            && let Some(sym) = sym
+        {
+            self.unmark_readonly_sym(sym);
+        }
+        if !self.lexicals.constant_var_names_seen.is_empty()
+            && self
+                .lexicals
+                .constant_var_names_seen
+                .contains(name.as_str())
+        {
+            self.clear_constant_marker(name);
+        }
+        self.clear_bind_decl_name_keys(code, idx);
+        self.drop_stale_env_binding(sym, name);
+        let container = match cell {
+            Some(cell) => Value::container_ref(cell),
+            None => {
+                let fresh = self.locals[src].clone().into_container_ref();
+                if let ValueView::ContainerRef(arc) = fresh.view() {
+                    self.register_container_cell_default_for_name(&arc, src_name);
+                }
+                self.mark_fresh_cell_declared_untyped(&fresh, src_name);
+                fresh
+            }
+        };
+        // `.VAR.name` of either name reports the source variable (#16931),
+        // which the general store answers from the alias key it writes.
+        crate::value::name_container_cell(&container, src_name);
+        // The alias is exactly as writable as the source's container, which
+        // a writable source leaves decided writable (see the general store).
+        if let ValueView::ContainerRef(cell) = container.view()
+            && cell.binding_decision().is_none()
+        {
+            cell.set_binding_decision(None);
+        }
+        self.locals[src] = container.clone();
+        self.locals[idx] = container;
+        true
     }
 }

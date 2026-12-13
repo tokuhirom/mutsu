@@ -20,7 +20,6 @@ src/ast/temporize.rs                                            2
 src/ast_visit/mod.rs                                            1
 src/ast_visit/require_targets.rs                                1
 src/builtin_enum_consts.rs                                      1
-src/chain_compare.rs                                            2
 src/compile_time_loader.rs                                     11
 src/lvalue_call.rs                                              1
 src/native_types.rs                                            18
@@ -42,7 +41,7 @@ src/parser/expr/tests_errors.rs                                 2
 src/parser/expr/tests_postfix.rs                                1
 src/parser/expr/whatever.rs                                     1
 src/parser/helpers.rs                                           4
-src/parser/mod.rs                                              15
+src/parser/mod.rs                                              12
 src/parser/outer_redecl/errors.rs                               3
 src/parser/parse_result.rs                                     23
 src/parser/pod_delimited.rs                                     2
@@ -254,7 +253,6 @@ src/rakuast/named_docs.rs                                       1
 src/rakuast/named_param.rs                                      1
 src/rakuast/negated_set.rs                                      2
 src/rakuast/nested_words.rs                                     1
-src/rakuast/nesting.rs                                          2
 src/rakuast/nf_quote.rs                                         1
 src/rakuast/object_literal.rs                                   2
 src/rakuast/operator_origins.rs                                 1
@@ -338,7 +336,7 @@ src/rakuast/stmt_call.rs                                        1
 src/rakuast/string_block_origins.rs                             1
 src/rakuast/string_origins.rs                                   1
 src/rakuast/stub_package.rs                                     1
-src/rakuast/subclass.rs                                         3
+src/rakuast/subclass.rs                                         1
 src/rakuast/subscript_adverb.rs                                 1
 src/rakuast/substitution.rs                                     1
 src/rakuast/symbolic_deref.rs                                   2
@@ -382,7 +380,13 @@ src/rakuast/word_quote.rs                                       1
 src/rakuast/zen_slice.rs                                        1
 src/rakuast/zip_chain.rs                                        1
 src/regex_named_lookup.rs                                       1
-src/regex_tree.rs                                              83
+src/regex_syntax/build.rs                                       1
+src/regex_syntax/host.rs                                        1
+src/regex_syntax/mod.rs                                         1
+src/regex_syntax/parse_state.rs                                 1
+src/regex_syntax/types.rs                                       5
+src/regex_syntax/value_keyed.rs                                 3
+src/regex_tree.rs                                              10
 src/regex_tree/expression_source.rs                            14
 src/slang_link.rs                                               2
 src/slang_replay.rs                                             1

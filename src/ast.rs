@@ -9,8 +9,9 @@ use std::hash::{Hash, Hasher};
 /// enclosing scope: a plain [`Stmt::SyntheticBlock`] or a typed desugaring
 /// stored the same way ([`Stmt::WillGroup`], [`Stmt::BindGroup`],
 /// [`Stmt::ReadonlyBindGroup`], [`Stmt::DestructureGroup`],
-/// [`Stmt::GroupDecl`], [`Stmt::TermDeclGroup`]), binding the statements. Code that only flattens or walks a sequence matches with this, so a desugaring that
-/// gets a typed variant (ADR-21128) is seen by every such site at once; code
+/// [`Stmt::GroupDecl`], [`Stmt::TermDeclGroup`], [`Stmt::MethodAssignGroup`]),
+/// binding the statements. Code that only flattens or walks a sequence matches
+/// with this, so a desugaring that gets a typed variant (ADR-21128) is seen by every such site at once; code
 /// that needs to know *which* desugaring a block is matches its variant.
 macro_rules! sequence {
     ($stmts:pat) => {
@@ -21,6 +22,7 @@ macro_rules! sequence {
             | $crate::ast::Stmt::DestructureGroup($stmts)
             | $crate::ast::Stmt::GroupDecl($stmts)
             | $crate::ast::Stmt::TermDeclGroup($stmts)
+            | $crate::ast::Stmt::MethodAssignGroup($stmts)
     };
 }
 pub(crate) use sequence;
@@ -3015,6 +3017,12 @@ pub(crate) enum Stmt {
     /// container is a [`Stmt::BindGroup`]. Built only by
     /// [`sigilless_decl::term_decl_group`] (ADR-21128).
     TermDeclGroup(Vec<Stmt>),
+    /// A written `.=` declaration, `my T $x .= m(...)` / `my $x .= m(...)`,
+    /// lowered: the one declaration `my T $x = T.m(...)`, or the untyped
+    /// `my $x; $x = $x.m(...)`, then the postfix chain if any. Declared in
+    /// the enclosing scope. Built only by [`method_assign_decl::expand`]
+    /// (ADR-21128).
+    MethodAssignGroup(Vec<Stmt>),
     /// Opens the region of a loop iteration whose early exit runs the loop's
     /// exit phasers; closed by the matching [`Stmt::LoopExitGuardEnd`] later in
     /// the same statement list. Emitted only by `expand_loop_phasers`.

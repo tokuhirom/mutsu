@@ -6,7 +6,7 @@ use crate::value::ValueMap;
 /// Take the next unclaimed capture env recorded for `key`. Each compiled body
 /// can back several `MethodDef`s (multi candidates), so the envs are consumed
 /// one at a time in the order they were built.
-fn captures_pop(
+pub(super) fn captures_pop(
     captures: &std::collections::HashMap<usize, std::cell::RefCell<Vec<Env>>>,
     key: usize,
 ) -> Option<Env> {
@@ -622,31 +622,43 @@ impl Interpreter {
         if captures.is_empty() {
             return false;
         }
-        self.registry_mut().map_user_methods_in_place(
-            crate::symbol::Symbol::intern(class),
-            |def| {
-                let Some(method_code) = &def.compiled_code else {
-                    return;
-                };
-                // A method a closure installed through the MOP
-                // (`^add_multi_method`, `^add_method`) already carries the
-                // environment of the closure itself; the class declaration
-                // frame's capture is not its scope (it lacks the `$attr` /
-                // `$name` the closure read from its creator). A capture this
-                // pass made itself (marker 1) is replaced: a kept lexical class
-                // re-captures on every entry of its declaring routine (#16978).
-                if def.captured_env.as_ref().is_some_and(|env| {
-                    env.get("__mutsu_declared_method_capture")
-                        .is_some_and(|marker| marker.as_int() != Some(1))
-                }) {
-                    return;
-                }
-                let key = std::sync::Arc::as_ptr(method_code) as usize;
-                if let Some(env) = captures_pop(&captures, key) {
-                    def.captured_env = Some(env);
-                }
-            },
-        );
+        let owner = crate::symbol::Symbol::intern(class);
+        // ADR-17639 D1: a kept class's methods hold their capture in a site
+        // cell, which every cached clone of the definition shares. A re-entry
+        // writes the cells and rewrites no `MethodDef`, so no method cache is
+        // flushed.
+        if self.write_declared_capture_cells(owner, &captures) {
+            return false;
+        }
+        self.registry_mut().map_user_methods_in_place(owner, |def| {
+            let Some(method_code) = &def.compiled_code else {
+                return;
+            };
+            // A method a closure installed through the MOP
+            // (`^add_multi_method`, `^add_method`) already carries the
+            // environment of the closure itself; the class declaration
+            // frame's capture is not its scope (it lacks the `$attr` /
+            // `$name` the closure read from its creator). A capture this
+            // pass made itself (marker 1) is replaced: a kept lexical class
+            // re-captures on every entry of its declaring routine (#16978).
+            if def.captured_env.as_ref().is_some_and(|env| {
+                env.get("__mutsu_declared_method_capture")
+                    .is_some_and(|marker| marker.as_int() != Some(1))
+            }) {
+                return;
+            }
+            let key = std::sync::Arc::as_ptr(method_code) as usize;
+            if let Some(env) = captures_pop(&captures, key) {
+                // A method hoisted out of a nested block also takes that
+                // block's capture into `captured_env` later
+                // (`exec_capture_nested_method_env_op`), so it keeps the
+                // rewrite path rather than a cell.
+                def.capture_cell = def.nested_capture_index.is_none().then(|| {
+                    std::sync::Arc::new(crate::runtime::SiteCaptureCell::new(env.clone()))
+                });
+                def.captured_env = Some(env);
+            }
+        });
         true
     }
 

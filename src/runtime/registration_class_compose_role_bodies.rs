@@ -20,17 +20,12 @@ impl Interpreter {
         role_param_values: &ValueMap,
         role_arg_values: &[Value],
     ) -> Result<(), RuntimeError> {
-    if cx.is_hoisted_shell == super::registration_class::HoistedShell::Forward {
-        self.run_composed_role_deferred_body(
-            cx,
-            base_role_name,
-            role,
-            role_param_values,
-            role_arg_values,
-        )?;
-        self.run_composed_role_ancestor_bodies(base_role_name, cx.name, true)?;
-        self.run_sibling_candidate_body(base_role_name, role, cx.name)?;
-    } else {
+    // A unit-level forward shell runs no role body: the real declaration
+    // runs it, after the class body's attribute traits, as rakudo composes
+    // the class once. Running it in the shell too ran the body twice, the
+    // first time ahead of the traits, whenever the unit queued check code
+    // and so shelled its types (#21526).
+    if cx.is_hoisted_shell != super::registration_class::HoistedShell::Forward {
         let compose_key = format!("class:{}:{resolved_parent_name}", cx.name);
         if self
             .registry_mut()
@@ -60,7 +55,7 @@ impl Interpreter {
                 // does GP {...}; class K does P { }` (P, then GP). Their
                 // methods already transit into the class below; only the
                 // bodies were missing.
-                self.run_composed_role_ancestor_bodies(base_role_name, cx.name, false)?;
+                self.run_composed_role_ancestor_bodies(base_role_name, cx.name)?;
                 self.run_sibling_candidate_body(base_role_name, role, cx.name)?;
                 // A MOP-built role's body is a block, not deferred ops.
                 self.run_role_body_block(
