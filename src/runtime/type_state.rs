@@ -332,7 +332,7 @@ pub(crate) struct TypeState {
     /// check then must not short-cut past the subset's `where` (#19013).
     pub(crate) core_scalar_name_subset: bool,
     /// What a user `trait_mod:<is>` handler mixed in while it ran
-    /// (ADR-21711 E4); see [`TraitWritebackCapture`].
+    /// (ADR-21711 E4); see [`TraitWritebackCapture`](crate::runtime::trait_capture::TraitWritebackCapture).
     pub(crate) trait_capture: crate::runtime::trait_capture::TraitWritebackCapture,
 }
 
