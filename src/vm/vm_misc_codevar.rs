@@ -335,6 +335,35 @@ impl Interpreter {
         // former for `&A::b.assuming($a)`, where `b` is a *method* and so is not
         // in `A`'s `&`-symbols). Unqualified `&name` keeps returning Nil — custom
         // `EXPORT` routines probe it that way.
+        // A `&Pkg::name` the package stash holds but no registered routine
+        // answers by that name: an exported multi read through its export
+        // package (`&Test::EXPORT::DEFAULT::ok`, which Test::Fluent binds to
+        // constants) is the `Pkg::<&name>` entry.
+        if val.is_nil()
+            && name_is_qualified
+            && let Some((package, short)) =
+                crate::qualified::split_qualified(code.const_sym(name_idx))
+        {
+            let key = format!("&{short}");
+            let entry = match self.package_stash_symbol(package.as_str(), &key) {
+                Some(entry) => entry,
+                // Not answerable per key: read the package's whole stash.
+                None => {
+                    let stash = self.package_stash_value(package.as_str());
+                    crate::builtins::map_hash_coerce::stash_symbols(&stash).and_then(|symbols| {
+                        match symbols.view() {
+                            ValueView::Hash(map) => map.get(&key).cloned(),
+                            _ => None,
+                        }
+                    })
+                }
+            };
+            if let Some(entry) = entry.map(|e| e.deref_container())
+                && crate::runtime::types::value_is_defined(&entry)
+            {
+                val = entry;
+            }
+        }
         if val.is_nil() && name_is_qualified {
             val = Value::package(crate::symbol::wk::any());
         }
@@ -501,6 +530,22 @@ impl Interpreter {
         // For %::("x"), look up "%x" (hashes are stored with sigil).
         // For &::("x"), resolve as a code variable (function lookup).
         if sigil == "&" {
+            // `&CALLER::LEXICAL::("infix:<==>")` (`cmp-ok`'s operator lookup)
+            // names the routine the *caller's* scope sees, an operator its
+            // unit imported included; resolving the bare name here would find
+            // this routine's own scope's. A name the caller's stash lacks
+            // falls through to the ordinary lookup (a built-in operator).
+            if let Some(at) = name.find("LEXICAL::")
+                && let Some(depth) =
+                    Self::caller_lexical_stash_depth(&name[..at + "LEXICAL::".len()])
+            {
+                let key = format!("&{}", &name[at + "LEXICAL::".len()..]);
+                self.materialize_all_pending();
+                if let Some(found) = self.caller_lexical_stash_entries(depth).get(&key) {
+                    self.stack.push(found.clone());
+                    return;
+                }
+            }
             let mut val = loan_env!(self, resolve_code_var(&name));
             // An indirect name is also looked up in the package (`OUR::`), as
             // `::("x")` does in raku: an `our sub` whose declaring scope (an

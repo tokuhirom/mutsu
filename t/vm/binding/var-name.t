@@ -30,10 +30,10 @@ plan 15;
 {
     my &d;
     is &d.VAR.name, '&d', '.VAR.name on uninitialized code var';
-    is &d.VAR.^name, 'Sub', '.VAR.^name on uninitialized code var';
+    is &d.VAR.^name, 'Scalar', '.VAR.^name on uninitialized code var';
     &d = -> { 99 };
     is &d.VAR.name, '&d', '.VAR.name on initialized code var';
-    is &d.VAR.^name, 'Sub', '.VAR.^name on initialized code var';
+    is &d.VAR.^name, 'Scalar', '.VAR.^name on initialized code var';
 }
 
 # .VAR on non-container is identity

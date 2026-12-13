@@ -912,26 +912,6 @@ impl Interpreter {
         error_label.as_deref() == loop_label.as_deref() || error_label.is_none()
     }
 
-    /// Check if a method on LazyList requires forcing the list first.
-    /// Methods that coerce a lazy `Seq` to another lazy view and so must
-    /// preserve the laziness of a map/grep pipeline (return it unchanged)
-    /// instead of forcing it. `.eager`/`.elems`/`.sort`/… are NOT here — those
-    /// genuinely need the whole list and correctly raise X::Cannot::Lazy.
-    pub(crate) fn lazy_pipe_preserving_coercion(method: &str) -> bool {
-        matches!(
-            method,
-            "Seq" | "List" | "list" | "Array" | "cache" | "values" | "lazy"
-        )
-    }
-
-    /// Whether `method` forces the LazyList whole first: the lazy step's
-    /// reify table (`method_table::lazy_pull::reifies`, ADR-13891 §3), which
-    /// the VM's lanes share. On an infinite pipe/sequence the caller throws
-    /// X::Cannot::Lazy instead. `skip`, `rotor`, `batch`, `unique`,
-    /// `repeated`, `squish`, `flat` and `produce` over an infinite list never
-    /// get here: `lazy_stream` streams them first (#9159).
-    // Cost: O(n), n = names in the table; the force itself is O(p) for p
-    // elements the source produces.
     /// Whether a VM method lane reifies the lazy receiver `list` (`target`)
     /// before it dispatches `method` natively on the elements: the one
     /// decision both `CallMethod` and `CallMethodMut` read, so an expression
@@ -944,27 +924,32 @@ impl Interpreter {
     /// body); a laziness-preserving coercion (`.List`, `.Array`, `.cache`, …)
     /// keeps a pipe that must stay lazy unchanged, but an unmarked finite
     /// pipe (over a `gather` or a finite source) reifies, or `.List` would
-    /// answer its unpulled cache.
+    /// answer its unpulled cache. Which method is which is its role
+    /// (`method_table::lazy_role`); the forcing set is the lazy step's reify
+    /// table (`method_table::lazy_pull::reifies`, ADR-13891 §3). On an
+    /// infinite pipe/sequence the caller throws X::Cannot::Lazy instead.
+    /// `skip`, `rotor`, `batch`, `unique`, `repeated`, `squish`, `flat` and
+    /// `produce` over an infinite list never get here: `lazy_stream` streams
+    /// them first (#9159).
     // Cost: O(n), n = names in the reify table.
     pub(super) fn lazy_lane_reifies(
         list: &crate::value::LazyList,
         target: &Value,
         method: &str,
     ) -> bool {
+        use crate::builtins::method_table::lazy_role::{LazyRole, lazy_role};
+        let role = lazy_role(target, method);
         list.needs_vm_lazy_dispatch()
-            && Self::lazy_list_needs_forcing(method)
-            && !(method == "join" && crate::builtins::is_join_lazy(target))
-            && !(matches!(method, "map" | "grep") && list.map_grep_appends_stage())
+            // `sink` reifies in the lazy step, which also marks a sunk gather
+            // consumed (`reify_lazy_receiver`); this lane's force does not, so
+            // it leaves `sink` to the step.
+            && role != Some(LazyRole::Sink)
+            && crate::builtins::method_table::lazy_pull::reifies(method)
+            && !(role == Some(LazyRole::Join) && crate::builtins::is_join_lazy(target))
+            && !(role == Some(LazyRole::Stage) && list.map_grep_appends_stage())
             && !((list.lazy_pipe.is_some() || list.is_infinite_spec())
-                && Self::lazy_pipe_preserving_coercion(method)
+                && role == Some(LazyRole::Coercion)
                 && list.coercion_keeps_pipe_lazy())
-    }
-
-    pub(super) fn lazy_list_needs_forcing(method: &str) -> bool {
-        // `sink` reifies in the lazy step, which also marks a sunk gather
-        // consumed (`reify_lazy_receiver`); this lane's force does not, so
-        // it leaves `sink` to the step.
-        method != "sink" && crate::builtins::method_table::lazy_pull::reifies(method)
     }
 
     /// `.AT-POS($i)` / `.EXISTS-POS($i)` on a plain gather pull only the
@@ -980,7 +965,10 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Result<(), RuntimeError> {
-        if !matches!(method, "AT-POS" | "EXISTS-POS") || !Self::is_gather_seq(target) {
+        if crate::builtins::method_table::seq_prefix::prefix_call(method, args)
+            != Some(crate::builtins::method_table::seq_prefix::PrefixCall::Index)
+            || !Self::is_gather_seq(target)
+        {
             return Ok(());
         }
         let ValueView::Seq(body) = target.view() else {
@@ -1014,12 +1002,9 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Option<Value>, RuntimeError> {
         self.pull_pos_method_gather_prefix(target, method, args)?;
-        let n = match method {
-            "first" if args.is_empty() => 1,
-            _ => match Self::gather_head_bound(method, args) {
-                Some(n) => n,
-                None => return Ok(None),
-            },
+        let call = crate::builtins::method_table::seq_prefix::prefix_call(method, args);
+        let Some(n) = call.and_then(|call| call.count()) else {
+            return Ok(None);
         };
         // A Seq in a Scalar cell (`.tree`'s `$(...)`, a Seq read out of an
         // element) is taken through the cell, as `reify_or_consume_seq_target`
@@ -1062,7 +1047,15 @@ impl Interpreter {
             // `.head(n)` is a lazy Seq over the iterator: rakudo pulls nothing
             // until the result is consumed (BinaryHeap `extract(n)`).
             Some(crate::value::PrefixSource::Iterator(iterator))
-                if method == "head" && args.len() == 1 =>
+                if matches!(
+                    call,
+                    Some(
+                        crate::builtins::method_table::seq_prefix::PrefixCall::Head {
+                            lazy_result: true,
+                            ..
+                        }
+                    )
+                ) =>
             {
                 let mut attrs = std::collections::HashMap::new();
                 attrs.insert("head_src".to_string(), iterator);
@@ -1118,7 +1111,14 @@ impl Interpreter {
     /// answer, so the caller must not dispatch `head` on it a second time.
     // Cost: O(1).
     pub(crate) fn is_lazy_head_result(result: &Value, method: &str, args: &[Value]) -> bool {
-        if method != "head" || args.len() != 1 {
+        use crate::builtins::method_table::seq_prefix::{PrefixCall, prefix_call};
+        if !matches!(
+            prefix_call(method, args),
+            Some(PrefixCall::Head {
+                lazy_result: true,
+                ..
+            })
+        ) {
             return false;
         }
         let ValueView::Seq(body) = result.view() else {
@@ -1130,17 +1130,12 @@ impl Interpreter {
         )
     }
 
+    /// The count a `.head` call reads (`seq_prefix::prefix_call`), for the
+    /// lazy lanes that force only that prefix of a lazy list.
+    // Cost: O(1).
     pub(super) fn gather_head_bound(method: &str, args: &[Value]) -> Option<usize> {
-        if method != "head" {
-            return None;
-        }
-        match args {
-            [] => Some(1),
-            [v] => match v.view() {
-                ValueView::Int(n) => Some(n.max(0) as usize),
-                ValueView::Num(f) => Some((f as i64).max(0) as usize),
-                _ => None,
-            },
+        match crate::builtins::method_table::seq_prefix::prefix_call(method, args)? {
+            crate::builtins::method_table::seq_prefix::PrefixCall::Head { n, .. } => Some(n),
             _ => None,
         }
     }

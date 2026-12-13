@@ -1514,9 +1514,10 @@ impl Interpreter {
     /// order (see [`Self::insert_fast_param_values_by_name`]).
     /// `names_by_string` is a body that looks a lexical up by a run-time
     /// name (`EVAL`, `::('$x')`, `MY::`): it keeps every parameter in the env.
-    /// A parameter whose name the env already holds (a class-body static
-    /// injected for the method) is written too, so it shadows that entry as
-    /// the slot does. The invocant is the frame record's (ADR-14843).
+    /// A parameter whose name the frame's own overlay already holds (a
+    /// class-body static or role binding injected for the method) is written
+    /// too, so it shadows that entry as the slot does. The invocant is the
+    /// frame record's (ADR-14843).
     // Cost: O(q + l), q = the method's parameters, l = local slots.
     fn fast_param_in_env(
         env: &crate::env::Env,
@@ -1535,10 +1536,20 @@ impl Interpreter {
             .position(|n| n.as_str() == param_name)
             .and_then(|i| method_def.param_defs.get(i))
             .is_some_and(Self::fast_param_slot_only);
+        // A parameter some by-name reader of this frame reads (`needs_env_sync`:
+        // a grammar's token code block, an attribute default or a nested
+        // routine declared in the body) is in the env as well (#15863).
+        // The shadow probe asks the frame's own overlay only: its class-body
+        // statics and role bindings are what the parameter must hide. The
+        // overlay sits over the caller's env, and a caller lexical of the same
+        // name (`$pos` of NativeCall's `postcircumfix:<[ ]>` calling
+        // `ASSIGN-POS($pos, ...)`) is outside the method's scope: no by-name
+        // read the slot leaves uncovered reaches it (`names_by_string` and
+        // `needs_env_sync` are), and `CALLER::` sees only dynamic variables.
         !(slot_only
             && !names_by_string
             && !cc.local_needs_env_sync(param_name)
-            && !env.contains_key_sym(param_sym))
+            && !env.contains_key_own_tier_sym(param_sym))
     }
 
     /// Insert the fast path's bound parameters into the current frame env,
@@ -1578,7 +1589,7 @@ impl Interpreter {
             match &mask {
                 Some(mask) => {
                     !sym.is_frame_fixture()
-                        && (mask[i] || names_by_string || env.contains_key_sym(sym))
+                        && (mask[i] || names_by_string || env.contains_key_own_tier_sym(sym))
                 }
                 None => Self::fast_param_in_env(env, name, sym, method_def, cc, names_by_string),
             }

@@ -2627,6 +2627,10 @@ pub(crate) enum VarTraitOp {
     /// then a cell of its own carrying it (ADR-20492 §5.4). Rakudo's
     /// per-entry Scalar is a clone of the static one, descriptor included.
     CloneDescriptor { from: String },
+    /// Marks the assignment that follows as the declaration's initializer,
+    /// split off a declaration whose user traits were lifted: a role a trait
+    /// mixed into the `@`/`%` gets `STORE(..., :INITIALIZE)` (#21609).
+    Initializer,
 }
 
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
@@ -4233,12 +4237,19 @@ impl Expr {
 }
 
 pub(crate) fn has_var_decl(stmts: &[Stmt], name: &str) -> bool {
-    for stmt in stmts {
-        match stmt {
-            Stmt::VarDecl {
-                name: decl_name, ..
-            } if decl_name == name => return true,
-            _ => {}
+    // A grouped declaration (`my ($a, $b) = ...`) is a statement group whose
+    // declarations are in this same scope: look into the groups too, with
+    // an explicit stack of statement lists.
+    let mut pending: Vec<&[Stmt]> = vec![stmts];
+    while let Some(list) = pending.pop() {
+        for stmt in list {
+            match stmt {
+                Stmt::VarDecl {
+                    name: decl_name, ..
+                } if decl_name == name => return true,
+                sequence!(inner) => pending.push(inner),
+                _ => {}
+            }
         }
     }
     false

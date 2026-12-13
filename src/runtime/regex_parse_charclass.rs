@@ -486,7 +486,7 @@ impl RegexParser<'_> {
                     .get(at + 1)
                     .is_some_and(|next| unicode_normalization::char::is_combining_mark(*next));
                 let end = if starts_cluster {
-                    crate::runtime::regex::regex_helpers::grapheme_end(&run, at)
+                    crate::regex_syntax::grapheme::grapheme_end(&run, at)
                 } else {
                     at + 1
                 };

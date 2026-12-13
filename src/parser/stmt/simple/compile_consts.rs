@@ -31,6 +31,32 @@ pub(crate) fn register_compile_time_constant(name: &str, value: String) {
     });
 }
 
+/// Register `name`, a term constant whose initializer is the operator code
+/// reference `op` (`&infix:<*>`), in the current scope (see
+/// `LexicalScope::operator_constants`).
+// Cost: O(|name| + |op|).
+pub(crate) fn register_operator_constant(name: &str, op: String) {
+    SCOPES.with(|s| {
+        let mut scopes = s.borrow_mut();
+        let current = scopes
+            .last_mut()
+            .expect("scope stack should never be empty");
+        current.operator_constants.insert(name.to_string(), op);
+    });
+}
+
+/// The operator code reference a term constant `name` visible here holds
+/// (see [`register_operator_constant`]).
+// Cost: O(s), s = open scopes.
+pub(crate) fn lookup_operator_constant(name: &str) -> Option<String> {
+    SCOPES.with(|s| {
+        s.borrow()
+            .iter()
+            .rev()
+            .find_map(|scope| scope.operator_constants.get(name).cloned())
+    })
+}
+
 /// Look up a compile-time constant by name.
 pub(crate) fn lookup_compile_time_constant(name: &str) -> Option<String> {
     SCOPES.with(|s| {

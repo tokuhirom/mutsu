@@ -1195,28 +1195,19 @@ impl Interpreter {
             self.stack.push(Value::container_view(cell.clone()));
             return Ok(());
         }
-        // `.of` of a reflected element cell (`($t,)[0].VAR.of`) is the type the
-        // cell was declared with, `Mu` for an unconstrained one: the cell's own
-        // `of`, not the `of` of the value it holds (#15853).
-        if method == "of"
-            && args.is_empty()
-            && let ValueView::ContainerView(cell) = target.view()
+        // A reflected cell (`$x.VAR`) is a `Scalar`: its own methods (`.of`,
+        // `.name`) are `Scalar`'s rows, which answer before the cell is
+        // classified away below (receiver classification, ADR-21132 D5).
+        if let ValueView::ContainerView(_) = target.view()
+            && let Some(result) = crate::builtins::method_table::invoke_owner(
+                self,
+                &["Scalar"],
+                method,
+                &args,
+                || target.clone(),
+            )
         {
-            let of = crate::value::lookup_container_constraint(&cell)
-                .unwrap_or_else(|| "Mu".to_string());
-            self.stack.push(Value::package(Symbol::intern(&of)));
-            return Ok(());
-        }
-        // `.name` of a reflected cell (`r($q).VAR.name`, a call that returned
-        // the caller's container) is the declared name of the variable the cell
-        // is the container of, as `.VAR.name` on the variable itself answers
-        // (#19967). A cell no declaration named keeps the generic lane.
-        if method == "name"
-            && args.is_empty()
-            && let ValueView::ContainerView(cell) = target.view()
-            && let Some(name) = cell.descriptor_name()
-        {
-            self.stack.push(Value::str(name.resolve()));
+            self.stack.push(result?);
             return Ok(());
         }
         // A method invocant that is a first-class element container
@@ -1490,42 +1481,6 @@ impl Interpreter {
         // a closure built from it captures up to its frame root
         // (`layered_capture`), and the callee chains its own frame over it
         // (#12882).
-
-        // `Lock::Async.protect-or-queue-on-recursion` /
-        // `.with-lock-hidden-from-recursion-check`: the recursion-aware
-        // siblings of `.protect`. See `runtime::lock_async_recursion`.
-        if matches!(
-            method,
-            "protect-or-queue-on-recursion" | "with-lock-hidden-from-recursion-check"
-        ) && args.len() == 1
-            && let ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } = target.view()
-            && class_name == crate::sym!("Lock::Async")
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethod",
-                "lock-async-recursion",
-            );
-            let lock_id = match attributes.as_map().get("lock-id").map(Value::view) {
-                Some(ValueView::Int(id)) if id > 0 => id as u64,
-                _ => {
-                    return Err(RuntimeError::new(format!(
-                        "Lock::Async.{method} called on a Lock without lock-id"
-                    )));
-                }
-            };
-            let code_val = args.into_iter().next().unwrap_or(Value::NIL);
-            let result = if method == "protect-or-queue-on-recursion" {
-                self.exec_lock_protect_or_queue_on_recursion(lock_id, code_val)?
-            } else {
-                self.exec_lock_with_lock_hidden_from_recursion_check(lock_id, code_val)?
-            };
-            self.stack.push(result);
-            return Ok(());
-        }
 
         // A declaration of the program that takes the call from the built-in
         // row (a user method or accessor, a role mixed in, an `augment`, a

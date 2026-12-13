@@ -330,26 +330,24 @@ pub(crate) fn render(target: &Value, raku: bool) -> Option<Result<Value, Runtime
     ))))
 }
 
-/// `.Str`: `utf8` decodes; every other buffer dies with `X::Buf::AsStr`.
-// Cost: O(e) for `utf8`, O(1) otherwise, e = elements.
+/// `.Str`: `utf8` and `utf16` decode; every other buffer dies with `X::Buf::AsStr`.
+// Cost: O(e) for `utf8`/`utf16`, O(1) otherwise, e = elements.
 pub(crate) fn str_of(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     str_or_stringy(target, "Str")
 }
 
 /// `.Stringy`: as `.Str`, naming `Stringy` in the exception.
-// Cost: O(e) for `utf8`, O(1) otherwise, e = elements.
+// Cost: O(e) for `utf8`/`utf16`, O(1) otherwise, e = elements.
 fn stringy_of(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     str_or_stringy(target, "Stringy")
 }
 
 /// `.Str` and `.Stringy` of a buffer; `method` names the one called, for the
 /// exception.
-// Cost: O(e) for `utf8`, O(1) otherwise, e = elements.
+// Cost: O(e) for `utf8`/`utf16`, O(1) otherwise, e = elements.
 fn str_or_stringy(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
-    let class = class_of(target)?;
-    if class.resolve() == "utf8"
-        && let Some(decoded) = crate::builtins::decode_buf_method(target, Some("utf-8"))
-    {
+    class_of(target)?;
+    if let Some(decoded) = crate::builtins::decode_encoded_string(target) {
         return Some(decoded);
     }
     Some(Err(crate::runtime::Interpreter::buf_as_str_error(

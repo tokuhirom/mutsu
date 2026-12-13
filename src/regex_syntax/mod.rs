@@ -7,9 +7,19 @@
 //! `{$x}`). Run from the parse-time structural validator, so the error
 //! surfaces when the regex is compiled, not when it first matches (#18925).
 
+pub(crate) mod arg_purity;
+pub(crate) mod build;
+pub(crate) mod code_block_scan;
+pub(crate) mod code_interp;
 pub(crate) mod derived;
+pub(crate) mod grapheme;
 pub(crate) mod host;
+pub(crate) mod ltm_split;
+pub(crate) mod parse_state;
+pub(crate) mod qq_scan;
+pub(crate) mod rule_params;
 pub(crate) mod types;
+pub(crate) mod value_keyed;
 
 use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value};

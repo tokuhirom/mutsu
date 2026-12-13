@@ -34,9 +34,7 @@ fn hoist_package_var_traits(body: &mut Vec<Stmt>) {
         };
         let site = super::next_slot("__var_trait_site_");
         let mut decl = stmt;
-        if let Stmt::VarDecl { custom_traits, .. } = &mut decl {
-            custom_traits.retain(|(t, _)| t.starts_with("__"));
-        }
+        crate::var_trait_lift::strip_user_traits(&mut decl);
         head.push(decl);
         head.extend(trait_body(&name, &applied, &site, "Block"));
         head.push(replay_call(&name, &site, "ENTER"));
@@ -85,9 +83,7 @@ pub(crate) fn lift_unit_var_traits(stmts: &mut Vec<Stmt>) {
         };
         let site = super::next_slot("__var_trait_site_");
         let mut decl = stmt;
-        if let Stmt::VarDecl { custom_traits, .. } = &mut decl {
-            custom_traits.retain(|(t, _)| t.starts_with("__"));
-        }
+        crate::var_trait_lift::strip_user_traits(&mut decl);
         out.push(decl);
         out.push(Stmt::Phaser { spans: Default::default(),
             kind: PhaserKind::Begin,
@@ -124,9 +120,7 @@ impl Walker<'_> {
         };
         let body = trait_body(&name, &applied, &site, owner);
         let mut stripped = stmt.clone();
-        if let Stmt::VarDecl { custom_traits, .. } = &mut stripped {
-            custom_traits.retain(|(t, _)| t.starts_with("__"));
-        }
+        crate::var_trait_lift::strip_user_traits(&mut stripped);
         self.bind_decl(&stripped, Some(index));
         if let Some(Binding {
             kind: BindingKind::Local { lifted_traits, .. },

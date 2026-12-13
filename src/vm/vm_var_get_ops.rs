@@ -1282,6 +1282,11 @@ impl Interpreter {
                 // `M::Nested::In` through a package a stash binding placed.
                 } else if let Some(found) = self.stash_bound_member(bare) {
                     found
+                // `Foo::Mine` after `class Foo::Mine::Boom`: an intermediate
+                // package of a declared name is a namespace with members,
+                // as rakudo's stub for it is (#21572).
+                } else if self.package_namespace_exists(bare) {
+                    Value::package(Symbol::intern(bare))
                 } else {
                     return Err(self.no_such_qualified_symbol(pkg, sym));
                 }
@@ -1308,6 +1313,11 @@ impl Interpreter {
                 // and has its own complete else-chain, so it needs the same
                 // fallback repeated here.
                 pkg_val
+            } else if let Some(global) = self.bare_global_symbol(name) {
+                // `B` of `class B::C {}`: the package rakudo vivifies, which
+                // the GLOBAL stash (or a loaded module's merge) holds, as the
+                // longer names below find it (#21601).
+                global
             } else {
                 Value::str(name.to_string())
             }
@@ -1358,6 +1368,10 @@ impl Interpreter {
             // `GLOBAL::<Name> := Name` published the symbol to every scope,
             // including code that never imported the module declaring it.
             global_val
+        } else if let Some(head) = self.module_vivified_head_package(name) {
+            // `Aa` after `use Aa::V`: the head package of a compound name a
+            // loaded module declared (#21601).
+            head
         } else if let Some(module_val) = self.module_scope_lexical(name) {
             // A `constant` (or sigilless declaration) the running routine's own
             // module made in its file scope. A module body executes in the env of

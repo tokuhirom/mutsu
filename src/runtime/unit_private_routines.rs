@@ -568,19 +568,21 @@ impl Interpreter {
     /// the module is merged (ADR-11136).
     #[inline]
     pub(crate) fn is_unit_scoped_routine_sym(&self, name: Symbol) -> bool {
-        self.is_main_shadowing_routine(name)
-            || (!self.module.world.unit_private_names.read().is_empty()
-            && self.module.world.unit_private_names.read().contains(&name))
-            || (!self
-                .module
-                .world.module_visibility.read()
-                .module_routine_providers
-                .is_empty()
-                && self
-                    .module
-                    .world.module_visibility.read()
-                    .module_routine_providers
-                    .contains_key(&name))
+        // Every call through the name-keyed light caches asks this, so each
+        // world snapshot is borrowed once (#20099). Same answer as
+        // `is_main_shadowing_routine(name) || unit_private || provided`.
+        {
+            let visibility = self.module.world.module_visibility.read();
+            if (!visibility.main_shadowing_routines.is_empty()
+                && visibility.main_shadowing_routines.contains(&name))
+                || (!visibility.module_routine_providers.is_empty()
+                    && visibility.module_routine_providers.contains_key(&name))
+            {
+                return true;
+            }
+        }
+        let private = self.module.world.unit_private_names.read();
+        !private.is_empty() && private.contains(&name)
     }
 }
 

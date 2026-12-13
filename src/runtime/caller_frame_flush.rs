@@ -103,8 +103,8 @@ impl Interpreter {
     /// `callframe(2)` in code this routine calls skipped this call's frame and
     /// read one frame too far out. Called after the callee's slot window is
     /// opened (`caller_base` is the caller's) and before its env is, while
-    /// the executing state is still the caller's. Returns whether it pushed;
-    /// pair a `true` with [`Self::pop_caller_env`] on every exit.
+    /// the executing state is still the caller's. Returns what it pushed;
+    /// pass it to [`Self::pop_light_call_caller_frame`] on every exit.
     ///
     /// A reader of the immediate caller is never a light call, so this entry
     /// is only ever a deeper frame to a reader. Unless some code reads deeper
@@ -112,12 +112,13 @@ impl Interpreter {
     /// `non_eval_reflective_possible`), the calling frame's slot-only locals
     /// are not copied here: `callframe(N)` copies them if it ever builds this
     /// frame's `.my` (#7565). That copy was ~2.5k instructions per light call
-    /// in every program that loads `Test`.
+    /// in every program that loads `Test`. On that path even the entry is
+    /// not built: a [`LightFrameStub`] stands for it (ADR-7565).
     // Cost: O(1) when no code reads caller frames or only the immediate
     // caller's; else O(k), k = the calling frame's slot-only locals.
-    pub(crate) fn push_light_call_caller_frame(&mut self, caller_base: usize) -> bool {
+    pub(crate) fn push_light_call_caller_frame(&mut self, caller_base: usize) -> LightCallerFrame {
         if !crate::opcode::caller_frame_read_possible() {
-            return false;
+            return LightCallerFrame::None;
         }
         let frame = (self.current_code, caller_base);
         if crate::opcode::deep_caller_read_possible()
@@ -125,9 +126,23 @@ impl Interpreter {
         {
             let flushed = self.flush_calling_frame_slots(frame.0, frame.1);
             self.push_caller_env_entry(None, flushed, frame, false);
-        } else {
-            self.push_caller_env_entry(None, Vec::new(), frame, true);
+            return LightCallerFrame::Entry;
         }
-        true
+        // Nothing reads this frame by name: only a `callframe` walk can see
+        // it, and that walk rebuilds it from a stub (ADR-7565).
+        let stub = LightFrameStub {
+            at: self.callframe_stack.len(),
+            routine_depth: self.routine_stack.len(),
+            line: self.cur_source_line,
+            file: self
+                .executing_source_file_sym()
+                .unwrap_or_else(|| Symbol::intern("")),
+            package: self.current_package_sym(),
+            frame,
+            code: self.block_stack.last().cloned(),
+            env_depth: self.env.chain_depth(),
+        };
+        self.callframe_stack.light.push(stub);
+        LightCallerFrame::Stub
     }
 }

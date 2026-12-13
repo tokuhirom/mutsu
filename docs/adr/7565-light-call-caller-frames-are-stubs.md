@@ -111,8 +111,15 @@ That leaves **`callframe(N)` / `callframe` walks** (`system_introspect::callfram
   would lose its object, which #20514 fixed.
 - **Store the env in the stub.** This is the clone and drop this ADR exists to remove.
 
-## Open questions
+## Implementation notes
 
-- `executing_source_file_sym` at push versus derived from `frame.0` at materialization: the
-  derivation needs the `CompiledCode` to still be alive. It is, while the stub is on the stack,
-  but this must be argued in the code.
+- The stub stores the file (`executing_source_file_sym` at the push, an interned `Symbol`) instead
+  of deriving it from `frame.0` later, so no argument about the `CompiledCode`'s lifetime is
+  needed. The routine frame is derived at materialization from `routine_stack[routine_depth - 1]`,
+  which cannot change below the stub while it is on the stack.
+- The stubs live in `CallFrameStack::light`, beside the entries. `CallFrameStack` derefs to the
+  entries' `Vec`, so every existing reader of `callframe_stack` is unchanged.
+- `MAX_OVERLAY_DEPTH` is 16, and a flatten restarts the depth count. A stub whose env was
+  flattened away resolves to the env at its recorded depth in the new chain. That env reads
+  through to the flattened base, so `.my` still sees every name the caller had.
+- Measured on #7565's loop: the `use Test` tax went from 2,210 to 1,412 Ir/iter (5.29% → 3.38%).
