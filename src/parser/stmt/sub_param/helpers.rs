@@ -354,14 +354,29 @@ pub(crate) fn parse_required_suffix(input: &str) -> (&str, bool, bool) {
 /// block's: `.tap(-> $ { ... })`) has one does not declare a phantom `state`.
 /// Anonymous states of a default expression stay. `before` is the scope's
 /// anonymous-state count taken before the parameter was parsed.
+///
+/// A pointy block's anonymous `%` / `@` parameter (`-> % ( :@rgb ) { }`) is
+/// read by the bare-`%` / bare-`@` term parser the same way, and its minted
+/// name is forgotten too (#22022).
 // Cost: O(k), k = anonymous states the parameter's parse recorded.
 pub(crate) fn forget_anonymous_param_state(before: usize, p: &crate::ast::ParamDef) {
-    if p.name != "__ANON_STATE#" {
+    let minted_prefix = match p.name.as_str() {
+        "__ANON_STATE#" => None,
+        crate::ast::ANON_HASH_PARAM => Some("%__ANON_HASH_"),
+        crate::ast::ANON_ARRAY_PARAM => Some("@__ANON_ARRAY_"),
+        _ => return,
+    };
+    let mut minted = crate::parser::stmt::simple::current_scope_anon_state_names_from(before);
+    let own = match minted_prefix {
+        None => (!minted.is_empty()).then_some(0),
+        Some(prefix) => minted.iter().position(|name| name.starts_with(prefix)),
+    };
+    let Some(own) = own else {
         return;
-    }
-    let minted = crate::parser::stmt::simple::current_scope_anon_state_names_from(before);
+    };
+    minted.remove(own);
     crate::parser::stmt::simple::truncate_current_scope_anon_states(before);
-    for name in minted.iter().skip(1) {
+    for name in &minted {
         crate::parser::stmt::simple::record_anon_state_name(name);
     }
 }
