@@ -269,6 +269,16 @@ impl Interpreter {
             return Value::package(Symbol::intern(&own));
         }
 
+        // A `my class` of the running code, looked up before its declaration
+        // statement is reached in this entry: a lexical type is bound for its
+        // whole scope at compile time, so the name answers the type a shell or
+        // an earlier entry already registered (#22010).
+        if !name.starts_with(['$', '@', '%', '&'])
+            && let Some(storage) = self.running_code_lexical_type(name_sym)
+        {
+            return Value::package(Symbol::intern(&storage));
+        }
+
         // `M::Nested::In` through a package a stash binding placed under `M`.
         if name_is_qualified && let Some(found) = self.stash_bound_member(name) {
             return found;
@@ -338,5 +348,17 @@ impl Interpreter {
         }
 
         current
+    }
+
+    /// The storage name (`Name\0<decl-id>`, ADR-0047) of a lexical class
+    /// the running code declares under `name`, when that class is registered.
+    // Cost: O(c), c = the class declarations of the running code.
+    fn running_code_lexical_type(&self, name: Symbol) -> Option<String> {
+        let code = self.running_code()?;
+        code.class_decl_plans
+            .iter()
+            .filter(|plan| plan.is_lexical && !plan.is_stub && plan.decl_id != 0 && plan.name == name)
+            .map(|plan| format!("{}\u{0}{}", plan.name.as_str(), plan.decl_id))
+            .find(|storage| self.has_class(storage))
     }
 }
