@@ -178,7 +178,7 @@ impl Interpreter {
     /// load (its import runs with the unit).
     // Cost: O(i + r + k), i = the parse-time imports, r = the recorded hook
     // maps, k = their keys.
-    pub(crate) fn parse_time_import_value(&self, name: &str) -> Option<Value> {
+    pub(crate) fn parse_time_import_value(&mut self, name: &str) -> Option<Value> {
         if let Some((_, value)) = self
             .module
             .parse_time_import_overlay
@@ -188,11 +188,36 @@ impl Interpreter {
         {
             return Some(value.clone());
         }
-        self.module
+        if let Some(value) = self
+            .module
             .parse_time_hook_fact_maps
             .values()
             .flatten()
             .find_map(|map| Self::hook_map_value(map, name))
+        {
+            return Some(value);
+        }
+        // A routine a loaded module exports with `is export`, whose import
+        // runs with the unit.
+        // TODO: answer from the module the unit's `use` named, once the parse
+        // records which module each imported name came from; a name two
+        // loaded modules export answers either's.
+        let bare = name.strip_prefix('&')?;
+        let module = {
+            let exported = self.module.world.exported_subs.read();
+            exported
+                .iter()
+                .find(|(_, subs)| subs.iter().any(|(sub, _)| sub == bare))
+                .map(|(module, _)| module.clone())
+        }?;
+        // As the module's `EXPORT::<tag>` stash answers it.
+        let fq = crate::qualified::qualified(Symbol::intern(&module), Symbol::intern(bare));
+        [
+            self.resolve_code_var(fq.as_str()),
+            self.export_alias_code_value(&module, bare),
+        ]
+        .into_iter()
+        .find(|code| !code.is_nil())
     }
 
     /// The value a hook's returned map binds under `key`, walking the shapes

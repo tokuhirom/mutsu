@@ -884,7 +884,7 @@ impl Interpreter {
     /// dispatches through, and the first call recursed forever (#10683).
     // Cost: O(f), f = registry function keys (one scan for a multi family;
     // a single-def export is an O(1) probe).
-    fn export_alias_code_value(&self, module: &str, name: &str) -> Value {
+    pub(crate) fn export_alias_code_value(&self, module: &str, name: &str) -> Value {
         use crate::qualified::qualified;
         let pkg = qualified(
             qualified(Symbol::intern(module), Symbol::intern("EXPORT")),

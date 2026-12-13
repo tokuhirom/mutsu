@@ -60,8 +60,9 @@ pub(crate) struct Offered {
 // TODO: offer every statement once the conversion models them all; a
 // declaration whose node cannot be built is skipped rather than failing the
 // unit.
-// Cost: O(n + s) to build the node and send the unit's text, n = size of the
-// statement, s = length of the unit's source; plus the slang's own action.
+// Cost: O(n + s) to build the node (twice) and send the unit's text, n = size
+// of the statement, s = length of the unit's source; plus the slang's own
+// action.
 pub(crate) fn offer(stmt: &Stmt, span: SrcSpan) -> Result<Offered, RuntimeError> {
     if !span.is_some() {
         return Ok(Offered::default());
@@ -92,7 +93,15 @@ pub(crate) fn offer(stmt: &Stmt, span: SrcSpan) -> Result<Offered, RuntimeError>
         crate::parser::run_slang_action_at("statement", core.clone(), &source, start, action_span);
     let merges = MERGES.with(|m| m.replace(outer)).unwrap_or_default();
     let attached = attached.map_err(|e| RuntimeError::new(format!("slang action statement: {e}")))?;
-    let replacement = if attached == *core {
+    // The override may change the core node in place (BDD::Behave pushes an
+    // argument onto the call it reads), so it is compared with a node built
+    // afresh from the statement, not with the one it was handed.
+    let pristine = super::statements::statement_list(&names, std::slice::from_ref(stmt))?;
+    let unchanged = matches!(
+        pristine.fields.first().map(|f| &f.value),
+        Some(RakuAstFieldValue::Node(fresh)) if attached == *fresh
+    );
+    let replacement = if unchanged {
         None
     } else {
         Some(super::slang_bridge::lower_statement(&attached)?)
