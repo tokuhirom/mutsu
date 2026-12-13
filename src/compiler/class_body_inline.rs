@@ -62,8 +62,13 @@ fn plain_scalar_decl(stmt: &Stmt) -> Option<&str> {
     // A scalar's name carries no sigil (`my $y` is `y`); a twigil, a
     // package-qualified name or another sigil keeps the class-body path.
     (custom_traits.is_empty()
-        && name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
-        && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\''))
+        && name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_')
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\''))
     .then_some(name.as_str())
 }
 
