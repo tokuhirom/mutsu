@@ -19,12 +19,26 @@ impl Interpreter {
     /// This simulates capture-by-reference for the common Proxy binding pattern:
     ///   `my $proxy := Proxy.new(STORE => -> $, \v { $proxy.VAR... })`
     pub(super) fn update_proxy_closure_envs(val: Value, var_name: &str) -> Value {
-        if !matches!(val.view(), ValueView::Proxy { .. }) {
+        let ValueView::Proxy {
+            storer,
+            decontainerized,
+            var_object,
+            ..
+        } = val.view()
+        else {
             return val;
-        }
+        };
         // `.VAR` hands the Proxy object itself: binding it keeps it that, so a
         // read does not FETCH it (#15893).
-        if val.is_proxy_var_object() {
+        if var_object {
+            return val;
+        }
+        // A STORE that does not close over this variable, on a proxy that is
+        // already a container, is bound as it is: rebuilding it unboxed and
+        // reboxed both closures per bind (#15688).
+        if !decontainerized
+            && !matches!(storer.view(), ValueView::Sub(data) if data.env.contains_key(var_name))
+        {
             return val;
         }
         let Some((new_fetcher, mut new_storer, subclass, _)) = val.into_proxy_parts() else {

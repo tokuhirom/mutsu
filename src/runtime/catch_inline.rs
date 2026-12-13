@@ -137,7 +137,7 @@ impl Interpreter {
                             .rev()
                             .find_map(|f| f.def_file);
                     }
-                    self.routine_stack.push_copy(frame);
+                    self.routine_stack.push_copy_with_visible_record(frame);
                 }
                 (self.types.method_class_stack.len() > method_depth)
                     .then(|| self.types.method_class_stack.split_off(method_depth))
@@ -197,6 +197,17 @@ impl Interpreter {
                 // A `return` still targets the routine that installed the
                 // handler, not the first routine it meets on the way out.
                 CatchRunOutcome::Raised(mut signal) => {
+                    // A `fail` in the handler leaves the routine that installed
+                    // it too, not the first routine between it and the throw
+                    // (`thrower` in `map({ thrower() })`), which would answer
+                    // the Failure as its own value and resume the dying code.
+                    if signal.is_fail()
+                        && signal.fail_target_callable_id().is_none()
+                        && !same_frame
+                        && return_target.is_some()
+                    {
+                        signal.set_fail_target_callable_id(return_target);
+                    }
                     if signal.is_return()
                         && signal.return_target_callable_id().is_none()
                         && !same_frame

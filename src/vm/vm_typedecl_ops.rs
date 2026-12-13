@@ -1702,7 +1702,7 @@ impl Interpreter {
                 if adopted {
                     self.registry_mut().bump_method_generation();
                 }
-                self.give_role_captures_to_composed_classes(&qualified_name);
+                self.give_role_captures_to_composed_classes(&qualified_name, role_id);
                 // The declaration's value is the role, as for one it registers.
                 self.types.last_registered_role_key = Some(qualified_name.clone());
                 return Ok(());
@@ -1995,7 +1995,7 @@ impl Interpreter {
             self.record_role_body_bind_cells(code, &qualified_name, body_bind_source_slots);
             // A class composed before this registration ran (a hoisted shell)
             // copied the role's methods and attributes without these captures.
-            self.give_role_captures_to_composed_classes(&qualified_name);
+            self.give_role_captures_to_composed_classes(&qualified_name, *role_id);
 
             // A role declared through a superseded `role` declarator (or a
             // role-kind slang declarator) is built with that declarator's HOW.

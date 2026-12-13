@@ -24,10 +24,11 @@ impl Interpreter {
     /// Replace the index on top of the stack (`[value, index]`) with the index
     /// a matching user `postcircumfix` candidate hands the CORE subscript
     /// routine, when the target is an object such a candidate is written for.
-    /// Leaves the stack alone when no user candidate accepts `(target, index)`
-    /// or none delegates to the CORE routine.
-    // Cost: O(1) when the target is not an object; otherwise one candidate
-    // resolution and one call of it.
+    /// Leaves the stack alone when no candidate of the name takes the assigned
+    /// value, no user candidate accepts `(target, index)`, or none delegates
+    /// to the CORE routine.
+    // Cost: O(1) when no candidate takes the assigned value or the target is
+    // not an object; otherwise one candidate resolution and one call of it.
     pub(super) fn remap_index_through_user_postcircumfix(
         &mut self,
         code: &CompiledCode,
@@ -46,12 +47,23 @@ impl Interpreter {
         ) {
             return Ok(());
         }
+        let op_name = crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional);
+        // rakudo dispatches the store as the assignment form, the
+        // three-argument call `postcircumfix:<[ ]>(target, index, value)` (a
+        // bind passes `:BIND(value)` instead): a candidate that only reads --
+        // two arguments, or a slurpy slice reader such as upstream
+        // NativeCall's `(CArray:D \array, *@pos)` -- is never called for it,
+        // and CORE's candidate assigns through `ASSIGN-POS`/`ASSIGN-KEY`.
+        // Without a candidate that takes the assigned value no user routine
+        // can decide the element, so the probe below (which runs a read
+        // candidate) must not run: it called NativeCall's `AT-POS` reader on
+        // every `CArray` store before the store itself.
         // Without a user `proto`, CORE's assignment candidates win over any
         // user candidate that would delegate this way (#21815): the store is
         // CORE's, or a plain assignment form's.
-        if self.core_subscript_candidates_compete(
-            crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional),
-        ) {
+        if !self.has_assign_form_postcircumfix(op_name)
+            || self.core_subscript_candidates_compete(op_name)
+        {
             return Ok(());
         }
         let Some(target) = target_slot
@@ -68,7 +80,26 @@ impl Interpreter {
             return Ok(());
         }
         let index = self.stack[self.stack.len() - 1].clone();
-        let op_name = crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional);
+        // The same rule per store: the assignment form for this target and
+        // index must reach a candidate that takes the assigned value, not
+        // only some candidate of the name (a read-only candidate for another
+        // class is not called because an unrelated class has an assignment
+        // form). The function-table resolution cannot see a candidate set a
+        // block's `use` imported or a `sub EXPORT` hook handed the unit, so
+        // with either in scope a miss proves nothing and the probe runs.
+        let (assigned, _) = Self::unwrap_bind_index_value(self.stack[self.stack.len() - 2].clone());
+        let assign_form_args = vec![target.clone(), index.clone(), assigned];
+        let table_assign_form = self
+            .resolve_function_with_types(op_name, &assign_form_args)?
+            .is_some_and(|def| Self::is_assign_form_candidate(&def));
+        if !table_assign_form
+            && !self.lexical_operator_in_scope(op_name)
+            && self
+                .unit_visible_captured_family(Symbol::intern(op_name))
+                .is_none()
+        {
+            return Ok(());
+        }
         // Whether a candidate delegates to the CORE routine is a property of
         // the candidate set and of the kinds of the target and the index, so
         // once a run for those found no delegation, the same kinds skip the

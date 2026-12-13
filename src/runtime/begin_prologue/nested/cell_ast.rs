@@ -95,6 +95,7 @@ pub(super) fn renamed_static_decl(static_decl: &Stmt, cell_name: &str) -> Stmt {
         name,
         type_constraint,
         is_export,
+        is_state,
         export_tags,
         marks,
         has_initializer,
@@ -103,6 +104,8 @@ pub(super) fn renamed_static_decl(static_decl: &Stmt, cell_name: &str) -> Stmt {
     } = &mut decl
     {
         *name = cell_name.to_string();
+        // The cell of a `state` variable is a plain unit-level one.
+        *is_state = false;
         *is_export = false;
         export_tags.clear();
         *has_initializer = false;
