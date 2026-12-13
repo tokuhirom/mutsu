@@ -1,6 +1,6 @@
 # ADR-7565: A light call's caller frame is a stub until something reads it
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Issue**: [#7565](https://github.com/tokuhirom/mutsu/issues/7565) (`use Test` taxes every hot loop in the file)
 - **Related**: [ADR-0035](0035-method-calls-observe-caller-frames.md) (method calls observe caller
   frames), #20514 (light calls record a caller frame), #21475 / #21514 / #21565 (earlier slices of
