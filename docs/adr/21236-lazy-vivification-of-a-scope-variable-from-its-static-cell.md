@@ -1,6 +1,6 @@
 # ADR-21236: A scope variable with a static cell takes the cell's value when it is first touched
 
-- **Status**: Accepted (2026-12-13, option A, D4 kept as a clone and recorded as a rakudo divergence; maintainer decision in the project thread); amendment 1 Accepted; amendment 2 Proposed (2026-12-13)
+- **Status**: Accepted (2026-12-13, option A, D4 kept as a clone and recorded as a rakudo divergence; maintainer decision in the project thread); amendment 1 Accepted; amendment 2 Accepted (2026-12-13)
 - **Issue**: [#21236](https://github.com/tokuhirom/mutsu/issues/21236)
 - **Related**: [ADR-20690](20690-inner-scope-static-pad.md) (a BEGIN-time closure captures the
   static container; option A), [ADR-0134](0134-begin-time-prologue.md) (static cells for the inner
@@ -388,9 +388,9 @@ takes the parse-time path whose replay binds the variable in place, so it never 
 lazy head) and an access in the same statement as the closure call (`say $c() + $w`), since the
 refresh runs before the statement.
 
-## Amendment 2 (2026-12-13, Proposed): an `@`/`%` binds its static cell at the first touch only once the cell has been stored into
+## Amendment 2 (2026-12-13, Accepted): an `@`/`%` binds its static cell at the first touch only once the cell has been stored into
 
-**Status of this amendment**: Proposed. It replaces the Decision of the first amendment for
+**Status of this amendment**: Accepted (2026-12-13, maintainer decision in the project thread). It replaces the Decision of the first amendment for
 `@`/`%`, and removes rakudo divergence C23 except for the narrow case under "Remaining
 divergence". Scalars and `state` are unchanged.
 
