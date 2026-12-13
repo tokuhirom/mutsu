@@ -1,6 +1,6 @@
 # ADR-21711: End state of the remaining `handoff` fields
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-13, by the maintainer)
 - **Issue**: [#21711](https://github.com/tokuhirom/mutsu/issues/21711)
 - **Amends**: [ADR-10779](10779-interpreter-subsystems-and-upward-call-traits.md) D3 for the 23
   fields listed below. D1, D2, D4-D7 and the rest of D3 are unchanged.
