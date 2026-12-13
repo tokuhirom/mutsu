@@ -362,6 +362,17 @@ impl Interpreter {
         let container = self
             .gate_local_slot_value_at(code, slot, &name)
             .or_else(|| self.get_env_with_main_alias_sym(&name, name_sym));
+        // A user QuantHash subclass instance steps the weight in its backing
+        // storage (#21569).
+        if !is_positional
+            && let Some(inst) = container.as_ref().map(Value::deref_container)
+            && matches!(inst.view(), ValueView::Instance { .. })
+            && let Some(stepped) = self.try_baggy_subclass_incdec(&name, &inst, &idx_val, increment)
+        {
+            let (old, new_val) = stepped?;
+            self.stack.push(if return_new { new_val } else { old });
+            return Ok(());
+        }
         // A `%h`/`@a` an escaping closure captured is held in a shared
         // `ContainerCell` (ADR-0055's container lane), so every classification
         // and read below has to look THROUGH the cell -- a celled `BagHash`
