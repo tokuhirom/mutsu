@@ -449,13 +449,16 @@ not need to record anything per variable, which was the obstacle the first amend
   returns on an infinite list. An entry that binds shares the cell from then on, so its stores
   into elements go into the cell, where later entries and the BEGIN-time closure see them, as
   in rakudo (R1's last two calls, R6, R9).
-- A whole assignment to such a variable (`@w = RHS`, also as an expression and as the expansion
-  of `@w .= meth`) detaches it first when it still shares the cell:
+- A whole assignment to such a variable (`@w = RHS`, also as an expression, as the expansion of
+  `@w .= meth`, and as a target of a list assignment `($x, @w) = RHS`) detaches it first when it
+  still shares the cell:
   `if @w =:= @cell { my @t := @cell.WHAT.new; @t = RHS; @w := @t } else { @w = RHS }`. The
   right-hand side is evaluated before the rebind, so `@w = @w.map(...)` still reads the shared
   elements. The fresh container has the cell's type (`Array[Int]` for `my Int @w`). The static
   container and the closure keep what they held (R8). Element stores (`push`, `splice`,
-  `@w[0] = ...`) are not rewritten and keep sharing.
+  `@w[0] = ...`) are not rewritten and keep sharing. A list assignment evaluates its right-hand
+  side into a temporary first (`my $t := (RHS)`), then rebinds the variable to a fresh container
+  of the cell's type and assigns `$t<>` to the target list.
 - The cell stays the closure's container, and a parse-time `BEGIN`'s replay still binds the cell
   back to the container its closure captured (first amendment, kept). The refresh reads the cell
   at run time, so it sees the stores of a closure built at parse time as well as one built by the
@@ -472,7 +475,9 @@ not need to record anything per variable, which was the obstacle the first amend
 mutsu decides by "the cell holds an element now", while rakudo decides by "the static container
 has ever been stored into". The two differ only when every stored element has been removed again
 before an entry's first touch (R5, R7). There rakudo shares and mutsu gives the entry a fresh
-container. A whole assignment matches rakudo either way, since it detaches in both. mutsu `Array`/`Hash` values carry no record of a past store, and adding one to every
+container. A whole assignment matches rakudo either way, since it detaches in both. A direct
+`@w.STORE(...)` call also detaches in rakudo but is not rewritten: on mutsu it stores into the
+shared cell. Both cases go into C23. mutsu `Array`/`Hash` values carry no record of a past store, and adding one to every
 container for this case is not worth its cost. C23 is rewritten to describe that case only.
 
 ### Alternatives
