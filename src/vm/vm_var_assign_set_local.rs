@@ -2695,7 +2695,21 @@ impl Interpreter {
         // and one free on every typed store (`my int $i = nqp::add_i($i, 1)`
         // paid both per iteration). The attribute fallback still owns its
         // string — it is built, not stored.
-        let declared = self.slot_type_constraint_value(code, idx, name, name_sym);
+        // A slot holding its own constrained cell (a declaration the code did
+        // not bake, ADR-21148 §2.2, or a shadowed typed slot) is checked by
+        // that cell when the store writes through it: checking here too ran a
+        // subset's `where` predicate twice per assignment.
+        let cell_checks = !is_vardecl
+            && !is_bind
+            && !is_rebind
+            && !scalar_bind
+            && matches!(self.locals[idx].view(),
+                ValueView::ContainerRef(cell) if crate::value::lookup_container_constraint(&cell).is_some());
+        let declared = if cell_checks {
+            None
+        } else {
+            self.slot_type_constraint_value(code, idx, name, name_sym)
+        };
         let declared_view = declared.as_ref().map(Value::view);
         let attr_constraint = match declared_view {
             Some(_) => None,
@@ -3956,11 +3970,19 @@ impl Interpreter {
             // subset-predicate paths. Asked before the constraint probe: it is
             // one indexed lookup and settles the common (unshadowed) local,
             // where the probe was an env walk per typed declaration (#11467).
-            && match name_sym {
+            && (match name_sym {
                 Some(sym) => code.local_slots_of(sym).len(),
                 None => code.local_slots_named(name).len(),
             } > 1
+                // A constraint the code did not bake (a user type, a
+                // smiley, a subset, a `::T` capture) lives on the slot's own
+                // cell from the declaration on, not under the name
+                // (ADR-21148 §2.2).
+                || (code.declares_slot(idx) && self.baked_slot_constraint(code, idx).is_none()))
             && let Some(constraint) = self.slot_type_constraint(code, idx, name, name_sym)
+            // A coercion type converts the value at the store, which the
+            // cell's check does not do.
+            && !crate::runtime::types::is_coercion_constraint(&constraint)
             // Aggregate/native scalar values have specialized lvalue paths
             // which do not yet accept a scalar cell wrapper. Their own
             // container metadata already carries the relevant constraint.
@@ -3987,7 +4009,13 @@ impl Interpreter {
         {
             let cell =
                 crate::gc::Gc::new(crate::value::ContainerCell::new(self.locals[idx].clone()));
-            crate::value::register_container_constraint(&cell, &constraint);
+            // The cell reports a failed store under the variable's own name.
+            let display = if name.starts_with('$') {
+                name.to_string()
+            } else {
+                format!("${name}")
+            };
+            crate::value::register_container_constraint_named(&cell, &constraint, &display);
             self.locals[idx] = Value::container_ref(cell);
         }
         // A `$` variable bound straight to a value has no container, and its
