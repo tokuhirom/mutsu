@@ -3613,15 +3613,7 @@ impl Compiler {
         // `my`; see `CompiledCode::routine_scoped_free`. A unit's mainline
         // compiled under a loader routine's frame is no such routine (#18017).
         sub.routine_scoped_names
-            .extend(self.routine_scoped_names.iter().cloned());
-        if (self.is_routine || self.lexically_in_routine) && !self.is_mainline {
-            sub.routine_scoped_names
-                .extend(self.local_map.keys().cloned());
-            for frame in self.local_scopes.iter() {
-                sub.routine_scoped_names
-                    .extend(frame.all_declared_names().cloned());
-            }
-        }
+            .extend(self.routine_scoped_names_here().cloned());
         sub.class_body_static_code_vars
             .extend(self.class_body_static_code_vars.iter().cloned());
         sub.class_body_our_code_vars
@@ -3676,6 +3668,24 @@ impl Compiler {
             .extend(self.use_declared_names.iter().cloned());
         sub.lexical_types_in_scope
             .extend(self.lexical_types_in_scope.iter().cloned());
+    }
+
+    /// The names the routines around code nested here declare: what the
+    /// routines further out declare, and, when this code is itself a routine
+    /// (or inside one), its own locals and the scopes open around the site.
+    // Cost: O(n), n = the names returned.
+    pub(crate) fn routine_scoped_names_here(&self) -> impl Iterator<Item = &String> {
+        let own = (self.is_routine || self.lexically_in_routine) && !self.is_mainline;
+        let own_scopes = own.then(|| {
+            self.local_map.keys().chain(
+                self.local_scopes
+                    .iter()
+                    .flat_map(|frame| frame.all_declared_names()),
+            )
+        });
+        self.routine_scoped_names
+            .iter()
+            .chain(own_scopes.into_iter().flatten())
     }
 
     /// Fill `CompiledCode::routine_scoped_free`: the free variables of the

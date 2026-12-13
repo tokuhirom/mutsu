@@ -705,6 +705,24 @@ impl Compiler {
             .cloned()
             .collect();
         self.code.eval_scope_names.extend(names);
+        // The routine-declared ones shadow a same-named class/package `my` in
+        // the `EVAL`'d unit (#21673).
+        let mut seen: std::collections::HashSet<crate::symbol::Symbol> = self
+            .code
+            .eval_routine_scoped_names
+            .iter()
+            .copied()
+            .collect();
+        // Sorted: the names come out of hash sets, and the list is part of
+        // the precompiled unit, which must be byte-identical across compiles.
+        let mut fresh: Vec<&String> = self.routine_scoped_names_here().collect();
+        fresh.sort_unstable();
+        let fresh: Vec<crate::symbol::Symbol> = fresh
+            .into_iter()
+            .map(|name| crate::symbol::Symbol::intern(name))
+            .filter(|sym| seen.insert(*sym))
+            .collect();
+        self.code.eval_routine_scoped_names.extend(fresh);
         self.note_eval_site_chain();
     }
 
