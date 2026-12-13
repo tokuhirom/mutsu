@@ -26,7 +26,7 @@ impl Interpreter {
         if sub_data.name.is_empty() {
             return None;
         }
-        let line = u32::try_from(sub_data.source_line?).ok()?;
+        let line = sub_data.source_line?;
         if line == 0 {
             return None;
         }
