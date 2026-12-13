@@ -4233,6 +4233,9 @@ pub(crate) fn has_var_decl(stmts: &[Stmt], name: &str) -> bool {
             Stmt::VarDecl {
                 name: decl_name, ..
             } if decl_name == name => return true,
+            // A grouped declaration (`my ($a, $b) = ...`) declares its
+            // variables in this same scope.
+            sequence!(inner) if has_var_decl(inner, name) => return true,
             _ => {}
         }
     }
