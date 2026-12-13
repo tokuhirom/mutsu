@@ -344,7 +344,11 @@ impl Qualify<'_> {
                         is_lexical: true,
                         decl_id,
                         ..
-                    } if *decl_id != 0 => {
+                    } if *decl_id != 0
+                        // A `my class` completing the package's own stub
+                        // (`class S { ... }`) is that package class (#21778).
+                        && !self.declared.contains(&format!("{prefix}::{name}")) =>
+                    {
                         // A stub and its definition are one class: the
                         // stub's site names it.
                         scope
