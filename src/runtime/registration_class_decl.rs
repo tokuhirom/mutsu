@@ -613,6 +613,9 @@ impl Interpreter {
     }
 }
 
+/// The bracket arguments of a declaration's parent names, aligned with them.
+type ParentPreArgs<'a> = Vec<Option<&'a [crate::opcode::DeclTraitArg]>>;
+
 impl Interpreter {
     /// The `is`/`does` names a class stub declared reach the declaration
     /// that completes it (#21790): `class C does R { ... }` followed by
@@ -626,7 +629,6 @@ impl Interpreter {
     /// with no bracket arguments of their own (`parent_pre_args` is padded
     /// when it is aligned with `parents`).
     // Cost: O(p * q), p / q = parent names of the stub / of the declaration.
-    #[allow(clippy::type_complexity)]
     fn carry_stub_class_traits<'a>(
         &mut self,
         name: &str,
@@ -634,7 +636,7 @@ impl Interpreter {
         parents: Vec<String>,
         does_parents: Vec<String>,
         parent_pre_args: &[Option<&'a [crate::opcode::DeclTraitArg]>],
-    ) -> (Vec<String>, Vec<String>, Option<Vec<Option<&'a [crate::opcode::DeclTraitArg]>>>) {
+    ) -> (Vec<String>, Vec<String>, Option<ParentPreArgs<'a>>) {
         if is_stub_body {
             if parents.is_empty() && does_parents.is_empty() {
                 return (parents, does_parents, None);
