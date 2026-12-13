@@ -7,7 +7,7 @@ use nqp;
 use LocallyRepoFixture;
 use LocallyConstraintFixture;
 
-plan 19;
+plan 20;
 
 class MyRepo does CompUnit::Repository::Installable does CompUnit::Repository::Locally {
     method short-id { 'my' }
@@ -32,6 +32,7 @@ ok MyRepo.new(prefix => $dir) === $r, 'an IO::Path prefix names the same instanc
 is MyRepo.new(prefix => $dir.Str, abspath => 'elsewhere').abspath, $abs, 'abspath is not built from new';
 is $r.id, nqp::sha1($r.path-spec), 'id is the SHA-1 of the path-spec';
 does-ok $r, CompUnit::Repository, 'Installable does CompUnit::Repository';
+is $r.installed.raku, 'Nil', 'installed returns Nil unless the class gives one';
 does-ok $r, CompUnit::Repository::Locally, 'the class does Locally';
 is $r.source-file('lib/M.rakumod'), $dir.add('lib/M.rakumod'), 'source-file is under the prefix';
 

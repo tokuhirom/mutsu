@@ -65,7 +65,7 @@ role GLOBAL::CompUnit::Repository::Locally {
     multi method raku(::?CLASS:D:) { self.^name ~ '.new(prefix => ' ~ $!abspath.raku ~ ')' }
     method source-file(Str:D $name --> IO::Path:D) { $!prefix.add($name) }
     method id() {
-        my $next = self.?next-repo;
+        my $next = self.next-repo;
         nqp::sha1($next ?? $!path-spec ~ ',' ~ $next.id !! $!path-spec)
     }
     method short-id() { ... }
@@ -79,7 +79,7 @@ const INSTALLABLE_ROLE_PRELUDE: &str = r#"
 role GLOBAL::CompUnit::Repository::Installable does CompUnit::Repository {
     method install(|) { ... }
     method can-install() { ... }
-    method installed(--> Iterable:D) { () }
+    method installed() { }
 }
 "#;
 
