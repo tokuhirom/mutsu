@@ -54,11 +54,27 @@ impl Interpreter {
         // Version from release string
         let version = Self::parse_version_string(&release);
 
-        // Signal names indexed by number, from the one signal table.
-        let signals: Vec<Value> = crate::signal_table::names_by_number()
-            .into_iter()
-            .map(|name| name.map_or(Value::NIL, Value::str_from))
-            .collect();
+        // The `Signal` enum values indexed by number, from the one signal
+        // table; a number no signal has (0 above all) holds `Any`, as in
+        // rakudo, so `$*KERNEL.signals[$n] ~~ Signal` is a test for a real
+        // signal (#21867).
+        let signal_enum = &crate::builtin_enum_consts::SIGNAL;
+        let mut signals: Vec<Value> = Vec::new();
+        for (index, (_, num)) in signal_enum.variants.iter().enumerate() {
+            let Ok(slot) = usize::try_from(*num) else {
+                continue;
+            };
+            if slot == 0 {
+                continue;
+            }
+            if signals.len() <= slot {
+                signals.resize(slot + 1, Value::package(Symbol::intern("Any")));
+            }
+            signals[slot] = signal_enum.variant_value(index);
+        }
+        if signals.is_empty() {
+            signals.push(Value::package(Symbol::intern("Any")));
+        }
 
         let mut attrs = HashMap::new();
         attrs.insert("name".to_string(), Value::str(name));

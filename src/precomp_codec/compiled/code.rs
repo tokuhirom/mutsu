@@ -121,6 +121,7 @@ impl Encode for CompiledCode {
             free_var_call_arg_syms,
             named_sub_captures,
             lexical_routines,
+            block_lexical_routines,
             amp_shadowed_calls,
             routine_shadowed_calls,
             lexsub_refs,
@@ -323,6 +324,7 @@ impl Encode for CompiledCode {
         free_var_call_arg_syms.encode(encoder)?;
         named_sub_captures.encode(encoder)?;
         lexical_routines.encode(encoder)?;
+        block_lexical_routines.encode(encoder)?;
         amp_shadowed_calls.encode(encoder)?;
         routine_shadowed_calls.encode(encoder)?;
         lexsub_refs.encode(encoder)?;
@@ -502,6 +504,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             free_var_call_arg_syms: Decode::decode(decoder)?,
             named_sub_captures: Decode::decode(decoder)?,
             lexical_routines: Decode::decode(decoder)?,
+            block_lexical_routines: Decode::decode(decoder)?,
             amp_shadowed_calls: Decode::decode(decoder)?,
             routine_shadowed_calls: Decode::decode(decoder)?,
             lexsub_refs: Decode::decode(decoder)?,

@@ -57,6 +57,39 @@ fn append_row(
     Some(push_or_append(interp, place, false, args))
 }
 
+/// The pairs `args` name, warning `Trailing item in Hash.push` (or
+/// `.append`) for a key left without a value, which is dropped (#21718).
+// Cost: O(n), n = the arguments' elements.
+fn collect_pairs(
+    interp: &mut Interpreter,
+    args: &[Value],
+    is_push: bool,
+) -> Result<Vec<(String, Value)>, RuntimeError> {
+    let mut trailing = false;
+    let pairs = Interpreter::hash_push_collect_pairs(args.to_vec(), &mut trailing);
+    if trailing {
+        warn_trailing_item(interp, "Hash", is_push)?;
+    }
+    Ok(pairs)
+}
+
+/// Raise the resumable `Trailing item in Hash.push` / `.append` warning;
+/// `type_name` is the hash's type as rakudo names it (`Hash[Int]`).
+// Cost: O(1) plus a CONTROL handler's work.
+fn warn_trailing_item(
+    interp: &mut Interpreter,
+    type_name: &str,
+    is_push: bool,
+) -> Result<(), RuntimeError> {
+    let method = if is_push { "push" } else { "append" };
+    interp
+        .raise_resumable_warning(
+            &format!("Trailing item in {type_name}.{method}"),
+            Value::NIL,
+        )
+        .map(|_| ())
+}
+
 /// Merge the pairs `args` name into the receiver, in place.
 // Cost: O(p), p = pairs the arguments name (one hash insert each); typed and
 // object hashes add one type check per pair.
@@ -118,7 +151,7 @@ fn push_or_append(
         .as_ref()
         .is_some_and(|slot| matches!(slot.view(), ValueView::Hash(_)));
     if hash_present {
-        let pairs = Interpreter::hash_push_collect_pairs(args.to_vec());
+        let pairs = collect_pairs(interp, args, is_push)?;
         // `slot` resolves to the same hash `stored` was cloned from.
         return Ok(place
             .slot(interp)
@@ -140,7 +173,7 @@ fn push_or_append(
         ValueView::Hash(h) => h.map.clone(),
         _ => ValueMap::default(),
     };
-    for (k, v) in Interpreter::hash_push_collect_pairs(args.to_vec()) {
+    for (k, v) in collect_pairs(interp, args, is_push)? {
         Interpreter::hash_push_insert(&mut hash, k, v, is_push);
     }
     let result = Value::hash_with_data(Value::hash_arc(hash));
@@ -164,7 +197,16 @@ fn typed_push(
     value_constraint: Option<String>,
     is_object_hash: bool,
 ) -> Result<Value, RuntimeError> {
-    let kv_pairs = Interpreter::hash_push_collect_pairs_kv(args.to_vec());
+    let mut trailing = false;
+    let kv_pairs = Interpreter::hash_push_collect_pairs_kv(args.to_vec(), &mut trailing);
+    if trailing {
+        let value = value_constraint.as_deref().unwrap_or("Any");
+        let type_name = match key_constraint.as_deref() {
+            Some(key) => format!("Hash[{value},{key}]"),
+            None => format!("Hash[{value}]"),
+        };
+        warn_trailing_item(interp, &type_name, is_push)?;
+    }
     // Snapshot the existing stored value for each pushed key so the
     // duplicate-key array-conflict check can run before the mutable borrow
     // (`type_matches_value` needs `&mut Interpreter`).

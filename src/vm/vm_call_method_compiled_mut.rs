@@ -139,9 +139,15 @@ impl Interpreter {
             let pkg = name.as_str();
             // A memoized redirect answers before the role probes below.
             if let Some(pun) = self.role_default_pun_memo_hit(name, method_sym) {
+                let punned = Value::package(pun);
+                // The pun class's `proto method` body runs first: the proto
+                // check above saw the role, which is no class itself.
+                if let Some(result) = self.try_proto_method_body(&punned, method, &args) {
+                    return result;
+                }
                 return self.try_compiled_method_mut_or_interpret_sym(
                     target_name,
-                    Value::package(pun),
+                    punned,
                     method_sym,
                     args,
                 );
@@ -156,6 +162,9 @@ impl Interpreter {
                 // meta-method such as `.^name` still answers for the role
                 // itself.
                 if let Some(punned) = self.role_default_pun_redirect(&target, name, method_sym)? {
+                    if let Some(result) = self.try_proto_method_body(&punned, method, &args) {
+                        return result;
+                    }
                     return self.try_compiled_method_mut_or_interpret_sym(
                         target_name,
                         punned,

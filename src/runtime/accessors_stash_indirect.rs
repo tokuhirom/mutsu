@@ -268,6 +268,16 @@ impl Interpreter {
         {
             return Value::package(Symbol::intern(&own));
         }
+        // Inside a method, the class body that holds it is the lexical scope
+        // a nested type's short name was installed in: `::('P')` in a method
+        // of `class G` finds `G::P` wherever the method was called from
+        // (Build::Graph's `::(%value<type>.tclc)`, #21865).
+        if !name_is_qualified
+            && !name.starts_with(['$', '@', '%', '&'])
+            && let Some(own) = self.type_in_method_class_scope(name_sym)
+        {
+            return Value::package(own);
+        }
 
         // `M::Nested::In` through a package a stash binding placed under `M`.
         if name_is_qualified && let Some(found) = self.stash_bound_member(name) {
@@ -340,3 +350,24 @@ impl Interpreter {
         current
     }
 }
+
+impl Interpreter {
+    /// The type `<C>::name` (or one enclosing package of the running method's
+    /// class `C` qualifies) that is a declared class, role, enum or subset:
+    /// the nested type a method's class body names by its short `name`.
+    // Cost: O(d), d = package nesting depth of the method's class.
+    fn type_in_method_class_scope(&self, name: Symbol) -> Option<Symbol> {
+        let class = self.method_class_stack_top_sym()?;
+        crate::qualified::package_ancestors(class)
+            .map(|pkg| crate::qualified::qualified(pkg, name))
+            .find(|candidate| {
+                let candidate = candidate.as_str();
+                !self.is_my_scoped_type_name(candidate)
+                    && (self.has_class(candidate)
+                        || self.is_role(candidate)
+                        || self.registry().enum_types.contains_key(candidate)
+                        || self.is_package_scoped_subset(candidate))
+            })
+    }
+}
+

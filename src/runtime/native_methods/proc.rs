@@ -218,6 +218,11 @@ impl Interpreter {
                 pipe_attrs.insert("live-pid".to_string(), Value::int(pid));
                 let kind = if field == ProcStream::Out { "out" } else { "err" };
                 pipe_attrs.insert("pipe-type".to_string(), Value::str_from(kind));
+                for key in ["nl", "enc"] {
+                    if let Some(v) = attributes.get(key) {
+                        pipe_attrs.insert(key.to_string(), v.clone());
+                    }
+                }
                 if matches!(
                     attributes.get("bin").map(Value::view),
                     Some(ValueView::Bool(true))

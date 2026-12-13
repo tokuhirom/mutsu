@@ -77,7 +77,7 @@ impl LightClosureShape {
         let mut lexical_calls = Vec::new();
         let mut deferred_slots = 0u64;
         let mut lexical_call = |name_idx: u32| -> bool {
-            match cc.lexical_routine(cc.const_sym(name_idx)) {
+            match cc.lexical_routine_at(name_idx) {
                 Some(r) => {
                     if !lexical_calls.contains(&r) {
                         lexical_calls.push(r);

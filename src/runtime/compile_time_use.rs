@@ -62,10 +62,14 @@ impl Interpreter {
                 // up, as before.
                 None => true,
             };
+        // A module with a `sub EXPORT` runs it for this `use` too, a slang
+        // module's included: what it returns is what this `use` imports, and
+        // the parse reads the names (and a slang action their values) from it.
+        let has_export_hook = self.module.module_export_defs.contains_key(bare);
         if already_loaded
             && (request.empty_import
-                || activation_recorded
-                || (!request.activates_slang && !self.module.module_export_defs.contains_key(bare)))
+                || (activation_recorded && !has_export_hook)
+                || (!request.activates_slang && !has_export_hook))
         {
             return LoadOutcome::Loaded;
         }
@@ -551,11 +555,29 @@ impl Interpreter {
         // A qualified declaration whose head names a package that already
         // exists outside the module (`class X::Imported::Boom` in `unit module
         // M`, `X` being CORE's) is installed into that package, as rakudo
-        // does: the importer writes it as `X::Imported::Boom`.
-        let module_prefix = format!("{module}::");
+        // does: the importer writes it as `X::Imported::Boom`. The package the
+        // file declares need not be the one it was loaded as (`unit module V`
+        // in `V/X.rakumod`, Vikna's `Vikna::X`), so both prefixes are tried.
+        let module_sym = crate::symbol::Symbol::intern(module);
+        let mut prefixes = vec![format!("{module}::")];
+        for table in [
+            &world.module_declared_unit_packages,
+            &world.module_block_packages,
+        ] {
+            if let Some(pkg) = table.read().get(&module_sym) {
+                let prefix = format!("{}::", pkg.as_str());
+                if !prefixes.contains(&prefix) {
+                    prefixes.push(prefix);
+                }
+            }
+        }
         let global_installs: Vec<String> = types
             .iter()
-            .filter_map(|name| name.strip_prefix(&module_prefix))
+            .flat_map(|name| {
+                prefixes
+                    .iter()
+                    .filter_map(move |prefix| name.strip_prefix(prefix.as_str()))
+            })
             .filter(|rest| {
                 use crate::qualified::{known_symbol, package_ancestors, package_parent};
                 package_parent(known_symbol(rest))
