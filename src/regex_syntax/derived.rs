@@ -3,7 +3,7 @@
 //! The syntax-level memos are plain fields; the matcher's own caches sit in
 //! one type-erased [`EngineSlot`] (see `runtime::regex::regex_engine_caches`).
 
-use super::regex_types::RegexPattern;
+use super::types::RegexPattern;
 use std::sync::Arc;
 
 /// Runtime annotations and lazily-derived analyses attached to a
@@ -63,7 +63,7 @@ pub(crate) struct PatternDerived {
     /// level (`atom_contains_code`'s per-pattern memo).
     pub(crate) contains_code: std::sync::OnceLock<bool>,
     /// This pattern wrapped as one capture-isolated group
-    /// ([`crate::runtime::RegexAtom::CaptureIsolatedGroup`]), the form a `<$x>` assertion of a
+    /// ([`RegexAtom::CaptureIsolatedGroup`](super::types::RegexAtom::CaptureIsolatedGroup)), the form a `<$x>` assertion of a
     /// declared lexical enters ([`RegexPattern::capture_isolated`]).
     pub(crate) capture_isolated: std::sync::OnceLock<Arc<RegexPattern>>,
     /// This pattern's own positional-capture-group count (`count_capture_groups`'s
