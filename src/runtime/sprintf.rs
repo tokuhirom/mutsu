@@ -104,13 +104,14 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
         let mut width = String::new();
         if pos < len && bytes[pos] == b'*' {
             pos += 1;
-            let w = match args.get(arg_index).map(Value::view) {
-                Some(ValueView::Int(i)) => i as usize,
-                Some(ValueView::Num(f)) => f as usize,
-                _ => 0,
-            };
+            // A `*` width numifies its argument (`'6'` is 6); a negative one
+            // left-justifies, as in C (#21852).
+            let w = args.get(arg_index).map_or(0, crate::value::numeric_coerce::to_int);
             arg_index += 1;
-            width = w.to_string();
+            if w < 0 && !flags.contains('-') {
+                flags.push('-');
+            }
+            width = w.unsigned_abs().to_string();
         } else {
             while pos < len && bytes[pos].is_ascii_digit() {
                 width.push(bytes[pos] as char);
@@ -125,13 +126,14 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
             has_precision = true;
             if pos < len && bytes[pos] == b'*' {
                 pos += 1;
-                let p = match args.get(arg_index).map(Value::view) {
-                    Some(ValueView::Int(i)) => i as usize,
-                    Some(ValueView::Num(f)) => f as usize,
-                    _ => 0,
-                };
+                // A negative `*` precision is taken as if none was given.
+                let p = args.get(arg_index).map_or(0, crate::value::numeric_coerce::to_int);
                 arg_index += 1;
-                precision = p.to_string();
+                if p < 0 {
+                    has_precision = false;
+                } else {
+                    precision = p.to_string();
+                }
             } else {
                 while pos < len && bytes[pos].is_ascii_digit() {
                     precision.push(bytes[pos] as char);
