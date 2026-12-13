@@ -115,9 +115,14 @@ impl Interpreter {
         if !positionals.iter().any(is_variadic) {
             return false;
         }
-        let fixed: Vec<&crate::ast::ParamDef> =
-            positionals.into_iter().filter(|p| !is_variadic(p)).collect();
-        if fixed.iter().any(|p| p.optional_marker || p.default.is_some()) {
+        let fixed: Vec<&crate::ast::ParamDef> = positionals
+            .into_iter()
+            .filter(|p| !is_variadic(p))
+            .collect();
+        if fixed
+            .iter()
+            .any(|p| p.optional_marker || p.default.is_some())
+        {
             return false;
         }
         let [invocant, subscript] = fixed.as_slice() else {
