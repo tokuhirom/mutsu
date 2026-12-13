@@ -79,6 +79,7 @@ pub(crate) mod receiver_step;
 mod row;
 pub(crate) mod scalars;
 pub(crate) mod seq_touch;
+mod seq_touch_late;
 mod table;
 mod table_const;
 mod unadmitted;
