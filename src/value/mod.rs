@@ -4270,6 +4270,10 @@ pub(crate) enum ForLoopResumeState {
         /// continues: what a `take` or parked `await` in the middle of an
         /// expression leaves under itself (#19830, ADR-19820 §2).
         body_stack: Vec<Value>,
+        /// What a collecting loop (`my @r = do for ...`) had gathered from the
+        /// iterations before the suspension; the resumed loop continues
+        /// collecting onto it (#21727). Empty for a sink loop.
+        collected: Vec<Value>,
         inner: Option<Box<ForLoopResumeState>>,
     },
     /// Resume a lazy-gather for loop at the given element index.
