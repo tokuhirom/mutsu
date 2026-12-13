@@ -152,17 +152,6 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> Result<(), RuntimeError> {
-        let sunk_receiver = self.sunk_seq_receiver(code, ip);
-        self.exec_call_method_site_dispatch(code, ip)?;
-        self.sink_seq_returned_as_receiver(sunk_receiver)
-    }
-
-    /// [`Self::exec_call_method_site`] without the sunk-receiver sink.
-    fn exec_call_method_site_dispatch(
-        &mut self,
-        code: &CompiledCode,
-        ip: usize,
-    ) -> Result<(), RuntimeError> {
         // Raw `IterationBuffer.push`/`.unshift` arguments (`vm_iterbuf_raw_args`).
         self.bind_iteration_buffer_args_raw(code, ip);
         // A pure built-in method with no arguments on an inert scalar the
@@ -269,17 +258,6 @@ impl Interpreter {
     /// `OpCode::CallMethodMut` / `OpCode::CallMethodDynamicMut` at
     /// `code.ops[ip]`.
     pub(super) fn exec_call_method_mut_site(
-        &mut self,
-        code: &CompiledCode,
-        ip: usize,
-    ) -> Result<(), RuntimeError> {
-        let sunk_receiver = self.sunk_seq_receiver(code, ip);
-        self.exec_call_method_mut_site_dispatch(code, ip)?;
-        self.sink_seq_returned_as_receiver(sunk_receiver)
-    }
-
-    /// [`Self::exec_call_method_mut_site`] without the sunk-receiver sink.
-    fn exec_call_method_mut_site_dispatch(
         &mut self,
         code: &CompiledCode,
         ip: usize,

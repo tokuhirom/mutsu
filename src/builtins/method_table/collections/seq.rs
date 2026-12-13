@@ -59,7 +59,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     pure!("Int", list::elems),
     pure!("end", list::end),
     pure!("Bool", list::bool),
-    narrow!("item", lazy::item),
+    narrow!("item", lazy::item, RowFlags::LAZY_OK),
     narrow!("hyper", lazy::hyper, RowFlags::CONSUMES),
     narrow!("race", lazy::race, RowFlags::CONSUMES),
     narrow!("lazy", lazy::lazy, RowFlags::CONSUMES),

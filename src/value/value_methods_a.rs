@@ -990,6 +990,18 @@ impl Value {
         if matches!(self.view(), ValueView::Sub(_)) {
             return self;
         }
+        // A `Seq` records its `$` container on the handle, as a `$s = SEQ`
+        // store does, not as a `Scalar` wrapper: the value stays a `Seq` to
+        // every reader, so an unpulled one is still pulled when it is read,
+        // and retagging pulls nothing (`$s.item;` leaves the iterator alone,
+        // ADR-21448 D3).
+        if let ValueView::Seq(body) = self.view() {
+            return match body.view() {
+                SeqView::ItemList | SeqView::ItemSeq => self,
+                SeqView::List => Value::seq_body(body.as_item_list_view()),
+                SeqView::Seq => Value::seq_body(body.as_item_seq_view()),
+            };
+        }
         match self.into_repr() {
             ValueRepr::Array(items, kind) => Value::Array(items, kind.itemize()),
             // A raw VM collection has no itemized form: Rakudo keeps the same
@@ -1045,15 +1057,10 @@ impl Value {
             // still-deferred Seq stored into an Array/Hash element then
             // silently reads the empty not-yet-pulled generation (found via
             // Net::Netmask's `enumerate(:nets)` results compared through the
-            // vendored `Test::is`). `mark_itemized()` matters too: a bare
-            // `%h<k> .= unique;` statement discards the assignment
-            // expression's value in SINK context, and `SeqBody::sink_inner`
-            // only exempts a body the `itemized` flag names — the same flag
-            // the plain-scalar store sets via its own direct call. Without
-            // it, the implicit sink poisons the SAME shared core the
-            // element just stored, so the very next read throws
-            // `X::Seq::Consumed` even though this is its first real read
-            // (`t/lang/operators/dot-eq.t`'s `%a<foo>.=unique`).
+            // vendored `Test::is`). The `ItemSeq` view is also what keeps a
+            // bare `%h<k> .= unique;` statement's implicit sink from consuming
+            // the element it just stored (ADR-21448 D1;
+            // `t/lang/operators/dot-eq.t`'s `%a<foo>.=unique`).
             //
             // The renderer side of this distinction — a real-array
             // element's `.raku` must still show the BARE form
@@ -1063,10 +1070,7 @@ impl Value {
             ValueView::Seq(body) => match body.view() {
                 SeqView::ItemList | SeqView::ItemSeq => self,
                 SeqView::List => Value::seq_body(body.as_item_list_view()),
-                SeqView::Seq => {
-                    body.mark_itemized();
-                    Value::seq_body(body.as_item_seq_view())
-                }
+                SeqView::Seq => Value::seq_body(body.as_item_seq_view()),
             },
             ValueView::Array(..)
             | ValueView::Hash(_)

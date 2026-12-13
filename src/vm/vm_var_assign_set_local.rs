@@ -1361,35 +1361,15 @@ impl Interpreter {
                     // `Arc<SeqBody>`), so the in-place reify above already
                     // updated it — no rebuild needed.
                 }
-            } else if !name.starts_with('&') {
-                // A `$`-sigil local is stored under its BARE name (the locals
-                // table holds `"s"` for `my $s`, while `@`/`%` keep their
-                // sigil), so this arm must be "not `@`/`%`/`&`" — testing
-                // `starts_with('$')` here made it unreachable, and the
-                // LazyList twin below has always used the right test. That
-                // was invisible while `map` produced a `LazyList`; ADR-0058
-                // step 2 made it produce a `Seq`, and this arm went dead.
-                //
-                // A plain `$s = SEQ` (or `my $s = SEQ`) assignment itemizes
-                // the Seq into a Scalar container (raku container
-                // semantics): from this point on a later "discarded in sink
-                // context" read of this same value — even a bare `$s;`, or
-                // this value flowing back out through a routine/closure
-                // return whose caller discards it — must NOT force it
-                // (`$s;` after `my $s = (gather die)[];` only warns "Useless
-                // use of $s in sink context", it does not run the gather;
-                // measured against raku). See `SeqBody::mark_itemized`.
-                body.mark_itemized();
             }
         }
         // The `gather`/`take` coroutine machinery still represents a lazy
         // sequence as `ValueView::LazyList` (docs/adr/0034's `Seq`/`SeqBody`
         // split has not yet subsumed it) rather than `ValueView::Seq`, so it
-        // needs the identical itemization exemption via its own value-level
-        // `itemized` flag (LazyList has no shared mutable core to flip in
-        // place the way `SeqBody::mark_itemized` does — the flag travels by
+        // needs its own value-level `itemized` flag, the counterpart of a
+        // `Seq` handle's `ItemSeq` view (ADR-21448): the flag travels by
         // replacing the stored value with a tagged clone, same pattern as
-        // `.cache`'s `with_cached_no_sink`).
+        // `.cache`'s `with_cached_no_sink`.
         if !is_bind
             && !is_rebind
             && let ValueView::LazyList(list) = raw_popped.view()

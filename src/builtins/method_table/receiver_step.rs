@@ -20,7 +20,7 @@
 
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{RuntimeError, SeqView, Value, ValueView};
 
 /// What a receiver state means for one call.
 pub(crate) enum Step {
@@ -110,6 +110,22 @@ pub(crate) fn step(target: &Value, method: &str, argc: usize) -> Option<Step> {
                 target.clone().with_hash_itemized(false),
                 Why::Decont,
             ))
+        }
+        // A `$`-held `Seq` (an `ItemSeq`/`ItemList` handle) is a `Scalar`
+        // container too: a method's invocant is the same sequence's bare
+        // handle, so `$s.Seq` answers a bare `Seq` (rakudo's `self` is
+        // decontainerized, ADR-21448 D2). `.raku`/`.perl` render the
+        // container and `.VAR` reflects it, so those read the handle as is.
+        ValueView::Seq(body)
+            if matches!(body.view(), SeqView::ItemSeq | SeqView::ItemList)
+                && !matches!(method, "raku" | "perl" | "VAR") =>
+        {
+            let bare = if body.view() == SeqView::ItemSeq {
+                body.as_bare_seq_view()
+            } else {
+                body.as_list_view()
+            };
+            Some(Step::Redirect(Value::seq_body(bare), Why::Decont))
         }
         _ => list_step(target, method, argc),
     }

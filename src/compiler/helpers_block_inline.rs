@@ -141,7 +141,7 @@ impl Compiler {
                 self.emit_tail_var_stmt_value(stmt, name, true);
                 true
             }
-            Stmt::Assign { name, expr, op, .. } => {
+            Stmt::Assign { name, op, .. } => {
                 // Keep the full statement compiler for `:=`.  A binding is not
                 // an assignment with a different spelling: it needs the
                 // scalar/container bind markers and the lvalue-preserving
@@ -164,18 +164,14 @@ impl Compiler {
                     }
                     return true;
                 }
-                self.compile_expr(expr);
-                self.code.emit(OpCode::Dup);
-                // Mirror the readonly check the general `Stmt::Assign` compile
-                // arm emits: without it, a tail-position assignment in a
-                // `given`/`when`/`with` block (e.g. a scalar pointy param
-                // without `is rw`) silently skipped the check that a
-                // non-tail-position assignment to the same variable enforces.
-                if matches!(op, AssignOp::Assign) && name != "__ANON_STATE#" {
-                    let name_idx = self.code.add_constant(Value::str(name.clone()));
-                    self.code.emit(OpCode::CheckReadOnly(name_idx));
-                }
-                self.emit_set_named_var(name);
+                // The block's value is what the variable now holds, read back
+                // as a routine's tail `$x = ...` is (`emit_tail_var_stmt_value`):
+                // rakudo yields the container, so a `$`-held `Seq` keeps its
+                // item view and a sink of the block does not pull it
+                // (ADR-21448). The full statement compile keeps the readonly
+                // check a non-tail assignment enforces.
+                self.compile_stmt(stmt);
+                self.emit_tail_var_stmt_value(stmt, name, true);
                 true
             }
             // `my $x = expr` at the tail of a `given`/`when` block is the
@@ -699,7 +695,7 @@ impl Compiler {
                         self.pop_dynamic_scope_lexical(saved);
                         return;
                     }
-                    Stmt::Assign { name, expr, op, .. } => {
+                    Stmt::Assign { name, op, .. } => {
                         // As in `compile_when_tail_stmt_inner`, retain the
                         // complete bind lowering for a tail `:=`.  In
                         // particular, the two branches of an `if` inside a
@@ -720,10 +716,10 @@ impl Compiler {
                             self.pop_dynamic_scope_lexical(saved);
                             return;
                         }
-                        // $x = expr in block-final position: assign and return value
-                        self.compile_expr(expr);
-                        self.code.emit(OpCode::Dup);
-                        self.emit_set_named_var(name);
+                        // $x = expr in block-final position: assign, then read
+                        // the variable back, as `compile_when_tail_stmt_inner` does.
+                        self.compile_stmt(stmt);
+                        self.emit_tail_var_stmt_value(stmt, name, true);
                         self.pop_dynamic_scope_lexical(saved);
                         return;
                     }
