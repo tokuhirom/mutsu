@@ -27,28 +27,84 @@ role GLOBAL::CompUnit::Repository {
 }
 "#;
 
+/// rakudo's `CompUnit::Repository::Locally`: a repository rooted at a
+/// directory (`$.prefix`), one instance per class and absolute path, with the
+/// `Str`/`gist`/`raku`/`path-spec` spellings the built-in `FileSystem`
+/// repository answers (#21780). The private state is derived from `$!prefix`
+/// on first use rather than set by a `TWEAK`, which would clash with a
+/// composing class's own.
+const LOCALLY_ROLE_PRELUDE: &str = r#"
+role GLOBAL::CompUnit::Repository::Locally {
+    has IO::Path $.prefix;
+    has Str $!abspath;
+    has $!WHICH;
+    my %instances;
+    method new(Str:D :$prefix, *%rest) {
+        my $abspath = $*SPEC.rel2abs($prefix);
+        %instances{self.^name ~ '|' ~ $abspath} //= self.bless(:prefix($abspath.IO), |%rest)
+    }
+    method !abspath() { $!abspath //= $!prefix.absolute }
+    multi method Str(::?CLASS:D:) { self!abspath }
+    multi method gist(::?CLASS:D:) { self.path-spec }
+    multi method raku(::?CLASS:D:) { self.^name ~ '.new(prefix => ' ~ self!abspath.raku ~ ')' }
+    multi method WHICH(::?CLASS:D:) { $!WHICH //= ValueObjAt.new(self.^name ~ '|' ~ self!abspath) }
+    method path-spec() { self.short-id ~ '#' ~ self!abspath }
+    method source-file(Str $name --> IO::Path) { self.prefix.add($name) }
+    method id() { self.path-spec }
+    method short-id() { ... }
+}
+"#;
+
+/// rakudo's `CompUnit::Repository::Installable`: a repository that installs
+/// distributions. It does `CompUnit::Repository`, whose prelude is injected
+/// with it (#21780).
+const INSTALLABLE_ROLE_PRELUDE: &str = r#"
+role GLOBAL::CompUnit::Repository::Installable does CompUnit::Repository {
+    method install(|) { ... }
+    method can-install() { ... }
+    method installed(--> Iterable:D) { () }
+}
+"#;
+
 impl Interpreter {
     /// Prepend [`REPOSITORY_ROLE_PRELUDE`] to a program (or module) that
-    /// composes `CompUnit::Repository`. Skipped when the compunit declares
-    /// the role itself. Parsed once and cached.
+    /// composes `CompUnit::Repository` (or `::Installable`, which does it),
+    /// and the `::Locally` / `::Installable` preludes to one that composes
+    /// those. Each is skipped when the compunit declares that role itself.
+    /// Parsed once and cached.
     // Cost: O(n) in the source scan, n = source bytes; the parse is once per process.
     pub(super) fn inject_repository_role_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
-        if !source.contains_name("does CompUnit::Repository")
-            || source.contains_name("role CompUnit::Repository")
-        {
-            return;
-        }
         use std::sync::OnceLock;
         static REPOSITORY_ROLE_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
-        let prelude = REPOSITORY_ROLE_STMTS.get_or_init(|| {
-            crate::runtime::prelude_source::parse_prelude_source(REPOSITORY_ROLE_PRELUDE)
-                .map(|(s, _)| s)
-                .unwrap_or_default()
-        });
-        if prelude.is_empty() {
+        static LOCALLY_ROLE_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
+        static INSTALLABLE_ROLE_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
+        let wants = |role: &str| {
+            source.contains_name(&format!("does {role}"))
+                && !source.contains_name(&format!("role {role}"))
+        };
+        let installable = wants("CompUnit::Repository::Installable");
+        let locally = wants("CompUnit::Repository::Locally");
+        let repository = (installable || source.contains_name("does CompUnit::Repository"))
+            && !source.contains_name("role CompUnit::Repository");
+        let mut combined = Vec::new();
+        for (needed, cache, text) in [
+            (repository, &REPOSITORY_ROLE_STMTS, REPOSITORY_ROLE_PRELUDE),
+            (locally, &LOCALLY_ROLE_STMTS, LOCALLY_ROLE_PRELUDE),
+            (installable, &INSTALLABLE_ROLE_STMTS, INSTALLABLE_ROLE_PRELUDE),
+        ] {
+            if !needed {
+                continue;
+            }
+            let prelude = cache.get_or_init(|| {
+                crate::runtime::prelude_source::parse_prelude_source(text)
+                    .map(|(s, _)| s)
+                    .unwrap_or_default()
+            });
+            combined.extend(prelude.iter().cloned());
+        }
+        if combined.is_empty() {
             return;
         }
-        let mut combined = prelude.clone();
         combined.append(stmts);
         *stmts = combined;
     }
