@@ -1336,7 +1336,7 @@ impl Interpreter {
         // see the call, not the `Any` rows (ADR-11276 §9.60).
         if !skip_native
             && matches!(method, "map" | "grep" | "first")
-            && target_name.starts_with('@')
+            && (target_name.starts_with('@') || target_name.starts_with('%'))
         {
             skip_native = true;
         }
