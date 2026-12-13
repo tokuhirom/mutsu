@@ -832,6 +832,9 @@ fn is_closed(expr: &Expr) -> bool {
                                 .trim_start_matches(['@', '%', '&'])
                                 .starts_with(['^', ':'])))
                 }
+                // An array or hash placeholder as the block reads it
+                // (`@^a.elems`, named without its sigil).
+                NameKind::ArrayVar | NameKind::HashVar => !(self.1 > 0 && name.starts_with(['^', ':'])),
                 _ => true,
             };
         }
