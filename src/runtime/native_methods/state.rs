@@ -763,6 +763,13 @@ pub(crate) fn supplier_status(supplier_id: u64) -> (usize, bool, Option<Value>) 
     }
 }
 
+/// The last value a supplier emitted, if it emitted any.
+// Cost: O(1) plus the registry lock.
+pub(crate) fn supplier_last_emitted(supplier_id: u64) -> Option<Value> {
+    let map = supplier_state_map().lock().ok()?;
+    map.get(&supplier_id)?.last_emitted.clone()
+}
+
 /// A supplier's emitted values, done flag and quit reason.
 // Cost: O(n), n = values emitted so far (copied).
 pub(crate) fn supplier_snapshot(supplier_id: u64) -> (Vec<Value>, bool, Option<Value>) {

@@ -213,6 +213,17 @@ the dist's, and staggering worker start only to hide it would be a band-aid (mai
 2026-11-29, #19484)."""
 
 [[divergence]]
+dist = "panda"
+file = "t/installer.t"
+shape = { verdict = "fail", ok = 7, nok = 1, plan = 8, first_failure = "mutsu installed" }
+issue = 20156
+reason = """the test installs `testmodules/compiled__module`, which ships a prebuilt `lib/foo.moarvm`, \
+and checks for `lib/foo.{$*VM.precomp-ext}`. mutsu's precompilation target is `mutsu`, not \
+`moarvm` (D1 in docs/rakudo-divergences.md; user decisions 2026-09-25, #12829, and 2026-12-03, \
+#20156), so it looks for `lib/foo.mutsu`, which the fixture does not have. The installer itself \
+copies every file, as on rakudo."""
+
+[[divergence]]
 dist = "ParaSeq"
 file = "t/08-grep.rakutest"
 shape = { verdict = "timeout", ok = 0, nok = 0, first_failure = "SWEEP-TIMEOUT" }

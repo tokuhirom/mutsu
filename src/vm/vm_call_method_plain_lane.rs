@@ -76,7 +76,8 @@ impl Interpreter {
     ///
     /// Runs on every `CallMethodMut` on an instance receiver, including the
     /// ones that will miss; allocation-free for a call without arguments.
-    // Cost: O(a), a = arguments (one type-key intern each).
+    // Cost: O(a), a = arguments (one type-key intern each); O(n) in the class
+    // name for a receiver that is not a user class or mixin.
     pub(super) fn plain_method_lane_key(
         &mut self,
         target: &Value,
@@ -111,6 +112,19 @@ impl Interpreter {
             ValueView::Package(name) => (name, true),
             _ => return None,
         };
+        // The memo is written only for a class `note_plain_method_lane_reached`
+        // finds eligible: a user-declared class or a published mixin. For any
+        // other receiver (`Proxy.new`, `Int.new`, a built-in instance) the key
+        // can never hit, and building it was ~1.7k instructions per argument
+        // (#15688). Declining is always sound: the call takes the full path.
+        if !self
+            .types
+            .user_declared_classes
+            .contains(class_name.as_str())
+            && !self.types.published_mixins.may_hold(class_name.as_str())
+        {
+            return None;
+        }
         let mut arg_keys = std::mem::take(&mut self.caches.plain_method_lane_scratch);
         if !args.is_empty() && !self.plain_lane_arg_keys_into(args, &mut arg_keys) {
             arg_keys.clear();

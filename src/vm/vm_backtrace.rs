@@ -436,6 +436,9 @@ impl BacktraceCapture {
             frame_attrs.insert("package".to_string(), Value::str(frame.package.resolve()));
             frame_attrs.insert("is-method".to_string(), Value::truth(frame.is_method));
             frame_attrs.insert("is-submethod".to_string(), Value::truth(frame.is_submethod));
+            // An anonymous block's frame: its `.code` is a `Block`, not a
+            // `Routine` (#21860).
+            frame_attrs.insert("is-block".to_string(), Value::truth(is_anon_block));
             frame_attrs.insert(
                 "is-hidden".to_string(),
                 Value::truth(frame.is_hidden_from_backtrace),

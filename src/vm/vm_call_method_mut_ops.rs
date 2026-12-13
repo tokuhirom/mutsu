@@ -170,7 +170,7 @@ impl Interpreter {
             Err(callable) => {
                 // A code-object "name" is not an accessor read: drop any
                 // accessor-ref request so it cannot leak to a later dispatch.
-                self.accessor_ref_pending = false;
+                self.accessor_ref().set(false);
                 self.exec_dynamic_callable_method(
                     code,
                     callable,
@@ -525,7 +525,7 @@ impl Interpreter {
             && !instance_front_missed
             && modifier_idx.is_none()
             && !Self::quoting_matters(quoted, name.raw)
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && !crate::runtime::find_method_intercept::any_user_find_method()
             && let Some(val) = self.try_accessor_lane(name.sym)
         {
@@ -548,7 +548,7 @@ impl Interpreter {
             && modifier_idx.is_none()
             && !quoted
             && arg_sources_idx.is_none()
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && !self.registry().method_name_ever_wrapped(name.raw)
             && !Self::scalar_early_lane_skips(name.raw)
             && !crate::runtime::find_method_intercept::any_user_find_method()
@@ -584,7 +584,7 @@ impl Interpreter {
             && modifier_idx.is_none()
             && !quoted
             && arg_sources_idx.is_none()
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && let Some(result) = self.try_array_count_lane(name.raw, name.sym)
         {
             self.pending_call_arg_source_slots.clear();
@@ -597,7 +597,7 @@ impl Interpreter {
             && modifier_idx.is_none()
             && !quoted
             && arg_sources_idx.is_none()
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && let Some(result) = self.try_mop_reflection_lane(name.raw)
         {
             self.pending_call_arg_source_slots.clear();
@@ -658,7 +658,7 @@ impl Interpreter {
         }
         // Consume (and unconditionally clear) the accessor-ref marker: it is
         // emitted immediately before this opcode and scoped to this one dispatch.
-        let want_ref = std::mem::take(&mut self.accessor_ref_pending);
+        let want_ref = self.accessor_ref().take();
         crate::alloc_scope_named!(_sc_cmm_dec, "cmm:decode-sources");
         let decoded_sources = self.decode_arg_sources_shared(code, arg_sources_idx);
         crate::alloc_scope_end!(_sc_cmm_dec);
@@ -712,9 +712,7 @@ impl Interpreter {
         // does (`my uint8 @e; @e.push(1, 300, 2)` stores 1, 44, 2). Done here,
         // before the several push/append dispatch branches below, so every one
         // of them sees already-wrapped values.
-        let args = if matches!(method, "push" | "unshift" | "append" | "prepend")
-            && !args.is_empty()
-        {
+        let args = if crate::builtins::method_table::appends_elements(method) && !args.is_empty() {
             // A scalar-held container (`my $a := array[uint8].new`) keeps its
             // live value, element-type metadata included, in its local slot only;
             // `native_int_element_constraint` reads the slot of a declared local.
@@ -744,7 +742,7 @@ impl Interpreter {
         // on a variable bound to a MISSING entry (`my $e := f('x'); $e.push: 5`
         // with `sub f($k) is rw { %h{$k} }`) reads the slot's token itself to
         // autovivify the entry (`hash_entry_invocant`).
-        let target = if matches!(method, "push" | "append" | "unshift" | "prepend")
+        let target = if crate::builtins::method_table::appends_elements(method)
             && !target_name.is_empty()
             && let Some(held) = self.vivify_bound_entry_variable(code, target_name)
         {
@@ -1044,6 +1042,12 @@ impl Interpreter {
         // `self.bless(named...)` is nominated the same way for the bless lane
         // (`vm_bless_lane`), which installs where the chain reaches the
         // native `bless`.
+        // Settle the generation before nominating: the plain-method lane's
+        // gate below refreshes it, and a refresh clears the candidate, so a
+        // first call after a registry change would reach the tail without its
+        // nomination and never install the user-new lane once the plan memo
+        // answers every later call (#21617).
+        self.refresh_method_caches_for_generation();
         self.caches.ctor_lane_candidate =
             Self::ctor_lane_key(&target, &args, modifier, quoted, want_ref, method_sym)
                 .or_else(|| {
@@ -1586,7 +1590,7 @@ impl Interpreter {
                                 "native",
                             );
                             self.stack.push(
-                                if matches!(method, "push" | "append" | "prepend" | "unshift") {
+                                if crate::builtins::method_table::appends_elements(method) {
                                     updated_instance
                                 } else {
                                     result
@@ -1653,7 +1657,7 @@ impl Interpreter {
                         )
                         .or_else(|_| {
                             // Try non-mut dispatch for read-only methods
-                            self.vm_call_method_with_values(storage.clone(), method, vec![])
+                            self.try_compiled_method_or_interpret(storage.clone(), method, vec![])
                         })?;
                         // Read back the (potentially mutated) storage
                         if let Some(updated_storage) = self.env().get("__mutsu_array_tmp").cloned()

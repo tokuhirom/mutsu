@@ -38,7 +38,8 @@ impl RxProgram {
     /// atom the probe cannot stand in for: a composite class with a named
     /// item (`<+alpha -[x]>`) may fall back to a grammar token of that name,
     /// which depends on the package and reads the real subject past `pos`.
-    // Cost: O(1) after the first call for atom `i`; O(95) on it.
+    // Cost: O(1) after the first call for atom `i`; O(95) on it, or O(1) for
+    // a [`PureAtomKey`] atom another program of this thread already probed.
     fn ascii_set(&self, i: usize, interp: &mut Interpreter, pkg: Symbol) -> Option<u128> {
         *self.ascii[i].get_or_init(|| {
             let atom = &self.atoms[i];
@@ -52,19 +53,66 @@ impl RxProgram {
             if composite_has_named_item(atom) {
                 return None;
             }
-            for c in (0x09..0x7f).filter(|&c| fast_char(c)).filter_map(char::from_u32) {
-                match interp.match_consuming_atom(atom, &[c, ' '], 0, pkg, ic) {
-                    Some(1) => set |= 1u128 << (c as u32),
-                    None => {}
-                    // An atom that can consume more than the one character (a
-                    // case fold that expands) is not a yes/no set: leave it to
-                    // the full test.
-                    Some(_) => return None,
-                }
+            let key = PureAtomKey::of(atom, ic);
+            if let Some(key) = key
+                && let Some(known) = PURE_ATOM_SETS.with(|m| m.borrow().get(&key).copied())
+            {
+                return known;
             }
-            Some(set)
+            let probed = (|| {
+                for c in (0x09..0x7f).filter(|&c| fast_char(c)).filter_map(char::from_u32) {
+                    match interp.match_consuming_atom(atom, &[c, ' '], 0, pkg, ic) {
+                        Some(1) => set |= 1u128 << (c as u32),
+                        None => {}
+                        // An atom that can consume more than the one character
+                        // (a case fold that expands) is not a yes/no set: leave
+                        // it to the full test.
+                        Some(_) => return None,
+                    }
+                }
+                Some(set)
+            })();
+            if let Some(key) = key {
+                PURE_ATOM_SETS.with(|m| m.borrow_mut().insert(key, probed));
+            }
+            probed
         })
     }
+}
+
+/// An atom whose `match_consuming_atom` answer is a function of the atom and
+/// the `:ignorecase` flag alone: no package, interpreter state or class item
+/// list is consulted. Its probed set is therefore the same in every program,
+/// and [`PURE_ATOM_SETS`] keeps one probe per key instead of one per program
+/// (a grammar's first parse compiles hundreds of programs, and 98% of their
+/// consuming atoms are single literals; issue #17640).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum PureAtomKey {
+    Literal(char, bool),
+    Any(bool),
+    Newline(bool),
+    NotNewline(bool),
+}
+
+impl PureAtomKey {
+    fn of(atom: &RegexAtom, ic: bool) -> Option<Self> {
+        match atom {
+            RegexAtom::Literal(c) => Some(Self::Literal(*c, ic)),
+            RegexAtom::Any => Some(Self::Any(ic)),
+            RegexAtom::Newline => Some(Self::Newline(ic)),
+            RegexAtom::NotNewline => Some(Self::NotNewline(ic)),
+            _ => None,
+        }
+    }
+}
+
+thread_local! {
+    /// Probed ASCII sets of [`PureAtomKey`] atoms. The values are still the
+    /// answers of `match_consuming_atom` itself (ADR-0135 D4); only the
+    /// repeat probes are shared. Bounded by the distinct literal characters
+    /// the thread's regexes use, times two for `:ignorecase`.
+    static PURE_ATOM_SETS: std::cell::RefCell<std::collections::HashMap<PureAtomKey, Option<u128>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 /// Does `atom` hold a named class item, which `match_consuming_atom` may

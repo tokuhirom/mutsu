@@ -1195,7 +1195,7 @@ mod module_unit_sets;
 mod native_str_coercion;
 mod nqp_atomic_forms;
 mod nqp_cond_forms;
-mod nqp_container_test;
+pub(crate) mod nqp_container_test;
 pub(crate) mod nqp_forms;
 mod nqp_istype_site;
 mod nqp_lexical_forms;

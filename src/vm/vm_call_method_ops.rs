@@ -302,7 +302,7 @@ impl Interpreter {
     /// is not retro-bound).
     // Cost: O(1) for a one-step path, O(p) in the path length p when it writes.
     pub(super) fn hash_entry_invocant(method: &str, target: &Value) -> Value {
-        if matches!(method, "push" | "append" | "unshift" | "prepend") {
+        if crate::builtins::method_table::appends_elements(method) {
             // An earlier push through the same token already stored its Array.
             let stored = target.hash_entry_locate().and_then(|t| t.peek());
             let current = match &stored {
@@ -650,7 +650,7 @@ impl Interpreter {
         }
         // A recorded argument-less `.?name` miss (#17987). Only while no
         // accessor-ref marker is pending: this dispatch would consume it.
-        if !self.accessor_ref_pending
+        if !self.accessor_ref().get()
             && self.try_maybe_call_miss_lane(code, name.sym, arity, modifier_idx)
         {
             return Ok(());
@@ -722,7 +722,7 @@ impl Interpreter {
         let _region = crate::profile::enter(crate::profile::Region::MethodDispatch);
         // Consume (and unconditionally clear) the accessor-ref marker: it is
         // emitted immediately before this opcode and scoped to this one dispatch.
-        let want_ref = std::mem::take(&mut self.accessor_ref_pending);
+        let want_ref = self.accessor_ref().take();
         let decoded_sources = self.decode_arg_sources(code, arg_sources_idx);
         let method_raw = name.raw;
         let modifier = modifier_idx.map(|idx| Self::const_str(code, idx));
@@ -1029,7 +1029,7 @@ impl Interpreter {
         // reads `@x[0]` as the `Array[Int]` type object — pushing builds a fresh
         // typed `Array[Int]` whose elements are type-checked (so a later
         // `@x[0].push('foo')` still dies), and the result is written back to the slot.
-        if matches!(method, "push" | "append" | "unshift" | "prepend")
+        if crate::builtins::method_table::appends_elements(method)
             && target.is_package_value()
             && let ValueView::Package(type_name) = target.view()
             && let Some(result) = self.autoviv_typed_array_push(type_name.as_str(), &args)?

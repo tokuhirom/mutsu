@@ -15,8 +15,10 @@ sub stats(Str $code) {
     $err.lines.grep(*.contains('slow-path-sites:')).head // '';
 }
 
-# Stringifying a built-in instance takes the dispatcher twice (#19520).
-my $line = stats('my $s = ~Duration.new(0.5)');
+# Stringifying an instance of a user class with no `Str` takes the
+# dispatcher twice: `Stringy`, then `Mu.Stringy`'s `self.Str`. (A built-in
+# instance no longer does, #19520.)
+my $line = stats('class A { }; my $s = ~A.new');
 like $line, /'slow-path-sites: ' \d+ ' '/, 'the line is reported';
 like $line, /' src/' <-[\s:]>+ '.rs:' \d+ '/Stringy=1'/, 'a site names file:line/method=calls';
 like $line, /'/Str=1'/, 'the nested dispatch is its own entry';

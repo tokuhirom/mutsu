@@ -34,7 +34,7 @@ impl Interpreter {
             || modifier_idx.is_some()
             || quoted
             || arg_sources_idx.is_some()
-            || self.accessor_ref_pending
+            || self.accessor_ref().get()
             || !self.stack.last().is_some_and(|v| v.is_nil())
         {
             return Ok(false);

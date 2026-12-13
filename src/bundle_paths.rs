@@ -110,8 +110,38 @@ pub(crate) fn bundle_base() -> Option<std::path::PathBuf> {
             {
                 candidates.push(root.join("modules"));
             }
-            candidates.into_iter().find(|c| c.is_dir())
+            // Canonical, so a bundled module has one spelling: the module
+            // bytecode cache compares the unit's path, and the same file
+            // reached as `target/release/../../modules/...` and through a
+            // `use lib` of the checkout's `modules/` recompiled on every
+            // alternate load (#20092).
+            candidates
+                .into_iter()
+                .find(|c| c.is_dir())
+                .map(|c| std::fs::canonicalize(&c).unwrap_or(c))
         })
     };
     base.filter(|b| b.is_dir())
+}
+
+#[cfg(test)]
+mod tests {
+    /// The exe-relative bundle directory has one spelling, with no `..` in
+    /// it, so a bundled module's bytecode cache entry is not split between
+    /// spellings (#20092).
+    #[test]
+    fn exe_relative_bundle_base_is_canonical() {
+        if std::env::var_os("MUTSU_BUNDLE_DIR").is_some() {
+            return;
+        }
+        if let Some(base) = super::bundle_base() {
+            assert!(
+                !base
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir)),
+                "{}",
+                base.display()
+            );
+        }
+    }
 }
