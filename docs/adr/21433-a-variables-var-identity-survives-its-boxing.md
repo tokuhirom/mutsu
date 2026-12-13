@@ -1,6 +1,6 @@
 # ADR-21433: A variable's `.VAR` identity survives its boxing
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-14, by tokuhirom)
 - Related: ADR-0057 (`.VAR` reflection identity is the shared cell's
   address), ADR-0032 (container capture across closure boundaries), ADR-0025
   (captured scalar cells), #21433 (the carrier), #9237 (binding cells),
