@@ -4242,6 +4242,11 @@ impl Compiler {
                 .and_then(|c| c.as_str().map(str::to_owned));
             if let Some(tc) = tc {
                 self.code.note_declared_constraint(name, &tc);
+                let plain = crate::runtime::utils::is_known_type_constraint(&tc)
+                    && !tc
+                        .bytes()
+                        .any(|b| matches!(b, b':' | b'(' | b'[' | b'{' | b' '));
+                self.code.note_declared_constraint_text(name, tc_idx, plain);
             }
         }
         if hoisted {

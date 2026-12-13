@@ -7583,7 +7583,7 @@ pub(crate) struct CompiledCode {
     /// (`Compiler::declare_local`) — which is also why a name that collects two
     /// *different* constraints must poison rather than overwrite.
     pub(crate) pending_declared_constraints:
-        rustc_hash::FxHashMap<String, crate::binding_desc::DeclaredConstraint>,
+        rustc_hash::FxHashMap<String, crate::binding_desc::PendingDeclaredConstraint>,
     /// Maps local slot indices to persistent state keys for `state` variables.
     pub(crate) state_locals: Vec<(usize, Symbol)>,
     /// Maps local slot indices to qualified package names for `our` variables.
@@ -10568,6 +10568,20 @@ impl CompiledCode {
             && !self.needs_reflective_capture
     }
 
+    /// The constant-pool index of slot `idx`'s baked constraint text — see
+    /// [`crate::binding_desc::BindingDesc::local_constraint`]. `None` in a
+    /// chunk that looks lexicals up by a run-time name (`EVAL`, `::('$x')`,
+    /// a pseudo-package), which can redeclare or rebind the slot's variable
+    /// behind the bake.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn local_constraint(&self, idx: usize) -> Option<u32> {
+        if self.static_name_lookup || self.needs_reflective_capture {
+            return None;
+        }
+        self.binding_descs.get(idx)?.local_constraint
+    }
+
     /// Whether this chunk declares slot `idx`'s variable itself — see
     /// [`crate::binding_desc::BindingDesc::declared_here`]. `false` for a slot
     /// with no descriptor (a hand-built chunk).
@@ -10596,6 +10610,11 @@ impl CompiledCode {
         // an untyped slot, whatever its declaration said. Slots rebound this
         // way are final only now (`compute_free_vars` folds the closures').
         for &slot in &self.rebound_slots {
+            // A `:=` can bind the slot to another variable's container, whose
+            // constraint the record then follows (#14702's poison rule).
+            if let Some(desc) = self.binding_descs.get_mut(slot as usize) {
+                desc.local_constraint = None;
+            }
             if let Some(desc) = self.binding_descs.get_mut(slot as usize)
                 && !desc.flags.simple_scalar_local()
                 && desc.declared_constraint == crate::binding_desc::DeclaredConstraint::Untyped
@@ -10637,6 +10656,35 @@ impl CompiledCode {
         self.merge_declared_constraint(name, crate::binding_desc::DeclaredConstraint::classify(tc));
     }
 
+    /// Record the constraint text (constant `tc_idx`) a plain-scalar
+    /// declaration of `name` spells, for [`crate::binding_desc::BindingDesc::local_constraint`]:
+    /// a spelling the compiler did not find `plain` (a builtin type name with
+    /// no smiley, coercion or parameterization), or a second declaration
+    /// spelling another text, keeps the slot out of the bake (#14702).
+    pub(crate) fn note_declared_constraint_text(&mut self, name: &str, tc_idx: u32, plain: bool) {
+        use crate::binding_desc::DeclaredConstraintText;
+        let incoming = if plain {
+            DeclaredConstraintText::One(tc_idx)
+        } else {
+            DeclaredConstraintText::Conflicting
+        };
+        let entry = self
+            .pending_declared_constraints
+            .entry(name.to_string())
+            .or_default();
+        entry.text = match (entry.text, incoming) {
+            (DeclaredConstraintText::None, x) => x,
+            (DeclaredConstraintText::One(a), DeclaredConstraintText::One(b))
+                if a == b
+                    || self.constants.get(a as usize).and_then(|c| c.as_str())
+                        == self.constants.get(b as usize).and_then(|c| c.as_str()) =>
+            {
+                DeclaredConstraintText::One(a)
+            }
+            _ => DeclaredConstraintText::Conflicting,
+        };
+    }
+
     /// Record that this chunk declares `name` with no type constraint — see
     /// [`crate::binding_desc::DeclaredConstraint::Untyped`].
     pub(crate) fn note_untyped_declaration(&mut self, name: &str) {
@@ -10665,10 +10713,15 @@ impl CompiledCode {
         incoming: crate::binding_desc::DeclaredConstraint,
     ) {
         if let Some(cur) = self.pending_declared_constraints.get_mut(name) {
-            cur.merge(incoming);
+            cur.constraint.merge(incoming);
         } else {
-            self.pending_declared_constraints
-                .insert(name.to_string(), incoming);
+            self.pending_declared_constraints.insert(
+                name.to_string(),
+                crate::binding_desc::PendingDeclaredConstraint {
+                    constraint: incoming,
+                    ..Default::default()
+                },
+            );
         }
     }
 
@@ -10751,9 +10804,25 @@ impl CompiledCode {
         let pending = std::mem::take(&mut self.pending_declared_constraints);
         if !pending.is_empty() {
             for (desc, name) in self.binding_descs.iter_mut().zip(self.locals.iter()) {
-                if let Some(&c) = pending.get(name.as_str()) {
+                if let Some(&pd) = pending.get(name.as_str()) {
+                    let c = pd.constraint;
                     desc.declared_here = true;
                     if desc.flags.simple_scalar_local() {
+                        // Only a slot whose declarations all agree, with no
+                        // trait (`Conflicting`) and no untyped declaration
+                        // beside the typed ones, takes the text.
+                        if let crate::binding_desc::DeclaredConstraintText::One(tc_idx) = pd.text
+                            && matches!(
+                                c,
+                                crate::binding_desc::DeclaredConstraint::NonNative
+                                    | crate::binding_desc::DeclaredConstraint::NativeInt
+                                    | crate::binding_desc::DeclaredConstraint::NativeUint
+                                    | crate::binding_desc::DeclaredConstraint::NativeStr
+                                    | crate::binding_desc::DeclaredConstraint::NativeNum
+                            )
+                        {
+                            desc.local_constraint = Some(tc_idx);
+                        }
                         desc.declared_constraint = match c {
                             crate::binding_desc::DeclaredConstraint::Declared => {
                                 crate::binding_desc::DeclaredConstraint::Unrecorded
