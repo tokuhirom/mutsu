@@ -2047,8 +2047,15 @@ impl Interpreter {
                 // role at the end of its declaration; its `callsame` reaches the
                 // native role compose (#18081). A hoisted forward-reference shell is
                 // registered again in place, which composes it.
+                // The parse composed it already (#20911), running that
+                // `compose` then; the unit's registration does not run it again.
+                let parse_composed = self
+                    .dispatch
+                    .parse_composed_role_decls
+                    .contains_key(decl_id);
                 if has_user_compose
                     && !is_hoisted_shell
+                    && !parse_composed
                     && let Some((how, candidate)) = composed_by
                 {
                     let type_obj = Value::package(Symbol::intern(&candidate));
