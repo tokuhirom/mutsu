@@ -1951,8 +1951,12 @@ impl Interpreter {
                 .map(|r| r.deferred_custom_traits)
                 .unwrap_or_default();
 
-            // Dispatch custom `is` traits via trait_mod:<is> if defined
-            let has_trait_mod = self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
+            // Dispatch custom `is` traits via trait_mod:<is> if defined. A
+            // hoisted forward registration runs before the unit's lexicals
+            // exist and is registered again in place, so only the in-place
+            // registration runs them, once (#22071).
+            let has_trait_mod =
+                !pass.hoisted && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
             if has_trait_mod && (!custom_traits.is_empty() || !role_deferred.is_empty()) {
                 let type_obj = Value::package(Symbol::intern(&qualified_name));
                 for (trait_name, trait_arg) in custom_traits {
