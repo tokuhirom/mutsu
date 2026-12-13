@@ -24,4 +24,4 @@ pub(crate) mod regex_plan_replay;
 /// The names the parser modules reach through `use super::*`.
 pub(crate) use crate::regex_syntax::types::*;
 pub(crate) use crate::symbol::Symbol;
-pub(crate) use crate::value::{RuntimeError, Value, ValueMap, ValueView};
+pub(crate) use crate::value::{ArrayData, RuntimeError, Value, ValueMap, ValueView};

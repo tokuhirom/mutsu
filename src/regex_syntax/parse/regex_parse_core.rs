@@ -4,10 +4,10 @@ use super::regex_parser::RegexParser;
 use super::*;
 use crate::regex_syntax::code_interp::{code_interp_close, dq_code_interp_atom};
 
-pub(crate) use crate::regex_assertion_scan::scan_angle_assertion_consumed;
-use crate::regex_assertion_scan::{AngleBodyScan, scan_angle_assertion_body};
+pub(crate) use crate::regex_syntax::assertion_scan::scan_angle_assertion_consumed;
+use crate::regex_syntax::assertion_scan::{AngleBodyScan, scan_angle_assertion_body};
 
-use crate::regex_assertion_scan::{read_code_block_body, scan_code_assertion_body};
+use crate::regex_syntax::assertion_scan::{read_code_block_body, scan_code_assertion_body};
 
 /// True when `s` (the text after the `?`/`!` prefix of a `<?…>` / `<!…>`
 /// assertion) names a subrule that a general zero-width lookahead can wrap: an
@@ -509,9 +509,9 @@ impl RegexParser<'_> {
             .deref_container();
         let elements = match value.view() {
             ValueView::Array(arr, _) => arr.as_ref().clone(),
-            ValueView::Seq(items) => crate::value::ArrayData::new(items.to_vec()),
-            ValueView::Slip(items) => crate::value::ArrayData::new(items.to_vec()),
-            _ => crate::value::ArrayData::new(vec![value.clone()]),
+            ValueView::Seq(items) => ArrayData::new(items.to_vec()),
+            ValueView::Slip(items) => ArrayData::new(items.to_vec()),
+            _ => ArrayData::new(vec![value.clone()]),
         };
         let mut alt_patterns = Vec::new();
         for elt in &elements {
