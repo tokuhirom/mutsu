@@ -166,6 +166,55 @@ impl Interpreter {
         Some((class, ty, MemoCheck::Matches))
     }
 
+    /// The type half of the memo key for a routine's resolved return type
+    /// `spec`, read in the routine's own scope once per registry generation
+    /// (ADR-21102 §2.3), and whether it applies only to a plain instance (a
+    /// parameterization, as [`Self::type_matches_memo_key`] admits it).
+    /// `None` when the memo refuses the spec.
+    // Cost: as `type_matches_memo_key`'s type half.
+    pub(crate) fn return_spec_memo_type(&mut self, spec: &str) -> Option<(Symbol, bool)> {
+        let ty = Symbol::intern(spec);
+        if self.nominal_memo_type_admitted(ty, true) {
+            return Some((ty, false));
+        }
+        self.parameterized_memo_type_key(ty).map(|key| (key, true))
+    }
+
+    /// [`Self::type_matches_value_checked`] for a routine's return check with
+    /// the memo key's type half `memo` computed ahead
+    /// ([`Self::return_spec_memo_type`]): the scope reads that
+    /// `type_matches_memo_key` would repeat on every call are skipped. A
+    /// receiver the memo does not admit takes the ordinary check.
+    // Cost: O(1) expected on a memo hit; else as `type_matches_value_checked`.
+    pub(crate) fn return_type_matches_keyed(
+        &mut self,
+        constraint: &str,
+        value: &Value,
+        memo: (Symbol, bool),
+    ) -> Result<bool, RuntimeError> {
+        let (ty, instance_only) = memo;
+        // The rows `type_matches_value_why` answers before its memo.
+        if matches!(constraint, "Mu" | "Any")
+            || (instance_only && !matches!(value.view(), ValueView::Instance { .. }))
+        {
+            return self.type_matches_value_checked(constraint, value);
+        }
+        if let Some(answer) = self.configured_class_type_check(constraint, value) {
+            return Ok(answer);
+        }
+        let Some(class) = self.memo_receiver_key(value) else {
+            return self.type_matches_value_checked(constraint, value);
+        };
+        let mut why = None;
+        let matched = self.memoized_instance_type_check((class, ty, MemoCheck::Matches), |vm| {
+            vm.type_matches_value_why_uncached(constraint, value, &mut why)
+        });
+        match why {
+            Some(e) if !matched => Err(*e),
+            _ => Ok(matched),
+        }
+    }
+
     /// Whether `value` is an instance of a user class, or a type object,
     /// whose MRO reaches the core `Any`, memoized per class (per type) for one
     /// registry write generation. `false` also when the memo does not apply

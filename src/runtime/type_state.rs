@@ -295,6 +295,9 @@ pub(crate) struct TypeState {
     pub(crate) squish_iterator_meta: HashMap<usize, SquishIteratorMeta>,
     /// Metadata for custom types created by Metamodel::Primitives.create_type.
     pub(crate) custom_type_data: HashMap<u64, CustomTypeData>,
+    /// Types whose finalization `Metamodel::Primitives.configure_destroy($type,
+    /// 0)` turned off: their instances' `DESTROY` is not run.
+    pub(crate) finalize_disabled: HashSet<crate::symbol::Symbol>,
     /// `configure_type_checking` on a declared class, keyed by class name.
     pub(crate) class_type_checks: HashMap<String, super::class_type_check::ClassTypeCheck>,
     /// Rebless mapping: instance_id -> new HOW value.
@@ -391,6 +394,7 @@ impl TypeState {
             default_role_parametrizations: HashMap::new(),
             squish_iterator_meta: HashMap::new(),
             custom_type_data: HashMap::new(),
+            finalize_disabled: HashSet::new(),
             class_type_checks: HashMap::new(),
             rebless_map: HashMap::new(),
             published_mixins: Default::default(),
@@ -482,6 +486,7 @@ impl TypeState {
             default_role_parametrizations: HashMap::new(),
             squish_iterator_meta: HashMap::new(),
             custom_type_data: self.custom_type_data.clone(),
+            finalize_disabled: self.finalize_disabled.clone(),
             class_type_checks: self.class_type_checks.clone(),
             rebless_map: self.rebless_map.clone(),
             published_mixins: Arc::clone(&self.published_mixins),

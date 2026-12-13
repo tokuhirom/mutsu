@@ -16,6 +16,7 @@ pub(crate) mod grapheme;
 pub(crate) mod host;
 pub(crate) mod ltm_split;
 pub(crate) mod parse_state;
+pub(crate) mod plan_inputs;
 pub(crate) mod qq_scan;
 pub(crate) mod rule_params;
 pub(crate) mod types;

@@ -137,20 +137,11 @@ impl Interpreter {
                         }
                     }
                     SupplyDrivePolicy::React => {
-                        if sub.is_lines {
-                            let chunk = value.to_string_value();
-                            sub.line_buffer.push_str(&chunk);
-                            while let Some(pos) = sub.line_buffer.find('\n') {
-                                let line = sub.line_buffer[..pos].to_string();
-                                sub.line_buffer = sub.line_buffer[pos + 1..].to_string();
-                                if self.run_react_consumer(sub, Value::str(line))? {
-                                    return Ok(ReceiverFlow::EndReact);
-                                }
-                                if sub.done {
-                                    break;
-                                }
-                            }
-                        } else if self.run_react_consumer(sub, value)? {
+                        // The shared emit dispatch: `.lines` splitting and a
+                        // `.head(N)` limit (`Supply.interval(...).head(2)` is
+                        // a receiver source too, #21769) apply as on the
+                        // supplier path.
+                        if self.dispatch_emit_event(sub, value)? {
                             return Ok(ReceiverFlow::EndReact);
                         }
                     }

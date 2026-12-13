@@ -190,6 +190,30 @@ impl Interpreter {
         let Some(def) = self.resolve_method(&class_name, method, method_args, target)? else {
             return Ok(false);
         };
+        // A `handles` forwarder answers what the delegate's method answers:
+        // ask the delegate (`has HTTP::Headers $.headers handles <header>`,
+        // whose `header` is `is rw` and returns a Proxy). Smack's response
+        // headers are written as `$self.header($field, :quiet) = $value`.
+        if let Some((attr_var, target_method)) = &def.delegation {
+            if attr_var.starts_with('&') {
+                return Ok(false);
+            }
+            let attr_key = attr_var.trim_start_matches('.').trim_start_matches('!');
+            let delegate = match target.view() {
+                ValueView::Instance { attributes, .. } => {
+                    attributes.as_map().get(attr_key).cloned()
+                }
+                _ => None,
+            };
+            let Some(delegate) = delegate else {
+                return Ok(false);
+            };
+            let delegate = Self::unwrap_lvalue_invocant(&delegate.deref_container());
+            if !matches!(delegate.view(), ValueView::Instance { .. }) {
+                return Ok(false);
+            }
+            return self.method_lvalue_returns_container(&delegate, target_method, method_args);
+        }
         Ok(Self::method_is_rw_capable(&def) && Self::rw_method_attribute_target(&def.body).is_none())
     }
 
