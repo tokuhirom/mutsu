@@ -104,7 +104,7 @@ pub(crate) use collections::{
 };
 pub(crate) use ctors_mop::attribute::attribute_package;
 pub(crate) use ctors_mop::identity_where;
-pub(crate) use instances::archetypes::make as instances_archetypes;
+pub(crate) use instances::archetypes::shared_how as shared_how_archetypes;
 pub(crate) use instances::hyper_seq::answers_as_itself as hyper_seq_answers_as_itself;
 pub(crate) use instances::hyper_seq::owners_of as hyper_seq_owners_of;
 #[cfg(test)]
