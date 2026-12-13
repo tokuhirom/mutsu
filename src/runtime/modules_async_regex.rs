@@ -33,6 +33,7 @@ pub(crate) mod regex_parse;
 mod regex_parse_charclass;
 mod regex_parse_charclass_alts;
 mod regex_parse_charclass_union;
+mod regex_bare_subrule_scan;
 mod regex_code_block_scan;
 pub(crate) mod regex_parse_core;
 pub(crate) mod regex_parser;
