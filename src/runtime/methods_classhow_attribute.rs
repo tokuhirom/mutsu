@@ -425,13 +425,14 @@ impl Interpreter {
     pub(crate) fn make_trait_attribute_object(
         &self,
         attr_name: &str,
-        sigil: char,
-        is_public: bool,
         owner: &str,
-        type_constraint: Option<&str>,
-        smiley: Option<&str>,
-        is_rw: bool,
+        decl: &crate::opcode::CompiledAttrDecl,
     ) -> Value {
+        let sigil = decl.sigil;
+        let is_public = decl.is_public;
+        let is_rw = decl.is_rw;
+        let type_constraint = decl.type_constraint.as_deref();
+        let smiley = decl.type_smiley.as_deref();
         let full_name = format!("{}!{}", sigil, attr_name);
         // Same owner-chain resolution as `make_attribute_object`: a nested
         // class's short name must resolve to its qualified registration.
@@ -627,9 +628,7 @@ impl Interpreter {
         owner: &str,
         pending_composes: &mut Vec<PendingAttrCompose>,
     ) -> Result<AttrCoreTraitEffects, RuntimeError> {
-        let sigil = decl.sigil;
         let is_public = decl.is_public;
-        let type_constraint = decl.type_constraint.as_deref();
         for (kind, trait_name, trait_arg) in &decl.unknown_traits {
             // `has $.x does Foo` — record the role so construction mixes it into
             // the attribute's value (its container does the role). Not a
@@ -682,15 +681,7 @@ impl Interpreter {
                 {
                     existing
                 } else {
-                    let fresh = self.make_trait_attribute_object(
-                        attr_name_str,
-                        sigil,
-                        is_public,
-                        owner,
-                        type_constraint,
-                        decl.type_smiley.as_deref(),
-                        decl.is_rw,
-                    );
+                    let fresh = self.make_trait_attribute_object(attr_name_str, owner, decl);
                     self.registry_mut()
                         .class_attribute_trait_objects
                         .insert(attr_key, fresh.clone());
