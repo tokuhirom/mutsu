@@ -38,8 +38,10 @@ impl Interpreter {
     ///   writeback), and a plain one takes over its type constraint;
     /// * a `ContainerRef` / `HashEntryRef` cell is a writable location an
     ///   `is raw` parameter binds as such;
-    /// * a `Junction`, a type object or an instance may fail the implicit
-    ///   `Any` check (`Mu`, a class that `is Mu`), whose error is the binder's.
+    /// * a `Junction` binds whole to a block's `Mu` parameter but autothreads
+    ///   a routine's; a type object or an instance binds only when the
+    ///   parameter has no implicit `Any` check or the value passes it (`Mu`,
+    ///   a class that `is Mu`, fail it, and the error is the binder's).
     ///
     /// For what is left, each parameter's binding is exactly the general
     /// binder's: the value with its precomputed itemization, a `&`-sigiled
@@ -53,8 +55,16 @@ impl Interpreter {
         params: &[LightDefParam],
         args: &[Value],
     ) -> bool {
-        if args.len() != params.len() || !args.iter().all(light_def_arg_is_plain_value) {
+        if args.len() != params.len() {
             return false;
+        }
+        for (param, arg) in params.iter().zip(args) {
+            if !light_def_arg_is_plain_value(arg)
+                && !(light_def_arg_is_object(arg)
+                    && (!param.implicit_any() || self.light_arg_is_any(arg)))
+            {
+                return false;
+            }
         }
         if self.pending_call_arg_sources().is_some_and(|sources| {
             sources.len() == args.len() && sources.iter().any(Option::is_some)
@@ -105,6 +115,21 @@ impl Interpreter {
         }
         true
     }
+}
+
+/// Whether an argument is an instance or a type object that is not a
+/// caller variable. It binds to a light def parameter as a plain value does
+/// once the parameter's implicit `Any` check, if it has one
+/// ([`LightDefParam::implicit_any`]), admits it: a block parameter defaults
+/// to `Mu` and a declared `Mu $x` checks nothing, so a method's `self`
+/// handed to a pointy block (`-> $obj, $v { ... }`) binds here (#18267).
+// Cost: O(1).
+pub(super) fn light_def_arg_is_object(arg: &Value) -> bool {
+    !arg.is_varref()
+        && matches!(
+            arg.view(),
+            ValueView::Instance { .. } | ValueView::Package(_)
+        )
 }
 
 /// Whether an argument is a plain value that binds to an untyped `$`

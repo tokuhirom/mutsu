@@ -166,6 +166,10 @@ pub(crate) struct LightDefParam {
     /// so the only thing the general binder does for it beyond an untyped
     /// parameter is record the `Mu` container constraint.
     mu_typed: bool,
+    /// An untyped routine parameter: the general binder checks its argument
+    /// against the implicit `Any`. A block parameter defaults to `Mu` and is
+    /// not checked, as is a declared `Mu $x`.
+    implicit_any: bool,
 }
 
 /// The [`LightDefParam`]s of `param_defs`, or `None` when the light bind may
@@ -195,6 +199,10 @@ impl LightDefParam {
 
     pub(crate) fn mu_typed(&self) -> bool {
         self.mu_typed
+    }
+
+    pub(crate) fn implicit_any(&self) -> bool {
+        self.implicit_any
     }
 }
 
@@ -229,6 +237,7 @@ fn light_def_param(pd: &ParamDef) -> Option<LightDefParam> {
             ReadonlyKind::Alias
         },
         mu_typed,
+        implicit_any: !mu_typed && !pd.block_param,
     })
 }
 
