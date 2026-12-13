@@ -626,7 +626,10 @@ impl Interpreter {
                             .collect();
                         let mut indices = junction_indices;
                         self.retain_indices_no_owner_candidate_takes_whole(
-                            &roles, method, args, &mut indices,
+                            &roles,
+                            method,
+                            args,
+                            &mut indices,
                         );
                         indices
                     }
@@ -714,8 +717,11 @@ impl Interpreter {
         if indices.is_empty() {
             return;
         }
-        let owners: Vec<String> =
-            self.class_mro(class_name).iter().map(|cn| cn.resolve()).collect();
+        let owners: Vec<String> = self
+            .class_mro(class_name)
+            .iter()
+            .map(|cn| cn.resolve())
+            .collect();
         self.retain_indices_no_owner_candidate_takes_whole(&owners, method, args, indices);
     }
 

@@ -208,7 +208,9 @@ impl Interpreter {
         if decontainerized || vm_receiver_classify::answers_without_fetch(method) {
             return false;
         }
-        !subclass.as_ref().is_some_and(|(_, attrs)| attrs.as_map().contains_key(method))
+        !subclass
+            .as_ref()
+            .is_some_and(|(_, attrs)| attrs.as_map().contains_key(method))
     }
 
     /// The answer of `Nil`'s own method `method` (its rows, `nil_own.rs`), or
