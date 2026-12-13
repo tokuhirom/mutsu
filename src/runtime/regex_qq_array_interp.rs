@@ -7,7 +7,7 @@
 use super::*;
 use crate::meta_ns::MetaNs;
 use std::cell::Cell;
-pub(crate) use crate::regex_syntax::qq_scan::{REGEX_QQ_FALLBACK_PARSE, in_regex_qq_fallback_parse, regex_qq_interp_body};
+pub(crate) use crate::regex_syntax::qq_scan::{REGEX_QQ_FALLBACK_PARSE, in_regex_qq_fallback_parse};
 
 impl Interpreter {
     /// Handle the `@` at `chars[at]` (inside a double-quoted regex literal),

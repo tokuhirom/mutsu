@@ -15,6 +15,7 @@ pub(crate) mod derived;
 pub(crate) mod grapheme;
 pub(crate) mod host;
 pub(crate) mod ltm_split;
+pub(crate) mod parse;
 pub(crate) mod parse_state;
 pub(crate) mod qq_scan;
 pub(crate) mod rule_params;

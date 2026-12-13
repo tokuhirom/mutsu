@@ -18,7 +18,7 @@
 //! positional axis (`regex_caps::settle_numbered_captures`). A level with no
 //! numbered alias is left alone and keeps the dynamic numbering.
 
-use crate::runtime::regex_types::{RegexAtom, RegexPattern, RegexToken};
+use crate::regex_syntax::types::{RegexAtom, RegexPattern, RegexToken};
 use std::cell::Cell;
 
 thread_local! {

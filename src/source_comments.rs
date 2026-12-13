@@ -346,6 +346,19 @@ pub(crate) fn matching_bracket(c: char) -> Option<char> {
     }
 }
 
+/// Skip a bracketed comment — ``#`{ ... }`` or a declarator block `#|{ ... }`
+/// / `#={ ... }` — returning the input after it, or `None` when `input` does
+/// not start with one that closes. Rakudo's regex whitespace is the main
+/// language's `ws`, so the regex scanners skip comments with this too.
+// Cost: O(n), n = length of the comment.
+pub(crate) fn skip_bracketed_comment(input: &str) -> Option<&str> {
+    if !(input.starts_with("#`") || input.starts_with("#|") || input.starts_with("#=")) {
+        return None;
+    }
+    let span = bracketed_comment_len(input.chars())?;
+    input.get(span.bytes..)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

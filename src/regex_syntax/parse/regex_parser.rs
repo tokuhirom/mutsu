@@ -1,5 +1,5 @@
 //! [`RegexParser`]: the structural regex parser, as a value of its own rather
-//! than methods of [`Interpreter`].
+//! than methods of `Interpreter`.
 //!
 //! A regex source is parsed in one of two modes ([`RegexParseMode`]). `Match`
 //! parses a pattern the running program is about to match with, and reads the
@@ -18,7 +18,6 @@
 //!
 //! [`RegexParseMode`]: super::regex_parse::RegexParseMode
 
-use super::Interpreter;
 use crate::regex_syntax::host::RegexParseHost;
 
 /// See the module docs.
@@ -39,7 +38,7 @@ impl<'a> RegexParser<'a> {
     /// The running interpreter, or `None` while validating at parse time.
     // Cost: O(1).
     #[inline]
-    pub(super) fn rt(&self) -> Option<&'a dyn RegexParseHost> {
+    pub(crate) fn rt(&self) -> Option<&'a dyn RegexParseHost> {
         self.rt
     }
 
@@ -50,7 +49,7 @@ impl<'a> RegexParser<'a> {
 
     /// The current package's symbol; `GLOBAL` without a runtime.
     // Cost: O(1).
-    pub(super) fn package_sym(&self) -> crate::symbol::Symbol {
+    pub(crate) fn package_sym(&self) -> crate::symbol::Symbol {
         self.rt.map_or_else(
             || crate::symbol::Symbol::intern("GLOBAL"),
             |rt| rt.current_package_sym(),
@@ -60,16 +59,15 @@ impl<'a> RegexParser<'a> {
     /// Whether the current package is a grammar (or class) that defines its
     /// own token/rule/regex `name`.
     // Cost: O(|name|) expected, a token-table probe.
-    pub(super) fn grammar_defines_token(&self, name: &str) -> bool {
-        self.rt.is_some_and(|rt| {
-            !rt.current_package().is_empty() && rt.defines_token(name)
-        })
+    pub(crate) fn grammar_defines_token(&self, name: &str) -> bool {
+        self.rt
+            .is_some_and(|rt| !rt.current_package().is_empty() && rt.defines_token(name))
     }
 
     /// [`Self::grammar_defines_token`], also counting a `proto` token of that
     /// name in the current package.
     // Cost: O(|name|) expected, two table probes.
-    pub(super) fn grammar_defines_token_or_proto(&self, name: &str) -> bool {
+    pub(crate) fn grammar_defines_token_or_proto(&self, name: &str) -> bool {
         self.rt.is_some_and(|rt| {
             let pkg = rt.current_package();
             !pkg.is_empty()
@@ -81,33 +79,11 @@ impl<'a> RegexParser<'a> {
     /// Whether a token `name` of a package other than `GLOBAL` replaces the
     /// built-in character class of that name.
     // Cost: O(|name|) expected, a token-table probe.
-    pub(super) fn grammar_overrides_builtin(&self, name: &str) -> bool {
+    pub(crate) fn grammar_overrides_builtin(&self, name: &str) -> bool {
         self.rt.is_some_and(|rt| {
             !crate::qualified::is_global_package(crate::symbol::Symbol::intern(
                 &rt.current_package(),
             )) && rt.defines_token(name)
         })
-    }
-}
-
-/// The structural parse's entry points, as the running interpreter reaches
-/// them: each parses with this interpreter as the runtime.
-impl Interpreter {
-    // Cost: as `RegexParser::parse_regex_uncached`.
-    pub(super) fn parse_regex_uncached(
-        &self,
-        pattern: &str,
-        mode: super::regex_parse::RegexParseMode,
-    ) -> Option<crate::runtime::RegexPattern> {
-        RegexParser::new(Some(self)).parse_regex_uncached(pattern, mode)
-    }
-
-    // Cost: as `RegexParser::parse_regex_uncached_interpolated`.
-    pub(super) fn parse_regex_uncached_interpolated(
-        &self,
-        interpolated: &str,
-        mode: super::regex_parse::RegexParseMode,
-    ) -> Option<crate::runtime::RegexPattern> {
-        RegexParser::new(Some(self)).parse_regex_uncached_interpolated(interpolated, mode)
     }
 }

@@ -21,7 +21,7 @@ use super::ClassItem;
 
 /// Tally of the alternatives a `[...]` enumeration compiles to in Rakudo.
 #[derive(Default)]
-pub(super) struct CharClassAltTally {
+pub(crate) struct CharClassAltTally {
     /// Entries that each become an alternative of their own.
     separate: usize,
     /// Whether any entry lands in the shared `enumcharlist` alternative.
@@ -30,18 +30,18 @@ pub(super) struct CharClassAltTally {
 
 impl CharClassAltTally {
     /// A plain entry, folded into the shared `enumcharlist`.
-    pub(super) fn plain(&mut self) {
+    pub(crate) fn plain(&mut self) {
         self.merged = true;
     }
 
     /// An entry Rakudo compiles as its own alternative.
-    pub(super) fn separate(&mut self) {
+    pub(crate) fn separate(&mut self) {
         self.separate += 1;
     }
 
     /// A class escape item: `\h` and `\v` are plain enumerations, every other
     /// escape item (`\d`, `\W`, `\N`, ...) is a separate alternative.
-    pub(super) fn escape_item(&mut self, item: &ClassItem) {
+    pub(crate) fn escape_item(&mut self, item: &ClassItem) {
         match item {
             ClassItem::HorizSpace | ClassItem::VertSpace => self.plain(),
             _ => self.separate(),
@@ -50,7 +50,7 @@ impl CharClassAltTally {
 
     /// True when a negated class with these entries terminates the
     /// declarative LTM prefix (two or more alternatives).
-    pub(super) fn negation_terminates_ltm(&self) -> bool {
+    pub(crate) fn negation_terminates_ltm(&self) -> bool {
         self.separate + usize::from(self.merged) >= 2
     }
 }

@@ -8,16 +8,16 @@
 //! consume the whole cluster. This pass restores that view before the pattern
 //! is handed to the matcher.
 
-use super::regex_types::{RegexAtom, RegexQuant, RegexToken};
-use unicode_normalization::UnicodeNormalization;
 use crate::grapheme_break::UnicodeSegmentation;
+use crate::regex_syntax::types::{RegexAtom, RegexQuant, RegexToken};
+use unicode_normalization::UnicodeNormalization;
 
 /// Split `text` into one atom per grapheme cluster: a cluster of a single
 /// codepoint stays a [`RegexAtom::Literal`], a longer one becomes a
 /// [`RegexAtom::LiteralGrapheme`]. Every lowering that turns literal *text*
 /// into literal *atoms* goes through here, so `/क्ष/`, `/'क्ष'/` and the
 /// source-tree fast path all agree that the cluster is one atom.
-pub(super) fn literal_grapheme_atoms(text: &str) -> Vec<RegexAtom> {
+pub(crate) fn literal_grapheme_atoms(text: &str) -> Vec<RegexAtom> {
     text.graphemes(true)
         .map(|g| {
             let mut chars = g.chars();
@@ -54,7 +54,7 @@ pub(super) fn literal_grapheme_atoms(text: &str) -> Vec<RegexAtom> {
 /// any base character before a combining mark, and `\r` before `\n`. Every
 /// other codepoint is its own cluster whatever follows it, so a run without one
 /// of these needs no re-joining at all.
-pub(super) fn can_start_a_longer_grapheme(c: char) -> bool {
+pub(crate) fn can_start_a_longer_grapheme(c: char) -> bool {
     c == '\r' || unicode_normalization::char::is_combining_mark(c)
 }
 
@@ -103,7 +103,7 @@ fn plain_newline_token(token: &RegexToken) -> bool {
 /// — every ASCII pattern — is passed through untouched, so this costs one
 /// segmentation pass and changes nothing for the overwhelming majority of
 /// patterns.
-pub(super) fn merge_grapheme_literal_tokens(
+pub(crate) fn merge_grapheme_literal_tokens(
     tokens: Vec<RegexToken>,
     ws_barriers: &[usize],
 ) -> Vec<RegexToken> {

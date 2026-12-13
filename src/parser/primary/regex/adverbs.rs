@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::parser::helpers::skip_balanced_parens;
 use crate::parser::parse_result::{PError, PResult};
-use crate::runtime::regex_parse::validate_regex_structurally;
+use crate::regex_syntax::parse::regex_parse::validate_regex_structurally;
 use crate::symbol::Symbol;
 use crate::value::Value;
 

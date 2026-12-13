@@ -509,13 +509,6 @@ impl Interpreter {
         crate::regex_named_lookup::parse_named_regex_lookup_spec(name)
     }
 
-    /// Is the right-hand side of a `<name=…>` alias an interpolation — a
-    /// scalar (`$var`, `$*dyn`) or a `{ … }` code block — rather than a rule
-    /// name? Such a target names no rule, so the alias is its only capture.
-    pub(crate) fn is_interpolated_alias_target(rhs: &str) -> bool {
-        crate::regex_named_lookup::is_interpolated_alias_target(rhs)
-    }
-
     pub(super) fn make_regex_eval_env(&self, caps: &RegexCaptures) -> Env {
         let mut env = self.env.clone();
         for (key, value) in Self::regex_capture_env_entries(caps) {

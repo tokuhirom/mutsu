@@ -3,14 +3,14 @@
 //! right (`([a] - [b]) + [c]`). Both become an alternation of their parts,
 //! each guarded by the subtractions that follow.
 
-use super::*;
 use super::regex_parser::RegexParser;
+use super::*;
 
 impl RegexParser<'_> {
     /// `-[lead] + [pos] - [rest]`: every character except `lead`, united with
     /// `pos`, minus `rest`. Desugared to `[ <-[lead]> | <[pos]> ]`, each branch
     /// guarded by `<!before <[rest]>>` when a later subtraction exists.
-    pub(super) fn union_with_negated_lead(
+    pub(crate) fn union_with_negated_lead(
         lead: Vec<ClassItem>,
         positive: Vec<ClassItem>,
         rest: Vec<ClassItem>,
@@ -26,35 +26,37 @@ impl RegexParser<'_> {
     /// `rest`: `[ first | <[positive]> ]`, each branch guarded by
     /// `<!before <[rest]>>` when `rest` has items.
     // Cost: O(|positive| + |rest|) to build.
-    pub(super) fn union_alternation(
+    pub(crate) fn union_alternation(
         first: RegexAtom,
         positive: Vec<ClassItem>,
         rest: Vec<ClassItem>,
     ) -> RegexAtom {
-        let pattern = |tokens: Vec<RegexAtom>| RegexPattern::from_syntax(RegexPatternSyntax {
-            tokens: tokens
-                .into_iter()
-                .map(|atom| RegexToken {
-                    atom,
-                    quant: RegexQuant::One,
-                    named_capture: None,
-                    secondary_named_capture: None,
-                    hash_capture: None,
-                    force_list_capture: false,
-                    ratchet: false,
-                    frugal: false,
-                    separator: None,
-                    from_runtime_interpolation: false,
-                    subrule_call_capture: false,
-                    sym_literal_capture: false,
-                })
-                .collect(),
-            anchor_start: false,
-            anchor_end: false,
-            ignore_case: false,
-            ignore_mark: false,
-            exact_mark: false,
-        });
+        let pattern = |tokens: Vec<RegexAtom>| {
+            RegexPattern::from_syntax(RegexPatternSyntax {
+                tokens: tokens
+                    .into_iter()
+                    .map(|atom| RegexToken {
+                        atom,
+                        quant: RegexQuant::One,
+                        named_capture: None,
+                        secondary_named_capture: None,
+                        hash_capture: None,
+                        force_list_capture: false,
+                        ratchet: false,
+                        frugal: false,
+                        separator: None,
+                        from_runtime_interpolation: false,
+                        subrule_call_capture: false,
+                        sym_literal_capture: false,
+                    })
+                    .collect(),
+                anchor_start: false,
+                anchor_end: false,
+                ignore_case: false,
+                ignore_mark: false,
+                exact_mark: false,
+            })
+        };
         let guard = (!rest.is_empty()).then(|| RegexAtom::Lookaround {
             pattern: pattern(vec![RegexAtom::CompositeClass {
                 positive: rest,

@@ -73,7 +73,33 @@ impl RegexParseHost for Interpreter {
         Interpreter::monkey_see_no_eval(self)
     }
 
+    fn interpolate_assertion_undefined_error(&self, value: &Value) -> Option<RuntimeError> {
+        Interpreter::interpolate_assertion_undefined_error(value)
+    }
+
     fn check_undeclared_vars_in_pattern(&self, pattern: &str) -> Option<RuntimeError> {
         Interpreter::check_undeclared_vars_in_pattern(self, pattern)
+    }
+}
+
+/// The structural parse's entry points, as the running interpreter reaches
+/// them: each parses with this interpreter as the runtime.
+impl Interpreter {
+    // Cost: as `RegexParser::parse_regex_uncached`.
+    pub(super) fn parse_regex_uncached(
+        &self,
+        pattern: &str,
+        mode: super::regex_parse::RegexParseMode,
+    ) -> Option<crate::runtime::RegexPattern> {
+        crate::runtime::regex_parser::RegexParser::new(Some(self)).parse_regex_uncached(pattern, mode)
+    }
+
+    // Cost: as `RegexParser::parse_regex_uncached_interpolated`.
+    pub(super) fn parse_regex_uncached_interpolated(
+        &self,
+        interpolated: &str,
+        mode: super::regex_parse::RegexParseMode,
+    ) -> Option<crate::runtime::RegexPattern> {
+        crate::runtime::regex_parser::RegexParser::new(Some(self)).parse_regex_uncached_interpolated(interpolated, mode)
     }
 }

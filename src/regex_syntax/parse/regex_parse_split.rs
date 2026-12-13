@@ -6,11 +6,10 @@
 //! `Interpreter` so the parser names no runtime (#20250).
 
 use super::regex_parse::*;
-use super::regex_parse_ltm::consume_code_assertion_verbatim;
 use super::regex_parser::RegexParser;
 
 impl RegexParser<'_> {
-    pub(super) fn regex_alternation_separator(out: &str) -> Option<&'static str> {
+    pub(crate) fn regex_alternation_separator(out: &str) -> Option<&'static str> {
         let trimmed = out.trim_end_matches(char::is_whitespace);
         if trimmed.ends_with("||") {
             Some("||")
@@ -21,7 +20,7 @@ impl RegexParser<'_> {
         }
     }
 
-    pub(super) fn push_regex_interpolated_alternation(out: &mut String, alts: &[String]) {
+    pub(crate) fn push_regex_interpolated_alternation(out: &mut String, alts: &[String]) {
         // An empty list is an alternation with no branches: it never
         // matches (an empty `[]` group would be a null regex). Grouped so a
         // following quantifier applies to it.
@@ -58,7 +57,7 @@ impl RegexParser<'_> {
     /// during development). Instead, record the insertion point first, let
     /// the separator lookup see the real preceding text, then splice the
     /// opening mark in at that boundary afterward.
-    pub(super) fn push_regex_interpolated_alternation_marked(out: &mut String, alts: &[String]) {
+    pub(crate) fn push_regex_interpolated_alternation_marked(out: &mut String, alts: &[String]) {
         let mark_start = out.len();
         Self::push_regex_interpolated_alternation(out, alts);
         out.insert(mark_start, Self::NON_DECLARATIVE_INTERP_MARK);
@@ -67,7 +66,7 @@ impl RegexParser<'_> {
 
     /// Split a regex pattern on top-level `|` or `||` alternation operators.
     /// Respects grouping: `(...)`, `[...]`, `{...}`, `<...>` and escapes.
-    pub(super) fn split_top_level_alternation(pattern: &str) -> (Vec<String>, bool) {
+    pub(crate) fn split_top_level_alternation(pattern: &str) -> (Vec<String>, bool) {
         let mut parts = Vec::new();
         let mut current = String::new();
         let mut depth_paren = 0i32;
@@ -230,7 +229,7 @@ impl RegexParser<'_> {
 
     /// Split a regex pattern on top-level `&` (conjunction) or `&&`.
     /// Returns the parts; if there's only one part, no conjunction was present.
-    pub(super) fn split_top_level_conjunction(pattern: &str) -> Vec<String> {
+    pub(crate) fn split_top_level_conjunction(pattern: &str) -> Vec<String> {
         let mut parts = Vec::new();
         let mut current = String::new();
         let mut depth_paren = 0i32;
@@ -343,7 +342,7 @@ impl RegexParser<'_> {
         parts
     }
 
-    pub(super) fn has_unquoted_ltm_separator(pattern: &str) -> bool {
+    pub(crate) fn has_unquoted_ltm_separator(pattern: &str) -> bool {
         // See `regex_quote_closer`: a `%` inside ANY quoted literal is data.
         // Tracking only `'`/`"` here made `/ ‘a%b’ /` look like a separated
         // quantifier, and the string rewrite below then mangled the pattern.
@@ -497,4 +496,49 @@ impl RegexParser<'_> {
         }
         false
     }
+}
+
+/// If the iterator is positioned right after a `<` that opens a code
+/// assertion (`<?{ ... }>`, `<!{ ... }>`) or closure interpolation
+/// (`<{ ... }>`), consume the whole thing verbatim into `current` and
+/// return `true`. Otherwise leave the iterator untouched and return `false`.
+///
+/// The body is arbitrary Raku code and may contain unbalanced `<`/`>` (e.g.
+/// `<=`, `>=`), which would desynchronize a naive angle-bracket depth
+/// counter and hide a top-level `|` that follows the assertion — see
+/// `split_top_level_alternation`. Mirrors the real `CodeAssertion` scanner
+/// in `regex_parse_core.rs`, which tracks braces only, not angle brackets.
+pub(crate) fn consume_code_assertion_verbatim(
+    open_ch: char,
+    chars: &mut std::iter::Peekable<std::str::Chars>,
+    current: &mut String,
+) -> bool {
+    let mut lookahead = chars.clone();
+    let marker = lookahead.next();
+    let opens_code = matches!(marker, Some('?') | Some('!')) && lookahead.peek() == Some(&'{')
+        || marker == Some('{');
+    if !opens_code {
+        return false;
+    }
+    current.push(open_ch); // '<'
+    if marker != Some('{') {
+        current.push(chars.next().unwrap()); // '?' or '!'
+    }
+    current.push(chars.next().unwrap()); // '{'
+    let mut brace_depth = 1usize;
+    for ch in chars.by_ref() {
+        current.push(ch);
+        if ch == '{' {
+            brace_depth += 1;
+        } else if ch == '}' {
+            brace_depth -= 1;
+            if brace_depth == 0 {
+                break;
+            }
+        }
+    }
+    if chars.peek() == Some(&'>') {
+        current.push(chars.next().unwrap());
+    }
+    true
 }

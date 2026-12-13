@@ -3,6 +3,8 @@
 //! structural parser (#20250); `runtime::regex::regex_code_interp` re-exports
 //! it.
 
+use super::types::{RegexAtom, RegexPattern, RegexPatternSyntax, RegexQuant, RegexToken};
+
 /// The index of the `)` closing the contextualizer paren at `chars[open]`
 /// (`$(` / `@(`), or `None` when it is unterminated. Parens nest; a paren
 /// inside a quoted string of the code (`$(")")`) is text. The pre-pass and
@@ -69,4 +71,57 @@ pub(crate) fn assertion_code_interp(trimmed: &str) -> Option<(String, bool)> {
     let chars: Vec<char> = trimmed.chars().collect();
     (code_interp_close(&chars, 1)? == chars.len() - 1)
         .then(|| (chars[2..chars.len() - 1].iter().collect(), list))
+}
+
+/// The atom for a double-quoted regex literal whose text embeds `$( code )`
+/// interpolations: `segments` holds each literal run with the code that
+/// follows it, `tail` the literal text after the last one. One `Group`, so a
+/// quantifier after the closing quote binds to the whole literal.
+// Cost: O(s + t), s = the segments' total length, t = the tail's.
+pub(crate) fn dq_code_interp_atom(
+    segments: Vec<(String, String)>,
+    tail: String,
+    ignore_case: bool,
+) -> RegexAtom {
+    let token = |atom: RegexAtom, from_runtime_interpolation: bool| RegexToken {
+        atom,
+        quant: RegexQuant::One,
+        named_capture: None,
+        hash_capture: None,
+        secondary_named_capture: None,
+        force_list_capture: false,
+        ratchet: false,
+        frugal: false,
+        separator: None,
+        from_runtime_interpolation,
+        subrule_call_capture: false,
+        sym_literal_capture: false,
+    };
+    let mut tokens = Vec::new();
+    let push_literal = |tokens: &mut Vec<RegexToken>, text: String| {
+        if !text.is_empty() {
+            let atom = super::parse::regex_parse::regex_single_quote_atom(text, ignore_case);
+            tokens.push(token(atom, false));
+        }
+    };
+    for (literal, code) in segments {
+        push_literal(&mut tokens, literal);
+        tokens.push(token(
+            RegexAtom::CodeInterp {
+                code: code.into(),
+                list: false,
+                as_regex: false,
+            },
+            true,
+        ));
+    }
+    push_literal(&mut tokens, tail);
+    RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
+        tokens,
+        anchor_start: false,
+        anchor_end: false,
+        ignore_case,
+        ignore_mark: false,
+        exact_mark: false,
+    }))
 }
