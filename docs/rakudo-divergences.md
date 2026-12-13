@@ -972,6 +972,7 @@ failure shapes are in `ecosystem/accepted-divergences.toml`
 | Rakudo::Options `t/02-with` | `MVM_SPESH_LOG` (D1) | [#16953](https://github.com/tokuhirom/mutsu/issues/16953) |
 | Rakudo::Perl6::Tracer `t/01-shebang`, `t/02-routines` | rakudo's compiler grammar `Perl6::Grammar:from<NQP>` | [#21952](https://github.com/tokuhirom/mutsu/issues/21952) |
 | SOAP::Client `t/05-simple-service`, URI::FetchFile `t/060-http-useragent` | bundled module runs its real flow (D2) | [#15525](https://github.com/tokuhirom/mutsu/issues/15525) |
+| Test::Fuzz `t/05-run-tests` (13 of 14) | rakudo applies a nested `sub`'s trait at compile time; the test calls the compile-time closure | [#21947](https://github.com/tokuhirom/mutsu/issues/21947) |
 | Trait::Traced `t/04-variables` (`&` declarations) | rakudo's `Scalar.$!descriptor` / `ContainerDescriptor` internals | [#21871](https://github.com/tokuhirom/mutsu/issues/21871) |
 
 A related policy, which is not a behaviour divergence: a distribution that does
