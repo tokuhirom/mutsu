@@ -97,7 +97,7 @@ UPPER_UNLESS_PARSER = ["parser"]
 # out by its own slice, which narrows this list to files.
 SYNTAX = [
     "ast", "ast_visit", "parser", "rakuast", "token_kind", "symbol", "op_prec",
-    "regex_tree", "regex_code_nested", "regex_named_lookup", "regex_qq_atoms",
+    "regex_tree", "regex_syntax", "regex_code_nested", "regex_named_lookup", "regex_qq_atoms",
     "regex_source_scan", "qualified", "meta_ns", "scope", "source_comments",
     "source_excerpt", "unit_source_text", "decl_doc", "trace", "ucd",
     "grapheme_break", "grapheme_break_data", "codepoint", "str_scan",
