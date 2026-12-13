@@ -65,7 +65,7 @@ impl Interpreter {
         // frame; a bail leaves everything as it was for the frame below.
         if let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref())
             && plan.lean
-            && self.slot_frame_entry_ok()
+            && self.slot_frame_entry_ok(&plan.slot_atomic_names)
             && self.lean_args_ok(def, &args)
             && let Some(value) = self.try_method_kernel(kernel, body, &target, &args)
         {
@@ -130,7 +130,7 @@ impl Interpreter {
                 slot_body: plan.slot_body.as_deref(),
                 attr_slots: None,
             };
-            if plan.slot_frame && self.slot_frame_entry_ok() {
+            if plan.slot_frame && self.slot_frame_entry_ok(&plan.slot_atomic_names) {
                 self.call_compiled_method_slot(&call, args, target)
             } else {
                 self.call_compiled_method_lean(&call, args, target)
