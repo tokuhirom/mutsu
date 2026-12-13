@@ -219,6 +219,8 @@ impl Interpreter {
                 is_hoisted_shell: cx.is_hoisted_shell,
                 pending_attrs: &[],
                 class_body_plan: &[],
+                defer_role_bodies: false,
+                class_body_ran: false,
             };
             let no_pre_args: Vec<Option<&[crate::opcode::DeclTraitArg]>> =
                 vec![None; late_roles.len()];

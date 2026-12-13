@@ -60,10 +60,11 @@ impl Interpreter {
             return Ok(None);
         };
         let rhs = self.stack.pop().unwrap_or(Value::NIL);
-        let values = Value::array(crate::runtime::utils::value_to_list(&rhs));
+        // `STORE` gets the right-hand side as it is: `@a = 3` passes `3`,
+        // `@a = 1, 2` the List `(1, 2)`, `@a = @b` the Array (#21609).
         // The declaration's own initializer (`my %h does R = ...`) is marked by
         // the compiler; it is the container's initialization, not a re-store.
-        let mut args = vec![values];
+        let mut args = vec![rhs];
         if self.explicit_initializer_context().get() {
             self.explicit_initializer_context().set(false);
             args.push(Value::pair("INITIALIZE".to_string(), Value::TRUE));

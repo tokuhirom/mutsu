@@ -97,6 +97,13 @@ pub(crate) struct VarMarks {
     /// [`VarMarks::is_plain`]: the lexical compiles as the plain declaration
     /// it is.
     pub(crate) accessor_of: Option<Box<super::Stmt>>,
+    /// The declaration's user variable traits were lifted off it
+    /// (`var_trait_lift::strip_user_traits`): a role one of them mixed into
+    /// an `@`/`%` sees the initializer's store as the container's
+    /// initialization, `STORE(..., :INITIALIZE)`, as in Rakudo (#21609). Not
+    /// part of [`VarMarks::is_plain`]: the declaration compiles as the plain
+    /// one it is.
+    pub(crate) user_traits_lifted: bool,
 }
 
 /// How a declaration introduces a sigilless term (`my \x = 5`, `my \x := $y`,

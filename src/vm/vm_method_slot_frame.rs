@@ -113,13 +113,17 @@ pub(super) fn slot_frame_body_ok(
         // builds its own frame over the unchanged caller env. With no
         // arguments, no slot of this frame is passed to the callee, so no
         // readonly parameter can be bound `is rw` (ADR-18393 D2
-        // `READONLY_OBS`).
+        // `READONLY_OBS`). With arguments, the same holds as long as every
+        // argument is a temporary the body computed (`$a + 1`, a constant),
+        // never a slot's own value: `call_args_are_temporaries` below.
         OpCode::CallMethod {
-            arity: 0,
             modifier_idx: None,
             arg_sources_idx: None,
             ..
         } => true,
+        // Marks a positional Pair argument as a value, not a named argument;
+        // reads and writes no name.
+        OpCode::ContainerizePair => true,
         // The same call on one of this method's parameters (`$s.chars`) or
         // on the invocant (`self.describe()`).
         // `CallMethodMut` treats its receiver as a variable it may rebind,
@@ -131,11 +135,11 @@ pub(super) fn slot_frame_body_ok(
         // (#19266).
         OpCode::CallMethodMut {
             name_idx,
-            arity: 0,
             target_slot: Some(slot),
             modifier_idx: None,
             quoted: false,
             arg_sources_idx: None,
+            named_spec_idx: None,
             ..
         } => is_param_slot(*slot) && cc.const_sym(*name_idx) != crate::sym!("VAR"),
         OpCode::GetLocal(idx) => {
@@ -156,11 +160,89 @@ pub(super) fn slot_frame_body_ok(
         _ => true,
     });
     ops_ok
+        && call_args_are_temporaries(cc)
         && params_unique
         && plan
             .locals
             .iter()
             .all(|init| !matches!(init, LocalInit::Outer))
+}
+
+/// Whether every argument of every method call in the admitted body `cc` is
+/// a temporary the body computed: an arithmetic or call result, or a
+/// constant, never a slot's own value (a `GetLocal`, possibly itemized,
+/// unwrapped or Pair-containerized on the way). A slot frame keeps no
+/// readonly scope, so a parameter or attribute passed on would reach an
+/// `is rw` / `is raw` callee parameter unguarded; a temporary is refused by
+/// that callee exactly as in the lean frame (ADR-18393 D2 `READONLY_OBS`).
+/// The receiver of a call may be a slot.
+///
+/// Runs over the closed straight-line op list `slot_frame_body_ok` admits;
+/// an op this stack model does not know, or a stack it cannot follow,
+/// answers `false`.
+// Cost: O(n), n = ops.
+fn call_args_are_temporaries(cc: &CompiledCode) -> bool {
+    // One entry per stack value: whether it is a slot's own value.
+    let mut stack: Vec<bool> = Vec::new();
+    for op in cc.ops.iter() {
+        match op {
+            OpCode::GetLocal(_) => stack.push(true),
+            OpCode::LoadConst(_) | OpCode::LoadNil | OpCode::LoadTrue | OpCode::LoadFalse => {
+                stack.push(false)
+            }
+            OpCode::Add
+            | OpCode::Sub
+            | OpCode::Mul
+            | OpCode::Div
+            | OpCode::Pow
+            | OpCode::Mod
+            | OpCode::IntDiv
+            | OpCode::NumEq
+            | OpCode::NumNe
+            | OpCode::NumLt
+            | OpCode::NumLe
+            | OpCode::NumGt
+            | OpCode::NumGe
+            | OpCode::StrEq
+            | OpCode::StrNe
+            | OpCode::Concat => {
+                if stack.len() < 2 {
+                    return false;
+                }
+                stack.truncate(stack.len() - 2);
+                stack.push(false);
+            }
+            OpCode::Negate => match stack.last_mut() {
+                Some(top) => *top = false,
+                None => return false,
+            },
+            // The value passes through, still the slot's own when it was.
+            OpCode::Itemize | OpCode::DerefContainer | OpCode::ContainerizePair => {
+                if stack.is_empty() {
+                    return false;
+                }
+            }
+            OpCode::Return => {
+                if stack.pop().is_none() {
+                    return false;
+                }
+            }
+            OpCode::CallMethod { arity, .. } | OpCode::CallMethodMut { arity, .. } => {
+                let arity = *arity as usize;
+                if stack.len() < arity + 1 {
+                    return false;
+                }
+                let args_at = stack.len() - arity;
+                if stack[args_at..].iter().any(|&from_slot| from_slot) {
+                    return false;
+                }
+                stack.truncate(args_at - 1);
+                stack.push(false);
+            }
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// The atomic-name mask of `cc`'s local slots, for
@@ -198,7 +280,7 @@ pub(super) fn slot_body_reads_attrs(cc: &CompiledCode) -> bool {
 
 /// The body a slot frame runs for `cc`, which [`slot_frame_body_ok`] admitted:
 /// a copy whose admitted `CallMethodMut` on a parameter is the `CallMethod` on
-/// the value it is (same name, no arguments, receiver on the stack, as the
+/// the value it is (same name and arguments, receiver on the stack, as the
 /// `GetLocal` before it left it), marked [`CompiledCode::slot_frame_body`].
 /// Built once per call plan. The copy starts with cold per-chunk caches
 /// (`MethodSiteCaches` clone cold), and nothing keys on its address except
@@ -209,17 +291,18 @@ pub(super) fn slot_frame_body_code(cc: &CompiledCode) -> CompiledCode {
     for op in &mut body.ops {
         if let OpCode::CallMethodMut {
             name_idx,
-            arity: 0,
+            arity,
             target_slot: Some(_),
             modifier_idx: None,
             quoted: false,
             arg_sources_idx: None,
+            named_spec_idx: None,
             ..
         } = *op
         {
             *op = OpCode::CallMethod {
                 name_idx,
-                arity: 0,
+                arity,
                 modifier_idx: None,
                 quoted: false,
                 arg_sources_idx: None,

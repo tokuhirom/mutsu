@@ -72,6 +72,19 @@ impl Interpreter {
         // TODO: resolve a parameter's type in its declaring scope when the
         // routine is registered, so same-named lexical types in different
         // scopes each give their own routine's omitted value.
+        // An imported short name of a qualified type (`enum LP::Level is
+        // export` imports `Level`) or a `constant` alias of a type is an env
+        // alias of that type: the omitted value is the type's own object, so
+        // it passes a `LP::Level`-typed attribute's check in another scope.
+        if !crate::qualified::is_qualified_str(&name)
+            && let Some(alias) = self.env.get(&name)
+            && let ValueView::Package(target) = alias.view()
+            && target.resolve() != name
+            && crate::qualified::is_qualified(target)
+            && self.has_type_direct(&target.resolve())
+        {
+            return Value::package(target);
+        }
         if !self.has_type_direct(&name) {
             if let Some(lexical) = self.resolve_type_object(&name)
                 && matches!(lexical.view(), ValueView::Package(p) if p.resolve() != name)
@@ -80,6 +93,17 @@ impl Interpreter {
             }
             if let Some(key) = self.unique_lexical_type_key(&name) {
                 return Value::package(Symbol::intern(&key));
+            }
+            // An imported short name (`enum LP::Level is export` used as
+            // `Level :$level` inside `unit module LP`) names the exported
+            // type: `resolve_type_object` above only takes a binding whose
+            // type carries the very spelling (#21630).
+            if let Some(bound) = self.type_name_binding(&name)
+                && let ValueView::Package(p) = bound.view()
+                && p.as_str() != name
+                && self.has_type_direct(&p.resolve())
+            {
+                return bound;
             }
         }
         // A package-relative type (`Column::List` written inside `unit class

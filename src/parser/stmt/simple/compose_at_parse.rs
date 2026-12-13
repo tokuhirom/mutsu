@@ -717,6 +717,15 @@ pub(in crate::parser) fn compose_observable_reason(decl: &Stmt) -> Option<&'stat
 fn role_body_declares(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::SetLine(..) => true,
+        // A `BEGIN` of the body that ran at parse time leaves its replay
+        // (bindings of what it left in the unit's variables, then its
+        // value), which the unit runs once, ahead of its mainline, not per
+        // specialization.
+        Stmt::Phaser {
+            kind: crate::ast::PhaserKind::Begin,
+            body,
+            ..
+        } => super::prologue_effects::is_replay(body),
         Stmt::Ast(node) => matches!(
             node.as_ref(),
             ParsedStmt::RoutineTraits(traits) if traits.iter().all(|t| matches!(
