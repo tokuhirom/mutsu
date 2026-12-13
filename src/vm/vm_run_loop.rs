@@ -646,7 +646,7 @@ impl Interpreter {
         self.topic_state.copy_in_smartmatch = false;
         self.dispatch.method_dispatch_pure = false;
         self.topic_state.container_ref_reversed = false;
-        self.accessor_ref_pending = false;
+        self.accessor_ref().set(false);
         self.topic_state.loop_cond_active = false;
         self.nested_run_depth += 1;
 

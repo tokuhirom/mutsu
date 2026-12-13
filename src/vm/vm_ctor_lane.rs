@@ -139,7 +139,7 @@ impl Interpreter {
         class_sym: crate::symbol::Symbol,
     ) -> Option<std::sync::Arc<crate::runtime::NativeCtorPlan>> {
         if self.caches.ctor_lane.is_empty()
-            || self.accessor_ref_pending
+            || self.accessor_ref().get()
             || crate::runtime::find_method_intercept::any_user_find_method()
             || self.registry().method_name_ever_wrapped("new")
         {
@@ -218,7 +218,7 @@ impl Interpreter {
         keys: &[crate::symbol::Symbol],
         values: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if self.accessor_ref_pending {
+        if self.accessor_ref().get() {
             return None;
         }
         // Read before the latches `ctor_lane_kv_class` checks (the spec

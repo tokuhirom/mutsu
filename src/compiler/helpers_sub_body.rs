@@ -741,12 +741,16 @@ impl Compiler {
         );
         sub_compiler.code.package = Some(sub_compiler.compile_time_package_sym());
         let whatever_sites = std::mem::take(&mut sub_compiler.whatever_closure_sites);
+        let return_spec_capture_free =
+            return_type.is_some_and(|spec| sub_compiler.return_spec_capture_free(spec));
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(sub_compiler.code),
             source_file: None,
             params: params.to_vec().into(),
             param_defs: param_defs.to_vec().into(),
             return_type: return_type.cloned(),
+            return_spec_capture_free,
+            return_spec_cache: Default::default(),
             fingerprint,
             // Named subs with no params and no param_defs that don't use @_/%_ have
             // explicit empty signature :() and should reject any arguments.
@@ -759,6 +763,9 @@ impl Compiler {
             // ADR-0067's third rw-capability fact, computed here because a
             // compiled routine keeps no body AST to re-derive it from.
             uses_return_rw: crate::opcode::body_uses_return_rw(body),
+            keeps_returned_proxy: super::compile_inputs::current_language_version_starts_with(
+                "6.c",
+            ),
             has_rw_positional_param: false,
             has_sigilless_positional_param: false,
             has_copy_positional_param: false,
