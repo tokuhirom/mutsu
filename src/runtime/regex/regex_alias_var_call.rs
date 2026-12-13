@@ -24,7 +24,7 @@
 use super::super::*;
 
 /// Pure alias-call spelling and case flags, shared with the structural parser.
-pub(crate) use crate::regex_named_lookup::{InterpCallCase, interp_call_text};
+pub(crate) use crate::regex_named_lookup::InterpCallCase;
 #[cfg(test)]
 use crate::regex_named_lookup::parse_interp_call_text;
 
@@ -88,6 +88,7 @@ pub(crate) fn ends_with_sigil_alias(out: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::regex_named_lookup::interp_call_text;
 
     #[test]
     fn interp_call_text_round_trips() {

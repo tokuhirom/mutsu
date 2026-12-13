@@ -8,7 +8,7 @@
 /// The parts of `^(.+?)\*\*(\??)(COUNT)(?:(%%|%)(.+))?$`, where `COUNT` is
 /// `\^?[0-9_]+(?:\^?\.\.(?:\^?[0-9_]+|\*))?`.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct CountedAtom<'a> {
+pub(crate) struct CountedAtom<'a> {
     pub atom: &'a str,
     pub frugal: bool,
     pub count: &'a str,
@@ -65,7 +65,7 @@ fn separator_tail(s: &str) -> Option<Option<(&str, &str)>> {
 /// Match `s` against the counted-atom shape. The atom is the shortest
 /// non-empty, newline-free prefix the rest of the shape accepts.
 // Cost: O(n^2) worst case, n = pattern length (n is one regex atom's text).
-pub(super) fn split_counted_atom(s: &str) -> Option<CountedAtom<'_>> {
+pub(crate) fn split_counted_atom(s: &str) -> Option<CountedAtom<'_>> {
     let newline = s.find('\n').unwrap_or(s.len());
     let mut from = 1;
     while let Some(off) = s.get(from..)?.find("**") {
@@ -95,7 +95,7 @@ pub(super) fn split_counted_atom(s: &str) -> Option<CountedAtom<'_>> {
 /// Match `s` against `^(.+?)(%%|%)(.+)$`: the shortest non-empty,
 /// newline-free atom, the separator mode and the separator text.
 // Cost: O(n), n = pattern length.
-pub(super) fn split_bare_separator(s: &str) -> Option<(&str, &str, &str)> {
+pub(crate) fn split_bare_separator(s: &str) -> Option<(&str, &str, &str)> {
     let newline = s.find('\n').unwrap_or(s.len());
     for (at, _) in s.match_indices('%') {
         if at == 0 {
@@ -114,7 +114,7 @@ pub(super) fn split_bare_separator(s: &str) -> Option<(&str, &str, &str)> {
 /// Does `s` contain `<\w+\(.*\)>`: a named rule call whose arguments (on the
 /// same line) close with `)>`?
 // Cost: O(n^2) worst case, n = pattern length.
-pub(super) fn contains_named_rule_call_with_args(s: &str) -> bool {
+pub(crate) fn contains_named_rule_call_with_args(s: &str) -> bool {
     s.match_indices('<').any(|(at, _)| {
         let rest = &s[at + 1..];
         let word = rest
@@ -132,7 +132,7 @@ pub(super) fn contains_named_rule_call_with_args(s: &str) -> bool {
 
 /// Regex `\w`: alphanumerics, marks, connector punctuation and the joiners.
 fn is_word(c: char) -> bool {
-    use crate::builtins::unicode_gc::{GeneralCategory as Gc, general_category};
+    use crate::ucd::gc::{GeneralCategory as Gc, general_category};
     c.is_alphanumeric()
         || matches!(general_category(c), Gc::Mn | Gc::Mc | Gc::Me | Gc::Pc)
         || c == '\u{200C}'
