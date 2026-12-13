@@ -192,6 +192,16 @@ impl Interpreter {
         if let Some(depth) = Self::caller_our_stash_depth(name) {
             return Some(self.caller_frame_package_at(depth));
         }
+        // `OUR::A::B::` is the stash of `A::B` under the running package,
+        // as `::('OUR::A::B')` is (`_`'s `sub EXPORT` reads
+        // `OUR::EXPORT::ALL::.pairs`).
+        if let Some((package, tail)) = crate::qualified::split_qualified(Symbol::intern(name))
+            && tail.as_str().is_empty()
+            && let Some(package) = package.as_str().strip_prefix("OUR::")
+            && !package.is_empty()
+        {
+            return Some(Self::qualify_stash_name(&self.current_package(), package));
+        }
         // `Name::` is the stash spelling: the qualifier with an empty last
         // segment.
         if let Some((package, _)) = crate::qualified::split_qualified(Symbol::intern(name))
