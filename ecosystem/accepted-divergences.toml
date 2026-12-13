@@ -299,3 +299,20 @@ write that log. `MVM_SPESH_LOG` is a MoarVM implementation artefact the language
 and mutsu has no spesh; the issue recommended accepting the divergence and the maintainer closed it \
 as completed (2026-11-08, #16953)."""
 
+[[divergence]]
+dist = "Rakudo::Perl6::Tracer"
+file = "t/01-shebang.t"
+shape = { verdict = "die", ok = 0, nok = 0, plan = 1, first_failure = "Could not find symbol '&Grammar' in 'GLOBAL::Perl6'" }
+issue = 21952
+reason = """the dist parses source through Rakudo::Perl6::Parsing, which loads rakudo's own compiler \
+grammar and actions (`use Perl6::Grammar:from<NQP>; use Perl6::Actions:from<NQP>`) and walks \
+their match tree. Those are rakudo's compiler internals, not a language API; mutsu has its own \
+parser and does not ship them (maintainer decision, #21952)."""
+
+[[divergence]]
+dist = "Rakudo::Perl6::Tracer"
+file = "t/02-routines.t"
+shape = { verdict = "die", ok = 0, nok = 0, plan = 3, first_failure = "Could not find symbol '&Grammar' in 'GLOBAL::Perl6'" }
+issue = 21952
+reason = """same as t/01-shebang.t: rakudo's `Perl6::Grammar:from<NQP>` (maintainer decision, #21952)."""
+
