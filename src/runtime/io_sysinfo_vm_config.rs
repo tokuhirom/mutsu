@@ -42,6 +42,20 @@ pub(crate) fn reported_vm_name() -> String {
         .unwrap_or_else(|| "mutsu".to_string())
 }
 
+/// The install prefix MoarVM records as `config<prefix>` (and `$*VM.prefix`):
+/// the directory above the one holding the running executable, so
+/// `<prefix>/bin/mutsu` reports `<prefix>`. Modules join paths onto it
+/// (TinyCC::Resources::Win64: `$*VM.config<prefix>.IO.child('bin/libtcc.dll')`).
+// Cost: O(p), p = executable path length.
+pub(crate) fn install_prefix() -> String {
+    let exe = crate::runtime::Interpreter::resolved_current_executable_path();
+    exe.parent()
+        .and_then(std::path::Path::parent)
+        .unwrap_or_else(|| std::path::Path::new("/"))
+        .to_string_lossy()
+        .into_owned()
+}
+
 fn env_or(key: &str, fallback: &str) -> String {
     std::env::var(key)
         .ok()
@@ -82,6 +96,7 @@ pub(crate) fn vm_config() -> ValueMap {
     let moar = name == "moar";
     set("name", name);
     set("osname", osname().to_string());
+    set("prefix", install_prefix());
     // be: 0 for little-endian, 1 for big-endian.
     set(
         "be",
