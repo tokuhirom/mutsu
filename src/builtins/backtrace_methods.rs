@@ -98,6 +98,15 @@ pub(crate) fn frame_code_value(attributes: &Gc<InstanceAttrs>) -> Value {
         .as_map()
         .get("is-method")
         .is_some_and(Value::truthy);
+    if attributes
+        .as_map()
+        .get("is-block")
+        .is_some_and(Value::truthy)
+    {
+        // A bare block's frame answers a (bodiless) `Block`, so a walk that
+        // looks for the calling routine (`$frame.code ~~ Routine`) skips it.
+        return Value::make_bodiless_block(package);
+    }
     if is_method || crate::qualified::is_global_package(package) {
         return Value::routine_parts(package, Symbol::intern(&subname), false);
     }
