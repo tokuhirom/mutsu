@@ -257,7 +257,7 @@ impl Interpreter {
             }
             let result = match self.push_by_value_row(&target, &val) {
                 Some(result) => result?,
-                None => loan_env!(self, call_method_with_values(target, "push", vec![val]))?,
+                None => self.try_compiled_method_or_interpret(target, "push", vec![val])?,
             };
             self.stack.push(result);
             return Ok(());
@@ -271,21 +271,12 @@ impl Interpreter {
         {
             return Err(RuntimeError::illegal_on_fixed_dimension_array("push"));
         }
-        // TODO: compile to bytecode — shaped-array push, blocked-by: shaped
-        // dimension metadata check in Interpreter. See ledger §1.
-        // Check for shaped arrays — must fall back to interpreter
-        // (push is illegal on fixed-dimension arrays)
+        // A shaped array refuses to grow: `push` on it is always
+        // `X::IllegalOnFixedDimensionArray`, as for the jagged case above.
         if let Some(ValueView::Array(_, kind)) = self.push_target(decl, target_sym).map(Value::view)
             && kind == crate::value::ArrayKind::Shaped
         {
-            let val = self.stack.pop().unwrap_or(Value::NIL);
-            let target = self
-                .push_target(decl, target_sym)
-                .cloned()
-                .unwrap_or(Value::NIL);
-            let result = loan_env!(self, call_method_with_values(target, "push", vec![val]))?;
-            self.stack.push(result);
-            return Ok(());
+            return Err(RuntimeError::illegal_on_fixed_dimension_array("push"));
         }
         let mut val = {
             let popped = self.stack.pop().unwrap_or(Value::NIL);
@@ -439,12 +430,12 @@ impl Interpreter {
                 }
                 // Non-array inner (e.g. Hash): generic clone-and-write-back.
                 let val = val_slot.take().expect("push value present");
-                let result = loan_env!(self, call_method_with_values(inner, "push", vec![val]))?;
+                let result = self.try_compiled_method_or_interpret(inner, "push", vec![val])?;
                 cell.store(result.clone());
                 self.stack.push(result);
                 return Ok(());
             }
-            let result = loan_env!(self, call_method_with_values(target, "push", vec![val]))?;
+            let result = self.try_compiled_method_or_interpret(target, "push", vec![val])?;
             self.stack.push(result);
             return Ok(());
         }

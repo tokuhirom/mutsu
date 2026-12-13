@@ -1,6 +1,6 @@
 # ADR-9900: A `Channel.Supply` tap is a consumer of the channel queue
 
-- **Status**: Accepted (implemented)
+- **Status**: Accepted (implemented); §4 delivery thread amended by [ADR-21863](21863-channel-supply-delivers-sends-on-the-scheduler.md)
 - **Date**: 2026-10-03
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#9900](https://github.com/tokuhirom/mutsu/issues/9900)

@@ -143,7 +143,7 @@ impl Interpreter {
         // call's dynamic extent — see `runtime::react_done_handler_depth`.
         let _react_done_handler =
             crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
-        let cb_result = self.call_sub_value(cb, vec![value.clone()]);
+        let cb_result = self.call_react_callback(&cb, vec![value.clone()]);
         drop(_react_done_handler);
         match cb_result {
             Err(e) if e.is_react_done() => {
@@ -194,6 +194,11 @@ impl Interpreter {
             .iter()
             .any(|k| attrs.contains_key(*k))
         {
+            return;
+        }
+        // Stages over a stream the drive loop reads itself are not a body to
+        // run: running it would tap the stream ahead of the loop (#21808).
+        if Self::wrap_proc_derived_stages(&attrs, Value::NIL, Vec::new()).is_some() {
             return;
         }
         let emitter_supplier_id = crate::runtime::native_methods::next_supplier_id();

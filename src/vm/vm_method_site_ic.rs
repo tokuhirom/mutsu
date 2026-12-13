@@ -198,7 +198,7 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     pub(super) fn method_site_ic_gates_clear(&self) -> bool {
-        !self.accessor_ref_pending
+        !self.accessor_ref().get()
             && !self.module.fatal_mode
             && !crate::runtime::find_method_intercept::any_user_find_method()
     }

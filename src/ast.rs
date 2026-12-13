@@ -9,7 +9,7 @@ use std::hash::{Hash, Hasher};
 /// enclosing scope: a plain [`Stmt::SyntheticBlock`] or a typed desugaring
 /// stored the same way ([`Stmt::WillGroup`], [`Stmt::BindGroup`],
 /// [`Stmt::ReadonlyBindGroup`], [`Stmt::DestructureGroup`],
-/// [`Stmt::GroupDecl`]), binding the statements. Code that only flattens or walks a sequence matches with this, so a desugaring that
+/// [`Stmt::GroupDecl`], [`Stmt::TermDeclGroup`]), binding the statements. Code that only flattens or walks a sequence matches with this, so a desugaring that
 /// gets a typed variant (ADR-21128) is seen by every such site at once; code
 /// that needs to know *which* desugaring a block is matches its variant.
 macro_rules! sequence {
@@ -20,6 +20,7 @@ macro_rules! sequence {
             | $crate::ast::Stmt::ReadonlyBindGroup($stmts)
             | $crate::ast::Stmt::DestructureGroup($stmts)
             | $crate::ast::Stmt::GroupDecl($stmts)
+            | $crate::ast::Stmt::TermDeclGroup($stmts)
     };
 }
 pub(crate) use sequence;
@@ -2605,9 +2606,12 @@ pub(crate) struct VarTraitSite {
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) enum VarTraitOp {
     /// Applies the user trait `trait_name` (with its argument) to the variable.
+    /// `is_our` marks an `our` declaration, which the handler reads as
+    /// `$*SCOPE`.
     Apply {
         trait_name: String,
         arg: Option<Expr>,
+        is_our: bool,
     },
     /// Sets, or with `None` clears, the declaration site the traits applied
     /// after it file their `Variable.block` phasers under.
@@ -2992,6 +2996,13 @@ pub(crate) enum Stmt {
     /// expression it is the list of the declared variables. Built only by
     /// [`signature_decl::group_declaration`] (ADR-21128).
     GroupDecl(Vec<Stmt>),
+    /// A sigilless term declaration that binds no container, `my \x = 5` /
+    /// `my \x .= new`, lowered: the term's `VarDecl` (marked
+    /// [`var_marks::TermMark::Readonly`]) alone, declared in the enclosing
+    /// scope. As an expression it is the term's value. One that binds a
+    /// container is a [`Stmt::BindGroup`]. Built only by
+    /// [`sigilless_decl::term_decl_group`] (ADR-21128).
+    TermDeclGroup(Vec<Stmt>),
     /// Opens the region of a loop iteration whose early exit runs the loop's
     /// exit phasers; closed by the matching [`Stmt::LoopExitGuardEnd`] later in
     /// the same statement list. Emitted only by `expand_loop_phasers`.

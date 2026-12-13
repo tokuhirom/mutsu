@@ -385,10 +385,12 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
             }
         }
         // Skip precision
+        let mut negative_precision = false;
         if pos < len && bytes[pos] == b'.' {
             pos += 1;
             if pos < len && bytes[pos] == b'*' {
                 pos += 1;
+                negative_precision = super::sprintf::star_count(args.get(arg_index)) < 0;
                 if positional_arg.is_none() {
                     arg_index += 1;
                 }
@@ -405,6 +407,19 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
         } else {
             '?'
         };
+        // A negative `*` precision has no meaning; rakudo dies on it too.
+        if negative_precision {
+            let message = format!("Directive %{spec} does not take a negative precision");
+            let mut attrs = std::collections::HashMap::new();
+            attrs.insert("directive".to_string(), Value::str(spec.to_string()));
+            attrs.insert("message".to_string(), Value::str(message.clone()));
+            let mut err = RuntimeError::new(message);
+            err.exception = Some(Box::new(Value::make_instance(
+                Symbol::intern("X::Str::Sprintf::Directives::BadType"),
+                attrs,
+            )));
+            return Err(err);
+        }
         let effective_index = positional_arg.unwrap_or(arg_index);
         if let Some(arg) = args.get(effective_index)
             && matches!(arg.view(), ValueView::Junction { .. })

@@ -457,9 +457,7 @@ impl<'a> TrirCompiler<'a> {
                 }
                 // `my \x := EXPR`, which the parser wraps in a non-lexical
                 // statement sequence.
-                Stmt::SyntheticBlock(stmts) | Stmt::BindGroup(stmts)
-                    if Self::is_sigilless_local_decl(stmts) =>
-                {
+                Stmt::BindGroup(stmts) if Self::is_sigilless_local_decl(stmts) => {
                     self.compile_sigilless_local(&stmts[0])?;
                     if !sink_all && Some(i) == final_idx {
                         self.note_decline(|| {
