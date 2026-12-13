@@ -528,13 +528,12 @@ impl Compiler {
         let right = right.peel_parens();
         // A grouped declaration used as an X/Z operand (`my ($a, $b) Z ...`)
         // declares its scalars in the surrounding scope and contributes a List
-        // of those scalar values. The parser represents the declaration as a
-        // scopeless SyntheticBlock, so run the declarations first and continue
-        // with the corresponding literal list operand.
+        // of those scalar values. The declaration is a scopeless
+        // `Stmt::GroupDecl`, so run the declarations first and continue with
+        // the corresponding literal list operand.
         if matches!(meta, "X" | "Z")
             && let Expr::DoStmt(stmt) = left
-            && let Stmt::SyntheticBlock(stmts) = stmt.as_ref()
-            && crate::ast::is_group_declaration(stmts)
+            && let Some(stmts) = crate::ast::signature_decl::declared_one_by_one(stmt)
         {
             let mut targets = Vec::with_capacity(stmts.len());
             for stmt in stmts {

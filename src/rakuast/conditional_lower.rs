@@ -120,7 +120,7 @@ pub(crate) fn lower_parsed(
                     other => expanded.push(other),
                 }
             }
-            Ok(Stmt::SyntheticBlock(expanded))
+            Ok(crate::ast::signature_decl::group_declaration(expanded))
         }
         ParsedStmt::ImmediateCall { decl, args } => {
             if !matches!(decl.as_ref(), Stmt::SubDecl { .. }) {

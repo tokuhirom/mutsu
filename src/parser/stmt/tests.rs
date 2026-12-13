@@ -133,7 +133,7 @@ fn parse_my_grouped_decl_with_type_smiley() {
     let (rest, stmts) = program("my Int:D ($x = 5);").unwrap();
     assert_eq!(rest, "");
     assert_eq!(stmts.len(), 1);
-    assert!(matches!(&stmts[0], Stmt::SyntheticBlock(_)));
+    assert!(matches!(&stmts[0], Stmt::GroupDecl(_)));
 }
 
 #[test]
