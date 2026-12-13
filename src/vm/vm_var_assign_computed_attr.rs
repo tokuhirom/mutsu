@@ -310,8 +310,9 @@ impl Interpreter {
         for _ in 0..8 {
             match current.view() {
                 ValueView::Mixin(inner_value, mixins) => {
-                    let marker = MetaNs::Role.owned_key_for_str(owner);
-                    if mixins.contains_key(&marker) {
+                    // The memoized marker, probed as a `&str`: no `String`
+                    // is built per attribute read.
+                    if mixins.contains_key(MetaNs::Role.str_key_for_str(owner)) {
                         return (Some(mixins.attributes().clone()), inner);
                     }
                     current = inner_value.as_ref().clone();
@@ -348,8 +349,9 @@ impl Interpreter {
         for _ in 0..8 {
             match current.view() {
                 ValueView::Mixin(inner_value, mixins) => {
-                    let marker = MetaNs::Role.owned_key_for_str(owner);
-                    if mixins.contains_key(&marker) {
+                    // The memoized marker, probed as a `&str`: no `String`
+                    // is built per attribute read.
+                    if mixins.contains_key(MetaNs::Role.str_key_for_str(owner)) {
                         return Some(mixins.role_attribute_key(owner, bare.as_str()));
                     }
                     current = inner_value.as_ref().clone();

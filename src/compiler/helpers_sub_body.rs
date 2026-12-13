@@ -763,6 +763,9 @@ impl Compiler {
             // ADR-0067's third rw-capability fact, computed here because a
             // compiled routine keeps no body AST to re-derive it from.
             uses_return_rw: crate::opcode::body_uses_return_rw(body),
+            keeps_returned_proxy: super::compile_inputs::current_language_version_starts_with(
+                "6.c",
+            ),
             has_rw_positional_param: false,
             has_sigilless_positional_param: false,
             has_copy_positional_param: false,
