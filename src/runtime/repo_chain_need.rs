@@ -236,49 +236,84 @@ impl Interpreter {
     /// `GLOBALish` contributions -- the whole stash, `$handle.globalish-package`
     /// -- are merged into `GLOBAL`, as rakudo's `require` merges them, and the
     /// module counts as loaded, so the request's load step finds it there.
-    /// Its `export-package<DEFAULT>` (the unit's `EXPORT` package's
-    /// `DEFAULT`) is recorded for a `require` with an import list to read
-    /// (`stash_unit_export`).
-    // TODO(#21291): a `use` of such a unit imports its `DEFAULT` exports
-    // too; only a `require` with an import list reads them so far.
-    // Cost: O(s + e), s = the stash's symbols, e = the EXPORT package's.
+    /// Its `export-package` (the unit's `EXPORT` package) is recorded for a
+    /// `use` to import from and a `require` with an import list to read
+    /// (`stash_unit_tag_entries`).
+    // Cost: O(s), s = the stash's symbols.
     fn merge_stash_unit(&mut self, module: &str, unit: &Value) {
         let symbols = Self::stash_entries(unit);
         for (key, value) in &symbols {
             self.bind_package_stash_entry("GLOBAL", key, value);
         }
-        let package_named = |value: &Value| match value.deref_container().view() {
-            ValueView::Package(name) => Some(name),
-            _ => None,
-        };
-        let default = symbols
+        let export = symbols
             .iter()
             .find(|(key, _)| key == "EXPORT")
-            .and_then(|(_, export)| package_named(export))
-            .and_then(|export| {
-                Self::stash_entries(&self.package_stash_value_ref(export.as_str()))
-                    .into_iter()
-                    .find(|(key, _)| key == "DEFAULT")
-                    .and_then(|(_, default)| package_named(&default))
-            });
-        match default {
-            Some(default) => self.module.stash_unit_exports.insert(module.to_string(), default),
+            .and_then(|(_, export)| Self::package_named(export));
+        match export {
+            Some(export) => self.module.stash_unit_exports.insert(module.to_string(), export),
             None => self.module.stash_unit_exports.remove(module),
         };
         crate::runtime::cow_table_mut(&mut self.module.world.loaded_modules.write_guard())
             .insert(module.to_string());
     }
 
+    /// The package a stash entry binds, if it binds one.
+    // Cost: O(1).
+    fn package_named(value: &Value) -> Option<Symbol> {
+        match value.deref_container().view() {
+            ValueView::Package(name) => Some(name),
+            _ => None,
+        }
+    }
+
+    /// The symbols the export package of the unit a user repository built
+    /// over a stash for `module` holds under `tag` (#21291); `None` when
+    /// `module` is no such unit or the tag is absent.
+    // Cost: O(e + t), e = the export package's entries, t = the tag's.
+    pub(crate) fn stash_unit_tag_entries(
+        &self,
+        module: &str,
+        tag: &str,
+    ) -> Option<Vec<(String, Value)>> {
+        let export = self.module.stash_unit_exports.get(module)?;
+        let tag_package = Self::stash_entries(&self.package_stash_value_ref(export.as_str()))
+            .into_iter()
+            .find(|(key, _)| key == tag)
+            .and_then(|(_, package)| Self::package_named(&package))?;
+        Some(Self::stash_entries(&self.package_stash_value_ref(tag_package.as_str())))
+    }
+
     /// The value `symbol` names in the `export-package<DEFAULT>` of the unit
     /// a user repository built over a stash for `module` (#21291), as
     /// rakudo's `require` with an import list reads it.
-    // Cost: O(e), e = the export stash's entries.
+    // Cost: as `stash_unit_tag_entries`.
     pub(crate) fn stash_unit_export(&self, module: &str, symbol: &str) -> Option<Value> {
-        let package = self.module.stash_unit_exports.get(module)?;
-        let stash = self.package_stash_value_ref(package.as_str());
-        Self::stash_entries(&stash)
+        self.stash_unit_tag_entries(module, "DEFAULT")?
             .into_iter()
             .find_map(|(key, value)| (key == symbol).then_some(value))
+    }
+
+    /// Import into the current scope what a `use` of `module` with `tags`
+    /// selects from the export package of a unit a user repository built
+    /// over a stash: `DEFAULT` with no tags, else the named tags (`ALL`
+    /// included), plus `MANDATORY`. Returns whether `module` is such a unit.
+    // Cost: O(t * e), t = the tags, e = each tag's entries.
+    pub(crate) fn import_stash_unit_exports(&mut self, module: &str, tags: &[String]) -> bool {
+        if !self.module.stash_unit_exports.contains_key(module) {
+            return false;
+        }
+        let mut wanted: Vec<&str> = if tags.is_empty() {
+            vec!["DEFAULT"]
+        } else {
+            tags.iter().map(String::as_str).collect()
+        };
+        wanted.push("MANDATORY");
+        for tag in wanted {
+            for (key, value) in self.stash_unit_tag_entries(module, tag).unwrap_or_default() {
+                self.import_env_insert(&key, value);
+            }
+        }
+        true
     }
 
     /// A built-in link's `need` reached while the chain is consulted for the

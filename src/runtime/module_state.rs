@@ -390,8 +390,9 @@ pub(crate) struct ModuleState {
     pub(crate) repo_consultation: Option<String>,
     /// For a module a user repository answered with a unit built over a
     /// stash (`CompUnit::Handle.from-unit`), the package its
-    /// `export-package<DEFAULT>` names: a `require` with an import list
-    /// reads the listed symbols from it (#21291).
+    /// `export-package` is (the unit's `EXPORT`): a `use` imports the tags it
+    /// names from it, and a `require` with an import list reads the listed
+    /// symbols from its `DEFAULT` (#21291).
     pub(crate) stash_unit_exports: HashMap<String, crate::symbol::Symbol>,
     /// Modules the compile-time loader consulted the chain for, each once:
     /// the `use`'s own run in position takes its token instead of asking the
