@@ -349,6 +349,49 @@ impl Interpreter {
 
         current
     }
+
+    /// [`Self::resolve_indirect_type_name`] for a source `::($name)`: a
+    /// `my class` of the running code, looked up before its declaration
+    /// statement is reached in this entry, answers the type a shell or an
+    /// earlier entry already registered, since a lexical type is bound for its
+    /// whole scope at compile time (#22010). Internal type-name resolution
+    /// (`resolve_declared_type_name`) keeps the plain lookup.
+    // Cost: as `resolve_indirect_type_name`, plus O(c) on a miss, c = the
+    // class declarations of the running code.
+    pub(crate) fn resolve_source_indirect_type_name(&self, name: &str) -> Value {
+        let found = self.resolve_indirect_type_name(name);
+        let missed = matches!(
+            found.view(),
+            ValueView::Instance { class_name, .. }
+                if crate::value::failure_class::is_failure_class(class_name)
+        );
+        if missed
+            && !name.starts_with(['$', '@', '%', '&'])
+            && !crate::qualified::is_qualified_str(name)
+            && let Some(storage) = self.running_code_lexical_type(Symbol::intern(name))
+        {
+            return Value::package(Symbol::intern(&storage));
+        }
+        found
+    }
+
+    /// The storage name (`Name\0<decl-id>`, ADR-0047) of a lexical class
+    /// the running code declares under `name`, when that class is registered.
+    // Cost: O(c), c = the class declarations of the running code.
+    fn running_code_lexical_type(&self, name: Symbol) -> Option<String> {
+        let code = self.running_code()?;
+        code.class_decl_plans
+            .iter()
+            .filter(|plan| {
+                plan.is_lexical
+                    && !plan.in_nested_scope
+                    && !plan.is_stub
+                    && plan.decl_id != 0
+                    && plan.name == name
+            })
+            .map(|plan| format!("{}\u{0}{}", plan.name.as_str(), plan.decl_id))
+            .find(|storage| self.has_class(storage))
+    }
 }
 
 impl Interpreter {

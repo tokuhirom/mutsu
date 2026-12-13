@@ -231,6 +231,7 @@ impl Interpreter {
             repr,
             is_native,
             is_grammar,
+            in_nested_scope: _,
             export_tags,
             declarator,
             source_compound_name,
