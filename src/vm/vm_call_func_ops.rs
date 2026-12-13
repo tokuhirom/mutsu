@@ -2500,7 +2500,7 @@ impl Interpreter {
                 args = leaves;
             }
             self.reify_map_grep_seq_args(&args)?;
-            return self.dispatch_interpreter_terminal(code, name, args, arg_sources);
+            return self.dispatch_interpreter_terminal(code, name, args, arg_sources, site);
         }
         // Shared from here on: every arm below hands the names to the binder
         // (`set_pending_call_arg_sources_shared`), which used to copy the
@@ -3289,6 +3289,7 @@ impl Interpreter {
                         name,
                         args,
                         arg_sources.map(std::sync::Arc::unwrap_or_clone),
+                        site,
                     )
                 }
             }
@@ -3307,6 +3308,7 @@ impl Interpreter {
         name: &str,
         args: Vec<Value>,
         arg_sources: Option<Vec<Option<String>>>,
+        site: &CallSite,
     ) -> Result<Value, RuntimeError> {
         // `substr-rw($s, ...)` outside an assignment hands back a Proxy that
         // reads and writes `$s`: pass the variable's shared cell, as an `is rw`
@@ -3364,7 +3366,7 @@ impl Interpreter {
         // (t/require-expression.t `BEGIN try EVAL`).
         let reg_gen_before = self.registry_write_generation();
         let carrier_saved = self.begin_carrier();
-        let result = self.vm_call_function(name, args);
+        let result = self.vm_call_function_at(name, args, site);
         let written = self.end_carrier(carrier_saved);
         self.writeback_carrier_writes(code, &written);
         self.set_pending_call_arg_sources(None);
