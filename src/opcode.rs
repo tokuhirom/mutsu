@@ -15234,10 +15234,21 @@ pub(crate) type CompiledFnMap =
 /// NOT (`DerefMut` is not implemented): every mutating entry point lives on
 /// this type and re-draws the token, so no mutation can silently leave a stale
 /// pointer validating.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct CompiledFns {
     map: CompiledFnMap,
     id: u64,
+}
+
+/// The table's entries only: the version token is process-local (never
+/// encoded), so leaving it out keeps two compiles of the same code rendering
+/// alike, which the precomp verify diagnostic compares (#21821).
+impl std::fmt::Debug for CompiledFns {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CompiledFns")
+            .field("map", &self.map)
+            .finish()
+    }
 }
 
 impl CompiledFns {
