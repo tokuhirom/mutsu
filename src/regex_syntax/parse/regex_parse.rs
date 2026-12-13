@@ -1,7 +1,7 @@
 use super::*;
-pub(super) use crate::regex_diagnostics::*;
-use crate::symbol::Symbol;
+pub(crate) use crate::regex_diagnostics::*;
 pub(crate) use crate::regex_syntax::RegexParseMode;
+use crate::symbol::Symbol;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -267,7 +267,7 @@ pub(crate) use crate::regex_source_scan::regex_pattern_is_static;
 ///
 /// Nesting is not modelled -- rakudo lets `‘a ‘b’ c’` nest, but the first closer
 /// ends the span here, matching how the `'`/`"` spans have always been scanned.
-pub(super) fn regex_quote_closer(ch: char) -> Option<char> {
+pub(crate) fn regex_quote_closer(ch: char) -> Option<char> {
     crate::regex_qq_atoms::quote_closer(ch)
 }
 
@@ -279,7 +279,7 @@ pub(super) fn regex_quote_closer(ch: char) -> Option<char> {
 /// `#={ ... }`, consumes the matching, possibly nested, closing bracket. Keeping this scan in one place is important: structural
 /// scanners must not mistake operators appearing in comments for regex
 /// operators.
-pub(super) fn regex_comment_end(chars: &[char], start: usize) -> Option<usize> {
+pub(crate) fn regex_comment_end(chars: &[char], start: usize) -> Option<usize> {
     if chars.get(start) != Some(&'#') {
         return None;
     }
@@ -288,10 +288,10 @@ pub(super) fn regex_comment_end(chars: &[char], start: usize) -> Option<usize> {
     if matches!(chars.get(start + 1), Some('`' | '|' | '='))
         && chars
             .get(start + 2)
-            .is_some_and(|&c| crate::parser::helpers::matching_bracket(c).is_some())
+            .is_some_and(|&c| crate::source_comments::matching_bracket(c).is_some())
     {
         let text: String = chars[start..].iter().collect();
-        if let Some(rest) = crate::parser::helpers::skip_bracketed_comment(&text) {
+        if let Some(rest) = crate::source_comments::skip_bracketed_comment(&text) {
             return Some(chars.len() - rest.chars().count());
         }
     }
@@ -307,7 +307,7 @@ pub(super) fn regex_comment_end(chars: &[char], start: usize) -> Option<usize> {
         Some(bracket) => bracket,
         None => return Some(chars.len()),
     };
-    let close = crate::parser::helpers::matching_bracket(bracket).unwrap_or(bracket);
+    let close = crate::source_comments::matching_bracket(bracket).unwrap_or(bracket);
     let mut depth = 1u32;
     let mut i = start + 3;
     while i < chars.len() {
@@ -327,7 +327,7 @@ pub(super) fn regex_comment_end(chars: &[char], start: usize) -> Option<usize> {
 /// Consume a regex comment from a peekable stream after its `#` marker was
 /// read. The comment text is copied to `current` so callers preserve source
 /// spans for later blank-branch checks.
-pub(super) fn consume_regex_comment<I>(
+pub(crate) fn consume_regex_comment<I>(
     marker: char,
     chars: &mut std::iter::Peekable<I>,
     current: &mut String,
@@ -525,9 +525,9 @@ fn contains_bare_tilde(pattern: &RegexPattern, depth: usize) -> Result<bool, Run
     Ok(false)
 }
 
-pub(super) use crate::regex_syntax::skip_opaque_var_ref;
+pub(crate) use crate::regex_syntax::skip_opaque_var_ref;
 
-pub(super) fn single_token_pattern(
+pub(crate) fn single_token_pattern(
     token: RegexToken,
     ignore_case: bool,
     ignore_mark: bool,
@@ -542,7 +542,7 @@ pub(super) fn single_token_pattern(
     })
 }
 
-pub(super) fn goal_text_for_token(token: &RegexToken) -> String {
+pub(crate) fn goal_text_for_token(token: &RegexToken) -> String {
     match &token.atom {
         RegexAtom::Literal(ch) => format!("{ch:?}"),
         RegexAtom::LiteralGrapheme(g) => format!("{g:?}"),
@@ -563,7 +563,7 @@ pub(super) fn goal_text_for_token(token: &RegexToken) -> String {
 /// that also terminates its measurement early (e.g. a leading code block) and
 /// then prefer it via the declaration-order tie-break
 /// (`roast/S05-grammar/signatures.t`).
-pub(super) fn regex_branch_is_blank(s: &str) -> bool {
+pub(crate) fn regex_branch_is_blank(s: &str) -> bool {
     let chars: Vec<char> = s.chars().collect();
     let mut i = 0usize;
     while i < chars.len() {
@@ -585,7 +585,7 @@ pub(super) fn regex_branch_is_blank(s: &str) -> bool {
 /// NullRegex error if any branch is empty/whitespace-only, except that a single
 /// leading empty branch is permitted when `allow_leading_empty` is set (Raku
 /// allows `/ | a /` and `/ || a /` for visual alignment).
-pub(super) fn null_regex_if_empty_branch(
+pub(crate) fn null_regex_if_empty_branch(
     branches: &[String],
     allow_leading_empty: bool,
 ) -> Option<RuntimeError> {
@@ -601,12 +601,12 @@ pub(super) fn null_regex_if_empty_branch(
 }
 
 /// Push a non-fatal compile-time sorrow onto the regex accumulator.
-pub(super) fn push_regex_sorrow(ex: Value) {
+pub(crate) fn push_regex_sorrow(ex: Value) {
     REGEX_SORROWS.with(|s| s.borrow_mut().push(ex));
 }
 
 /// Drain and return the accumulated regex sorrows.
-pub(super) fn take_regex_sorrows() -> Vec<Value> {
+pub(crate) fn take_regex_sorrows() -> Vec<Value> {
     REGEX_SORROWS.with(|s| std::mem::take(&mut *s.borrow_mut()))
 }
 
@@ -615,13 +615,13 @@ pub(super) fn take_regex_sorrows() -> Vec<Value> {
 /// rejects such a statement inside a regex (`X::Attribute::Regex`) but allows
 /// an attribute used within a larger expression (`{ say $!a }`, `<?{ $!a }>`).
 // Cost: O(n), n = the length of `code`.
-pub(super) fn find_bare_attribute_statement(code: &str) -> Option<String> {
+pub(crate) fn find_bare_attribute_statement(code: &str) -> Option<String> {
     crate::regex_source_scan::bare_regex_code_attribute(code)
 }
 
 /// Whether `name` is a known regex inline adverb (`:i`, `:ignorecase`, ...).
 /// Used by the parse-time validator to reject unknown modifiers like `:iabc`.
-pub(super) fn is_known_regex_adverb(name: &str) -> bool {
+pub(crate) fn is_known_regex_adverb(name: &str) -> bool {
     matches!(
         name,
         "i" | "ignorecase"
@@ -649,7 +649,7 @@ pub(super) fn is_known_regex_adverb(name: &str) -> bool {
 /// is nothing valid to quantify. Mirrors the former validator's
 /// has_atom / prev_was_anchor / prev_was_tilde tracking, derived here from the
 /// token stream built so far.
-pub(super) fn quantifier_context_error(tokens: &[RegexToken], anchor_start: bool) -> RuntimeError {
+pub(crate) fn quantifier_context_error(tokens: &[RegexToken], anchor_start: bool) -> RuntimeError {
     match tokens.last() {
         None => {
             if anchor_start {
@@ -663,9 +663,7 @@ pub(super) fn quantifier_context_error(tokens: &[RegexToken], anchor_start: bool
             RegexAtom::StartOfLine
             | RegexAtom::EndOfLine
             | RegexAtom::EndOfString
-            | RegexAtom::StartOfString => {
-                make_non_quantifiable_error()
-            }
+            | RegexAtom::StartOfString => make_non_quantifiable_error(),
             RegexAtom::TildeMarker => make_solitary_quantifier_error(),
             RegexAtom::CodeAssertion { .. }
             | RegexAtom::VarDecl { .. }
@@ -678,7 +676,7 @@ pub(super) fn quantifier_context_error(tokens: &[RegexToken], anchor_start: bool
 }
 
 /// Check if a regex token is a whitespace-like token (WsRule or <.ws> subrule call).
-pub(super) fn is_ws_like_token(token: &RegexToken) -> bool {
+pub(crate) fn is_ws_like_token(token: &RegexToken) -> bool {
     match &token.atom {
         RegexAtom::WsRule => true,
         RegexAtom::Named(name) => {
@@ -692,7 +690,7 @@ pub(super) fn is_ws_like_token(token: &RegexToken) -> bool {
     }
 }
 
-pub(super) fn rewrite_tilde_tokens(
+pub(crate) fn rewrite_tilde_tokens(
     tokens: Vec<RegexToken>,
     ignore_case: bool,
     ignore_mark: bool,
@@ -779,7 +777,7 @@ pub(super) fn rewrite_tilde_tokens(
 /// Optimize an Alternation: if all branches are single-token CharClass or Literal
 /// patterns (no captures, quantifier One), merge them into a single CharClass atom.
 /// This dramatically speeds up grammar tokens with many Unicode range alternations.
-pub(super) fn try_collapse_alternation_to_charclass(
+pub(crate) fn try_collapse_alternation_to_charclass(
     alt_patterns: &[RegexPattern],
 ) -> Option<RegexAtom> {
     if alt_patterns.len() < 2 {
@@ -841,12 +839,11 @@ pub(super) fn try_collapse_alternation_to_charclass(
     }))
 }
 
-pub(super) fn regex_single_quote_closes(open: char, ch: char) -> bool {
-    !crate::regex_qq_atoms::is_dq_opener(open)
-        && crate::regex_qq_atoms::quote_closes(open, ch)
+pub(crate) fn regex_single_quote_closes(open: char, ch: char) -> bool {
+    !crate::regex_qq_atoms::is_dq_opener(open) && crate::regex_qq_atoms::quote_closes(open, ch)
 }
 
-pub(super) fn regex_single_quote_atom(literal: String, ignore_case: bool) -> RegexAtom {
+pub(crate) fn regex_single_quote_atom(literal: String, ignore_case: bool) -> RegexAtom {
     let lit_chars: Vec<char> = literal.chars().collect();
     if lit_chars.is_empty() {
         // Empty string literal matches zero-width
@@ -887,7 +884,7 @@ pub(super) fn regex_single_quote_atom(literal: String, ignore_case: bool) -> Reg
 }
 
 /// Split a property name like "NumericValue(0 ^..^ 1)" into ("NumericValue", Some("0 ^..^ 1")).
-pub(super) fn split_prop_args(s: &str) -> (&str, Option<&str>) {
+pub(crate) fn split_prop_args(s: &str) -> (&str, Option<&str>) {
     if let Some(open) = s.find('(')
         && let Some(close) = s.rfind(')')
     {
@@ -907,7 +904,7 @@ pub(super) fn split_prop_args(s: &str) -> (&str, Option<&str>) {
 /// rather than being a single property. Operators inside a property's argument
 /// parens (`<:Nv(0+1)>`) and kebab-case hyphens (`Grapheme_Base` style names)
 /// are ignored.
-pub(super) fn has_top_level_combine_op(s: &str) -> bool {
+pub(crate) fn has_top_level_combine_op(s: &str) -> bool {
     let bytes = s.as_bytes();
     let mut depth = 0i32;
     for i in 0..bytes.len() {
@@ -933,7 +930,7 @@ pub(super) fn has_top_level_combine_op(s: &str) -> bool {
 }
 
 /// Skip `<[...]>` character class content where quotes are literal.
-pub(super) fn skip_char_class_content(
+pub(crate) fn skip_char_class_content(
     chars: &mut std::iter::Peekable<std::str::Chars>,
     current: &mut String,
     open_ch: char,
@@ -1140,41 +1137,5 @@ mod tests {
                 "expected `{p}` to stay classified dynamic"
             );
         }
-    }
-
-    #[test]
-    fn interpolate_array_var_into_alternation() {
-        let mut interp = Interpreter::default();
-        interp.env.insert(
-            "@list".to_string(),
-            Value::array(vec![
-                Value::str_from("x"),
-                Value::str_from("xx"),
-                Value::str_from("xxxx"),
-            ]),
-        );
-        let interpolated = interp.interpolate_regex_scalars(" ||@list ").unwrap();
-        // ADR-0046 Slice 1: the spliced alternation is wrapped in
-        // `NON_DECLARATIVE_INTERP_MARK` (`\u{1}`) so the tokenizer marks its
-        // tokens as non-declarative for LTM ranking (array interpolation
-        // terminates the declarative prefix unconditionally, ADR §2.1). The
-        // `||` sequential-alternation separator is still correctly detected
-        // from the real preceding text, not the mark.
-        assert_eq!(
-            interpolated,
-            format!(
-                " ||{mark}x||xx||xxxx{mark} ",
-                mark = crate::runtime::regex_parser::RegexParser::NON_DECLARATIVE_INTERP_MARK
-            )
-        );
-    }
-
-    #[test]
-    fn scalar_inside_single_quoted_regex_atom_is_literal() {
-        let interp = Interpreter::default();
-        let interpolated = interp.interpolate_regex_scalars("'$param'").unwrap();
-        // $ inside single-quoted regex atoms should not be interpolated —
-        // the $ is kept literal per Raku spec.
-        assert_eq!(interpolated, "'$param'");
     }
 }

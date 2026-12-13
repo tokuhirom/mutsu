@@ -7,7 +7,7 @@
 use super::*;
 use crate::meta_ns::MetaNs;
 use std::cell::Cell;
-pub(crate) use crate::regex_syntax::qq_scan::{REGEX_QQ_FALLBACK_PARSE, in_regex_qq_fallback_parse, regex_qq_interp_body};
+pub(crate) use crate::regex_syntax::qq_scan::{REGEX_QQ_FALLBACK_PARSE, in_regex_qq_fallback_parse};
 
 impl Interpreter {
     /// Handle the `@` at `chars[at]` (inside a double-quoted regex literal),
@@ -273,7 +273,7 @@ fn with_scope_entries(regex: &Value, entries: &crate::value::ValueMap) -> Value 
 
 impl Interpreter {
     /// Build the [`RegexAtom::QqInterp`] for the `"..."` atom `body` opened
-    /// by `opener` (see [`regex_qq_interp_body`]). Its fallback is the
+    /// by `opener` (see [`regex_qq_interp_body`](crate::regex_syntax::qq_scan::regex_qq_interp_body)). Its fallback is the
     /// atom's text-scan reading — what the atom meant before its thunk
     /// existed, still right where none does — parsed now, which reads `env`,
     /// so the enclosing parse is not memoized.

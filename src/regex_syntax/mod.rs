@@ -8,6 +8,7 @@
 //! surfaces when the regex is compiled, not when it first matches (#18925).
 
 pub(crate) mod arg_purity;
+pub(crate) mod assertion_scan;
 pub(crate) mod build;
 pub(crate) mod code_block_scan;
 pub(crate) mod code_interp;
@@ -15,6 +16,7 @@ pub(crate) mod derived;
 pub(crate) mod grapheme;
 pub(crate) mod host;
 pub(crate) mod ltm_split;
+pub(crate) mod parse;
 pub(crate) mod parse_state;
 pub(crate) mod plan_inputs;
 pub(crate) mod qq_scan;
