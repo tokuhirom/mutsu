@@ -565,6 +565,13 @@ pub(in crate::parser) fn lexical_subset_site_key(decl: &Stmt) -> Option<String> 
 /// is kept for the name anyway (ADR-20414).
 // Cost: O(b), b = the size of the declaration's header and body.
 pub(in crate::parser) fn compose_observable(decl: &Stmt) -> bool {
+    compose_observable_reason(decl).is_some()
+}
+
+/// Why a run-time compose of `decl` is observable (see
+/// [`compose_observable`]), for `MUTSU_TRACE=begin`; `None` when it is not.
+// Cost: as [`compose_observable`].
+pub(in crate::parser) fn compose_observable_reason(decl: &Stmt) -> Option<&'static str> {
     match decl {
         Stmt::RoleDecl {
             marks,
@@ -572,25 +579,38 @@ pub(in crate::parser) fn compose_observable(decl: &Stmt) -> bool {
             body,
             ..
         } => {
-            marks.declarator.is_some()
-                || !custom_traits.is_empty()
-                || !body.iter().all(role_body_declares)
+            if marks.declarator.is_some() {
+                Some("a custom declarator's HOW composes it")
+            } else if !custom_traits.is_empty() {
+                Some("it carries a trait")
+            } else if !body.iter().all(role_body_declares) {
+                Some("its body runs a statement")
+            } else {
+                None
+            }
         }
         Stmt::ClassDecl {
             parent_args, body, ..
         } => {
-            parent_args
+            if parent_args
                 .iter()
                 .any(|(_, args)| !args.iter().all(is_closed))
-                || body.iter().any(|stmt| {
-                    matches!(stmt, Stmt::DoesDecl { args: Some(args), .. }
-                        if !args.iter().all(is_closed))
-                })
+            {
+                Some("an argument of an `is` or `does` in its header reaches the unit")
+            } else if body.iter().any(|stmt| {
+                matches!(stmt, Stmt::DoesDecl { args: Some(args), .. }
+                    if !args.iter().all(is_closed))
+            }) {
+                Some("the argument of an `also does` reaches the unit")
+            } else if does_running_role(decl) {
                 // A role the parse composed whose body runs at the class's
                 // compose (#20911).
-                || does_running_role(decl)
+                Some("it does a role whose body runs at its compose")
+            } else {
+                None
+            }
         }
-        _ => false,
+        _ => None,
     }
 }
 
