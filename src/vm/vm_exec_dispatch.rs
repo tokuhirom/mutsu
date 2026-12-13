@@ -3414,7 +3414,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::MarkAccessorRefContext => {
-                self.accessor_ref_pending = true;
+                self.accessor_ref().set(true);
                 *ip += 1;
             }
             // Cost: O(1).
@@ -3437,7 +3437,7 @@ impl Interpreter {
                 if raw_callee_possible
                     || crate::runtime::raw_invocant::any_raw_invocant_method_possible()
                 {
-                    self.accessor_ref_pending = true;
+                    self.accessor_ref().set(true);
                 }
                 *ip += 1;
             }
@@ -3462,7 +3462,7 @@ impl Interpreter {
                     callee_sym,
                     *positional as usize,
                 ) {
-                    self.accessor_ref_pending = true;
+                    self.accessor_ref().set(true);
                 }
                 *ip += 1;
             }
@@ -3473,7 +3473,7 @@ impl Interpreter {
                 // callee itself is on the stack (or is a named code variable),
                 // so the gate asks its real signature. See the opcode's doc.
                 if self.rw_arg_callee_binds_container(code, mark) {
-                    self.accessor_ref_pending = true;
+                    self.accessor_ref().set(true);
                 }
                 *ip += 1;
             }

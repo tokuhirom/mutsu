@@ -2010,7 +2010,7 @@ pub(crate) enum OpCode {
     /// so the mutation was either silently lost, or (worse) misapplied to the
     /// CALLEE's own same-named attribute if one happened to exist (#8904).
     ///
-    /// Consumes (and unconditionally clears) `accessor_ref_pending`: when set,
+    /// Consumes (and unconditionally clears) the `ACCESSOR_REF` mark bit: when set,
     /// pops the plain value [`Self::GetLocal`] just pushed and replaces it
     /// with `self`'s attribute promoted to its shared `ContainerRef` cell, so
     /// the argument aliases the SAME cell every other read/write of that
@@ -2130,7 +2130,7 @@ pub(crate) enum OpCode {
     /// callee rather than over-approximating over every routine that shares a
     /// name.
     ///
-    /// Sets the same `accessor_ref_pending` flag as the other four producers,
+    /// Sets the same `ACCESSOR_REF` mark bit as the other four producers,
     /// deliberately: the consumer (`try_fast_accessor_read`'s `want_ref`
     /// branch) must stay one code path, or the container a `:=` bind gets and
     /// the container an argument gets could drift apart.
