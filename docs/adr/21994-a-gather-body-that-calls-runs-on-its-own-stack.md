@@ -252,6 +252,10 @@ a **resume request** to the owner:
    serialization section**. A Raku `Lock` is re-entrant per OS thread, so a body resumed on the
    owner while the owner holds a lock would enter the owner's critical section as if it were the
    owner. Serving only with no lock held keeps mutual exclusion.
+   The count that decides this is the owner's own frames' count. The switch saves and restores
+   the hold count with the other switch-scoped state (§2.10), so a lock that a parked body holds
+   across a `take` (`$l.protect: { take ... }`) is counted in the body's state, not the owner's, and
+   does not defer every later request.
 4. The owner resumes the coroutine, which runs on the owner's thread until the next yield, and
    sends back the taken values or the final `Result`. The requester then continues as if it had
    pulled itself.
@@ -277,6 +281,10 @@ point:
 - inside a native call (NativeCall);
 - inside a `block_quiescent` operation that waits on the requester (a join);
 - while holding a Raku lock (point 3) or inside a serialized supply section.
+
+A body that yields while holding a Raku lock also leaves that OS-level lock held by the owner's
+thread while it is parked. The owner's own code can then re-enter it, because the lock is
+re-entrant per thread. That case is in the divergence scope too.
 
 Then the two threads deadlock. Today such a pull runs the body on the requester. These cases are
 recorded in `docs/rakudo-divergences.md` when the slice lands, and they need the user's approval
@@ -304,9 +312,10 @@ puller on the same thread, so each one has to be classified before the slice lan
 
 - **Caches and interning tables** (memo maps, symbol and key tables, encode tables). A body and its
   puller may share them, as two calls on one thread do. Nothing is saved.
-- **Thread identity** (`MUTSU_THREAD_ID`, the interpreter-thread registration, the lock hold count
-  and lock re-entry map). These describe the OS thread, and the body runs on it, so they are not
-  swapped. The lock state is why point 3 of §2.8 defers a request while a lock is held.
+- **Thread identity** (`MUTSU_THREAD_ID`, the interpreter-thread registration, the lock re-entry
+  map). These describe the OS thread, and the body runs on it, so they are not swapped. The lock
+  hold count is the exception: it is execution-scoped (below), so that point 3 of §2.8 counts only
+  the owner's own frames.
 - **Execution-scoped state** (the stack floor and segment count of §2.3, depth counters, the
   current source line, the current unit source, in-progress and re-entry guards, held container
   stripes and read cells). These describe the code that is running now. Each switch saves the
