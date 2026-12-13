@@ -157,6 +157,14 @@ impl Interpreter {
                 if pd.slurpy {
                     part.push('*');
                 }
+                // rakudo prints a `::T` capture before the type, and its empty
+                // type as a second space (`::T  $a`, `::T Int $a`).
+                if let Some(capture) = &pd.type_capture {
+                    part.push_str(&format!("::{capture} "));
+                    if pd.type_constraint.is_none() {
+                        part.push(' ');
+                    }
+                }
                 if let Some(tc) = &pd.type_constraint {
                     part.push_str(tc);
                     part.push(' ');

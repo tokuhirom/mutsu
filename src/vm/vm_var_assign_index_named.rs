@@ -873,38 +873,15 @@ impl Interpreter {
             // how the read-side postcircumfix probe precedes AT-POS/AT-KEY. Not
             // consulted for a `:=` bind, which is a separate operator.
             // See todo/deep/user-postcircumfix-index-not-dispatched-for-instances.md.
-            let op_name = if is_positional {
-                "postcircumfix:<[ ]>"
-            } else {
-                "postcircumfix:<{ }>"
-            };
             if !is_bind
-                && self.has_assign_form_postcircumfix(op_name)
                 && let Some(val_peek) = self.stack.last().cloned()
+                && let Some(result) =
+                    self.try_user_assign_form_postcircumfix(&target, &idx, &val_peek, is_positional)
             {
-                let idx_arg = match idx.view() {
-                    ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
-                    _ => idx.clone(),
-                };
-                let args = vec![target.clone(), idx_arg, val_peek];
-                // Only a candidate that takes the assigned value in a
-                // positional parameter of its own is an assignment form: a
-                // slurpy one (`postcircumfix:<[ ]>(CArray:D \array, *@pos)`,
-                // upstream NativeCall's slice reader) is outranked in rakudo
-                // by CORE's `(\SELF, Any:D \pos, Mu \assignee)`, which
-                // assigns through `ASSIGN-POS` below.
-                if let Some(def) = self
-                    .resolve_function_with_types(op_name, &args)
-                    .ok()
-                    .flatten()
-                    .filter(|def| Self::is_assign_form_candidate(def))
-                {
-                    self.stack.pop();
-                    let empty_fns = crate::opcode::CompiledFns::default();
-                    let result = self.compile_and_call_function_def(&def, args, &empty_fns)?;
-                    self.stack.push(result);
-                    return Ok(());
-                }
+                let result = result?;
+                self.stack.pop();
+                self.stack.push(result);
+                return Ok(());
             }
             let bind_method = if is_positional {
                 "BIND-POS"
@@ -6981,6 +6958,16 @@ impl Interpreter {
         // instead of the generic path replacing the object with a fresh
         // aggregate that nothing holds (#11203: upstream NativeCall's
         // `CArray[T]` is such an object).
+        // A user `postcircumfix` assignment form comes first, as in the
+        // named-variable op (`A.new[4] = 1`, #21814).
+        if !was_bind
+            && matches!(target.descalarize().view(), ValueView::Instance { .. })
+            && let Some(result) =
+                self.try_user_assign_form_postcircumfix(&target, &idx, &val, is_positional)
+        {
+            self.stack.push(result?);
+            return Ok(());
+        }
         if !was_bind
             && let Some(result) =
                 self.assign_through_object_location(&target, &idx, &val, is_positional)

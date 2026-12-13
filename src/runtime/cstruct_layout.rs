@@ -799,6 +799,14 @@ impl crate::runtime::Interpreter {
         let Some(field) = layout.iter().find(|f| f.name == name) else {
             return Ok(false);
         };
+        // A native field holds no type object: `$s.field = Any` (or `Nil`)
+        // into a `has int32 $.field is rw` dies with the unbox refusal, as
+        // the same store to a plain class's native attribute does.
+        if let Some(declared) = self.get_attr_type_constraint(&registered, name)
+            && let Some(err) = self.native_store_unbox_refusal(&declared, value)
+        {
+            return Err(err);
+        }
         // A bare integer is a `Pointer`'s address, not a struct, a union or a
         // `CArray`: storing one in a field of such a type would let the next
         // read through it dereference whatever the program named. Rakudo's
