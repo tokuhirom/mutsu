@@ -81,6 +81,7 @@ mod row;
 pub(crate) mod scalars;
 pub(crate) mod seq_prefix;
 pub(crate) mod seq_touch;
+pub(crate) mod seq_touch_call;
 mod seq_touch_late;
 mod table;
 mod table_const;
