@@ -1,7 +1,6 @@
 //! The `Routine.prec` of a routine whose name is not an operator's (#21405).
 
 use crate::ast::Expr;
-use crate::value::Value;
 
 /// The `Routine.prec` hash the traits of a routine whose name is not an
 /// operator's (`my sub op($a, $b) is equiv(&infix:<~>)`, an anonymous `sub`)
@@ -46,8 +45,6 @@ pub(crate) fn anon_routine_prec_trait(
     let prec = plain_routine_prec(associativity, precedence_trait)?;
     Some((
         "__prec".to_string(),
-        Some(Expr::Literal(crate::ast::Literal::from(Value::str(
-            prec.encode(),
-        )))),
+        Some(Expr::Literal(crate::ast::Literal::str(prec.encode()))),
     ))
 }

@@ -149,10 +149,7 @@ pub(crate) fn attach_trailing_adverbs<'a>(
                     op,
                     right,
                     ..
-                } = std::mem::replace(
-                    left,
-                    Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL)),
-                )
+                } = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL))
                 else {
                     unreachable!()
                 };

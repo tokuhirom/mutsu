@@ -191,7 +191,6 @@ pub(crate) fn declared(stmt: &Stmt) -> Option<&Stmt> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::value::Value;
 
     fn decl(name: &str, expr: Expr, bind: Option<BindKind>) -> Stmt {
         Stmt::VarDecl {
@@ -218,7 +217,7 @@ mod tests {
         for d in [
             decl(
                 "x",
-                Expr::Literal(crate::ast::Literal::from(Value::int(1))),
+                Expr::Literal(crate::ast::Literal::int(1)),
                 Some(BindKind::Scalar),
             ),
             decl("x", Expr::Var("y".to_string()), Some(BindKind::Scalar)),
@@ -247,7 +246,7 @@ mod tests {
         // `my $x := 1`: the readonly mark, then the declaration.
         let literal = decl(
             "x",
-            Expr::Literal(crate::ast::Literal::from(Value::int(1))),
+            Expr::Literal(crate::ast::Literal::int(1)),
             Some(BindKind::Scalar),
         );
         assert_eq!(kind(literal.clone()), "readonly");

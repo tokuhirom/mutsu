@@ -124,10 +124,10 @@ pub(crate) fn named_adverb_call(subscript: &Expr, pairs: Vec<Expr>) -> Option<Ex
     let mut args = vec![
         target.clone(),
         index,
-        Expr::Literal(crate::ast::Literal::from(Value::str(
+        Expr::Literal(crate::ast::Literal::str(
             target.sigiled_var_name().unwrap_or_default(),
-        ))),
-        Expr::Literal(crate::ast::Literal::from(Value::str(shape.to_string()))),
+        )),
+        Expr::Literal(crate::ast::Literal::str(shape.to_string())),
     ];
     args.extend(pairs);
     Some(Expr::Call {
@@ -218,11 +218,9 @@ pub(crate) fn deleting(read: &Expr) -> Expr {
                 return delete_key(read.clone());
             };
             let mut dyn_args = vec![
-                Expr::Literal(crate::ast::Literal::from(Value::str(
-                    multidim_target_var_name(target),
-                ))),
+                Expr::Literal(crate::ast::Literal::str(multidim_target_var_name(target))),
                 mode.clone(),
-                Expr::Literal(crate::ast::Literal::from(Value::TRUE)),
+                Expr::Literal(crate::ast::Literal::TRUE),
             ];
             dyn_args.extend(dims.iter().cloned());
             Expr::Call {
@@ -247,20 +245,22 @@ pub(crate) fn build_adverb_error_call(
     unexpected: &[String],
 ) -> Expr {
     let mut args = vec![
-        Expr::Literal(crate::ast::Literal::from(Value::str(what.to_string()))),
-        Expr::Literal(crate::ast::Literal::from(Value::str(source.to_string()))),
+        Expr::Literal(crate::ast::Literal::str(what.to_string())),
+        Expr::Literal(crate::ast::Literal::str(source.to_string())),
         target
             .cloned()
-            .unwrap_or(Expr::Literal(crate::ast::Literal::from(Value::NIL))),
+            .unwrap_or(Expr::Literal(crate::ast::Literal::NIL)),
     ];
     for a in nogo {
-        args.push(Expr::Literal(crate::ast::Literal::from(Value::str(
-            format!("__nogo__{}", a),
+        args.push(Expr::Literal(crate::ast::Literal::str(format!(
+            "__nogo__{}",
+            a
         ))));
     }
     for u in unexpected {
-        args.push(Expr::Literal(crate::ast::Literal::from(Value::str(
-            format!("__unexpected__{}", u),
+        args.push(Expr::Literal(crate::ast::Literal::str(format!(
+            "__unexpected__{}",
+            u
         ))));
     }
     Expr::Call {
@@ -328,12 +328,10 @@ pub(crate) fn apply_delete_to_exists(expr: Expr) -> Expr {
         _ => "none",
     };
     let mut args = vec![
-        Expr::Literal(crate::ast::Literal::from(Value::str(var_name))),
-        Expr::Literal(crate::ast::Literal::from(Value::truth(negated))),
-        Expr::Literal(crate::ast::Literal::from(Value::TRUE)),
-        Expr::Literal(crate::ast::Literal::from(Value::str(
-            adverb_str.to_string(),
-        ))),
+        Expr::Literal(crate::ast::Literal::str(var_name)),
+        Expr::Literal(crate::ast::Literal::truth(negated)),
+        Expr::Literal(crate::ast::Literal::TRUE),
+        Expr::Literal(crate::ast::Literal::str(adverb_str.to_string())),
     ];
     args.extend(dimensions.iter().cloned());
     Expr::Call {
@@ -363,14 +361,14 @@ pub(crate) fn subscript_adverb_expr_with_cond(
     {
         let mut new_args = vec![
             args[0].clone(),
-            Expr::Literal(crate::ast::Literal::from(Value::str(adverb.to_string()))),
-            Expr::Literal(crate::ast::Literal::from(Value::TRUE)),
+            Expr::Literal(crate::ast::Literal::str(adverb.to_string())),
+            Expr::Literal(crate::ast::Literal::TRUE),
         ];
         new_args.extend(args[1..].iter().cloned());
         if let Some(cond_expr) = cond {
-            new_args.push(Expr::Literal(crate::ast::Literal::from(Value::str(
+            new_args.push(Expr::Literal(crate::ast::Literal::str(
                 ADVERB_COND_MARKER.to_string(),
-            ))));
+            )));
             new_args.push(cond_expr);
         }
         return Expr::Call {
@@ -386,13 +384,13 @@ pub(crate) fn subscript_adverb_expr_with_cond(
     {
         let mut args = vec![
             *target,
-            Expr::Literal(crate::ast::Literal::from(Value::str(adverb.to_string()))),
+            Expr::Literal(crate::ast::Literal::str(adverb.to_string())),
         ];
         args.extend(dimensions);
         if let Some(cond_expr) = cond {
-            args.push(Expr::Literal(crate::ast::Literal::from(Value::str(
+            args.push(Expr::Literal(crate::ast::Literal::str(
                 ADVERB_COND_MARKER.to_string(),
-            ))));
+            )));
             args.push(cond_expr);
         }
         return Expr::Call {
@@ -411,13 +409,9 @@ pub(crate) fn subscript_adverb_expr_with_cond(
         return expr;
     };
     let var_name = match target.as_ref() {
-        Expr::ArrayVar(name) => {
-            Expr::Literal(crate::ast::Literal::from(Value::str(format!("@{}", name))))
-        }
-        Expr::HashVar(name) => {
-            Expr::Literal(crate::ast::Literal::from(Value::str(format!("%{}", name))))
-        }
-        _ => Expr::Literal(crate::ast::Literal::from(Value::NIL)),
+        Expr::ArrayVar(name) => Expr::Literal(crate::ast::Literal::str(format!("@{}", name))),
+        Expr::HashVar(name) => Expr::Literal(crate::ast::Literal::str(format!("%{}", name))),
+        _ => Expr::Literal(crate::ast::Literal::NIL),
     };
     // `%h{|@keys}:kv`: a slipped index is the flattened key list a plain
     // `%h{@keys}` slice already is. Left as `|EXPR` it would be spread across
@@ -433,7 +427,7 @@ pub(crate) fn subscript_adverb_expr_with_cond(
     let mut args = vec![
         *target,
         index,
-        Expr::Literal(crate::ast::Literal::from(Value::str(adverb.to_string()))),
+        Expr::Literal(crate::ast::Literal::str(adverb.to_string())),
         var_name,
     ];
     // Record which bracket the subscript was written with, alongside the other
@@ -441,20 +435,20 @@ pub(crate) fn subscript_adverb_expr_with_cond(
     // needs it to read `$c[0]:v` positionally — a value that is not Positional
     // is a one-element list holding itself — while leaving `$c<a>:v` a key
     // lookup.
-    args.push(Expr::Literal(crate::ast::Literal::from(Value::str(
+    args.push(Expr::Literal(crate::ast::Literal::str(
         if is_positional {
             SUBSCRIPT_POSITIONAL_MARKER
         } else {
             SUBSCRIPT_ASSOCIATIVE_MARKER
         }
         .to_string(),
-    ))));
+    )));
     // When a dynamic condition is provided (e.g., `:k($ok)`), pass it as
     // a named Pair so the runtime can decide keep_missing at evaluation time.
     if let Some(cond_expr) = cond {
-        args.push(Expr::Literal(crate::ast::Literal::from(Value::str(
+        args.push(Expr::Literal(crate::ast::Literal::str(
             ADVERB_COND_MARKER.to_string(),
-        ))));
+        )));
         args.push(cond_expr);
     }
     Expr::Call {
@@ -549,9 +543,9 @@ fn multidim_delete_call(read: &Expr, six_e: bool) -> Option<Expr> {
     else {
         return None;
     };
-    let mut args = vec![Expr::Literal(crate::ast::Literal::from(Value::str(
+    let mut args = vec![Expr::Literal(crate::ast::Literal::str(
         multidim_target_var_name(target),
-    )))];
+    ))];
     args.extend(dimensions.iter().cloned());
     Some(Expr::Call {
         name: Symbol::intern(multidim_delete_fn(*is_positional, dimensions.len(), six_e)),

@@ -112,7 +112,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
                 default_is_trait: false,
             }
         };
-        let nil_default = || Some(Expr::Literal(crate::ast::Literal::from(Value::NIL)));
+        let nil_default = || Some(Expr::Literal(crate::ast::Literal::NIL));
         let mut attribute_types = HashMap::new();
         attribute_types.insert("in".to_string(), "IO::Pipe".to_string());
         attribute_types.insert("out".to_string(), "IO::Pipe".to_string());

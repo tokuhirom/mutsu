@@ -697,12 +697,8 @@ mod tests {
     #[test]
     fn roundtrip_simple_ast() {
         let stmts = vec![
-            Stmt::Say(vec![Expr::Literal(crate::ast::Literal::from(Value::int(
-                42,
-            )))]),
-            Stmt::Expr(Expr::Literal(crate::ast::Literal::from(Value::str(
-                "hello".to_string(),
-            )))),
+            Stmt::Say(vec![Expr::Literal(crate::ast::Literal::int(42))]),
+            Stmt::Expr(Expr::Literal(crate::ast::Literal::str("hello".to_string()))),
         ];
 
         // Create a temporary source file

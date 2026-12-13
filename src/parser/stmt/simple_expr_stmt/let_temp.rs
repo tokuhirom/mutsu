@@ -6,7 +6,6 @@ use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::parser::stmt::idents::{ident, keyword};
 use crate::parser::stmt::modifier::parse_statement_modifier;
 use crate::parser::stmt::pub_shims::ident_pub;
-use crate::value::Value;
 
 mod method_lvalue;
 use method_lvalue::method_lvalue_temporize;
@@ -85,9 +84,7 @@ fn let_subscript_stmt<'a>(
     {
         // TODO: a word list (`temp %h<a b>`) is a slice; it is still saved as the
         // one key "a b", and its deparse says so.
-        let key = Expr::Literal(crate::ast::Literal::from(Value::str(
-            key_rest[..end_pos].to_string(),
-        )));
+        let key = Expr::Literal(crate::ast::Literal::str(key_rest[..end_pos].to_string()));
         (Ok(&key_rest[end_pos + 1..]), key)
     } else {
         let close = match rest.as_bytes().first() {

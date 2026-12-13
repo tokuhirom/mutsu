@@ -18,7 +18,6 @@
 
 use crate::ast::{Expr, Stmt};
 use crate::parser::parse_result::PResult;
-use crate::value::Value;
 
 /// Stamp the `multi` declaration `parsed` the parser just finished with its
 /// installation order, or note it as a compile-time effect a later `use`
@@ -33,9 +32,7 @@ pub(super) fn note_multi_installed(parsed: PResult<'_, Stmt>) -> PResult<'_, Stm
     match (stamp, &mut stmt) {
         (Some(order), Stmt::SubDecl { custom_traits, .. }) => custom_traits.push((
             crate::compile_time_loader::PARSE_DECL_ORDER_TRAIT.to_string(),
-            Some(Expr::Literal(crate::ast::Literal::from(Value::int(
-                order as i64,
-            )))),
+            Some(Expr::Literal(crate::ast::Literal::int(order as i64))),
         )),
         // A candidate of a block or a routine of the program is lexical to
         // it: a closed `BEGIN` after it reaches it only by its name, which
@@ -47,9 +44,9 @@ pub(super) fn note_multi_installed(parsed: PResult<'_, Stmt>) -> PResult<'_, Stm
             if let Stmt::SubDecl { custom_traits, .. } = &mut stmt {
                 custom_traits.push((
                     crate::compile_time_loader::PARSE_SCOPE_DEPTH_TRAIT.to_string(),
-                    Some(Expr::Literal(crate::ast::Literal::from(Value::int(
+                    Some(Expr::Literal(crate::ast::Literal::int(
                         crate::parser::stmt::simple::scope_depth() as i64,
-                    )))),
+                    ))),
                 ));
                 // Where the parse reached it, on the scale the program's
                 // top-level candidates are stamped on: the scope's family is
@@ -58,9 +55,7 @@ pub(super) fn note_multi_installed(parsed: PResult<'_, Stmt>) -> PResult<'_, Stm
                 if let Some(order) = crate::compile_time_loader::reserve_decl_order() {
                     custom_traits.push((
                         crate::compile_time_loader::PARSE_SCOPE_ORDER_TRAIT.to_string(),
-                        Some(Expr::Literal(crate::ast::Literal::from(Value::int(
-                            order as i64,
-                        )))),
+                        Some(Expr::Literal(crate::ast::Literal::int(order as i64))),
                     ));
                 }
             }

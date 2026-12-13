@@ -126,13 +126,11 @@ impl Compiler {
         if shadowed(&self.type_aliases) || shadowed(&self.outer_type_aliases) {
             None
         } else if crate::runtime::native_types::is_native_int_type(base) {
-            Some(Expr::Literal(crate::ast::Literal::from(Value::int(0))))
+            Some(Expr::Literal(crate::ast::Literal::int(0)))
         } else if matches!(base, "num" | "num32" | "num64") {
-            Some(Expr::Literal(crate::ast::Literal::from(Value::num(0.0))))
+            Some(Expr::Literal(crate::ast::Literal::num(0.0)))
         } else if base == "str" {
-            Some(Expr::Literal(crate::ast::Literal::from(Value::str(
-                String::new(),
-            ))))
+            Some(Expr::Literal(crate::ast::Literal::str(String::new())))
         } else {
             None
         }

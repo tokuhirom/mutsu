@@ -331,9 +331,7 @@ fn push_op_prec_trait(
     };
     traits.custom_traits.push((
         "__prec".to_string(),
-        Some(Expr::Literal(crate::ast::Literal::from(Value::str(
-            prec.encode(),
-        )))),
+        Some(Expr::Literal(crate::ast::Literal::str(prec.encode()))),
     ));
 }
 

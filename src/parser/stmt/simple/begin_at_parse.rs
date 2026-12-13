@@ -1104,7 +1104,7 @@ fn value_replay(
             Some(Stmt::Expr(value)) => value,
             _ => unreachable!("matched a literal statement"),
         },
-        _ => Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL)),
+        _ => Expr::Literal(crate::ast::Literal::NIL),
     };
     // A routine it gives is the object it made, which the RakuAST
     // conversion carries as it is.

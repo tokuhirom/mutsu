@@ -5053,8 +5053,9 @@ impl Compiler {
                     )
                 };
                 let msg = Expr::Binary {
-                    left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-                        format!("Too few positionals passed; {}", expected),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(format!(
+                        "Too few positionals passed; {}",
+                        expected
                     )))),
                     op: crate::token_kind::TokenKind::Tilde,
                     right: Box::new(chunk_elems()),
@@ -5064,9 +5065,9 @@ impl Compiler {
                     cond: Expr::Binary {
                         left: Box::new(chunk_elems()),
                         op: crate::token_kind::TokenKind::Lt,
-                        right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(
+                        right: Box::new(Expr::Literal(crate::ast::Literal::int(
                             required_arity as i64,
-                        )))),
+                        ))),
                         form: Default::default(),
                     },
                     then_branch: vec![Stmt::Die(msg)],
@@ -5105,9 +5106,9 @@ impl Compiler {
                         target: Box::new(Expr::MethodCall {
                             target: Box::new(chunk_var()),
                             name: Symbol::intern("skip"),
-                            args: vec![Expr::Literal(crate::ast::Literal::from(Value::int(
+                            args: vec![Expr::Literal(crate::ast::Literal::int(
                                 positional_slot as i64,
-                            )))],
+                            ))],
                             modifier: None,
                             quoted: false,
                             sugar: false,
@@ -5132,9 +5133,7 @@ impl Compiler {
             // present but undefined element is still bound, matching Raku.
             let element_expr = Expr::Index {
                 target: Box::new(chunk_var()),
-                index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(
-                    slot as i64,
-                )))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::int(slot as i64))),
                 is_positional: false,
                 spelling: Default::default(),
             };
@@ -5154,9 +5153,7 @@ impl Compiler {
                     cond: Box::new(Expr::Binary {
                         left: Box::new(chunk_elems()),
                         op: crate::token_kind::TokenKind::Gt,
-                        right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(
-                            slot as i64,
-                        )))),
+                        right: Box::new(Expr::Literal(crate::ast::Literal::int(slot as i64))),
                         form: Default::default(),
                     }),
                     then_expr: Box::new(element_expr),
@@ -6452,7 +6449,7 @@ impl Compiler {
                     // Compile so the body's final statement leaves its value on the
                     // stack, then move it onto the ENTER-result stack.
                     if body.is_empty() {
-                        self.compile_expr(&Expr::Literal(crate::ast::Literal::from(Value::NIL)));
+                        self.compile_expr(&Expr::Literal(crate::ast::Literal::NIL));
                     } else {
                         for (j, inner) in body.iter().enumerate() {
                             if j == body.len() - 1 {
@@ -6463,7 +6460,7 @@ impl Compiler {
                                     _ => {
                                         self.compile_stmt(inner);
                                         self.compile_expr(&Expr::Literal(
-                                            crate::ast::Literal::from(Value::TRUE),
+                                            crate::ast::Literal::TRUE,
                                         ));
                                     }
                                 }

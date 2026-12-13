@@ -762,8 +762,9 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
         r,
         Stmt::Use {
             module: pragma_name.to_string(),
-            arg: Some(Expr::Literal(crate::ast::Literal::from(Value::str(
-                format!(":{}", smiley),
+            arg: Some(Expr::Literal(crate::ast::Literal::str(format!(
+                ":{}",
+                smiley
             )))),
             tags: Vec::new(),
             condition: None,

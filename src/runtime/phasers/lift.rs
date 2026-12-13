@@ -246,7 +246,7 @@ fn push_temp_phaser(bucket: &mut Vec<Stmt>, temp_name: String, value: Expr) {
     bucket.push(Stmt::VarDecl { marks: Default::default(),
         anonymous: false,
         name: temp_name.clone(),
-        expr: Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL)),
+        expr: Expr::Literal(crate::ast::Literal::NIL),
         type_constraint: None,
         is_state: false,
         is_our: false,

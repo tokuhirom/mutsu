@@ -147,10 +147,7 @@ pub(crate) fn parse_quotewords_unicode_quoted_atom(input: &str) -> Option<(&str,
 
 pub(crate) fn parse_quotewords_single_quote_atom(input: &str) -> Option<(&str, Expr)> {
     let (rest, content) = parse_quotewords_quote_span(input, &['‘', '’'])?;
-    Some((
-        rest,
-        Expr::Literal(crate::ast::Literal::from(literal_str(content.to_string()))),
-    ))
+    Some((rest, Expr::Literal(literal_str(content.to_string()))))
 }
 
 pub(crate) fn parse_quotewords_quote_span<'a>(
@@ -198,9 +195,7 @@ pub(crate) fn quotewords_spelled_parts(
             parts.push(QuoteWordsPart::Text(if interpolates {
                 crate::parser::interpolate_qq_content(&content[from..to]).ok()?
             } else {
-                Expr::Literal(crate::ast::Literal::from(crate::value::Value::str(
-                    content[from..to].to_string(),
-                )))
+                Expr::Literal(crate::ast::Literal::str(content[from..to].to_string()))
             }));
         }
         Some(())

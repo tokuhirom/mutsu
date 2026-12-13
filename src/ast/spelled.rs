@@ -465,7 +465,6 @@ pub(crate) fn indirect_parts_lookup(parts: Vec<Expr>) -> Expr {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::value::Value;
 
     #[test]
     fn source_identifiers_only_wrap_when_written() {
@@ -481,8 +480,8 @@ mod tests {
 
     fn words() -> Expr {
         Expr::ArrayLiteral(vec![
-            Expr::Literal(crate::ast::Literal::from(Value::str_from("a"))),
-            Expr::Literal(crate::ast::Literal::from(Value::str_from("b"))),
+            Expr::Literal(crate::ast::Literal::str_from("a")),
+            Expr::Literal(crate::ast::Literal::str_from("b")),
         ])
     }
 

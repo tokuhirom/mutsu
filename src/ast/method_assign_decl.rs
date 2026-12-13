@@ -95,7 +95,7 @@ fn fresh_container(name: &str) -> Expr {
             Vec::new(),
         ))),
         Some('%') => Expr::Hash(Vec::new(), super::HashSpelling::Composer),
-        _ => Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL)),
+        _ => Expr::Literal(crate::ast::Literal::NIL),
     }
 }
 

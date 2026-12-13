@@ -12,7 +12,6 @@
 use super::Expr;
 use super::parsed::{AtomicVar, ParsedExpr};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 const FETCH_VAR: &str = "__mutsu_atomic_fetch_var";
 const STORE_VAR: &str = "__mutsu_atomic_store_var";
@@ -40,15 +39,12 @@ pub(crate) fn lower_var(node: AtomicVar) -> Expr {
     match node {
         AtomicVar::Fetch { name } => Expr::Call {
             name: Symbol::intern(FETCH_VAR),
-            args: vec![Expr::Literal(crate::ast::Literal::from(Value::str(name)))],
+            args: vec![Expr::Literal(crate::ast::Literal::str(name))],
             listop: false,
         },
         AtomicVar::Store { name, value } => Expr::Call {
             name: Symbol::intern(STORE_VAR),
-            args: vec![
-                Expr::Literal(crate::ast::Literal::from(Value::str(name))),
-                value,
-            ],
+            args: vec![Expr::Literal(crate::ast::Literal::str(name)), value],
             listop: false,
         },
     }

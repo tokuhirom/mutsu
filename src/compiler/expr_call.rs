@@ -405,8 +405,9 @@ impl Compiler {
         let op = crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional);
         let chain_idx = self.lexical_import_chain_idx(Symbol::intern(op))?;
         let mut with_chain = args.to_vec();
-        with_chain.push(Expr::Literal(crate::ast::Literal::from(Value::str(
-            format!("{}{chain_idx}", crate::ast::SUBSCRIPT_LEXICAL_CHAIN_MARKER),
+        with_chain.push(Expr::Literal(crate::ast::Literal::str(format!(
+            "{}{chain_idx}",
+            crate::ast::SUBSCRIPT_LEXICAL_CHAIN_MARKER
         ))));
         Some(with_chain)
     }
@@ -458,12 +459,8 @@ impl Compiler {
             .copied()
             .unwrap_or(u32::MAX);
         let mut named = args.to_vec();
-        named.push(Expr::Literal(crate::ast::Literal::from(Value::str(
-            var.to_string(),
-        ))));
-        named.push(Expr::Literal(crate::ast::Literal::from(Value::int(
-            i64::from(slot),
-        ))));
+        named.push(Expr::Literal(crate::ast::Literal::str(var.to_string())));
+        named.push(Expr::Literal(crate::ast::Literal::int(i64::from(slot))));
         Some(named)
     }
 
@@ -665,13 +662,13 @@ impl Compiler {
         {
             let mut new_args = args.to_vec();
             new_args.push(Expr::Binary {
-                left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                left: Box::new(Expr::Literal(crate::ast::Literal::str(
                     "__callframe_blocks".to_string(),
-                )))),
+                ))),
                 op: crate::token_kind::TokenKind::FatArrow,
-                right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(
+                right: Box::new(Expr::Literal(crate::ast::Literal::int(
                     self.callframe_block_depth as i64,
-                )))),
+                ))),
                 form: Default::default(),
             });
             self.compile_expr_call_inner(name, &new_args, suppress_listop_rewrite);
@@ -983,7 +980,7 @@ impl Compiler {
                     target: Box::new(Expr::Var(tmp_name.clone())),
                     index: Box::new(Expr::ArrayLiteral(
                         (0..prefix_count)
-                            .map(|k| Expr::Literal(crate::ast::Literal::from(Value::int(k as i64))))
+                            .map(|k| Expr::Literal(crate::ast::Literal::int(k as i64)))
                             .collect(),
                     )),
                     is_positional: true,
@@ -1052,9 +1049,7 @@ impl Compiler {
                             Expr::MethodCall {
                                 target: Box::new(Expr::Var(tmp_name.clone())),
                                 name: crate::symbol::Symbol::intern("skip"),
-                                args: vec![Expr::Literal(crate::ast::Literal::from(Value::int(
-                                    offset as i64,
-                                )))],
+                                args: vec![Expr::Literal(crate::ast::Literal::int(offset as i64))],
                                 modifier: None,
                                 quoted: false,
                                 sugar: false,
@@ -1075,9 +1070,7 @@ impl Compiler {
                             Expr::MethodCall {
                                 target: Box::new(Expr::Var(tmp_name.clone())),
                                 name: crate::symbol::Symbol::intern("skip"),
-                                args: vec![Expr::Literal(crate::ast::Literal::from(Value::int(
-                                    offset as i64,
-                                )))],
+                                args: vec![Expr::Literal(crate::ast::Literal::int(offset as i64))],
                                 modifier: None,
                                 quoted: false,
                                 sugar: false,
@@ -1120,11 +1113,7 @@ impl Compiler {
                                 target: Box::new(Expr::Var(src_name.clone())),
                                 index: Box::new(Expr::ArrayLiteral(
                                     (offset..offset + width)
-                                        .map(|k| {
-                                            Expr::Literal(crate::ast::Literal::from(Value::int(
-                                                k as i64,
-                                            )))
-                                        })
+                                        .map(|k| Expr::Literal(crate::ast::Literal::int(k as i64)))
                                         .collect(),
                                 )),
                                 is_positional: true,
@@ -1168,9 +1157,7 @@ impl Compiler {
                         };
                         let rhs_item = Expr::Index {
                             target: Box::new(Expr::Var(src_name)),
-                            index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(
-                                offset as i64,
-                            )))),
+                            index: Box::new(Expr::Literal(crate::ast::Literal::int(offset as i64))),
                             is_positional: true,
                             spelling: Default::default(),
                         };
@@ -1190,7 +1177,7 @@ impl Compiler {
                     // container receives the value.
                     Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. } => {
                         let rhs_item = if seen_slurpy {
-                            Expr::Literal(crate::ast::Literal::from(Value::NIL))
+                            Expr::Literal(crate::ast::Literal::NIL)
                         } else {
                             Expr::Index {
                                 target: Box::new(Expr::Var(snap_name.clone())),
@@ -1650,7 +1637,7 @@ impl Compiler {
                     let assign_expr = Expr::IndexAssign {
                         target: target.clone(),
                         index: index.clone(),
-                        value: Box::new(Expr::Literal(crate::ast::Literal::from(Value::NIL))),
+                        value: Box::new(Expr::Literal(crate::ast::Literal::NIL)),
                         is_positional: true,
                         spelling: Default::default(),
                     };
@@ -1752,9 +1739,9 @@ impl Compiler {
             // The exception names the call with the argument types it got, so
             // the arguments are evaluated and handed to the routine that raises
             // it (`__mutsu_push_named_no_match`).
-            let mut no_match_args = vec![Expr::Literal(crate::ast::Literal::from(Value::str(
+            let mut no_match_args = vec![Expr::Literal(crate::ast::Literal::str(
                 name.resolve().to_string(),
-            )))];
+            ))];
             no_match_args.extend(args.iter().cloned());
             self.compile_expr(&Expr::Call {
                 name: Symbol::intern("__mutsu_push_named_no_match"),
@@ -1782,8 +1769,8 @@ impl Compiler {
                 let builtin_name = Symbol::intern("__mutsu_push_through_accessor");
                 let mut new_args: Vec<Expr> = vec![
                     (**mc_target).clone(),
-                    Expr::Literal(crate::ast::Literal::from(Value::str(mc_name.resolve()))),
-                    Expr::Literal(crate::ast::Literal::from(Value::str(name.resolve()))),
+                    Expr::Literal(crate::ast::Literal::str(mc_name.resolve())),
+                    Expr::Literal(crate::ast::Literal::str(name.resolve())),
                 ];
                 for arg in &args[1..] {
                     new_args.push(arg.clone());
@@ -2184,10 +2171,7 @@ impl Compiler {
                 {
                     let atomic_add = Expr::Call {
                         name: Symbol::intern("__mutsu_cas_add_var"),
-                        args: vec![
-                            Expr::Literal(crate::ast::Literal::from(Value::str(vname))),
-                            delta,
-                        ],
+                        args: vec![Expr::Literal(crate::ast::Literal::str(vname)), delta],
                         listop: false,
                     };
                     self.compile_expr(&atomic_add);
@@ -2209,10 +2193,7 @@ impl Compiler {
                     if let Some(delta) = delta {
                         let atomic_add = Expr::Call {
                             name: Symbol::intern("__mutsu_cas_add_var"),
-                            args: vec![
-                                Expr::Literal(crate::ast::Literal::from(Value::str(vname))),
-                                delta,
-                            ],
+                            args: vec![Expr::Literal(crate::ast::Literal::str(vname)), delta],
                             listop: false,
                         };
                         self.compile_expr(&atomic_add);

@@ -1079,7 +1079,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
             Expr::Binary {
                 left: Box::new(Expr::Var("_".to_string())),
                 op: TokenKind::StarStar,
-                right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(exp)))),
+                right: Box::new(Expr::Literal(crate::ast::Literal::int(exp))),
                 form: Default::default(),
             },
         ));
@@ -1245,13 +1245,11 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
             {
                 let rest = &r2[end + 1..];
                 let index_expr = if keys.len() == 1 {
-                    Expr::Literal(crate::ast::Literal::from(Value::str(keys[0].to_string())))
+                    Expr::Literal(crate::ast::Literal::str(keys[0].to_string()))
                 } else {
                     Expr::ArrayLiteral(
                         keys.into_iter()
-                            .map(|k| {
-                                Expr::Literal(crate::ast::Literal::from(Value::str(k.to_string())))
-                            })
+                            .map(|k| Expr::Literal(crate::ast::Literal::str(k.to_string())))
                             .collect(),
                     )
                 };

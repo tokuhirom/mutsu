@@ -11,9 +11,9 @@ use super::*;
 use crate::value::Value;
 
 fn say(text: &str) -> Stmt {
-    Stmt::Say(vec![Expr::Literal(crate::ast::Literal::from(Value::str(
+    Stmt::Say(vec![Expr::Literal(crate::ast::Literal::str(
         text.to_string(),
-    )))])
+    ))])
 }
 
 fn param(name: &str) -> ParamDef {

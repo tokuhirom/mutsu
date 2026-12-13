@@ -16,7 +16,6 @@ use crate::ast::parsed::{ParsedExpr, SubscriptAdverbs};
 use crate::ast::subscript_adverb::pair_key;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::PError;
-use crate::value::Value;
 
 /// Read the chain of colonpairs starting at `input` (whitespace may precede
 /// each one, as raku allows). `None` when no colonpair follows.
@@ -51,9 +50,7 @@ pub(crate) fn scan_subscript_adverbs(input: &str) -> Option<(&str, Vec<Expr>)> {
             } = pair
         {
             Expr::Binary {
-                left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-                    canonical,
-                )))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::str(canonical))),
                 op,
                 right,
                 form,
@@ -125,7 +122,7 @@ pub(crate) fn subscript_adverbs_expr(subscript: Expr, pairs: Vec<Expr>) -> Expr 
         Expr::ZenSlice(target) => Expr::Index {
             is_positional: !matches!(**target, Expr::HashVar(_)),
             target: target.clone(),
-            index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::WHATEVER))),
+            index: Box::new(Expr::Literal(crate::ast::Literal::WHATEVER)),
             spelling: Default::default(),
         },
         _ => subscript,

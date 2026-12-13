@@ -670,7 +670,7 @@ impl Compiler {
         // runtime, so the `$idx ~~ Iterable` half folds to `False` and only
         // the element-itemization check remains live.
         let index_is_iterable = if Self::for_index_is_definite_single(index) {
-            Expr::Literal(crate::ast::Literal::from(Value::truth(false)))
+            Expr::Literal(crate::ast::Literal::truth(false))
         } else {
             Expr::Binary {
                 op: crate::token_kind::TokenKind::SmartMatch,
@@ -1186,10 +1186,7 @@ impl Compiler {
                 let mut feed = feed.clone();
                 {
                     let slot = crate::parser::feed_leftmost_operand_mut(&mut feed);
-                    let source = std::mem::replace(
-                        slot,
-                        Expr::Literal(crate::ast::Literal::from(Value::NIL)),
-                    );
+                    let source = std::mem::replace(slot, Expr::Literal(crate::ast::Literal::NIL));
                     *slot = Expr::AssignExpr {
                         // A sigil-less target is spelled by its term key
                         // (ADR-12441).
@@ -4118,9 +4115,9 @@ impl Compiler {
                 if *is_our || *is_my {
                     let warn_call = Expr::Call {
                         name: Symbol::intern("warn"),
-                        args: vec![Expr::Literal(crate::ast::Literal::from(Value::str(
+                        args: vec![Expr::Literal(crate::ast::Literal::str(
                             "Useless generation of accessor method in mainline".to_string(),
-                        )))],
+                        ))],
                         listop: false,
                     };
                     self.compile_expr(&warn_call);
@@ -5672,7 +5669,7 @@ impl Compiler {
                 // This makes LetSave capture the undefined state, so on scope exit
                 // the variable is restored to undefined (and its default value applies).
                 if *undefine_first {
-                    self.compile_expr(&Expr::Literal(crate::ast::Literal::from(Value::NIL)));
+                    self.compile_expr(&Expr::Literal(crate::ast::Literal::NIL));
                     self.emit_set_named_var(name);
                 }
                 // Emit LetSave: saves current value of the variable
@@ -5841,7 +5838,7 @@ impl Compiler {
                 // For genuinely valueless statements (loops, say, etc.),
                 // compile normally. Any completed statement counts as success.
                 self.compile_stmt(stmt);
-                self.compile_expr(&Expr::Literal(crate::ast::Literal::from(Value::TRUE)));
+                self.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
             }
         }
     }

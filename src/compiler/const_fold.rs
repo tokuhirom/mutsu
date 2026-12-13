@@ -501,7 +501,7 @@ mod tests {
     use super::*;
 
     fn int(n: i64) -> Expr {
-        Expr::Literal(crate::ast::Literal::from(Value::int(n)))
+        Expr::Literal(crate::ast::Literal::int(n))
     }
 
     fn bin(l: Expr, op: TokenKind, r: Expr) -> Expr {

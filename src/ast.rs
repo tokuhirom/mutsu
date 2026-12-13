@@ -4496,7 +4496,7 @@ mod env_only_decl_tests {
             marks: Default::default(),
             name: name.to_string(),
             anonymous: false,
-            expr: Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL)),
+            expr: Expr::Literal(crate::ast::Literal::NIL),
             type_constraint: None,
             is_state: false,
             is_our: false,
@@ -4532,7 +4532,7 @@ mod env_only_decl_tests {
         };
         // Wrapped in a gather-shaped Block([While { body: [...] }]).
         let body = vec![Stmt::Block(vec![Stmt::While {
-            cond: Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL)),
+            cond: Expr::Literal(crate::ast::Literal::NIL),
             body: vec![inner_if],
             label: None,
             is_statement_modifier: false,

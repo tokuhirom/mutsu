@@ -315,11 +315,11 @@ pub(crate) fn wrap_divergent_literal(expr: Expr, source: &str) -> Expr {
 /// Parse an integer string with given radix, using BigInt for overflow.
 pub(super) fn parse_int_radix(clean: &str, radix: u32) -> Expr {
     if let Ok(n) = i64::from_str_radix(clean, radix) {
-        Expr::Literal(crate::ast::Literal::from(Value::int(n)))
+        Expr::Literal(crate::ast::Literal::int(n))
     } else if let Some(n) = num_bigint::BigInt::parse_bytes(clean.as_bytes(), radix) {
-        Expr::Literal(crate::ast::Literal::from(Value::bigint(n)))
+        Expr::Literal(crate::ast::Literal::bigint(n))
     } else {
-        Expr::Literal(crate::ast::Literal::from(Value::int(0)))
+        Expr::Literal(crate::ast::Literal::int(0))
     }
 }
 
@@ -408,7 +408,7 @@ fn integer_impl(input: &str, warn: bool) -> PResult<'_, Expr> {
             if let Some(r3) = strip_imaginary_suffix(r2) {
                 return Ok((r3, imaginary(&full, n)));
             }
-            return Ok((r2, Expr::Literal(crate::ast::Literal::from(Value::num(n)))));
+            return Ok((r2, Expr::Literal(crate::ast::Literal::num(n))));
         }
     }
     // Check for imaginary suffix: 4i / 4\i
@@ -418,20 +418,11 @@ fn integer_impl(input: &str, warn: bool) -> PResult<'_, Expr> {
     }
     // Try i64 first, fall back to BigInt for large integers
     if let Ok(n) = clean.parse::<i64>() {
-        Ok((
-            rest,
-            Expr::Literal(crate::ast::Literal::from(Value::int(n))),
-        ))
+        Ok((rest, Expr::Literal(crate::ast::Literal::int(n))))
     } else if let Ok(n) = clean.parse::<num_bigint::BigInt>() {
-        Ok((
-            rest,
-            Expr::Literal(crate::ast::Literal::from(Value::bigint(n))),
-        ))
+        Ok((rest, Expr::Literal(crate::ast::Literal::bigint(n))))
     } else {
-        Ok((
-            rest,
-            Expr::Literal(crate::ast::Literal::from(Value::int(0))),
-        ))
+        Ok((rest, Expr::Literal(crate::ast::Literal::int(0))))
     }
 }
 
@@ -478,10 +469,7 @@ pub(super) fn decimal(input: &str) -> PResult<'_, Expr> {
         if let Some(r) = strip_imaginary_suffix(rest) {
             return Ok((r, imaginary(&full, n)));
         }
-        Ok((
-            rest,
-            Expr::Literal(crate::ast::Literal::from(Value::num(n))),
-        ))
+        Ok((rest, Expr::Literal(crate::ast::Literal::num(n))))
     } else {
         // Check for imaginary suffix first
         let n: f64 = num_str.parse().unwrap_or(0.0);
@@ -581,10 +569,7 @@ pub(super) fn dot_decimal(input: &str) -> PResult<'_, Expr> {
         if let Some(r) = strip_imaginary_suffix(rest) {
             return Ok((r, imaginary(&full, n)));
         }
-        Ok((
-            rest,
-            Expr::Literal(crate::ast::Literal::from(Value::num(n))),
-        ))
+        Ok((rest, Expr::Literal(crate::ast::Literal::num(n))))
     } else {
         let n: f64 = num_str.parse().unwrap_or(0.0);
         if let Some(r) = strip_imaginary_suffix(rest) {
@@ -850,10 +835,7 @@ pub(super) fn unicode_numeric_literal(input: &str) -> PResult<'_, Expr> {
         ));
     }
     if let Some(n) = crate::ucd::numeric::unicode_numeric_int_value(first) {
-        return Ok((
-            rest,
-            Expr::Literal(crate::ast::Literal::from(Value::int(n))),
-        ));
+        return Ok((rest, Expr::Literal(crate::ast::Literal::int(n))));
     }
     Err(PError::expected("unicode numeric literal"))
 }
