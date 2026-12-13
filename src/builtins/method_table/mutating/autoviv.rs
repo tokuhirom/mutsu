@@ -262,7 +262,15 @@ pub(crate) fn appends_elements(name: &str) -> bool {
 /// location even when the element does not exist yet (ADR-13823).
 // Cost: O(1), a short name compare.
 pub(crate) fn vivifies_undefined_receiver(name: &str) -> bool {
-    appends_elements(name) || matches!(name, "ASSIGN-KEY" | "BIND-KEY")
+    appends_elements(name) || vivifies_as_hash(name)
+}
+
+/// Whether an undefined receiver of a method of this name vivifies as a
+/// `Hash` (the key stores, `ASSIGN-KEY` / `BIND-KEY`) rather than as an
+/// `Array` (the push family).
+// Cost: O(1), a short name compare.
+pub(crate) fn vivifies_as_hash(name: &str) -> bool {
+    matches!(name, "ASSIGN-KEY" | "BIND-KEY")
 }
 
 /// Whether a method of this name may write its receiver's *binding*: one of
