@@ -103,6 +103,7 @@ mod main_usage_program;
 pub(crate) mod mark_context;
 mod class_type_check;
 mod metamodel;
+mod metamodel_destroy;
 mod metamodel_new_type;
 mod metamodel_role_how;
 mod method_dispatch_frame;

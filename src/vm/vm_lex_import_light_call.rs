@@ -67,7 +67,7 @@ impl Interpreter {
             code.const_sym(name_idx),
             Some(code),
         )?;
-        let result = self.maybe_fetch_rw_proxy(result, !cf.returns_container())?;
+        let result = self.maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy())?;
         self.stack.push(result);
         Ok(true)
     }
