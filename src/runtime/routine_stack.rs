@@ -278,6 +278,22 @@ impl RoutineStack {
         }
     }
 
+    /// [`Self::push_copy`] for a frame re-entered on top of deeper frames (a
+    /// CATCH handler run at the throw site): a frame with no record of its
+    /// own gets a clone of the record that was innermost when it was pushed,
+    /// so `self` inside it is its own routine's, not that of a method the
+    /// exception came out of.
+    // Cost: O(1) amortized.
+    pub(crate) fn push_copy_with_visible_record(&mut self, frame: RoutineFrame) {
+        let floor = frame.fixtures_floor as usize;
+        if frame.fixtures == 0 && floor > 0 && floor < self.fixtures.len() {
+            let record = self.fixtures[floor - 1].clone();
+            self.push_with_fixtures(frame, record);
+        } else {
+            self.push_copy(frame);
+        }
+    }
+
     /// Replace the innermost frame in place, keeping its fixture record. The
     /// replacement names the same record, so it may change any other field.
     // Cost: O(1).

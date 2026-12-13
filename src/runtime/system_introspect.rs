@@ -108,7 +108,7 @@ impl Interpreter {
         let claimed =
             |k: usize| entries.iter().any(|e| !e.eval_frame && e.routine_depth == k);
         let missing = |f: &RoutineFrame| {
-            !f.is_block && !f.is_inlined_block && !f.is_method && !f.name.is_empty()
+            !f.is_block && !f.is_inlined_block && !f.name.is_empty()
         };
         if !self
             .routine_stack
