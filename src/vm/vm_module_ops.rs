@@ -168,6 +168,38 @@ impl Interpreter {
         self.stack.push(value);
     }
 
+    /// The qualified name of the package the bare `spelled` names in scope
+    /// (`Note` declared inside `package P` is `P::Note`), when that package
+    /// exports something under its qualified name and nothing is exported
+    /// under `spelled` itself: a bound package value first, else the nearest
+    /// enclosing package that holds `spelled`.
+    // Cost: O(d * n), d = package nesting depth, n = length of the name.
+    fn imported_package_in_scope(&self, spelled: &str) -> Option<String> {
+        let world = &self.module.world;
+        let exports_under = |name: &str| {
+            world.exported_subs.read().contains_key(name)
+                || world.exported_vars.read().contains_key(name)
+        };
+        if exports_under(spelled) {
+            return None;
+        }
+        if let Some(value) = self.env().get(spelled)
+            && let ValueView::Package(pkg) = value.view()
+        {
+            let qualified = pkg.resolve();
+            if qualified != spelled && exports_under(&qualified) {
+                return Some(qualified);
+            }
+        }
+        let current = self.current_package();
+        if crate::qualified::is_global_name(&current) {
+            return None;
+        }
+        crate::qualified::package_ancestors(Symbol::intern(&current))
+            .map(|pkg| crate::qualified::qualified_text(pkg, spelled).resolve())
+            .find(|qualified| exports_under(qualified))
+    }
+
     pub(super) fn exec_import_module_op(
         &mut self,
         code: &CompiledCode,
@@ -181,6 +213,10 @@ impl Interpreter {
             ValueView::Package(pkg) if pkg.with_str(|p| p.contains('\u{0}')) => Some(pkg.resolve()),
             _ => None,
         });
+        // `import Note` of a class declared in the enclosing package names
+        // that package's `P::Note`, which its exports are registered under
+        // (#21786).
+        let lexical = lexical.or_else(|| self.imported_package_in_scope(spelled));
         let module = lexical.as_deref().unwrap_or(spelled);
         let tags = tags_idx
             .and_then(|idx| code.constants.get(idx as usize))

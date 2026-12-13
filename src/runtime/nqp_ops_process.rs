@@ -242,6 +242,16 @@ impl Interpreter {
             // operand's `.VAR` and its name, `compile_nqp_container_test`).
             // Cost: O(1) (O(d) for a native attribute, d = ancestors searched).
             "iscont" | "iscont_i" | "iscont_n" | "iscont_s" | "isrwcont" => {
+                // The attribute-slot form answers `Nil` when the compiled
+                // `.VAR` fallback must decide (#18832).
+                if args.len() == 3
+                    && args[2].to_string_value()
+                        == crate::compiler::nqp_container_test::ATTR_SLOT_OPERAND
+                {
+                    return Some(Ok(self
+                        .nqp_attr_slot_container_test(op, args)
+                        .map_or(Value::NIL, |b| Value::int(i64::from(b)))));
+                }
                 Ok(Value::int(i64::from(self.nqp_container_test(op, args))))
             }
 
