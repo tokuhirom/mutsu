@@ -410,8 +410,8 @@ impl Interpreter {
                 "X::LibEmpty: Repository specification can not be an empty string.  Did you mean 'use lib \".\"' ?",
             ));
         }
-        if let Some(spec) = self.user_repo_spec(&path) {
-            return self.use_user_repo_spec(spec);
+        if self.user_repo_spec(&path).is_some() {
+            return self.use_user_repo_spec(&path);
         }
         // Re-prepending the path that is already at the front of the chain
         // changes nothing, so skip it. That is what makes the BEGIN-time preload
@@ -481,18 +481,8 @@ impl Interpreter {
     /// `CLASS.new(:prefix(PATH), |%options)`, and put it at the head of
     /// `$*REPO` as `use-repository` does (#21942).
     // Cost: as the repository's constructor.
-    fn use_user_repo_spec(&mut self, spec: UserRepoSpec) -> Result<(), RuntimeError> {
-        let mut args = vec![Value::pair("prefix".to_string(), Value::str(spec.path))];
-        args.extend(
-            spec.options
-                .into_iter()
-                .map(|(key, value)| Value::pair(key, Value::str(value))),
-        );
-        let repo = self.call_method_with_values(
-            Value::package(crate::symbol::Symbol::intern(&spec.class)),
-            "new",
-            args,
-        )?;
+    fn use_user_repo_spec(&mut self, spec: &str) -> Result<(), RuntimeError> {
+        let repo = self.repo_registry_for_spec(spec)?;
         self.repo_registry_use_repository(repo)?;
         Ok(())
     }
