@@ -477,19 +477,23 @@ impl InlinePackageSubCollector {
     }
 }
 
-/// The `constant` names `body` declares at its own statement level.
-// Cost: O(n), n = statements at that level.
-fn direct_constant_names(body: &[Stmt], out: &mut std::collections::HashSet<String>) {
-    for stmt in body {
+/// Collects the `constant` names a package body declares at its own
+/// statement level (through statement sequences, not nested blocks).
+struct DirectConstantNames(std::collections::HashSet<String>);
+
+impl<'ast> Visit<'ast> for DirectConstantNames {
+    // Cost: O(1) per statement at that level.
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         match stmt {
             Stmt::VarDecl {
                 name,
                 constant: Some(_),
                 ..
             } => {
-                out.insert(name.trim_start_matches(['$', '\\']).to_string());
+                self.0
+                    .insert(name.trim_start_matches(['$', '\\']).to_string());
             }
-            crate::ast::sequence!(inner) => direct_constant_names(inner, out),
+            crate::ast::sequence!(_) => walk_stmt(self, stmt),
             _ => {}
         }
     }
@@ -547,9 +551,9 @@ impl InlinePackageSubCollector {
             }
         };
         self.packages.push(package);
-        let mut constants = std::collections::HashSet::new();
-        direct_constant_names(body, &mut constants);
-        self.package_constants.push(constants);
+        let mut constants = DirectConstantNames(std::collections::HashSet::new());
+        walk_stmts(&mut constants, body);
+        self.package_constants.push(constants.0);
         let saved = std::mem::replace(&mut self.exports_only, exports_only);
         walk_stmts(self, body);
         self.exports_only = saved;
