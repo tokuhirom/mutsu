@@ -168,13 +168,28 @@ impl Interpreter {
             });
             if let Some(cached) = cached {
                 crate::vm::vm_stats::record_regex_parse_cache(true);
+                let inputs = cached.derived.plan_inputs.get().map(|p| &**p);
+                crate::regex_syntax::plan_inputs::merge(inputs);
+                if let Some(inputs) = inputs {
+                    self.verify_plan_inputs_hold(pattern, inputs);
+                }
                 return Some(cached);
             }
             crate::vm::vm_stats::record_regex_parse_cache(false);
-            let parsed = lower_static_execution_pattern(pattern)
-                .or_else(|| self.parse_regex_uncached(pattern, RegexParseMode::Match))
-                .map(std::sync::Arc::new);
+            let parsed = match lower_static_execution_pattern(pattern) {
+                // The tree path lowers only text it can lower without asking
+                // the registry anything: it declines every `<name>`.
+                Some(lowered) => {
+                    let _ = lowered.derived.plan_inputs.set(std::sync::Arc::default());
+                    Some(lowered)
+                }
+                None => self.parse_regex_uncached(pattern, RegexParseMode::Match),
+            }
+            .map(std::sync::Arc::new);
             if let Some(ref p) = parsed {
+                crate::vm::vm_stats::record_regex_plan_inputs(
+                    p.derived.plan_inputs.get().is_some_and(|i| !i.uncacheable),
+                );
                 REGEX_PARSE_CACHE.with(|c| {
                     c.borrow_mut()
                         .entry(cache_key)

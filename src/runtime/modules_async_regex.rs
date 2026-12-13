@@ -37,6 +37,7 @@ mod regex_bare_subrule_scan;
 use crate::regex_syntax::code_block_scan as regex_code_block_scan;
 pub(crate) mod regex_parse_core;
 pub(crate) mod regex_parser;
+mod regex_plan_inputs;
 mod regex_parse_escape;
 mod regex_parse_grapheme;
 mod regex_parse_host;
