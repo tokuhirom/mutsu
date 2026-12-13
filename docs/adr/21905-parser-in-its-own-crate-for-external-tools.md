@@ -104,12 +104,29 @@ down. The compiler turns a `Literal` into a `Value` once, when it emits the cons
 constant pool (`impl From<&Literal> for Value` lives in `mutsu`).
 
 A second variant, `Expr::Host(HostValue)`, carries a value the host put into a tree it built or
-rewrote (group 1's 110 runtime sites move to it). `HostValue` is one opaque 8-byte word whose
-clone and drop go through a small vtable the host installs once at startup
-(`mutsu_syntax::host::install`); `mutsu` stores `Value`'s NaN-boxed word in it and reads it back
-with a transmute, so a read costs what reading `Expr::Literal(Value)` costs today, with no
-conversion and no allocation. The parser never creates `Expr::Host`; a tree from a non-executing
-parse contains none.
+rewrote (group 1's 110 runtime sites move to it). `HostValue` is an opaque word (`NonZeroU64`
+bits) plus a `&'static HostVtable` (clone and drop) **held by each instance**, not a global:
+
+- `mutsu_syntax` is a public crate and `#[doc(hidden)]` is not access control, so every way to
+  make a `HostValue` from bits is an `unsafe fn` whose contract is written on it: the bits must
+  be one owned reference that the given vtable's `clone` / `drop` accept, and ownership passes
+  to the `HostValue`. Safe code outside `mutsu` cannot reach undefined behaviour through it.
+- `mutsu` moves a `Value`'s ownership into the bits and back through explicit methods on the
+  `Value` side (`Value::into_bits(self) -> NonZeroU64`, which forgets `self`, and
+  `unsafe Value::from_bits`), never by `transmute`: neither `Value` nor `NanBox` is
+  `repr(transparent)`, so their layout is not guaranteed to be a `u64`. A borrowed read builds
+  a `ManuallyDrop<Value>` from the bits and lends it out, which costs what reading
+  `Expr::Literal(Value)` costs today, with no conversion, no allocation and no refcount
+  traffic. The invariant, stated next to that code: **at most one owned `Value` exists for a
+  given set of owned bits at any time** (a read never produces an owned `Value`; `clone` goes
+  through the vtable).
+- `HostValue` is `Send + Sync` only because `Value` is: `mutsu` places a static assertion
+  (`const _: fn() = || { fn ok<T: Send + Sync>() {} ok::<Value>(); };`) next to its vtable, so
+  the day `Value` stops being `Send + Sync` the build fails instead of `HostValue` lying.
+- `HostValue` (like `HostSlot`, D3) is not traced by the cycle collector, exactly as an
+  `Expr::Literal(Value)` in the AST is not traced today.
+
+The parser never creates `Expr::Host`; a tree from a non-executing parse contains none.
 
 Every site that reads a literal on a hot path today is checked to read either the constant pool
 (compiled code) or `Expr::Host` (host-built trees), never a `Literal` converted per execution.
@@ -126,14 +143,19 @@ cache format version is bumped once in that slice.
 
 `ParamChunks`' compiled chunks and `FunctionDef.compiled` keep their place on the node (moving
 them to a side table would add a hash lookup to every routine call). Their type becomes
-`HostSlot`: an optional erased `Arc` (a thin pointer plus the host vtable of D2) that the syntax
-crate only clones, drops and skips in the serializer. `mutsu` stores `Arc<RoutineBody>` /
-`CompiledDeclExpr` in it and reads them back through a typed accessor that casts without a
-`TypeId` check, because one host type per slot kind is all that is ever stored. Rejected
-alternatives: `Arc<dyn Any>` (a `TypeId` compare and vtable call per read) and a side table keyed
-by node identity (a hash per call). `FunctionDef::compiled_fn` keeps its signature as a method on
-the `mutsu` side (an extension trait), so its ~60 users do not change. Like D2, this slice merges
-only with a callgrind A/B on the routine call path (a call-heavy benchmark and a micro-benchmark).
+`HostSlot`, a safe `Option<Arc<dyn Any + Send + Sync>>` that the syntax crate only clones, drops
+and skips in the serializer. `mutsu` stores `RoutineBody` / `CompiledDeclExpr` in it and reads
+them back with `downcast_ref` through a typed accessor. `FunctionDef::compiled_fn` keeps its
+signature as a method on the `mutsu` side (an extension trait), so its ~60 users do not change.
+
+This adds a `TypeId` compare per read compared with today's typed field. The slice merges only
+with a callgrind A/B on the routine call path (a call-heavy benchmark and a micro-benchmark). If
+that A/B shows the compare, the accessor may switch to an unchecked downcast
+(`downcast_ref_unchecked` once stable, or a pointer cast with a `// SAFETY:` comment and a
+`debug_assert!` on the `TypeId`), which needs no `unsafe impl`. A design that stores a raw
+pointer in `HostSlot` would need `unsafe impl Send`/`Sync`, which AGENTS.md's trust-boundary
+rules say never to add; it is not part of this decision and would need the user's explicit
+approval as an exception. A side table keyed by node identity (a hash per call) is rejected.
 
 ### D4. Parse errors are data; the runtime makes the exception object
 
@@ -241,8 +263,10 @@ that a caller should parse on a thread with a large stack (it provides the helpe
   Precompiled caches are invalidated once (slice 3).
 - The syntax crate compiles in parallel and is cached separately: an edit in the runtime no longer
   rebuilds the parser. An edit in the parser still rebuilds everything above it.
-- `mutsu` gains a small amount of unsafe code (the `HostValue` / `HostSlot` casts), confined to one
-  module with the invariant "only `mutsu` installs the vtable and only its types are stored".
+- `mutsu` gains a small amount of unsafe code (`Value::from_bits` and the `HostValue`
+  constructors), confined to one module with `// SAFETY:` comments and the one-owner invariant of
+  D2. `mutsu-syntax`'s own API stays sound for safe callers: the only way to put bits in a
+  `HostValue` is an `unsafe fn`. `HostSlot` adds no unsafe code and no `unsafe impl`.
 - ADR-20842 D5's publication question becomes easier: the syntax crate is a natural first crate to
   publish, though publication remains a separate decision.
 - The language server keeps linking `mutsu` (it needs `mutsu::analysis`), but could later depend on
@@ -258,6 +282,9 @@ that a caller should parse on a thread with a large stack (it provides the helpe
 - **Stop the crate before RakuAST** (output a pre-`finish_unit` tree, turn the 83 mid-parse calls
   into hooks). Rejected in D5: the hooks would be as many as the calls, the output would be an
   intermediate shape, and it would contradict ADR-10723.
+- **One global host vtable installed at startup.** A second install, or a `HostValue` read with
+  no install, would be a soundness hole in a public crate; a per-instance `&'static` vtable has
+  neither problem and costs one pointer per `Expr::Host`, which is rare. Rejected.
 - **Keep `Value` in the AST behind a generic parameter** (`Expr<V>`). Avoids the vtable, but makes
   every AST type and the ~1M lines that name them generic. Rejected.
 - **Keep the external command (#20733) only.** Smallest maintenance surface and fail-safe against
