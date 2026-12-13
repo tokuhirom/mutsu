@@ -709,8 +709,12 @@ impl Compiler {
             .iter()
             .copied()
             .collect();
-        let fresh: Vec<crate::symbol::Symbol> = self
-            .routine_scoped_names_here()
+        // Sorted: the names come out of hash sets, and the list is part of
+        // the precompiled unit, which must be byte-identical across compiles.
+        let mut fresh: Vec<&String> = self.routine_scoped_names_here().collect();
+        fresh.sort_unstable();
+        let fresh: Vec<crate::symbol::Symbol> = fresh
+            .into_iter()
             .map(|name| crate::symbol::Symbol::intern(name))
             .filter(|sym| seen.insert(*sym))
             .collect();
