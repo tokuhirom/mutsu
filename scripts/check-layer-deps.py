@@ -115,6 +115,9 @@ SYNTAX = [
     "env_key_names",
     # The packed string tables the Unicode name tables are built from.
     "packed_strs",
+    # The parse-time temp-name counter, and the native stack guard the parser
+    # recurses under (ADR-21905 D9 has the crate provide it).
+    "compile_session", "native_stack", "stack_budget",
 ]
 # lib.rs re-exports of modules outside SYNTAX, reachable as `crate::<Name>`.
 OUTSIDE_REEXPORTS = [
