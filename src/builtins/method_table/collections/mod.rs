@@ -71,6 +71,7 @@ pub(super) static FAMILIES: &[&[MethodRow]] = &[
     render::WHICH_ROWS,
     render::PAIR_WHICH_ROWS,
     render::LIST_GIST_ROWS,
+    render::SEQ_GIST_ROWS,
     render::QUANT_GIST_ROWS,
     render::QUANT_STR_ROWS,
     render::QUANT_RAKU_ROWS,

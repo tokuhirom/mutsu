@@ -14,40 +14,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
+mod do_target;
+
 use super::MixinOverrides;
 use crate::gc::Gc;
 use crate::symbol::Symbol;
-
-/// Declaration metadata copied by a Method initializer. Its executable body
-/// is compiled independently; only trait composition and wrapper values travel
-/// with this prototype. Role composition shares the declaration metadata.
-#[derive(Debug)]
-pub(crate) struct RoutinePrototype {
-    pub(crate) site: Symbol,
-    pub(crate) cell: RoutineCell,
-    wrappers: std::sync::OnceLock<Vec<(u64, super::Value)>>,
-}
-
-impl RoutinePrototype {
-    pub(crate) fn new(site: Symbol, cell: RoutineCell) -> Self {
-        Self {
-            site,
-            cell,
-            wrappers: std::sync::OnceLock::new(),
-        }
-    }
-
-    pub(crate) fn finish(
-        &self,
-        wrappers: Vec<(u64, super::Value)>,
-    ) -> Result<(), Vec<(u64, super::Value)>> {
-        self.wrappers.set(wrappers)
-    }
-
-    pub(crate) fn wrappers(&self) -> Option<&[(u64, super::Value)]> {
-        self.wrappers.get().map(Vec::as_slice)
-    }
-}
 
 #[derive(Default)]
 struct Inner {
@@ -114,6 +85,11 @@ struct Inner {
     wrappers: RwLock<Vec<(u64, super::Value)>>,
     /// Whether [`Self::wrappers`] holds an entry; cleared with the last one.
     has_wrappers: AtomicBool,
+    /// The code object a by-name call of this routine dispatches through
+    /// while its chain is a bound `$!do` body alone (`wrapped_sub_for_call`):
+    /// that body never defers to the declared one, so the object built for
+    /// the first call serves every later one. Cleared by every chain edit.
+    do_call_target: RwLock<Option<super::Value>>,
     /// The instance id of the `Method` object the metaclass hands out for
     /// this method in each owning class (`.^find_method`, `.^lookup`,
     /// `.^methods`). The object is rebuilt whenever the lookup caches are
@@ -458,6 +434,11 @@ impl RoutineCell {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let result = f(&mut chain);
         let any = !chain.is_empty();
+        *self
+            .0
+            .do_call_target
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.0.has_wrappers.store(any, Ordering::Release);
         if any {
             ANY_WRAPPED.store(true, Ordering::Relaxed);

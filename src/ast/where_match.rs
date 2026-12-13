@@ -39,6 +39,12 @@ impl ParamDef {
     // the first match).
     pub(crate) fn where_is_regex_match(&self) -> bool {
         self.where_constraint.as_deref().is_some_and(|expr| {
+            // A bare regex as the whole clause (`where /^(\d)/`) is
+            // smartmatched against the argument, which sets `$/` too
+            // (#21554, Clifford's `multi method new(Str $ where /.../)`).
+            if matches!(expr, Expr::RegexLiteral { .. }) {
+                return true;
+            }
             let mut scan = SetsMatchVar::default();
             scan.visit_expr(expr);
             scan.found

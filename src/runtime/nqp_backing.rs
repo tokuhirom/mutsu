@@ -432,7 +432,7 @@ pub(crate) fn bind_elem(
                 }
                 data.mark_initialized(i);
                 if let Some(v) = stored.take() {
-                    data.live_mut()[i] = v;
+                    data.replace_elem_raw(i, v);
                 }
                 true
             })

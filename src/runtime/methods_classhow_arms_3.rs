@@ -233,14 +233,11 @@ impl Interpreter {
             // package name lost them, so `R.^parameterize($signature)`
             // named a role `R[Int $a]` whose parameter matched no
             // candidate (Badger's `does SignatureOverload.^parameterize($sig)`).
+            // A named argument is a role argument too (`role C[*%rest]`,
+            // `role E[:$k]`), passed as a `Pair` the way `C[:x(1)]` passes
+            // it (#21608).
             if self.is_role(base) {
-                let type_args: Vec<Value> = args[1..]
-                    .iter()
-                    .filter(|a| {
-                        !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..))
-                    })
-                    .cloned()
-                    .collect();
+                let type_args: Vec<Value> = args[1..].to_vec();
                 return Ok(if type_args.is_empty() {
                     Value::package(Symbol::intern(base))
                 } else {

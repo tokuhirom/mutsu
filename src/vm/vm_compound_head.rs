@@ -24,6 +24,17 @@ impl Interpreter {
         let Some(parent) = package_parent(Symbol::intern(written)) else {
             return;
         };
+        // A name already qualified with the module's own package (`S` in
+        // `unit module A::V`, which the compiler spelled `A::V::S`) was not
+        // written relative to a head: its head is the outermost package of
+        // the module's own path. Resolving that head inside the module could
+        // land on an unrelated type named like it (a `class A::A` makes `A`
+        // mean `A::A` in package `A`), and publishing it rewrote every
+        // `A::...` of the importer under `A::A` without end (#21581).
+        let current = self.current_package_sym();
+        if package_ancestors(parent).any(|p| p == current) {
+            return;
+        }
         let Some(head) = package_ancestors(parent).last() else {
             return;
         };

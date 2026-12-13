@@ -68,7 +68,13 @@ pub(super) static ROWS: &[MethodRow] = &[
     any_row!("Any", "deepmap", 1, ARGS_TYPE, deepmap),
     any_row!("Any", "duckmap", 1, ARGS_TYPE, duckmap),
     any_row!("Any", "nodemap", 1, ARGS_TYPE, nodemap),
-    any_row!("Any", "reduce", 1, ARGS_TYPE.or(RowFlags::CONSUMES), reduce),
+    any_row!(
+        "Any",
+        "reduce",
+        1,
+        ARGS_TYPE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        reduce
+    ),
     any_row!(
         "Any",
         "produce",
@@ -122,7 +128,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         "Any",
         "classify",
         1,
-        ARGS_TYPE.or(RowFlags::CONSUMES),
+        ARGS_TYPE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
         classify,
         &["as", "into"]
     ),

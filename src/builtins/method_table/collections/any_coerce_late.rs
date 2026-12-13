@@ -35,15 +35,51 @@ macro_rules! late {
 pub(super) static ROWS: &[MethodRow] = &[
     late!("Any", "Seq", 0, LATE.or(RowFlags::LAZY_OK), seq),
     late!("Any", "List", 0, LATE, list),
-    late!("Any", "Set", 0, LATE.or(RowFlags::CONSUMES), set),
-    late!("Any", "SetHash", 0, LATE.or(RowFlags::CONSUMES), set_hash),
-    late!("Any", "Bag", 0, LATE.or(RowFlags::CONSUMES), bag),
-    late!("Any", "BagHash", 0, LATE.or(RowFlags::CONSUMES), bag_hash),
-    late!("Any", "Mix", 0, LATE.or(RowFlags::CONSUMES), mix),
-    late!("Any", "MixHash", 0, LATE.or(RowFlags::CONSUMES), mix_hash),
-    late!("Any", "Map", 0, LATE, map),
-    late!("Any", "Hash", 0, LATE, hash_coerce),
-    late!("Any", "hash", 0, LATE, hash),
+    late!(
+        "Any",
+        "Set",
+        0,
+        LATE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        set
+    ),
+    late!(
+        "Any",
+        "SetHash",
+        0,
+        LATE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        set_hash
+    ),
+    late!(
+        "Any",
+        "Bag",
+        0,
+        LATE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        bag
+    ),
+    late!(
+        "Any",
+        "BagHash",
+        0,
+        LATE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        bag_hash
+    ),
+    late!(
+        "Any",
+        "Mix",
+        0,
+        LATE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        mix
+    ),
+    late!(
+        "Any",
+        "MixHash",
+        0,
+        LATE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        mix_hash
+    ),
+    late!("Any", "Map", 0, LATE.or(RowFlags::PULL_ONE), map),
+    late!("Any", "Hash", 0, LATE.or(RowFlags::PULL_ONE), hash_coerce),
+    late!("Any", "hash", 0, LATE.or(RowFlags::PULL_ONE), hash),
     late!(
         "Any",
         "slice",
@@ -237,15 +273,19 @@ fn take(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 }
 
 /// `Bag.new-from-pairs(...)` / `BagHash.new-from-pairs(...)`: the pairs'
-/// values are the counts. An instance's call is not this class method's.
+/// values are the counts; an instance's call builds a value of its type.
 // Cost: O(n), n = elements of the arguments.
 fn new_from_pairs(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
-    let ValueView::Package(name) = t.view() else {
-        return None;
+    // An instance's call builds a fresh value of its type (#21554).
+    let cn = match t.view() {
+        ValueView::Package(name) => name.resolve(),
+        ValueView::Instance { class_name, .. } => class_name.resolve(),
+        _ => crate::value::type_name::value_type_name(t).to_string(),
     };
-    let cn = name.resolve();
     if !matches!(cn.as_str(), "Bag" | "BagHash") {
-        return None;
+        // A user `is Bag`/`is BagHash` subclass (#21554).
+        let items: Vec<Value> = args.iter().chain(named.pairs()).cloned().collect();
+        return i.quanthash_subclass_new_from_pairs(&cn, items);
     }
     // A string-keyed pair (`"a" => 3`) is a pair to count, not an adverb.
     let args: Vec<&Value> = args.iter().chain(named.pairs()).collect();

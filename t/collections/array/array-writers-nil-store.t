@@ -20,7 +20,15 @@ my @cases =
     'chained subscript', { my @a = [1, 2], [3]; @a[0][1] = Nil; @a },   '[[1, Any], [3]]',
     'is rw accessor',  { my class C { has @.x is rw }; my $c = C.new(x => [1, 2]); $c.x[0] = Nil; $c.x }, '[Any, 2]',
     'state',           { sub s { state @s = 1, Nil; @s }; s() },        '[1, Any]',
-    'typed',           { my Int @a = 1, 2; @a[1] = Nil; @a.push(Nil); @a }, 'Array[Int].new(1, Int, Int)';
+    'typed',           { my Int @a = 1, 2; @a[1] = Nil; @a.push(Nil); @a }, 'Array[Int].new(1, Int, Int)',
+    'subscript 0 of a scalar element', { my @a = 5; @a[0][0] = Nil; @a }, '[Any]',
+    'junction index',  { my @a; @a[1|2] = Nil; @a },                    '[Any, Any, Any]',
+    'is Array subclass', { my class P is Array {}; my $p = P.new; $p[0] = 1; $p[1] = Nil; $p }, '$[1, Any]',
+    'row held by a hash', { my %h; %h<x>[1] = 5; %h<x>[1] = Nil; %h<x> }, '$[Any, Any]',
+    'two-level hash row', { my %e; %e<a><b>[1] = Nil; %e<a><b> },       '$[Any, Any]',
+    'stack-computed target', { my %h = k => [1, 2]; my sub g { %h }; g()<k>[1] = Nil; %h<k> }, '$[1, Any]',
+    'deep chained subscript', { my @a; @a[0][1][2] = Nil; @a },         '[[Any, [Any, Any, Any]],]',
+    'bound row element', { my @a = [1, 2],; my $x = 5; @a[0][1] := $x; @a[0][1] = Nil; ($x, @a) }, '(Any, [[1, Any],])';
 
 plan @cases / 3;
 

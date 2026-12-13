@@ -318,11 +318,13 @@ impl Interpreter {
             .and_then(|m| m.get("language-revision"))
             .map(|v| v.to_string_value())
             .unwrap_or_else(|| "c".to_string());
-        // BUILD/TWEAK/DESTROY submethods from roles are only composed into
-        // the flat method table when the class is 6.c AND the role is also
-        // 6.c -- see the `CONSTRUCTION_PHASE_SUBMETHODS` doc comment below
-        // for why (they run through a separate ordering walk regardless).
-        let compose_submethods = cx.class_lang_rev == "c" && role_lang_rev == "c";
+        // BUILD/TWEAK/DESTROY submethods from roles compose into the flat
+        // method table at 6.c and 6.d, like every other public submethod
+        // (rakudo: `C.new.TWEAK` / `$obj.DESTROY` on a consuming class runs
+        // the role's submethod; DB calls `$db.DESTROY`, #21571) -- see the
+        // `CONSTRUCTION_PHASE_SUBMETHODS` doc comment below for the 6.e+ case.
+        // The construction walk still runs them once.
+        let compose_submethods = !(cx.class_lang_rev >= "e" || role_lang_rev.as_str() >= "e");
         // Every OTHER public submethod composes normally in 6.c AND 6.d, but
         // NOT in 6.e+ -- verified against `raku`: a role's plain `submethod
         // foo` is reachable as an ordinary `.foo` call on the consuming

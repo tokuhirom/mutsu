@@ -729,7 +729,13 @@ fn stmt_list_inner(
                             || super::simple::does_running_role(decl))
                         && super::simple::compose_observable(decl)
                     {
-                        super::simple::trace_effect_reason("a package not composed at parse time");
+                        if crate::trace::is_enabled("begin") {
+                            super::simple::trace_effect_reason(&format!(
+                                "a package not composed at parse time: {}, {}",
+                                name.resolve(),
+                                super::simple::compose_observable_reason(decl).unwrap_or_default()
+                            ));
+                        }
                         super::simple::note_unit_prologue_effect();
                     }
                 }

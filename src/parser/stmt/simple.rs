@@ -42,9 +42,10 @@ pub(in crate::parser) use begin_scope_vars::note_composed_lexical_type;
 pub(in crate::parser) use begin_scope_vars::scope_code_var_names;
 pub(in crate::parser) use begin_scope_vars::scope_lexical_types;
 pub(in crate::parser) use compose_at_parse::{
-    compose_observable, composes_at_parse, does_running_role, enum_composes_at_parse,
-    first_package_declaration, forget_composed_role, lexical_class_site_key,
-    lexical_subset_site_key, nested_parent_rebound, note_composed_role, role_bodies_at_parse,
+    compose_observable, compose_observable_reason, composes_at_parse, does_running_role,
+    enum_composes_at_parse, first_package_declaration, forget_composed_role,
+    lexical_class_site_key, lexical_subset_site_key, nested_parent_rebound, note_composed_role,
+    role_bodies_at_parse,
 };
 mod control_stmts;
 mod io_stmts;
@@ -69,7 +70,7 @@ pub(in crate::parser) use begin_at_parse::{
     restore_unit_effects_seen, restore_unit_state_keeping_begin_values, run_unit_begin_value,
     run_unit_will_begins, take_parse_time_uses, take_unit_effects_seen, unit_constant,
     unit_declares_nothing, unit_declares_var, unit_our_var, unit_pad_models_declarations,
-    unit_parse_time_uses, unit_require_stubs,
+    unit_parse_time_uses, unit_require_stubs, unit_var_value_at_parse,
 };
 pub(in crate::parser) use begin_package_ours::unit_package_our_var;
 pub(in crate::parser) use begin_trace::trace_effect_reason;

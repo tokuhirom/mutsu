@@ -25,13 +25,19 @@ thread_local! {
     /// The roles the unit's parse composed, by full name, each with the
     /// statements of its body (and of the roles it does) that run when a
     /// class composes it: a class that `does` one composes at parse time
-    /// too (#20911).
-    pub(super) static UNIT_COMPOSED_ROLES: std::cell::RefCell<rustc_hash::FxHashMap<String, Vec<Stmt>>> =
+    /// too (#20911). A parametric role keeps its parameters beside them,
+    /// which a class binds to its arguments ahead of the body.
+    pub(super) static UNIT_COMPOSED_ROLES: std::cell::RefCell<rustc_hash::FxHashMap<String, ComposedRole>> =
         std::cell::RefCell::new(rustc_hash::FxHashMap::default());
     /// Set while [`role_bodies_at_parse`] asks whether a declaration
     /// composes once the bodies of the roles it does run with it.
     static RUNNING_ROLE_BODIES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
+
+/// A role the parse composed: its parameters (empty for one that takes
+/// none, or whose body runs nothing) and the statements that run when a
+/// class composes it (see [`UNIT_COMPOSED_ROLES`]).
+type ComposedRole = (Vec<ParamDef>, Vec<Stmt>);
 
 /// Whether `decl` is a parametric role (`role R[$x]`).
 // Cost: O(1).
@@ -49,18 +55,27 @@ const ROLE_CANDIDATES: &str = "\u{0}candidates";
 /// is a role (see [`UNIT_COMPOSED_ROLES`]).
 // Cost: O(b), b = the statements of the role's body and of the roles it does.
 pub(in crate::parser) fn note_composed_role(decl: &Stmt, full: &str) {
-    if let Stmt::RoleDecl { body, .. } = decl {
+    if let Stmt::RoleDecl {
+        body,
+        type_param_defs,
+        ..
+    } = decl
+    {
         let mut runs: Vec<Stmt> = body
             .iter()
             .filter(|stmt| runs_at_composition(stmt))
             .cloned()
             .collect();
-        runs.extend(
-            does_names(body)
-                .iter()
-                .flat_map(|name| composed_role_body(name).unwrap_or_default()),
-        );
-        UNIT_COMPOSED_ROLES.with(|roles| roles.borrow_mut().insert(full.to_string(), runs));
+        runs.extend(does_entries(body).iter().flat_map(|(name, args)| {
+            composed_role_runs(name, args.as_deref()).unwrap_or_default()
+        }));
+        let params = if runs.is_empty() {
+            Vec::new()
+        } else {
+            type_param_defs.clone()
+        };
+        UNIT_COMPOSED_ROLES
+            .with(|roles| roles.borrow_mut().insert(full.to_string(), (params, runs)));
     }
 }
 
@@ -78,6 +93,13 @@ pub(in crate::parser) fn forget_composed_role(name: &str) {
 // Cost: O(|name| + n + b), n = names the open nested scopes bind, b = the
 // statements returned.
 fn composed_role_body(name: &str) -> Option<Vec<Stmt>> {
+    composed_role(name).map(|(_, runs)| runs)
+}
+
+/// [`composed_role_body`] with the role's parameters, empty for a role that
+/// takes none (or whose body runs nothing).
+// Cost: as [`composed_role_body`].
+fn composed_role(name: &str) -> Option<ComposedRole> {
     if super::begin_scope_vars::scope_binds_name(name) {
         return None;
     }
@@ -125,26 +147,101 @@ fn role_base_name(name: &str) -> &str {
 /// `does` traits and its `also does` (or lowered) declarations.
 // Cost: O(b), b = the statements of `body`.
 fn does_names(body: &[Stmt]) -> Vec<String> {
-    let mut names = Vec::new();
+    does_entries(body)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// [`does_names`], each with the arguments of a parameterized `does
+/// NAME[ARGS]`.
+// Cost: O(b + a), a = the size of the arguments.
+fn does_entries(body: &[Stmt]) -> Vec<(String, Option<Vec<Expr>>)> {
+    let mut entries = Vec::new();
     for stmt in body {
         match stmt {
             Stmt::Ast(node) => {
                 if let ParsedStmt::RoutineTraits(traits) = node.as_ref() {
-                    names.extend(traits.iter().filter_map(|t| match t {
+                    entries.extend(traits.iter().filter_map(|t| match t {
                         RoutineTrait::Parent {
                             kind: ParentKind::Does,
                             name,
-                            ..
-                        } => Some(role_base_name(name).to_string()),
+                            args,
+                        } => Some((role_base_name(name).to_string(), args.clone())),
                         _ => None,
                     }));
                 }
             }
-            Stmt::DoesDecl { name, .. } => names.push(role_base_name(&name.resolve()).to_string()),
+            Stmt::DoesDecl { name, args, .. } => {
+                entries.push((role_base_name(&name.resolve()).to_string(), args.clone()));
+            }
             _ => {}
         }
     }
-    names
+    entries
+}
+
+/// The statements that run when a class composes `name`, a role the parse
+/// composed, with `args` (`does R[ARGS]`). A parametric role's body runs
+/// in a block that first binds its parameters to the arguments, as the
+/// run-time concretization does (#20911 slice 2). `None` when the role is
+/// not one the parse composed, or when its parameters take its arguments
+/// in a way this binding does not cover (a named, slurpy, defaulted,
+/// constrained or non-scalar parameter, or a count that differs).
+// Cost: O(b + p), b = the statements returned, p = the parameters.
+fn composed_role_runs(name: &str, args: Option<&[Expr]>) -> Option<Vec<Stmt>> {
+    let (params, runs) = composed_role(name)?;
+    if params.is_empty() || runs.is_empty() {
+        return Some(runs);
+    }
+    let args = args?;
+    if args.len() != params.len() {
+        return None;
+    }
+    let mut block = Vec::with_capacity(params.len() + runs.len());
+    for (param, arg) in params.iter().zip(args) {
+        if !binds_as_scalar(param) {
+            return None;
+        }
+        block.push(Stmt::VarDecl {
+            name: param.name.clone(),
+            anonymous: false,
+            expr: arg.clone(),
+            type_constraint: param.type_constraint.clone(),
+            is_state: false,
+            is_our: false,
+            is_dynamic: false,
+            is_export: false,
+            export_tags: Vec::new(),
+            custom_traits: Vec::new(),
+            has_initializer: true,
+            constant: None,
+            bind: None,
+            marks: Default::default(),
+            where_constraint: None,
+        });
+    }
+    block.extend(runs);
+    Some(vec![Stmt::Block(block)])
+}
+
+/// Whether `param`, a role's type parameter, is a plain positional scalar
+/// (`$x`, `Int $x`) that a `my` declaration holding its argument stands for.
+// Cost: O(1).
+fn binds_as_scalar(param: &ParamDef) -> bool {
+    matches!(param.target, crate::ast::ParamTarget::Variable)
+        && !param.name.starts_with(['@', '%', '&', '$'])
+        && !param.named
+        && !param.slurpy
+        && !param.double_slurpy
+        && !param.onearg
+        && !param.sigilless
+        && param.default.is_none()
+        && param.where_constraint.is_none()
+        && param.type_capture.is_none()
+        && param.sub_signature.is_none()
+        && param.literal_value.is_none()
+        && param.traits.is_empty()
 }
 
 /// Whether `stmt`, a statement of a role body, runs when a class composes
@@ -197,8 +294,8 @@ pub(in crate::parser) fn role_bodies_at_parse(decl: &Stmt) -> Option<Vec<Stmt>> 
         return None;
     };
     let mut runs = Vec::new();
-    for name in does_names(body) {
-        runs.extend(composed_role_body(&name)?);
+    for (name, args) in does_entries(body) {
+        runs.extend(composed_role_runs(&name, args.as_deref())?);
     }
     if runs.is_empty() {
         return None;
@@ -565,6 +662,13 @@ pub(in crate::parser) fn lexical_subset_site_key(decl: &Stmt) -> Option<String> 
 /// is kept for the name anyway (ADR-20414).
 // Cost: O(b), b = the size of the declaration's header and body.
 pub(in crate::parser) fn compose_observable(decl: &Stmt) -> bool {
+    compose_observable_reason(decl).is_some()
+}
+
+/// Why a run-time compose of `decl` is observable (see
+/// [`compose_observable`]), for `MUTSU_TRACE=begin`; `None` when it is not.
+// Cost: as [`compose_observable`].
+pub(in crate::parser) fn compose_observable_reason(decl: &Stmt) -> Option<&'static str> {
     match decl {
         Stmt::RoleDecl {
             marks,
@@ -572,25 +676,38 @@ pub(in crate::parser) fn compose_observable(decl: &Stmt) -> bool {
             body,
             ..
         } => {
-            marks.declarator.is_some()
-                || !custom_traits.is_empty()
-                || !body.iter().all(role_body_declares)
+            if marks.declarator.is_some() {
+                Some("a custom declarator's HOW composes it")
+            } else if !custom_traits.is_empty() {
+                Some("it carries a trait")
+            } else if !body.iter().all(role_body_declares) {
+                Some("its body runs a statement")
+            } else {
+                None
+            }
         }
         Stmt::ClassDecl {
             parent_args, body, ..
         } => {
-            parent_args
+            if parent_args
                 .iter()
                 .any(|(_, args)| !args.iter().all(is_closed))
-                || body.iter().any(|stmt| {
-                    matches!(stmt, Stmt::DoesDecl { args: Some(args), .. }
-                        if !args.iter().all(is_closed))
-                })
+            {
+                Some("an argument of an `is` or `does` in its header reaches the unit")
+            } else if body.iter().any(|stmt| {
+                matches!(stmt, Stmt::DoesDecl { args: Some(args), .. }
+                    if !args.iter().all(is_closed))
+            }) {
+                Some("the argument of an `also does` reaches the unit")
+            } else if does_running_role(decl) {
                 // A role the parse composed whose body runs at the class's
                 // compose (#20911).
-                || does_running_role(decl)
+                Some("it does a role whose body runs at its compose")
+            } else {
+                None
+            }
         }
-        _ => false,
+        _ => None,
     }
 }
 
@@ -831,6 +948,11 @@ fn is_closed(expr: &Expr) -> bool {
                             || name
                                 .trim_start_matches(['@', '%', '&'])
                                 .starts_with(['^', ':'])))
+                }
+                // An array or hash placeholder as the block reads it
+                // (`@^a.elems`, named without its sigil).
+                NameKind::ArrayVar | NameKind::HashVar => {
+                    !(self.1 > 0 && name.starts_with(['^', ':']))
                 }
                 _ => true,
             };

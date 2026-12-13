@@ -120,6 +120,30 @@ impl Interpreter {
 }
 
 impl Interpreter {
+    /// `C.new-from-pairs(...)` on a user `is Mix`/`is Bag`/`is Set` (or
+    /// mutable) subclass: the base type's `new-from-pairs` builds the backing
+    /// store, and the instance is created around it without running a
+    /// constructor, as rakudo's `nqp::create(self).SET-SELF(...)` does
+    /// (Clifford's `self.new-from-pairs: 0 => $r` on `is Mix`, #21554).
+    /// `None` when `type_name` inherits no QuantHash base.
+    // Cost: O(p), p = the pairs given (the base type's fold).
+    pub(crate) fn quanthash_subclass_new_from_pairs(
+        &mut self,
+        type_name: &str,
+        items: Vec<Value>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let base = self.quanthash_base_kind(type_name)?;
+        let storage = match self.dispatch_new_from_pairs(&Value::package(Symbol::intern(base)), items) {
+            Ok(storage) => storage,
+            Err(e) => return Some(Err(e)),
+        };
+        let mut attrs = crate::runtime::AttrMap::default();
+        attrs.insert("__baggy_data__".to_string(), storage);
+        Some(Ok(Value::make_instance(Symbol::intern(type_name), attrs)))
+    }
+}
+
+impl Interpreter {
     /// The QuantHash twin of `native_hash_storage_base`: when a user
     /// `is BagHash`/`is Set`/... subclass (or a role composed into one)
     /// overrides an Associative-protocol method and calls `nextsame`/`nextwith`

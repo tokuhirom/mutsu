@@ -1107,6 +1107,16 @@ impl Compiler {
         {
             return true;
         }
+        // The end of the BEGIN prologue and the point where the closures
+        // `$*CU.add-check-code` queued run are code only when the parse queued
+        // some: a check closure may name a type declared later, which then
+        // needs its forward shell. With nothing queued they run nothing, and
+        // counting them shelled every type after a unit's `use`s, so a
+        // role-composing class ran its role body twice (#21526). A `BEGIN`
+        // block in the prologue is a statement of its own and still counts.
+        if matches!(stmt, Stmt::BeginPrologueEnd | Stmt::RunCheckCode) {
+            return !crate::unit_source_text::has_queued_check_code();
+        }
         matches!(
             stmt,
             Stmt::SetLine(..)

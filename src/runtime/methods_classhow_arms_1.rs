@@ -123,6 +123,17 @@ impl Interpreter {
             // role, so `self.^mixin(R)` in a method changes the object
             // itself, not a copy the caller has to keep (Tinky's
             // `apply-workflow`).
+            // `@a.VAR.^mixin(R)` / `%h.VAR.^mixin(R)`: an Array's or Hash's
+            // `.VAR` is the aggregate itself in rakudo, so the role composes
+            // onto the variable's aggregate, as `@a.VAR does R` does
+            // (Trait::Traced's traced `@`/`%` variables, #20492).
+            if let [reflection, role] = &args[..]
+                && Self::var_target_from_meta_value(reflection)
+                    .is_some_and(|name| name.starts_with(['@', '%']))
+            {
+                let role = self.normalize_role_type_object(role);
+                return self.apply_trait_mod_does(reflection.clone(), role);
+            }
             let mut result = args[0].clone();
             // `Class.^mixin(R)` makes the mixin class, composing the roles
             // (their attribute traits run then, as `class C does R` runs

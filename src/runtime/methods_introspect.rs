@@ -732,7 +732,7 @@ impl Interpreter {
     }
 
     /// Dispatch .WHO method
-    pub(super) fn dispatch_who(&mut self, target: &Value) -> Result<Value, RuntimeError> {
+    pub(crate) fn dispatch_who(&mut self, target: &Value) -> Result<Value, RuntimeError> {
         // A stash `nqp::setwho` put on the type replaces the package's own.
         if !self.registry().who_overrides.is_empty()
             && let Some(key) = Self::who_override_key(target)

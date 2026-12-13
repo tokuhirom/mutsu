@@ -127,7 +127,11 @@ impl Interpreter {
             // closure value exists so traits such as `Sub::Memoized` can wrap
             // this exact value. Parser markers (and built-in declaration-only
             // traits) never reach user `trait_mod:<is>` dispatch.
-            let has_trait_mod = self.has_trait_mod_handler("trait_mod:<is>");
+            // Asked only once a trait survives the filter below: most routine
+            // literals carry none, and the handler probe walks the proto,
+            // multi, function and imported-dispatcher tables (~1.3-2.2k
+            // instructions per closure built).
+            let mut has_trait_mod = None;
             for (trait_name, trait_arg) in custom_traits.iter().filter(|(t, _)| {
                 !t.starts_with("__")
                     && t != "default"
@@ -138,6 +142,8 @@ impl Interpreter {
                     && *t != "cached"
                     && !matches!(t.as_str(), "native" | "symbol" | "nativeconv" | "encoded")
             }) {
+                let has_trait_mod = *has_trait_mod
+                    .get_or_insert_with(|| self.has_trait_mod_handler("trait_mod:<is>"));
                 if !has_trait_mod {
                     if trait_name == "test-assertion" {
                         continue;

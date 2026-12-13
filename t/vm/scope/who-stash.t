@@ -13,7 +13,7 @@ is @a.WHO.^name, 'Stash', '.WHO on an Array instance is a Stash';
 is @a.WHO.gist, 'Array', '.WHO gist of an Array instance is the package name';
 my %h = a => 1;
 is %h.WHO.^name, 'Stash', '.WHO on a Hash instance is a Stash';
-is (@a>>.WHO).WHAT.gist, '(Stash)', '>>.WHO applies to the target and is a Stash';
+is (@a>>.WHO).WHAT.gist, '(Array)', '>>.WHO hypers over the elements (#21487)';
 
 # Stash.raku renders the symbols hash literal (Stash is a Hash subclass in
 # Rakudo), not the generic `Stash.new`.

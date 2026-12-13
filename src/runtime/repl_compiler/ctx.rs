@@ -21,7 +21,7 @@ impl Interpreter {
             _ => None,
         };
         let caller = caller.or_else(|| {
-            let env = self.caller_env_stack.last()?.flattened();
+            let env = self.last_caller_env()?.flattened();
             let id = self.eval.repl_compiler.contexts.len();
             self.eval.repl_compiler.contexts.push(EvalContext {
                 env,

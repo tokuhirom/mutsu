@@ -8,9 +8,8 @@ use std::hash::{Hash, Hasher};
 /// The pattern for a statement that runs its statements in order in the
 /// enclosing scope: a plain [`Stmt::SyntheticBlock`] or a typed desugaring
 /// stored the same way ([`Stmt::WillGroup`], [`Stmt::BindGroup`],
-/// [`Stmt::ReadonlyBindGroup`], [`Stmt::DestructureGroup`]), binding the
-/// statements. Code that
-/// only flattens or walks a sequence matches with this, so a desugaring that
+/// [`Stmt::ReadonlyBindGroup`], [`Stmt::DestructureGroup`],
+/// [`Stmt::GroupDecl`]), binding the statements. Code that only flattens or walks a sequence matches with this, so a desugaring that
 /// gets a typed variant (ADR-21128) is seen by every such site at once; code
 /// that needs to know *which* desugaring a block is matches its variant.
 macro_rules! sequence {
@@ -20,6 +19,7 @@ macro_rules! sequence {
             | $crate::ast::Stmt::BindGroup($stmts)
             | $crate::ast::Stmt::ReadonlyBindGroup($stmts)
             | $crate::ast::Stmt::DestructureGroup($stmts)
+            | $crate::ast::Stmt::GroupDecl($stmts)
     };
 }
 pub(crate) use sequence;
@@ -2983,6 +2983,11 @@ pub(crate) enum Stmt {
     /// target, and the result list last. Run in order in the enclosing scope.
     /// Built only by [`signature_decl::destructure_group`] (ADR-21128).
     DestructureGroup(Vec<Stmt>),
+    /// A bare group declaration, `my ($a, @b);`, lowered: one plain
+    /// `VarDecl` per element, in order, declared in the enclosing scope. As an
+    /// expression it is the list of the declared variables. Built only by
+    /// [`signature_decl::group_declaration`] (ADR-21128).
+    GroupDecl(Vec<Stmt>),
     /// Opens the region of a loop iteration whose early exit runs the loop's
     /// exit phasers; closed by the matching [`Stmt::LoopExitGuardEnd`] later in
     /// the same statement list. Emitted only by `expand_loop_phasers`.
@@ -4030,7 +4035,7 @@ pub(crate) mod var_will;
 mod where_match;
 pub(crate) use signature_decl::{
     GroupTraits, ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar,
-    is_group_declaration, scope_statements,
+    scope_statements,
 };
 pub(crate) mod regex_placeholders;
 pub(crate) mod result_decont;

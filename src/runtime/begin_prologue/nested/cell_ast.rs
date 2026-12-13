@@ -191,6 +191,30 @@ pub(super) fn decl_from_cell(static_decl: &Stmt, cell_name: &str, bind: bool) ->
     }
 }
 
+/// `my @a := @cell.clone` (or `%`): a declaration whose container is a clone
+/// of its static cell's aggregate, keeping the aggregate's type and any role
+/// a BEGIN-time trait mixed into it (#21607).
+pub(super) fn clone_decl_from_cell(static_decl: &Stmt, cell_name: &str) -> Stmt {
+    let mut decl = decl_from_cell(static_decl, cell_name, false);
+    if let Stmt::VarDecl {
+        expr,
+        has_initializer,
+        ..
+    } = &mut decl
+    {
+        *expr = Expr::MethodCall {
+            target: Box::new(std::mem::replace(expr, Expr::Literal(crate::value::Value::NIL))),
+            name: crate::symbol::Symbol::intern("clone"),
+            args: Vec::new(),
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        };
+        *has_initializer = false;
+    }
+    crate::ast::bind_decl::expand(decl)
+}
+
 /// Reads a value slot the way the BEGIN's own value would be read: the slot is
 /// a scalar, so it is decontainerized (`$slot<>`). Otherwise
 /// `my str @hex = BEGIN (^256)>>.fmt("%02x")` would assign one itemized list.

@@ -434,15 +434,10 @@ fn partition_stmt(stmt: Stmt, prologue: &mut Vec<Stmt>, rest: &mut Vec<Stmt>) {
         }
         other => other,
     };
-    // A group declaration `my ($a, @b);` arrives as a `SyntheticBlock` of plain
-    // declarations. It splits member by member.
-    if let Stmt::SyntheticBlock(inner) = &stmt
-        && crate::ast::is_group_declaration(inner)
-    {
-        let Stmt::SyntheticBlock(inner) = stmt else {
-            unreachable!()
-        };
-        for member in inner {
+    // A group declaration `my ($a, @b);` splits member by member.
+    let mut stmt = stmt;
+    if let Some(members) = crate::ast::signature_decl::take_declared_one_by_one(&mut stmt) {
+        for member in members {
             partition_stmt(member, prologue, rest);
         }
         return;

@@ -451,6 +451,12 @@ pub(crate) struct ForLoopSpec {
     /// chain walk per read (#17530: ~35k instructions per iteration of a
     /// `for %h.kv -> $k, $v { }` body). `None` keeps the by-name env key.
     pub(crate) chunk_local: Option<u32>,
+    /// The first of a multi-parameter loop's consecutive parameter slots, one
+    /// per `multi_param_names` entry under a hidden name, when the VM binds
+    /// each batch straight into them (`for_multi_slot`): every parameter is a
+    /// plain required `$name` the body reaches only through its slot. There
+    /// is no bind prefix and no `chunk_local` then.
+    pub(crate) multi_param_slot_base: Option<u32>,
     /// Local slot that owns the iterable container (`$b` in `for $b.pairs`,
     /// `%h` in `for %h.values`). Pair/value alias writeback reaches this source
     /// through env today, so ADR-0018 keeps exactly this slot synchronized.
