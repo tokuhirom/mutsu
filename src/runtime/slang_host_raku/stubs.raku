@@ -12,8 +12,12 @@ class Mutsu::Slang::Host::Resolver {
     has Mu $!global;
     has Bool $!package-known;
     has Bool $!global-known;
+    # The resolver of a statement the parser offers as it commits it
+    # (ADR-21813): its scope is the parser's innermost open scope.
+    has Bool $!parse-scope;
     my Int $scratch-serial = 0;
-    submethod BUILD(Mu :$package, Mu :$global, Bool :$known) {
+    submethod BUILD(Mu :$package, Mu :$global, Bool :$known, Bool :$parse-scope) {
+        $!parse-scope = so $parse-scope;
         if $known {
             $!package := $package;
             $!global := $global;
@@ -40,6 +44,11 @@ class Mutsu::Slang::Host::Resolver {
     # declares, whose value the unit's run of the action supplies.
     method current-scope() { self }
     method merge-generated-lexical-declaration($declaration, :$resolver, :$force) {
+        if $!parse-scope && $declaration !~~ RakuAST::Declaration::Import {
+            # The parser declares it in the scope it is parsing.
+            __mutsu_slang_merge_lexical($declaration.name, $declaration.value);
+            return;
+        }
         if $declaration ~~ RakuAST::Declaration::Import {
             @!imports.push: $declaration.lexical-name => $declaration.compile-time-value;
         }
@@ -54,6 +63,24 @@ class Mutsu::Slang::Host::Resolver {
     # TODO: answer the declaration for the exact spelling too, once a host can
     # make one (an instance of `RakuAST::Declaration::External::Setting`).
     method resolve-lexical-constant-in-setting($name) { Nil }
+    # A lexical the parser's open scopes declare, as a declaration; `Nil` when
+    # none does. Its value is the one the unit's parse-time imports bound (a
+    # routine a `use` imported); a name the unit declares itself has no value
+    # before the unit runs.
+    method resolve-lexical($name, :$current-scope-only) {
+        return Nil unless $!parse-scope;
+        __mutsu_slang_parse_lexical(~$name, so $current-scope-only)
+            ?? Mutsu::Slang::Host::ParsedLexical.new(
+                   :lexical-name(~$name), :value(__mutsu_slang_parse_lexical_value(~$name)))
+            !! Nil
+    }
+}
+# A lexical the parser declares, as `$*R.resolve-lexical` answers it at parse time.
+class Mutsu::Slang::Host::ParsedLexical {
+    has Str $.lexical-name;
+    has Mu $!value;
+    submethod BUILD(Str :$!lexical-name, Mu :$value) { $!value := $value }
+    method compile-time-value() { $!value }
 }
 class Mutsu::Slang::Host::CompUnit { method context() { Nil } }
 class Mutsu::Slang::Host::Actions {

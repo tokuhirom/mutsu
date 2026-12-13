@@ -3,8 +3,14 @@ use crate::value::ValueMap;
 
 impl Interpreter {
     /// Collect key-value pairs from Hash.push/append arguments.
-    /// Arguments can be Pair values or alternating key, value flat lists.
-    pub(crate) fn hash_push_collect_pairs(args: Vec<Value>) -> Vec<(String, Value)> {
+    /// Arguments can be Pair values or alternating key, value flat lists. A
+    /// key left without a value is dropped and sets `trailing`, for the
+    /// caller's `Trailing item in Hash.push` warning (#21718).
+    // Cost: O(n), n = the arguments' elements.
+    pub(crate) fn hash_push_collect_pairs(
+        args: Vec<Value>,
+        trailing: &mut bool,
+    ) -> Vec<(String, Value)> {
         let mut pairs = Vec::new();
         let mut iter = args.into_iter().peekable();
         while let Some(arg) = iter.next() {
@@ -21,19 +27,19 @@ impl Interpreter {
                 }
                 ValueView::Array(items, ..) => {
                     // Recursively collect pairs from array elements
-                    let inner_pairs = Self::hash_push_collect_pairs(items.to_vec());
+                    let inner_pairs = Self::hash_push_collect_pairs(items.to_vec(), trailing);
                     pairs.extend(inner_pairs);
                 }
                 ValueView::Seq(items) => {
                     // A Seq/Slip of pairs (e.g. from `%h.push: %x.invert`) is
                     // flattened like an array, not stringified as one key.
-                    let inner_pairs = Self::hash_push_collect_pairs(items.to_vec());
+                    let inner_pairs = Self::hash_push_collect_pairs(items.to_vec(), trailing);
                     pairs.extend(inner_pairs);
                 }
                 ValueView::Slip(items) => {
                     // A Seq/Slip of pairs (e.g. from `%h.push: %x.invert`) is
                     // flattened like an array, not stringified as one key.
-                    let inner_pairs = Self::hash_push_collect_pairs(items.to_vec());
+                    let inner_pairs = Self::hash_push_collect_pairs(items.to_vec(), trailing);
                     pairs.extend(inner_pairs);
                 }
                 ValueView::Hash(h) => {
@@ -63,9 +69,11 @@ impl Interpreter {
                 }
                 _ => {
                     // Alternating key, value
-                    let key = arg.to_string_value();
-                    let val = iter.next().unwrap_or(Value::NIL);
-                    pairs.push((key, val));
+                    let Some(val) = iter.next() else {
+                        *trailing = true;
+                        break;
+                    };
+                    pairs.push((arg.to_string_value(), val));
                 }
             }
         }
@@ -76,7 +84,11 @@ impl Interpreter {
     /// (not its stringification), so typed object hashes can type-check the key
     /// and store it under its `.WHICH` key. The first element of each tuple is
     /// the key value, the second the value.
-    pub(crate) fn hash_push_collect_pairs_kv(args: Vec<Value>) -> Vec<(Value, Value)> {
+    // Cost: O(n), n = the arguments' elements.
+    pub(crate) fn hash_push_collect_pairs_kv(
+        args: Vec<Value>,
+        trailing: &mut bool,
+    ) -> Vec<(Value, Value)> {
         let mut pairs = Vec::new();
         let mut iter = args.into_iter().peekable();
         while let Some(arg) = iter.next() {
@@ -91,13 +103,13 @@ impl Interpreter {
                     pairs.push((k.clone(), v.clone()));
                 }
                 ValueView::Array(items, ..) => {
-                    pairs.extend(Self::hash_push_collect_pairs_kv(items.to_vec()));
+                    pairs.extend(Self::hash_push_collect_pairs_kv(items.to_vec(), trailing));
                 }
                 ValueView::Seq(items) => {
-                    pairs.extend(Self::hash_push_collect_pairs_kv(items.to_vec()));
+                    pairs.extend(Self::hash_push_collect_pairs_kv(items.to_vec(), trailing));
                 }
                 ValueView::Slip(items) => {
-                    pairs.extend(Self::hash_push_collect_pairs_kv(items.to_vec()));
+                    pairs.extend(Self::hash_push_collect_pairs_kv(items.to_vec(), trailing));
                 }
                 ValueView::Hash(h) => {
                     for (k, v) in h.map.iter() {
@@ -128,7 +140,10 @@ impl Interpreter {
                     }
                 }
                 _ => {
-                    let val = iter.next().unwrap_or(Value::NIL);
+                    let Some(val) = iter.next() else {
+                        *trailing = true;
+                        break;
+                    };
                     pairs.push((arg.clone(), val));
                 }
             }

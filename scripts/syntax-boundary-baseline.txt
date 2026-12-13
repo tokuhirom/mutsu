@@ -133,6 +133,7 @@ src/parser/stmt/simple_expr_stmt/core.rs                        8
 src/parser/stmt/simple_expr_stmt/let_temp.rs                    1
 src/parser/stmt/simple_expr_stmt/lvalue.rs                      1
 src/parser/stmt/simple_expr_stmt/predicates.rs                  1
+src/parser/stmt/slang_statement_offer.rs                        1
 src/parser/stmt/stmtlist.rs                                     1
 src/parser/stmt/sub.rs                                          1
 src/parser/stmt/sub/colonpair_value.rs                          4
