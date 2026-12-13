@@ -222,8 +222,18 @@ registry entry or tier.**
    An earlier attempt rewrote such a `sub h` into `my &h` plus an anonymous
    routine; name-keyed machinery (lexical-sub aliases, BEGIN-time calls,
    class-body subs) made it fail ~46 t/ files, so it was dropped.
-4. **Remaining (#21848).** `my enum`/`my subset`/`my constant`, the type
-   cases item 2 names, block multis and escaped routines need the block tier
-   and the unconditional capture of §2 steps 2 and 4, with Red's whole-suite
-   measurement.
+4. **Block `my subset` (#21848).** A block's `my subset` joins the hide set
+   of item 2 under its spelling and its type-only key. A routine's parameter
+   and return type constraints count as names it reads
+   (`compiler/unit_hidden_names.rs`), and the binder resolves and checks a
+   parameter's constraint through the frame's static link
+   (`with_static_links_honoured`), as it already evaluates a default: the
+   constraint is the routine's own name, not a read of the caller's argument
+   sources. A block's `my enum` and `my constant` already resolved as rakudo
+   does. A unit-level `my subset` shadowed by a block's is not covered, for
+   the reason item 2 gives for `my class`.
+5. **Remaining (#21848).** The type cases item 2 names (a unit-level `my`
+   type shadowed by a block's), block multis and escaped routines need the
+   block tier and the unconditional capture of §2 steps 2 and 4, with Red's
+   whole-suite measurement.
 
