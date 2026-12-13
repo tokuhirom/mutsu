@@ -137,6 +137,8 @@ static REGEX_CODE_PARSE_MISSES: AtomicU64 = AtomicU64::new(0);
 // cache) effectiveness.
 static REGEX_PARSE_CACHE_HITS: AtomicU64 = AtomicU64::new(0);
 static REGEX_PARSE_CACHE_MISSES: AtomicU64 = AtomicU64::new(0);
+static REGEX_PLANS_CACHEABLE: AtomicU64 = AtomicU64::new(0);
+static REGEX_PLANS_UNCACHEABLE: AtomicU64 = AtomicU64::new(0);
 
 /// Record one lookup in the regex embedded-code parse cache.
 #[inline]
@@ -281,6 +283,19 @@ pub(crate) fn record_regex_prefilter_chain_engaged() {
 pub(crate) fn record_regex_prefilter_chain_rejection() {
     if enabled() {
         REGEX_PREFILTER_CHAIN_REJECTIONS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Record one static plan parsed on a parse-memo miss, by whether its
+/// recorded inputs make it reusable elsewhere (ADR-17640 §2.1).
+#[inline]
+pub(crate) fn record_regex_plan_inputs(cacheable: bool) {
+    if enabled() {
+        if cacheable {
+            REGEX_PLANS_CACHEABLE.fetch_add(1, Ordering::Relaxed);
+        } else {
+            REGEX_PLANS_UNCACHEABLE.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -1239,6 +1254,11 @@ pub(crate) fn dump() {
     let regex_parse_cache_misses = REGEX_PARSE_CACHE_MISSES.load(Ordering::Relaxed);
     eprintln!(
         "[mutsu vm-stats] regex-parse-cache: hits={regex_parse_cache_hits} misses={regex_parse_cache_misses}"
+    );
+    eprintln!(
+        "[mutsu vm-stats] regex-plan-inputs: cacheable={} uncacheable={}",
+        REGEX_PLANS_CACHEABLE.load(Ordering::Relaxed),
+        REGEX_PLANS_UNCACHEABLE.load(Ordering::Relaxed)
     );
     let registry_cow_clones = REGISTRY_COW_CLONES.load(Ordering::Relaxed);
     eprintln!("[mutsu vm-stats] registry-cow: clones={registry_cow_clones}");

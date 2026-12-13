@@ -76,7 +76,13 @@ pub(crate) fn starts_with_quote_construct(input: &str) -> bool {
 // Cost: O(d), d = enclosing parse scopes (one term-table probe each).
 pub(crate) fn declared_term_shadows_prefix(name: &str, rest: &str) -> bool {
     !rest.starts_with(char::is_whitespace)
-        && crate::parser::stmt::simple::is_user_declared_value_term(name)
+        && (crate::parser::stmt::simple::is_user_declared_value_term(name)
+            // A routine of that name (`sub eager { }`, a slang's generated
+            // `&eager`) is called the same way: `say(eager)` (BDD::Behave's
+            // `let(:eager, ...)` barewords).
+            // `quietly()` is still the ordinary call with parens.
+            || (!rest.starts_with('(')
+                && crate::parser::stmt::simple::is_user_declared_sub(name)))
 }
 
 /// Is `word` a nullary term keyword — a word that is a complete term on its

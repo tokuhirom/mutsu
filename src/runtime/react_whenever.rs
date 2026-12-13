@@ -196,6 +196,11 @@ impl Interpreter {
         {
             return;
         }
+        // Stages over a stream the drive loop reads itself are not a body to
+        // run: running it would tap the stream ahead of the loop (#21808).
+        if Self::wrap_proc_derived_stages(&attrs, Value::NIL, Vec::new()).is_some() {
+            return;
+        }
         let emitter_supplier_id = crate::runtime::native_methods::next_supplier_id();
         let done_promise = crate::value::SharedPromise::new();
         crate::runtime::native_methods::supplier_register_promise(

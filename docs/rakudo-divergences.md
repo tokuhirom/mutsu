@@ -746,6 +746,34 @@ the native attribute case differs. Both agree that the attribute is an
   [#21420](https://github.com/tokuhirom/mutsu/pull/21420),
   `t/oo/attribute/attribute-int-array-initializer.t`.
 
+### C23. An `@`/`%` a BEGIN-time closure captured is shared from the first entry
+
+When a closure made in a nested `BEGIN` captures an `@`/`%` of the scope and the `BEGIN` itself
+does not touch the variable, rakudo gives the scope's first entry a clone of the static container
+if that entry touches the variable before the closure runs. Every later entry, and every entry
+when the `BEGIN` touches the variable itself, gets the static container. mutsu binds every entry,
+the first included, to the static container (#10333), which the closure holds too.
+
+```raku
+my $c;
+{ my @w; BEGIN { $c = { @w.push(5) } }; say @w; $c(); say @w }
+```
+
+- raku: `[]` then `[]`.
+- mutsu (after the ADR-21236 implementation): `[]` then `[5]`.
+
+The first entry's writes stay in the static container, so in a loop every iteration differs
+(`for 1..3 { my @w; BEGIN { $c = { @w.push(5) } }; print @w.raku; $c(); @w.push(1); say @w.raku }`:
+raku `[][1] / [5][5, 5, 1] / ...`, mutsu `[][5, 1] / [5, 1][5, 1, 5, 1] / ...`), while a sub
+whose first call does not write differs only in that call (`[][]` against `[][5]`).
+
+- Reason: the prologue cannot yet tell a `BEGIN` that only made a closure from one that touched
+  the variable (ADR-21236 amendment, Alternatives); one rule for every entry keeps the sharing
+  that `my @a; BEGIN @a.push(1)` relies on. To be removed when the first-entry clone lands.
+- Refs: [ADR-21236](adr/21236-lazy-vivification-of-a-scope-variable-from-its-static-cell.md)
+  (amendment 2026-12-13), [#21236](https://github.com/tokuhirom/mutsu/issues/21236), [#21798](https://github.com/tokuhirom/mutsu/issues/21798),
+  [#10333](https://github.com/tokuhirom/mutsu/issues/10333).
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself

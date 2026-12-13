@@ -874,16 +874,14 @@ impl RegexParser<'_> {
     /// candidates become inline alternation branches. Sound because the parse
     /// cache is keyed by package and invalidated by `TOKEN_DEFS_GEN`.
     fn token_class_fold(&self, name: &str) -> Option<TokenClassFold> {
-        let rt = self.rt()?;
-        let pkg = rt.current_package();
-        if pkg.is_empty() {
-            return None;
-        }
-        let candidates =
-            rt.resolve_token_patterns_static_in_pkg(name, crate::symbol::Symbol::intern(&pkg));
-        if candidates.is_empty() {
-            return None;
-        }
+        let candidates = self.token_class_fold_candidates(name);
+        crate::regex_syntax::plan_inputs::record(
+            crate::regex_syntax::plan_inputs::PlanQuestion::TokenClassFold(
+                name.into(),
+                candidates.as_ref().map(|(_, c)| super::regex_plan_inputs::class_fold_digest(c)),
+            ),
+        );
+        let (pkg, candidates) = candidates?;
         // A token whose own pattern names itself inside a class (`regex name
         // { <-x +name> }`) would re-enter this fold without end; decline the
         // inner attempt so the symbolic path handles it.

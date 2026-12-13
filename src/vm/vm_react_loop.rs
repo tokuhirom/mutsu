@@ -308,7 +308,10 @@ impl Interpreter {
                             attributes.as_map().get("is_lines").map(Value::view),
                             Some(ValueView::Bool(true))
                         );
-                        let head_limit = Self::extract_head_limit(&(attributes).as_map());
+                        // A `.head(N)` under `map`/`grep` stages limits the
+                        // stream they read.
+                        let head_limit = Self::extract_head_limit(&(attributes).as_map())
+                            .or_else(|| Self::extract_head_limit(&supply_attrs));
                         if let Some(sid) = supply_id
                             && let Some(rx) = take_supply_channel(sid)
                         {

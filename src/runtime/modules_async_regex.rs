@@ -32,6 +32,7 @@ pub(crate) use crate::regex_syntax::parse::regex_parse;
 mod regex_bare_subrule_scan;
 pub(crate) use crate::regex_syntax::parse::regex_parse_core;
 pub(crate) use crate::regex_syntax::parse::regex_parser;
+mod regex_plan_inputs;
 mod regex_parse_host;
 mod regex_parse_ltm;
 mod regex_parse_modifier;

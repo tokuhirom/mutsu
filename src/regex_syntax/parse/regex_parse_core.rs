@@ -864,7 +864,7 @@ impl RegexParser<'_> {
         // A `Match` parse always carries the runtime (`Interpreter`'s wrappers
         // build it so); a `Validate` parse has none to interpolate from.
         let match_rt = match mode {
-            RegexParseMode::Match => self.rt(),
+            RegexParseMode::Match => self.rt_for_interpolation(),
             RegexParseMode::Validate => None,
         };
         let hoisted;
@@ -947,15 +947,14 @@ impl RegexParser<'_> {
         let tok_gen = crate::regex_syntax::parse::regex_parse::TOKEN_DEFS_GEN
             .load(std::sync::atomic::Ordering::Relaxed);
         let bucket = (self.package_sym(), mode);
-        if let Some(hit) = crate::regex_syntax::parse::regex_parse::REGEX_SUBPATTERN_PARSE_CACHE
-            .with(|c| {
-                c.borrow()
-                    .get(&bucket)
-                    .and_then(|m| m.get(interpolated))
-                    .filter(|(entry_gen, _)| *entry_gen == tok_gen)
-                    .map(|(_, p)| std::sync::Arc::clone(p))
-            })
-        {
+        if let Some(hit) = crate::regex_syntax::parse::regex_parse::REGEX_SUBPATTERN_PARSE_CACHE.with(|c| {
+            c.borrow()
+                .get(&bucket)
+                .and_then(|m| m.get(interpolated))
+                .filter(|(entry_gen, _)| *entry_gen == tok_gen)
+                .map(|(_, p)| std::sync::Arc::clone(p))
+        }) {
+            crate::regex_syntax::plan_inputs::merge(hit.derived.plan_inputs.get().map(|p| &**p));
             return Some((*hit).clone());
         }
         // Run the parse with a cleared ambient-read flag so it reports only its
@@ -965,9 +964,15 @@ impl RegexParser<'_> {
         // back into this function for its own sub-patterns.
         let ambient = &crate::regex_syntax::parse::regex_parse::PARSE_CONSULTED_AMBIENT_STATE;
         let outer_read = ambient.with(|f| f.replace(false));
+        let recording = crate::regex_syntax::plan_inputs::RecordScope::enter();
         let parsed = self.parse_regex_structural(interpolated, mode);
+        if parsed.is_some() && ambient.with(|f| f.get()) {
+            crate::regex_syntax::plan_inputs::mark_uncacheable();
+        }
+        let inputs = recording.finish();
         let this_read = ambient.with(|f| f.replace(outer_read || f.get()));
         let stored = std::sync::Arc::new(parsed?);
+        let _ = stored.derived.plan_inputs.set(inputs);
         if !this_read {
             crate::regex_syntax::parse::regex_parse::REGEX_SUBPATTERN_PARSE_CACHE.with(|c| {
                 let mut cache = c.borrow_mut();
