@@ -716,6 +716,7 @@ fn dump_rows() {
             // the pure-first rows.
             Handler::Interp(_) | Handler::InterpPureFirst(..) => "Interp",
             Handler::Mut(_) => "Mut",
+            Handler::Frame(..) => "Frame",
         };
         let mut flags = Vec::new();
         if row.flags.contains(RowFlags::TYPE_OBJECT_OK) {
