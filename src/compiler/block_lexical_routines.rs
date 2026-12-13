@@ -37,6 +37,7 @@
 use super::frame_lexical_ast_scan::{AstScan, stmt_names};
 use super::frame_lexical_routines::{closure_pool_slots, scan_chunk, scan_ops, visit_code};
 use super::*;
+use crate::ast_visit::Visit;
 use crate::opcode::{CompiledCode, FrameLexicalRef};
 use std::collections::{HashMap, HashSet};
 
@@ -64,6 +65,8 @@ pub(crate) struct BlockLexMark {
     fns_before: HashSet<Symbol>,
     /// The routines the AST half accepted.
     names: HashSet<Symbol>,
+    /// Every routine the block's own statements declare.
+    declared: HashSet<Symbol>,
 }
 
 impl Compiler {
@@ -108,6 +111,13 @@ impl Compiler {
         if candidates.is_empty() {
             return;
         }
+        let declared: HashSet<Symbol> = stmts
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::SubDecl { name, .. } => Some(*name),
+                _ => None,
+            })
+            .collect();
         let mut scan = AstScan {
             names: candidates.iter().map(|n| n.as_str().to_string()).collect(),
             ..AstScan::default()
@@ -116,6 +126,17 @@ impl Compiler {
         if scan.reject_all {
             return;
         }
+        // A string the block hands to a routine may be evaluated where it
+        // was called from (`throws-like 'h()', ...`), by name: a candidate it
+        // spells keeps the registry path.
+        let mut strings = StringMentions {
+            names: &scan.names,
+            found: HashSet::new(),
+        };
+        for stmt in stmts {
+            strings.visit_stmt(stmt);
+        }
+        let spelled = strings.found;
         // A `&name` read in the block's own code resolves by name (slice 1
         // gives only a call site its own constant), so such a routine keeps
         // the registry path.
@@ -124,6 +145,7 @@ impl Compiler {
             .filter(|n| {
                 let s = n.as_str();
                 !scan.rejected.contains(s)
+                    && !spelled.contains(s)
                     && !scan.values.contains(s)
                     && scan.decls.get(s) == Some(&1)
             })
@@ -138,6 +160,7 @@ impl Compiler {
             closure_start: self.code.closure_compiled_codes.len(),
             fns_before: self.compiled_functions.keys().copied().collect(),
             names,
+            declared,
         });
     }
 
@@ -332,6 +355,39 @@ impl Compiler {
             }
         }
         names.retain(|n| !bad.contains(n));
+        // A frame-lexical routine calling a sibling that keeps the registry
+        // path would miss it once the block has exited (an escaped closure
+        // calling the routine), where the sibling's own activation capture
+        // finds it: such a caller keeps the registry path too, to a fixpoint.
+        loop {
+            let fallen: HashSet<Symbol> = mark
+                .declared
+                .iter()
+                .copied()
+                .filter(|n| !names.contains(n))
+                .collect();
+            if fallen.is_empty() {
+                break;
+            }
+            let before = names.len();
+            names.retain(|name| {
+                let Some(cf) = bodies
+                    .get(name)
+                    .and_then(|k| self.compiled_functions.get(k))
+                else {
+                    return false;
+                };
+                let mut calls_fallen = false;
+                visit_code(&cf.code, &mut |c| {
+                    let (calls, wrong) = scan_chunk(c, &fallen);
+                    calls_fallen |= !calls.is_empty() || !wrong.is_empty();
+                });
+                !calls_fallen
+            });
+            if names.len() == before {
+                break;
+            }
+        }
         if names.is_empty() {
             return;
         }
@@ -448,5 +504,26 @@ impl Compiler {
                 let _ = chunk.lexical_routines.set(called);
             }
         }
+    }
+}
+
+/// The candidate names a string literal of the block spells as a word.
+struct StringMentions<'n> {
+    names: &'n HashSet<String>,
+    found: HashSet<String>,
+}
+
+impl<'ast> crate::ast_visit::Visit<'ast> for StringMentions<'_> {
+    fn visit_expr(&mut self, expr: &'ast crate::ast::Expr) {
+        if let crate::ast::Expr::Literal(v) = expr
+            && let crate::value::ValueView::Str(text) = v.view()
+        {
+            for name in self.names {
+                if crate::ast_visit::contains_word(&text, name) {
+                    self.found.insert(name.clone());
+                }
+            }
+        }
+        crate::ast_visit::walk_expr(self, expr);
     }
 }
