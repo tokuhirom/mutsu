@@ -82,33 +82,16 @@ impl Interpreter {
     /// Run the role bodies a class declaration held back while it composed
     /// its header roles, now that its body (and so its attribute traits) has
     /// run, in composition order (#21526).
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn run_deferred_role_bodies(
         &mut self,
-        name: &str,
-        class_lang_rev: &str,
-        class_def: &mut ClassDef,
-        is_hoisted_shell: super::registration_class::HoistedShell,
-        pending_attrs: &[(Symbol, crate::opcode::CompiledAttrDecl)],
-        class_body_plan: &[crate::opcode::ClassBodyOp],
+        cx: &mut RoleCompositionCx<'_>,
         bodies: Vec<DeferredRoleBody>,
-        class_body_ran: bool,
     ) -> Result<(), RuntimeError> {
         if bodies.is_empty() {
             return Ok(());
         }
+        let name = cx.name;
         let owner = Symbol::intern(name);
-        let mut cx = RoleCompositionCx {
-            name,
-            class_lang_rev,
-            class_def,
-            out: Default::default(),
-            is_hoisted_shell,
-            pending_attrs,
-            class_body_plan,
-            defer_role_bodies: false,
-            class_body_ran,
-        };
         // Rakudo specializes the roles of one declaration last-named first
         // (`class K does A does B` runs B's body, then A's).
         for body in bodies.into_iter().rev() {
@@ -117,7 +100,7 @@ impl Interpreter {
             // finds a parent's method, not the role's own (#11628).
             let hidden = self.hide_role_methods_of(name, &body.base_role_name);
             let result = self.run_role_bodies_of_composition(
-                &mut cx,
+                cx,
                 &body.base_role_name,
                 &body.resolved_parent_name,
                 &body.role,

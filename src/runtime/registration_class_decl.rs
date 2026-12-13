@@ -494,7 +494,20 @@ impl Interpreter {
             is_stub_body,
         )? {
             if let Err(err) =
-                self.run_deferred_role_bodies(name, &class_lang_rev, &mut class_def, is_hoisted_shell, attr_decls, body_plan, deferred_role_bodies, false)
+                self.run_deferred_role_bodies(
+                &mut RoleCompositionCx {
+                    name,
+                    class_lang_rev: &class_lang_rev,
+                    class_def: &mut class_def,
+                    out: RoleCompositionOutcome::default(),
+                    is_hoisted_shell,
+                    pending_attrs: attr_decls,
+                    class_body_plan: body_plan,
+                    defer_role_bodies: false,
+                    class_body_ran: false,
+                },
+                deferred_role_bodies,
+            )
             {
                 snapshot.restore(self, name);
                 return Err(err);
@@ -558,15 +571,19 @@ impl Interpreter {
             parents.iter().cloned().chain(outcome.parents).collect()
         };
         if let Err(err) = self.run_deferred_role_bodies(
-            name,
-            &class_lang_rev,
-            &mut class_def,
-            is_hoisted_shell,
-            attr_decls,
-            body_plan,
-            deferred_role_bodies,
-            true,
-        ) {
+                &mut RoleCompositionCx {
+                    name,
+                    class_lang_rev: &class_lang_rev,
+                    class_def: &mut class_def,
+                    out: RoleCompositionOutcome::default(),
+                    is_hoisted_shell,
+                    pending_attrs: attr_decls,
+                    class_body_plan: body_plan,
+                    defer_role_bodies: false,
+                    class_body_ran: true,
+                },
+                deferred_role_bodies,
+            ) {
             snapshot.restore(self, name);
             return Err(err);
         }
