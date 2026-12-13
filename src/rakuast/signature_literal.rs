@@ -103,7 +103,7 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, R
             ),
             leaf_field(Some("optional"), Value::truth(false)),
             node_field(Some("where"), constraint()),
-            leaf_field(Some("value"), crate::value::Value::from(value.clone())),
+            leaf_field(Some("value"), value.clone().into_value()),
         ],
     ))
 }

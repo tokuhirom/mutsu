@@ -21,6 +21,12 @@ impl Literal {
     pub(crate) fn value(&self) -> &Value {
         &self.0
     }
+
+    /// Consumes the literal, returning its runtime value.
+    #[inline]
+    pub(crate) fn into_value(self) -> Value {
+        self.0
+    }
 }
 
 impl From<Value> for Literal {

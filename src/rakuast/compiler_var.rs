@@ -46,14 +46,8 @@ pub(super) fn view_folded(written: &str, value: &Expr) -> Result<RakuAstNode, Ru
         _ => return Err(super::view::unsupported("a folded compiler variable")),
     };
     Ok(match written {
-        "$?LINE" => node(
-            RakuAstClass::VarCompilerLine,
-            Some(crate::value::Value::from(literal)),
-        ),
-        "$?FILE" => node(
-            RakuAstClass::VarCompilerFile,
-            Some(crate::value::Value::from(literal)),
-        ),
+        "$?LINE" => node(RakuAstClass::VarCompilerLine, Some(literal.into_value())),
+        "$?FILE" => node(RakuAstClass::VarCompilerFile, Some(literal.into_value())),
         _ => node(
             RakuAstClass::VarCompilerLookup,
             Some(Value::str(written.to_string())),

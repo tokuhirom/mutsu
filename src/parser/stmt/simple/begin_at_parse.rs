@@ -433,7 +433,7 @@ pub(super) fn note_unit_var(stmt: &Stmt) {
         UNIT_VARS.with(|vars| {
             let mut vars = vars.borrow_mut();
             vars.retain(|(var, _)| var != name);
-            vars.push((name.clone(), Some(crate::value::Value::from(value.clone()))));
+            vars.push((name.clone(), Some(value.clone().into_value())));
         });
         return;
     }
@@ -545,7 +545,7 @@ pub(super) fn defaulted_scalar_decl(
     if name.starts_with(['@', '%']) {
         return None;
     }
-    Some((name, ty, crate::value::Value::from(default.clone())))
+    Some((name, ty, default.clone().into_value()))
 }
 
 /// The static container of a scalar [`defaulted_scalar_decl`] describes: it

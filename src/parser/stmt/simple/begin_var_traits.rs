@@ -79,7 +79,7 @@ pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String>
                     && !matches!(value.view(), crate::value::ValueView::ContainerRef(_))
                 {
                     let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(
-                        crate::value::Value::from(value.clone()),
+                        value.clone().into_value(),
                     ));
                     *value = crate::ast::Literal::from(crate::value::Value::container_ref(cell));
                 }

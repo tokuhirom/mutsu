@@ -304,7 +304,7 @@ pub(crate) fn wrap_divergent_literal(expr: Expr, source: &str) -> Expr {
         if is_clean_token && trimmed != v.to_string_value() {
             let value = v.clone();
             return Expr::LiteralSrc(
-                crate::ast::Literal::from(crate::value::Value::from(value)),
+                crate::ast::Literal::from(value.into_value()),
                 trimmed.into(),
             );
         }

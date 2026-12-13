@@ -22,7 +22,7 @@ pub(super) fn binding_result(decl: &SignatureDecl) -> Expr {
             param.where_constraint = var.where_constraint.clone().map(Box::new);
             param.literal_value = match &var.literal_value {
                 Some(Expr::Literal(value) | Expr::LiteralSrc(value, _)) => {
-                    Some(crate::value::Value::from(value.clone()))
+                    Some(value.clone().into_value())
                 }
                 _ => None,
             };

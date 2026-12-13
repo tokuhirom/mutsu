@@ -782,7 +782,7 @@ pub(crate) fn wrap_colonpair_sink_source(expr: Expr, source: &str) -> Expr {
             Expr::Literal(v) | Expr::LiteralSrc(v, _) => v.clone(),
             _ => return expr,
         };
-        let pair = Value::pair(key.to_string(), crate::value::Value::from(val));
+        let pair = Value::pair(key.to_string(), val.into_value());
         return Expr::LiteralSrc(crate::ast::Literal::from(pair), trimmed.into());
     }
     expr
