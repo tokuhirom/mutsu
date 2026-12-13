@@ -1,6 +1,7 @@
 # ADR-17640: A grammar's rule plans are precompiled with their resolution inputs, and LTM procedures are built once and shared
 
-- **Status**: Proposed (2026-12-13)
+- **Status**: Accepted (maintainer decision 2026-12-13; proposed 2026-12-13). Q1 is decided as
+  recommended: the acceptance condition is rakudo's ratio, and 25% stays a stretch goal.
 
 ## 1. Context
 
@@ -226,8 +227,8 @@ skill. #17640 closes only on its stated goal.
   workload. **Recommended:** the acceptance condition becomes rakudo's ratio. #17640 closes when
   mutsu's first-parse extra, as a share of its own steady parse, is at or below rakudo's on the
   same workload, measured in the same session (about 105% today). The 25% stays in the issue as a
-  stretch goal, and Q2 is decided against it after the issue closes. The final call is the
-  maintainer's: the goal is the issue's, and this ADR does not change it.
+  stretch goal, and Q2 is decided against it after the issue closes. **Decided** (maintainer,
+  2026-12-13): as recommended.
 - **Q2.** If the goal stands after §2.5 step 3, are LTM procedures persisted in the precomp entry
   too? Their inputs are the plans' inputs plus the candidate lists they resolved. The recorder
   extends to them the same way.
