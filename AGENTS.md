@@ -179,14 +179,12 @@ work, so free space with the `reclaim-disk` skill and continue.
   `tmp/make-test.log` / `tmp/make-roast.log` hold the output. Never re-run a suite just to see its
   output, and never run the same suite twice concurrently (they share build locks, logs and harness
   state; `scripts/dev` refuses a second job of the same name).
-- `make lint` runs the six lint configurations CI gates on: default clippy, clippy with `jit` off,
-  clippy of the library with no features, clippy for wasm32, clippy with the `alloc-stats`
-  measurement feature, and rustdoc with
-  `-D warnings`. The lefthook pre-commit hook runs
-  `cargo fmt` and the *default* clippy only, so **a green hook is not a green CI**: rustdoc alone
-  checks intra-doc links (resolved against the enclosing *module* — inside `impl Compiler` write
-  ``[`Compiler::method`]``), and a type whose shape differs per feature can make any file lint
-  differently in a configuration you did not compile. The wasm32 pass is skipped (with a message)
+- `make lint` runs the five lint configurations CI checks: default clippy, clippy with `jit` off,
+  clippy of the library with no features, clippy for wasm32, and clippy with the `alloc-stats`
+  measurement feature (that one on `main` only). The lefthook pre-commit hook runs
+  `cargo fmt` and the *default* clippy only, so **a green hook is not a green CI**: a type whose
+  shape differs per feature can make any file lint differently in a configuration you did not
+  compile. rustdoc is not a gate; `make doc` runs it if you want it. The wasm32 pass is skipped (with a message)
   when `wasm32-unknown-unknown` is not installed — CI's `lint-configs` always runs it, so a wasm-only
   warning is fixed forward; install the target only when touching `#[cfg]`-gated platform code.
 - `raku` is the reference oracle: `raku -e '<code>'` whenever expected behavior is unclear, and run
