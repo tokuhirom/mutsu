@@ -9,7 +9,7 @@ use std::hash::{Hash, Hasher};
 /// enclosing scope: a plain [`Stmt::SyntheticBlock`] or a typed desugaring
 /// stored the same way ([`Stmt::WillGroup`], [`Stmt::BindGroup`],
 /// [`Stmt::ReadonlyBindGroup`], [`Stmt::DestructureGroup`],
-/// [`Stmt::GroupDecl`]), binding the statements. Code that only flattens or walks a sequence matches with this, so a desugaring that
+/// [`Stmt::GroupDecl`], [`Stmt::TermDeclGroup`]), binding the statements. Code that only flattens or walks a sequence matches with this, so a desugaring that
 /// gets a typed variant (ADR-21128) is seen by every such site at once; code
 /// that needs to know *which* desugaring a block is matches its variant.
 macro_rules! sequence {
@@ -20,6 +20,7 @@ macro_rules! sequence {
             | $crate::ast::Stmt::ReadonlyBindGroup($stmts)
             | $crate::ast::Stmt::DestructureGroup($stmts)
             | $crate::ast::Stmt::GroupDecl($stmts)
+            | $crate::ast::Stmt::TermDeclGroup($stmts)
     };
 }
 pub(crate) use sequence;
@@ -1498,6 +1499,18 @@ pub(crate) struct DeclPass {
     /// The declarator a `my method` / `my submethod` declaration lowered to a
     /// routine plan was written with (`Sub` for every ordinary routine).
     pub(crate) declarator: RoutineDeclarator,
+    /// The site fingerprint the hoist pass registered this same declaration
+    /// under, set on the source-order plan when the two differ: the source
+    /// order resolves a `constant` type alias the hoist pass could not see
+    /// yet, which changes the parameter types the fingerprint hashes. The
+    /// source-order registration then still knows the `&name` the hoisted run
+    /// installed is its own, not a redeclaration (#21926).
+    pub(crate) hoisted_twin: Option<u64>,
+    /// The structural body fingerprint of that hoisted twin
+    /// (`CompiledRoutineMetadata::body_fingerprint`), which hashes the
+    /// unresolved parameter types too: it identifies the twin a `multi`
+    /// candidate's source-order registration retires.
+    pub(crate) hoisted_twin_body: Option<u64>,
 }
 
 /// The source spelling of an [`Expr::Hash`] literal.
@@ -2605,9 +2618,12 @@ pub(crate) struct VarTraitSite {
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) enum VarTraitOp {
     /// Applies the user trait `trait_name` (with its argument) to the variable.
+    /// `is_our` marks an `our` declaration, which the handler reads as
+    /// `$*SCOPE`.
     Apply {
         trait_name: String,
         arg: Option<Expr>,
+        is_our: bool,
     },
     /// Sets, or with `None` clears, the declaration site the traits applied
     /// after it file their `Variable.block` phasers under.
@@ -2992,6 +3008,13 @@ pub(crate) enum Stmt {
     /// expression it is the list of the declared variables. Built only by
     /// [`signature_decl::group_declaration`] (ADR-21128).
     GroupDecl(Vec<Stmt>),
+    /// A sigilless term declaration that binds no container, `my \x = 5` /
+    /// `my \x .= new`, lowered: the term's `VarDecl` (marked
+    /// [`var_marks::TermMark::Readonly`]) alone, declared in the enclosing
+    /// scope. As an expression it is the term's value. One that binds a
+    /// container is a [`Stmt::BindGroup`]. Built only by
+    /// [`sigilless_decl::term_decl_group`] (ADR-21128).
+    TermDeclGroup(Vec<Stmt>),
     /// Opens the region of a loop iteration whose early exit runs the loop's
     /// exit phasers; closed by the matching [`Stmt::LoopExitGuardEnd`] later in
     /// the same statement list. Emitted only by `expand_loop_phasers`.
@@ -4237,12 +4260,19 @@ impl Expr {
 }
 
 pub(crate) fn has_var_decl(stmts: &[Stmt], name: &str) -> bool {
-    for stmt in stmts {
-        match stmt {
-            Stmt::VarDecl {
-                name: decl_name, ..
-            } if decl_name == name => return true,
-            _ => {}
+    // A grouped declaration (`my ($a, $b) = ...`) is a statement group whose
+    // declarations are in this same scope: look into the groups too, with
+    // an explicit stack of statement lists.
+    let mut pending: Vec<&[Stmt]> = vec![stmts];
+    while let Some(list) = pending.pop() {
+        for stmt in list {
+            match stmt {
+                Stmt::VarDecl {
+                    name: decl_name, ..
+                } if decl_name == name => return true,
+                sequence!(inner) => pending.push(inner),
+                _ => {}
+            }
         }
     }
     false

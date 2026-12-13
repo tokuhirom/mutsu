@@ -691,7 +691,9 @@ impl Interpreter {
             let Some(rest) = Self::stash_member_tail(class_name, &package_name) else {
                 continue;
             };
-            if rest.is_empty() {
+            // An anonymous declaration (`class { }`, `anon class Foo { }`) is
+            // installed nowhere (#21636).
+            if rest.is_empty() || Self::is_anon_declaration_key(rest) {
                 continue;
             }
             // `class M::c2` inside `module M` is the plain member `c2`.
@@ -739,7 +741,7 @@ impl Interpreter {
             let Some(rest) = Self::stash_member_tail(role_name, &package_name) else {
                 continue;
             };
-            if rest.is_empty() {
+            if rest.is_empty() || Self::is_anon_declaration_key(rest) {
                 continue;
             }
             if let Some(head) = Self::stash_tail_sub_package(rest) {
@@ -882,7 +884,7 @@ impl Interpreter {
     /// dispatches through, and the first call recursed forever (#10683).
     // Cost: O(f), f = registry function keys (one scan for a multi family;
     // a single-def export is an O(1) probe).
-    fn export_alias_code_value(&self, module: &str, name: &str) -> Value {
+    pub(crate) fn export_alias_code_value(&self, module: &str, name: &str) -> Value {
         use crate::qualified::qualified;
         let pkg = qualified(
             qualified(Symbol::intern(module), Symbol::intern("EXPORT")),

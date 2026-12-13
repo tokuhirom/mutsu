@@ -2,12 +2,13 @@ use super::super::*;
 use crate::builtins::cclass;
 pub(crate) use crate::regex_syntax::parse_state::*;
 pub(crate) use crate::regex_syntax::build::*;
+pub(crate) use crate::regex_syntax::grapheme::grapheme_end;
+use crate::regex_syntax::grapheme::{is_grapheme_control, is_grapheme_extend};
 use rustc_hash::FxHashMap as HashMap;
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
-use crate::grapheme_break::UnicodeSegmentation;
 
 thread_local! {
     pub(super) static PENDING_REGEX_GOAL_FAILURE: RefCell<Option<(String, usize)>> = const { RefCell::new(None) };
@@ -719,102 +720,6 @@ pub(crate) fn ws_rule_end(chars: &[char], pos: usize) -> Option<usize> {
     Some(end)
 }
 
-/// Advance past a single grapheme cluster starting at `pos` in `chars`.
-/// After matching the base character at `pos`, this skips any trailing
-/// combining marks (Unicode category M) so that a single regex atom
-/// consumes the full grapheme, matching Raku's grapheme-level semantics.
-pub(crate) fn grapheme_end(chars: &[char], pos: usize) -> usize {
-    // Fast path: no ASCII codepoint is a combining mark, so a non-control
-    // ASCII base followed by ASCII (or by nothing) is a cluster of its own and
-    // the general path below would walk zero marks to say so. This is the
-    // whole of ordinary text, and it is on the per-character reject path of
-    // every scan, so the two table lookups it skips are worth an explicit
-    // branch (#8450). Controls -- `\r` above all, whose CRLF pair is handled
-    // just below -- are excluded and fall through.
-    if let Some(&c) = chars.get(pos)
-        && c.is_ascii()
-        && !c.is_ascii_control()
-        && chars.get(pos + 1).is_none_or(|next| next.is_ascii())
-    {
-        return pos + 1;
-    }
-    // \r\n is a single grapheme cluster in Raku
-    if pos < chars.len() && chars[pos] == '\r' && pos + 1 < chars.len() && chars[pos + 1] == '\n' {
-        return pos + 2;
-    }
-    // UAX #29 GB4: nothing extends a control character, so its cluster is
-    // itself even when a combining mark follows (`"\t\x[0300]"` is two
-    // graphemes, and `/\t/` matches its first).
-    if pos < chars.len() && is_grapheme_control(chars[pos]) {
-        return pos + 1;
-    }
-    let mut end = pos + 1;
-    let mut saw_linker = false;
-    let mut saw_spacing_mark = false;
-    while end < chars.len() && is_grapheme_extend(chars[end]) {
-        saw_linker |= is_conjunct_linker(chars[end]);
-        saw_spacing_mark |= is_spacing_mark(chars[end]);
-        end += 1;
-    }
-    // A spacing mark (`Mc`) extends its cluster only when UAX #29 lists it as
-    // `SpacingMark`; about thirty (U+102B, U+1038, U+1062..U+1064, ...) are
-    // excluded and start a cluster of their own, so `"x\x[102B]".chars` is 2
-    // and `/x>>/` matches it. Let the real segmentation decide, as `.chars`
-    // does, rather than swallowing every `M*` codepoint.
-    if saw_spacing_mark {
-        return uax29_grapheme_end(chars, pos);
-    }
-    if saw_linker && end < chars.len() {
-        // An Indic virama does not end its cluster: UAX #29's GB9c joins the
-        // consonant that follows it, so `क` + `्` + `ष` is the single grapheme
-        // `क्ष`. Only the real segmentation knows whether that rule applies
-        // here (it does not for `a` + `्` + `b`, where neither side is an
-        // Indic consonant), so pay for it on the rare linker-bearing cluster.
-        return uax29_grapheme_end(chars, pos);
-    }
-    end
-}
-
-/// True for a General_Category `Mc` codepoint.
-fn is_spacing_mark(c: char) -> bool {
-    crate::builtins::unicode_gc::general_category(c)
-        == crate::builtins::unicode_gc::GeneralCategory::Mc
-}
-
-/// True for an Indic virama / conjunct linker — canonical combining class 9.
-fn is_conjunct_linker(c: char) -> bool {
-    unicode_normalization::char::canonical_combining_class(c) == 9
-}
-
-/// True for a codepoint UAX #29 treats as `Control` (plus the line/paragraph
-/// separators): a cluster boundary always follows one, whatever comes next.
-fn is_grapheme_control(c: char) -> bool {
-    c.is_control() || c == '\u{2028}' || c == '\u{2029}'
-}
-
-/// The end of the grapheme cluster at `pos` under the full UAX #29 rules.
-///
-/// Segmentation needs a `&str`, so it runs over a window of the remaining
-/// codepoints that is grown until the first cluster ends inside it (a cluster
-/// that fills the whole window may have been cut short by the window itself).
-fn uax29_grapheme_end(chars: &[char], pos: usize) -> usize {
-    let remaining = chars.len() - pos;
-    let mut window = 16;
-    loop {
-        let take = window.min(remaining);
-        let text: String = chars[pos..pos + take].iter().collect();
-        let first = text
-            .graphemes(true)
-            .next()
-            .map_or(1, |g| g.chars().count())
-            .max(1);
-        if first < take || take == remaining {
-            return pos + first;
-        }
-        window *= 2;
-    }
-}
-
 /// True when `pos` sits on a grapheme-cluster boundary of `chars`.
 ///
 /// Raku strings are NFG, so a regex atom can only start where a grapheme
@@ -853,24 +758,6 @@ pub(super) fn is_grapheme_boundary(chars: &[char], pos: usize) -> bool {
     // A conjunct linker in the mark run just before `pos` can pull this
     // codepoint into the preceding cluster (GB9c, as in `grapheme_end`).
     grapheme_end(chars, run_start - 1) <= pos
-}
-
-/// Whether `c` extends the preceding grapheme. Most Extend characters are
-/// Unicode marks; the General_Category exceptions include U+FF9E/U+FF9F and
-/// emoji modifiers, so ask the Grapheme_Cluster_Break table for those too.
-fn is_grapheme_extend(c: char) -> bool {
-    if is_combining_mark(c) {
-        return true;
-    }
-    if matches!(
-        crate::builtins::unicode_gc::general_category(c),
-        crate::builtins::unicode_gc::GeneralCategory::Lm
-            | crate::builtins::unicode_gc::GeneralCategory::Sk
-            | crate::builtins::unicode_gc::GeneralCategory::Cf
-    ) {
-        return crate::builtins::uniprop::unicode_grapheme_cluster_break(c) == "Extend";
-    }
-    false
 }
 
 pub(super) fn merge_regex_captures(

@@ -1452,22 +1452,73 @@ impl Interpreter {
             })
     }
 
-    /// Fast path for read-only compiled methods. Bypasses all env_mut() calls
-    /// to avoid the ~12μs Arc::make_mut deep clone. Populates locals directly
-    /// from source data (the invocant's attribute cell, args, special
-    /// variables). Attribute reads go through `base`'s live cell (no per-call
-    /// `to_map()` snapshot — the whole-map clone dominated method-heavy
-    /// profiles); the returned map is always `None`: the cell is the only
-    /// attribute store (ADR-18356).
-    #[allow(clippy::too_many_arguments)]
+    /// Whether parameter `pd` is one the fast path keeps in its slot only: a
+    /// plain scalar, positional or named, that is not the invocant, not
+    /// sigilless, not slurpy and carries no `rw`/`copy`/`raw` trait. An
+    /// attributive named parameter (`:$!x`) writes the attribute instead and
+    /// never reaches here as a slot-only one (its name starts with a twigil).
+    // Cost: O(t), t = the parameter's traits.
+    fn fast_param_slot_only(pd: &crate::ast::ParamDef) -> bool {
+        !pd.sigilless
+            && !pd.is_invocant
+            && !pd.slurpy
+            && pd.name.starts_with(|c: char| c.is_alphabetic())
+            && !pd
+                .traits
+                .iter()
+                .any(|t| t == "rw" || t == "copy" || t == "raw")
+    }
+
+    /// Per parameter of `method_def` (index for index with `param_defs`),
+    /// whether the fast path writes its bound value into the frame env
+    /// whatever the call: not a slot-only parameter
+    /// ([`Self::fast_param_slot_only`]), or one some by-name reader of this
+    /// frame reads (`needs_env_sync`: a grammar's token code block, an
+    /// attribute default or a nested routine declared in the body, #15863).
+    /// A function of the method and its compiled code, so it is memoized on
+    /// the def and checked against the code's address, like the frame plan.
+    // Cost: O(1) after the first call for this code; O(p * l) once,
+    // p = parameters, l = local slots.
+    fn fast_param_env_mask<'a>(
+        method_def: &'a crate::runtime::MethodDef,
+        cc: &crate::opcode::CompiledCode,
+    ) -> std::borrow::Cow<'a, [bool]> {
+        let addr = cc as *const crate::opcode::CompiledCode as usize;
+        let build = || -> Box<[bool]> {
+            let storage = method_def.param_storage_names();
+            method_def
+                .param_defs
+                .iter()
+                .enumerate()
+                .map(|(i, pd)| {
+                    !Self::fast_param_slot_only(pd)
+                        || storage
+                            .get(i)
+                            .is_none_or(|name| cc.local_needs_env_sync(name))
+                })
+                .collect()
+        };
+        let (cached_addr, mask) = method_def
+            .syms
+            .fast_param_env
+            .get_or_init(|| (addr, build()));
+        if *cached_addr == addr {
+            std::borrow::Cow::Borrowed(&**mask)
+        } else {
+            std::borrow::Cow::Owned(build().into_vec())
+        }
+    }
+
     /// Whether the fast path writes the bound parameter `param_name` into the
-    /// frame env: not a plain scalar parameter the body reads through its slot
-    /// only. `names_by_string` is a body that looks a lexical up by a run-time
+    /// frame env, for a call whose bound values are not one per parameter in
+    /// order (see [`Self::insert_fast_param_values_by_name`]).
+    /// `names_by_string` is a body that looks a lexical up by a run-time
     /// name (`EVAL`, `::('$x')`, `MY::`): it keeps every parameter in the env.
-    /// A parameter whose name the env already holds (a class-body static
-    /// injected for the method) is written too, so it shadows that entry as
-    /// the slot does. The invocant is the frame record's (ADR-14843).
-    // Cost: O(q), q = the method's parameters.
+    /// A parameter whose name the frame's own overlay already holds (a
+    /// class-body static or role binding injected for the method) is written
+    /// too, so it shadows that entry as the slot does. The invocant is the
+    /// frame record's (ADR-14843).
+    // Cost: O(q + l), q = the method's parameters, l = local slots.
     fn fast_param_in_env(
         env: &crate::env::Env,
         param_name: &str,
@@ -1484,31 +1535,34 @@ impl Interpreter {
             .iter()
             .position(|n| n.as_str() == param_name)
             .and_then(|i| method_def.param_defs.get(i))
-            .is_some_and(|pd| {
-                !pd.sigilless
-                    && !pd.is_invocant
-                    && !pd.named
-                    && !pd.slurpy
-                    && pd.name.starts_with(|c: char| c.is_alphabetic())
-                    && !pd
-                        .traits
-                        .iter()
-                        .any(|t| t == "rw" || t == "copy" || t == "raw")
-            });
+            .is_some_and(Self::fast_param_slot_only);
         // A parameter some by-name reader of this frame reads (`needs_env_sync`:
         // a grammar's token code block, an attribute default or a nested
         // routine declared in the body) is in the env as well (#15863).
+        // The shadow probe asks the frame's own overlay only: its class-body
+        // statics and role bindings are what the parameter must hide. The
+        // overlay sits over the caller's env, and a caller lexical of the same
+        // name (`$pos` of NativeCall's `postcircumfix:<[ ]>` calling
+        // `ASSIGN-POS($pos, ...)`) is outside the method's scope: no by-name
+        // read the slot leaves uncovered reaches it (`names_by_string` and
+        // `needs_env_sync` are), and `CALLER::` sees only dynamic variables.
         !(slot_only
             && !names_by_string
             && !cc.local_needs_env_sync(param_name)
-            && !env.contains_key_sym(param_sym))
+            && !env.contains_key_own_tier_sym(param_sym))
     }
 
     /// Insert the fast path's bound parameters into the current frame env,
-    /// except those [`Self::fast_param_in_env`] leaves to their slots. A frame
-    /// with nothing to write never asks for the env mutably: the fresh
-    /// overlay shares the process-wide empty tier until its first insert, so
-    /// that ask alone copies it (one allocation per call).
+    /// except those left to their slots. A frame with nothing to write never
+    /// asks for the env mutably: the fresh overlay shares the process-wide
+    /// empty tier until its first insert, so that ask alone copies it (one
+    /// allocation per call).
+    ///
+    /// When the binder bound one value per parameter, in parameter order (the
+    /// common case), the decision is the memoized
+    /// [`Self::fast_param_env_mask`] plus the per-call `names_by_string` and
+    /// env-shadow checks; otherwise each name is looked up
+    /// ([`Self::fast_param_in_env`]).
     ///
     /// Symbol-keyed so a call does not allocate a `String` per parameter just
     /// to hand it to `Symbol::intern`. A parameter name IS name-derived, so
@@ -1516,7 +1570,8 @@ impl Interpreter {
     /// parameter (`$^a`) is stored under a `^`-prefixed key, and dropping that
     /// latch would leave `placeholder_var_possible()` reading false while such
     /// a key is live.
-    // Cost: O(p * q), p = bound parameters, q = the method's parameters.
+    // Cost: O(p), p = bound parameters, when they are one per parameter;
+    // O(p * (q + l)) otherwise, q = the method's parameters, l = local slots.
     pub(super) fn insert_fast_param_values_by_name(
         &mut self,
         param_values: &super::vm_param_values::ParamValues<'_>,
@@ -1524,24 +1579,33 @@ impl Interpreter {
         cc: &crate::opcode::CompiledCode,
         names_by_string: bool,
     ) {
+        let by_index = param_values.len() == method_def.param_defs.len();
+        let mask = if by_index {
+            Some(Self::fast_param_env_mask(method_def, cc))
+        } else {
+            None
+        };
+        let in_env = |env: &crate::env::Env, i: usize, name: &str, sym: Symbol| -> bool {
+            match &mask {
+                Some(mask) => {
+                    !sym.is_frame_fixture()
+                        && (mask[i] || names_by_string || env.contains_key_own_tier_sym(sym))
+                }
+                None => Self::fast_param_in_env(env, name, sym, method_def, cc, names_by_string),
+            }
+        };
         let env = self.env();
-        let any = param_values.iter().any(|(name, sym, _)| {
-            Self::fast_param_in_env(env, name, *sym, method_def, cc, names_by_string)
-        });
+        let any = param_values
+            .iter()
+            .enumerate()
+            .any(|(i, (name, sym, _))| in_env(env, i, name, *sym));
         if !any {
             return;
         }
         let env = self.env_mut();
         env.reserve(param_values.len());
-        for (param_name, param_sym, param_val) in param_values.iter() {
-            if !Self::fast_param_in_env(
-                env,
-                param_name,
-                *param_sym,
-                method_def,
-                cc,
-                names_by_string,
-            ) {
+        for (i, (param_name, param_sym, param_val)) in param_values.iter().enumerate() {
+            if !in_env(env, i, param_name, *param_sym) {
                 continue;
             }
             crate::env::note_env_key(param_name);
@@ -1590,6 +1654,13 @@ impl Interpreter {
         result
     }
 
+    /// Fast path for read-only compiled methods. Bypasses all env_mut() calls
+    /// to avoid the ~12μs Arc::make_mut deep clone. Populates locals directly
+    /// from source data (the invocant's attribute cell, args, special
+    /// variables). Attribute reads go through `base`'s live cell (no per-call
+    /// `to_map()` snapshot — the whole-map clone dominated method-heavy
+    /// profiles); the returned map is always `None`: the cell is the only
+    /// attribute store (ADR-18356).
     #[allow(clippy::too_many_arguments)]
     fn call_compiled_method_fast_in_unit(
         &mut self,

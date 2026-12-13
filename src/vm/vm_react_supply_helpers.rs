@@ -438,6 +438,35 @@ impl Interpreter {
         last_callbacks: &[Value],
         quit_callbacks: &[Value],
     ) -> Result<bool, RuntimeError> {
+        let result =
+            self.replay_static_supply_values(attributes, callback, last_callbacks, quit_callbacks);
+        // The replay is the whole life of this tap: whichever way it ended
+        // (done, `done` in the body, a quit), the tap is closed now, so the
+        // source's `.on-close` callbacks run (#21768). They run from the
+        // react's drive loop, once the sibling `whenever`s are wired: a
+        // callback that emits to one of them (FireFly's SSE stream ending on
+        // its upstream's close) must reach it.
+        let close_cbs = Self::extract_supply_on_close_callbacks(attributes);
+        if !close_cbs.is_empty() {
+            let closed = crate::value::SharedPromise::new();
+            closed.keep(Value::TRUE, String::new(), String::new());
+            self.async_state
+                .pending_tap_closes
+                .push((closed, close_cbs));
+            if let Some(w) = &self.async_state.current_react_waker {
+                w.notify();
+            }
+        }
+        result
+    }
+
+    fn replay_static_supply_values(
+        &mut self,
+        attributes: &AttrMap,
+        callback: &Value,
+        last_callbacks: &[Value],
+        quit_callbacks: &[Value],
+    ) -> Result<bool, RuntimeError> {
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site

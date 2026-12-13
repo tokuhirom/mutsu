@@ -71,6 +71,7 @@ mod code_uses;
 pub(super) use cell_ast::slot_read;
 mod decl_regex;
 mod decls;
+mod lazy_vivify;
 mod mentions;
 mod own_terms;
 mod params_frame;
@@ -211,6 +212,9 @@ struct Frame {
     /// The id every BEGIN written directly in this scope carries
     /// (`Stmt::Phaser::scope`), assigned when the first one is met; 0 until then.
     scope_id: u32,
+    /// The variables this scope refreshes from their cells at their first
+    /// touch ([`lazy_vivify`], ADR-21236).
+    lazy: Vec<lazy_vivify::LazyVar>,
 }
 
 struct Binding {
@@ -317,13 +321,19 @@ impl Walker<'_> {
         let kind = match (split, index) {
             _ if detached_our => BindingKind::Opaque,
             (Some((static_decl, _)), _) if *is_our => BindingKind::Our(Box::new(static_decl)),
-            (Some((static_decl, assign)), Some(index)) if !*is_state => BindingKind::Local {
+            // A `state` one gets a cell too: its head initializes it from
+            // the cell once per clone of its block (ADR-21236).
+            // One with an initializer stays opaque: the initializer must run
+            // once per clone, which the split's in-place assignment does not.
+            (Some((static_decl, assign)), Some(index)) if !*is_state || assign.is_none() => {
+                BindingKind::Local {
                 index,
                 static_decl: Box::new(static_decl),
                 assign: assign.map(Box::new),
                 cell: None,
                 lifted_traits: false,
-            },
+            }
+            }
             _ => BindingKind::Opaque,
         };
         let name = name.clone();
@@ -547,7 +557,13 @@ impl Walker<'_> {
         // The lifted body binds a scalar too, since the cell is the static
         // pad's own container, which a closure the body makes captures
         // (ADR-20690 option A).
-        let bind = !untyped && !has_trait && matches!(sigil_of(&name), "@" | "%");
+        // A `state` one copies: its head runs once per clone of its block.
+        let is_state = matches!(
+            &self.frames[frame].bindings[binding].kind,
+            BindingKind::Local { static_decl, .. }
+                if matches!(&**static_decl, Stmt::VarDecl { is_state: true, .. })
+        );
+        let bind = !untyped && !has_trait && !is_state && matches!(sigil_of(&name), "@" | "%");
         // A scalar whose only traits are user traits the prologue applies
         // binds its cell as well: the handler's `Variable.var` is then the
         // static cell, which a custom descriptor is bound onto and every entry
@@ -588,6 +604,7 @@ impl Walker<'_> {
                     cell_decl = untyped_cell_decl(cell_decl);
                 }
                 self.lifted.decls.push(cell_decl);
+                let lazy = !untyped && lazy_vivify::is_lazy(&name, static_decl, assign.is_none());
                 // An `@`/`%` a user trait changed at BEGIN time (a role mixed
                 // in through `$v.var.VAR`) clones the static aggregate per
                 // entry, as rakudo clones the static container with its type,
@@ -613,6 +630,11 @@ impl Walker<'_> {
                 if *lifted_traits {
                     head = crate::var_trait_lift::seeded_decl(&name, head);
                 }
+                let lazy_flag = lazy.then(|| next_slot("__begin_vivified_"));
+                if let Some(flag) = &lazy_flag {
+                    let seeded = lifted_traits.then_some((name.as_str(), cell_name.as_str()));
+                    head = Stmt::SyntheticBlock(vec![head, lazy_vivify::flag_decl(flag, seeded)]);
+                }
                 let edit = if untyped {
                     // The declaration names a type of an inner scope, which
                     // the scope's head precedes, so it stays in place.
@@ -628,6 +650,13 @@ impl Walker<'_> {
                 let index = *index;
                 *cell = Some(cell_name.clone());
                 self.frames[frame].edits.push((index, edit));
+                if let Some(flag) = lazy_flag {
+                    self.frames[frame].lazy.push(lazy_vivify::LazyVar {
+                        name: name.clone(),
+                        cell: cell_name.clone(),
+                        flag,
+                    });
+                }
                 cell_name
             }
         };
@@ -635,7 +664,13 @@ impl Walker<'_> {
         else {
             unreachable!()
         };
-        let copy_in = decl_from_cell(static_decl, &cell_name, body_bind);
+        // The lifted body's own declaration of a `state` one is a plain one:
+        // the body runs once, against the cell.
+        let mut body_decl = (**static_decl).clone();
+        if let Stmt::VarDecl { is_state, .. } = &mut body_decl {
+            *is_state = false;
+        }
+        let copy_in = decl_from_cell(&body_decl, &cell_name, body_bind);
         // A bound container still copies back: the body may have rebound the
         // name (a variable trait's `$v.var = …`), and then only an assignment
         // carries the new content into the cell. While the name is still
@@ -647,10 +682,14 @@ impl Walker<'_> {
         // An `@`/`%` a user trait ran on binds back too: the trait may have
         // mixed a role into the body's aggregate, which an assignment would
         // leave behind (#21607).
+        // So does an `@`/`%` a parse-time `BEGIN`'s replay rebound
+        // (`@w := <container>`): that container is the one a closure the
+        // run made captured, the static pad's (ADR-21236).
+        let aggregate_replay = body_bind && matches!(sigil_of(&name), "@" | "%");
         let copy_out = Stmt::Assign {
             name: cell_name,
             expr: read_var(&name),
-            op: if scalar || aggregate_user_traits {
+            op: if scalar || aggregate_user_traits || aggregate_replay {
                 crate::ast::AssignOp::Bind
             } else {
                 crate::ast::AssignOp::Assign
