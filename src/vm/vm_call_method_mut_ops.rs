@@ -1304,7 +1304,6 @@ impl Interpreter {
             ));
         }
 
-
         // A binding more than one thread can reach: `Array`'s rows write to its
         // one shared home (`Interpreter::shared_array_lane`, ADR-11276 §9.169).
         // Only that lane is asked here; any other call goes on to the full

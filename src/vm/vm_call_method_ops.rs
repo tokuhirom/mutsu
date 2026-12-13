@@ -1491,7 +1491,6 @@ impl Interpreter {
         // (`layered_capture`), and the callee chains its own frame over it
         // (#12882).
 
-
         // A declaration of the program that takes the call from the built-in
         // row (a user method or accessor, a role mixed in, an `augment`, a
         // quoted pseudo-method the class overrides) sends it to the
