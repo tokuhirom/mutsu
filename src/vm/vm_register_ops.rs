@@ -612,12 +612,7 @@ impl Interpreter {
                             (def.role_origin.is_none())
                                 .then(|| def.compiled_code.clone())
                                 .flatten()
-                                .map(|code| {
-                                    let compiler = crate::compiler::Compiler::new();
-                                    let signature_reads =
-                                        compiler.decl_time_param_free_var_syms(&def.param_defs);
-                                    (code, signature_reads)
-                                })
+                                .map(|code| (code, decl_time_signature_reads(&def.param_defs)))
                         })
                 })
                 .collect()
@@ -727,12 +722,9 @@ impl Interpreter {
                 // reason.
                 .filter(|def| def.role_origin.is_none())
                 .filter_map(|def| {
-                    def.compiled_code.clone().map(|code| {
-                        let compiler = crate::compiler::Compiler::new();
-                        let signature_reads =
-                            compiler.decl_time_param_free_var_syms(&def.param_defs);
-                        (code, signature_reads)
-                    })
+                    def.compiled_code
+                        .clone()
+                        .map(|code| (code, decl_time_signature_reads(&def.param_defs)))
                 })
                 .collect()
         };
@@ -2321,4 +2313,17 @@ pub(crate) fn capture_keeps(
     // itself; `own_locals` is empty for every closure with no
     // parameters or `my` of its own.
     own_locals.is_empty() || !own_locals.contains(&k) || free.contains(&k)
+}
+
+/// The outer lexicals a method signature's declaration-time expressions
+/// (defaults, `where` constraints) read. Most signatures have none, and then
+/// no compiler is built: a kept lexical class re-captures its methods on every
+/// entry of its declaring routine (#17639).
+// Cost: O(p) for a signature without such expressions; otherwise a compile of
+// each of them.
+fn decl_time_signature_reads(param_defs: &[crate::ast::ParamDef]) -> Vec<Symbol> {
+    if !crate::compiler::Compiler::has_decl_time_param_exprs(param_defs) {
+        return Vec::new();
+    }
+    crate::compiler::Compiler::new().decl_time_param_free_var_syms(param_defs)
 }

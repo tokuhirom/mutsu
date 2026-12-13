@@ -162,6 +162,14 @@ pub(super) static ROWS: &[MethodRow] = &[
     },
     MethodRow {
         owner: "List",
+        name: "FLATTENABLE_LIST",
+        arity: 0,
+        handler: Handler::Narrow(flattenable_list),
+        flags: RowFlags::NONE,
+        named: &[],
+    },
+    MethodRow {
+        owner: "List",
         name: "is-lazy",
         arity: 0,
         handler: Handler::Narrow(is_lazy),
@@ -297,6 +305,26 @@ pub(crate) fn is_lazy(target: &Value, args: &[Value]) -> Option<Result<Value, Ru
     }
     match target.view() {
         ValueView::Array(_, kind) if !kind.is_lazy() => Some(Ok(Value::FALSE)),
+        _ => None,
+    }
+}
+
+/// `List.FLATTENABLE_LIST`: the list's reified elements as a plain list
+/// (Rakudo answers its low-level element buffer; a metaclass such as
+/// Inline::Perl5's `ClassHOW` keeps it as an immutable method list). A lazy
+/// receiver declines to the lazy step, which reifies it first.
+// Cost: O(e), e = elements copied.
+pub(crate) fn flattenable_list(
+    target: &Value,
+    args: &[Value],
+) -> Option<Result<Value, RuntimeError>> {
+    if !args.is_empty() {
+        return None;
+    }
+    match target.view() {
+        ValueView::Array(items, kind) if !kind.is_lazy() => {
+            Some(Ok(Value::array(items.as_slice().to_vec())))
+        }
         _ => None,
     }
 }

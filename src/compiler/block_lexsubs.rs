@@ -62,6 +62,25 @@ impl Compiler {
     /// holds every candidate visible at the block, an outer scope's included
     /// (`sub_value_from_multi_candidates`; ADR-12529 phase 2, slice 6).
     fn plain_lexsub_name(stmt: &Stmt) -> Option<Symbol> {
+        // A `my token` / `my rule` is a `my &name` binding as well (#21762):
+        // its Regex is read through the binding like a routine's code object.
+        if let Stmt::TokenDecl {
+            name,
+            multi: false,
+            is_my: true,
+            is_export: false,
+            ..
+        }
+        | Stmt::RuleDecl {
+            name,
+            multi: false,
+            is_my: true,
+            is_export: false,
+            ..
+        } = stmt
+        {
+            return Self::plain_lexsub_ident(*name).then_some(*name);
+        }
         let Stmt::SubDecl {
             name,
             name_expr: None,
@@ -80,13 +99,17 @@ impl Compiler {
         {
             return None;
         }
-        let plain = name.with_str(|n| {
+        Self::plain_lexsub_ident(*name).then_some(*name)
+    }
+
+    /// Whether `name` is a plain identifier that no builtin answers to.
+    fn plain_lexsub_ident(name: Symbol) -> bool {
+        name.with_str(|n| {
             n.starts_with(|c: char| c.is_alphabetic() || c == '_')
                 && n.chars()
                     .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
                 && !crate::runtime::Interpreter::is_builtin_function(n)
-        });
-        plain.then_some(*name)
+        })
     }
 
     /// Hand a closure body's compiler the block-declared routines visible at

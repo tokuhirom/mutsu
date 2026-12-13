@@ -279,10 +279,10 @@ pub(crate) mod flags {
     /// only argument of a call that keeps its `VarRef` wrapper.
     pub(crate) const ATOMIC_TARGET_HELPER: u32 = 1 << 13;
     /// A *plain user lexical* env key. Mirrors
-    /// `crate::env::is_plain_user_lexical`.
+    /// `crate::env_key_names::is_plain_user_lexical`.
     pub(crate) const PLAIN_USER_LEXICAL: u32 = 1 << 4;
     /// An attribute-twigil env key (`!x`, `@!x`, `%.x`). Mirrors
-    /// `crate::env::is_attr_twigil_env_key`.
+    /// `crate::env_key_names::is_attr_twigil_env_key`.
     ///
     /// This bit and the one above are the two questions the closure-capture
     /// filter asks about EVERY visible env key, and it asked them by resolving
@@ -291,7 +291,7 @@ pub(crate) mod flags {
     /// instead of two plus two string scans.
     pub(crate) const ATTR_TWIGIL_ENV_KEY: u32 = 1 << 5;
     /// A *dynamic* variable's env key (`*x`, `$*OUT`, `@*ARGS`, `%*ENV`).
-    /// Mirrors `crate::env::is_dynamic_var_env_key`.
+    /// Mirrors `crate::env_key_names::is_dynamic_var_env_key`.
     ///
     /// The closure-call capture merge asks this about every entry of the
     /// captured env, and asked it by resolving the symbol and scanning its
@@ -366,7 +366,7 @@ pub(crate) mod flags {
     /// it. See [`crate::symbol::ever_tier_key`].
     pub(crate) const EVER_TIER_KEY: u32 = 1 << 16;
     /// A name a frame's static link applies to
-    /// ([`crate::env::static_link::lexically_scoped_name`]): a plain user
+    /// ([`crate::env_key_names::lexically_scoped_name`]): a plain user
     /// lexical, an attribute, a type-shaped identifier, a sigil-less term, a
     /// record of a plain lexical, ... A function of the string alone, asked on
     /// every by-name lookup that misses a linked frame.
@@ -520,13 +520,13 @@ fn compute_flags(s: &str) -> u32 {
     if s.starts_with(SIGILLESS_ALIAS_KEY_PREFIX) {
         f |= flags::SIGILLESS_ALIAS_KEY;
     }
-    if crate::env::is_plain_user_lexical(s) {
+    if crate::env_key_names::is_plain_user_lexical(s) {
         f |= flags::PLAIN_USER_LEXICAL;
     }
-    if crate::env::is_attr_twigil_env_key(s) {
+    if crate::env_key_names::is_attr_twigil_env_key(s) {
         f |= flags::ATTR_TWIGIL_ENV_KEY;
     }
-    if crate::env::is_dynamic_var_env_key(s) {
+    if crate::env_key_names::is_dynamic_var_env_key(s) {
         f |= flags::DYNAMIC_VAR_ENV_KEY;
     }
     if s.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
@@ -535,7 +535,7 @@ fn compute_flags(s: &str) -> u32 {
     {
         f |= flags::UPPER_IDENT_KEY;
     }
-    if crate::env::lexically_scoped_name(s) {
+    if crate::env_key_names::lexically_scoped_name(s) {
         f |= flags::LEXICALLY_SCOPED;
     }
     if crate::builtin_enum_consts::is_name(s) {
@@ -1106,7 +1106,7 @@ pub(crate) mod wk {
         make => "make";
         amp_make => "&make";
         /// The `$self` lexical a `self`-declaring invocant parameter binds
-        /// (`crate::env::LEX_SELF`).
+        /// (`crate::env_key_names::LEX_SELF`).
         lex_self => "$self";
         /// The hidden variable a multi-parameter `for` loop hands each batch of
         /// source elements to its parameter binds through, so `$_` stays the
@@ -1569,26 +1569,26 @@ impl Symbol {
         self.flags() & flags::ROUTINE_OWNED != 0
     }
 
-    /// Memoized [`crate::env::is_plain_user_lexical`] for this symbol's string.
+    /// Memoized [`crate::env_key_names::is_plain_user_lexical`] for this symbol's string.
     #[inline]
     pub(crate) fn is_plain_user_lexical(self) -> bool {
         self.flags() & flags::PLAIN_USER_LEXICAL != 0
     }
 
-    /// Memoized [`crate::env::lexically_scoped_name`] for this symbol's string.
+    /// Memoized [`crate::env_key_names::lexically_scoped_name`] for this symbol's string.
     // Cost: O(1).
     #[inline]
     pub(crate) fn is_lexically_scoped(self) -> bool {
         self.flags() & flags::LEXICALLY_SCOPED != 0
     }
 
-    /// Memoized [`crate::env::is_attr_twigil_env_key`] for this symbol's string.
+    /// Memoized [`crate::env_key_names::is_attr_twigil_env_key`] for this symbol's string.
     #[inline]
     pub(crate) fn is_attr_twigil_env_key(self) -> bool {
         self.flags() & flags::ATTR_TWIGIL_ENV_KEY != 0
     }
 
-    /// Memoized [`crate::env::is_dynamic_var_env_key`] for this symbol's string.
+    /// Memoized [`crate::env_key_names::is_dynamic_var_env_key`] for this symbol's string.
     #[inline]
     pub(crate) fn is_dynamic_var_env_key(self) -> bool {
         self.flags() & flags::DYNAMIC_VAR_ENV_KEY != 0
@@ -2172,7 +2172,11 @@ mod tests {
             ("?LINE", false),
         ];
         for (name, expected) in cases {
-            assert_eq!(crate::env::lexically_scoped_name(name), expected, "{name}");
+            assert_eq!(
+                crate::env_key_names::lexically_scoped_name(name),
+                expected,
+                "{name}"
+            );
             assert_eq!(
                 Symbol::intern(name).is_lexically_scoped(),
                 expected,

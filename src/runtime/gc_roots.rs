@@ -119,15 +119,22 @@ impl Interpreter {
         // Walk the whole nested-resume chain: any level may be a List holding
         // Values (see ForLoopResumeState::inner_state).
         visit_slice(visitor, &self.async_state.gather_resume_body_stack);
+        if let Some(collected) = &self.async_state.gather_resume_collected {
+            visit_slice(visitor, collected);
+        }
         visit_opt(visitor, &self.async_state.gather_take_return);
         let mut cur = self.async_state.gather_for_loop_resume.as_ref();
         while let Some(state) = cur {
             match state {
                 ForLoopResumeState::List {
-                    items, body_stack, ..
+                    items,
+                    body_stack,
+                    collected,
+                    ..
                 } => {
                     visit_slice(visitor, items);
                     visit_slice(visitor, body_stack);
+                    visit_slice(visitor, collected);
                 }
                 ForLoopResumeState::IntRange { body_stack, .. }
                 | ForLoopResumeState::TryCatch { body_stack, .. } => {

@@ -475,7 +475,7 @@ impl Compiler {
             // Collect all ENTER phaser bodies for potential value production
             let mut enter_bodies: Vec<Vec<Stmt>> = Vec::new();
             // The routine's plain declarations exist before its ENTER phasers
-            // run, so a phaser may assign them (`is_bare_enter_hoistable_decl`).
+            // run, so a phaser may assign them (`is_enter_hoistable_decl`).
             let routine_has_enter = body.iter().any(|s| {
                 matches!(
                     s,
@@ -486,7 +486,7 @@ impl Compiler {
                 )
             });
             for stmt in body.iter() {
-                if routine_has_enter && Compiler::is_bare_enter_hoistable_decl(stmt) {
+                if routine_has_enter && Compiler::is_enter_hoistable_decl(stmt) {
                     sub_compiler.compile_stmt(stmt);
                     continue;
                 }
@@ -1756,7 +1756,7 @@ impl Compiler {
                 crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers)
                     .unwrap_or(usize::MAX);
             // The body's plain declarations exist before its ENTER phasers run
-            // (`is_bare_enter_hoistable_decl`).
+            // (`is_enter_hoistable_decl`).
             let closure_has_enter = body.iter().any(|s| {
                 matches!(
                     s,
@@ -1767,10 +1767,7 @@ impl Compiler {
                 )
             });
             if closure_has_enter {
-                for stmt in body
-                    .iter()
-                    .filter(|s| Compiler::is_bare_enter_hoistable_decl(s))
-                {
+                for stmt in body.iter().filter(|s| Compiler::is_enter_hoistable_decl(s)) {
                     sub_compiler.compile_stmt(stmt);
                 }
             }
@@ -1818,7 +1815,7 @@ impl Compiler {
             // Body (excluding phasers)
             let body_stmts: Vec<&Stmt> = body
                 .iter()
-                .filter(|s| !(closure_has_enter && Compiler::is_bare_enter_hoistable_decl(s)))
+                .filter(|s| !(closure_has_enter && Compiler::is_enter_hoistable_decl(s)))
                 .filter(|s| {
                     !matches!(
                         s,

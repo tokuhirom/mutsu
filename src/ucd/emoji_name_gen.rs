@@ -111,10 +111,7 @@ fn render(rows: &[(String, String)]) -> String {
 fn verify_committed_table_matches_emoji_data() {
     let rows = derive();
     if std::env::var_os("MUTSU_UPDATE_EMOJI_TABLE").is_some() {
-        let path = format!(
-            "{}/src/builtins/emoji_name_table.rs",
-            env!("CARGO_MANIFEST_DIR")
-        );
+        let path = format!("{}/src/ucd/emoji_name_table.rs", env!("CARGO_MANIFEST_DIR"));
         std::fs::write(&path, render(&rows)).expect("write generated table");
         eprintln!("regenerated {path}; run `cargo fmt`");
         return;
