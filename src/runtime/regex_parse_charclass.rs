@@ -111,21 +111,31 @@ impl RegexParser<'_> {
                                     chars.next();
                                 }
                             }
-                            for part in cname.split(',') {
-                                let part = part.trim();
-                                if let Some(ch) =
-                                    crate::token_kind::lookup_unicode_char_by_name(part)
-                                {
-                                    items.push(ClassItem::Char(ch));
+                            // A single `\c[...]` codepoint is one character, so it
+                            // can start a range (`<[\c[0x20]..\c[0x5B]]>`).
+                            if !cname.contains(',')
+                                && let Some(ch) = Self::class_c_name_char(cname.trim())
+                            {
+                                if is_neg {
+                                    EscResult::NegChar(ch)
+                                } else {
+                                    EscResult::Char(ch)
                                 }
-                            }
-                            if !is_neg {
-                                all_negated_escapes = false;
-                                tally.plain();
                             } else {
-                                tally.separate();
+                                for part in cname.split(',') {
+                                    let part = part.trim();
+                                    if let Some(ch) = Self::class_c_name_char(part) {
+                                        items.push(ClassItem::Char(ch));
+                                    }
+                                }
+                                if !is_neg {
+                                    all_negated_escapes = false;
+                                    tally.plain();
+                                } else {
+                                    tally.separate();
+                                }
+                                EscResult::Multi
                             }
-                            EscResult::Multi
                         } else if chars.peek().is_some_and(|c| c.is_ascii_digit()) {
                             // \c32 — decimal codepoint
                             let mut num_str = String::new();
@@ -748,6 +758,15 @@ impl RegexParser<'_> {
         peek.next() == Some('.') && peek.peek() == Some(&'.')
     }
 
+    /// One `\c[...]` entry inside a character class: a decimal codepoint
+    /// (`\c[93]`), a radix-prefixed one (`\c[0x5D]`) or a character name.
+    fn class_c_name_char(name: &str) -> Option<char> {
+        if !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()) {
+            return name.parse::<u32>().ok().and_then(char::from_u32);
+        }
+        crate::token_kind::lookup_unicode_char_by_name(name)
+    }
+
     /// Read a single character from a character class, handling escape sequences.
     /// Used for reading range endpoints like the `z` in `a..z` or `\]` in `\[..\]`.
     fn read_cc_char(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Option<char> {
@@ -775,7 +794,7 @@ impl RegexParser<'_> {
                             cname.push(c);
                             chars.next();
                         }
-                        crate::token_kind::lookup_unicode_char_by_name(cname.trim())
+                        Self::class_c_name_char(cname.trim())
                     } else if chars.peek().is_some_and(|c| c.is_ascii_digit()) {
                         let mut num_str = String::new();
                         while chars.peek().is_some_and(|c| c.is_ascii_digit()) {
