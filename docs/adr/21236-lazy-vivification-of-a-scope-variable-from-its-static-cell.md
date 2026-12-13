@@ -412,6 +412,9 @@ been stored into** when an entry first touches the variable (`my $c;` ahead of e
 | R5 | `sub f { my @w; BEGIN { @w.push(1); @w.shift }; @w.push(2); say @w.raku }; f() for 1..3` | `[2] / [2, 2] / [2, 2, 2]` |
 | R6 | `sub f { my @w; my $g = { @w.push(2) }; BEGIN { $c = { @w.push(5) } }; $g(); $c(); say @w.raku }; f() for 1..3` | `[2] / [5, 2, 5] / [5, 2, 5, 2, 5]` |
 | R7 | `sub f { my %w; BEGIN { %w<a> = 1; %w<a>:delete }; %w{rand} = 1; say %w.elems }; f() for 1..3` | `1 / 2 / 3` |
+| R8 | `my $d; sub f { my @w; BEGIN { $c = { @w.push(5) }; $d = { say @w.raku } }; $c(); @w = (9,); $d() }; f() for 1..2` | `[5] / [5, 5]` |
+| R9 | `my $d; sub f { my @w; BEGIN { $c = { @w.push(5) }; $d = { say @w.raku } }; $c(); @w[0] = 7; $d() }; f() for 1..2` | `[7] / [7, 5]` |
+| R10 | `sub f { my @w; BEGIN { @w = 1..* }; say @w[^3] }; f() for 1..3` | `(1 2 3) / (1 2 3) / (1 2 3)` |
 
 - R1: two entries before the closure ever runs each get their own Array, so it is not the first
   entry that is special. Once the closure has pushed, every later entry shares.
@@ -419,10 +422,15 @@ been stored into** when an entry first touches the variable (`my $c;` ahead of e
 - R3 and R4: a closure or a `BEGIN` that only *reads* the variable never starts the sharing.
 - R5 and R7: a store followed by a removal still starts it, even though the container is empty
   again.
+- R8 and R9: a whole assignment (`STORE`) ends the sharing for that entry: its Array gets new
+  storage, and the static container and the closure keep theirs. A store into an element, like
+  `push`, goes into the shared storage.
+- R10: a lazy list assigned at BEGIN time is shared without being reified.
 
 This is what an entry's shallow clone of the static container gives in rakudo. The clone is a
 new `Array` (or `Hash`) object, but it shares the static object's element storage once that
-storage exists, and the storage is only created by the first store. #10333's sharing
+storage exists, and the storage is only created by the first store. A whole assignment gives the
+assigned object new storage. #10333's sharing
 (`my @a; BEGIN @a.push(1)`) is the same effect, so one rule covers both. The `BEGIN` body
 and a closure the `BEGIN` made are not distinguished at all. That is why the parse-time run does
 not need to record anything per variable, which was the obstacle the first amendment named.
@@ -433,11 +441,21 @@ not need to record anything per variable, which was the obstacle the first amend
   §2 that scalars already have. The head declares the variable as a **fresh** container of its
   declared type (not bound to the cell) and declares the flag `__begin_vivified_N`.
 - Its refresh runs at the first touch, at the same places as a scalar's (before the statement, or
-  at the read itself, and inside run-time closures and interpolation blocks). The refresh binds
-  the variable to the cell when the cell holds at least one element, and otherwise leaves the
-  fresh container in place: `unless FLAG { @w := @cell if @cell.elems; FLAG = True }` (`%` alike).
-  An entry that binds shares the cell from then on, so its own stores go into the cell as later
-  entries and the BEGIN-time closure see them, as in rakudo (R1's last two calls, R6).
+  inside run-time closures and interpolation blocks). The refresh binds the variable to the cell
+  when the cell holds an element, and otherwise leaves the fresh container in place:
+  `unless FLAG { @w := @cell if @cell.is-lazy || ?@cell; FLAG = True }` (`%` alike). The check
+  never reifies a lazy list: a lazy cell counts as holding elements (R10), and `?` on an Array
+  reifies at most one element of an eager one. `.elems` is not used, since it dies or never
+  returns on an infinite list. An entry that binds shares the cell from then on, so its stores
+  into elements go into the cell, where later entries and the BEGIN-time closure see them, as
+  in rakudo (R1's last two calls, R6, R9).
+- A whole assignment to such a variable (`@w = RHS`, also as an expression and as the expansion
+  of `@w .= meth`) detaches it first when it still shares the cell:
+  `if @w =:= @cell { my @t := @cell.WHAT.new; @t = RHS; @w := @t } else { @w = RHS }`. The
+  right-hand side is evaluated before the rebind, so `@w = @w.map(...)` still reads the shared
+  elements. The fresh container has the cell's type (`Array[Int]` for `my Int @w`). The static
+  container and the closure keep what they held (R8). Element stores (`push`, `splice`,
+  `@w[0] = ...`) are not rewritten and keep sharing.
 - The cell stays the closure's container, and a parse-time `BEGIN`'s replay still binds the cell
   back to the container its closure captured (first amendment, kept). The refresh reads the cell
   at run time, so it sees the stores of a closure built at parse time as well as one built by the
@@ -454,7 +472,7 @@ not need to record anything per variable, which was the obstacle the first amend
 mutsu decides by "the cell holds an element now", while rakudo decides by "the static container
 has ever been stored into". The two differ only when every stored element has been removed again
 before an entry's first touch (R5, R7). There rakudo shares and mutsu gives the entry a fresh
-container. mutsu `Array`/`Hash` values carry no record of a past store, and adding one to every
+container. A whole assignment matches rakudo either way, since it detaches in both. mutsu `Array`/`Hash` values carry no record of a past store, and adding one to every
 container for this case is not worth its cost. C23 is rewritten to describe that case only.
 
 ### Alternatives
@@ -472,13 +490,15 @@ harder to implement than the scalar head mutsu already has.
 
 ### Implementation notes
 
-- `nested/lazy_vivify.rs`: `is_lazy` accepts `@`/`%` names under the conditions above. A
-  `LazyVar` records its sigil, and `refresh`/`refreshing_read` build the bind form for an
-  aggregate. `ReadRewriter` does not rewrite aggregate reads, so an aggregate statement keeps the
+- `nested/lazy_vivify.rs`: `is_lazy` accepts `@`/`%` names under the conditions above, and
+  `refresh` builds the bind form for an aggregate. A `detach_assignments` pass (a `VisitMut` that
+  stops at a same-name declaration, like the refresh inserter) rewrites whole assignments before
+  the refreshes are inserted. `ReadRewriter` does not rewrite aggregate reads, so an aggregate statement keeps the
   refresh before the statement. An `@`/`%` used as a value operand is rare, and a read-in-place
   form would have to give back the container.
 - `nested.rs` `cell_access`: a lazy `@`/`%` head is `decl_from_cell` with `bind: false` and an
   empty initializer (the declared type's fresh container), plus the flag. The lifted body keeps
   binding the cell, and copy-out keeps binding back.
-- Tests: the rows above, and the first amendment's table, as a new `t/routines/closure` file.
+- Tests: the rows above (R10 included), the first amendment's table, and the R8 shapes for `%`
+  and for `.=`, in a new `t/routines/closure` file.
   The two `t/control` files above must keep passing.
