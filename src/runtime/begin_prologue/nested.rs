@@ -563,6 +563,20 @@ impl Walker<'_> {
             BindingKind::Local { static_decl, .. }
                 if matches!(&**static_decl, Stmt::VarDecl { is_state: true, .. })
         );
+        // A scalar whose only trait is a literal `is default` binds its cell
+        // in the lifted body like a plain one: the cell is declared with the
+        // trait, so the container keeps its default, and a closure the body
+        // makes (or a parse-time `BEGIN`'s replay hands over) is the cell's
+        // (#21771). An `@`/`%` one does not split (`split_var_decl`).
+        let default_only = matches!(
+            &self.frames[frame].bindings[binding].kind,
+            BindingKind::Local { static_decl, lifted_traits: false, .. }
+                if matches!(&**static_decl, Stmt::VarDecl { custom_traits, .. }
+                    if custom_traits
+                        .iter()
+                        .filter(|(t, _)| !t.starts_with("__"))
+                        .all(|(t, arg)| crate::runtime::phasers::is_literal_default_trait(t, arg.as_ref())))
+        );
         let bind = !untyped && !has_trait && !is_state && matches!(sigil_of(&name), "@" | "%");
         // A scalar whose only traits are user traits the prologue applies
         // binds its cell as well: the handler's `Variable.var` is then the
@@ -582,7 +596,7 @@ impl Walker<'_> {
         let body_bind = !untyped
             && match sigil_of(&name) {
                 "@" | "%" => !has_trait,
-                "" => !has_trait || user_traits_only,
+                "" => !has_trait || user_traits_only || default_only,
                 _ => false,
             };
         let BindingKind::Local {
