@@ -998,7 +998,6 @@ impl SeqBody {
         self.lock_state().cache_requested = true;
     }
 
-
     /// Whether `.cache` was requested, or the body is already reified — the
     /// two conditions under which a later touch is non-destructive.
     pub(crate) fn is_cached(&self) -> bool {
