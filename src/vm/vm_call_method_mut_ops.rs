@@ -715,9 +715,7 @@ impl Interpreter {
         // does (`my uint8 @e; @e.push(1, 300, 2)` stores 1, 44, 2). Done here,
         // before the several push/append dispatch branches below, so every one
         // of them sees already-wrapped values.
-        let args = if crate::builtins::method_table::appends_elements(method)
-            && !args.is_empty()
-        {
+        let args = if crate::builtins::method_table::appends_elements(method) && !args.is_empty() {
             // A scalar-held container (`my $a := array[uint8].new`) keeps its
             // live value, element-type metadata included, in its local slot only;
             // `native_int_element_constraint` reads the slot of a declared local.
