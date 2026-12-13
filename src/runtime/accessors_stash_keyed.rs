@@ -133,12 +133,16 @@ impl Interpreter {
     /// (`class { }`, `role { }`), or a named `anon class Foo { }`'s
     /// NUL-mangled site name. Rakudo installs an anonymous package nowhere,
     /// so no stash lists it (#21636).
-    // Cost: O(|key|).
+    // Cost: O(|key|); a key holding `__ANON_` also walks its memoized
+    // package ancestors, O(s), s = segments.
     pub(super) fn is_anon_declaration_key(key: &str) -> bool {
         key.contains('\u{0}')
-            || key
-                .split("::")
-                .any(crate::value::is_internal_anon_type_name)
+            || (key.contains("__ANON_")
+                && crate::qualified::package_ancestors(Symbol::intern(key)).any(|name| {
+                    crate::value::is_internal_anon_type_name(
+                        crate::qualified::last_segment(name).as_str(),
+                    )
+                }))
     }
 
     /// Whether `key` is a key of the enum `package_name` itself, or of an enum
