@@ -131,8 +131,13 @@ fn class_of(target: &Value) -> Option<Symbol> {
     }
 }
 
-/// `Positional.of` / `Associative.of`: the value type the composition names.
-// Cost: as `Interpreter::composed_container_role_value_type`.
+/// `Positional.of` / `Associative.of`: the value type the composition names,
+/// or `Mu` for a bare `Positional`/`Associative`, whose value parameter
+/// defaults to `Mu` (`role Positional[::T = Mu]`). NativeCall's `validnctype`
+/// calls `.of` on a `CPointer` class that does `Positional`/`Associative`
+/// (LibGit2's `Git::Config`, #21783).
+// Cost: as `Interpreter::composed_container_role_value_type`, plus a memoized
+// role lookup when the composition names no type.
 fn value_type(
     interp: &mut Interpreter,
     target: &Value,
@@ -140,7 +145,15 @@ fn value_type(
     _named: Named<'_>,
 ) -> Answer {
     let class = class_of(target)?;
-    let value_type = interp.composed_container_role_value_type(class.as_str())?;
+    let value_type = match interp.composed_container_role_value_type(class.as_str()) {
+        Some(value_type) => value_type,
+        None if interp.class_does_role(class.as_str(), "Positional")
+            || interp.class_does_role(class.as_str(), "Associative") =>
+        {
+            "Mu".to_string()
+        }
+        None => return None,
+    };
     Some(Ok(Value::package(Symbol::intern(&value_type))))
 }
 
