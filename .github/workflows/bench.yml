@@ -199,7 +199,7 @@ jobs:
         # unannounced engine upgrade would otherwise read as a mutsu change in
         # the ratio series. See https://github.com/ash/rakupp/releases.
         env:
-          RAKUPP_VERSION: "v5.9.0"
+          RAKUPP_VERSION: "v5.12.0"
           RAKUPP_ARCHIVE: "rakupp-linux-x86_64.tar.gz"
           # The archive's sha256, pinned here rather than only read from the
           # release's own `.sha256` asset next to it: a checksum fetched from
@@ -207,7 +207,7 @@ jobs:
           # that it is the archive this workflow was reviewed against. Bump it
           # together with RAKUPP_VERSION (sha256sum of the downloaded archive,
           # which must also match the release's `.sha256`).
-          RAKUPP_SHA256: "809f11bb17e3baec3dc3a0c63b7887557a98d29efdd849a8537bf0b98839c239"
+          RAKUPP_SHA256: "15e9311ffe3dac7f966086aa72f1441e029621e4c3203aeecfe79c71bf5a9644"
         run: |
           set +e
           url="https://github.com/ash/rakupp/releases/download/${RAKUPP_VERSION}/${RAKUPP_ARCHIVE}"
