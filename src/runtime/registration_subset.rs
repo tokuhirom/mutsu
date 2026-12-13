@@ -86,6 +86,18 @@ impl Interpreter {
         });
         // Shared: a type check reads the definition on every call, and a
         // deep clone of it (predicate AST included) was part of that cost.
+        // `subset BasisBlade of ::?CLASS` in a class body refines that class
+        // (#21554, Clifford); the parser hands the base over as `?CLASS`. In a
+        // role body `::?CLASS` is the composing class, which is not known
+        // here, so it is left as written.
+        let base = if matches!(base, "?CLASS" | "::?CLASS")
+            && !self.registry().roles.contains_key(pkg.as_str())
+            && !crate::qualified::is_global_package(crate::qualified::known_symbol(&pkg))
+        {
+            pkg.as_str()
+        } else {
+            base
+        };
         let def = std::sync::Arc::new(SubsetDef {
             base: self.lexical_env_remap_name(base),
             predicate,

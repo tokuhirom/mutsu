@@ -237,15 +237,19 @@ fn take(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 }
 
 /// `Bag.new-from-pairs(...)` / `BagHash.new-from-pairs(...)`: the pairs'
-/// values are the counts. An instance's call is not this class method's.
+/// values are the counts; an instance's call builds a value of its type.
 // Cost: O(n), n = elements of the arguments.
 fn new_from_pairs(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
-    let ValueView::Package(name) = t.view() else {
-        return None;
+    // An instance's call builds a fresh value of its type (#21554).
+    let cn = match t.view() {
+        ValueView::Package(name) => name.resolve(),
+        ValueView::Instance { class_name, .. } => class_name.resolve(),
+        _ => crate::value::type_name::value_type_name(t).to_string(),
     };
-    let cn = name.resolve();
     if !matches!(cn.as_str(), "Bag" | "BagHash") {
-        return None;
+        // A user `is Bag`/`is BagHash` subclass (#21554).
+        let items: Vec<Value> = args.iter().chain(named.pairs()).cloned().collect();
+        return i.quanthash_subclass_new_from_pairs(&cn, items);
     }
     // A string-keyed pair (`"a" => 3`) is a pair to count, not an adverb.
     let args: Vec<&Value> = args.iter().chain(named.pairs()).collect();
