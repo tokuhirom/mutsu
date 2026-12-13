@@ -2,6 +2,7 @@
 
 - **Status**: Accepted (maintainer decision 2026-12-13; proposed 2026-12-13). Q1 is decided as
   recommended: the acceptance condition is rakudo's ratio, and 25% stays a stretch goal.
+  Amendment 1 (§7, proposed 2026-12-13) corrects §1's cost split and reorders §2.5.
 
 ## 1. Context
 
@@ -245,3 +246,43 @@ skill. #17640 closes only on its stated goal.
   whenever its recorded answers agree (§2.1). §2.2 therefore stores one plan per declaration.
   Slice 3 measures the real section size and reports it against this estimate. If it is more than
   twice the estimate, the encoding is revisited before landing.
+
+## 7. Amendments
+
+### Amendment 1 (proposed 2026-12-13): the "LTM NFA" block is mostly rule parsing
+
+§1 splits the 220.6M first-parse extra into rule plans (~70M plus resolution) and LTM NFAs
+(~134M inclusive), and §2.4 targets the second block. Measuring before starting §2.4 (same
+workload and build as §1, callgrind inclusive costs inside `grammar_parse`) shows that the 134M
+was mostly the first block reached from inside the NFA build:
+
+| one-time cost | Ir |
+| --- | ---: |
+| `NfaBuilder` self cost (the procedure bodies themselves) | ~1M |
+| `build_alternation` + `build_proto`, inclusive | 20.6M + 19.3M |
+| `LtmNfa::new` (of which `node_guards` 4.6M) | 15M |
+| `resolve_call_target`, inclusive | 104M |
+| of which `parse_candidate_in_pkg` (`parse_regex_uncached` 70.8M) | ~82M |
+| `RxProgram::ascii_set` (773 sets, 759 of them single literals) | 31M |
+
+The rule-body parses run when the NFA build resolves a `<name>` call (`left_cone_is_acyclic`,
+83.6M inclusive, reaches them on its first visit). They are memoized in `REGEX_PARSE_CACHE` already,
+so sharing procedures between roots (§2.4) does not remove them: they happen once per process
+whichever builder asks first. §2.4's own saving is bounded by the duplicated builder work, a few
+million instructions here, not the ~134M §1 implied.
+
+This changes neither the decision of §2.1-2.4 nor Q1. It changes what each slice is expected to
+buy and so the order of §2.5:
+
+1. Share the probed ASCII sets of atoms whose answer depends only on the atom and `:ignorecase`
+   (literals, `.`, `\n`, `\N`), per thread. This is a bounded slice outside the ADR's design; the
+   sets stay `match_consuming_atom`'s own answers (ADR-0135 D4). Measured: `ascii_set` 31.1M to
+   3.7M, first-parse extra 220.6M to about 193M.
+2. `PlanInputs` (§2.1), unchanged.
+3. Plan serialization and the precompile pass (§2.2-2.3). This is now the main lever: it removes
+   the ~82M of parses that §1 counted under the NFA block as well as under the plans.
+4. Re-measure. Shared LTM procedures (§2.4) land only if the re-measure shows duplicated
+   procedure builds worth at least 5% of the remaining extra; otherwise §2.4 stays decided but
+   unimplemented, and Q2 is decided on the new numbers. §2.4's steady-state threshold applies
+   unchanged if it does land.
+
