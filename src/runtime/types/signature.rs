@@ -311,6 +311,8 @@ pub(crate) fn flatten_into_slurpy(values: &[Value], out: &mut Vec<Value>) {
                         .map(|(k, v)| Value::pair(k.to_string(), v.clone())),
                 );
             }
+            // A `$`-held Seq (`$s.item`) is one item (ADR-21448 D3).
+            ValueView::Seq(_) if val.is_item_seq() => out.push(val.clone()),
             ValueView::Seq(items) => {
                 flatten_into_slurpy(&items, out);
             }

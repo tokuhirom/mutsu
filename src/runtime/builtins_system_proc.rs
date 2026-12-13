@@ -151,6 +151,8 @@ impl Interpreter {
             in_pipe_pid: None,
             in_pipe_content: None,
             bin: false,
+            nl: None,
+            enc: None,
             win_verbatim_args: false,
             out_handle_id: None,
             err_handle_id: None,
@@ -185,6 +187,12 @@ impl Interpreter {
                         "merge" => {
                             opts.merge = inner.truthy();
                         }
+                        "nl" | "nl-in" => {
+                            opts.nl = Some(inner.to_string_value());
+                        }
+                        "enc" => {
+                            opts.enc = Some(inner.to_string_value());
+                        }
                         "win-verbatim-args" => {
                             opts.win_verbatim_args = inner.truthy();
                         }
@@ -210,6 +218,8 @@ impl Interpreter {
                     "in" => Self::extract_in_option(inner, &mut opts),
                     "bin" => opts.bin = inner.truthy(),
                     "merge" => opts.merge = inner.truthy(),
+                    "nl" | "nl-in" => opts.nl = Some(inner.to_string_value()),
+                    "enc" => opts.enc = Some(inner.to_string_value()),
                     "win-verbatim-args" => opts.win_verbatim_args = inner.truthy(),
                     _ => {}
                 }
