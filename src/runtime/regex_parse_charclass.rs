@@ -1081,6 +1081,12 @@ impl RegexParser<'_> {
         // written before the first positive part are moved here as they come.
         let lead_negative = remaining.starts_with('-');
         let mut lead_negative_items: Vec<ClassItem> = Vec::new();
+        // `<+[\D] -punct +[./]>` is `(\D - punct) + [./]`: Raku evaluates the
+        // parts left to right, so a `+` part after a subtraction unites with
+        // the class built so far (as `parse_bracket_char_class` does for
+        // all-bracket classes), instead of joining the positives that the
+        // later subtraction would then filter.
+        let mut united: Option<RegexAtom> = None;
         while !remaining.is_empty() {
             if lead_negative && positive_items.is_empty() {
                 lead_negative_items.append(&mut negative_items);
@@ -1097,6 +1103,28 @@ impl RegexParser<'_> {
                 remaining = remaining[1..].trim_start();
             } else {
                 break;
+            }
+            if adding
+                && !lead_negative
+                && !negative_items.is_empty()
+                && (!positive_items.is_empty() || united.is_some())
+                && subrule_branches.is_empty()
+                && inline_branches.is_empty()
+                && !negative_has_grammar_token
+            {
+                let added = std::mem::take(&mut positive_items);
+                let rest = std::mem::take(&mut negative_items);
+                united = Some(match united.take() {
+                    Some(prefix) => Self::union_alternation(prefix, added, rest),
+                    None => Self::union_alternation(
+                        RegexAtom::CompositeClass {
+                            positive: added,
+                            negative: Vec::new(),
+                        },
+                        Vec::new(),
+                        rest,
+                    ),
+                });
             }
 
             // Check if this part is a bracket class [...]
@@ -1204,6 +1232,34 @@ impl RegexParser<'_> {
         }
         if lead_negative && positive_items.is_empty() {
             lead_negative_items.append(&mut negative_items);
+        }
+        if let Some(prefix) = united {
+            if subrule_branches.is_empty() && inline_branches.is_empty() {
+                return Some(Self::union_alternation(prefix, positive_items, negative_items));
+            }
+            // A grammar-token part after the fold: keep the folded prefix as
+            // one more alternative of the subrule alternation below.
+            inline_branches.push(RegexPattern::from_syntax(RegexPatternSyntax {
+                tokens: vec![RegexToken {
+                    atom: prefix,
+                    quant: RegexQuant::One,
+                    named_capture: None,
+                    secondary_named_capture: None,
+                    hash_capture: None,
+                    force_list_capture: false,
+                    ratchet: false,
+                    frugal: false,
+                    separator: None,
+                    from_runtime_interpolation: false,
+                    subrule_call_capture: false,
+                    sym_literal_capture: false,
+                }],
+                anchor_start: false,
+                anchor_end: false,
+                ignore_case: false,
+                ignore_mark: false,
+                exact_mark: false,
+            }));
         }
         if !lead_negative_items.is_empty()
             && !positive_items.is_empty()
