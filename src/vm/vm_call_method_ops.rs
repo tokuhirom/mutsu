@@ -189,6 +189,28 @@ pub(crate) fn nil_dispatch_absorbs(method: &str, args: &[Value]) -> bool {
 }
 
 impl Interpreter {
+    /// Whether a method call reads its receiver through the Proxy: a live
+    /// (not decontainerized) Proxy, for a method that is not answered by the
+    /// container itself and is not an attribute of a Proxy subclass.
+    /// Cost: O(1) (one attribute-map probe).
+    pub(super) fn proxy_receiver_fetches(target: &Value, method: &str) -> bool {
+        if target.is_lazy_match_value() {
+            return false;
+        }
+        let ValueView::Proxy {
+            subclass,
+            decontainerized,
+            ..
+        } = target.view()
+        else {
+            return false;
+        };
+        if decontainerized || vm_receiver_classify::answers_without_fetch(method) {
+            return false;
+        }
+        !subclass.as_ref().is_some_and(|(_, attrs)| attrs.as_map().contains_key(method))
+    }
+
     /// The answer of `Nil`'s own method `method` (its rows, `nil_own.rs`), or
     /// `None` when `Nil` declares no candidate for these arguments.
     // Cost: O(1) to find the row, plus the handler's own cost.
@@ -1292,6 +1314,17 @@ impl Interpreter {
         } else {
             target
         };
+        // A Junction argument's autothreading is decided by the receiver's
+        // candidates, so a Proxy receiver is FETCHed first (once, as the read
+        // below would): `$p.w(1|2)` on a Proxy whose value declares
+        // `multi method w(Junction $j)` binds the junction whole, as in Rakudo.
+        let target = if args.iter().any(Value::is_junction_value)
+            && Self::proxy_receiver_fetches(&target, method)
+        {
+            self.auto_fetch_proxy(&target)?
+        } else {
+            target
+        };
         // The dispatch protocol steps (junction autothreading, `Failure`,
         // `Nil`) run before any method is chosen (ADR-21132 D2).
         if let Some(answer) = self.dispatch_protocol_steps(
@@ -1443,23 +1476,8 @@ impl Interpreter {
         // Auto-FETCH Proxy containers for reads, including `.WHAT`: type
         // introspection describes the fetched value, not the Proxy container.
         // Skip auto-FETCH for Proxy subclass attribute access and decontainerized proxies
-        let target = if !target.is_lazy_match_value()
-            && let ValueView::Proxy {
-                subclass,
-                decontainerized,
-                ..
-            } = target.view()
-            && !decontainerized
-            && !vm_receiver_classify::answers_without_fetch(method)
-        {
-            let has_subclass_attr = if let Some((_, attrs)) = subclass {
-                attrs.as_map().contains_key(method)
-            } else {
-                false
-            };
-            if has_subclass_attr {
-                target
-            } else {
+        let target = if Self::proxy_receiver_fetches(&target, method) {
+            {
                 let mut fetched = self.auto_fetch_proxy(&target)?;
                 // What the Proxy FETCHed may itself hold Proxy elements (an
                 // array built with `@bound[$n++] := proxy`): a renderer reads
