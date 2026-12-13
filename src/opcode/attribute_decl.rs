@@ -18,6 +18,9 @@ pub(crate) struct AttrDeclChunks {
     pub(crate) default: Option<DeclTraitArg>,
     pub(crate) where_constraint: Option<DeclTraitArg>,
     pub(crate) unknown_traits: Option<Vec<(String, String, Option<DeclTraitArg>)>>,
+    /// One compiled chunk per `HandleSpec::Expr` of the attribute's `handles`
+    /// list, in order (#21992).
+    pub(crate) handle_exprs: Option<Vec<DeclTraitArg>>,
 }
 
 /// A typed mirror of `Stmt::HasDecl` (ADR-0019 D2b), built once by
@@ -38,6 +41,11 @@ pub(crate) struct CompiledAttrDecl {
     pub(crate) default: Option<DeclTraitArg>,
     #[bincode(with_serde)]
     pub(crate) handles: Vec<crate::ast::HandleSpec>,
+    /// The `handles` list's expression entries (`handles«"{CONST}"»`), one per
+    /// `HandleSpec::Expr` in order. Compiled in the declaring scope, so a
+    /// constant the expression names is visible when composition runs it
+    /// (#21992); `Ast` when no compiler plan was available.
+    pub(crate) handle_exprs: Vec<DeclTraitArg>,
     pub(crate) is_rw: bool,
     pub(crate) is_readonly: bool,
     pub(crate) type_constraint: Option<String>,
@@ -110,6 +118,7 @@ impl CompiledAttrDecl {
                 .iter()
                 .filter_map(|(_, _, argument)| argument.as_ref()),
         )
+        .chain(self.handle_exprs.iter())
     }
 
     /// Build a typed descriptor from a `Stmt::HasDecl`. Panics on any other
@@ -166,6 +175,15 @@ impl CompiledAttrDecl {
                 .default
                 .or_else(|| default.clone().map(|e| DeclTraitArg::Ast(Box::new(e)))),
             handles: handles.clone(),
+            handle_exprs: chunks.handle_exprs.unwrap_or_else(|| {
+                handles
+                    .iter()
+                    .filter_map(|spec| match spec {
+                        crate::ast::HandleSpec::Expr(expr) => Some(DeclTraitArg::Ast(expr.clone())),
+                        _ => None,
+                    })
+                    .collect()
+            }),
             is_rw: *is_rw,
             is_readonly: *is_readonly,
             type_constraint: hash_key_type.as_deref().map_or_else(

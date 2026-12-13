@@ -12,6 +12,7 @@ impl Compiler {
             is_default,
             unknown_traits,
             is_built,
+            handles,
             ..
         } = stmt
         else {
@@ -42,6 +43,17 @@ impl Compiler {
                             name.clone(),
                             argument.as_ref().map(|e| self.compile_decl_trait_arg(e)),
                         )
+                    })
+                    .collect(),
+            ),
+            handle_exprs: Some(
+                handles
+                    .iter()
+                    .filter_map(|spec| match spec {
+                        crate::ast::HandleSpec::Expr(expr) => {
+                            Some(self.compile_decl_trait_arg(expr))
+                        }
+                        _ => None,
                     })
                     .collect(),
             ),

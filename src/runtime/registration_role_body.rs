@@ -168,7 +168,8 @@ impl Interpreter {
         } else {
             format!("!{}", attr_name_str)
         };
-        self.apply_handle_specs_to_role(&decl.handles, &attr_var_name, &mut cx.role_def);
+        let handles = self.expand_handle_specs_with(&decl.handles, &decl.handle_exprs);
+        self.apply_handle_specs_to_role(&handles, &attr_var_name, &mut cx.role_def);
         self.record_role_attribute_traits(cx, &decl, &attr_name_str);
         Ok(())
     }
