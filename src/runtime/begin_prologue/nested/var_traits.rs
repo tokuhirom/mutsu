@@ -21,22 +21,59 @@ use crate::var_trait_lift::{entry_phasers, liftable_traits, replay_call, seeded_
 /// the body and `LEAVE`/`KEEP`/`UNDO` phasers for the exit.
 // Cost: O(n), n = number of statements in the body.
 fn hoist_package_var_traits(body: &mut Vec<Stmt>) {
-    if !body.iter().any(|s| liftable_traits(s, false).is_some()) {
+    if !body.iter().any(|s| liftable_traits(s, true).is_some()) {
         return;
     }
     let mut head = Vec::new();
     let mut exit = Vec::new();
     let mut rest = Vec::with_capacity(body.len());
     for stmt in std::mem::take(body) {
-        let Some((name, applied)) = liftable_traits(&stmt, false) else {
+        let Some((name, applied)) = liftable_traits(&stmt, true) else {
             rest.push(stmt);
             continue;
         };
+        // A scalar's initializer stays an assignment at the declaration's
+        // position, after the traits applied at the head, so a descriptor a
+        // handler bound sees it (`module { our $x is traced = 1 }`). Another
+        // declaration with an initializer keeps its traits where they are.
+        let init = match &stmt {
+            Stmt::VarDecl {
+                has_initializer: true,
+                ..
+            } if name.starts_with(['@', '%', '&']) => {
+                rest.push(stmt);
+                continue;
+            }
+            Stmt::VarDecl {
+                has_initializer: true,
+                expr,
+                ..
+            } => Some(expr.clone()),
+            _ => None,
+        };
         let site = super::next_slot("__var_trait_site_");
+        let is_our = crate::var_trait_lift::declares_our(&stmt);
         let mut decl = stmt;
         crate::var_trait_lift::strip_user_traits(&mut decl);
+        if let Some(init) = init {
+            if let Stmt::VarDecl {
+                expr,
+                has_initializer,
+                ..
+            } = &mut decl
+            {
+                *expr = crate::ast::Expr::Literal(crate::value::Value::NIL);
+                *has_initializer = false;
+            }
+            rest.push(Stmt::Assign {
+                name: name.clone(),
+                expr: init,
+                op: crate::ast::AssignOp::Assign,
+                target_is_sigilless: false,
+            });
+        }
         head.push(decl);
-        head.extend(trait_body(&name, &applied, &site, "Block"));
+        head.extend(trait_body(&name, &applied, &site, "Block", is_our));
         head.push(replay_call(&name, &site, "ENTER"));
         exit.extend(entry_phasers(&name, &site).into_iter().skip(1));
     }
@@ -82,12 +119,13 @@ pub(crate) fn lift_unit_var_traits(stmts: &mut Vec<Stmt>) {
             continue;
         };
         let site = super::next_slot("__var_trait_site_");
+        let is_our = crate::var_trait_lift::declares_our(&stmt);
         let mut decl = stmt;
         crate::var_trait_lift::strip_user_traits(&mut decl);
         out.push(decl);
         out.push(Stmt::Phaser { spans: Default::default(),
             kind: PhaserKind::Begin,
-            body: trait_body(&name, &applied, &site, "Block"),
+            body: trait_body(&name, &applied, &site, "Block", is_our),
             condition: None,
             end_index: None,
             bare: false,
@@ -118,7 +156,13 @@ impl Walker<'_> {
             "" => "Block",
             owner => owner,
         };
-        let body = trait_body(&name, &applied, &site, owner);
+        let body = trait_body(
+            &name,
+            &applied,
+            &site,
+            owner,
+            crate::var_trait_lift::declares_our(stmt),
+        );
         let mut stripped = stmt.clone();
         crate::var_trait_lift::strip_user_traits(&mut stripped);
         self.bind_decl(&stripped, Some(index));

@@ -85,8 +85,9 @@ impl Interpreter {
             // nqp::p6decontrv($code, $value) / nqp::p6decontrv_6c: the value a
             // routine returns. An `is rw` routine hands back its container
             // untouched; any other one returns the decontainerized value.
-            // (The two differ only in a 6.c-era Proxy rule mutsu's return path
-            // does not distinguish.)
+            // (The two differ only in a 6.c-era Proxy rule, which mutsu's own
+            // return path applies through `keeps_returned_proxy`, #21684; an
+            // argument reaching this op has already been FETCHed.)
             // Cost: O(1).
             "p6decontrv" | "p6decontrv_6c" => self.nqp_p6decontrv(args),
             // nqp::p6typecheckrv($value, $code): check a return value against

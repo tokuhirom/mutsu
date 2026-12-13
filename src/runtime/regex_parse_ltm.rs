@@ -176,9 +176,14 @@ impl Interpreter {
                 return Some(cached);
             }
             crate::vm::vm_stats::record_regex_parse_cache(false);
-            let parsed = match lower_static_execution_pattern(pattern) {
+            let stored = self.stored_rule_plan(pattern);
+            if let Some(stored) = &stored {
+                self.verify_stored_rule_plan(pattern, stored);
+            }
+            let parsed = match stored.or_else(|| lower_static_execution_pattern(pattern)) {
                 // The tree path lowers only text it can lower without asking
-                // the registry anything: it declines every `<name>`.
+                // the registry anything: it declines every `<name>`. (A stored
+                // plan already carries its own inputs; this set is a no-op.)
                 Some(lowered) => {
                     let _ = lowered.derived.plan_inputs.set(std::sync::Arc::default());
                     Some(lowered)
