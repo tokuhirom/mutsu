@@ -97,10 +97,10 @@ impl Interpreter {
             return;
         }
         let shadows = &mut self.lexicals.block_routine_shadows;
-        if let Some(rec) = shadows.iter_mut().rev().find(|r| r.key == key) {
-            if Arc::ptr_eq(&rec.block_def, &block_def) {
-                return;
-            }
+        if let Some(rec) = shadows.iter().rev().find(|r| r.key == key)
+            && Arc::ptr_eq(&rec.block_def, &block_def)
+        {
+            return;
         }
         shadows.push(BlockRoutineShadow {
             key,
