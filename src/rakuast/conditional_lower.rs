@@ -129,7 +129,7 @@ pub(crate) fn lower_parsed(
             Ok(crate::ast::immediate_call::expand(*decl, args))
         }
         ParsedStmt::AttributeGroup(attributes) | ParsedStmt::AttributeColonArglist(attributes) => {
-            Ok(Stmt::SyntheticBlock(attributes))
+            Ok(crate::ast::attribute_list::expand(attributes))
         }
         ParsedStmt::Temporize(t) => crate::ast::temporize::expand(*t)
             .ok_or_else(|| RuntimeError::new("temp/let of something that is not a variable")),

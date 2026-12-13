@@ -10,7 +10,7 @@ use std::hash::{Hash, Hasher};
 /// stored the same way ([`Stmt::WillGroup`], [`Stmt::BindGroup`],
 /// [`Stmt::ReadonlyBindGroup`], [`Stmt::DestructureGroup`],
 /// [`Stmt::GroupDecl`], [`Stmt::TermDeclGroup`], [`Stmt::MethodAssignGroup`],
-/// [`Stmt::LoopCondDeclGroup`]),
+/// [`Stmt::LoopCondDeclGroup`], [`Stmt::AttributeDeclGroup`]),
 /// binding the statements. Code that only flattens or walks a sequence matches
 /// with this, so a desugaring that gets a typed variant (ADR-21128) is seen by every such site at once; code
 /// that needs to know *which* desugaring a block is matches its variant.
@@ -25,6 +25,7 @@ macro_rules! sequence {
             | $crate::ast::Stmt::TermDeclGroup($stmts)
             | $crate::ast::Stmt::MethodAssignGroup($stmts)
             | $crate::ast::Stmt::LoopCondDeclGroup($stmts)
+            | $crate::ast::Stmt::AttributeDeclGroup($stmts)
     };
 }
 pub(crate) use sequence;
@@ -3031,6 +3032,12 @@ pub(crate) enum Stmt {
     /// in the enclosing scope, so the variable persists across iterations.
     /// Built only by [`loop_cond_decl::expand`] (ADR-21128).
     LoopCondDeclGroup(Vec<Stmt>),
+    /// Attribute declarations written as one statement, lowered flat: the
+    /// `HasDecl`s of `has ($.a, $.b)` / `has Int $.a: has Str $.b`, or one
+    /// `HasDecl` and its compound initializer (`has $!g //= 5`). Built only
+    /// by [`attribute_list::expand`] and [`attribute_list::compound`]
+    /// (ADR-21128).
+    AttributeDeclGroup(Vec<Stmt>),
     /// Opens the region of a loop iteration whose early exit runs the loop's
     /// exit phasers; closed by the matching [`Stmt::LoopExitGuardEnd`] later in
     /// the same statement list. Emitted only by `expand_loop_phasers`.
@@ -4043,6 +4050,7 @@ pub(crate) mod literal;
 pub(crate) use literal::Literal;
 pub(crate) mod atomic_op;
 pub(crate) mod attr_trait;
+pub(crate) mod attribute_list;
 pub(crate) mod attribute_modifier;
 pub(crate) mod bind_decl;
 mod body_local_names;
@@ -4061,6 +4069,7 @@ pub(crate) mod left_sigil;
 pub(crate) mod loop_cond_decl;
 mod lvalue;
 pub(crate) mod method_assign_decl;
+pub(crate) mod modifier_decl_hoist;
 pub(crate) mod package_header;
 pub(crate) mod parsed;
 mod placeholder_kind;

@@ -302,3 +302,25 @@ variant beside it, so they see the same statements as before: the phaser flatten
 A temporary check panicked when the statement compiler or `split_loop_decl` met a plain
 `[VarDecl, While]` sequence. It ran over every `t/` file and the whitelisted roast, and found
 nothing. `synthetic-block-consumers` is 34.
+
+### 6.9 Slice 9: attribute declaration groups are `Stmt::AttributeDeclGroup`; the `for`-modifier hoist moves to `src/ast`
+
+Two readers in `rakuast/modifier_lower.rs` read a plain sequence by its contents.
+
+- `is_attribute_declaration` matched a `SyntheticBlock` whose first statement is a `HasDecl`. Two
+  lowerings produce one: the attribute lists `has ($.a, $.b)` / `has Int $.a: has Str $.b`
+  (`ParsedStmt::AttributeGroup` / `AttributeColonArglist`), and the attribute compound initializer
+  `has $!g //= 5`. Both now lower to `Stmt::AttributeDeclGroup(Vec<Stmt>)`, built only by
+  `ast::attribute_list::{expand, compound}`, and the reader matches the variant. The phaser
+  flattening, `attribute_modifier::expand` and the generic expression arm of
+  `compile_block_stmt_value` name it beside the plain sequence.
+- `split_compound_decl` hoisted the first statement of any declaration-led sequence out of a `for`
+  modifier's loop. It does not ask which desugaring a block is: the rule is structural, and it
+  covers about a dozen producers (`decl_compound_assign`, `decl_tail`, `var_does`, the
+  statement-modifier split `my $x = 5 if C for L`, `temp my`, the bind and destructuring groups,
+  the comma-declaration fallback, ...). Typing each of them would add variants that no other
+  consumer reads, which option C rules out. The split moves as is to
+  `ast::modifier_decl_hoist::split`, the one reader of that layout. Its dead arm for a hoisted
+  `SyntheticBlock` is gone: the hoisted statement is always a `VarDecl` or a `GroupDecl`.
+
+`synthetic-block-consumers` is 27.

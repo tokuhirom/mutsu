@@ -1464,7 +1464,8 @@ impl Compiler {
             Stmt::SyntheticBlock(inner)
             | Stmt::WillGroup(inner)
             | Stmt::MethodAssignGroup(inner)
-            | Stmt::LoopCondDeclGroup(inner) => {
+            | Stmt::LoopCondDeclGroup(inner)
+            | Stmt::AttributeDeclGroup(inner) => {
                 // Synthesized by a compile site, not written as braces, so it
                 // opens no scope a save could resolve at.
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);
