@@ -288,9 +288,12 @@ impl crate::value::promise_wake::TracedWaiter for StartTask {
             while let Some(state) = resume {
                 match state {
                     crate::value::ForLoopResumeState::List {
-                        items, body_stack, ..
+                        items,
+                        body_stack,
+                        collected,
+                        ..
                     } => {
-                        for value in items.iter().chain(body_stack) {
+                        for value in items.iter().chain(body_stack).chain(collected) {
                             value.gc_trace(visit);
                         }
                     }

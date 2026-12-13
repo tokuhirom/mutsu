@@ -63,7 +63,19 @@ impl Interpreter {
             let Some(entry) = upvalues.get_mut(i) else {
                 continue;
             };
-            if let Some(plan) = code.sub_decl_plans.iter().find(|p| p.name == name) {
+            // A mainline block's frame-lexical routine (ADR-20766): the
+            // closure's chunk names the very routine, which the first plan
+            // of the name in the declaring code need not be.
+            if let Some(r) = cc.lexical_routine(name)
+                && let Some(def) = self
+                    .lexicals
+                    .frame_lexical_routines
+                    .get(&r)
+                    .and_then(|t| t.def.clone())
+            {
+                let val = self.sub_value_from_function_def((*def).clone());
+                *entry = Some(self.capture_lexsub_activation(code, val));
+            } else if let Some(plan) = code.sub_decl_plans.iter().find(|p| p.name == name) {
                 let val = match self.activation_routine_value(plan) {
                     Some(val) => val,
                     None => self.resolve_code_var_unshadowed(name.as_str()),
@@ -98,11 +110,14 @@ impl Interpreter {
     /// installed); the caller then resolves by name.
     // Cost: O(d), d = the size of the routine's signature (the code object copies it).
     fn activation_routine_value(&self, plan: &crate::opcode::CompiledSubDeclPlan) -> Option<Value> {
-        if plan.multi
-            || plan.frame_lexical.is_some()
-            || plan.name_chunk.is_some()
-            || plan.name.with_str(|n| n.contains(':'))
-        {
+        // A frame-lexical routine (ADR-0113, and a mainline block's own
+        // routine, ADR-20766) is in no registry: its code object is built
+        // from the definition the declaration derived.
+        if let Some(r) = plan.frame_lexical {
+            let def = self.lexicals.frame_lexical_routines.get(&r)?.def.as_ref()?;
+            return Some(self.sub_value_from_function_def((**def).clone()));
+        }
+        if plan.multi || plan.name_chunk.is_some() || plan.name.with_str(|n| n.contains(':')) {
             return None;
         }
         let key = crate::qualified::qualified(self.current_package_sym(), plan.name);

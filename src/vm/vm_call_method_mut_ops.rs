@@ -170,7 +170,7 @@ impl Interpreter {
             Err(callable) => {
                 // A code-object "name" is not an accessor read: drop any
                 // accessor-ref request so it cannot leak to a later dispatch.
-                self.accessor_ref_pending = false;
+                self.accessor_ref().set(false);
                 self.exec_dynamic_callable_method(
                     code,
                     callable,
@@ -525,7 +525,7 @@ impl Interpreter {
             && !instance_front_missed
             && modifier_idx.is_none()
             && !Self::quoting_matters(quoted, name.raw)
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && !crate::runtime::find_method_intercept::any_user_find_method()
             && let Some(val) = self.try_accessor_lane(name.sym)
         {
@@ -548,7 +548,7 @@ impl Interpreter {
             && modifier_idx.is_none()
             && !quoted
             && arg_sources_idx.is_none()
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && !self.registry().method_name_ever_wrapped(name.raw)
             && !Self::scalar_early_lane_skips(name.raw)
             && !crate::runtime::find_method_intercept::any_user_find_method()
@@ -584,7 +584,7 @@ impl Interpreter {
             && modifier_idx.is_none()
             && !quoted
             && arg_sources_idx.is_none()
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && let Some(result) = self.try_array_count_lane(name.raw, name.sym)
         {
             self.pending_call_arg_source_slots.clear();
@@ -597,7 +597,7 @@ impl Interpreter {
             && modifier_idx.is_none()
             && !quoted
             && arg_sources_idx.is_none()
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && let Some(result) = self.try_mop_reflection_lane(name.raw)
         {
             self.pending_call_arg_source_slots.clear();
@@ -658,7 +658,7 @@ impl Interpreter {
         }
         // Consume (and unconditionally clear) the accessor-ref marker: it is
         // emitted immediately before this opcode and scoped to this one dispatch.
-        let want_ref = std::mem::take(&mut self.accessor_ref_pending);
+        let want_ref = self.accessor_ref().take();
         crate::alloc_scope_named!(_sc_cmm_dec, "cmm:decode-sources");
         let decoded_sources = self.decode_arg_sources_shared(code, arg_sources_idx);
         crate::alloc_scope_end!(_sc_cmm_dec);
@@ -1042,6 +1042,12 @@ impl Interpreter {
         // `self.bless(named...)` is nominated the same way for the bless lane
         // (`vm_bless_lane`), which installs where the chain reaches the
         // native `bless`.
+        // Settle the generation before nominating: the plain-method lane's
+        // gate below refreshes it, and a refresh clears the candidate, so a
+        // first call after a registry change would reach the tail without its
+        // nomination and never install the user-new lane once the plan memo
+        // answers every later call (#21617).
+        self.refresh_method_caches_for_generation();
         self.caches.ctor_lane_candidate =
             Self::ctor_lane_key(&target, &args, modifier, quoted, want_ref, method_sym)
                 .or_else(|| {
@@ -1299,71 +1305,11 @@ impl Interpreter {
             }
         }
 
-        // A declaration of the program that takes the call from the built-in
-        // row goes to the interpreter's resolution: the one shadow query
-        // (ADR-11276 §2.3), as the `CallMethod` twin asks it. A quoted
-        // pseudo-method skips the native answer only when the class declares
-        // a method of that name: `$x."WHICH"()` on an `Int` is `Int|5`
-        // (#13055). A quoted `VAR` always skips.
-        let mut skip_native = (quoted && vm_receiver_classify::reflects_container(method))
-            || self.user_shadows_builtin(&target, method_sym, &args, quoted)?;
-        // A callback that binds `$_` rw writes back into the named array
-        // (`@a.map({ $_++ })`): the interpreter's rw-writeback dispatch must
-        // see the call, not the `Any` rows (ADR-11276 §9.60).
-        if !skip_native
-            && matches!(method, "map" | "grep" | "first")
-            && target_name.starts_with('@')
-        {
-            skip_native = true;
-        }
-        // A `role R is Hash` pun (a Mixin around its storage instance) whose
-        // role declares `method keys`/`elems`/...: the role's method wins over
-        // the native Hash one.
-        if !skip_native
-            && let inner = Self::hash_pun_inner(&target).unwrap_or_else(|| target.clone())
-            && let ValueView::Instance { class_name, .. } = inner.view()
-            && self
-                .registry()
-                .role_associative_base(class_name.as_str())
-                .is_some()
-            && self.has_user_method_including_role(class_name.as_str(), method)
-        {
-            skip_native = true;
-        }
-        if !skip_native
-            && method == "keys"
-            && target_name.starts_with('%')
-            && loan_env!(self, var_hash_key_constraint(target_name)).is_some()
-        {
-            skip_native = true;
-        }
-        if !skip_native
-            && crate::builtins::method_table::carried_state_owners_of(&target).is_some_and(
-                |owners| {
-                    // `Proc::Async`'s rows answer through the interpreter's owner
-                    // lookup (ADR-11276 §9.128); the cascades must not.
-                    owners.iter().any(|owner| {
-                        crate::builtins::method_table::owner_declares(owner, Symbol::intern(method))
-                    })
-                },
-            )
-        {
-            skip_native = true;
-        }
-        // `skip_pseudo_method_native` exists for exactly one purpose: a *quoted*
-        // MOP pseudo-method call (`$obj."WHAT"()`) must dispatch a user-defined
-        // method of that name instead of the reflection macro
-        // (`dispatch_method_by_name_1` consumes it). It is NOT a general
-        // "this receiver skips native dispatch" signal, so it must be gated the
-        // same way its `CallMethod` twin gates it (`vm_call_method_ops.rs`).
-        // Setting it for every `skip_native` leaked the flag into the *first*
-        // nested dispatch of the same method name: `my $r = any("5","6");
-        // $r.raku` set it to `"raku"` (junction receiver), so the junction
-        // renderer's first `"5".raku` bypassed the native repr and fell to the
-        // stringifying catch-all, printing `any(5, "6")`.
-        if quoted && skip_native && vm_receiver_classify::is_pseudo_method(method) {
-            self.dispatch.skip_pseudo_method_native = Some(method.to_string());
-        }
+        // Whether a call-site fact takes the call from the built-in rows: a
+        // shadowing declaration, a rw callback on a named array, a hash pun's
+        // role method, a typed-key hash, a carried-state owner (ADR-21132 D5).
+        let skip_native =
+            self.mut_call_skips_rows(target_name, &target, method_sym, &args, quoted)?;
         // .hyper/.race with named arguments (batch, degree): validated and
         // remembered for `.configuration` (ADR-11276 §9.137).
         if !skip_native && matches!(method, "hyper" | "race") && !args.is_empty() {

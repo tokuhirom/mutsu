@@ -296,7 +296,7 @@ fn scan_ending(
             } => {
                 let sym = code.const_sym(*name_idx);
                 if *arity as usize != params.len()
-                    || code.lexical_routine(sym).is_some()
+                    || code.lexical_routine_at(*name_idx).is_some()
                     || sym.flags() & crate::symbol::flags::NQP_OP != 0
                     || self_name.is_some_and(|s| s != sym)
                 {

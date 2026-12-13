@@ -3414,7 +3414,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::MarkAccessorRefContext => {
-                self.accessor_ref_pending = true;
+                self.accessor_ref().set(true);
                 *ip += 1;
             }
             // Cost: O(1).
@@ -3437,7 +3437,7 @@ impl Interpreter {
                 if raw_callee_possible
                     || crate::runtime::raw_invocant::any_raw_invocant_method_possible()
                 {
-                    self.accessor_ref_pending = true;
+                    self.accessor_ref().set(true);
                 }
                 *ip += 1;
             }
@@ -3462,7 +3462,7 @@ impl Interpreter {
                     callee_sym,
                     *positional as usize,
                 ) {
-                    self.accessor_ref_pending = true;
+                    self.accessor_ref().set(true);
                 }
                 *ip += 1;
             }
@@ -3473,7 +3473,7 @@ impl Interpreter {
                 // callee itself is on the stack (or is a named code variable),
                 // so the gate asks its real signature. See the opcode's doc.
                 if self.rw_arg_callee_binds_container(code, mark) {
-                    self.accessor_ref_pending = true;
+                    self.accessor_ref().set(true);
                 }
                 *ip += 1;
             }
@@ -6617,6 +6617,8 @@ impl Interpreter {
                 self.sync_source_line(code, *ip);
                 let saved_error = self.env_mut().begin_phaser_error_var();
                 self.control.check_phaser_error_values.push(saved_error);
+                let saved_program = self.enter_compile_time_program();
+                self.control.check_phaser_program_values.push(saved_program);
                 self.control.check_phaser_depth += 1;
                 self.control
                     .check_phaser_kinds
@@ -6635,6 +6637,9 @@ impl Interpreter {
             OpCode::CheckPhaserEnd => {
                 if let Some(saved) = self.control.check_phaser_error_values.pop() {
                     self.env_mut().end_phaser_error_var(saved);
+                }
+                if let Some(saved) = self.control.check_phaser_program_values.pop() {
+                    self.leave_compile_time_program(saved);
                 }
                 self.control.check_phaser_depth = self.control.check_phaser_depth.saturating_sub(1);
                 self.control.check_phaser_kinds.pop();

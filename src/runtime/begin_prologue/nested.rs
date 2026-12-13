@@ -630,6 +630,7 @@ impl Walker<'_> {
                 if *lifted_traits {
                     head = crate::var_trait_lift::seeded_decl(&name, head);
                 }
+                // `opcode::is_plain_user_var_name` knows this prefix (#21916).
                 let lazy_flag = lazy.then(|| next_slot("__begin_vivified_"));
                 if let Some(flag) = &lazy_flag {
                     let seeded = lifted_traits.then_some((name.as_str(), cell_name.as_str()));
