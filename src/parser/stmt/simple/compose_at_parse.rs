@@ -414,7 +414,8 @@ pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> b
     {
         let stub_does = format!("{full}{STUB_DOES}");
         if is_stub_body(body) {
-            if !does_parents.is_empty() || !parents.is_empty() {
+            // A grammar stub's default `Grammar` parent is not a trait.
+            if !does_parents.is_empty() || parents.iter().any(|p| p != "Grammar") {
                 UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().insert(stub_does));
             }
         } else if UNIT_PACKAGE_DECLS.with(|decls| decls.borrow().contains(&stub_does)) {

@@ -715,10 +715,18 @@ impl Interpreter {
         let mut pre_args = parent_pre_args.to_vec();
         // rakudo's MRO puts the stub's parents before the real declaration's
         // own (`class D is P { ... }; class D is Q { }` is `D P Q`).
+        // A stub parent the real declaration already inherits through one of
+        // its own (a grammar stub's default `Grammar`) is not added again.
         let stub_parents: Vec<String> = pending_is
             .unwrap_or_default()
             .into_iter()
-            .filter(|p| !parents.contains(p))
+            .filter(|p| {
+                let sym = Symbol::intern(p);
+                !parents.contains(p)
+                    && !parents
+                        .iter()
+                        .any(|own| self.class_mro(own).iter().skip(1).any(|a| *a == sym))
+            })
             .collect();
         if !stub_parents.is_empty() {
             if aligned {
