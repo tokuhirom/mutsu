@@ -891,9 +891,16 @@ impl Interpreter {
             self.async_state
                 .pending_promise_whenever_arms
                 .truncate(promise_arms_base);
-            let result = static_last_value
-                .or_else(|| plain_values.last().cloned())
-                .unwrap_or(Value::NIL);
+            // A `whenever` body replayed synchronously above (a nested
+            // `supply { }` source streams into it) emits through the block's
+            // own emitter after the body's emit frame is gone, so its values
+            // are recorded on that supplier, and they are the latest ones.
+            let result = crate::runtime::native_methods::supplier_last_emitted(
+                emitter_supplier_id,
+            )
+            .or(static_last_value)
+            .or_else(|| plain_values.last().cloned())
+            .unwrap_or(Value::NIL);
             promise.keep(result, String::new(), String::new());
             return Ok(());
         }

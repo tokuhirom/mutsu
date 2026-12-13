@@ -226,7 +226,7 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     fn direct_entry_current(&self, site: &KernelSiteEntry) -> bool {
-        !self.accessor_ref_pending
+        !self.accessor_ref().get()
             && !self.module.fatal_mode
             && !self.rw_return_context
             && self.lexicals.var_bindings.is_empty()

@@ -227,7 +227,7 @@ impl Interpreter {
                     std::slice::from_ref(&key_arg),
                 )
                 .or_else(|| {
-                    Some(self.vm_call_method_with_values(storage, "AT-KEY", vec![key_arg]))
+                    Some(self.try_compiled_method_or_interpret(storage, "AT-KEY", vec![key_arg]))
                 });
         }
         // `STORE` re-initializes the container wholesale, in place for the same
@@ -279,7 +279,7 @@ impl Interpreter {
         );
         let dispatched = match dispatched {
             Ok(v) => Ok(v),
-            Err(_) => self.vm_call_method_with_values(storage.clone(), method, args.to_vec()),
+            Err(_) => self.try_compiled_method_or_interpret(storage.clone(), method, args.to_vec()),
         };
         let result = match dispatched {
             Ok(v) => v,

@@ -23,7 +23,11 @@ pub(crate) fn str_subclass_payload(value: &Value) -> Option<Value> {
     let ValueView::Instance { attributes, .. } = value.view() else {
         return None;
     };
-    attributes.as_map().get("__mutsu_str_value").cloned()
+    // Symbol-keyed: a string key re-interns the name per call (#19520).
+    attributes
+        .as_map()
+        .get(crate::sym!("__mutsu_str_value"))
+        .cloned()
 }
 
 /// The `Str` a role mixed into a string (`"foo" but R`) wraps. Such a value

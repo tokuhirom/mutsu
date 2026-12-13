@@ -1,0 +1,1 @@
+- A `react` `whenever` over `Supply.interval(...).map(...)` (or another stage of an interval) now receives the ticks instead of ending at once with no values (#21808).

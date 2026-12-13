@@ -736,6 +736,14 @@ impl Clone for NanBox {
 impl Drop for NanBox {
     fn drop(&mut self) {
         let bits = self.0.get();
+        // An inline Int or Num owns nothing, and neither does `Nil`, the
+        // placeholder every moved-out argument slot and operand-stack hole
+        // holds: answer them before `classify` (#10184). Measured against
+        // testing `Str` first: that order keeps string-heavy rows flat but
+        // gives up most of the win on call- and arithmetic-heavy ones.
+        if (bits >> TAG_SHIFT) < KIND_PAGE_BASE || bits == pack_inline(Kind::Nil, 0).get() {
+            return;
+        }
         if peek_typed::word_is_kind(bits, Kind::Str) {
             // See `Clone`: the common heap kind skips `payload_op`. A `Str`
             // holds no `Value`, so it never needs `release_nested`.

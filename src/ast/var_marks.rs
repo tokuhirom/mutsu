@@ -180,16 +180,6 @@ pub(crate) fn with_term_mark(mut decl: super::Stmt, term: TermMark) -> super::St
     decl
 }
 
-/// Whether `stmts`, a `SyntheticBlock`'s statements, ends in the declaration
-/// of a term (a sigilless or `constant`-like name, [`TermMark`] not `No`): the
-/// expansion of a sigilless declaration, whose value is that term.
-// Cost: O(1).
-pub(crate) fn is_term_decl_group(stmts: &[super::Stmt]) -> bool {
-    stmts.last().is_some_and(
-        |s| matches!(s, super::Stmt::VarDecl { marks, .. } if marks.term != TermMark::No),
-    )
-}
-
 /// The bind group of `stmts` ([`super::Stmt::BindGroup`]), which holds a
 /// declaration marked [`VarMarks::bound`] (built with [`with_bound_mark`]) and
 /// the statements that go with it. The one producer of the variant.
