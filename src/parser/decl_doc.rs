@@ -81,6 +81,9 @@ pub(in crate::parser) enum SiteIdent {
         callable: Option<&'static str>,
         multi: bool,
         proto: bool,
+        /// The line the declaration starts on: a same-named routine of
+        /// another scope is told apart by it (`DocComment::line`).
+        line: usize,
     },
     GrammarRule {
         name: String,
@@ -332,7 +335,11 @@ pub(in crate::parser) fn attach_stmt(start: &str, end: &str, stmt: &Stmt) {
     if !active() {
         return;
     }
-    if let Some((ident, unit)) = stmt_ident(stmt) {
+    if let Some((mut ident, unit)) = stmt_ident(stmt) {
+        if let SiteIdent::Routine { line, .. } = &mut ident {
+            *line =
+                usize::try_from(crate::parser::primary::current_line_number(start)).unwrap_or(0);
+        }
         attach(start, end, ident, unit);
     }
 }

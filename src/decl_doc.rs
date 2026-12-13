@@ -205,4 +205,9 @@ pub(crate) struct DocComment {
     /// on the node that starts there).
     #[serde(default)]
     pub(crate) start: usize,
+    /// For a routine, the line its declaration starts on (0 when unknown):
+    /// two same-named routines of sibling scopes share a key, and `.WHY`
+    /// tells them apart by the routine's own `.line`.
+    #[serde(default)]
+    pub(crate) line: usize,
 }
