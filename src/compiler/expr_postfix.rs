@@ -64,10 +64,7 @@ impl Compiler {
             && self.outer_write_undeclared(name)
         {
             // `$OUTER::x++` of a name the outer scope lacks: `Nil` (#17839).
-            self.compile_incdec_nomatch(
-                "postfix:<++>",
-                &Expr::Literal(crate::ast::Literal::from(Value::NIL)),
-            );
+            self.compile_incdec_nomatch("postfix:<++>", &Expr::Literal(crate::ast::Literal::NIL));
         } else if let Expr::Var(name) = expr {
             // `$OUTER::x++` writes the binding `OUTER::` names (#10676, #10827).
             let outer_target = self.outer_write_target(name, false);
@@ -136,7 +133,7 @@ impl Compiler {
         self.compile_expr(&Expr::Call {
             name: Symbol::intern("__mutsu_incdec_nomatch"),
             args: vec![
-                Expr::Literal(crate::ast::Literal::from(Value::str(op.to_string()))),
+                Expr::Literal(crate::ast::Literal::str(op.to_string())),
                 operand.clone(),
             ],
             listop: false,
@@ -160,10 +157,7 @@ impl Compiler {
             && self.outer_write_undeclared(name)
         {
             // `$OUTER::x++` of a name the outer scope lacks: `Nil` (#17839).
-            self.compile_incdec_nomatch(
-                "postfix:<-->",
-                &Expr::Literal(crate::ast::Literal::from(Value::NIL)),
-            );
+            self.compile_incdec_nomatch("postfix:<-->", &Expr::Literal(crate::ast::Literal::NIL));
         } else if let Expr::Var(name) = expr {
             // `$OUTER::x++` writes the binding `OUTER::` names (#10676, #10827).
             let outer_target = self.outer_write_target(name, false);

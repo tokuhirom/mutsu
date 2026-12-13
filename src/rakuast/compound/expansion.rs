@@ -465,7 +465,7 @@ pub(crate) fn build_compound_assign_expr(
             let index = args
                 .into_iter()
                 .next()
-                .unwrap_or(Expr::Literal(crate::ast::Literal::from(Value::NIL)));
+                .unwrap_or(Expr::Literal(crate::ast::Literal::NIL));
             return Ok(compound_index_assign_expr(
                 *target,
                 index,

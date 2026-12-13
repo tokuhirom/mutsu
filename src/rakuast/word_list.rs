@@ -148,7 +148,7 @@ pub(super) fn lower_quotewords(val: bool, words: Vec<(bool, Expr)>) -> Expr {
 pub(super) fn lower_word_quote(quotewords: bool, val: bool, text: &str) -> Expr {
     match crate::parser::word_quote_items(quotewords, val, text) {
         Some(items) => lower_word_list(items, val),
-        None => Expr::Literal(crate::ast::Literal::from(Value::str(text.to_string()))),
+        None => Expr::Literal(crate::ast::Literal::str(text.to_string())),
     }
 }
 

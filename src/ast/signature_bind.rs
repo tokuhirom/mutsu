@@ -77,9 +77,7 @@ pub(crate) fn expand(signature: Expr, rhs: Expr) -> Option<Stmt> {
         };
         let value = static_source.unwrap_or_else(|| Expr::Index {
             target: Box::new(Expr::Var(bound_name.clone())),
-            index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-                name.clone(),
-            )))),
+            index: Box::new(Expr::Literal(crate::ast::Literal::str(name.clone()))),
             is_positional: false,
             spelling: Default::default(),
         });

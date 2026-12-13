@@ -564,7 +564,7 @@ impl Compiler {
             let rewritten = Expr::Call {
                 name: Symbol::intern("__mutsu_cross_shortcircuit"),
                 args: vec![
-                    Expr::Literal(crate::ast::Literal::from(Value::str(op.to_string()))),
+                    Expr::Literal(crate::ast::Literal::str(op.to_string())),
                     left.clone(),
                     thunked,
                 ],
@@ -607,7 +607,7 @@ impl Compiler {
             let rewritten = Expr::Call {
                 name: Symbol::intern("__mutsu_zip_shortcircuit"),
                 args: vec![
-                    Expr::Literal(crate::ast::Literal::from(Value::str(op.to_string()))),
+                    Expr::Literal(crate::ast::Literal::str(op.to_string())),
                     left.clone(),
                     thunks,
                 ],
@@ -630,7 +630,7 @@ impl Compiler {
             let rewritten = Expr::Call {
                 name: Symbol::intern("__mutsu_zip_shortcircuit_topic"),
                 args: vec![
-                    Expr::Literal(crate::ast::Literal::from(Value::str(op.to_string()))),
+                    Expr::Literal(crate::ast::Literal::str(op.to_string())),
                     left.clone(),
                     thunked,
                 ],

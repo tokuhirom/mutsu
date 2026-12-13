@@ -42,7 +42,7 @@ pub(crate) fn lower_hyper_prefix(symbol: &str, operand: Expr) -> Option<Expr> {
     Some(Expr::Call {
         name: Symbol::intern(HYPER_PREFIX),
         args: vec![
-            Expr::Literal(crate::ast::Literal::from(Value::str(symbol.to_string()))),
+            Expr::Literal(crate::ast::Literal::str(symbol.to_string())),
             operand,
         ],
         listop: false,

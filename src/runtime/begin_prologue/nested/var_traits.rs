@@ -62,7 +62,7 @@ fn hoist_package_var_traits(body: &mut Vec<Stmt>) {
                 ..
             } = &mut decl
             {
-                *expr = crate::ast::Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL));
+                *expr = crate::ast::Expr::Literal(crate::ast::Literal::NIL);
                 *has_initializer = false;
             }
             rest.push(Stmt::Assign {

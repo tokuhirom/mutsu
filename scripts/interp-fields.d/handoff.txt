@@ -19,6 +19,5 @@ pending_rw_writeback_sources
 pending_skip_constraint_recheck
 recorded_free_var_writes
 shaped_decl_context
-static_call_args
 subset_where_fail
 type_meta_key_cache

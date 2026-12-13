@@ -3,7 +3,6 @@ use crate::ast::Expr;
 use crate::parser::expr::expression;
 use crate::parser::primary::var::parse_var_name_from_str;
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 use super::helpers::literal_str;
 
@@ -103,7 +102,7 @@ fn obsolete_p5_deref_throw(sigil: char, inner: &str) -> Expr {
     let err = crate::value::RuntimeError::obsolete_p5_deref(sigil, inner);
     let payload = match err.exception {
         Some(exception) => *exception,
-        None => literal_str(err.message.to_string()),
+        None => literal_str(err.message.to_string()).into_value(),
     };
     Expr::Call {
         name: Symbol::intern("die"),
@@ -125,9 +124,7 @@ pub(crate) fn try_interpolate_var<'a>(
         // Special variable $/ (match variable)
         if next == '/' {
             if !current.is_empty() {
-                parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-                    std::mem::take(current),
-                ))));
+                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
             let var_expr = Expr::Var("/".to_string());
             let (expr, var_rest) = parse_postcircumfix_index(&rest[2..], var_expr);
@@ -141,9 +138,7 @@ pub(crate) fn try_interpolate_var<'a>(
             && let Some(end) = after_lt.find('>')
         {
             if !current.is_empty() {
-                parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-                    std::mem::take(current),
-                ))));
+                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
             let key = &after_lt[..end];
             let var_expr = Expr::Var("/".to_string());
@@ -166,9 +161,7 @@ pub(crate) fn try_interpolate_var<'a>(
         // Numeric capture variables: $0, $1, $2, ...
         if next.is_ascii_digit() {
             if !current.is_empty() {
-                parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-                    std::mem::take(current),
-                ))));
+                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
             let var_rest = &rest[1..];
             let end = var_rest
@@ -179,9 +172,7 @@ pub(crate) fn try_interpolate_var<'a>(
             let index_val: i64 = digits.parse().unwrap_or(0);
             let expr = Expr::Index {
                 target: Box::new(Expr::Var("/".to_string())),
-                index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(
-                    index_val,
-                )))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::int(index_val))),
                 is_positional: true,
                 spelling: Default::default(),
             };
@@ -236,9 +227,7 @@ pub(crate) fn try_interpolate_var<'a>(
                 };
                 if let Some(expr) = parsed {
                     if !current.is_empty() {
-                        parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-                            std::mem::take(current),
-                        ))));
+                        parts.push(Expr::Literal(literal_str(std::mem::take(current))));
                     }
                     // A postfix chain continues the interpolation, as after
                     // a `$name`: `"$(1, 2)[0]"`, `"$(@a).elems()"`.
@@ -259,17 +248,13 @@ pub(crate) fn try_interpolate_var<'a>(
                 crate::parser::primary::container::itemized_brace_expr(rest)
             {
                 if !current.is_empty() {
-                    parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-                        std::mem::take(current),
-                    ))));
+                    parts.push(Expr::Literal(literal_str(std::mem::take(current))));
                 }
                 parts.push(expr);
                 return Some(remainder);
             }
             if !current.is_empty() {
-                parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-                    std::mem::take(current),
-                ))));
+                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
             let after_brace = &rest[2..];
             let end = after_brace.find('}').unwrap_or(after_brace.len());
@@ -293,9 +278,7 @@ pub(crate) fn try_interpolate_var<'a>(
                     .is_some_and(crate::parser::helpers::is_raku_identifier_start))
         {
             if !current.is_empty() {
-                parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-                    std::mem::take(current),
-                ))));
+                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
             let var_rest = &rest[1..];
             let (var_rest, var_name) = parse_var_name_from_str(var_rest);
@@ -306,14 +289,14 @@ pub(crate) fn try_interpolate_var<'a>(
             if var_name == "?LINE" {
                 let line = crate::parser::primary::current_line_number(rest);
                 parts.push(crate::parser::primary::var::compiler_var(
-                    Expr::Literal(crate::ast::Literal::from(Value::int(line))),
+                    Expr::Literal(crate::ast::Literal::int(line)),
                     "$?LINE",
                 ));
                 return Some(var_rest);
             }
             if var_name == "?TABSTOP" {
                 parts.push(crate::parser::primary::var::compiler_var(
-                    Expr::Literal(crate::ast::Literal::from(Value::int(8))),
+                    Expr::Literal(crate::ast::Literal::int(8)),
                     "$?TABSTOP",
                 ));
                 return Some(var_rest);
@@ -322,8 +305,8 @@ pub(crate) fn try_interpolate_var<'a>(
                 && let Some(file) = crate::parser::stmt::simple::parser_source_file()
             {
                 parts.push(crate::parser::primary::var::compiler_var(
-                    Expr::Literal(crate::ast::Literal::from(literal_str(
-                        crate::module_display_files::display_owned(file),
+                    Expr::Literal(literal_str(crate::module_display_files::display_owned(
+                        file,
                     ))),
                     "$?FILE",
                 ));
@@ -349,9 +332,7 @@ pub(crate) fn try_interpolate_var<'a>(
                 let first = after_dot.as_bytes()[0];
                 if first.is_ascii_alphabetic() || first == b'_' {
                     if !current.is_empty() {
-                        parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-                            std::mem::take(current),
-                        ))));
+                        parts.push(Expr::Literal(literal_str(std::mem::take(current))));
                     }
                     let end = after_dot
                         .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
@@ -402,9 +383,7 @@ pub(crate) fn try_interpolate_var<'a>(
             )
         {
             if !current.is_empty() {
-                parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-                    std::mem::take(current),
-                ))));
+                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
             let after_brace = &rest[2..];
             let end = after_brace.find('}').unwrap_or(after_brace.len());
@@ -448,9 +427,7 @@ pub(crate) fn try_interpolate_var<'a>(
                 return None;
             }
             if !current.is_empty() {
-                parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-                    std::mem::take(current),
-                ))));
+                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
             parts.push(expr);
             return Some(remainder);
@@ -480,9 +457,7 @@ pub(crate) fn try_interpolate_var<'a>(
             // Zen-slice: %hash{} should stringify the whole hash
             if let Some(r) = tail.strip_prefix("{}") {
                 if !current.is_empty() {
-                    parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-                        std::mem::take(current),
-                    ))));
+                    parts.push(Expr::Literal(literal_str(std::mem::take(current))));
                 }
                 parts.push(Expr::ZenSlice(Box::new(expr)));
                 return Some(r);
@@ -490,9 +465,7 @@ pub(crate) fn try_interpolate_var<'a>(
             // Zen-slice: %hash<> should stringify the whole hash
             if let Some(after_zen) = tail.strip_prefix("<>") {
                 if !current.is_empty() {
-                    parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-                        std::mem::take(current),
-                    ))));
+                    parts.push(Expr::Literal(literal_str(std::mem::take(current))));
                 }
                 parts.push(expr);
                 return Some(after_zen);
@@ -500,9 +473,7 @@ pub(crate) fn try_interpolate_var<'a>(
             // Zen-slice: %hash[] should stringify the whole hash
             if let Some(r) = tail.strip_prefix("[]") {
                 if !current.is_empty() {
-                    parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-                        std::mem::take(current),
-                    ))));
+                    parts.push(Expr::Literal(literal_str(std::mem::take(current))));
                 }
                 parts.push(expr);
                 return Some(r);
@@ -519,9 +490,7 @@ pub(crate) fn try_interpolate_var<'a>(
                 return None;
             }
             if !current.is_empty() {
-                parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-                    std::mem::take(current),
-                ))));
+                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
             parts.push(expr);
             return Some(remainder);

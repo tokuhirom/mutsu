@@ -166,6 +166,7 @@ impl Interpreter {
                     &infix_name,
                     call_args.clone(),
                     compiled_fns,
+                    &crate::runtime::call_site::CallSite::none(),
                 ) {
                     result?
                 } else if let Some(def) =

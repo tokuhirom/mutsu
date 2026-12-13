@@ -34,7 +34,7 @@ pub(crate) struct SubstFlags {
 /// runs (#18892). `:c` wins when both are written.
 // Cost: O(1).
 fn subst_start(adverbs: &MatchAdverbs) -> Option<Box<crate::ast::SubstStart>> {
-    let int = |n: usize| Expr::Literal(crate::ast::Literal::from(Value::int(n as i64)));
+    let int = |n: usize| Expr::Literal(crate::ast::Literal::int(n as i64));
     let (expr, anchored) = if let Some(e) = &adverbs.continue_expr {
         ((**e).clone(), false)
     } else if let Some(n) = adverbs.continue_value {
@@ -57,9 +57,8 @@ fn subst_start(adverbs: &MatchAdverbs) -> Option<Box<crate::ast::SubstStart>> {
 // Cost: O(|raw|).
 pub(crate) fn adverb_argument_expr(raw: &str) -> Box<Expr> {
     Box::new(
-        parse_adverb_argument(raw).unwrap_or_else(|| {
-            Expr::Literal(crate::ast::Literal::from(Value::str(raw.to_string())))
-        }),
+        parse_adverb_argument(raw)
+            .unwrap_or_else(|| Expr::Literal(crate::ast::Literal::str(raw.to_string()))),
     )
 }
 

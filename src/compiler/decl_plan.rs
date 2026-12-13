@@ -425,7 +425,7 @@ impl Compiler {
         let body_plan =
             self.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes);
         self.class_body_our_code_vars = saved_our_code_vars;
-        self.code.add_class_decl_plan(
+        let plan_idx = self.code.add_class_decl_plan(
             stmt,
             name_expr.is_none() && self.decl_name_is_prequalified(),
             name_chunk,
@@ -437,7 +437,11 @@ impl Compiler {
             method_outer_lexical_slots,
             body_plan,
             pass,
-        )
+        );
+        if let Some(plan) = self.code.class_decl_plans.last_mut() {
+            plan.in_nested_scope = self.decl_scope_depth > 0;
+        }
+        plan_idx
     }
 
     /// Lower a class body into its ordered, typed op mirror (ADR-0019

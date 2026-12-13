@@ -1971,6 +1971,7 @@ impl Interpreter {
                     fns,
                     next_def.package,
                     next_def.name,
+                    &crate::runtime::call_site::CallSite::none(),
                 )
             };
             if have_rw_source {

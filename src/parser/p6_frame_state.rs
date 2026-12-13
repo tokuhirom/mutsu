@@ -35,7 +35,6 @@
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{VisitMut, walk_expr_mut, walk_stmt_mut, walk_stmts_mut};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 const STATEINIT_OP: &str = "nqp::p6stateinit";
 const TAKEFIRSTFLAG_OP: &str = "nqp::p6takefirstflag";
@@ -157,17 +156,17 @@ fn hidden_decls() -> [Stmt; 2] {
     };
     let first_run = Expr::Ternary {
         cond: Box::new(Expr::Var(SEEN_VAR.to_string())),
-        then_expr: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(0)))),
+        then_expr: Box::new(Expr::Literal(crate::ast::Literal::int(0))),
         else_expr: Box::new(Expr::Grouped(Box::new(Expr::AssignExpr {
             name: SEEN_VAR.to_string(),
-            expr: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(1)))),
+            expr: Box::new(Expr::Literal(crate::ast::Literal::int(1))),
             is_bind: false,
         }))),
     };
     [
         decl(
             SEEN_VAR,
-            Expr::Literal(crate::ast::Literal::from(Value::NIL)),
+            Expr::Literal(crate::ast::Literal::NIL),
             true,
             false,
         ),
@@ -226,14 +225,14 @@ impl VisitMut for Lower {
                         frame.used = true;
                         Expr::Var(FLAG_VAR.to_string())
                     }
-                    _ => Expr::Literal(crate::ast::Literal::from(Value::int(0))),
+                    _ => Expr::Literal(crate::ast::Literal::int(0)),
                 };
                 return;
             }
             if *name == Symbol::intern(TAKEFIRSTFLAG_OP) {
                 match self.frames.last().and_then(|f| f.code.clone()) {
                     Some(code) => *args = vec![code],
-                    None => *expr = Expr::Literal(crate::ast::Literal::from(Value::int(0))),
+                    None => *expr = Expr::Literal(crate::ast::Literal::int(0)),
                 }
                 return;
             }

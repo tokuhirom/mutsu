@@ -53,6 +53,7 @@ impl Interpreter {
         name: &str,
         args: &[Value],
         mut prefailed: Option<RuntimeError>,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         // The re-entrant (EVAL / embedded-block) twin of the VM-side increment
         // dispatch in `exec_call_func_op`: rank the native `++`/`--` candidate
@@ -74,7 +75,7 @@ impl Interpreter {
             .and_then(|s| s.strip_suffix('>'))
         {
             if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed)? {
-                return self.call_routine_def(&def, args.to_vec());
+                return self.call_routine_def_at(&def, args.to_vec(), site);
             }
             if let Some(callable) = self.env.get(&format!("&{}", name)).cloned() {
                 return self.call_sub_value(callable, args.to_vec());
@@ -175,7 +176,7 @@ impl Interpreter {
             .and_then(|s| s.strip_suffix('>'))
         {
             if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed)? {
-                return self.call_routine_def(&def, args.to_vec());
+                return self.call_routine_def_at(&def, args.to_vec(), site);
             }
             if let Some(callable) = self.env.get(&format!("&{}", name)).cloned() {
                 return self.call_sub_value(callable, args.to_vec());
@@ -683,7 +684,7 @@ impl Interpreter {
                         .param_defs
                         .iter()
                         .any(|pd| self.param_runs_constraint_predicate(pd));
-                let result = self.call_routine_def(&def, args.to_vec());
+                let result = self.call_routine_def_at(&def, args.to_vec(), site);
                 // Not consumed (no general bind ran): it must not reach an
                 // unrelated later bind.
                 self.pending_skip_constraint_recheck = false;
@@ -755,6 +756,7 @@ impl Interpreter {
                         self.pop_samewith_context();
                         return Err(self.enhance_binding_error_at_site(
                             e,
+                            site,
                             def.package,
                             &def.name.resolve(),
                             &def.param_defs,
@@ -762,9 +764,6 @@ impl Interpreter {
                         ));
                     }
                 };
-            // The binding is done: the call site's `static_arg_types` must not
-            // reach a call the body makes through a route that publishes none.
-            self.static_call_args = crate::runtime::StaticCallSite::default();
             let sub_val = Value::make_sub_for_routine(
                 def.package,
                 def.name,

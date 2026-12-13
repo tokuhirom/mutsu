@@ -840,11 +840,9 @@ impl Compiler {
         {
             let mut call_args = sub_args.clone();
             call_args.push(Expr::Binary {
-                left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str_from(
-                    "delete",
-                )))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::str_from("delete"))),
                 op: crate::token_kind::TokenKind::FatArrow,
-                right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::TRUE))),
+                right: Box::new(Expr::Literal(crate::ast::Literal::TRUE)),
                 form: Default::default(),
             });
             self.compile_expr(&Expr::Call {
@@ -888,14 +886,12 @@ impl Compiler {
             let call_args = vec![
                 (**idx_target).clone(),
                 (**idx_index).clone(),
-                Expr::Literal(crate::ast::Literal::from(Value::str(mode_str))),
-                Expr::Literal(crate::ast::Literal::from(Value::str(var_name))),
+                Expr::Literal(crate::ast::Literal::str(mode_str)),
+                Expr::Literal(crate::ast::Literal::str(var_name)),
                 Expr::Binary {
-                    left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str_from(
-                        "delete",
-                    )))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str_from("delete"))),
                     op: crate::token_kind::TokenKind::FatArrow,
-                    right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::TRUE))),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::TRUE)),
                     form: Default::default(),
                 },
             ];
@@ -1259,7 +1255,7 @@ impl Compiler {
             let mutate = Expr::HyperOp {
                 op: op.to_string(),
                 left: Box::new(target.clone()),
-                right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(1)))),
+                right: Box::new(Expr::Literal(crate::ast::Literal::int(1))),
                 dwim_left: false,
                 dwim_right: true,
             };

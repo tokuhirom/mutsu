@@ -62,7 +62,7 @@ pub(crate) fn word_quote_items(quotewords: bool, val: bool, text: &str) -> Optio
                     WordItem::Expr(Expr::Literal(if val {
                         crate::ast::Literal::from(angle_word_value(w))
                     } else {
-                        crate::ast::Literal::from(literal_str(w))
+                        literal_str(w)
                     }))
                 })
                 .collect(),

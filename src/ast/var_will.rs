@@ -130,7 +130,7 @@ mod tests {
     fn a_will_begin_group_is_recognised_by_its_reader() {
         let decl = crate::param_destructure::decl_stmt(
             "x".to_string(),
-            Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL)),
+            Expr::Literal(crate::ast::Literal::NIL),
         );
         let begins = |stmt: Stmt| match stmt {
             Stmt::WillGroup(stmts) => has_begin(&stmts),

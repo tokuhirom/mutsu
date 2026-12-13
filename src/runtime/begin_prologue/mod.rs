@@ -530,7 +530,7 @@ fn static_bind_decl(name: &str, type_constraint: Option<String>, is_dynamic: boo
     let expr = match name.as_bytes().first() {
         Some(b'@') => Expr::Literal(crate::ast::Literal::from(crate::value::Value::real_array(Vec::new()))),
         Some(b'%') => Expr::Literal(crate::ast::Literal::from(crate::value::Value::hash(crate::value::ValueMap::default()))),
-        _ => Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL)),
+        _ => Expr::Literal(crate::ast::Literal::NIL),
     };
     Stmt::VarDecl { marks: crate::ast::var_marks::VarMarks {
             static_bind_half: true,

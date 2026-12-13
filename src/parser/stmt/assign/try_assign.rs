@@ -247,13 +247,11 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
                     return Err(PError::expected("assignment expression"));
                 }
                 let index_expr = if keys.len() == 1 {
-                    Expr::Literal(crate::ast::Literal::from(Value::str(keys[0].to_string())))
+                    Expr::Literal(crate::ast::Literal::str(keys[0].to_string()))
                 } else {
                     Expr::ArrayLiteral(
                         keys.into_iter()
-                            .map(|k| {
-                                Expr::Literal(crate::ast::Literal::from(Value::str(k.to_string())))
-                            })
+                            .map(|k| Expr::Literal(crate::ast::Literal::str(k.to_string())))
                             .collect(),
                     )
                 };

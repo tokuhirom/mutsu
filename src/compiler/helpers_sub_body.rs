@@ -174,9 +174,7 @@ impl Compiler {
                     value: Some(e),
                     ..
                 } => Expr::Binary {
-                    left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-                        name.clone(),
-                    )))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(name.clone()))),
                     op: crate::token_kind::TokenKind::FatArrow,
                     right: Box::new(e.clone()),
                     form: Default::default(),
@@ -184,11 +182,9 @@ impl Compiler {
                 crate::ast::CallArg::Named {
                     name, value: None, ..
                 } => Expr::Binary {
-                    left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-                        name.clone(),
-                    )))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(name.clone()))),
                     op: crate::token_kind::TokenKind::FatArrow,
-                    right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::TRUE))),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::TRUE)),
                     form: Default::default(),
                 },
                 crate::ast::CallArg::Slip(e) => Expr::Unary {
@@ -533,8 +529,7 @@ impl Compiler {
                 let is_last_enter = i == enter_bodies.len() - 1;
                 if is_last_enter && last_is_enter {
                     if enter_body.is_empty() {
-                        sub_compiler
-                            .compile_expr(&Expr::Literal(crate::ast::Literal::from(Value::NIL)));
+                        sub_compiler.compile_expr(&Expr::Literal(crate::ast::Literal::NIL));
                     } else {
                         for (j, inner) in enter_body.iter().enumerate() {
                             if j == enter_body.len() - 1 {
@@ -545,7 +540,7 @@ impl Compiler {
                                     _ => {
                                         sub_compiler.compile_stmt(inner);
                                         sub_compiler.compile_expr(&Expr::Literal(
-                                            crate::ast::Literal::from(Value::TRUE),
+                                            crate::ast::Literal::TRUE,
                                         ));
                                     }
                                 }
@@ -1799,7 +1794,7 @@ impl Compiler {
                                         _ => {
                                             sub_compiler.compile_stmt(inner);
                                             sub_compiler.compile_expr(&Expr::Literal(
-                                                crate::ast::Literal::from(Value::TRUE),
+                                                crate::ast::Literal::TRUE,
                                             ));
                                         }
                                     }

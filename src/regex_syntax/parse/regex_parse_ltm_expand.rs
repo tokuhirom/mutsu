@@ -6,7 +6,7 @@
 use super::regex_parser::RegexParser;
 
 impl RegexParser<'_> {
-    pub(super) fn expand_ltm_pattern(pattern: &str, sigspace: bool) -> String {
+    pub(crate) fn expand_ltm_pattern(pattern: &str, sigspace: bool) -> String {
         // A leading embedded declaration (`:my %*X = (); …`) is main-slang code,
         // not part of the separated-quantifier pattern — hold it aside so a `%` in
         // it is never treated as a separator, then expand only the remainder.
@@ -66,7 +66,7 @@ impl RegexParser<'_> {
         if sigspace && Self::has_unquoted_ltm_separator(pattern) {
             return pattern.to_string();
         }
-        if let Some(counted) = super::regex_ltm_split::split_counted_atom(&compact) {
+        if let Some(counted) = crate::regex_syntax::ltm_split::split_counted_atom(&compact) {
             let atom = counted.atom;
             let frugal = counted.frugal;
             let count_spec = counted.count;
@@ -169,7 +169,7 @@ impl RegexParser<'_> {
             return pattern.to_string();
         }
         if let Some((atom, sep_mode, full_sep)) =
-            super::regex_ltm_split::split_bare_separator(&compact)
+            crate::regex_syntax::ltm_split::split_bare_separator(&compact)
         {
             let atom = atom.to_string();
             if !sigspace && (atom.ends_with("*?") || atom.ends_with("+?")) {
@@ -271,7 +271,7 @@ impl RegexParser<'_> {
         pattern.to_string()
     }
 
-    pub(super) fn build_ltm_expansion(
+    pub(crate) fn build_ltm_expansion(
         atom: &str,
         count_spec: &str,
         sep_mode: Option<&str>,
@@ -280,7 +280,7 @@ impl RegexParser<'_> {
         Self::build_ltm_expansion_inner(atom, count_spec, sep_mode, sep, false)
     }
 
-    pub(super) fn build_ltm_expansion_spaced(
+    pub(crate) fn build_ltm_expansion_spaced(
         atom: &str,
         count_spec: &str,
         sep_mode: Option<&str>,
@@ -289,7 +289,7 @@ impl RegexParser<'_> {
         Self::build_ltm_expansion_inner(atom, count_spec, sep_mode, sep, true)
     }
 
-    pub(super) fn build_ltm_expansion_inner(
+    pub(crate) fn build_ltm_expansion_inner(
         atom: &str,
         count_spec: &str,
         sep_mode: Option<&str>,

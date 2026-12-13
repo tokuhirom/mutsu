@@ -4,7 +4,6 @@
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 
 use super::pointy_bind::simple_pointy_bind;
 
@@ -144,7 +143,7 @@ fn expand_loop(
                 marks: Default::default(),
                 anonymous: false,
                 name,
-                expr: Expr::Literal(crate::ast::Literal::from(Value::NIL)),
+                expr: Expr::Literal(crate::ast::Literal::NIL),
                 type_constraint: None,
                 is_state: false,
                 is_our: false,

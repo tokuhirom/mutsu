@@ -6525,6 +6525,11 @@ pub(crate) struct CompiledClassDeclPlan {
     /// back to the default `Grammar` parent, which the parser adds only when
     /// no `is` clause is written (#21410).
     pub(crate) is_grammar: bool,
+    /// Declared in a block nested inside its code (`{ my class C { } }`),
+    /// not in the code's own top scope: a by-name lookup of a lexical type
+    /// before its declaration is reached considers only top-scope ones
+    /// (`Interpreter::running_code_lexical_type`, #22010).
+    pub(crate) in_nested_scope: bool,
     /// The export tags of an `is export` class published without an export statement
     /// (`ast::Stmt::ClassDecl::export_tags`).
     pub(crate) export_tags: Option<Vec<String>>,
@@ -8579,6 +8584,12 @@ pub(crate) struct CompiledCode {
     /// consults it; the run-time env only knows names already declared.
     /// Empty unless the chunk calls `EVAL`.
     pub(crate) eval_scope_names: std::collections::HashSet<String>,
+    /// The lexicals that the routines around this chunk's `EVAL` calls declare
+    /// (their parameters and `my`s, and what routines further out declare).
+    /// The `EVAL`'d unit reads them as `routine_scoped_free`: a method's
+    /// parameter shadows a same-named class-body `my` there too (#21673).
+    /// Empty unless the chunk calls `EVAL` inside a routine.
+    pub(crate) eval_routine_scoped_names: Vec<Symbol>,
     /// `&name` reads (`GetCodeVar`, `CallOnCodeVar`) whose read site the
     /// compiler proved has NO `&name` lexical binding in scope -- no `my &name`,
     /// `&name` parameter or role `&name` type parameter in any scope it can
@@ -9655,6 +9666,7 @@ impl CompiledCode {
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
             eval_scope_names: std::collections::HashSet::new(),
+            eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
             bound_amp_reads: Vec::new(),
             needs_cell_free_vars: Vec::new(),
@@ -15162,6 +15174,7 @@ impl CompiledCode {
             repr: repr.clone(),
             is_native: *is_native,
             is_grammar: *is_grammar,
+            in_nested_scope: false,
             export_tags: export_tags.clone(),
             declarator: marks.declarator.clone(),
             parent_spellings: marks.parent_spellings.clone(),

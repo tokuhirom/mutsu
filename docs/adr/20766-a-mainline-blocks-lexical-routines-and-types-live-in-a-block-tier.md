@@ -201,8 +201,9 @@ registry entry or tier.**
    `my class K` shadowed by a block's `my class K` is not covered (hiding
    would lose the unit's own lexical binding), nor is a role a unit-level
    routine composes by name into a class it declares (`class :: does R`).
-   The type identity check that lets a block's `K` instance pass as the
-   unit's `K` is #21834.
+   The type identity check let a block's `K` instance pass as the unit's
+   `K` through the demangled spelling; #21834 limits that bridge to a
+   spelling that names no other registered type.
 3. **Remaining (#21848).** `my enum`/`my subset`/`my constant`, the cases item 2
    names, and routines that are not closed, need the block tier and the
    unconditional capture of §2 steps 2 and 4, with Red's whole-suite

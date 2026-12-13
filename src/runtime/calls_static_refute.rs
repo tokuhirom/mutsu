@@ -12,19 +12,19 @@
 use super::*;
 
 impl Interpreter {
-    /// [`Self::enhance_binding_error`] for a binding failure of the call the
-    /// current `CallFunc` site published (`static_call_args`).
+    /// [`Self::enhance_binding_error`] for a binding failure of the call at
+    /// `site` (ADR-21711 E1).
     pub(crate) fn enhance_binding_error_at_site(
         &mut self,
         err: RuntimeError,
+        site: &crate::runtime::call_site::CallSite,
         package: Symbol,
         func_name: &str,
         param_defs: &[crate::ast::ParamDef],
         args: &[Value],
     ) -> RuntimeError {
-        let site = std::mem::take(&mut self.static_call_args);
-        let static_site = site.is_static && !self.static_args_may_bind(param_defs, args, &site);
-        self.static_call_args = site;
+        let site = &site.static_args;
+        let static_site = site.is_static && !self.static_args_may_bind(param_defs, args, site);
         let mut err = Self::enhance_binding_error(err, func_name, param_defs, args, static_site);
         // A run-time binding failure happens inside the callee: Rakudo's
         // backtrace starts `in sub f at <file> line <declaration line>`. The

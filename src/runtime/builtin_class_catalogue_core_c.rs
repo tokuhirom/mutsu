@@ -151,10 +151,12 @@ pub(super) fn build(index: usize) -> ClassDef {
         49 => ClassDef {
                 parents: Vec::new(),
                 attributes: Default::default(),
-                // The per-tap producer of a `Channel.Supply`, and the closer
-                // that detaches the tap -- see `native_methods::channel_supply`.
+                // The per-tap producer of a `Channel.Supply`, its per-notification
+                // poll, and the closer that detaches the tap -- see
+                // `native_methods::channel_supply`.
                 native_methods: [
                     "__mutsu_channel_supply_start",
+                    "__mutsu_channel_supply_poll",
                     "__mutsu_channel_supply_close",
                 ]
                 .iter()

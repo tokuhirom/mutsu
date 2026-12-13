@@ -98,9 +98,7 @@ fn contents_node(
             && let Spelling::ColonPairValue(form) = &spelled.spelling
         {
             let pair = Expr::Binary {
-                left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-                    key.clone(),
-                )))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::str(key.clone()))),
                 op: TokenKind::FatArrow,
                 right: Box::new(spelled.expr.clone()),
                 form: *form,

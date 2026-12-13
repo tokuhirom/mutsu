@@ -66,10 +66,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Runti
     Ok(Expr::spelled(
         Expr::Call {
             name: Symbol::intern("UNBASE"),
-            args: vec![
-                Expr::Literal(crate::ast::Literal::from(Value::int(radix))),
-                value,
-            ],
+            args: vec![Expr::Literal(crate::ast::Literal::int(radix)), value],
             listop: false,
         },
         || Spelling::RadixNumber,

@@ -5,7 +5,6 @@ use super::super::primary::misc::block_or_hash_expr;
 use super::super::primary::misc::reduction_call_style_expr;
 
 use crate::ast::{CallArg, Expr};
-use crate::value::Value;
 
 use super::{ident, is_stmt_modifier_keyword, try_parse_assign_expr};
 
@@ -379,7 +378,7 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
                 r,
                 CallArg::Named {
                     name,
-                    value: Some(Expr::Literal(crate::ast::Literal::from(Value::FALSE))),
+                    value: Some(Expr::Literal(crate::ast::Literal::FALSE)),
                     form: crate::ast::BinaryForm::ColonPairFalse,
                 },
             ));

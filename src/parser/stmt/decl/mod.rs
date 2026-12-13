@@ -106,18 +106,18 @@ pub(crate) fn typed_default_expr(type_name: &str) -> Expr {
     if base == "Mu" {
         Expr::BareWord("Mu".to_string())
     } else if shadowed {
-        Expr::Literal(crate::ast::Literal::from(Value::NIL))
+        Expr::Literal(crate::ast::Literal::NIL)
     } else if crate::native_types::is_native_int_type(base) {
         // Includes the C-width aliases (`ulong`, `size_t`, …): an
         // uninitialized `my size_t $sz;` reads as 0, not Nil (DBDish::Pg's
         // `escapeBytea` declares its out-length slot exactly this way).
-        Expr::Literal(crate::ast::Literal::from(Value::int(0)))
+        Expr::Literal(crate::ast::Literal::int(0))
     } else if base == "num" || base == "num32" || base == "num64" {
-        Expr::Literal(crate::ast::Literal::from(Value::num(0.0)))
+        Expr::Literal(crate::ast::Literal::num(0.0))
     } else if base == "str" {
-        Expr::Literal(crate::ast::Literal::from(Value::str("".to_string())))
+        Expr::Literal(crate::ast::Literal::str("".to_string()))
     } else {
-        Expr::Literal(crate::ast::Literal::from(Value::NIL))
+        Expr::Literal(crate::ast::Literal::NIL)
     }
 }
 
@@ -138,7 +138,7 @@ pub(crate) fn default_decl_expr(
     } else if let Some(tc) = type_constraint {
         typed_default_expr(tc)
     } else {
-        Expr::Literal(crate::ast::Literal::from(Value::NIL))
+        Expr::Literal(crate::ast::Literal::NIL)
     }
 }
 
