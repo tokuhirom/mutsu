@@ -84,6 +84,13 @@ impl Interpreter {
                     continue;
                 }
                 *entry = Some(self.capture_lexsub_activation(code, val));
+            } else if code.token_decl_plans.iter().any(|p| p.name == name) {
+                // A block's `my token` (#21762): its Regex, which the block
+                // exit removes from the token registry.
+                let val = self.resolve_code_var_unshadowed(name.as_str());
+                if !val.is_nil() {
+                    *entry = Some(val);
+                }
             }
             // A body compiled at run time (the inline `map` path) runs without
             // the upvalue array it would hand on from; the binding then lives
