@@ -1,4 +1,4 @@
-# ADR-8819: Interpreter loop and dispatch cost outside the kernels — a JIT driver for condition loops, a fused loop test, and a measured single-level dispatch
+# ADR-8819: Interpreter loop cost outside the kernels — a JIT driver for condition loops and a fused loop test
 
 - **Status**: Proposed (2026-12-14)
 - **Issue**: [#8819](https://github.com/tokuhirom/mutsu/issues/8819)
@@ -21,10 +21,11 @@ condition of "under 100 Ir per executed opcode" on
 `sub go() { my int $i = 0; my int $n = 300000; while $i < $n { $i = $i + 1 }; $i }`.
 
 The maintainer judged on 2026-12-14 that Ir per opcode is not a meaningful goal in itself. This
-ADR replaces it with per-iteration cost and benchmarks (§4). The issue's own loop is no longer an
-interpreter workload either. Since PR #22102, that `int` loop runs in the ADR-19288 loop kernel at
-under 1 ns per iteration (rakudo 2026.11: ~13 ns). The same loop over untyped `my $i` already
-did before that PR.
+ADR replaces it with a work-based close condition (§4). The issue's own loop is also leaving the
+interpreter. The same loop over untyped `my $i` already runs in the ADR-19288 loop kernel at under
+1 ns per iteration. PR #22102, open when this ADR was written, makes the kernel accept the `int`
+version as well: measured at under 1 ns per iteration, against rakudo 2026.11's ~13 ns. Until
+#22102 merges, the `int` loop still goes through the interpreter at ~86 ns per iteration.
 
 What #8819 found is still worth acting on, but in a narrower place: the code a kernel **declines**.
 A loop that calls a method, touches an object, or does anything outside closed Int/Num arithmetic
@@ -75,7 +76,7 @@ The stores are the other large item: `set_local_lean` (~178 Ir per store) plus
 
 ## 2. Decision
 
-Four independent slices. Each one lands on its own measurement, and none depends on another.
+Three independent slices. Each one lands on its own measurement, and none depends on another.
 
 ### D1. A JIT loop driver for condition loops
 
@@ -109,63 +110,57 @@ guard the kernels use. If that guard is false, the loop takes today's path.
 
 Expected: ~100 Ir per iteration on both the interpreted path and the D1 path.
 
-### D3. Single-level dispatch, prototyped and measured before it is adopted
-
-Fold the three layers into one per-op `match` inside the range loop:
-
-- Hoist the per-op diagnostics byte and the `current_code` store to range entry. A range runs
-  either the plain loop or a diagnosed copy, decided once.
-- Inline the thin-op front into the loop's own `match`.
-- Let the remaining arms call their groups directly, without `route_op` matching again.
-
-This is the riskiest slice. #14287 and #12151 both found that frame size and inlining in this
-path move whole benchmarks by several percent in either direction. So it is adopted only if a
-prototype shows **≥ 30% less dispatch self cost per op** (§1.2's ~103 Ir) **and no `bench-det`
-row worse than +2%**. Otherwise it is recorded here as tried and dropped.
-
-### D4. Read-only check elision for plain local stores
+### D3. Read-only check elision for plain local stores
 
 A `CheckReadOnly` before a `SetLocal` to a slot that this chunk declares as plain `my $x` is
-redundant while no `:=` binding can have made the slot read-only. The compiler already knows
-whether the chunk binds the slot. Binding from outside the chunk (`EVAL`, `MY::` / pseudo-stash
-writes) is the case the existing `LOCAL_READ_SPOILERS` counter tracks for local reads
-(`vm_jit::local_read_unspoiled`). D4 reuses that pattern: elided at compile time, guarded at run
-time by the spoiler count.
+redundant while no binding can have made the slot read-only. A slot is a candidate only if **no
+binding of it appears anywhere in the variable's lexical scope**. That scan counts:
 
-Expected: ~50 Ir per elided check. It comes after D1 and D2, and only if the reference loop still
-shows `read_only_check_clear` above 3%.
+- `$x := …` in the declaring chunk;
+- `$x := …` in an inner closure, method or nested routine that captures `$x`, although that is a
+  separately compiled chunk;
+- signature binding: `:($x) := …`, `($x, $y) := …`, and any other destructuring bind that names
+  `$x`;
+- passing `$x` to an `is raw` parameter, or to a sigilless `\x` parameter that the callee rebinds.
+
+Binding from outside the lexical scope (`EVAL`, `MY::` / pseudo-stash writes, `OUTER::` /
+`CALLER::` lookups) is what the existing `LOCAL_READ_SPOILERS` counter already tracks for local
+reads (`vm_jit::local_read_unspoiled`). D3 reuses that pattern: the check is elided at compile time
+and guarded at run time by the spoiler count.
+
+If the scan cannot be made complete, covering every binding form above including those a slang
+introduces, D3 is dropped rather than shipped on an incomplete analysis (AGENTS.md "Gain and
+risk"). Expected: ~50 Ir per elided check. It comes after D1 and D2, and only if the reference loop
+still shows `read_only_check_clear` above 3%.
 
 ## 3. Consequences
 
 - D1 and D2 are local: one driver, one compiler mark. They speed up every condition loop that a
   kernel declines, which covers most real `while` loops (I/O, parsing, object work).
-- D3 touches every interpreted op. Its gate is strict because a regression there is spread across
-  everything, and so is hard to find later.
-- None of these changes the bytecode a loop compiles to, except D2's mark and D4's elided check.
-  So precompiled caches need only the usual `CACHE_FORMAT_VERSION` bump for D2 and D4.
+- None of these changes the bytecode a loop compiles to, except D2's mark and D3's elided check.
+  So precompiled caches need only the usual `CACHE_FORMAT_VERSION` bump for D2 and D3.
 - Behaviour must not change. `next` / `last` / `redo`, labels, `when` in a loop body, `LAST` /
   `NEXT` phasers and gather suspension inside a `while` keep their current tests. Each slice adds
   t/ coverage for the declines it relies on.
 
-## 4. How success is measured
+## 4. Close condition
 
-#8819's Ir-per-opcode target is replaced by:
+#8819's Ir-per-opcode target is replaced by a work-based condition:
 
-1. The §1.2 reference loop, JIT on: **≤ 1,300 Ir per iteration** after D1 and D2 (from ~1,970).
-2. JIT off, dispatch self cost per op: recorded before and after D3. D3's adoption gate is in D3.
-3. `scripts/bench-det.sh`: no row worse than +2% for any slice.
+- **#8819 closes when D1 and D2 have each merged, or have been tried and recorded here as
+  dropped, together with the measurement that dropped them.**
+- Every slice keeps every `scripts/bench-det.sh` row within +2%, and keeps `t/` green.
+- Each slice's PR reports Ir per iteration on the §1.2 reference loop (~1,970 today, JIT on) as a
+  measurement, not as a target.
 
-#8819 closes when D1 and D2 have landed and item 1 holds, or when one of them is recorded here as
-tried and dropped with its measurement. D3 and D4 are optional follow-ups under this ADR and do
-not keep #8819 open.
+D3 is optional. It stays under this ADR and does not keep #8819 open.
 
 ## 5. Alternatives considered
 
 - **Threaded dispatch / computed goto** (ADR-0004 J0, frozen). Stable Rust has no guaranteed tail
   calls (`become` is unstable), so a portable threaded interpreter means `unsafe` function-pointer
-  tables and losing the inlining the current `match` gets. D3 captures most of the layer cost
-  without that. The freeze stays.
-- **Quickening / runtime opcode rewriting** (ADR-0006 §3.2, rejected). D2 and D4 decide at
+  tables and losing the inlining the current `match` gets. The freeze stays.
+- **Quickening / runtime opcode rewriting** (ADR-0006 §3.2, rejected). D2 and D3 decide at
   compile time with a cheap run-time guard. Nothing rewrites code at run time, so the
   resume/re-entry and concurrency concerns of §3.2 do not arise.
 - **A register IR** (#8823). By #8819's own decomposition it buys ~1.7x, at the price of
@@ -177,9 +172,18 @@ not keep #8819 open.
   per-iteration saving on the default (JIT) path without touching the bytecode. It can be
   reconsidered if the JIT-off path ever matters on its own.
 - **Doing nothing.** On the §1.2 reference loop mutsu is already ~2x faster than rakudo. D1 and
-  D2 are cheap enough to be worth it on their own. D3 has to earn its place through its gate.
+  D2 are cheap enough to be worth it on their own.
 
-## 6. Open questions
+## 6. Future work (not decided here)
+
+- **Single-level dispatch.** With the JIT off, §1.2 measures ~103 Ir per op across the three
+  dispatch layers. That cost is real, but no current workload is dominated by it: the default path
+  is the JIT, and the kernels take the closed arithmetic loops. Folding the layers into one `match`
+  would touch every interpreted op, and #14287 and #12151 showed that frame size and inlining in
+  this path move whole benchmarks by several percent in either direction. If a workload turns up
+  where interpreted dispatch dominates, it gets its own ADR, with a prototype measurement.
+
+## 7. Open questions
 
 - Whether D1's driver should also cover the `for` loops over lists that the int-range driver
   does not take. Leave that to a later slice, once D1's driver exists.
