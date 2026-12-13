@@ -375,6 +375,19 @@ impl Interpreter {
             self.stack.push(s);
             return Ok(());
         }
+        // A role-mixed type object (`~(Int but R)`) is a type object: `""`
+        // with the warning naming its composed type, not its gist, and the
+        // operand's name, which the mixin dispatch below has no way to know
+        // (#20654).
+        if let Some(name) = self.mixed_type_object_str_warn_name(&val) {
+            let resumed = self.warn_type_object_string_context_named(
+                &name,
+                operand_name.as_ref().map(|name| name.as_str()),
+                false,
+            )?;
+            self.stack.push(resumed);
+            return Ok(());
+        }
         // A role-mixed value (`~(@a but R)`) is not an `Instance` view, so the
         // arm below never saw it and prefix `~` silently rendered the base
         // value instead of the composition's `Str` (see
