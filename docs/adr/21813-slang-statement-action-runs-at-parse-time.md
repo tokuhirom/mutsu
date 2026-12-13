@@ -49,15 +49,44 @@ works in the pass, but it would work just as well at parse time.
 
 ## 2. Decision
 
-### 2.1 The override runs when the statement has been parsed
+### 2.1 The override runs once per statement, when the statement list commits it
 
-When the unit's active slang overrides `statement`, the statement-list parser offers each
-statement to the override as soon as that statement has been parsed (its node and its span),
-before it parses the next statement. This is the order in which rakudo runs the action. The
-statement-list loop is the one funnel every statement passes through, so there is a single
-call site. Inner statements finish first, as in rakudo: a statement inside a block is offered
-before the statement that contains the block. A replacement node is lowered and replaces the
-parsed statement then and there, as the pass does today.
+When the unit's active slang overrides `statement`, the override is offered each statement that a
+statement list commits (`stmt_list` / `stmt_list_with_lines` in `src/parser/stmt/stmtlist.rs`). The
+offer happens right after the list accepts the statement and before the list parses the next one,
+which is the order rakudo runs the action. Inner statements finish first: a statement inside a
+block is offered before the statement that contains the block. A replacement node is lowered and
+replaces the committed statement then and there, as the pass does today.
+
+**Which statements.** A statement is offered if it is an element of a statement list: the unit's
+top level and every block body, including routine, class, phaser and closure bodies. The other
+direct callers of `statement()` parse a statement that is *part of* another one, and that part
+is not offered separately. It is seen as part of the enclosing statement, which is offered
+whole, as in rakudo, where the `statement` rule wraps the label or prefix:
+
+- `control/labeled_loop.rs` is the statement after `LABEL:`.
+- `simple/control_stmts.rs` is the statement form of a phaser (`ENTER say 1`) and of a `LOOP`
+  phaser.
+- `control/loop_repeat.rs` is the fallback for a typed declaration in a loop header.
+- `stmt/mod.rs` (`statement` after a leading `|`) re-enters for the same text.
+
+**Exactly once.** The parser parses speculatively and memoizes statements (`STMT_MEMO`,
+`src/parser/stmt/mod.rs`). For example, `{ … }` is tried as a hash and then re-parsed as a block,
+and the second parse is a memo hit. So the action is keyed by the statement's start offset in
+the unit:
+
+- It runs at most once per offset.
+- The lexical declarations it merges (§2.3) are recorded under that offset, in a table kept
+  beside `STMT_ANON_STATES_TLS` and cleared with it.
+- When a statement at an offset that already ran is committed again, by a memo hit or by the
+  re-parse after a discarded attempt, the action does not run again. Its recorded declarations
+  are re-applied to the scope that commits it, in the same way the memo replays a statement's
+  anonymous-state names.
+
+A replacement node is recorded the same way and re-used. A statement in a discarded attempt
+that never commits runs its action only if a statement list inside that attempt committed it.
+Its declarations then sit in a scope that is thrown away, and the surviving parse re-applies
+them, so the result is the same as a single run.
 
 The pre-finalization pass stops offering statements to `statement`. It keeps `INFIX-EXPR`,
 `PREFIX-EXPR`, `POSTFIX-EXPR`, `numish` and the `statement-control:sym<...>` overrides, which
@@ -72,28 +101,50 @@ While the override runs:
   routine `&name`, a sigilless term or a variable), and without the adverb from every enclosing
   scope. A miss is `Nil` (a type object, `nqp::isconcrete` false), as in rakudo.
 
-### 2.3 `merge-generated-lexical-declaration` declares the name in that scope
+### 2.3 `merge-generated-lexical-declaration` declares a compile-time lexical in that scope
 
-`merge-generated-lexical-declaration` of a `RakuAST::VarDeclaration::Implicit::Constant` on
-that handle does two things:
+`merge-generated-lexical-declaration` of a `RakuAST::VarDeclaration::Implicit::Constant` on that
+handle declares the name in the parser scope.
 
-- **Parse time:** it declares the name in the parser scope. A `&name` becomes a user routine
-  of that scope, so a later `name` parses as its call (and `eager` / `lazy` follow the
-  routine-over-prefix rule of #21812). Any other name becomes a sigilless term. The
-  declaration ends with the scope, so a sibling block does not see it.
-- **Run time:** it appends a generated statement right after the statement being acted on.
-  That statement binds the lexical in the same block to the declaration's value. The value is
-  an object the action built at parse time on the program interpreter (ADR-17558), which is the
-  interpreter that runs the unit, so the generated statement carries it as a compile-time
-  constant, as a `BEGIN`-time constant is carried.
+- A `&name` becomes a user routine of that scope, so a later `name` parses as its call (and
+  `eager` / `lazy` follow the routine-over-prefix rule of #21812).
+- Any other name becomes a sigilless term.
+- The declaration ends with the scope, so a sibling block does not see it.
+
+The lexical is **bound statically, not by a run-time statement.** In rakudo an `Implicit::Constant`
+is a compile-time lexical, so a `BEGIN say owner()` or an `ENTER` phaser of the block already sees
+it. mutsu binds it the way it binds a `constant` whose value was computed at parse time: the
+scope's static pad entry (ADR-20690) holds the value from the start of the block. The value is an
+object the action built at parse time on the program interpreter (ADR-17558), which is the
+interpreter that runs the unit, so no copy or replay is needed.
 
 `:force` replaces an existing declaration of the name in that scope. Without it, a second
 declaration of the same name in the same scope is an error, as rakudo reports it.
 
-### 2.4 Cost
+### 2.4 Parsing without running code
+
+The paths that parse without running code never run a `statement` override:
+
+- `parse_program_partial` and `parse_program_recovering` (the LSP and `src/analysis/`).
+- `--dump-*`.
+
+These paths already gate off slang activation (docs/security.md). There, a name a slang would
+have merged stays undeclared, and a diagnostic may report it. Running user code on those paths
+would break the trust boundary that only running a script is trusted.
+
+### 2.5 Precompilation
+
+A unit in which a `statement` override merged a lexical is **not precompiled**: it is parsed
+again, with its actions, on every load. Spec files, the consumer, are scripts and are never
+precompiled, so this costs them nothing. A module using such a slang pays a re-parse per load
+until replaying the merge through ADR-18012 is measured and proposed separately. A unit whose
+override only replaces nodes (Dawa) precompiles as before.
+
+### 2.6 Cost
 
 Nothing changes for a unit with no `statement` override. With one, the unit pays one host call
-per statement, which the pass pays today, plus one scope-table insert per merged name.
+per committed statement (the pass pays this today), one table probe per re-commit, and one
+scope insert per merged name.
 
 ## 3. Consequences
 
@@ -117,10 +168,9 @@ per statement, which the pass pays today, plus one scope-table insert per merged
 
 ## 5. Risks and open questions
 
-- **Precompilation.** A precompiled unit would have to store the generated closure. Spec files
-  are scripts and are not precompiled, which covers the consumer. A module that uses such a
-  slang falls back to not precompiling the generated binding (it re-runs the action at load
-  through the ADR-18012 replay) until that path is measured.
 - **Statements the RakuAST conversion does not model** are not offered today
   (`slang_statement_action`'s TODO). For BDD::Behave this matters only for `let(...)` calls,
   which are plain call statements that the conversion models.
+- **Static binding of a closure value.** If the static pad cannot hold a parse-time closure
+  for some scope shape, that shape is recorded in `docs/rakudo-divergences.md` and binds at
+  block entry instead. It is not dropped silently.
