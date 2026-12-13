@@ -155,8 +155,15 @@ impl Interpreter {
     ) -> Option<(Symbol, Symbol, MemoCheck)> {
         let class = self.memo_receiver_key(value)?;
         let ty = Symbol::intern(constraint);
-        self.nominal_memo_type_admitted(ty, true)
-            .then_some((class, ty, MemoCheck::Matches))
+        if self.nominal_memo_type_admitted(ty, true) {
+            return Some((class, ty, MemoCheck::Matches));
+        }
+        // A parameterization keys by the types its names mean here.
+        if !matches!(value.view(), ValueView::Instance { .. }) {
+            return None;
+        }
+        let ty = self.parameterized_memo_type_key(ty)?;
+        Some((class, ty, MemoCheck::Matches))
     }
 
     /// Whether `value` is an instance of a user class, or a type object,

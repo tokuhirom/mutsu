@@ -665,8 +665,14 @@ impl Interpreter {
             // own attributes and methods, as before.
             let declare_how_keyword = declarator.clone();
             let declare_how_keyword_text = declare_how_keyword.clone();
+            // A package the parse composed whose body still runs here
+            // (`body_runs`) keeps the HOW instance its parse-time compose
+            // built and filled: a fresh one would replace it on the type
+            // without being composed, so state its `compose` stored on the HOW
+            // was lost (Qwiratry's `transformer` declarator, whose molds live
+            // on the HOW).
             let (declare_how_installed, declare_how_has_compose) =
-                if let Some(keyword) = declare_how_keyword {
+                if let Some(keyword) = declare_how_keyword.filter(|_| !body_runs) {
                     let how_type = self.declarator_how_type(&keyword);
                     if let Some(how_type) = how_type {
                         (

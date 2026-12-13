@@ -68,7 +68,7 @@ impl Interpreter {
 pub(crate) fn ends_with_sigil_alias(out: &str) -> bool {
     let trimmed = out.trim_end_matches(|c: char| {
         c.is_whitespace()
-            || c == crate::runtime::Interpreter::NON_DECLARATIVE_INTERP_MARK
+            || c == crate::runtime::regex_parser::RegexParser::NON_DECLARATIVE_INTERP_MARK
     });
     let Some(before_eq) = trimmed.strip_suffix('=') else {
         return false;

@@ -224,7 +224,7 @@ impl Interpreter {
                 return None;
             }
             let alts = Self::regex_alternation_sources(&value, as_regex);
-            Self::push_regex_interpolated_alternation(&mut pattern, &alts);
+            crate::runtime::regex_parser::RegexParser::push_regex_interpolated_alternation(&mut pattern, &alts);
         } else if let ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) = value.view() {
             // A `Regex` value is matched as a pattern, as `<$re>` does.
             pattern.push_str(&Self::regex_alternation_sources(&value, as_regex)[0]);

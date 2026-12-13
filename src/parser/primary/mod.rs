@@ -1063,6 +1063,7 @@ fn primary_term<'a>(input: &'a str, fresh: &mut bool) -> PResult<'a, Expr> {
         try_primary!(misc::anon_role_expr(input));
         try_primary!(misc::anon_class_expr(input));
         try_primary!(misc::anon_grammar_expr(input));
+        try_primary!(misc::package_term(input));
         try_primary!(ident::imported_value_term(input));
         try_primary!(string::single_quoted_string(input));
         try_primary!(string::smart_single_quoted_string(input));

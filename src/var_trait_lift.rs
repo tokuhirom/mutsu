@@ -172,8 +172,17 @@ pub(crate) fn entry_phasers(name: &str, site: &str) -> Vec<Stmt> {
 /// traits it applies: its static half.
 // Cost: O(t), t = traits of the declaration.
 pub(crate) fn strip_user_traits(stmt: &mut Stmt) {
-    if let Stmt::VarDecl { custom_traits, .. } = stmt {
+    if let Stmt::VarDecl {
+        custom_traits,
+        marks,
+        ..
+    } = stmt
+    {
+        let before = custom_traits.len();
         custom_traits.retain(|(t, _)| t.starts_with("__"));
+        if custom_traits.len() != before {
+            marks.user_traits_lifted = true;
+        }
     }
 }
 
