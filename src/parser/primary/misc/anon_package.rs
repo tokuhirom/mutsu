@@ -26,8 +26,7 @@ pub(crate) fn next_anon_module_name() -> String {
 /// Mint the internal registry name for a fresh anonymous package; rakudo
 /// renders every anonymous package as plain `<anon>`.
 pub(crate) fn next_anon_package_name() -> String {
-    let id =
-        crate::anon_names::next_id(crate::anon_names::AnonKind::Class, &ANON_PACKAGE_COUNTER);
+    let id = crate::anon_names::next_id(crate::anon_names::AnonKind::Class, &ANON_PACKAGE_COUNTER);
     format!("__ANON_PACKAGE_{id}__")
 }
 

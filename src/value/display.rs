@@ -66,9 +66,14 @@ fn anon_type_display_name(name: &str) -> Option<String> {
     {
         return Some("<anon>".to_string());
     }
-    let n = ["__ANON_CLASS_", "__ANON_MODULE_", "__ANON_GRAMMAR_", "__ANON_ROLE_"]
-        .iter()
-        .find_map(|prefix| inner.strip_prefix(prefix))?;
+    let n = [
+        "__ANON_CLASS_",
+        "__ANON_MODULE_",
+        "__ANON_GRAMMAR_",
+        "__ANON_ROLE_",
+    ]
+    .iter()
+    .find_map(|prefix| inner.strip_prefix(prefix))?;
     let n: u64 = n.parse().ok()?;
     // A name minted by a content-addressed module parse packs its session into
     // the high bits (ADR-11756 §2.3); only the ordinal is meant for display.
