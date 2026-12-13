@@ -78,17 +78,15 @@ impl Interpreter {
         }
     }
 
-    /// `utf8` is the one Blob type with a working `.Str` (it decodes), so a
-    /// string comparison against one compares the decoded text in rakudo:
+    /// `utf8` and `utf16` are the Blob types with a working `.Str` (they
+    /// decode), so a string comparison against one compares the decoded text
+    /// in rakudo:
     /// `"bumble".encode eq "bumble"` is True. Undecodable bytes fall through to
     /// the byte-wise Buf comparison rather than erroring. Only the comparators
     /// do this — infix `~` concatenates two Blobs into a Blob, so
     /// `coerce_stringy_operand` itself must leave a utf8 alone.
     fn decode_utf8_compare_operand(v: Value) -> Value {
-        if let ValueView::Instance { class_name, .. } = v.view()
-            && class_name.resolve() == "utf8"
-            && let Some(Ok(decoded)) = crate::builtins::decode_buf_method(&v, Some("utf-8"))
-        {
+        if let Some(Ok(decoded)) = crate::builtins::decode_encoded_string(&v) {
             return decoded;
         }
         v
@@ -102,10 +100,8 @@ impl Interpreter {
         if let Some(s) = v.as_str() {
             return Ok(std::borrow::Cow::Borrowed(s));
         }
-        if let Some(class_name) = Self::buf_class_name(v) {
-            if class_name == "utf8"
-                && let Some(Ok(decoded)) = crate::builtins::decode_buf_method(v, Some("utf-8"))
-            {
+        if Self::buf_class_name(v).is_some() {
+            if let Some(Ok(decoded)) = crate::builtins::decode_encoded_string(v) {
                 return Ok(std::borrow::Cow::Owned(decoded.to_string_value()));
             }
             return Err(Self::buf_as_str_error(v, "Stringy"));
