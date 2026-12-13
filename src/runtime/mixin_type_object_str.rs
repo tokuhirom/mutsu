@@ -31,7 +31,7 @@ impl Interpreter {
         };
         let is_role_mixin = mixins.keys().any(|k| k.starts_with("__mutsu_role__"));
         if !is_role_mixin
-            || crate::value::types::allomorph_type_name(inner.as_ref(), &mixins).is_some()
+            || crate::value::types::allomorph_type_name(inner.as_ref(), mixins).is_some()
             || mixins.added_method("Str").is_some()
             || mixins.added_method("Stringy").is_some()
             || self.mixin_composes_method(value, "Str")
@@ -46,6 +46,6 @@ impl Interpreter {
         {
             return None;
         }
-        self.mixin_instance_type_name(value, &inner, &mixins).ok()
+        self.mixin_instance_type_name(value, inner, mixins).ok()
     }
 }
