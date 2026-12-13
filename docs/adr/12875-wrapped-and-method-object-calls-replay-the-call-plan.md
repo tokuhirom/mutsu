@@ -162,10 +162,17 @@ From §1.2's rows, per call:
 | --- | ---: | ---: | --- |
 | Method-object call, either entry | ~30-34k | ~5k | D5: a plain planned call plus the object's attribute reads |
 | any `callsame`/`nextsame` (deferral) | - | -4.7k | D2 removes two `MethodDef` deep clones and the cold `frame_plan` |
-| deferred call into a planned candidate | ~9.7k | ~2-3k | D4: the planned frame instead of the full gate |
+| deferred call into a planned candidate | ~9.7k | ~2-3k | D4: the planned frame instead of the full gate (as written, only when the receiver's own plan resolves to the candidate: the wrapped case; see below) |
 | wrapped, `callsame` | 64.9k | ~50k with D2+D4; ~25k with D1+D3 | D1 removes re-resolution (~4.2k) and the per-call dispatch-frame build; D3 the binder (~11k → ~1k) |
 
-D2, D5 and D4 are broad: every deferral, and every Method-object call (MOP-heavy modules,
+D4 as written reaches only the case where the receiver's plan resolves to the candidate (the
+wrapped case). In the common inheritance case (`B.m` doing `callsame` into `A.m` on a `B`), the
+`(B, m)` plan resolves to `B`'s def and D4 falls back. The D4 slice PR settles whether to key the
+deferred lookup on the candidate (a qualified `A::m` plan for the receiver class, which keeps
+receiver-specific facts such as attribute defaults) to widen it; that does not change this ADR's
+decision.
+
+D2 and D5 are broad: every deferral, and every Method-object call (MOP-heavy modules,
 AttrX::Mooish). D1 and D3 mainly serve Method::Protected, a niche dist whose files already pass.
 So **D1 and D3 land only if, after D2, D5 and D4, a re-measure of Method::Protected `t/01-basic`
 still shows the wrapped path (the wrapper closure's bind plus the by-name tail) as its bottleneck.**
