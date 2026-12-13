@@ -184,7 +184,12 @@ fn parse_double_angle_enum_variants(input: &str) -> PResult<'_, Vec<(String, Opt
             })?;
             if negated {
                 // :!key => value is 0 (false)
-                variants.push((key.to_string(), Some(Expr::Literal(Value::int(0.into())))));
+                variants.push((
+                    key.to_string(),
+                    Some(Expr::Literal(crate::ast::Literal::from(Value::int(
+                        0.into(),
+                    )))),
+                ));
                 r = after_key;
             } else if let Some(after_open) = after_key.strip_prefix('<') {
                 // :key<value>
@@ -192,7 +197,12 @@ fn parse_double_angle_enum_variants(input: &str) -> PResult<'_, Vec<(String, Opt
                 let after_close = after_val
                     .strip_prefix('>')
                     .ok_or_else(|| PError::expected(">"))?;
-                variants.push((key.to_string(), Some(Expr::Literal(Value::str_from(val)))));
+                variants.push((
+                    key.to_string(),
+                    Some(Expr::Literal(crate::ast::Literal::from(Value::str_from(
+                        val,
+                    )))),
+                ));
                 r = after_close;
             } else if after_key.starts_with('[') {
                 // :key[expr, ...] — parse as array expression

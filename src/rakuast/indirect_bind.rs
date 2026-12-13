@@ -37,7 +37,9 @@ pub(crate) fn indirect_symbol_bind(target: Expr, value: Expr) -> Result<Expr, Bo
             Box::new(Expr::Binary {
                 left: head,
                 op: crate::token_kind::TokenKind::Tilde,
-                right: Box::new(Expr::Literal(Value::str(tail.to_string()))),
+                right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                    tail.to_string(),
+                )))),
                 form: Default::default(),
             }),
         ),
@@ -51,7 +53,9 @@ pub(crate) fn indirect_symbol_bind(target: Expr, value: Expr) -> Result<Expr, Bo
             Box::new(Expr::Binary {
                 left: package,
                 op: crate::token_kind::TokenKind::Tilde,
-                right: Box::new(Expr::Literal(Value::str(format!("::{name}")))),
+                right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                    format!("::{name}"),
+                )))),
                 form: Default::default(),
             }),
         ),

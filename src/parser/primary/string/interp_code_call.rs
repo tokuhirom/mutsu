@@ -36,7 +36,9 @@ where
             return None;
         }
         if !current.is_empty() {
-            parts.push(Expr::Literal(literal_str(std::mem::take(current))));
+            parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
+                std::mem::take(current),
+            ))));
         }
         parts.push(expr);
         return Some(remainder);
@@ -79,7 +81,9 @@ where
     let (expr, remainder) = parse_postcircumfix_index(&after_name[pe + 1..], call);
     let (expr, remainder) = try_parse_interp_method_call(remainder, expr);
     if !current.is_empty() {
-        parts.push(Expr::Literal(literal_str(std::mem::take(current))));
+        parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
+            std::mem::take(current),
+        ))));
     }
     parts.push(expr);
     Some(remainder)

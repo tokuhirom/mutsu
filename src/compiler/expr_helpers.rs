@@ -742,7 +742,7 @@ impl Compiler {
         {
             self.compile_expr(&Expr::Index {
                 target: Box::new(Expr::Var("/".to_string())),
-                index: Box::new(Expr::Literal(Value::int(n))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(n)))),
                 is_positional: true,
                 spelling: Default::default(),
             });
@@ -1135,7 +1135,7 @@ impl Compiler {
             let idx = self.code.add_constant(v.clone());
             self.code.emit(OpCode::LoadConst(idx));
         } else {
-            self.compile_expr(&Expr::Literal(v.clone()));
+            self.compile_expr(&Expr::Literal(crate::ast::Literal::from(v.clone())));
         }
     }
 

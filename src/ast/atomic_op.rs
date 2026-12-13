@@ -40,12 +40,15 @@ pub(crate) fn lower_var(node: AtomicVar) -> Expr {
     match node {
         AtomicVar::Fetch { name } => Expr::Call {
             name: Symbol::intern(FETCH_VAR),
-            args: vec![Expr::Literal(Value::str(name))],
+            args: vec![Expr::Literal(crate::ast::Literal::from(Value::str(name)))],
             listop: false,
         },
         AtomicVar::Store { name, value } => Expr::Call {
             name: Symbol::intern(STORE_VAR),
-            args: vec![Expr::Literal(Value::str(name)), value],
+            args: vec![
+                Expr::Literal(crate::ast::Literal::from(Value::str(name))),
+                value,
+            ],
             listop: false,
         },
     }

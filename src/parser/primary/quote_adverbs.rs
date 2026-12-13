@@ -285,7 +285,9 @@ pub(in crate::parser) fn process_content_with_flags(
 ) -> Result<Expr, PError> {
     // Raw Q mode — no processing at all
     if flags.is_raw() {
-        return Ok(Expr::Literal(Value::str(content.to_string())));
+        return Ok(Expr::Literal(crate::ast::Literal::from(Value::str(
+            content.to_string(),
+        ))));
     }
 
     // q mode with only :q (single-quote semantics) — minimal processing
@@ -349,7 +351,9 @@ pub(in crate::parser) fn process_content_with_flags(
             && let Some(expr) = super::string::parse_closure_part(inner.trim())
         {
             if !current.is_empty() {
-                parts.push(Expr::Literal(Value::str(std::mem::take(&mut current))));
+                parts.push(Expr::Literal(crate::ast::Literal::from(Value::str(
+                    std::mem::take(&mut current),
+                ))));
             }
             parts.push(expr);
             rest = after;
@@ -454,7 +458,9 @@ pub(in crate::parser::primary) fn process_q_escape<'a>(
     // trailing `w` isn't consumed as a plain \qq delimiter).
     if let Some((after, words)) = super::string::try_embedded_qw(input)? {
         if !current.is_empty() {
-            parts.push(Expr::Literal(Value::str(std::mem::take(current))));
+            parts.push(Expr::Literal(crate::ast::Literal::from(Value::str(
+                std::mem::take(current),
+            ))));
         }
         parts.push(words);
         return Ok(Some(after));
@@ -466,7 +472,9 @@ pub(in crate::parser::primary) fn process_q_escape<'a>(
     {
         let (after, expr) = r;
         if !current.is_empty() {
-            parts.push(Expr::Literal(Value::str(std::mem::take(current))));
+            parts.push(Expr::Literal(crate::ast::Literal::from(Value::str(
+                std::mem::take(current),
+            ))));
         }
         parts.push(expr);
         return Ok(Some(after));
@@ -480,7 +488,9 @@ pub(in crate::parser::primary) fn process_q_escape<'a>(
             if let Some(r) = parse_inline_quote(after_adverbs, &flags)? {
                 let (after, expr) = r;
                 if !current.is_empty() {
-                    parts.push(Expr::Literal(Value::str(std::mem::take(current))));
+                    parts.push(Expr::Literal(crate::ast::Literal::from(Value::str(
+                        std::mem::take(current),
+                    ))));
                 }
                 parts.push(expr);
                 return Ok(Some(after));
@@ -495,7 +505,9 @@ pub(in crate::parser::primary) fn process_q_escape<'a>(
             if let Some(r) = parse_inline_quote(after_q, &flags)? {
                 let (after, expr) = r;
                 if !current.is_empty() {
-                    parts.push(Expr::Literal(Value::str(std::mem::take(current))));
+                    parts.push(Expr::Literal(crate::ast::Literal::from(Value::str(
+                        std::mem::take(current),
+                    ))));
                 }
                 parts.push(expr);
                 return Ok(Some(after));
@@ -768,14 +780,20 @@ fn try_interpolate_function<'a>(
         if rem.trim().is_empty() {
             vec![expr]
         } else {
-            vec![Expr::Literal(Value::str(args_str.to_string()))]
+            vec![Expr::Literal(crate::ast::Literal::from(Value::str(
+                args_str.to_string(),
+            )))]
         }
     } else {
-        vec![Expr::Literal(Value::str(args_str.to_string()))]
+        vec![Expr::Literal(crate::ast::Literal::from(Value::str(
+            args_str.to_string(),
+        )))]
     };
 
     if !current.is_empty() {
-        parts.push(Expr::Literal(Value::str(std::mem::take(current))));
+        parts.push(Expr::Literal(crate::ast::Literal::from(Value::str(
+            std::mem::take(current),
+        ))));
     }
     parts.push(Expr::Call {
         name: Symbol::intern(name),

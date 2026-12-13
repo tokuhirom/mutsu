@@ -261,14 +261,14 @@ fn call_arg_to_expr(arg: &crate::ast::CallArg) -> crate::ast::Expr {
             name,
             value: Some(e), ..
         } => Expr::Binary {
-            left: Box::new(Expr::Literal(Value::str(name.clone()))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(name.clone())))),
             op: TokenKind::FatArrow,
             right: Box::new(e.clone()), form: Default::default(),
         },
         CallArg::Named { name, value: None, .. } => Expr::Binary {
-            left: Box::new(Expr::Literal(Value::str(name.clone()))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(name.clone())))),
             op: TokenKind::FatArrow,
-            right: Box::new(Expr::Literal(Value::TRUE)), form: Default::default(),
+            right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::TRUE))), form: Default::default(),
         },
         CallArg::Slip(e) => Expr::Unary {
             op: TokenKind::Pipe,
@@ -607,7 +607,7 @@ impl Interpreter {
         let mut gather_body = body.to_vec();
         if needs_lazy_tail {
             gather_body.push(crate::ast::Stmt::Expr(crate::ast::Expr::Literal(
-                crate::value::Value::NIL,
+                crate::ast::Literal::from(crate::value::Value::NIL),
             )));
         }
         let mut compiler = crate::compiler::Compiler::new();

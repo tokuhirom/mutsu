@@ -370,7 +370,7 @@ fn split_decl_for_topic_modifier(
     if matches!(stmt, Stmt::VarDecl { constant, .. } if constant.is_some()) {
         return Ok(None);
     }
-    let always = Expr::Literal(Value::TRUE);
+    let always = Expr::Literal(crate::ast::Literal::from(Value::TRUE));
     Ok(match try_split_decl_modifier(stmt, &always, false)? {
         None => None,
         Some(Stmt::SyntheticBlock(mut parts)) if parts.len() == 2 => {

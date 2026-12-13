@@ -45,7 +45,7 @@ pub(super) fn try_parse_interp_hyper_subscript<'a>(
     let index = if open == '<' {
         let words: Vec<Expr> = inner
             .split_whitespace()
-            .map(|word| Expr::Literal(literal_str(word)))
+            .map(|word| Expr::Literal(crate::ast::Literal::from(literal_str(word))))
             .collect();
         match words.len() {
             1 => words.into_iter().next()?,

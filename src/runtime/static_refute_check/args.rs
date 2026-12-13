@@ -28,7 +28,7 @@ pub(super) fn static_arg(arg: &Expr, typed_vars: &HashMap<&str, &str>) -> Option
                     | ValueView::Nil
             ) =>
         {
-            Some(value.clone())
+            Some(crate::value::Value::from(value.clone()))
         }
         // A core type object (`f(Str)`); a smiley (`Int:D`) is a run-time check.
         Expr::BareWord(name) => core_type_object(name),

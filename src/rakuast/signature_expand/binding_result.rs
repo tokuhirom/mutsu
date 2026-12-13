@@ -21,7 +21,9 @@ pub(super) fn binding_result(decl: &SignatureDecl) -> Expr {
             param.type_constraint = var.per_var_type_constraint.clone();
             param.where_constraint = var.where_constraint.clone().map(Box::new);
             param.literal_value = match &var.literal_value {
-                Some(Expr::Literal(value) | Expr::LiteralSrc(value, _)) => Some(value.clone()),
+                Some(Expr::Literal(value) | Expr::LiteralSrc(value, _)) => {
+                    Some(crate::value::Value::from(value.clone()))
+                }
                 _ => None,
             };
             if let Some(trait_kind) = var.param_trait {
@@ -40,5 +42,7 @@ pub(super) fn binding_result(decl: &SignatureDecl) -> Expr {
         .collect();
     let info =
         crate::value::signature::param_defs_to_sig_info(&params, decl.type_constraint.clone());
-    Expr::Literal(crate::value::signature::make_signature_value(info, None))
+    Expr::Literal(crate::ast::Literal::from(
+        crate::value::signature::make_signature_value(info, None),
+    ))
 }

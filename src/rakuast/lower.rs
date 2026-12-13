@@ -216,7 +216,9 @@ pub(super) fn lower_stmt(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
         };
     }
     match node.class {
-        RakuAstClass::StatementEmpty => Ok(Stmt::Expr(Expr::Literal(Value::NIL))),
+        RakuAstClass::StatementEmpty => Ok(Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
+            Value::NIL,
+        )))),
         // Statements standing together without a scope of their own: a slang
         // production and the replay of its actions (ADR-17243).
         RakuAstClass::StatementSequence => {
@@ -433,7 +435,9 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
     // A package whose type its `meta-object` already declared is not declared
     // again: the statement is that type (ADR-17472).
     if let Some(declared) = super::declared_ahead::declared_type(node) {
-        return Ok(Stmt::Expr(Expr::Literal(declared)));
+        return Ok(Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
+            declared,
+        ))));
     }
     // A unit variable a package declared ahead closes over: bind the shared
     // container, then assign the initializer through it (#17522).
@@ -718,15 +722,20 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
                 "note" => Ok(Stmt::Note(args)),
                 // `return`/`last`/`next` are modelled as bare calls in RakuAST but
                 // are control-flow statements in the internal AST.
-                "return" => Ok(Stmt::Return(
-                    args.into_iter().next().unwrap_or(Expr::Literal(Value::NIL)),
-                )),
+                "return" => {
+                    Ok(Stmt::Return(args.into_iter().next().unwrap_or(
+                        Expr::Literal(crate::ast::Literal::from(Value::NIL)),
+                    )))
+                }
                 "goto" => {
                     let target = match args.as_slice() {
                         [expr] => super::label_context::expression_name(expr)
-                            .map(|name| Expr::Literal(Value::str(name)))
+                            .map(|name| Expr::Literal(crate::ast::Literal::from(Value::str(name))))
                             .unwrap_or_else(|| expr.clone()),
-                        _ => args.into_iter().next().unwrap_or(Expr::Literal(Value::NIL)),
+                        _ => args
+                            .into_iter()
+                            .next()
+                            .unwrap_or(Expr::Literal(crate::ast::Literal::from(Value::NIL))),
                     };
                     Ok(Stmt::Goto(target))
                 }
@@ -753,15 +762,19 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
                 // `fail("a", "b")`: the arguments as one list, as the parser
                 // keeps them (the message joins them, #16356).
                 "fail" if args.len() > 1 => Ok(Stmt::Fail(Expr::ArrayLiteral(args))),
-                "fail" => Ok(Stmt::Fail(
-                    args.into_iter().next().unwrap_or(Expr::Literal(Value::NIL)),
-                )),
+                "fail" => {
+                    Ok(Stmt::Fail(args.into_iter().next().unwrap_or(
+                        Expr::Literal(crate::ast::Literal::from(Value::NIL)),
+                    )))
+                }
                 // `take(1, 2)`: one list, as the parser keeps it (#16356).
                 "take" | "take-rw" if args.len() > 1 => {
                     Ok(Stmt::Take(Expr::ArrayLiteral(args), name == "take-rw"))
                 }
                 "take" | "take-rw" => Ok(Stmt::Take(
-                    args.into_iter().next().unwrap_or(Expr::Literal(Value::NIL)),
+                    args.into_iter()
+                        .next()
+                        .unwrap_or(Expr::Literal(crate::ast::Literal::from(Value::NIL))),
                     name == "take-rw",
                 )),
                 // Without arguments these are the control-flow statements;
@@ -1360,7 +1373,7 @@ fn dotty_parts(names: &NameScope, node: &RakuAstNode) -> Result<Dotty, RuntimeEr
             (call_name_str(inner)?, false)
         };
         Expr::HyperMethodCall {
-            target: Box::new(Expr::Literal(Value::NIL)),
+            target: Box::new(Expr::Literal(crate::ast::Literal::from(Value::NIL))),
             name: crate::symbol::Symbol::intern(&name),
             args: arg_exprs(names, inner)?,
             // The method of `@a>>.=uc` carries the `.=` dispatch itself.
@@ -1373,7 +1386,11 @@ fn dotty_parts(names: &NameScope, node: &RakuAstNode) -> Result<Dotty, RuntimeEr
         }
         // The call over a placeholder invocant; each target the expansion reaches
         // gets its own copy.
-        lower_method_postfix(names, Expr::Literal(Value::NIL), call)?
+        lower_method_postfix(
+            names,
+            Expr::Literal(crate::ast::Literal::from(Value::NIL)),
+            call,
+        )?
     };
     let call = super::dotty_assign::retarget_dotty_call(&template, target.clone());
     Ok(Dotty::Assign(crate::ast::parsed::CompoundAssign {
@@ -1893,7 +1910,7 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
         node,
         Value::regex(execution_pattern).with_regex_source_tree(tree.clone()),
     )?;
-    let body = vec![Stmt::Expr(Expr::Literal(value))];
+    let body = vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::from(value)))];
     let source_regex = Some(tree);
     let (params, param_defs) = signature_positional_params(names, node)?;
     let (is_my, is_our) = regex_declaration_scope(node)?;
@@ -2122,7 +2139,7 @@ fn lower_method(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, RuntimeEr
     if let Some(stand_in) = super::minted::minted_stand_in(node) {
         custom_traits.push((
             super::minted::MINTED_ROUTINE_TRAIT.to_string(),
-            Some(Expr::Literal(stand_in)),
+            Some(Expr::Literal(crate::ast::Literal::from(stand_in))),
         ));
     }
     Ok(Stmt::MethodDecl {
@@ -3568,7 +3585,7 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, R
             if init.class == RakuAstClass::InitializerCallAssign {
                 let call = named_child_or_positional(init)?;
                 call_assign = Some(super::dynamic_method::call_assign_initializer(names, call)?);
-                (Expr::Literal(Value::NIL), false)
+                (Expr::Literal(crate::ast::Literal::from(Value::NIL)), false)
             } else {
                 let source = named_child_or_positional(init)?;
                 let value = lower_expr(names, source)?;
@@ -3589,12 +3606,12 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, R
         // not a container holding `Nil` (which read back as `[(Any)]`, #9568).
         None => (
             match sigil.as_str() {
-                "@" => Expr::Literal(Value::real_array(Vec::new())),
+                "@" => Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new()))),
                 "%" => Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer),
                 _ => type_constraint
                     .as_deref()
                     .map(crate::parser::typed_default_expr)
-                    .unwrap_or_else(|| Expr::Literal(Value::NIL)),
+                    .unwrap_or_else(|| Expr::Literal(crate::ast::Literal::from(Value::NIL))),
             },
             false,
         ),
@@ -3748,7 +3765,7 @@ pub(super) fn term_identifier_expr(names: &NameScope, name: &str) -> Expr {
                     value,
                 }
             } else {
-                Expr::Literal(value)
+                Expr::Literal(crate::ast::Literal::from(value))
             }
         }
         // `Empty` is the empty Slip literal the parser folds it to (a
@@ -3761,19 +3778,19 @@ pub(super) fn term_identifier_expr(names: &NameScope, name: &str) -> Expr {
                     value,
                 }
             } else {
-                Expr::Literal(value)
+                Expr::Literal(crate::ast::Literal::from(value))
             }
         }
         // The math constants are the numeric literals the parser folds them to,
         // unless the unit declares a term of that name.
         "pi" | "\u{3c0}" if !super::shadowed_terms::is_shadowed(names, name) => {
-            Expr::Literal(Value::num(std::f64::consts::PI))
+            Expr::Literal(crate::ast::Literal::from(Value::num(std::f64::consts::PI)))
         }
         "tau" | "\u{3c4}" if !super::shadowed_terms::is_shadowed(names, name) => {
-            Expr::Literal(Value::num(std::f64::consts::TAU))
+            Expr::Literal(crate::ast::Literal::from(Value::num(std::f64::consts::TAU)))
         }
         "e" | "\u{1D452}" if !super::shadowed_terms::is_shadowed(names, name) => {
-            Expr::Literal(Value::num(std::f64::consts::E))
+            Expr::Literal(crate::ast::Literal::from(Value::num(std::f64::consts::E)))
         }
         _ => Expr::BareWord(name.to_string()),
     }
@@ -4170,7 +4187,9 @@ fn hash_composer_source(pairs: &[(String, Option<Expr>)]) -> Option<String> {
         .iter()
         .map(|(key, value)| {
             let pair = Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(key.clone()))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                    key.clone(),
+                )))),
                 op: crate::token_kind::TokenKind::FatArrow,
                 right: Box::new(value.clone()?),
                 form: Default::default(),
@@ -4598,10 +4617,12 @@ fn lower_anon_regex_declaration(
         .then(|| signature_positional_params(names, node))
         .transpose()?
         .map(|(_, defs)| defs);
-    Ok(Expr::Literal(super::regex_declaration::restore_source(
-        node,
-        Value::anon_regex_code(pattern, params).with_regex_source_tree(tree),
-    )?))
+    Ok(Expr::Literal(crate::ast::Literal::from(
+        super::regex_declaration::restore_source(
+            node,
+            Value::anon_regex_code(pattern, params).with_regex_source_tree(tree),
+        )?,
+    )))
 }
 
 /// The execution value of a regex literal: what the parser builds from the
@@ -4696,7 +4717,9 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         | RakuAstClass::Constant
         | RakuAstClass::Literal
         | RakuAstClass::ComplexLiteral
-        | RakuAstClass::StrLiteral => Ok(Expr::Literal(positional_leaf(node)?)),
+        | RakuAstClass::StrLiteral => Ok(Expr::Literal(crate::ast::Literal::from(
+            positional_leaf(node)?,
+        ))),
         // `"..."` parses to a QuotedString wrapping StrLiteral segments; a single
         // plain segment lowers to its string literal.
         // A `Heredoc` is the same quoted text; `stop` only records the
@@ -5053,7 +5076,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             if crate::value::label::label_name(&value).is_none() {
                 return Err(unsupported(node));
             }
-            Ok(Expr::Literal(value))
+            Ok(Expr::Literal(crate::ast::Literal::from(value)))
         }
         // `::($a)::($b)`: a symbolic name of dynamic parts.
         RakuAstClass::TermName
@@ -5117,9 +5140,9 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         // The `*` whatever term — the *value* leaf (`1..*`, `@a[*]`).
         RakuAstClass::TermWhatever => Ok(Expr::Whatever),
         // `∅`: the parser's literal empty Set.
-        RakuAstClass::TermEmptySet => {
-            Ok(Expr::Literal(Value::set(std::collections::HashSet::new())))
-        }
+        RakuAstClass::TermEmptySet => Ok(Expr::Literal(crate::ast::Literal::from(Value::set(
+            std::collections::HashSet::new(),
+        )))),
         RakuAstClass::TermRand => Ok(Expr::Call {
             name: Symbol::intern("rand"),
             args: vec![],
@@ -5282,9 +5305,11 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 Value::FALSE
             };
             Ok(Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(key.to_string()))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                    key.to_string(),
+                )))),
                 op: crate::token_kind::TokenKind::FatArrow,
-                right: Box::new(Expr::Literal(value)),
+                right: Box::new(Expr::Literal(crate::ast::Literal::from(value))),
                 form: if node.class == RakuAstClass::ColonPairTrue {
                     crate::ast::BinaryForm::ColonPairTrue
                 } else {
@@ -5327,7 +5352,9 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 None
             };
             let value = match single_word {
-                Some(word) => Expr::Literal(crate::parser::angle_word_value(&word)),
+                Some(word) => Expr::Literal(crate::ast::Literal::from(
+                    crate::parser::angle_word_value(&word),
+                )),
                 // The outer parentheses of `:key(EXPR)` delimit the
                 // colonpair's value; they are not an extra written grouping
                 // around EXPR. Keep any additional inner parentheses, while
@@ -5342,7 +5369,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 },
             };
             Ok(Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(key))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(key)))),
                 op: crate::token_kind::TokenKind::FatArrow,
                 right: Box::new(value),
                 form: if node.class == RakuAstClass::ColonPairVariable {
@@ -5368,7 +5395,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             let key = leaf_str(node, "key")?;
             let value = lower_expr(names, named_child(node, "value")?)?;
             Ok(Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(key))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(key)))),
                 op: crate::token_kind::TokenKind::FatArrow,
                 right: Box::new(value),
                 form: Default::default(),
@@ -5380,7 +5407,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         // `is default` restores on assignment.
         RakuAstClass::TypeSimple => match simple_type_name(names, node, node)?.as_str() {
             "Nil" if !super::shadowed_terms::declares_package(names, "Nil") => {
-                Ok(Expr::Literal(Value::NIL))
+                Ok(Expr::Literal(crate::ast::Literal::from(Value::NIL)))
             }
             name => Ok(Expr::BareWord(name.to_string())),
         },
@@ -5417,7 +5444,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                         Some(super::RakuAstField {
                             value: RakuAstFieldValue::Node(v),
                             ..
-                        }) => Ok(Expr::Literal(v.clone())),
+                        }) => Ok(Expr::Literal(crate::ast::Literal::from(v.clone()))),
                         _ => Err(unsupported(node)),
                     }
                 }
@@ -5693,7 +5720,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 && !crate::parser::is_whatever(&operand)
             {
                 return Ok(Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::int(0))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(0)))),
                     op: crate::token_kind::TokenKind::DotDotCaret,
                     right: Box::new(operand),
                     form: crate::ast::BinaryForm::CaretPrefix,
@@ -5883,7 +5910,9 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                         && let Expr::Literal(number) = &operand
                         && let Some(im) = imaginary_part(number) =>
                 {
-                    Ok(Expr::Literal(Value::complex(0.0, im)))
+                    Ok(Expr::Literal(crate::ast::Literal::from(Value::complex(
+                        0.0, im,
+                    ))))
                 }
                 // `(1 + 2)i` / `$x\i`: the imaginary-unit operator over a term
                 // is the call the parser builds for it.
@@ -5947,7 +5976,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                                     target: Box::new(operand),
                                     // `%h{}:exists` answers like `%h{*}:exists`.
                                     index: Box::new(if is_positional {
-                                        Expr::Literal(Value::WHATEVER)
+                                        Expr::Literal(crate::ast::Literal::from(Value::WHATEVER))
                                     } else {
                                         Expr::Whatever
                                     }),
@@ -6426,7 +6455,7 @@ fn zip_declaration_assign(
 // Cost: O(n), n = number of arguments.
 fn die_argument(mut args: Vec<Expr>) -> Expr {
     match args.len() {
-        0 => Expr::Literal(Value::NIL),
+        0 => Expr::Literal(crate::ast::Literal::from(Value::NIL)),
         1 => {
             let arg = args.remove(0);
             let bare_list = match &arg {

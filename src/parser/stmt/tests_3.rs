@@ -362,7 +362,7 @@ fn merge_expected_messages_strips_prefix_consistently() {
 
 #[test]
 fn statement_modifier_reports_missing_condition() {
-    let base = Stmt::Expr(Expr::Literal(Value::int(1)));
+    let base = Stmt::Expr(Expr::Literal(crate::ast::Literal::from(Value::int(1))));
     let err = parse_statement_modifier(" if ", base).unwrap_err();
     assert!(err.message().contains("after 'if'"));
 }

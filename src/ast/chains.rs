@@ -67,7 +67,7 @@ mod tests {
     use crate::value::Value;
 
     fn lit(n: i64) -> Expr {
-        Expr::Literal(Value::int(n))
+        Expr::Literal(crate::ast::Literal::from(Value::int(n)))
     }
 
     fn bin(left: Expr, op: TokenKind, right: Expr) -> Expr {

@@ -11,7 +11,9 @@ use super::*;
 use crate::value::Value;
 
 fn say(text: &str) -> Stmt {
-    Stmt::Say(vec![Expr::Literal(Value::str(text.to_string()))])
+    Stmt::Say(vec![Expr::Literal(crate::ast::Literal::from(Value::str(
+        text.to_string(),
+    )))])
 }
 
 fn param(name: &str) -> ParamDef {
@@ -175,8 +177,12 @@ fn sub_registration_fingerprint_separates_the_declaration_flags() {
 fn literals_hash_by_declaration_identity_not_value_equality() {
     let params: Vec<String> = Vec::new();
     let defs: Vec<ParamDef> = Vec::new();
-    let int = vec![Stmt::Say(vec![Expr::Literal(Value::int(1))])];
-    let num = vec![Stmt::Say(vec![Expr::Literal(Value::num(1.0))])];
+    let int = vec![Stmt::Say(vec![Expr::Literal(crate::ast::Literal::from(
+        Value::int(1),
+    ))])];
+    let num = vec![Stmt::Say(vec![Expr::Literal(crate::ast::Literal::from(
+        Value::num(1.0),
+    ))])];
 
     assert_eq!(Value::int(1), Value::num(1.0));
     assert_ne!(

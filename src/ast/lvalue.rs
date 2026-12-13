@@ -285,7 +285,9 @@ mod tests {
     fn index_path_is_innermost_first() {
         let idx = |target: Expr, i: i64, pos: bool| Expr::Index {
             target: Box::new(target),
-            index: Box::new(Expr::Literal(crate::value::Value::int(i))),
+            index: Box::new(Expr::Literal(crate::ast::Literal::from(
+                crate::value::Value::int(i),
+            ))),
             is_positional: pos,
             spelling: Default::default(),
         };

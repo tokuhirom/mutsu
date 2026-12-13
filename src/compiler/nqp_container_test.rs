@@ -110,8 +110,10 @@ impl Compiler {
         {
             let raw_args = [
                 arg.clone(),
-                Expr::Literal(Value::str(var.clone())),
-                Expr::Literal(Value::str_from(ATTR_SLOT_OPERAND)),
+                Expr::Literal(crate::ast::Literal::from(Value::str(var.clone()))),
+                Expr::Literal(crate::ast::Literal::from(Value::str_from(
+                    ATTR_SLOT_OPERAND,
+                ))),
             ];
             if !self.try_compile_nqp_value_op(name, &raw_args) {
                 return false;
@@ -129,7 +131,7 @@ impl Compiler {
         };
         let mut args = vec![operand];
         if let Some(hint) = hint {
-            args.push(Expr::Literal(Value::str(hint)));
+            args.push(Expr::Literal(crate::ast::Literal::from(Value::str(hint))));
         }
         let compiled = self.try_compile_nqp_value_op(name, &args);
         if let Some(jump) = attr_fallback {

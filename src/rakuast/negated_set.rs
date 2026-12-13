@@ -55,7 +55,9 @@ pub(super) fn skip_first(sequence: Expr) -> Expr {
     Expr::MethodCall {
         target: Box::new(sequence),
         name: crate::symbol::Symbol::intern("skip"),
-        args: vec![Expr::Literal(crate::value::Value::int(1))],
+        args: vec![Expr::Literal(crate::ast::Literal::from(
+            crate::value::Value::int(1),
+        ))],
         modifier: None,
         quoted: false,
         sugar: false,

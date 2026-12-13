@@ -433,7 +433,7 @@ pub(super) fn note_unit_var(stmt: &Stmt) {
         UNIT_VARS.with(|vars| {
             let mut vars = vars.borrow_mut();
             vars.retain(|(var, _)| var != name);
-            vars.push((name.clone(), Some(value.clone())));
+            vars.push((name.clone(), Some(crate::value::Value::from(value.clone()))));
         });
         return;
     }
@@ -545,7 +545,7 @@ pub(super) fn defaulted_scalar_decl(
     if name.starts_with(['@', '%']) {
         return None;
     }
-    Some((name, ty, default.clone()))
+    Some((name, ty, crate::value::Value::from(default.clone())))
 }
 
 /// The static container of a scalar [`defaulted_scalar_decl`] describes: it
@@ -1104,7 +1104,7 @@ fn value_replay(
             Some(Stmt::Expr(value)) => value,
             _ => unreachable!("matched a literal statement"),
         },
-        _ => Expr::Literal(crate::value::Value::NIL),
+        _ => Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL)),
     };
     // A routine it gives is the object it made, which the RakuAST
     // conversion carries as it is.
@@ -1322,14 +1322,16 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool
                 })
                 .map(|(name, value)| Stmt::Assign {
                     name: name.clone(),
-                    expr: crate::ast::Expr::Literal(value.clone()),
+                    expr: crate::ast::Expr::Literal(crate::ast::Literal::from(value.clone())),
                     op: crate::ast::AssignOp::Bind,
                     target_is_sigilless: false,
                 })
                 .collect();
             // A nested one that ends its block is the block's value.
             if let Some(value) = value {
-                replay.push(Stmt::Expr(crate::ast::Expr::Literal(value)));
+                replay.push(Stmt::Expr(crate::ast::Expr::Literal(
+                    crate::ast::Literal::from(value),
+                )));
             }
             if (!replay.is_empty() || replay_unsafe) && !as_value {
                 if nested {

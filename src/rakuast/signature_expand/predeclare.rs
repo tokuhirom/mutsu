@@ -44,7 +44,7 @@ pub(super) fn predeclarations(names: &[String]) -> impl Iterator<Item = Stmt> + 
         } else if name.starts_with('%') {
             Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer)
         } else {
-            Expr::Literal(Value::NIL)
+            Expr::Literal(crate::ast::Literal::from(Value::NIL))
         };
         Stmt::VarDecl {
             marks: Default::default(),

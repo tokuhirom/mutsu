@@ -672,12 +672,18 @@ pub(super) fn skip_balanced_parens(input: &str) -> &str {
 pub(super) fn trait_angle_arg_expr(arg: &str) -> crate::ast::Expr {
     let words = split_angle_words(arg);
     if words.len() <= 1 {
-        return crate::ast::Expr::Literal(crate::value::Value::str(arg.to_string()));
+        return crate::ast::Expr::Literal(crate::ast::Literal::from(crate::value::Value::str(
+            arg.to_string(),
+        )));
     }
     crate::ast::Expr::ArrayLiteral(
         words
             .into_iter()
-            .map(|w| crate::ast::Expr::Literal(crate::value::Value::str(w.to_string())))
+            .map(|w| {
+                crate::ast::Expr::Literal(crate::ast::Literal::from(crate::value::Value::str(
+                    w.to_string(),
+                )))
+            })
             .collect(),
     )
 }

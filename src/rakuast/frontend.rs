@@ -91,8 +91,8 @@ pub(crate) fn strip_execution_spellings(stmts: &mut Vec<Stmt>) {
                 *expr = spelled.expr;
             }
             match expr {
-                Expr::Literal(value)
-                | Expr::MatchRegex(value)
+                Expr::Literal(value) => self.regex_value(value),
+                Expr::MatchRegex(value)
                 | Expr::RegexLiteral { value, .. }
                 | Expr::MatchRegexTree { value, .. }
                 | Expr::MatchRegexDynamicAdverbs { value, .. } => self.regex_value(value),
@@ -208,7 +208,7 @@ mod tests {
     fn unmodelled_literal_refuses_instead_of_falling_back() {
         let names = &crate::scope::NameScope::default();
         let stmts = vec![Stmt::Expr(crate::ast::Expr::Literal(
-            crate::value::Value::regex("a".to_owned()),
+            crate::ast::Literal::from(crate::value::Value::regex("a".to_owned())),
         ))];
         let error = finish_unit_in(names, stmts)
             .expect_err("a regex value without source tree must refuse");

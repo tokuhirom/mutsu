@@ -126,11 +126,13 @@ impl Compiler {
         if shadowed(&self.type_aliases) || shadowed(&self.outer_type_aliases) {
             None
         } else if crate::runtime::native_types::is_native_int_type(base) {
-            Some(Expr::Literal(Value::int(0)))
+            Some(Expr::Literal(crate::ast::Literal::from(Value::int(0))))
         } else if matches!(base, "num" | "num32" | "num64") {
-            Some(Expr::Literal(Value::num(0.0)))
+            Some(Expr::Literal(crate::ast::Literal::from(Value::num(0.0))))
         } else if base == "str" {
-            Some(Expr::Literal(Value::str(String::new())))
+            Some(Expr::Literal(crate::ast::Literal::from(Value::str(
+                String::new(),
+            ))))
         } else {
             None
         }
@@ -139,7 +141,9 @@ impl Compiler {
     /// The `Any` type-object literal seeded by
     /// `uninit_untyped_scalar_defaults_to_any` sites.
     pub(super) fn any_type_object_expr() -> Expr {
-        Expr::Literal(Value::package(crate::symbol::wk::any()))
+        Expr::Literal(crate::ast::Literal::from(Value::package(
+            crate::symbol::wk::any(),
+        )))
     }
 
     /// Whether a mutating method on a subscript still takes the name-based

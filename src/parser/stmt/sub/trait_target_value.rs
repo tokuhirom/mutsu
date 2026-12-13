@@ -49,13 +49,15 @@ pub(super) fn evaluated_precedence_target(arg: &str) -> Option<String> {
         // A probe the loader declines is no prologue effect of the unit.
         let seen = take_unit_effects_seen();
         restore_unit_effects_seen(seen);
-        match crate::parser::stmt::simple::run_unit_begin_value(&[Stmt::Expr(expr)], true) {
-            UnitBeginValue::Ran(Expr::Literal(value)) => value,
-            UnitBeginValue::Ran(_) | UnitBeginValue::Failed(_) | UnitBeginValue::Kept => {
-                restore_unit_effects_seen(seen);
-                return None;
-            }
-        }
+        crate::value::Value::from(
+            match crate::parser::stmt::simple::run_unit_begin_value(&[Stmt::Expr(expr)], true) {
+                UnitBeginValue::Ran(Expr::Literal(value)) => value,
+                UnitBeginValue::Ran(_) | UnitBeginValue::Failed(_) | UnitBeginValue::Kept => {
+                    restore_unit_effects_seen(seen);
+                    return None;
+                }
+            },
+        )
     };
     // A unit variable's pad value is its container.
     let value = value.deref_container();

@@ -46,6 +46,8 @@ pub(crate) fn anon_routine_prec_trait(
     let prec = plain_routine_prec(associativity, precedence_trait)?;
     Some((
         "__prec".to_string(),
-        Some(Expr::Literal(Value::str(prec.encode()))),
+        Some(Expr::Literal(crate::ast::Literal::from(Value::str(
+            prec.encode(),
+        )))),
     ))
 }

@@ -145,7 +145,7 @@ pub(super) fn expression(input: &str) -> PResult<'_, Expr> {
                         && !leading_colons
                         && fat_arrow_quotable(name) =>
                 {
-                    Expr::Literal(Value::str(name.clone()))
+                    Expr::Literal(crate::ast::Literal::from(Value::str(name.clone())))
                 }
                 _ => expr,
             };
@@ -264,7 +264,7 @@ pub(in crate::parser) fn expression_no_assign(input: &str) -> PResult<'_, Expr> 
                     && !leading_colons
                     && fat_arrow_quotable(name) =>
             {
-                Expr::Literal(Value::str(name.clone()))
+                Expr::Literal(crate::ast::Literal::from(Value::str(name.clone())))
             }
             _ => expr,
         };
@@ -341,7 +341,7 @@ fn expression_no_word_logical_feeds(input: &str, allow_feed: bool) -> PResult<'_
                     && !leading_colons
                     && fat_arrow_quotable(name) =>
             {
-                Expr::Literal(Value::str(name.clone()))
+                Expr::Literal(crate::ast::Literal::from(Value::str(name.clone())))
             }
             _ => expr,
         };
@@ -397,7 +397,7 @@ pub(in crate::parser) fn expression_no_sequence(input: &str) -> PResult<'_, Expr
                     && !leading_colons
                     && fat_arrow_quotable(name) =>
             {
-                Expr::Literal(Value::str(name.clone()))
+                Expr::Literal(crate::ast::Literal::from(Value::str(name.clone())))
             }
             _ => expr,
         };
@@ -535,7 +535,7 @@ pub(in crate::parser) fn listop_arg_expr(input: &str) -> PResult<'_, Expr> {
                     && !leading_colons
                     && fat_arrow_quotable(name) =>
             {
-                Expr::Literal(Value::str(name.clone()))
+                Expr::Literal(crate::ast::Literal::from(Value::str(name.clone())))
             }
             _ => expr,
         };
@@ -607,7 +607,7 @@ pub(in crate::parser) fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
                     && !leading_colons
                     && fat_arrow_quotable(name) =>
             {
-                Expr::Literal(Value::str(name.clone()))
+                Expr::Literal(crate::ast::Literal::from(Value::str(name.clone())))
             }
             _ => expr,
         };
@@ -837,7 +837,9 @@ fn fat_arrow_quotable(name: &str) -> bool {
 fn reassociated_fat_arrow_pair(left: Expr, value: Expr) -> Expr {
     let is_bareword = matches!(&left, Expr::BareWord(name) if fat_arrow_quotable(name));
     let left = match left {
-        Expr::BareWord(name) if fat_arrow_quotable(&name) => Expr::Literal(Value::str(name)),
+        Expr::BareWord(name) if fat_arrow_quotable(&name) => {
+            Expr::Literal(crate::ast::Literal::from(Value::str(name)))
+        }
         left => left,
     };
     let pair = Expr::Binary {

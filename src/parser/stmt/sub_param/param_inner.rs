@@ -876,7 +876,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         // (`parse_literal_param_value` leaves `after_lit` past the whitespace.)
         if super::helpers::literal_constrains_param(after_lit) {
             let (r, mut p) = parse_single_param_inner(after_lit)?;
-            let literal = crate::ast::Expr::Literal(v);
+            let literal = crate::ast::Expr::Literal(crate::ast::Literal::from(v));
             p.where_constraint = Some(Box::new(match p.where_constraint.take() {
                 None => literal,
                 Some(existing) => crate::ast::Expr::Call {

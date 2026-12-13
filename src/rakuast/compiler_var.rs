@@ -46,8 +46,14 @@ pub(super) fn view_folded(written: &str, value: &Expr) -> Result<RakuAstNode, Ru
         _ => return Err(super::view::unsupported("a folded compiler variable")),
     };
     Ok(match written {
-        "$?LINE" => node(RakuAstClass::VarCompilerLine, Some(literal)),
-        "$?FILE" => node(RakuAstClass::VarCompilerFile, Some(literal)),
+        "$?LINE" => node(
+            RakuAstClass::VarCompilerLine,
+            Some(crate::value::Value::from(literal)),
+        ),
+        "$?FILE" => node(
+            RakuAstClass::VarCompilerFile,
+            Some(crate::value::Value::from(literal)),
+        ),
         _ => node(
             RakuAstClass::VarCompilerLookup,
             Some(Value::str(written.to_string())),
@@ -88,7 +94,7 @@ pub(super) fn lower(node: &RakuAstNode) -> Result<Expr, RuntimeError> {
         _ => Err(super::lower::unsupported(node)),
     };
     Ok(match node.class {
-        RakuAstClass::VarCompilerLine => Expr::Literal(leaf()?),
+        RakuAstClass::VarCompilerLine => Expr::Literal(crate::ast::Literal::from(leaf()?)),
         // Rakudo's `File` names the unit the node is compiled in, not the one
         // it was parsed from: `EVAL` of a `.AST` reads the running unit's file
         // (#18689).
@@ -101,7 +107,7 @@ pub(super) fn lower(node: &RakuAstNode) -> Result<Expr, RuntimeError> {
                 return Err(super::lower::unsupported(node));
             };
             match name.strip_prefix('$') {
-                Some("?TABSTOP") => Expr::Literal(Value::int(8)),
+                Some("?TABSTOP") => Expr::Literal(crate::ast::Literal::from(Value::int(8))),
                 Some(bare) if bare.starts_with('?') => Expr::Var(bare.to_string()),
                 _ => return Err(super::lower::unsupported(node)),
             }

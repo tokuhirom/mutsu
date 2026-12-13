@@ -1885,7 +1885,7 @@ impl Interpreter {
         supplier_attrs.insert("supplier_id".to_string(), Value::int(supplier_id as i64));
         let supplier = Value::make_instance(Symbol::intern("Supplier"), supplier_attrs);
         let body = vec![crate::ast::Stmt::Expr(crate::ast::Expr::MethodCall {
-            target: Box::new(crate::ast::Expr::Literal(supplier)),
+            target: Box::new(crate::ast::Expr::Literal(crate::ast::Literal::from(supplier))),
             name: Symbol::intern("__mutsu_interval_tick"),
             args: Vec::new(),
             modifier: None,

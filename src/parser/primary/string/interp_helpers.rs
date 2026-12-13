@@ -430,7 +430,7 @@ pub(crate) fn parse_shell_words_index(content: &str) -> Expr {
         return Expr::Var(var_name.to_string());
     }
     // Otherwise treat as literal string key
-    Expr::Literal(literal_str(trimmed.to_string()))
+    Expr::Literal(crate::ast::Literal::from(literal_str(trimmed.to_string())))
 }
 
 /// Handle double-sigil interpolation patterns like `@$name[]`, `%$name{}`, `$$name[]`, etc.
@@ -493,7 +493,9 @@ where
                 let (expr, r) = parse_postcircumfix_index(remainder, inner_expr.clone());
                 if r.len() < remainder.len() {
                     if !current.is_empty() {
-                        parts.push(Expr::Literal(literal_str(std::mem::take(current))));
+                        parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
+                            std::mem::take(current),
+                        ))));
                     }
                     parts.push(expr);
                     return Some(r);
@@ -509,7 +511,9 @@ where
                 let (expr, r) = parse_postcircumfix_index(remainder, inner_expr.clone());
                 if r.len() < remainder.len() {
                     if !current.is_empty() {
-                        parts.push(Expr::Literal(literal_str(std::mem::take(current))));
+                        parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
+                            std::mem::take(current),
+                        ))));
                     }
                     parts.push(expr);
                     return Some(r);
@@ -549,7 +553,9 @@ where
         let (expr, r) = parse_postcircumfix_index(remainder, inner_expr);
         if r.len() < remainder.len() {
             if !current.is_empty() {
-                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
+                parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
+                    std::mem::take(current),
+                ))));
             }
             parts.push(expr);
             return Some(r);
@@ -562,7 +568,9 @@ where
     }
 
     if !current.is_empty() {
-        parts.push(Expr::Literal(literal_str(std::mem::take(current))));
+        parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
+            std::mem::take(current),
+        ))));
     }
     parts.push(inner_expr);
     Some(remainder)

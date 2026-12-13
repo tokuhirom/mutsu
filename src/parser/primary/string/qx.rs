@@ -48,7 +48,7 @@ pub(crate) fn qx_string(input: &str) -> PResult<'_, Expr> {
     } else {
         // qx uses q-style backslash (only \\ → \)
         let s = content.replace("\\\\", "\\");
-        Expr::Literal(literal_str(s))
+        Expr::Literal(crate::ast::Literal::from(literal_str(s)))
     };
 
     Ok((rest, crate::ast::quote_processing::exec(command_expr)))

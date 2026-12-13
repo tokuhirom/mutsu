@@ -164,7 +164,8 @@ impl Compiler {
             return false;
         }
         let regex = match right.as_ref() {
-            Expr::MatchRegex(v) | Expr::Literal(v) => v,
+            Expr::MatchRegex(v) => v,
+            Expr::Literal(v) => v.value(),
             Expr::RegexLiteral { value, .. } => value,
             Expr::MatchRegexTree { value, .. } => value,
             // `:x` is evaluated where the match runs, so its presence is in
@@ -345,7 +346,7 @@ impl Compiler {
                 ) =>
             {
                 self.compile_expr(&Expr::MatchRegex(match cond {
-                    Expr::Literal(v) => v.clone(),
+                    Expr::Literal(v) => crate::value::Value::from(v.clone()),
                     _ => unreachable!(),
                 }));
             }
@@ -669,7 +670,7 @@ impl Compiler {
         // runtime, so the `$idx ~~ Iterable` half folds to `False` and only
         // the element-itemization check remains live.
         let index_is_iterable = if Self::for_index_is_definite_single(index) {
-            Expr::Literal(Value::truth(false))
+            Expr::Literal(crate::ast::Literal::from(Value::truth(false)))
         } else {
             Expr::Binary {
                 op: crate::token_kind::TokenKind::SmartMatch,
@@ -1185,7 +1186,10 @@ impl Compiler {
                 let mut feed = feed.clone();
                 {
                     let slot = crate::parser::feed_leftmost_operand_mut(&mut feed);
-                    let source = std::mem::replace(slot, Expr::Literal(Value::NIL));
+                    let source = std::mem::replace(
+                        slot,
+                        Expr::Literal(crate::ast::Literal::from(Value::NIL)),
+                    );
                     *slot = Expr::AssignExpr {
                         // A sigil-less target is spelled by its term key
                         // (ADR-12441).
@@ -2027,7 +2031,11 @@ impl Compiler {
                             .filter(|tc| tc.starts_with("Callable[") && !tc.ends_with(":D"))
                     })
                     .flatten()
-                    .map(|tc| Expr::Literal(Value::package(crate::symbol::Symbol::intern(tc))));
+                    .map(|tc| {
+                        Expr::Literal(crate::ast::Literal::from(Value::package(
+                            crate::symbol::Symbol::intern(tc),
+                        )))
+                    });
                     let rhs_expr = if let Some(default) = parametric_callable_default.as_ref() {
                         default
                     } else if has_default_trait
@@ -4104,9 +4112,9 @@ impl Compiler {
                 if *is_our || *is_my {
                     let warn_call = Expr::Call {
                         name: Symbol::intern("warn"),
-                        args: vec![Expr::Literal(Value::str(
+                        args: vec![Expr::Literal(crate::ast::Literal::from(Value::str(
                             "Useless generation of accessor method in mainline".to_string(),
-                        ))],
+                        )))],
                         listop: false,
                     };
                     self.compile_expr(&warn_call);
@@ -4586,7 +4594,9 @@ impl Compiler {
                             Stmt::Expr(expr) => self.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 self.compile_stmt(inner);
-                                self.compile_expr(&Expr::Literal(Value::TRUE));
+                                self.compile_expr(&Expr::Literal(crate::ast::Literal::from(
+                                    Value::TRUE,
+                                )));
                             }
                         }
                     } else {
@@ -4612,7 +4622,9 @@ impl Compiler {
                             Stmt::Expr(expr) => self.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 self.compile_stmt(inner);
-                                self.compile_expr(&Expr::Literal(Value::TRUE));
+                                self.compile_expr(&Expr::Literal(crate::ast::Literal::from(
+                                    Value::TRUE,
+                                )));
                             }
                         }
                     } else {
@@ -5641,7 +5653,7 @@ impl Compiler {
                 // This makes LetSave capture the undefined state, so on scope exit
                 // the variable is restored to undefined (and its default value applies).
                 if *undefine_first {
-                    self.compile_expr(&Expr::Literal(Value::NIL));
+                    self.compile_expr(&Expr::Literal(crate::ast::Literal::from(Value::NIL)));
                     self.emit_set_named_var(name);
                 }
                 // Emit LetSave: saves current value of the variable
@@ -5810,7 +5822,7 @@ impl Compiler {
                 // For genuinely valueless statements (loops, say, etc.),
                 // compile normally. Any completed statement counts as success.
                 self.compile_stmt(stmt);
-                self.compile_expr(&Expr::Literal(Value::TRUE));
+                self.compile_expr(&Expr::Literal(crate::ast::Literal::from(Value::TRUE)));
             }
         }
     }
@@ -5855,7 +5867,9 @@ impl Compiler {
                             Stmt::Expr(expr) => compiler.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 compiler.compile_stmt(inner);
-                                compiler.compile_expr(&Expr::Literal(Value::TRUE));
+                                compiler.compile_expr(&Expr::Literal(crate::ast::Literal::from(
+                                    Value::TRUE,
+                                )));
                             }
                         }
                     } else {
@@ -5893,7 +5907,9 @@ impl Compiler {
                             Stmt::Expr(expr) => compiler.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 compiler.compile_stmt(inner);
-                                compiler.compile_expr(&Expr::Literal(Value::TRUE));
+                                compiler.compile_expr(&Expr::Literal(crate::ast::Literal::from(
+                                    Value::TRUE,
+                                )));
                             }
                         }
                     } else {

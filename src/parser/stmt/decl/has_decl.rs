@@ -278,9 +278,11 @@ pub(crate) fn auto_default_expr_for_type(tc: &str) -> Expr {
     } else {
         match tc {
             "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8" | "uint16"
-            | "uint32" | "uint64" | "byte" | "atomicint" => Expr::Literal(Value::int(0)),
-            "num" | "num32" | "num64" => Expr::Literal(Value::num(0.0)),
-            "str" => Expr::Literal(Value::str("".to_string())),
+            | "uint32" | "uint64" | "byte" | "atomicint" => {
+                Expr::Literal(crate::ast::Literal::from(Value::int(0)))
+            }
+            "num" | "num32" | "num64" => Expr::Literal(crate::ast::Literal::from(Value::num(0.0))),
+            "str" => Expr::Literal(crate::ast::Literal::from(Value::str("".to_string()))),
             _ => Expr::BareWord(tc.to_string()),
         }
     }

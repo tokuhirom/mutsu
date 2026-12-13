@@ -36,8 +36,8 @@ fn a_term_read_again_is_noted_once() {
 fn is_new_skips_only_the_term_just_noted() {
     let text = "1 + 2";
     let (a, b) = (&text[0..1], &text[1..]);
-    let one = Expr::Literal(crate::value::Value::int(1));
-    let two = Expr::Literal(crate::value::Value::int(2));
+    let one = Expr::Literal(crate::ast::Literal::from(crate::value::Value::int(1)));
+    let two = Expr::Literal(crate::ast::Literal::from(crate::value::Value::int(2)));
     assert!(is_new(a, b, &one));
     assert!(!is_new(a, b, &one));
     assert!(!is_new(a, b, &two), "same range and kind: the same term");

@@ -26,7 +26,9 @@ pub(super) fn staged_exists(target: Expr, i: usize) -> Expr {
     Expr::MethodCall {
         target: Box::new(target),
         name: Symbol::intern("EXISTS-POS"),
-        args: vec![Expr::Literal(Value::int(i as i64))],
+        args: vec![Expr::Literal(crate::ast::Literal::from(Value::int(
+            i as i64,
+        )))],
         modifier: None,
         quoted: false,
         sugar: false,
@@ -100,7 +102,7 @@ pub(super) fn push_bind_arity_check(
                 exists
             },
             then_branch: vec![Stmt::Die(Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(msg))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(msg)))),
                 op: TokenKind::Tilde,
                 right: Box::new(staged_elems(array_bare)),
                 form: Default::default(),
@@ -135,9 +137,13 @@ pub(super) fn push_bind_arity_check(
 /// Return the default expression for a native type, or Nil for non-native types.
 pub(super) fn native_type_default(tc: &Option<String>) -> Expr {
     match tc.as_deref() {
-        Some(t) if crate::native_types::is_native_int_type(t) => Expr::Literal(Value::int(0)),
-        Some("num" | "num32" | "num64") => Expr::Literal(Value::num(0.0)),
-        Some("str") => Expr::Literal(Value::str(String::new())),
-        _ => Expr::Literal(Value::NIL),
+        Some(t) if crate::native_types::is_native_int_type(t) => {
+            Expr::Literal(crate::ast::Literal::from(Value::int(0)))
+        }
+        Some("num" | "num32" | "num64") => {
+            Expr::Literal(crate::ast::Literal::from(Value::num(0.0)))
+        }
+        Some("str") => Expr::Literal(crate::ast::Literal::from(Value::str(String::new()))),
+        _ => Expr::Literal(crate::ast::Literal::from(Value::NIL)),
     }
 }

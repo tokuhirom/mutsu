@@ -275,7 +275,7 @@ impl Interpreter {
             if pd.named
                 && let Some(value) = assumed_named_binding(pd, assumed_named)
             {
-                pd.default = Some(crate::ast::Expr::Literal(value));
+                pd.default = Some(crate::ast::Expr::Literal(crate::ast::Literal::from(value)));
                 pd.required = false;
                 pd.optional_marker = false;
                 // The compiled chunks describe the replaced expressions.

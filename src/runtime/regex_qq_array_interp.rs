@@ -196,7 +196,7 @@ impl Interpreter {
         let mut body = raw_body.to_vec();
         for stmt in body.iter_mut() {
             if let Stmt::Expr(Expr::Literal(v)) = stmt {
-                *v = with_scope_entries(v, &thunks);
+                *v = crate::ast::Literal::from(with_scope_entries(v, &thunks));
             }
         }
         Ok(Some(body))
@@ -237,7 +237,7 @@ impl Interpreter {
                 continue;
             }
             let body_mut = out.get_or_insert_with(|| body.to_vec());
-            body_mut[i] = Stmt::Expr(Expr::Literal(with_scope_entries(v, &scope)));
+            body_mut[i] = Stmt::Expr(Expr::Literal(crate::ast::Literal::from(with_scope_entries(v, &scope))));
         }
         out
     }

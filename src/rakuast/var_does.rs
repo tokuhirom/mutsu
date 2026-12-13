@@ -96,9 +96,9 @@ pub(super) fn lower_expansion(
     }
     let (default, init) = if has_initializer {
         let default = match name.chars().next() {
-            Some('@') => Expr::Literal(Value::real_array(Vec::new())),
+            Some('@') => Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new()))),
             Some('%') => Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer),
-            _ => Expr::Literal(Value::NIL),
+            _ => Expr::Literal(crate::ast::Literal::from(Value::NIL)),
         };
         let init = Stmt::Assign {
             name: name.clone(),

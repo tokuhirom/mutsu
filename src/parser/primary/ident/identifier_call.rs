@@ -385,8 +385,8 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
                 dist_selectors = format!("{name_selectors}{trailing_selectors}");
                 (
                     after_selectors,
-                    Expr::Literal(Value::package(Symbol::intern(&normalize_raku_identifier(
-                        bare_name,
+                    Expr::Literal(crate::ast::Literal::from(Value::package(Symbol::intern(
+                        &normalize_raku_identifier(bare_name),
                     )))),
                 )
             } else {
@@ -402,8 +402,8 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
                 if shadowed {
                     (
                         r_mod,
-                        Expr::Literal(Value::package(Symbol::intern(&normalize_raku_identifier(
-                            bare_name,
+                        Expr::Literal(crate::ast::Literal::from(Value::package(Symbol::intern(
+                            &normalize_raku_identifier(bare_name),
                         )))),
                     )
                 } else {
@@ -433,7 +433,9 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
         _ => None,
     };
     let target = if let Expr::BareWord(name) = target_raw {
-        Expr::Literal(Value::package(Symbol::intern(&name)))
+        Expr::Literal(crate::ast::Literal::from(Value::package(Symbol::intern(
+            &name,
+        ))))
     } else {
         target_raw
     };
@@ -442,11 +444,13 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
     let mut args = vec![target];
     if !dist_selectors.is_empty() {
         args.push(Expr::Binary {
-            left: Box::new(Expr::Literal(Value::str(
+            left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
                 "__mutsu_require_dist_selectors".to_string(),
-            ))),
+            )))),
             op: crate::token_kind::TokenKind::FatArrow,
-            right: Box::new(Expr::Literal(Value::str(dist_selectors))),
+            right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                dist_selectors,
+            )))),
             form: Default::default(),
         });
     }
@@ -482,9 +486,9 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
         let (r, _) = ws(r)?;
         let (r, _) = parse_char(r, ')')?;
         args.push(Expr::Binary {
-            left: Box::new(Expr::Literal(Value::str(
+            left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
                 "__mutsu_require_file".to_string(),
-            ))),
+            )))),
             op: crate::token_kind::TokenKind::FatArrow,
             right: Box::new(file_expr),
             form: Default::default(),
@@ -531,7 +535,9 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         let (rest, _) = parse_char(rest, ')')?;
         let key = key_expr.clone();
         let combined = Expr::Binary {
-            left: Box::new(Expr::Literal(Value::str(format!("{head}::")))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                format!("{head}::"),
+            )))),
             op: crate::token_kind::TokenKind::Tilde,
             right: Box::new(key_expr),
             form: Default::default(),
@@ -666,7 +672,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             return Ok((
                 r2,
                 Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::str(name))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(name)))),
                     op: crate::token_kind::TokenKind::FatArrow,
                     right: Box::new(value),
                     form: Default::default(),
@@ -1456,7 +1462,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             if r.starts_with('{') {
                 let (r_body, pat) = parse_raw_braced_regex_body(r)?;
                 let value = anon_regex_value(input, r, r_body, &pat, kind, None)?;
-                return Ok((r_body, Expr::Literal(value)));
+                return Ok((r_body, Expr::Literal(crate::ast::Literal::from(value))));
             }
             if r.starts_with('(')
                 && let Ok((r, param_defs)) = parse_anon_regex_signature(r)
@@ -1464,7 +1470,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             {
                 let (r_body, pat) = parse_raw_braced_regex_body(r)?;
                 let value = anon_regex_value(input, r, r_body, &pat, kind, Some(param_defs))?;
-                return Ok((r_body, Expr::Literal(value)));
+                return Ok((r_body, Expr::Literal(crate::ast::Literal::from(value))));
             }
         }
         "gather" => {
@@ -1739,7 +1745,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     {
         return Ok((
             rest,
-            Expr::spelled(Expr::Literal(label), || {
+            Expr::spelled(Expr::Literal(crate::ast::Literal::from(label)), || {
                 crate::ast::spelled::Spelling::LabelTerm(name.into_boxed_str())
             }),
         ));
@@ -1847,7 +1853,9 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                         &after_bracket[end + '»'.len_utf8()..],
                         Expr::Index {
                             target: Box::new(Expr::PseudoStash(stash_name)),
-                            index: Box::new(Expr::Literal(Value::str(symbol))),
+                            index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                                symbol,
+                            )))),
                             is_positional: false,
                             spelling: Default::default(),
                         },
@@ -2048,7 +2056,9 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         {
             return Ok((
                 rest,
-                Expr::Literal(Value::package(Symbol::intern(&format!("{name}(Any)")))),
+                Expr::Literal(crate::ast::Literal::from(Value::package(Symbol::intern(
+                    &format!("{name}(Any)"),
+                )))),
             ));
         }
         if let Some(entry) = pseudo_stash_member(&name) {
@@ -2129,7 +2139,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         return Ok((
             r2,
             Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(name))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(name)))),
                 op: crate::token_kind::TokenKind::FatArrow,
                 right: Box::new(value),
                 form: Default::default(),
@@ -2950,8 +2960,8 @@ fn slip_arg_count(slip: Expr) -> Expr {
 }
 
 fn reject_slipped_args(name: &str) -> Stmt {
-    Stmt::Die(Expr::Literal(Value::str(format!(
-        "Cannot resolve caller {name}: too many positionals passed"
+    Stmt::Die(Expr::Literal(crate::ast::Literal::from(Value::str(
+        format!("Cannot resolve caller {name}: too many positionals passed"),
     ))))
 }
 
@@ -2988,7 +2998,9 @@ fn pseudo_stash_member(name: &str) -> Option<Expr> {
     }
     Some(Expr::Index {
         target: Box::new(Expr::PseudoStash(format!("{package}::"))),
-        index: Box::new(Expr::Literal(Value::str(member.to_string()))),
+        index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+            member.to_string(),
+        )))),
         is_positional: false,
         spelling: Default::default(),
     })
@@ -3003,11 +3015,11 @@ fn stash_angle_index(symbol: &str) -> Expr {
         Expr::ArrayLiteral(
             words
                 .into_iter()
-                .map(|w| Expr::Literal(Value::str(w.to_string())))
+                .map(|w| Expr::Literal(crate::ast::Literal::from(Value::str(w.to_string()))))
                 .collect(),
         )
     } else {
-        Expr::Literal(Value::str(symbol.to_string()))
+        Expr::Literal(crate::ast::Literal::from(Value::str(symbol.to_string())))
     }
 }
 

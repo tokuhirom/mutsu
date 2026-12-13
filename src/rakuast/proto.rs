@@ -138,7 +138,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Runti
     {
         custom_traits.push((
             super::minted::MINTED_ROUTINE_TRAIT.to_string(),
-            Some(Expr::Literal(stand_in)),
+            Some(Expr::Literal(crate::ast::Literal::from(stand_in))),
         ));
     }
     // ProtoDecl has no rw/raw execution flags, matching the parser's proto

@@ -3223,7 +3223,9 @@ mod tests {
             name: Symbol::intern("__protect_test__"),
             params: crate::value::empty_params(),
             param_defs: crate::value::empty_param_defs(),
-            body: std::sync::Arc::new(vec![Stmt::Expr(Expr::Literal(Value::int(0)))]),
+            body: std::sync::Arc::new(vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
+                Value::int(0),
+            )))]),
             is_rw: false,
             is_raw: false,
             env,

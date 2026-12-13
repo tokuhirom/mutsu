@@ -48,7 +48,12 @@ impl Compiler {
         // Argument `k`'s source sits at index `2k`, its `.raku` at `2k + 1`.
         let interleaved: Vec<Expr> = args
             .iter()
-            .flat_map(|arg| [arg.clone(), Expr::Literal(Value::NIL)])
+            .flat_map(|arg| {
+                [
+                    arg.clone(),
+                    Expr::Literal(crate::ast::Literal::from(Value::NIL)),
+                ]
+            })
             .collect();
         let arg_sources_idx = self.add_arg_sources_constant(&interleaved);
         let name_idx = self.code.add_constant(Value::str("__mutsu_dd".to_string()));

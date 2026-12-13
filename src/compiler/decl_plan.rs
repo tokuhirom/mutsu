@@ -188,7 +188,9 @@ impl Compiler {
     /// already the value registration will use.
     pub(super) fn compile_decl_trait_arg(&self, expr: &Expr) -> crate::opcode::DeclTraitArg {
         match expr {
-            Expr::Literal(value) => crate::opcode::DeclTraitArg::Literal(value.clone()),
+            Expr::Literal(value) => {
+                crate::opcode::DeclTraitArg::Literal(crate::value::Value::from(value.clone()))
+            }
             _ => crate::opcode::DeclTraitArg::Compiled(self.compile_decl_expr_inner(expr, true)),
         }
     }

@@ -462,7 +462,10 @@ pub(crate) fn build_compound_assign_expr(
         Expr::MethodCall {
             target, name, args, ..
         } if name == crate::sym!("AT-POS") && args.len() == 1 => {
-            let index = args.into_iter().next().unwrap_or(Expr::Literal(Value::NIL));
+            let index = args
+                .into_iter()
+                .next()
+                .unwrap_or(Expr::Literal(crate::ast::Literal::from(Value::NIL)));
             return Ok(compound_index_assign_expr(
                 *target,
                 index,

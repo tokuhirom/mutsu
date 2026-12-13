@@ -70,7 +70,7 @@ pub(super) fn flag_decl(flag: &str, seeded: Option<(&str, &str)>) -> Stmt {
                 }),
                 word: false,
             },
-            None => Expr::Literal(crate::value::Value::FALSE),
+            None => Expr::Literal(crate::ast::Literal::from(crate::value::Value::FALSE)),
         };
         *has_initializer = true;
     }
@@ -90,7 +90,7 @@ fn refresh(var: &LazyVar) -> Stmt {
         then_branch: Vec::new(),
         else_branch: vec![
             assign(&var.name, read_var(&var.cell)),
-            assign(&var.flag, Expr::Literal(crate::value::Value::TRUE)),
+            assign(&var.flag, Expr::Literal(crate::ast::Literal::from(crate::value::Value::TRUE))),
         ],
         binding_var: None,
         is_statement_modifier: true,

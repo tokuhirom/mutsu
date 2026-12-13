@@ -93,19 +93,19 @@ pub(crate) fn angle_word_value(word: &str) -> Value {
         crate::parser::primary::number::integer_no_warn(num_word)
         && rest.is_empty()
     {
-        return apply(val);
+        return apply(crate::value::Value::from(val));
     }
     if let Ok((rest, crate::ast::Expr::Literal(val))) =
         crate::parser::primary::number::decimal(num_word)
         && rest.is_empty()
     {
-        return apply(val);
+        return apply(crate::value::Value::from(val));
     }
     if let Ok((rest, crate::ast::Expr::Literal(val))) =
         crate::parser::primary::number::dot_decimal(num_word)
         && rest.is_empty()
     {
-        return apply(val);
+        return apply(crate::value::Value::from(val));
     }
     if let Some(val) = parse_angle_num(num_word) {
         return apply(val);
@@ -259,7 +259,7 @@ fn parse_angle_numeric(word: &str) -> Option<Value> {
             if let Ok((rest, crate::ast::Expr::Literal(value))) = parse(unsigned)
                 && rest.is_empty()
             {
-                return Some(value);
+                return Some(crate::value::Value::from(value));
             }
         }
         parse_angle_num(unsigned)

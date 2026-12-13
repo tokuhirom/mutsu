@@ -55,14 +55,14 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
         let content = &after_lt[..end];
         let words: Vec<&str> = content.split_whitespace().collect();
         let index = if words.len() <= 1 {
-            Expr::Literal(literal_str(
+            Expr::Literal(crate::ast::Literal::from(literal_str(
                 words.first().copied().unwrap_or("").to_string(),
-            ))
+            )))
         } else {
             Expr::ArrayLiteral(
                 words
                     .into_iter()
-                    .map(|w| Expr::Literal(literal_str(w.to_string())))
+                    .map(|w| Expr::Literal(crate::ast::Literal::from(literal_str(w.to_string()))))
                     .collect(),
             )
         };
@@ -89,11 +89,11 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
         let parse_one = |s: &str| -> Expr {
             let s = s.trim();
             if let Ok(n) = s.parse::<i64>() {
-                Expr::Literal(Value::int(n))
+                Expr::Literal(crate::ast::Literal::from(Value::int(n)))
             } else if let Ok((_, expr)) = crate::parser::expr::expression(s) {
                 expr
             } else {
-                Expr::Literal(literal_str(s.to_string()))
+                Expr::Literal(crate::ast::Literal::from(literal_str(s.to_string())))
             }
         };
         let parts = split_top_level_commas(content);

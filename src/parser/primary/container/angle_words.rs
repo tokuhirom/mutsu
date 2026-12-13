@@ -153,13 +153,13 @@ pub(crate) fn angle_words_expr(content: &str) -> Expr {
         if angle_word_is_numeric_literal(content) {
             value = strip_allomorph(value);
         }
-        Expr::Literal(value)
+        Expr::Literal(crate::ast::Literal::from(value))
     } else {
         // Multi-element lists are always plain quote-words, so every
         // number-shaped word stays allomorphic.
         let exprs = words
             .iter()
-            .map(|w| Expr::Literal(angle_word_value(w)))
+            .map(|w| Expr::Literal(crate::ast::Literal::from(angle_word_value(w))))
             .collect();
         Expr::ArrayLiteral(exprs)
     }
@@ -340,7 +340,9 @@ pub(crate) fn spelled_subscript_index_expr(content: &str, delimiter: char) -> Ex
         Ok(items) => {
             crate::rakuast::word_list_expr(items, true, quotewords_source(content, Some(delimiter)))
         }
-        Err(_) => Expr::Literal(crate::value::Value::str(content.to_string())),
+        Err(_) => Expr::Literal(crate::ast::Literal::from(crate::value::Value::str(
+            content.to_string(),
+        ))),
     }
 }
 
@@ -369,7 +371,9 @@ fn split_quotish_words(
         // separates it from what precedes.
         if let Some(inner) = word.strip_prefix(":<").and_then(|w| w.strip_suffix('>')) {
             for w in split_angle_words(inner) {
-                words.push(WordItem::Expr(Expr::Literal(angle_word_value(w))));
+                words.push(WordItem::Expr(Expr::Literal(crate::ast::Literal::from(
+                    angle_word_value(w),
+                ))));
             }
             rest = r;
             continue;
@@ -402,7 +406,9 @@ fn split_quotish_words(
         } else {
             // «...» and <<...>> are equivalent to qqww:v, so fractions
             // also produce allomorphic types (RatStr).
-            words.push(WordItem::Expr(Expr::Literal(angle_word_value(word))));
+            words.push(WordItem::Expr(Expr::Literal(crate::ast::Literal::from(
+                angle_word_value(word),
+            ))));
         }
         rest = r;
     }

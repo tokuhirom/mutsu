@@ -379,7 +379,7 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
                 r,
                 CallArg::Named {
                     name,
-                    value: Some(Expr::Literal(Value::FALSE)),
+                    value: Some(Expr::Literal(crate::ast::Literal::from(Value::FALSE))),
                     form: crate::ast::BinaryForm::ColonPairFalse,
                 },
             ));
@@ -620,8 +620,8 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
                             r,
                             CallArg::Named {
                                 name,
-                                value: Some(Expr::Literal(crate::parser::angle_word_value(
-                                    words[0],
+                                value: Some(Expr::Literal(crate::ast::Literal::from(
+                                    crate::parser::angle_word_value(words[0]),
                                 ))),
                                 form: crate::ast::BinaryForm::ColonPairBracketed,
                             },
@@ -629,7 +629,11 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
                     }
                     let items = words
                         .iter()
-                        .map(|w| Expr::Literal(crate::parser::angle_word_value(w)))
+                        .map(|w| {
+                            Expr::Literal(crate::ast::Literal::from(
+                                crate::parser::angle_word_value(w),
+                            ))
+                        })
                         .collect();
                     return Ok((
                         r,

@@ -394,7 +394,7 @@ impl Compiler {
                 marks: Default::default(),
                 anonymous: false,
                 name: first_var.clone(),
-                expr: Expr::Literal(Value::TRUE),
+                expr: Expr::Literal(crate::ast::Literal::from(Value::TRUE)),
                 type_constraint: None,
                 is_state: false,
                 is_our: false,
@@ -411,7 +411,7 @@ impl Compiler {
                 marks: Default::default(),
                 anonymous: false,
                 name: ran_var.clone(),
-                expr: Expr::Literal(Value::FALSE),
+                expr: Expr::Literal(crate::ast::Literal::from(Value::FALSE)),
                 type_constraint: None,
                 is_state: false,
                 is_our: false,
@@ -430,7 +430,7 @@ impl Compiler {
                 marks: Default::default(),
                 anonymous: false,
                 name: result_var,
-                expr: Expr::Literal(Value::NIL),
+                expr: Expr::Literal(crate::ast::Literal::from(Value::NIL)),
                 type_constraint: None,
                 is_state: false,
                 is_our: false,
@@ -461,7 +461,7 @@ impl Compiler {
                 marks: Default::default(),
                 anonymous: false,
                 name: tmp.clone(),
-                expr: Expr::Literal(Value::NIL),
+                expr: Expr::Literal(crate::ast::Literal::from(Value::NIL)),
                 type_constraint: None,
                 is_state: false,
                 is_our: false,
@@ -480,7 +480,7 @@ impl Compiler {
                 marks: Default::default(),
                 anonymous: false,
                 name: last_topic_var,
-                expr: Expr::Literal(Value::NIL),
+                expr: Expr::Literal(crate::ast::Literal::from(Value::NIL)),
                 type_constraint: None,
                 is_state: false,
                 is_our: false,
@@ -499,7 +499,7 @@ impl Compiler {
                 marks: Default::default(),
                 anonymous: false,
                 name: value_var,
-                expr: Expr::Literal(Value::NIL),
+                expr: Expr::Literal(crate::ast::Literal::from(Value::NIL)),
                 type_constraint: None,
                 is_state: false,
                 is_our: false,
@@ -518,7 +518,7 @@ impl Compiler {
                 marks: Default::default(),
                 anonymous: false,
                 name: post_topic_var,
-                expr: Expr::Literal(Value::NIL),
+                expr: Expr::Literal(crate::ast::Literal::from(Value::NIL)),
                 type_constraint: None,
                 is_state: false,
                 is_our: false,
@@ -536,7 +536,7 @@ impl Compiler {
         let mut loop_body = Vec::new();
         loop_body.push(Stmt::Assign {
             name: ran_var.clone(),
-            expr: Expr::Literal(Value::TRUE),
+            expr: Expr::Literal(crate::ast::Literal::from(Value::TRUE)),
             op: AssignOp::Assign,
             target_is_sigilless: false,
         });
@@ -603,7 +603,7 @@ impl Compiler {
         if !first_ph.is_empty() {
             let mut then_branch = vec![Stmt::Assign {
                 name: first_var.clone(),
-                expr: Expr::Literal(Value::FALSE),
+                expr: Expr::Literal(crate::ast::Literal::from(Value::FALSE)),
                 op: AssignOp::Assign,
                 target_is_sigilless: false,
             }];
@@ -624,7 +624,7 @@ impl Compiler {
                 marks: Default::default(),
                 anonymous: false,
                 name: var_name.clone(),
-                expr: Expr::Literal(Value::NIL),
+                expr: Expr::Literal(crate::ast::Literal::from(Value::NIL)),
                 type_constraint: None,
                 is_state: false,
                 is_our: false,
@@ -679,7 +679,7 @@ impl Compiler {
                         loop_body.push(last.clone());
                         loop_body.push(Stmt::Assign {
                             name: cap_var,
-                            expr: Expr::Literal(Value::TRUE),
+                            expr: Expr::Literal(crate::ast::Literal::from(Value::TRUE)),
                             op: AssignOp::Assign,
                             target_is_sigilless: false,
                         });
@@ -691,7 +691,7 @@ impl Compiler {
                         loop_body.push(last.clone());
                         // An aggregate target is a defined container, not a value to read back.
                         let value = if name.starts_with(['@', '%']) {
-                            Expr::Literal(Value::TRUE)
+                            Expr::Literal(crate::ast::Literal::from(Value::TRUE))
                         } else {
                             Expr::Var(name.clone())
                         };
@@ -706,7 +706,7 @@ impl Compiler {
                         loop_body.push(other.clone());
                         loop_body.push(Stmt::Assign {
                             name: cap_var,
-                            expr: Expr::Literal(Value::NIL),
+                            expr: Expr::Literal(crate::ast::Literal::from(Value::NIL)),
                             op: AssignOp::Assign,
                             target_is_sigilless: false,
                         });
@@ -715,7 +715,7 @@ impl Compiler {
             } else {
                 loop_body.push(Stmt::Assign {
                     name: cap_var,
-                    expr: Expr::Literal(Value::NIL),
+                    expr: Expr::Literal(crate::ast::Literal::from(Value::NIL)),
                     op: AssignOp::Assign,
                     target_is_sigilless: false,
                 });
@@ -744,7 +744,7 @@ impl Compiler {
         if !post_ph.is_empty() {
             let post_topic = post_topic_var
                 .map(Expr::Var)
-                .unwrap_or(Expr::Literal(Value::NIL));
+                .unwrap_or(Expr::Literal(crate::ast::Literal::from(Value::NIL)));
             let mut post_body = Vec::new();
             for s in post_ph.iter().rev() {
                 post_body.push(s.clone());

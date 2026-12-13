@@ -1638,7 +1638,7 @@ impl Interpreter {
         {
             let idx_val = match &index_expr {
                 Expr::Literal(v) => v.clone(),
-                Expr::Var(param) => match method_def
+                Expr::Var(param) => crate::ast::Literal::from(match method_def
                     .params
                     .iter()
                     .position(|p| p == param)
@@ -1646,8 +1646,8 @@ impl Interpreter {
                 {
                     Some(v) => v,
                     None => self.eval_block_value(&[Stmt::Expr(index_expr.clone())])?,
-                },
-                other => self.eval_block_value(&[Stmt::Expr(other.clone())])?,
+                }),
+                other => crate::ast::Literal::from(self.eval_block_value(&[Stmt::Expr(other.clone())])?),
             };
             return self.assign_rw_indexed_attr(
                 &attributes,
@@ -1655,7 +1655,7 @@ impl Interpreter {
                 target_id,
                 target_var,
                 "__mutsu_array_storage",
-                idx_val,
+                crate::value::Value::from(idx_val),
                 is_pos,
                 value,
             );
