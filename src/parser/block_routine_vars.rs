@@ -127,11 +127,12 @@ fn routine_decl_counts(body: &[Stmt]) -> HashMap<String, usize> {
     counts
 }
 
-/// Strip one leading sigil, so `$x` (stored `x`), `@a` and `&h` compare by
-/// their bare word.
+/// Strip a leading sigil and twigil, so `$x` (stored `x`), `@a`, `&h`, a
+/// sigilless `\a` and `$!x` compare by their bare word.
 // Cost: O(1).
 fn bare(name: &str) -> &str {
-    name.strip_prefix(['$', '@', '%', '&']).unwrap_or(name)
+    let name = name.strip_prefix(['$', '@', '%', '&', '\\']).unwrap_or(name);
+    name.strip_prefix(['!', '.', '^', ':', '?', '*', '=', '~']).unwrap_or(name)
 }
 
 /// The names the block's own statements declare (variables and types), by
@@ -142,14 +143,17 @@ struct BlockNames {
 }
 
 impl BlockNames {
-    // Cost: O(s), s = statements of `body` (not descending).
+    // Cost: O(n), n = size of `body` outside nested routines and closures.
     fn of(body: &[Stmt]) -> Self {
         let mut out = Self::default();
+        // Every variable the block declares at any depth (a binding group, a
+        // destructuring `my ($a, $b)`, a sigilless `my \a`, a loop
+        // parameter): more names only keep more routines in place.
+        let mut vars = HashSet::new();
+        crate::ast::collect_all_my_decl_names(body, &mut vars);
+        out.names.extend(vars.iter().map(|v| bare(v).to_string()));
         for stmt in body {
             match stmt {
-                Stmt::VarDecl { name, .. } => {
-                    out.names.insert(bare(name).to_string());
-                }
                 Stmt::ClassDecl { name, .. }
                 | Stmt::RoleDecl { name, .. }
                 | Stmt::SubsetDecl { name, .. } => {
@@ -227,8 +231,44 @@ enum Place {
     Here,
 }
 
+/// Whether the visited code runs anything at compile time (a `BEGIN` or
+/// `CHECK`, also in value position or a nested block): such code calls a
+/// routine of the block before any run of it assigned its `&name`.
+#[derive(Default)]
+struct CompileTimeCode {
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for CompileTimeCode {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if self.found {
+            return;
+        }
+        if matches!(
+            stmt,
+            Stmt::Phaser {
+                kind: crate::ast::PhaserKind::Begin | crate::ast::PhaserKind::Check,
+                ..
+            } | Stmt::BeginRan { .. }
+                | Stmt::BeginRanAtParse { .. }
+                | Stmt::BeginPrologueEnd
+        ) {
+            self.found = true;
+            return;
+        }
+        walk_stmt(self, stmt);
+    }
+}
+
 // Cost: O(r * s), r = candidate routines of the block, s = size of `body`.
 fn rewrite_block(body: &mut Vec<Stmt>) {
+    let mut compile_time = CompileTimeCode::default();
+    for stmt in body.iter() {
+        compile_time.visit_stmt(stmt);
+    }
+    if compile_time.found {
+        return;
+    }
     let counts = routine_decl_counts(body);
     let mut cands: Vec<(usize, String)> = body
         .iter()
