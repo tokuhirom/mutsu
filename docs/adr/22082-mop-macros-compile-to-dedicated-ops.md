@@ -152,7 +152,8 @@ The other name tests on main, and whether each goes or stays:
 | `methods_mut_dispatch.rs` (the pseudo-method list near the native skip) | goes | it exists for the quoted-call skip |
 | `methods_call_dispatch.rs` (the custom-HOW exclusion list) | macro names go | the plain call no longer reaches it; a quoted call asks the custom HOW like any method |
 | `find_method_intercept.rs` | goes | `.^find_method('WHAT')` finds the `Mu` row |
-| `vm_call_method_compiled_interpret.rs`, `vm_call_method_plain_lane.rs`, `vm_call_method_compiled_mut.rs`, `vm_hyper_method_ops.rs` (the "never a user method" name lists) | macro names go | only the plain call skipped the user method, and it is now the op |
+| `vm_call_method_compiled_interpret.rs`, `vm_call_method_plain_lane.rs`, `vm_call_method_compiled_mut.rs`, `vm_hyper_method_ops.rs` (the "never a user method" name lists) | macro names go | only the plain call skipped the user method, and it is now the op; `WHICH`/`WHY` stay in the carrier lists (ordinary methods with interpreter rows), and `compiled_mut` keeps `.VAR` as the variable container load |
+| `receiver_step.rs` (`general_entry_owns`' `Proxy` list), `hyper_seq.rs` (`ANSWERS_AS_ITSELF`) | stay | they say which `Mu` methods see the receiver itself (an unFETCHed `Proxy`, the `HyperSeq` rather than its `List`), which the dispatched forms still need |
 | `methods_mut_dispatch.rs` and `methods_call_dispatch.rs` (`VarRef` and by-name `.VAR`), `vm_call_site_ops.rs`, `vm_named_method_binding.rs` | stay for now | they are the variable-operand container load of D2, reached by the target name; they go when that load compiles to its own op |
 | `methods_call_dispatch.rs` (the `NQPMu` allow-list) | stays | it is the method set of one receiver type, not a macro test |
 | `boot_collection.rs`, `cstruct_layout.rs`, `native_methods/concurrency.rs`, `slang_activation.rs` | stay | these are how one receiver kind answers the question; the op asks them for that receiver |
