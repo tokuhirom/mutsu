@@ -53,13 +53,14 @@ impl Interpreter {
     #[inline(never)]
     fn positional_light_arity_error(
         &mut self,
+        site: &crate::runtime::call_site::CallSite,
         cf: &CompiledFunction,
         func_name: &str,
         args_base: usize,
         expected: usize,
         actual: usize,
-        too_many: bool,
     ) -> RuntimeError {
+        let too_many = actual > expected;
         // Several call sites pattern-match on these exact messages (the general
         // binder in `binding_signature.rs` produces the same two).
         let err = RuntimeError::new(format!(
@@ -68,7 +69,14 @@ impl Interpreter {
             if expected == 1 { "" } else { "s" },
         ));
         let args = self.stack[args_base..].to_vec();
-        self.enhance_binding_error_at_site(err, cf.package_sym(), func_name, &cf.param_defs, &args)
+        self.enhance_binding_error_at_site(
+            err,
+            site,
+            cf.package_sym(),
+            func_name,
+            &cf.param_defs,
+            &args,
+        )
     }
 
     /// The error for a positional-light parameter whose argument failed its
@@ -81,6 +89,7 @@ impl Interpreter {
     #[inline(never)]
     fn positional_light_type_error(
         &mut self,
+        site: &crate::runtime::call_site::CallSite,
         cf: &CompiledFunction,
         func_name: &str,
         args_base: usize,
@@ -91,7 +100,14 @@ impl Interpreter {
         let val = arg_binding_value(&self.stack[args_base + param_idx]).into_owned();
         let err = self.light_param_type_failure(pd, tc, &val, func_name);
         let args = self.stack[args_base..].to_vec();
-        self.enhance_binding_error_at_site(err, cf.package_sym(), func_name, &cf.param_defs, &args)
+        self.enhance_binding_error_at_site(
+            err,
+            site,
+            cf.package_sym(),
+            func_name,
+            &cf.param_defs,
+            &args,
+        )
     }
 
     pub(super) fn call_compiled_function_positional_light(
@@ -99,9 +115,9 @@ impl Interpreter {
         cf: &CompiledFunction,
         args: &[Value],
         compiled_fns: &CompiledFns,
-        func_name: &str,
-        func_name_sym: Symbol,
+        (func_name, func_name_sym): (&str, Symbol),
         caller_code: Option<&CompiledCode>,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         let args_base = self.stack.len();
         // Drop the synthetic callsite-line marker (see the `_at` form's
@@ -116,9 +132,9 @@ impl Interpreter {
             cf,
             args_base,
             compiled_fns,
-            func_name,
-            func_name_sym,
+            (func_name, func_name_sym),
             caller_code,
+            site,
         )
     }
 
@@ -137,17 +153,17 @@ impl Interpreter {
         cf: &CompiledFunction,
         args_base: usize,
         compiled_fns: &CompiledFns,
-        func_name: &str,
-        func_name_sym: Symbol,
+        (func_name, func_name_sym): (&str, Symbol),
         caller_code: Option<&CompiledCode>,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
-        self.call_compiled_function_positional_light_impl(
+        self.call_compiled_function_positional_light_impl::<false>(
+            site,
             cf,
             args_base,
             compiled_fns,
             (func_name, func_name_sym),
             caller_code,
-            false,
         )
     }
 
@@ -162,9 +178,9 @@ impl Interpreter {
         cf: &CompiledFunction,
         args: &[Value],
         compiled_fns: &CompiledFns,
-        func_name: &str,
-        func_name_sym: Symbol,
+        (func_name, func_name_sym): (&str, Symbol),
         caller_code: Option<&CompiledCode>,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         let args_base = self.stack.len();
         self.stack.extend(
@@ -172,19 +188,20 @@ impl Interpreter {
                 .filter(|v| !Self::is_callsite_line_marker(v))
                 .cloned(),
         );
-        self.call_compiled_function_positional_light_impl(
+        self.call_compiled_function_positional_light_impl::<true>(
+            site,
             cf,
             args_base,
             compiled_fns,
             (func_name, func_name_sym),
             caller_code,
-            true,
         )
     }
 
     // Cost: O(p) binds plus the body, p = parameters.
-    fn call_compiled_function_positional_light_impl(
+    fn call_compiled_function_positional_light_impl<const CONSTRAINTS_VERIFIED: bool>(
         &mut self,
+        site: &crate::runtime::call_site::CallSite,
         cf: &CompiledFunction,
         args_base: usize,
         compiled_fns: &CompiledFns,
@@ -199,20 +216,19 @@ impl Interpreter {
         // have already refused it via `positional_light_rw_args_admitted`
         // when `caller_code` is `None` (see `is_positional_light_call_eligible`).
         caller_code: Option<&CompiledCode>,
-        constraints_verified: bool,
     ) -> Result<Value, RuntimeError> {
         // ADR-0100: refuse the call while there is still stack left to raise
         // with, so deep recursion becomes a catchable exception instead of a
         // guard-page abort. Same boundary as this path's `Call` GC safepoint.
         crate::guard_native_stack!(
             self,
-            self.call_compiled_function_positional_light_impl(
+            self.call_compiled_function_positional_light_impl::<CONSTRAINTS_VERIFIED>(
+                site,
                 cf,
                 args_base,
                 compiled_fns,
                 (func_name, func_name_sym),
                 caller_code,
-                constraints_verified,
             )
         );
         // GC safepoint (§9.2a `call`): this fast path skips push_call_frame,
@@ -303,12 +319,12 @@ impl Interpreter {
             if too_many || actual_count < required_count {
                 self.current_unit = saved_unit;
                 let err = self.positional_light_arity_error(
+                    site,
                     cf,
                     func_name,
                     args_base,
                     positional_count,
                     actual_count,
-                    too_many,
                 );
                 self.stack.truncate(args_base);
                 // A slot-only parameter that was not mirrored into `env` is not recorded
@@ -461,7 +477,7 @@ impl Interpreter {
                 .push_frame(if params_fill_frame { 0 } else { num_locals });
         // ADR-20111: the site's result is an argument of the enclosing call,
         // so a parameter this body returns bare may owe its Scalar instead.
-        if self.static_call_args.owed_arg_result {
+        if site.static_args.owed_arg_result {
             self.locals
                 .owed_mut()
                 .owe_result_of(Arc::as_ptr(&cf.code) as usize);
@@ -666,7 +682,7 @@ impl Interpreter {
             }
             // A keyed stage program already checked this parameter
             // (ADR-18580 D2); a native `int` still goes through for its coercion.
-            if constraints_verified
+            if CONSTRAINTS_VERIFIED
                 && !cf.param_defs[param_idx]
                     .type_constraint
                     .as_deref()
@@ -848,7 +864,9 @@ impl Interpreter {
                             .with_parameter_object(pd, Some(&*self)),
                     }
                 }
-                None => self.positional_light_type_error(cf, func_name, args_base, param_idx, tc),
+                None => {
+                    self.positional_light_type_error(site, cf, func_name, args_base, param_idx, tc)
+                }
             };
             self.stack.truncate(args_base);
             self.pop_light_call_caller_frame(pushed_caller_frame);
@@ -857,10 +875,9 @@ impl Interpreter {
         // Whether the site reads the result only for its value, kept for
         // this call's routine frame (#20099). Read before the binding below,
         // which may run code (a `where` clause) that must not see it.
-        let value_only_result = self.static_call_args.value_only_result;
+        let value_only_result = site.static_args.value_only_result;
         // The binding is done: the call site's `static_arg_types` must not
         // reach a call the body makes through a route that publishes none.
-        self.static_call_args = crate::runtime::StaticCallSite::default();
         for (param_idx, slot) in param_slots.iter().enumerate() {
             let is_rw_param = cf.has_rw_positional_param
                 && param_idx < actual_count

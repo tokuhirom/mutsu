@@ -219,9 +219,12 @@ impl Interpreter {
         // A proto body is the operator's entry point, even when a multi
         // candidate matches. Its body may answer directly or dispatch through
         // {*} after doing its own work.
-        if let Some(result) =
-            self.vm_try_run_nontrivial_proto_body(op_name, args.clone(), &CompiledFns::default())
-        {
+        if let Some(result) = self.vm_try_run_nontrivial_proto_body(
+            op_name,
+            args.clone(),
+            &CompiledFns::default(),
+            &crate::runtime::call_site::CallSite::none(),
+        ) {
             return result.map(Some);
         }
         if let Some(def) = loan_env!(self, resolve_function_with_types(op_name, &args))
