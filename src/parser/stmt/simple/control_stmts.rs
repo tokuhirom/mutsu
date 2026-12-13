@@ -54,13 +54,13 @@ pub(crate) fn return_stmt(input: &str) -> PResult<'_, Stmt> {
             if is_stmt_modifier_keyword(after_close) {
                 return parse_statement_modifier(
                     after_close,
-                    Stmt::Return(Expr::Literal(crate::ast::Literal::from(Value::NIL))),
+                    Stmt::Return(Expr::Literal(crate::ast::Literal::NIL)),
                 );
             }
             let (after_close, _) = opt_char(after_close, ';');
             return Ok((
                 after_close,
-                Stmt::Return(Expr::Literal(crate::ast::Literal::from(Value::NIL))),
+                Stmt::Return(Expr::Literal(crate::ast::Literal::NIL)),
             ));
         }
     }
@@ -68,15 +68,12 @@ pub(crate) fn return_stmt(input: &str) -> PResult<'_, Stmt> {
     if is_stmt_modifier_keyword(rest) {
         return parse_statement_modifier(
             rest,
-            Stmt::Return(Expr::Literal(crate::ast::Literal::from(Value::NIL))),
+            Stmt::Return(Expr::Literal(crate::ast::Literal::NIL)),
         );
     }
     if rest.starts_with(';') || rest.is_empty() || rest.starts_with('}') {
         let (rest, _) = opt_char(rest, ';');
-        return Ok((
-            rest,
-            Stmt::Return(Expr::Literal(crate::ast::Literal::from(Value::NIL))),
-        ));
+        return Ok((rest, Stmt::Return(Expr::Literal(crate::ast::Literal::NIL))));
     }
     // Parse the return value at a precedence that stops before the loose
     // word-logicals (`and`/`or`/`andthen`/...): they are looser than `return`, so
@@ -251,7 +248,7 @@ pub(crate) fn goto_stmt(input: &str) -> PResult<'_, Stmt> {
     if let Ok((r, label)) = ident(rest) {
         return parse_statement_modifier(
             r,
-            Stmt::Goto(Expr::Literal(crate::ast::Literal::from(Value::str(label)))),
+            Stmt::Goto(Expr::Literal(crate::ast::Literal::str(label))),
         );
     }
     let (rest, expr) = expression(rest)?;
@@ -368,7 +365,7 @@ pub(crate) fn die_stmt(input: &str) -> PResult<'_, Stmt> {
         if crate::parser::expr::starts_with_loose_word_logical(r) {
             let (r, _dead) = crate::parser::expr::word_logical_tail_pub(
                 r,
-                Expr::Literal(crate::ast::Literal::from(Value::NIL)),
+                Expr::Literal(crate::ast::Literal::NIL),
             )?;
             r
         } else {
@@ -1143,9 +1140,9 @@ pub(crate) fn known_call_stmt(input: &str) -> PResult<'_, Stmt> {
     if is_test_assertion_callable(&name) {
         args.push(crate::ast::CallArg::Named {
             name: "__mutsu_test_callsite_line".to_string(),
-            value: Some(Expr::Literal(crate::ast::Literal::from(Value::int(
+            value: Some(Expr::Literal(crate::ast::Literal::int(
                 crate::parser::primary::current_line_number(input),
-            )))),
+            ))),
             form: Default::default(),
         });
     }

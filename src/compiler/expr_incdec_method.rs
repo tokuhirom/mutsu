@@ -100,7 +100,7 @@ impl Compiler {
     ) {
         let assign_expr = crate::lvalue_call::assign_method(
             target,
-            Expr::Literal(crate::ast::Literal::from(Value::str(name.resolve()))),
+            Expr::Literal(crate::ast::Literal::str(name.resolve())),
             args.to_vec(),
             Expr::Var(value_name.to_string()),
             crate::lvalue_call::AssignMethodHints {

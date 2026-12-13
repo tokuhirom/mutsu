@@ -294,7 +294,7 @@ fn rewrite_placeholder_block(stmt: Stmt, value: &Expr) -> Stmt {
             expr: if idx == 0 {
                 value.clone()
             } else {
-                Expr::Literal(crate::ast::Literal::from(Value::NIL))
+                Expr::Literal(crate::ast::Literal::NIL)
             },
             type_constraint: None,
             is_state: false,

@@ -70,9 +70,7 @@ fn view_right(
         return None;
     };
     let pair = Expr::Binary {
-        left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str_from(
-            "value",
-        )))),
+        left: Box::new(Expr::Literal(crate::ast::Literal::str_from("value"))),
         op: TokenKind::FatArrow,
         right: value.clone(),
         form: BinaryForm::ColonPairValue,

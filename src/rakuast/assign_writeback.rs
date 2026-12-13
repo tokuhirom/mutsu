@@ -7,7 +7,6 @@ use super::assign_target::assign_to_target_expr;
 use crate::ast::Expr;
 use crate::parser::wrap_finished_expr;
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 pub(crate) fn method_lvalue_assign_expr(
     target: Expr,
@@ -99,7 +98,7 @@ pub(crate) fn method_lvalue_call(
 ) -> Expr {
     crate::lvalue_call::assign_method(
         target,
-        Expr::Literal(crate::ast::Literal::from(Value::str(method_name))),
+        Expr::Literal(crate::ast::Literal::str(method_name)),
         method_args,
         value,
         crate::lvalue_call::AssignMethodHints {
@@ -196,9 +195,7 @@ pub(crate) fn dynamic_method_lvalue_assign_expr(
     };
     let name_expr = if modifier == Some('!') {
         Expr::Binary {
-            left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str_from(
-                "!",
-            )))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::str_from("!"))),
             op: crate::token_kind::TokenKind::Tilde,
             right: Box::new(name_expr),
             form: Default::default(),

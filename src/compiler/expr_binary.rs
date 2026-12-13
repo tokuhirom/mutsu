@@ -189,7 +189,7 @@ impl Compiler {
             // for pair keys (`@a[0] = k => 1`).
             let key = match value.as_ref() {
                 Expr::BareWord(name) if !name.contains("::") => {
-                    Expr::Literal(crate::ast::Literal::from(Value::str(name.clone())))
+                    Expr::Literal(crate::ast::Literal::str(name.clone()))
                 }
                 other => other.clone(),
             };

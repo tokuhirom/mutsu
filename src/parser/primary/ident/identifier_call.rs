@@ -444,13 +444,11 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
     let mut args = vec![target];
     if !dist_selectors.is_empty() {
         args.push(Expr::Binary {
-            left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+            left: Box::new(Expr::Literal(crate::ast::Literal::str(
                 "__mutsu_require_dist_selectors".to_string(),
-            )))),
+            ))),
             op: crate::token_kind::TokenKind::FatArrow,
-            right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-                dist_selectors,
-            )))),
+            right: Box::new(Expr::Literal(crate::ast::Literal::str(dist_selectors))),
             form: Default::default(),
         });
     }
@@ -486,9 +484,9 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
         let (r, _) = ws(r)?;
         let (r, _) = parse_char(r, ')')?;
         args.push(Expr::Binary {
-            left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+            left: Box::new(Expr::Literal(crate::ast::Literal::str(
                 "__mutsu_require_file".to_string(),
-            )))),
+            ))),
             op: crate::token_kind::TokenKind::FatArrow,
             right: Box::new(file_expr),
             form: Default::default(),
@@ -535,9 +533,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         let (rest, _) = parse_char(rest, ')')?;
         let key = key_expr.clone();
         let combined = Expr::Binary {
-            left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-                format!("{head}::"),
-            )))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::str(format!("{head}::")))),
             op: crate::token_kind::TokenKind::Tilde,
             right: Box::new(key_expr),
             form: Default::default(),
@@ -672,7 +668,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             return Ok((
                 r2,
                 Expr::Binary {
-                    left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(name)))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
                     op: crate::token_kind::TokenKind::FatArrow,
                     right: Box::new(value),
                     form: Default::default(),
@@ -1853,9 +1849,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                         &after_bracket[end + '»'.len_utf8()..],
                         Expr::Index {
                             target: Box::new(Expr::PseudoStash(stash_name)),
-                            index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-                                symbol,
-                            )))),
+                            index: Box::new(Expr::Literal(crate::ast::Literal::str(symbol))),
                             is_positional: false,
                             spelling: Default::default(),
                         },
@@ -2139,7 +2133,7 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         return Ok((
             r2,
             Expr::Binary {
-                left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(name)))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
                 op: crate::token_kind::TokenKind::FatArrow,
                 right: Box::new(value),
                 form: Default::default(),
@@ -2960,8 +2954,8 @@ fn slip_arg_count(slip: Expr) -> Expr {
 }
 
 fn reject_slipped_args(name: &str) -> Stmt {
-    Stmt::Die(Expr::Literal(crate::ast::Literal::from(Value::str(
-        format!("Cannot resolve caller {name}: too many positionals passed"),
+    Stmt::Die(Expr::Literal(crate::ast::Literal::str(format!(
+        "Cannot resolve caller {name}: too many positionals passed"
     ))))
 }
 
@@ -2998,9 +2992,7 @@ fn pseudo_stash_member(name: &str) -> Option<Expr> {
     }
     Some(Expr::Index {
         target: Box::new(Expr::PseudoStash(format!("{package}::"))),
-        index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-            member.to_string(),
-        )))),
+        index: Box::new(Expr::Literal(crate::ast::Literal::str(member.to_string()))),
         is_positional: false,
         spelling: Default::default(),
     })
@@ -3015,11 +3007,11 @@ fn stash_angle_index(symbol: &str) -> Expr {
         Expr::ArrayLiteral(
             words
                 .into_iter()
-                .map(|w| Expr::Literal(crate::ast::Literal::from(Value::str(w.to_string()))))
+                .map(|w| Expr::Literal(crate::ast::Literal::str(w.to_string())))
                 .collect(),
         )
     } else {
-        Expr::Literal(crate::ast::Literal::from(Value::str(symbol.to_string())))
+        Expr::Literal(crate::ast::Literal::str(symbol.to_string()))
     }
 }
 

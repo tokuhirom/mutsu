@@ -1,7 +1,6 @@
 //! Named destructuring (`my (:$a, :@b) := %h`): bind from a hash.
 
 use crate::ast::{Expr, SignatureDecl, Stmt};
-use crate::value::Value;
 
 /// Expand the named part of a signature declaration through ordinary bytecode
 /// declarations. Parsing and RakuAST lowering share this implementation.
@@ -48,9 +47,9 @@ pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
         };
         let index_expr = Expr::Index {
             target: Box::new(Expr::HashVar(hash_bare.clone())),
-            index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+            index: Box::new(Expr::Literal(crate::ast::Literal::str(
                 bare_name.to_string(),
-            )))),
+            ))),
             is_positional: false,
             spelling: Default::default(),
         };

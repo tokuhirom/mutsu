@@ -109,9 +109,7 @@ impl Compiler {
                 let lookup = Expr::MethodCall {
                     target: Box::new(Expr::Var("?CLASS".to_string())),
                     name: crate::symbol::Symbol::intern("lookup"),
-                    args: vec![Expr::Literal(crate::ast::Literal::from(Value::str(
-                        name.resolve(),
-                    )))],
+                    args: vec![Expr::Literal(crate::ast::Literal::str(name.resolve()))],
                     modifier: Some('^'),
                     quoted: false,
                     sugar: false,

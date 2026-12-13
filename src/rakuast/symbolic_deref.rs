@@ -220,8 +220,8 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr
         let expr = tail.into_iter().fold(expr, |name, segment| Expr::Binary {
             left: Box::new(name),
             op: crate::token_kind::TokenKind::Tilde,
-            right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-                format!("::{segment}"),
+            right: Box::new(Expr::Literal(crate::ast::Literal::str(format!(
+                "::{segment}"
             )))),
             form: Default::default(),
         });
@@ -351,8 +351,8 @@ pub(super) fn lower_package_indirect(
     Some(lower_expr(names, key).map(|key| Expr::SymbolicDeref {
         sigil: String::new(),
         expr: Box::new(Expr::Binary {
-            left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-                format!("{package}::"),
+            left: Box::new(Expr::Literal(crate::ast::Literal::str(format!(
+                "{package}::"
             )))),
             op: crate::token_kind::TokenKind::Tilde,
             right: Box::new(key),

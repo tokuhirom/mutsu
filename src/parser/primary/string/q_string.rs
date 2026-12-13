@@ -188,11 +188,7 @@ fn apply_plain_post_processing<'a>(
                     .collect()
             } else {
                 s.split_whitespace()
-                    .map(|w| {
-                        WordItem::Expr(Expr::Literal(crate::ast::Literal::from(literal_str(
-                            w.to_string(),
-                        ))))
-                    })
+                    .map(|w| WordItem::Expr(Expr::Literal(literal_str(w.to_string()))))
                     .collect()
             };
             return Ok((after, word_quote_node(flags, &s, words)));
@@ -328,7 +324,7 @@ pub(crate) fn q_string(input: &str) -> PResult<'_, Expr> {
         && !flags.full_backslash()
     {
         let processed = process_q_escapes(content, delim_char);
-        let expr = Expr::Literal(crate::ast::Literal::from(literal_str(processed)));
+        let expr = Expr::Literal(literal_str(processed));
         return apply_post_processing(rest, expr, &flags);
     }
 
@@ -418,7 +414,7 @@ pub(crate) fn make_q_content_expr(
                 s.push(c);
             }
         }
-        Ok(Expr::Literal(crate::ast::Literal::from(literal_str(s))))
+        Ok(Expr::Literal(literal_str(s)))
     }
 }
 

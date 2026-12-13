@@ -58,12 +58,12 @@ impl Compiler {
                 name: Symbol::intern("__mutsu_temp_method_save"),
                 args: vec![
                     invocant.clone(),
-                    Expr::Literal(crate::ast::Literal::from(Value::str(method_name.clone()))),
+                    Expr::Literal(crate::ast::Literal::str(method_name.clone())),
                     Expr::ArrayLiteral(method_args.clone()),
                     Expr::Literal(if is_let {
-                        crate::ast::Literal::from(Value::FALSE)
+                        crate::ast::Literal::FALSE
                     } else {
-                        crate::ast::Literal::from(Value::TRUE)
+                        crate::ast::Literal::TRUE
                     }),
                 ],
                 listop: false,
@@ -93,7 +93,7 @@ impl Compiler {
         };
         let assign_expr = crate::lvalue_call::assign_method(
             invocant,
-            Expr::Literal(crate::ast::Literal::from(Value::str(method_name.clone()))),
+            Expr::Literal(crate::ast::Literal::str(method_name.clone())),
             method_args.clone(),
             value,
             crate::lvalue_call::AssignMethodHints {

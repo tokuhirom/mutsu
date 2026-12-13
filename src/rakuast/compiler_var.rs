@@ -101,7 +101,7 @@ pub(super) fn lower(node: &RakuAstNode) -> Result<Expr, RuntimeError> {
                 return Err(super::lower::unsupported(node));
             };
             match name.strip_prefix('$') {
-                Some("?TABSTOP") => Expr::Literal(crate::ast::Literal::from(Value::int(8))),
+                Some("?TABSTOP") => Expr::Literal(crate::ast::Literal::int(8)),
                 Some(bare) if bare.starts_with('?') => Expr::Var(bare.to_string()),
                 _ => return Err(super::lower::unsupported(node)),
             }

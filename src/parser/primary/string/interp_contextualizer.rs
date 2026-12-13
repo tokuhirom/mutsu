@@ -48,9 +48,7 @@ where
         return None;
     }
     if !current.is_empty() {
-        parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
-            std::mem::take(current),
-        ))));
+        parts.push(Expr::Literal(literal_str(std::mem::take(current))));
     }
     parts.push(expr);
     Some(remainder)

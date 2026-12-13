@@ -240,7 +240,7 @@ mod param_fill_tests {
     fn only_constant_shapes_get_a_fill() {
         // A literal default: the constant itself.
         let mut pd = param("$y");
-        pd.default = Some(Expr::Literal(crate::ast::Literal::from(Value::int(5))));
+        pd.default = Some(Expr::Literal(crate::ast::Literal::int(5)));
         assert_eq!(
             CompiledFunction::const_fill_for_param(&pd),
             Some(Value::int(5))
@@ -253,7 +253,7 @@ mod param_fill_tests {
 
         // `Nil` and a type object are constants too.
         let mut pd = param("$y");
-        pd.default = Some(Expr::Literal(crate::ast::Literal::from(Value::NIL)));
+        pd.default = Some(Expr::Literal(crate::ast::Literal::NIL));
         assert_eq!(
             CompiledFunction::const_fill_for_param(&pd),
             Some(Value::NIL)
@@ -302,7 +302,7 @@ mod param_fill_tests {
 
         // A `where` is enforced against the bound value by the general binder.
         let mut pd = param("$y");
-        pd.default = Some(Expr::Literal(crate::ast::Literal::from(Value::int(5))));
+        pd.default = Some(Expr::Literal(crate::ast::Literal::int(5)));
         pd.where_constraint = Some(Box::new(Expr::Literal(crate::ast::Literal::from(
             Value::TRUE,
         ))));
@@ -310,7 +310,7 @@ mod param_fill_tests {
 
         // A trait (`is copy`, `is rw`) changes what binding means.
         let mut pd = param("$y");
-        pd.default = Some(Expr::Literal(crate::ast::Literal::from(Value::int(5))));
+        pd.default = Some(Expr::Literal(crate::ast::Literal::int(5)));
         pd.traits = vec!["copy".to_string()];
         assert!(CompiledFunction::const_fill_for_param(&pd).is_none());
 
@@ -323,15 +323,13 @@ mod param_fill_tests {
         // routine on the general binder, which reports the mismatch.
         let mut pd = param("$y");
         pd.type_constraint = Some("Int".to_string());
-        pd.default = Some(Expr::Literal(crate::ast::Literal::from(Value::str(
-            "no".to_string(),
-        ))));
+        pd.default = Some(Expr::Literal(crate::ast::Literal::str("no".to_string())));
         assert!(CompiledFunction::const_fill_for_param(&pd).is_none());
 
         // ...and one that does satisfy it is admitted.
         let mut pd = param("$y");
         pd.type_constraint = Some("Int".to_string());
-        pd.default = Some(Expr::Literal(crate::ast::Literal::from(Value::int(5))));
+        pd.default = Some(Expr::Literal(crate::ast::Literal::int(5)));
         assert!(CompiledFunction::const_fill_for_param(&pd).is_some());
     }
 
@@ -349,7 +347,7 @@ mod param_fill_tests {
 
         let opt = |name: &str| {
             let mut pd = param(name);
-            pd.default = Some(Expr::Literal(crate::ast::Literal::from(Value::int(1))));
+            pd.default = Some(Expr::Literal(crate::ast::Literal::int(1)));
             pd
         };
         let nonconst = |name: &str| {

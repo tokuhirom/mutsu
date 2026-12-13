@@ -340,9 +340,7 @@ pub(crate) fn spelled_subscript_index_expr(content: &str, delimiter: char) -> Ex
         Ok(items) => {
             crate::rakuast::word_list_expr(items, true, quotewords_source(content, Some(delimiter)))
         }
-        Err(_) => Expr::Literal(crate::ast::Literal::from(crate::value::Value::str(
-            content.to_string(),
-        ))),
+        Err(_) => Expr::Literal(crate::ast::Literal::str(content.to_string())),
     }
 }
 

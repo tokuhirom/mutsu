@@ -129,7 +129,7 @@ pub(crate) fn build_compound_assign_target_expr(target: Expr, op_name: &str, val
             let index = args
                 .into_iter()
                 .next()
-                .unwrap_or(Expr::Literal(crate::ast::Literal::from(Value::NIL)));
+                .unwrap_or(Expr::Literal(crate::ast::Literal::NIL));
             build_compound_assign_target_expr(
                 Expr::Index {
                     target,
@@ -193,9 +193,7 @@ pub(crate) fn single_target_list_lvalue_expr(items: Vec<Expr>, rhs: Expr) -> Opt
     // see the matching comment in `single_target_list_lvalue_stmt`.
     let extracted_rhs = Expr::Index {
         target: Box::new(rhs.clone()),
-        index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(
-            pos as i64,
-        )))),
+        index: Box::new(Expr::Literal(crate::ast::Literal::int(pos as i64))),
         is_positional: true,
         spelling: Default::default(),
     };
@@ -210,9 +208,7 @@ pub(crate) fn single_target_list_lvalue_expr(items: Vec<Expr>, rhs: Expr) -> Opt
                 Expr::MethodCall {
                     target: Box::new(rhs),
                     name: Symbol::intern("skip"),
-                    args: vec![Expr::Literal(crate::ast::Literal::from(Value::int(
-                        pos as i64,
-                    )))],
+                    args: vec![Expr::Literal(crate::ast::Literal::int(pos as i64))],
                     modifier: None,
                     quoted: false,
                     sugar: false,
@@ -225,7 +221,7 @@ pub(crate) fn single_target_list_lvalue_expr(items: Vec<Expr>, rhs: Expr) -> Opt
                 expr: Box::new(Expr::Call {
                     name: Symbol::intern("__mutsu_star_lvalue_rhs"),
                     args: vec![
-                        Expr::Literal(crate::ast::Literal::from(Value::str(format!("@{}", name)))),
+                        Expr::Literal(crate::ast::Literal::str(format!("@{}", name))),
                         array_rhs,
                     ],
                     listop: false,

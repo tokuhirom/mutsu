@@ -16,7 +16,6 @@ use crate::parser::PError;
 use crate::rakuast::method_lvalue_roundtrip_assign_expr;
 use crate::symbol::Symbol;
 use crate::token_kind::{MetaAssignIdentity, TokenKind};
-use crate::value::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The counter behind every compiler temporary (`__mutsu_tmp_idx_N`) a

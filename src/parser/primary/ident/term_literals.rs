@@ -60,9 +60,7 @@ pub(crate) fn class_literal(input: &str) -> PResult<'_, Expr> {
                 &after_bracket[end + 1..],
                 Expr::Index {
                     target: Box::new(Expr::PseudoStash("::".to_string())),
-                    index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-                        symbol.to_string(),
-                    )))),
+                    index: Box::new(Expr::Literal(crate::ast::Literal::str(symbol.to_string()))),
                     is_positional: false,
                     spelling: Default::default(),
                 },
@@ -177,16 +175,11 @@ pub(crate) fn class_literal(input: &str) -> PResult<'_, Expr> {
                 Expr::Binary {
                     left: Box::new(prev),
                     op: crate::token_kind::TokenKind::Tilde,
-                    right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-                        "::".to_string(),
-                    )))),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::str("::".to_string()))),
                     form: Default::default(),
                 }
             } else {
-                Expr::Literal(crate::ast::Literal::from(Value::str(format!(
-                    "{}::",
-                    full_name
-                ))))
+                Expr::Literal(crate::ast::Literal::str(format!("{}::", full_name)))
             };
             dynamic_expr = Some(Expr::Binary {
                 left: Box::new(base),
@@ -198,15 +191,13 @@ pub(crate) fn class_literal(input: &str) -> PResult<'_, Expr> {
         } else if let Ok((r2, part)) = crate::parser::stmt::ident_pub(r2) {
             if let Some(ref mut dyn_expr) = dynamic_expr {
                 // Append static segment to the dynamic expression
-                let old = std::mem::replace(
-                    dyn_expr,
-                    Expr::Literal(crate::ast::Literal::from(Value::NIL)),
-                );
+                let old = std::mem::replace(dyn_expr, Expr::Literal(crate::ast::Literal::NIL));
                 *dyn_expr = Expr::Binary {
                     left: Box::new(old),
                     op: crate::token_kind::TokenKind::Tilde,
-                    right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
-                        format!("::{}", part),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::str(format!(
+                        "::{}",
+                        part
                     )))),
                     form: Default::default(),
                 };
@@ -500,7 +491,7 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
     if input.starts_with('\u{221E}') {
         return Ok((
             &input['\u{221E}'.len_utf8()..],
-            Expr::Literal(crate::ast::Literal::from(Value::num(f64::INFINITY))),
+            Expr::Literal(crate::ast::Literal::num(f64::INFINITY)),
         ));
     }
     if let Ok(r) = try_kw("-Inf", Value::num(f64::NEG_INFINITY)) {

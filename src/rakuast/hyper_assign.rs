@@ -170,7 +170,7 @@ fn hyper_assign_shape(target: &Expr) -> Expr {
         Expr::ArrayLiteral(items) => {
             Expr::ArrayLiteral(items.iter().map(hyper_assign_shape).collect())
         }
-        Expr::DoStmt(_) => Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL)),
+        Expr::DoStmt(_) => Expr::Literal(crate::ast::Literal::NIL),
         other => other.clone(),
     }
 }

@@ -742,7 +742,7 @@ impl Compiler {
         {
             self.compile_expr(&Expr::Index {
                 target: Box::new(Expr::Var("/".to_string())),
-                index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(n)))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::int(n))),
                 is_positional: true,
                 spelling: Default::default(),
             });

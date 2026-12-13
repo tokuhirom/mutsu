@@ -79,10 +79,7 @@ pub(crate) fn expand_with_rhs(
     }
     Ok(match &decl.init {
         Some(init) => expand_assigned(decl, init),
-        None => (
-            expand_bare(decl),
-            Expr::Literal(crate::ast::Literal::from(Value::NIL)),
-        ),
+        None => (expand_bare(decl), Expr::Literal(crate::ast::Literal::NIL)),
     })
 }
 
@@ -290,16 +287,14 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
             } else if is_hash {
                 Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer)
             } else {
-                Expr::Literal(crate::ast::Literal::from(Value::NIL))
+                Expr::Literal(crate::ast::Literal::NIL)
             }
         } else if dvar.is_slurpy || is_implicit_slurpy {
             slurped_parents.push(parent.to_vec());
             Expr::Index {
                 target: Box::new(staged_container(&array_bare, parent)),
                 index: Box::new(Expr::Binary {
-                    left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(
-                        position as i64,
-                    )))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::int(position as i64))),
                     op: TokenKind::DotDot,
                     right: Box::new(Expr::Whatever),
                     form: Default::default(),
