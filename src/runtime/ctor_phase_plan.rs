@@ -15,6 +15,10 @@ pub(crate) enum PhaseFail {
     BuildFailure,
 }
 
+/// A hook run before each construction-phase step (the deferred attribute
+/// initializers of `attr_build_interleave`).
+pub(crate) type BeforeStep<'a> = &'a mut dyn FnMut(&mut Interpreter) -> Result<(), RuntimeError>;
+
 /// The `.new` BUILD phase's `(role, class)` fail modes. Historical asymmetry
 /// preserved: a role-submethod `fail` propagates as an error, a class-step
 /// `fail` becomes the `Failure` `.new` returns.
@@ -248,7 +252,7 @@ impl Interpreter {
         args: &[Value],
         method_name: &'static str,
         (role_fail, class_fail): (PhaseFail, PhaseFail),
-        mut before_step: Option<&mut dyn FnMut(&mut Interpreter) -> Result<(), RuntimeError>>,
+        mut before_step: Option<BeforeStep<'_>>,
     ) -> Result<Result<(), Value>, RuntimeError> {
         crate::alloc_scope!("phase-steps");
         let Some(cell) = Self::self_instance_attrs(inv) else {

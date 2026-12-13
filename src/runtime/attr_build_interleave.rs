@@ -76,18 +76,16 @@ impl Interpreter {
         let attrs = class_attrs
             .iter()
             .map(|attr| {
+                // The most-derived declaring class: the first in MRO order.
                 mro.iter()
-                    .rev()
-                    .enumerate()
-                    .filter(|(_, c)| {
+                    .position(|c| {
                         registry.classes.get(c.as_str()).is_some_and(|def| {
                             def.attributes
                                 .iter()
                                 .any(|a| a.name == attr.name && a.sigil == attr.sigil)
                         })
                     })
-                    .last()
-                    .map_or(u32::MAX, |(i, _)| i as u32)
+                    .map_or(u32::MAX, |i| (mro.len() - 1 - i) as u32)
             })
             .collect();
         BuildLevels { steps, attrs }
