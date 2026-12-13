@@ -1343,6 +1343,23 @@ impl Interpreter {
             // stored under (the qualified/lexical-mangled `storage_name`,
             // NOT the source-level bare `name`) for `PushLastRegisteredClass`
             // to consume — see `Interpreter::last_registered_class_key`.
+            // The name as written, when the enclosing package qualified it
+            // (by the compiler, `source_compound_name`, or here).
+            let written = source_compound_name
+                .as_deref()
+                .or(nested_compound.then_some(resolved_name.as_str()));
+            if !*is_lexical {
+                match written {
+                    Some(written) => self.install_into_outer_package(written, &qualified_name),
+                    None => {
+                        if let Some(parent) =
+                            crate::qualified::package_parent(Symbol::intern(&qualified_name))
+                        {
+                            self.declare_intermediate_packages(parent);
+                        }
+                    }
+                }
+            }
             self.record_module_owned_type(&storage_name);
             self.types.last_registered_class_key = Some(storage_name.clone());
 
