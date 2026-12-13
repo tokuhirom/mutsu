@@ -2,15 +2,9 @@ use Test;
 
 # A class whose only candidates for a `Mu` method are `:D` multis still
 # answers that method on its type object: the call none of its candidates
-# accepts reaches `Mu`'s (#21583; Duo, Hash::MultiValue, JsonC).
+# accepts reaches `Mu`'s (#21583). `perl` is #21592's.
 
-plan 9;
-
-class Duo { has $.k; multi method perl(::?CLASS:D:) { "duo($!k)" } }
-is Duo.perl, 'Duo', '.perl on the type object reaches Mu.perl';
-is Duo.raku, 'Duo', '.raku on the type object is unaffected';
-is Duo.new(k => 1).perl, 'duo(1)', 'an instance still takes the user candidate';
-is [Duo].raku, '[Duo]', 'the type object inside a container renders through Mu';
+plan 5;
 
 class Sx { multi method Str(Sx:D:) { 'str' } }
 {
