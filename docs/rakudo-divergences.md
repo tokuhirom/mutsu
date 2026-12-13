@@ -746,32 +746,30 @@ the native attribute case differs. Both agree that the attribute is an
   [#21420](https://github.com/tokuhirom/mutsu/pull/21420),
   `t/oo/attribute/attribute-int-array-initializer.t`.
 
-### C23. An `@`/`%` a BEGIN-time closure captured is shared from the first entry
+### C23. An `@`/`%` whose static container was stored into and emptied again is not shared
 
-When a closure made in a nested `BEGIN` captures an `@`/`%` of the scope and the `BEGIN` itself
-does not touch the variable, rakudo gives the scope's first entry a clone of the static container
-if that entry touches the variable before the closure runs. Every later entry, and every entry
-when the `BEGIN` touches the variable itself, gets the static container. mutsu binds every entry,
-the first included, to the static container (#10333), which the closure holds too.
+An `@`/`%` that a nested `BEGIN` gave a static cell starts each entry of its scope with a fresh
+container, and binds the static container at its first touch once something has stored into the
+static container (ADR-21236 amendment 2). rakudo decides by whether the static container has
+*ever* been stored into, and mutsu decides by whether it holds an element *now*. So the two differ
+when every stored element was removed again before an entry's first touch:
 
 ```raku
-my $c;
-{ my @w; BEGIN { $c = { @w.push(5) } }; say @w; $c(); say @w }
+sub f { my @w; BEGIN { @w.push(1); @w.shift }; @w.push(2); say @w.raku }; f() for 1..3
 ```
 
-- raku: `[]` then `[]`.
-- mutsu (after the ADR-21236 implementation): `[]` then `[5]`.
+- raku: `[2]`, `[2, 2]`, `[2, 2, 2]`.
+- mutsu: `[2]`, `[2]`, `[2]`.
 
-The first entry's writes stay in the static container, so in a loop every iteration differs
-(`for 1..3 { my @w; BEGIN { $c = { @w.push(5) } }; print @w.raku; $c(); @w.push(1); say @w.raku }`:
-raku `[][1] / [5][5, 5, 1] / ...`, mutsu `[][5, 1] / [5, 1][5, 1, 5, 1] / ...`), while a sub
-whose first call does not write differs only in that call (`[][]` against `[][5]`).
+A direct `@w.STORE(...)` call on an entry that shares the static container also gives the entry
+its own storage in rakudo, so the static container and a BEGIN-time closure keep theirs. On mutsu
+it stores into the shared container. A plain assignment `@w = ...`, `.=` and a list assignment
+detach on mutsu too.
 
-- Reason: the prologue cannot yet tell a `BEGIN` that only made a closure from one that touched
-  the variable (ADR-21236 amendment, Alternatives); one rule for every entry keeps the sharing
-  that `my @a; BEGIN @a.push(1)` relies on. To be removed when the first-entry clone lands.
+- Reason: mutsu's `Array`/`Hash` values keep no record of a past store, and adding one to every
+  container for these shapes is not worth its cost (ADR-21236 amendment 2, "Remaining divergence").
 - Refs: [ADR-21236](adr/21236-lazy-vivification-of-a-scope-variable-from-its-static-cell.md)
-  (amendment 2026-12-13), [#21236](https://github.com/tokuhirom/mutsu/issues/21236), [#21798](https://github.com/tokuhirom/mutsu/issues/21798),
+  (amendment 2), [#21798](https://github.com/tokuhirom/mutsu/issues/21798),
   [#10333](https://github.com/tokuhirom/mutsu/issues/10333).
 
 ## D. Implementation identity
@@ -974,6 +972,7 @@ failure shapes are in `ecosystem/accepted-divergences.toml`
 | Rakudo::Options `t/02-with` | `MVM_SPESH_LOG` (D1) | [#16953](https://github.com/tokuhirom/mutsu/issues/16953) |
 | Rakudo::Perl6::Tracer `t/01-shebang`, `t/02-routines` | rakudo's compiler grammar `Perl6::Grammar:from<NQP>` | [#21952](https://github.com/tokuhirom/mutsu/issues/21952) |
 | SOAP::Client `t/05-simple-service`, URI::FetchFile `t/060-http-useragent` | bundled module runs its real flow (D2) | [#15525](https://github.com/tokuhirom/mutsu/issues/15525) |
+| Trait::Traced `t/04-variables` (`&` declarations) | rakudo's `Scalar.$!descriptor` / `ContainerDescriptor` internals | [#21871](https://github.com/tokuhirom/mutsu/issues/21871) |
 
 A related policy, which is not a behaviour divergence: a distribution that does
 not work on rakudo's RakuAST frontend (legacy `$*W` / QAST slangs) does not have

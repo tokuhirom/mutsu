@@ -7489,6 +7489,10 @@ const LOCAL_READ_PLAIN_AGGREGATE: u8 = 2;
 const LOCAL_READ_PLAIN_USER_ARRAY: u8 = 3;
 /// The `%` twin of [`LOCAL_READ_PLAIN_USER_ARRAY`].
 const LOCAL_READ_PLAIN_USER_HASH: u8 = 4;
+/// A plain scalar that is also a sigilless parameter sharing its name with a
+/// captured outer lexical (forced free var): `local_read_plain`, but not
+/// `local_read_front_plain`, since `GetLocal` reads such a slot deitemized.
+const LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW: u8 = 5;
 
 #[derive(Debug, Clone)]
 pub(crate) struct CompiledCode {
@@ -8216,6 +8220,14 @@ pub(crate) struct CompiledCode {
     /// Empty for almost every chunk, so the call handlers' probe is one
     /// `is_empty` test.
     pub(crate) lexical_routines: Vec<FrameLexicalRef>,
+    /// Frame-lexical routines a mainline block declares (ADR-20766): each
+    /// `(name constant, routine)` pair is one block's binding of the name.
+    /// Unlike [`Self::lexical_routines`], whose entry covers the whole chunk,
+    /// this one covers only the call sites inside the declaring block: the
+    /// compiler gave those sites a name constant of their own
+    /// (`compiler::block_lexical_routines`), so a call of the same name
+    /// elsewhere in the chunk keeps resolving by name.
+    pub(crate) block_lexical_routines: Vec<(u32, FrameLexicalRef)>,
     /// Bare call names (`f(...)`) this chunk compiled as a call on the code
     /// variable `&f` because a `my &f` binding (or `&f` parameter) in scope
     /// shadows any routine of that name. A runtime path that compiles this
@@ -8959,9 +8971,13 @@ pub(crate) struct LocalSlotIndex {
 /// A plain user variable name (as opposed to an internal `__mutsu_*` key, a
 /// special like `$_`/`$!`/`$/`, or a twigil'd dynamic/attribute): the only kind
 /// whose in-block mutation a scope-isolating block (`"{ ... }"`) lets through.
+///
+/// The BEGIN prologue's lazy-vivification flag of a scope variable
+/// (`__begin_vivified_N`, ADR-21236) counts as one: it is the variable's own
+/// lexical state, and a first touch inside an interpolation sets it (#21916).
 pub(crate) fn is_plain_user_var_name(name: &str) -> bool {
     if name.starts_with("__") {
-        return false;
+        return name.starts_with("__begin_vivified_");
     }
     let body = name.strip_prefix(['$', '@', '%', '&']).unwrap_or(name);
     if body.starts_with(['*', '!', '.', '?']) || body == "_" {
@@ -9197,6 +9213,28 @@ impl CompiledCode {
             .iter()
             .find(|r| r.name == name)
             .copied()
+    }
+
+    /// The frame-lexical routine a bare call naming constant `name_idx`
+    /// denotes: a mainline block's own routine when the site is inside that
+    /// block (ADR-20766), else the chunk-wide one of
+    /// [`Self::lexical_routine`].
+    // Cost: O(b + l), b = block-scoped entries, l = chunk-wide entries (both
+    // short lists, empty for almost every chunk).
+    #[inline]
+    pub(crate) fn lexical_routine_at(&self, name_idx: u32) -> Option<FrameLexicalRef> {
+        if !self.block_lexical_routines.is_empty()
+            && let Some((_, r)) = self
+                .block_lexical_routines
+                .iter()
+                .find(|(idx, _)| *idx == name_idx)
+        {
+            return Some(*r);
+        }
+        if self.lexical_routines.is_empty() {
+            return None;
+        }
+        self.lexical_routine(self.const_sym(name_idx))
     }
 
     pub(crate) fn remap_sub_decl_compiled_routine_keys(
@@ -9579,6 +9617,7 @@ impl CompiledCode {
             free_var_call_arg_syms: Vec::new(),
             named_sub_captures: Vec::new(),
             lexical_routines: Vec::new(),
+            block_lexical_routines: Vec::new(),
             amp_shadowed_calls: Vec::new(),
             routine_shadowed_calls: Vec::new(),
             lexsub_refs: Vec::new(),
@@ -9725,6 +9764,19 @@ impl CompiledCode {
     /// runs on the single most frequent opcode in the VM, and the byte tests
     /// plus the attribute-key probe are a pure function of the chunk.
     pub(crate) fn local_read_plain(&self, idx: usize) -> bool {
+        matches!(
+            self.local_read_class(idx),
+            LOCAL_READ_PLAIN_SCALAR | LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW
+        )
+    }
+
+    /// [`Self::local_read_plain`], and also none of the arms `GetLocal`
+    /// runs *before* its scalar fast path applies by the slot alone: not a
+    /// slot frame's attribute read (an attribute slot is never plain) and not
+    /// a sigilless parameter shadowing a forced free var. The rest of that
+    /// fast path's conditions are runtime facts the caller checks (#20170).
+    // Cost: O(1) (memoized per chunk with `local_read_plain`).
+    pub(crate) fn local_read_front_plain(&self, idx: usize) -> bool {
         self.local_read_class(idx) == LOCAL_READ_PLAIN_SCALAR
     }
 
@@ -9784,6 +9836,13 @@ impl CompiledCode {
                             }
                         }
                         Some(b'@') | Some(b'%') => LOCAL_READ_PLAIN_AGGREGATE,
+                        _ if self.local_sym(i).is_some_and(|sym| {
+                            self.forced_free_var_syms.contains(&sym)
+                                && self.param_locals.contains(&sym)
+                        }) =>
+                        {
+                            LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW
+                        }
                         _ => LOCAL_READ_PLAIN_SCALAR,
                     }
                 })
@@ -14697,6 +14756,18 @@ impl CompiledCode {
         self.constants.push(value);
         self.const_index.insert(key, idx);
         crate::const_pool_stats::record_const_add(false);
+        idx
+    }
+
+    /// Append `value` as a constant of its own, never shared with an equal
+    /// one: a mainline block's call sites of its frame-lexical routine are
+    /// told from the chunk's other sites of the same name by their constant
+    /// index (ADR-20766, [`Self::block_lexical_routines`]).
+    // Cost: O(1).
+    pub(crate) fn add_unshared_constant(&mut self, value: Value) -> u32 {
+        let idx = self.constants.len() as u32;
+        self.push_const_sym(&value);
+        self.constants.push(value);
         idx
     }
 

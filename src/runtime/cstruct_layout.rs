@@ -432,6 +432,23 @@ impl crate::runtime::Interpreter {
         })
     }
 
+    /// The registered name of the class declared `is repr('CPointer')` that
+    /// `name` spells (bare or qualified), if any.
+    // Cost: O(c), c = classes declared `is repr('CPointer')`.
+    pub(crate) fn cpointer_class_name(&self, name: &str) -> Option<String> {
+        let set = &self.registry().cpointer_classes;
+        if set.is_empty() {
+            return None;
+        }
+        if set.contains(name) {
+            return Some(name.to_string());
+        }
+        let short = crate::qualified::last_segment(crate::symbol::Symbol::intern(name)).as_str();
+        set.iter()
+            .find(|c| crate::qualified::last_segment(crate::symbol::Symbol::intern(c)).as_str() == short)
+            .cloned()
+    }
+
     /// Whether `name` is a class declared `is repr('CStruct')`, `'CPPStruct'`
     /// or `'CUnion'`.
     pub(crate) fn is_cstruct_class(&self, name: &str) -> bool {
@@ -731,7 +748,12 @@ impl crate::runtime::Interpreter {
         // `R::Face`, and a handle tagged with the short `Face` answered none
         // of its methods (Font::FreeType's `FT_Size.face.FT_Reference_Face`,
         // #12934).
-        let class = self.cstruct_class_name(&declared);
+        // A field typed as a `CPointer` class reads back as that class (its
+        // type object when NULL), as a native call returning it does: the
+        // value answers the class's methods, not just `Pointer`'s.
+        let class = self
+            .cstruct_class_name(&declared)
+            .or_else(|| self.cpointer_class_name(&declared));
         Some(crate::runtime::nativecall::make_native_handle(
             class.as_deref().unwrap_or("Pointer"),
             addr,

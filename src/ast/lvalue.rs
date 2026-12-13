@@ -39,7 +39,7 @@ impl Expr {
     // Cost: O(|name|).
     pub fn sigiled_var_name(&self) -> Option<String> {
         match self {
-            Expr::Var(name) => Some(crate::env::sigiled_scalar_name(name)),
+            Expr::Var(name) => Some(crate::env_key_names::sigiled_scalar_name(name)),
             Expr::ArrayVar(_) | Expr::HashVar(_) => self.container_var_key(),
             _ => None,
         }
@@ -274,7 +274,7 @@ mod tests {
             Some("$x")
         );
         assert_eq!(
-            Expr::Var(crate::env::LEX_SELF.into())
+            Expr::Var(crate::env_key_names::LEX_SELF.into())
                 .sigiled_var_name()
                 .as_deref(),
             Some("$self")

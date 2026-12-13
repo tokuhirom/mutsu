@@ -5,6 +5,7 @@
 //! `use attributes`, precompilation).
 
 use super::*;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Export tags per routine per package (or module): `table[package][name]` is
 /// the set of tags `name` is exported under. Fx-hashed: every `is export`
@@ -388,6 +389,14 @@ pub(crate) struct ModuleState {
     /// built-in link's `need` reached meanwhile only continues the walk
     /// (`Interpreter::consulting_repo_need`). `None` outside a consultation.
     pub(crate) repo_consultation: Option<String>,
+    /// Set by `CompUnit::Loader.load-source` for the `EVAL` unit it runs: a
+    /// compunit of its own, not lexically inside the routine that called the
+    /// loader, so it compiles in GLOBAL (`carrier_package_context`).
+    pub(crate) standalone_eval_unit: bool,
+    /// The routine depth of the `load-source` unit being run, taken from
+    /// `standalone_eval_unit` as the unit starts: only a compile at that
+    /// depth (the unit's own) is the standalone one.
+    pub(crate) standalone_eval_unit_depth: Option<usize>,
     /// For a module a user repository answered with a unit built over a
     /// stash (`CompUnit::Handle.from-unit`), the package its
     /// `export-package` is (the unit's `EXPORT`): a `use` imports the tags it
@@ -904,6 +913,8 @@ impl ModuleState {
             operator_import_gen: 0,
             used_repositories: Vec::new(),
             repo_consultation: None,
+            standalone_eval_unit: false,
+            standalone_eval_unit_depth: None,
             stash_unit_exports: HashMap::new(),
             parse_time_repo_consulted: Vec::new(),
             bundled_lib_paths: std::sync::OnceLock::new(),
@@ -1003,6 +1014,8 @@ impl ModuleState {
             operator_import_gen: self.operator_import_gen,
             used_repositories: self.used_repositories.clone(),
             repo_consultation: None,
+            standalone_eval_unit: false,
+            standalone_eval_unit_depth: None,
             stash_unit_exports: self.stash_unit_exports.clone(),
             parse_time_repo_consulted: Vec::new(),
             bundled_lib_paths: self.bundled_lib_paths.clone(),
@@ -1115,35 +1128,37 @@ mod tests {
 /// (`ModuleState::lexical_imports`, #18137).
 #[derive(Clone, Default)]
 pub(crate) struct LexicalImportTables {
+    // Symbol-keyed tables read on every lexical-import lookup: Fx-hashed, as
+    // a `u32` key needs no SipHash.
     /// The routines each `use` binds, keyed by the use's lexical import set
     /// id (`OpCode::UseModule::lexical_set_idx`) and then by routine name.
     /// Filled the first time such a `use` runs; the `OpCode::LexImportCall`
     /// sites lexically inside its scope read it.
-    pub(crate) sets: HashMap<Symbol, std::sync::Arc<HashMap<Symbol, super::lexical_imports::LexicalImport>>>,
+    pub(crate) sets: FxHashMap<Symbol, std::sync::Arc<FxHashMap<Symbol, super::lexical_imports::LexicalImport>>>,
     /// The multi candidates each set binds per family, merged with those of
     /// the earlier `use`s of its scope: a later `use` of the same family name
     /// adds its candidates to the earlier ones rather than hiding them.
-    pub(crate) families: HashMap<Symbol, HashMap<Symbol, Vec<std::sync::Arc<crate::ast::FunctionDef>>>>,
+    pub(crate) families: FxHashMap<Symbol, FxHashMap<Symbol, Vec<std::sync::Arc<crate::ast::FunctionDef>>>>,
     /// The values a `sub EXPORT` hook returned for the names the importing
     /// block declares itself, keyed by set id and then by the name's
     /// declaration key (`x`, `@a`, the term key of a sigilless one). Refilled
     /// by every run of the `use`; the block's `OpCode::GetHookExport`
     /// bindings read it.
-    pub(crate) hook_values: HashMap<Symbol, std::sync::Arc<HashMap<Symbol, Value>>>,
+    pub(crate) hook_values: FxHashMap<Symbol, std::sync::Arc<FxHashMap<Symbol, Value>>>,
     /// The ids of the sets that bind a built-in operator's dispatcher
     /// (ADR-8751 stage 2). A built-in op compiled under an import chain asks
     /// the chain only while one exists (#13906).
-    pub(crate) operator_sets: HashSet<Symbol>,
+    pub(crate) operator_sets: FxHashSet<Symbol>,
     /// The set ids each unit's own top-level `use`s filled, oldest first: the
     /// sets no import scope holds (a block's scope holds its own,
     /// `ImportScopeSnapshot::lexical_sets`). A lookup by a run-time name reads
     /// the running unit's after every open scope's.
-    pub(crate) unit_sets: HashMap<Symbol, Vec<Symbol>>,
+    pub(crate) unit_sets: FxHashMap<Symbol, Vec<Symbol>>,
     /// Whether any set binds a trait handler family (`trait_mod:<is>`),
     /// which trait application then asks before its by-name dispatch
     /// (`Interpreter::imported_trait_dispatcher`). Sticky: a program that
     /// never imports one in a block pays one flag read per trait.
     pub(crate) binds_trait_family: bool,
     /// The ids of the sets that bind a trait family as a dispatcher.
-    pub(crate) trait_sets: HashSet<Symbol>,
+    pub(crate) trait_sets: FxHashSet<Symbol>,
 }

@@ -171,16 +171,21 @@ impl Interpreter {
         }
         if code.declares_slot(idx) {
             if let Some(baked) = self.baked_slot_constraint(code, idx) {
+                // A `CATCH` runs before the stack unwinds, in the env of the
+                // routine that threw (`$*d` there is the thrower's, as in
+                // rakudo), so the env may hold no record for this frame's slot
+                // at all; the baked text is the declaration's (#21880).
                 #[cfg(debug_assertions)]
                 {
                     let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
                     let record = loan_env!(self, own_var_type_constraint_value_sym(sym));
                     debug_assert!(
-                        record
-                            .as_ref()
-                            .and_then(|r| r.as_str().map(str::to_owned))
-                            .as_deref()
-                            == baked.as_str(),
+                        record.is_none()
+                            || record
+                                .as_ref()
+                                .and_then(|r| r.as_str().map(str::to_owned))
+                                .as_deref()
+                                == baked.as_str(),
                         "baked constraint {:?} of slot {idx} ({name}) differs from its record {:?}",
                         baked.as_str(),
                         record.as_ref().and_then(|r| r.as_str().map(str::to_owned)),

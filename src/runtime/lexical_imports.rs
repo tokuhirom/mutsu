@@ -96,7 +96,7 @@ pub(crate) struct LexicalImportCapture {
     /// The multi candidates the import installed, per family name: what the
     /// family's dispatcher value binds. Rakudo's import binds the module's
     /// dispatcher in the block, hiding an outer family of the same name.
-    multi_defs: HashMap<Symbol, Vec<std::sync::Arc<crate::ast::FunctionDef>>>,
+    multi_defs: rustc_hash::FxHashMap<Symbol, Vec<std::sync::Arc<crate::ast::FunctionDef>>>,
     /// The multi families the importing block declares itself: the import
     /// merges with them, so they keep the registry path.
     block_multis: HashSet<Symbol>,
@@ -119,7 +119,7 @@ pub(crate) struct LexicalImportCapture {
     /// The values a `sub EXPORT` hook returned for names in `block_vars`
     /// (their declaration keys), which the block's bindings read
     /// (`ModuleState::lexical_import_hook_values`).
-    pub(super) hook_values: HashMap<Symbol, Value>,
+    pub(super) hook_values: rustc_hash::FxHashMap<Symbol, Value>,
     /// The plain routines a `sub EXPORT` hook returned, by name: bound in
     /// the set as they are, with no env alias.
     pub(super) hook_routines: HashMap<Symbol, Value>,
@@ -189,10 +189,10 @@ impl Interpreter {
             routines: Vec::new(),
             amp_env_keys: HashSet::new(),
             lexical_defs: HashMap::new(),
-            multi_defs: HashMap::new(),
+            multi_defs: rustc_hash::FxHashMap::default(),
             protos: HashMap::new(),
             declared_protos: std::collections::HashSet::new(),
-            hook_values: HashMap::new(),
+            hook_values: rustc_hash::FxHashMap::default(),
             hook_routines: HashMap::new(),
             module_unit,
             trait_families: HashSet::new(),
@@ -567,7 +567,7 @@ impl Interpreter {
         self.module.lexical_imports.write(|tables| {
             tables.families.insert(id, multi_defs.clone());
         });
-        let mut set = HashMap::new();
+        let mut set = rustc_hash::FxHashMap::default();
         for (package, name) in capture.routines {
             if set.contains_key(&name) {
                 // Each candidate of a multi family notes the family's name.

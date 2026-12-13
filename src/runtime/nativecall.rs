@@ -1269,6 +1269,33 @@ fn storage_arg(node: crate::gc::Gc<crate::value::BufData>) -> ArgOwner {
     }
 }
 
+/// Give a native-backed `CArray[T]`'s storage the zeroed slack MoarVM's has.
+///
+/// MoarVM allocates a CArray's storage in power-of-two element counts, at
+/// least 4, and zero-fills what lies past `elems`. Bindings rely on that
+/// without knowing it: Net::ZMQ hands a one-element `CArray[int32]` to
+/// `zmq_getsockopt`'s `size_t *optvallen`, so libzmq reads 8 bytes where the
+/// array holds 4. Under MoarVM the upper half is the zeroed slack; here it
+/// was whatever the allocator left in the `Vec`'s spare capacity, and libzmq
+/// `memset` a garbage-sized length into a 4-byte buffer (SIGSEGV).
+///
+/// The capacity is only ever raised (the storage moves at most once per
+/// growth, as MoarVM's `realloc` does), and the spare capacity is zeroed on
+/// each call so a stale write is not read back as a length.
+#[cfg(feature = "libffi")]
+fn zero_carray_slack(node: &crate::gc::Gc<crate::value::BufData>, elem_size: usize) {
+    if node.bytes.is_empty() {
+        return;
+    }
+    // SAFETY: audited aliased in-place container write (see
+    // `value::aliased_mut`); no Rust borrow into the buffer is live here, and
+    // `len` is unchanged, so the array's elements stay exactly as they were.
+    let data = unsafe { crate::value::gc_contents_mut(node) };
+    let elems = data.bytes.len().div_ceil(elem_size.max(1));
+    data.bytes
+        .reserve_zeroed_slack(elems.max(4).next_power_of_two() * elem_size.max(1));
+}
+
 /// The owner for an EMPTY array of references (`CArray[CArray[uint8]].new`)
 /// handed to C: its storage gets one zeroed pointer slot C can write through,
 /// as Rakudo's reference-element storage has (a NULL here crashed the callee,
@@ -1398,6 +1425,11 @@ fn marshal_carray_arg(
         if node.bytes.is_empty() && ps.elem.is_some_and(is_reference_elem) {
             return Ok((Type::pointer(), grown_slot_arg(node)));
         }
+        let elem_size = ps
+            .elem
+            .or_else(|| carray_value_elem_type(raw))
+            .map_or(1, carray_elem_size);
+        zero_carray_slack(&node, elem_size);
         return Ok((Type::pointer(), storage_arg(node)));
     }
     // An unmanaged CArray (a `nativecast` view of C memory) is its address.

@@ -132,6 +132,18 @@ impl Interpreter {
                 None => Self::missing_optional_param_value(pd),
             },
         };
+        // `:@!t` assigns into the attribute's typed container: the value keeps
+        // the declared element type (`has Str:D @.t`, #21844).
+        let val = match crate::value::attr_twigil_base(&pd.name) {
+            Some((bare, _))
+                if attributive.is_some()
+                    && (pd.name.starts_with('@') || pd.name.starts_with('%')) =>
+            {
+                let sigil = if pd.name.starts_with('@') { '@' } else { '%' };
+                self.tag_with_declared_attr_type(owner_sym.as_str(), bare, sigil, val)
+            }
+            _ => val,
+        };
         // `:$!x` binds by assignment: an explicit Nil stores the attribute's
         // container default (`BUILD(:$!x)` with `.new(:x(Nil))` leaves `$!x`
         // as `Any`).

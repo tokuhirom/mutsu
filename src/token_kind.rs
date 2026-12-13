@@ -298,7 +298,7 @@ pub(crate) fn lookup_unicode_char_by_name(name: &str) -> Option<char> {
     {
         return char::from_u32(code);
     }
-    if let Some(c) = crate::builtins::unicode_name::char_by_name(name) {
+    if let Some(c) = crate::ucd::unicode_name::char_by_name(name) {
         return Some(c);
     }
     let upper = name.to_uppercase();
@@ -307,7 +307,7 @@ pub(crate) fn lookup_unicode_char_by_name(name: &str) -> Option<char> {
     // alternate and the `VS1`..`VS256` variation selectors. The `unicode_name`
     // table only indexes the immutable `Name` property, so none of these resolve
     // through it.
-    if let Some(c) = crate::builtins::unicode_name_alias_table::lookup_name_alias(&upper) {
+    if let Some(c) = crate::ucd::unicode_name_alias_table::lookup_name_alias(&upper) {
         return Some(c);
     }
     // Algorithmically-derived names (`TANGUT IDEOGRAPH-17000`), the inverse of
@@ -316,7 +316,7 @@ pub(crate) fn lookup_unicode_char_by_name(name: &str) -> Option<char> {
     // directions disagreed: `uniparse('CJK UNIFIED IDEOGRAPH-4E00')` worked
     // while `uniparse('TANGUT IDEOGRAPH-17000')` — a name `.uniname` itself
     // produces — raised "Unrecognized character name".
-    if let Some(c) = crate::builtins::unicode::char_from_derived_name(&upper) {
+    if let Some(c) = crate::ucd::unicode_name::char_from_derived_name(&upper) {
         return Some(c);
     }
     match upper.as_str() {
@@ -365,7 +365,7 @@ pub(crate) fn lookup_unicode_char_by_name(name: &str) -> Option<char> {
 /// Look up an emoji sequence by its CLDR name (e.g., "woman gesturing OK").
 /// Returns the emoji string (which may contain multiple codepoints for ZWJ sequences).
 pub(crate) fn lookup_emoji_sequence(name: &str) -> Option<String> {
-    use crate::builtins::emoji_name_table as t;
+    use crate::ucd::emoji_name_table as t;
     t::lookup_emoji_by_normalized_name(&t::normalize_emoji_name(name)).map(str::to_string)
 }
 
@@ -377,7 +377,7 @@ pub(crate) fn lookup_unicode_name_string(name: &str) -> Option<String> {
         return Some(c.to_string());
     }
     if let Some(s) =
-        crate::builtins::unicode_named_sequence_table::lookup_named_sequence(&name.to_uppercase())
+        crate::ucd::unicode_named_sequence_table::lookup_named_sequence(&name.to_uppercase())
     {
         return Some(s.to_string());
     }

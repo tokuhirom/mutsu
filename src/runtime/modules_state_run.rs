@@ -116,8 +116,9 @@ mod sprintf_validate;
 mod str_ast;
 mod str_ast_check;
 mod package_meta_object;
-/// Address-space budget for user-code thread stacks (ADR-0123).
-pub(crate) mod stack_budget;
+/// Address-space budget for user-code thread stacks (ADR-0123); it lives below
+/// the runtime, next to `native_stack` (ADR-21905 slice 2).
+pub(crate) use crate::stack_budget;
 pub(crate) mod user_thread_limit;
 pub(crate) mod thread_sharing;
 pub(crate) mod topic_state;
