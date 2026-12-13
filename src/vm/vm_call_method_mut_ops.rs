@@ -432,10 +432,7 @@ impl Interpreter {
                 decontainerized: false,
                 ..
             } = self.stack[target_idx].deref_container().view()
-            && !matches!(
-                name.raw,
-                "VAR" | "WHICH" | "WHERE" | "HOW" | "WHY" | "REPR" | "DEFINITE"
-            )
+            && !vm_receiver_classify::answers_without_fetch(name.raw)
         {
             let proxy = self.stack[target_idx].deref_container();
             self.stack[target_idx] = self.auto_fetch_proxy(&proxy)?;
@@ -755,7 +752,9 @@ impl Interpreter {
         } else {
             target
         };
-        let target = if method != "VAR" && matches!(target.view(), ValueView::HashEntryRef { .. }) {
+        let target = if !vm_receiver_classify::reflects_container(method)
+            && matches!(target.view(), ValueView::HashEntryRef { .. })
+        {
             Self::hash_entry_invocant(method, &target)
         } else {
             target
@@ -982,30 +981,9 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
-        // Mutating methods reached through `.VAR` must retain the underlying
-        // cell so the established container writeback paths can update it.
-        let target = if !matches!(method, "WHAT" | "^name" | "VAR")
-            && let ValueView::ContainerView(cell) = target.view()
-        {
-            // The metamethods of a `.VAR` view describe the `Scalar`.
-            if method.starts_with('^') || method == "isa" {
-                Value::package(Symbol::intern("Scalar"))
-            } else {
-                Value::container_ref(cell.clone())
-            }
-        } else {
-            target
-        };
-        // A lexical receiver uses CallMethodMut even for a read-only method.
-        // Read through scalar itemization for Range methods, while retaining the
-        // wrapper for the renderers that expose itemization.
-        let target = if matches!(method, "ACCEPTS" | "combinations" | "int-bounds")
-            && target.descalarize().is_range()
-        {
-            target.descalarize().clone()
-        } else {
-            target
-        };
+        // Receiver classification (ADR-21132 D5): a `.VAR` view keeps its
+        // cell for a mutator; an itemized `Range` reads as the `Range`.
+        let target = Self::classify_mut_call_receiver(method, target);
         // ADR-0040 §9.2: a renderer resolves its receiver's `Proxy` elements
         // first — the third entry that needs this guard, alongside the
         // `CallMethod` opcode and `call_method_with_values_inner`. A method call
@@ -1329,7 +1307,7 @@ impl Interpreter {
         // pseudo-method skips the native answer only when the class declares
         // a method of that name: `$x."WHICH"()` on an `Int` is `Int|5`
         // (#13055). A quoted `VAR` always skips.
-        let mut skip_native = (quoted && method == "VAR")
+        let mut skip_native = (quoted && vm_receiver_classify::reflects_container(method))
             || self.user_shadows_builtin(&target, method_sym, &args, quoted)?;
         // A callback that binds `$_` rw writes back into the named array
         // (`@a.map({ $_++ })`): the interpreter's rw-writeback dispatch must
@@ -1385,13 +1363,7 @@ impl Interpreter {
         // $r.raku` set it to `"raku"` (junction receiver), so the junction
         // renderer's first `"5".raku` bypassed the native repr and fell to the
         // stringifying catch-all, printing `any(5, "6")`.
-        if quoted
-            && skip_native
-            && matches!(
-                method,
-                "DEFINITE" | "WHAT" | "WHO" | "HOW" | "WHY" | "WHICH" | "WHERE" | "VAR"
-            )
-        {
+        if quoted && skip_native && vm_receiver_classify::is_pseudo_method(method) {
             self.dispatch.skip_pseudo_method_native = Some(method.to_string());
         }
         // .hyper/.race with named arguments (batch, degree): validated and

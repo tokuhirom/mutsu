@@ -257,6 +257,7 @@ mod vm_ctor_lane;
 mod vm_ctor_site_front;
 mod vm_eqv_instances;
 mod vm_frame_row;
+mod vm_receiver_classify;
 mod vm_instance_method_front;
 mod vm_istype_branch;
 mod vm_lazy_named_args;
