@@ -6241,9 +6241,13 @@ impl Compiler {
     /// before the statement itself) can already assign it, and the later
     /// declaration statement must not reset what the phaser stored
     /// (`{ my $f; ENTER { $f = 1 }; say $f }` prints 1).
-    pub(super) fn is_bare_enter_hoistable_decl(stmt: &Stmt) -> bool {
-        matches!(
-            stmt,
+    ///
+    /// So is a `&name` constant whose value the parse fixed (`Expr::Literal`),
+    /// which a slang's `statement` action merges into the scope: rakudo binds
+    /// it before the block runs, so its `ENTER` phaser can call it (ADR-21813
+    /// §2.3). Declaring it first runs nothing.
+    pub(super) fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
+        match stmt {
             Stmt::VarDecl {
                 has_initializer: false,
                 is_state: false,
@@ -6253,8 +6257,21 @@ impl Compiler {
                 where_constraint: None,
                 custom_traits,
                 ..
-            } if custom_traits.is_empty()
-        )
+            } => custom_traits.is_empty(),
+            Stmt::VarDecl {
+                constant: Some(crate::ast::ConstantSigil::Code),
+                expr: Expr::Literal(_),
+                type_constraint: None,
+                is_state: false,
+                is_our: false,
+                is_export: false,
+                bind: None,
+                where_constraint: None,
+                custom_traits,
+                ..
+            } => custom_traits.is_empty(),
+            _ => false,
+        }
     }
 
     pub(super) fn compile_phaser_block_scope(&mut self, stmts: &[Stmt], mode: PhaserBlockResult) {
@@ -6298,7 +6315,7 @@ impl Compiler {
         );
         // The block's plain declarations come into existence before its ENTER
         // phasers run (the phasers may assign them); see
-        // `is_bare_enter_hoistable_decl`.
+        // `is_enter_hoistable_decl`.
         let has_enter = stmts.iter().any(|s| {
             matches!(
                 s,
@@ -6309,10 +6326,7 @@ impl Compiler {
             )
         });
         if has_enter {
-            for s in stmts
-                .iter()
-                .filter(|s| Self::is_bare_enter_hoistable_decl(s))
-            {
+            for s in stmts.iter().filter(|s| Self::is_enter_hoistable_decl(s)) {
                 self.compile_stmt(s);
             }
         }
@@ -6366,7 +6380,7 @@ impl Compiler {
         let mut raw_tail = false;
         let body_stmts: Vec<&Stmt> = stmts
             .iter()
-            .filter(|s| !(has_enter && Self::is_bare_enter_hoistable_decl(s)))
+            .filter(|s| !(has_enter && Self::is_enter_hoistable_decl(s)))
             .filter(|s| {
                 !matches!(
                     s,
