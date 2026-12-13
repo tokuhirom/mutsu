@@ -1460,7 +1460,7 @@ impl Interpreter {
     /// where the pending sources are fixed, so the memo is handed over
     /// unconditionally and the flag has no reader left (#7886).
     pub(crate) fn resolve_function_multi_cached(&mut self, name: &str, args: &[Value]) -> Resolved {
-        self.resolve_function_multi_cached_sym(name, Symbol::intern(name), args)
+        self.resolve_function_multi_cached_sym(name, Symbol::intern(name), args, &CallSite::none())
     }
 
     /// [`Self::resolve_function_multi_cached`] for a caller that already holds
@@ -1472,15 +1472,16 @@ impl Interpreter {
         name: &str,
         name_sym: Symbol,
         args: &[Value],
+        site: &CallSite,
     ) -> Resolved {
         debug_assert_eq!(Symbol::lookup(name), Some(name_sym));
-        let Some(arg_keys) = self.multi_arg_type_keys_with_named(args) else {
-            return self.resolve_function_with_types(name, args);
+        let Some(arg_keys) = self.multi_arg_type_keys_with_named_at(args, site) else {
+            return self.resolve_function_with_types_at(name, args, site);
         };
         // A compunit-scoped family's winner depends on the executing unit,
         // which the key does not carry (#11081, `runtime/unit_multi_scope.rs`).
         if self.operator_has_import_scope_sym(name_sym) {
-            return self.resolve_function_with_types(name, args);
+            return self.resolve_function_with_types_at(name, args, site);
         }
         // The atomic mirror, not `current_package()`: the owned form is a
         // `RwLock` read plus a `String` heap allocation on a path that runs on
@@ -1494,7 +1495,7 @@ impl Interpreter {
             // ([#8696](https://github.com/tokuhirom/mutsu/issues/8696) step 2).
             && !self.func_multi_argkeys_cacheable(pkg_sym, name_sym, name, args, &arg_keys)
         {
-            return self.resolve_function_with_types_keyed(name, args, Some(&arg_keys));
+            return self.resolve_function_with_types_keyed(name, args, Some(&arg_keys), site);
         }
         let key = (pkg_sym, name_sym, arg_keys);
         let generation = self.caches.fn_resolve_gen;
@@ -1507,7 +1508,7 @@ impl Interpreter {
         }
         // A dispatch error (ambiguity, a `where` that died) must be raised on
         // every call, so only an answer is cached.
-        let resolved = self.resolve_function_with_types_keyed(name, args, Some(&key.2))?;
+        let resolved = self.resolve_function_with_types_keyed(name, args, Some(&key.2), site)?;
         // Tagged with the generation the resolution ran under: the resolve
         // itself cannot write the functions map, but assert that rather than
         // assume it, since a stale tag would be served as fresh.
@@ -1972,8 +1973,9 @@ impl Interpreter {
         name: &str,
         name_sym: Symbol,
         args: &[Value],
+        site: &CallSite,
     ) -> bool {
-        self.push_multi_dispatch_frame_with_winner_sym(name, name_sym, args, None)
+        self.push_multi_dispatch_frame_with_winner_sym(name, name_sym, args, None, site)
     }
 
     /// [`Self::push_multi_dispatch_frame_sym`], told which candidate is being
@@ -1995,6 +1997,7 @@ impl Interpreter {
         name_sym: Symbol,
         args: &[Value],
         winner: Option<&FunctionDef>,
+        site: &CallSite,
     ) -> bool {
         debug_assert_eq!(Symbol::lookup(name), Some(name_sym));
         // Collect ALL multi candidates regardless of arg matching. This is
@@ -2048,7 +2051,7 @@ impl Interpreter {
                 // A dispatch error here is the call's own, already raised
                 // (or not) by whoever resolved it; only the winner matters.
                 resolved_def = self
-                    .resolve_function_multi_cached_sym(name, name_sym, args)
+                    .resolve_function_multi_cached_sym(name, name_sym, args, site)
                     .ok()
                     .flatten();
                 resolved_def.as_deref()

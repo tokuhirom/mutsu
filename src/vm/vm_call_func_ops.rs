@@ -475,7 +475,7 @@ impl Interpreter {
     /// materializes the Pairs in place on the stack and delegates to the
     /// ordinary `exec_call_func_op`, so behavior off the fast path is
     /// byte-identical to the old MakePair form.
-    /// See `exec_call_func_op` for the `literal_native_args` save/restore.
+    /// See `exec_call_func_op` for the [`CallSite`] it builds.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn exec_call_func_named_op(
         &mut self,
@@ -488,7 +488,6 @@ impl Interpreter {
         static_arg_types: StaticArgTypes,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        let saved = std::mem::replace(&mut self.literal_native_args, literal_native_args);
         let site = CallSite::of_op(
             StaticCallSite::of(code, static_arg_types),
             arg_sources_idx,
@@ -496,17 +495,9 @@ impl Interpreter {
                 named: true,
                 slip: false,
             },
+            literal_native_args,
         );
-        let r = self.exec_call_func_named_op_inner(
-            code,
-            name_idx,
-            arity,
-            spec_idx,
-            compiled_fns,
-            &site,
-        );
-        self.literal_native_args = saved;
-        r
+        self.exec_call_func_named_op_inner(code, name_idx, arity, spec_idx, compiled_fns, &site)
     }
 
     fn exec_call_func_named_op_inner(
@@ -613,13 +604,11 @@ impl Interpreter {
         self.exec_call_func_op_inner(code, name_idx, arity, compiled_fns, &site)
     }
 
-    /// Publish the call site's literal-argument mask for the duration of the
-    /// call (its `static_arg_types` travel as the [`CallSite`] parameter), so
-    /// multi-candidate ranking can give a literal the native
+    /// `CallFunc`: build the op's [`CallSite`] (its static argument types,
+    /// argument-source descriptor and literal-argument mask) and run the call.
+    /// Multi-candidate ranking reads the mask to give a literal the native
     /// `var_type` a source variable would have carried (see the opcode field's
-    /// doc and `unwrap_varref_for_dispatch`). Save/restore rather than a Drop
-    /// guard: the guard would hold a `&mut self` borrow the whole body needs,
-    /// and the wrapper restores on the error path too.
+    /// doc and `unwrap_varref_for_dispatch`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn exec_call_func_op(
         &mut self,
@@ -631,15 +620,13 @@ impl Interpreter {
         static_arg_types: StaticArgTypes,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        let saved = std::mem::replace(&mut self.literal_native_args, literal_native_args);
         let site = CallSite::of_op(
             StaticCallSite::of(code, static_arg_types),
             arg_sources_idx,
             Self::stack_arg_kinds(code, arg_sources_idx),
+            literal_native_args,
         );
-        let r = self.exec_call_func_op_inner(code, name_idx, arity, compiled_fns, &site);
-        self.literal_native_args = saved;
-        r
+        self.exec_call_func_op_inner(code, name_idx, arity, compiled_fns, &site)
     }
 
     /// The routine the call at `code` by constant `name_idx` with
@@ -1529,7 +1516,7 @@ impl Interpreter {
                             self.push_samewith_context(name_str, None, None);
                             let pushed_dispatch = loan_env!(
                                 self,
-                                push_multi_dispatch_frame_sym(name_str, name_sym, &args)
+                                push_multi_dispatch_frame_sym(name_str, name_sym, &args, site)
                             );
                             // The named-share writeback reads the arg sources;
                             // make them available to bind_function_args_values.
@@ -2374,7 +2361,7 @@ impl Interpreter {
             // returns a container keeps it.
             fetch_tail = sub_is_rw;
             loan_env!(self, maybe_fetch_rw_proxy(result, sub_is_rw))?
-        } else if let Some(native_result) = self.try_native_function(name_sym, &mut args) {
+        } else if let Some(native_result) = self.try_native_function(name_sym, &mut args, 0) {
             native_result?
         } else if !self.has_proto_cached(&name)
             && let Some(cf) = self.find_compiled_function(compiled_fns, &name, name_sym, &args)
@@ -2569,11 +2556,11 @@ impl Interpreter {
             let compiled = if !self.has_proto_cached_sym(name, name_sym) && !lexical_rw_callable {
                 self.find_compiled_function_memo(
                     compiled_fns,
-                    name,
-                    name_sym,
+                    (name, name_sym),
                     &args,
                     &mut multi_def_memo,
                     &mut multi_def_failed,
+                    site,
                 )
             } else {
                 None
@@ -2744,12 +2731,12 @@ impl Interpreter {
                     && !self.routine_is_wrapped(name)
                 {
                     self.note_multi_light_call(
-                        name,
-                        name_sym,
+                        (name, name_sym),
                         &args,
                         multi_def_memo.as_ref(),
                         cf,
                         compiled_fns,
+                        site,
                     );
                     let pushed_dispatch = loan_env!(
                         self,
@@ -2758,6 +2745,7 @@ impl Interpreter {
                             name_sym,
                             &args,
                             multi_def_memo.as_deref(),
+                            site,
                         )
                     );
                     self.push_samewith_context(name, None, None);
@@ -2795,7 +2783,14 @@ impl Interpreter {
                         super::vm_call_eligibility::LightBindTrust::Constraints,
                     )
                 {
-                    self.note_multi_plan_light_call(name, name_sym, &args, def, cf, compiled_fns);
+                    self.note_multi_plan_light_call(
+                        (name, name_sym),
+                        &args,
+                        def,
+                        cf,
+                        compiled_fns,
+                        site,
+                    );
                 }
                 self.set_pending_call_arg_sources_shared(arg_sources);
                 // Hand over the winner this call already resolved (via
@@ -2816,6 +2811,7 @@ impl Interpreter {
                         name_sym,
                         &args,
                         multi_def_memo.as_deref(),
+                        site,
                     )
                 );
                 self.push_samewith_context(name, None, None);
@@ -2915,8 +2911,12 @@ impl Interpreter {
                 // a pure compiled call no longer forces a per-call locals pull.
                 let mut proto_failed: Option<RuntimeError> = None;
                 if self.has_proto_cached_sym(name, name_sym)
-                    && let Some(def) =
-                        self.vm_resolve_trivial_proto_candidate(name, &args, &mut proto_failed)
+                    && let Some(def) = self.vm_resolve_trivial_proto_candidate(
+                        name,
+                        &args,
+                        &mut proto_failed,
+                        site,
+                    )
                 {
                     // VM-native proto dispatch (ledger §D, multi-dispatch VM-ization):
                     // a trivial-body proto (`proto foo {*}` / bodyless) resolves its
@@ -3054,7 +3054,7 @@ impl Interpreter {
                         let result = result?;
                         loan_env!(self, maybe_fetch_rw_proxy(result, true))
                     }
-                } else if loan_env!(self, user_function_matches_call(name, &args))? {
+                } else if loan_env!(self, user_function_matches_call(name, &args, site))? {
                     // A user-defined sub shadows a same-named builtin (③ PR-2). When
                     // the resolved def is a plain single candidate that is
                     // OTF-compilable, run it as compiled bytecode — but resolve it
@@ -3176,7 +3176,9 @@ impl Interpreter {
                     );
                     self.set_pending_call_arg_sources(None);
                     result
-                } else if let Some(native_result) = self.try_native_function(name_sym, &mut args) {
+                } else if let Some(native_result) =
+                    self.try_native_function(name_sym, &mut args, site.literal_native_args)
+                {
                     self.caches.native_arm_answered = Some(name_sym);
                     native_result
                 } else if !self.is_interpreter_handled_function(name)
@@ -3458,6 +3460,7 @@ impl Interpreter {
         name: &str,
         args: &[Value],
         failed: &mut Option<RuntimeError>,
+        site: &CallSite,
     ) -> Option<Arc<crate::ast::FunctionDef>> {
         use crate::ast::{Expr, Stmt};
         if self.is_interpreter_handled_function(name) {
@@ -3501,7 +3504,7 @@ impl Interpreter {
             return None;
         }
         // A dispatch error is handed to the caller, which raises it.
-        let def = match self.resolve_proto_candidate_with_types(name, args) {
+        let def = match self.resolve_proto_candidate_with_types(name, args, site) {
             Ok(def) => def?,
             Err(e) => {
                 *failed = Some(e);
@@ -3592,7 +3595,12 @@ impl Interpreter {
         // — it is the dispatcher, not a candidate; the candidate's own
         // `nextsame` frame is set up by the proto-dispatch handler when `{*}`
         // runs.
-        self.push_proto_dispatch_frame(name.to_string(), args.clone(), None);
+        self.push_proto_dispatch_frame(
+            name.to_string(),
+            args.clone(),
+            None,
+            site.literal_native_args,
+        );
         // Prefer the proto body's own nested-sub table over the caller's
         // (ADR-0019 C6e-3c, mirrors `call_shared_state_body`): a proto body
         // that declares its own nested sub/multi/proto must resolve its own
@@ -3660,6 +3668,12 @@ impl Interpreter {
         }
         let proto_name = frame.name.clone();
         let args = frame.args.clone();
+        // `{*}` re-dispatches the proto call: its candidates rank that call's
+        // literal arguments, not the argument-less `{*}` term's.
+        let redispatch = crate::runtime::call_site::CallSite {
+            literal_native_args: frame.literal_native_args,
+            ..site.clone()
+        };
         // `{*}` rw-redispatch (ledger §D): when the proto declares a scalar
         // `is rw`/`is raw` parameter, Rakudo redispatches `{*}` using the proto's
         // CURRENT (body-mutated) parameter, so a candidate's own rw write chains
@@ -3684,7 +3698,10 @@ impl Interpreter {
         if had_rw_sources {
             self.set_pending_call_arg_sources(rw_arg_sources);
         }
-        if let Some(def) = self.resolve_proto_candidate_with_types(&proto_name, &args).ok().flatten()
+        if let Some(def) = self
+            .resolve_proto_candidate_with_types(&proto_name, &args, &redispatch)
+            .ok()
+            .flatten()
             && (!def.empty_sig || args.is_empty())
             // A proto candidate is a genuine multi candidate: its caching profile
             // in `compile_and_call_function_def` is identical with or without a
@@ -3697,7 +3714,7 @@ impl Interpreter {
             // pending_call_arg_sources is still set (resolution only reads it);
             // `compile_and_call_function_def`'s bind consumes it for the rw chain.
             let result =
-                self.compile_and_call_function_def_at(&def, args, compiled_fns, None, site);
+                self.compile_and_call_function_def_at(&def, args, compiled_fns, None, &redispatch);
             if had_rw_sources {
                 self.set_pending_call_arg_sources(None);
             }

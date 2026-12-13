@@ -238,7 +238,7 @@ impl Interpreter {
                 &crate::runtime::call_site::CallSite::none(),
             );
         }
-        if let Some(native_result) = self.try_native_function(name_sym, &mut args) {
+        if let Some(native_result) = self.try_native_function(name_sym, &mut args, 0) {
             return native_result;
         }
         // Try resolving the function definition and compiling on-the-fly.
@@ -730,7 +730,7 @@ impl Interpreter {
         // cacheable and re-ran user code (#7886).
         let pushed_dispatch = loan_env!(
             self,
-            push_multi_dispatch_frame_with_winner_sym(&name, name_sym, &args, Some(def))
+            push_multi_dispatch_frame_with_winner_sym(&name, name_sym, &args, Some(def), site)
         );
 
         // Prefer the routine's own nested-sub table over the caller's: a
@@ -838,7 +838,13 @@ impl Interpreter {
         self.push_samewith_context(&name, None, None);
         let pushed_dispatch = loan_env!(
             self,
-            push_multi_dispatch_frame_with_winner_sym(&name, def.name, &args, Some(def))
+            push_multi_dispatch_frame_with_winner_sym(
+                &name,
+                def.name,
+                &args,
+                Some(def),
+                &crate::runtime::call_site::CallSite::none(),
+            )
         );
         // The call site's argument sources stay pending for the value's own
         // binder (an `is rw` parameter), as `call_lexical_callable_with_sources`

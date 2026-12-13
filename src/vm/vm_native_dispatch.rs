@@ -365,6 +365,7 @@ impl Interpreter {
         &mut self,
         name_sym: crate::symbol::Symbol,
         args: &mut Vec<Value>,
+        literal_native_args: u32,
     ) -> Option<Result<Value, RuntimeError>> {
         // A plain gather argument is read the way Rakudo's routine reads it:
         // streamed, consumed or cached (ADR-11678 §8). The read is written
@@ -428,7 +429,7 @@ impl Interpreter {
                 Err(e) => return Some(Err(e)),
             }
         }
-        if let Some(result) = self.try_native_floor_ceiling(name_sym, args) {
+        if let Some(result) = Self::try_native_floor_ceiling(name_sym, args, literal_native_args) {
             return Some(result);
         }
         // The sub forms of `Cool`'s string methods are the method on their

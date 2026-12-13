@@ -362,6 +362,12 @@ pub(crate) struct ProtoDispatchFrame {
     /// A `{*}`-only proto run with no body of its own: `current_code` at the
     /// dispatch is the caller's code, not a proto body's.
     pub(crate) bodyless: bool,
+    /// The proto call's literal-argument mask
+    /// ([`CallSite::literal_native_args`](crate::runtime::CallSite)), which
+    /// `{*}` re-dispatch ranks the candidates with: the `{*}` term is a call
+    /// of its own with no arguments, so it cannot hand the proto call's mask
+    /// on (ADR-21711 E1).
+    pub(crate) literal_native_args: u32,
 }
 
 /// The deferral chain of a `multi_dispatch_stack` frame: the candidates

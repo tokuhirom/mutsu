@@ -63,7 +63,6 @@ impl Interpreter {
         self.threads.shared_vars_active = true;
         let mut cloned = Self {
             types: self.types.fork_for_thread(),
-            literal_native_args: 0,
             env: flat_env.unwrap_or_else(|| self.env.clone()),
             io: self.io.fork_for_thread(),
             control: self.control.fork_for_thread(),

@@ -3,7 +3,6 @@ carrier_writes
 container_element_proxy
 element_share_pending
 in_does_rhs
-literal_native_args
 pending_alias_bind_names
 pending_call_arg_source_slots
 pending_call_arg_sources

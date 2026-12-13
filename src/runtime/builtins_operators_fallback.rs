@@ -599,7 +599,7 @@ impl Interpreter {
             {
                 return result;
             }
-            return self.call_proto_function(&proto_name, &proto_def, args);
+            return self.call_proto_function(&proto_name, &proto_def, args, site);
         }
         // Check wrap chain for named function calls
         if let Some(sub_val) = self.wrapped_sub_for_call(name)
@@ -1211,7 +1211,7 @@ impl Interpreter {
             // the user candidates was already raised above.)
             if Self::is_builtin_function(name) {
                 self.reify_map_grep_seq_args(args)?;
-                return self.call_function_arms(name, args.to_vec(), false);
+                return self.call_function_arms(name, args.to_vec(), None);
             }
             return Err(self.multi_no_match_error(name, args));
         }

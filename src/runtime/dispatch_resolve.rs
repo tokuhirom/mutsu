@@ -388,7 +388,19 @@ impl Interpreter {
         name: &str,
         arg_values: &[Value],
     ) -> Resolved {
-        self.resolve_function_with_types_keyed(name, arg_values, None)
+        self.resolve_function_with_types_keyed(name, arg_values, None, &CallSite::none())
+    }
+
+    /// [`Self::resolve_function_with_types`] for the call at `site`
+    /// (ADR-21711 E1): multi dispatch ranks the site's literal and native
+    /// arguments.
+    pub(crate) fn resolve_function_with_types_at(
+        &mut self,
+        name: &str,
+        arg_values: &[Value],
+        site: &CallSite,
+    ) -> Resolved {
+        self.resolve_function_with_types_keyed(name, arg_values, None, site)
     }
 
     /// [`Self::resolve_function_with_types`] for a caller that already built
@@ -400,6 +412,7 @@ impl Interpreter {
         name: &str,
         arg_values: &[Value],
         arg_keys: Option<&[Symbol]>,
+        site: &CallSite,
     ) -> Resolved {
         // A `Proxy` argument ranks by what its FETCH answers (see
         // `choose_best_in_scope_candidate`); resolving over the fetched values
@@ -421,7 +434,7 @@ impl Interpreter {
                     fetched.push(v.clone());
                 }
             }
-            return self.resolve_function_with_types_keyed(name, &fetched, None);
+            return self.resolve_function_with_types_keyed(name, &fetched, None, site);
         }
         // The plain-routine tail below does not read the arguments, so its
         // answer is memoized (#9081, `plain_fn_resolve_memo.rs`).
@@ -441,7 +454,7 @@ impl Interpreter {
         {
             let mangled = crate::qualified::qualified_text(&storage, short.as_str());
             let found =
-                self.resolve_function_with_types_keyed(mangled.as_str(), arg_values, arg_keys);
+                self.resolve_function_with_types_keyed(mangled.as_str(), arg_values, arg_keys, site);
             if matches!(found, Ok(Some(_))) {
                 return found;
             }
@@ -522,7 +535,7 @@ impl Interpreter {
             // capture, registered at arity 0) is ranked in the same tiers as
             // the exact-arity ones.
             let candidates = self.qualified_multi_candidates(name);
-            if let Some(def) = self.choose_best_matching_candidate(name, arg_values, candidates)? {
+            if let Some(def) = self.choose_best_matching_candidate(name, arg_values, candidates, site)? {
                 return Ok(Some(def));
             }
             // Visibility was decided by the gate at the top of this branch.
@@ -582,6 +595,7 @@ impl Interpreter {
                         qualified.as_str(),
                         arg_values,
                         q_candidates,
+                        site,
                     )? {
                         return Ok(Some(def));
                     }
@@ -661,7 +675,7 @@ impl Interpreter {
         }
         // Gather, rank and bind, with the type-keyed half cached (#9967,
         // `multi_dispatch_plan.rs`).
-        self.run_bare_multi_plan(name, arg_values, arg_keys, &search_pkgs, arity)
+        self.run_bare_multi_plan(name, arg_values, arg_keys, &search_pkgs, arity, site)
     }
 
     /// Collect all matching multi dispatch candidates for a function call,
@@ -671,6 +685,9 @@ impl Interpreter {
         name: &str,
         arg_values: &[Value],
     ) -> Result<Vec<FunctionDef>, RuntimeError> {
+        // `.cando` and the type-declaration probe ask about the arguments
+        // alone: no call site ranks them.
+        let site = CallSite::none();
         let arity = arg_values
             .iter()
             .filter(|value| !value.is_string_pair_value())
@@ -706,7 +723,7 @@ impl Interpreter {
                 .map(|(_, def)| (**def).clone())
                 .collect();
             for def in candidates {
-                if self.args_match_multi_candidate_in_scope(arg_values, &def)? {
+                if self.args_match_multi_candidate_in_scope(arg_values, &def, &site)? {
                     all_matches.push(def);
                 }
             }
@@ -733,7 +750,7 @@ impl Interpreter {
                 b_has_subsig.cmp(&a_has_subsig).then(a.0.cmp(&b.0))
             });
             for (_, def) in candidates {
-                if self.args_match_multi_candidate_in_scope(arg_values, &def)? {
+                if self.args_match_multi_candidate_in_scope(arg_values, &def, &site)? {
                     let fp = crate::ast::function_body_fingerprint(
                         &def.params,
                         &def.param_defs,
@@ -770,7 +787,7 @@ impl Interpreter {
             .collect();
         slurpy_candidates.sort_by(|a, b| a.0.cmp(&b.0));
         for (_, def) in slurpy_candidates {
-            if self.args_match_multi_candidate_in_scope(arg_values, &def)? {
+            if self.args_match_multi_candidate_in_scope(arg_values, &def, &site)? {
                 let fp = def.body_fingerprint();
                 if !all_matches.iter().any(|m: &FunctionDef| {
                     crate::ast::function_body_fingerprint(&m.params, &m.param_defs, &m.body) == fp
