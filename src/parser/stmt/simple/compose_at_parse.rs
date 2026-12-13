@@ -373,7 +373,7 @@ pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> b
     {
         let first = UNIT_PACKAGE_DECLS
             .with(|decls| decls.borrow_mut().insert(format!("{full}{ROLE_CANDIDATE}")));
-        if first && !is_parametric_role(decl) {
+        if !is_parametric_role(decl) {
             UNIT_PACKAGE_DECLS
                 .with(|decls| decls.borrow_mut().insert(format!("{full}{ROLE_PLAIN}")));
         }
