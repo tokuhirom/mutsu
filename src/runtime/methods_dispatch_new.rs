@@ -87,15 +87,10 @@ impl Interpreter {
         if !matches!(
             type_name.as_str(),
             "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
-        ) && let Some(base) = self.quanthash_base_kind(&type_name)
+        ) && self.quanthash_base_kind(&type_name).is_some()
+            && let Some(built) = self.quanthash_subclass_new_from_pairs(&type_name, args.clone())
         {
-            let storage =
-                self.dispatch_new_from_pairs(&Value::package(Symbol::intern(base)), args)?;
-            let instance = self.dispatch_new(target.clone(), Vec::new())?;
-            if let ValueView::Instance { attributes, .. } = instance.view() {
-                attributes.with_attr_mut("__baggy_data__", |slot| *slot = storage);
-            }
-            return Ok(instance);
+            return built;
         }
         // Check for lazy iterables
         for arg in &args {
