@@ -50,13 +50,13 @@ impl Interpreter {
         } else {
             val.to_string_value()
         };
-        let refusal = if Self::contains_longname_alias(&text) {
-            Some(Self::make_longname_alias_error())
+        let refusal = if crate::runtime::regex_parser::RegexParser::contains_longname_alias(&text) {
+            Some(crate::runtime::regex_parser::RegexParser::make_longname_alias_error())
         } else if !is_regex
             && !self.monkey_see_no_eval()
-            && Self::contains_dangerous_regex_code(&text)
+            && crate::runtime::regex_parser::RegexParser::contains_dangerous_regex_code(&text)
         {
-            Some(Self::make_security_policy_error())
+            Some(crate::runtime::regex_parser::RegexParser::make_security_policy_error())
         } else {
             None
         };
