@@ -15,7 +15,10 @@
 //!   (a first-class reference such as `nqp::atposref_i`'s result is a value);
 //!   the runtime op classifies that, and gets the variable's name to ask
 //!   whether its binding is writable (`isrwcont`) or, for an attribute, what
-//!   native type it was declared with.
+//!   native type it was declared with;
+//! - an attribute (`$!a`) is first asked through its raw slot value, which
+//!   answers a plain value without building the `.VAR` object; only when that
+//!   answer is `Nil` does the `.VAR` form run (#18832).
 
 use super::*;
 
@@ -33,6 +36,10 @@ pub(super) fn native_kind_of_type(constraint: &str) -> Option<char> {
         None
     }
 }
+
+/// The third operand that marks the attribute-slot form of a container test
+/// (`Interpreter::nqp_attr_slot_container_test`).
+pub(crate) const ATTR_SLOT_OPERAND: &str = "\u{1}attr-slot";
 
 impl Compiler {
     /// Compile `nqp::iscont*` / `nqp::isrwcont` with one operand; `false`
@@ -93,6 +100,28 @@ impl Compiler {
             self.code.emit(OpCode::LoadConst(idx));
             return true;
         }
+        // An attribute (`$!a`) is first asked through its raw slot value,
+        // which answers the plain cases without building the `.VAR` object;
+        // `Nil` means the slot holds something only `.VAR` classifies, and
+        // the ordinary `.VAR` form below runs (#18832).
+        let attr_fallback = if let Expr::Var(var) = arg
+            && var.len() > 1
+            && var.starts_with('!')
+        {
+            let raw_args = [
+                arg.clone(),
+                Expr::Literal(Value::str(var.clone())),
+                Expr::Literal(Value::str_from(ATTR_SLOT_OPERAND)),
+            ];
+            if !self.try_compile_nqp_value_op(name, &raw_args) {
+                return false;
+            }
+            let jump = self.code.emit(OpCode::JumpIfNotNil(0));
+            self.code.emit(OpCode::Pop);
+            Some(jump)
+        } else {
+            None
+        };
         let (operand, hint) = match arg {
             Expr::Var(var) | Expr::BareWord(var) => (Self::var_method_call(arg), Some(var.clone())),
             Expr::Index { .. } => (Self::var_method_call(arg), None),
@@ -102,7 +131,11 @@ impl Compiler {
         if let Some(hint) = hint {
             args.push(Expr::Literal(Value::str(hint)));
         }
-        self.try_compile_nqp_value_op(name, &args)
+        let compiled = self.try_compile_nqp_value_op(name, &args);
+        if let Some(jump) = attr_fallback {
+            self.code.patch_jump(jump);
+        }
+        compiled
     }
 
     /// `expr.VAR`.

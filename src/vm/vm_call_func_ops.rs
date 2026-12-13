@@ -2080,6 +2080,13 @@ impl Interpreter {
             ValueView::ContainerRef(_) => target.into_deref(),
             _ => target,
         };
+        // A variable bound to a `Proxy` is invoked through what its FETCH
+        // answers (Self::Recursion keeps `&_`'s routine in one).
+        let target = if target.is_proxy_value() {
+            loan_env!(self, auto_fetch_proxy(&target))?
+        } else {
+            target
+        };
 
         // Upgrade WeakSub (e.g., &?BLOCK) to strong Sub before dispatch
         let target = if let ValueView::WeakSub(weak) = target.view() {

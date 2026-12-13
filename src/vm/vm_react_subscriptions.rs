@@ -31,7 +31,7 @@ impl Interpreter {
     /// `.lines` source, honoring `.head`). `Ok(true)`: a consumer raised
     /// react `done`.
     // Cost: O(l) for a `.lines` chunk of l lines, else one handler call.
-    fn dispatch_emit_event(
+    pub(super) fn dispatch_emit_event(
         &mut self,
         sub: &mut ReactSubscription,
         value: Value,
@@ -243,6 +243,12 @@ impl Interpreter {
                 self.call_react_callback(&cb, Vec::new())?;
             }
             sub.done = true;
+            // Reaching the limit closes the tap: its `.on-close` callbacks
+            // run now, not at the react's teardown (#21808; FireFly's SSE
+            // stream ends on its upstream's close).
+            for cb in std::mem::take(&mut sub.close_callbacks) {
+                self.call_react_callback(&cb, Vec::new())?;
+            }
             return Ok(true);
         }
         Ok(false)

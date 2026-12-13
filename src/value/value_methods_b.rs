@@ -679,6 +679,23 @@ impl Value {
         )))
     }
 
+    /// A bodiless bare `Block` in `package`: the `.code` of a backtrace frame
+    /// that ran an anonymous block.
+    // Cost: O(1).
+    pub(crate) fn make_bodiless_block(package: Symbol) -> Self {
+        let mut data = Self::new_code_object(
+            package,
+            Symbol::intern(""),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            false,
+            Env::new(),
+        );
+        data.is_bare_block = true;
+        Value::Sub(crate::gc::Gc::new(data))
+    }
+
     /// [`Self::make_sub`] for a body that is already compiled (a synthesized
     /// closure compiled once by `runtime::synthesized_closure_code`, or a
     /// method's own `compiled_code`): the code object runs that chunk instead
