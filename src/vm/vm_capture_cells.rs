@@ -30,9 +30,10 @@ impl Interpreter {
         let registry = self.registry();
         let names = registry.owner_method_names(&owner.resolve());
         let takes_capture = |def: &crate::runtime::MethodDef| {
-            def.compiled_code.as_ref().is_some_and(|code| {
-                captures.contains_key(&(std::sync::Arc::as_ptr(code) as usize))
-            }) && Self::declared_capture_replaceable(def)
+            def.compiled_code
+                .as_ref()
+                .is_some_and(|code| captures.contains_key(&(std::sync::Arc::as_ptr(code) as usize)))
+                && Self::declared_capture_replaceable(def)
         };
         let all_have_cells = names.iter().all(|name| {
             registry.user_methods(owner, *name).is_none_or(|defs| {
@@ -52,7 +53,10 @@ impl Interpreter {
                 let (Some(code), Some(cell)) = (&def.compiled_code, &def.capture_cell) else {
                     continue;
                 };
-                if let Some(env) = super::vm_register_ops::captures_pop(captures, std::sync::Arc::as_ptr(code) as usize) {
+                if let Some(env) = super::vm_register_ops::captures_pop(
+                    captures,
+                    std::sync::Arc::as_ptr(code) as usize,
+                ) {
                     cell.set(env);
                 }
             }
