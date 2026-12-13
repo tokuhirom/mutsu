@@ -661,9 +661,11 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             }
             Some(Ok(match arg.view() {
                 ValueView::Array(items, ..) => {
-                    let mut reversed = (**items).clone();
-                    reversed.live_mut().reverse();
-                    Value::seq(reversed.into_items())
+                    // The result is a `Seq`, not a store into the receiver:
+                    // reverse a copy of the elements.
+                    let mut reversed = (**items).clone().into_items();
+                    reversed.reverse();
+                    Value::seq(reversed)
                 }
                 ValueView::Seq(items) => {
                     let mut reversed = items.to_vec();
@@ -714,11 +716,9 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             }
             Some(Ok(match arg.view() {
                 ValueView::Array(items, ..) => {
-                    let mut sorted = (**items).clone();
-                    sorted
-                        .live_mut()
-                        .sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
-                    Value::seq(sorted.into_items())
+                    let mut sorted = (**items).clone().into_items();
+                    sorted.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
+                    Value::seq(sorted)
                 }
                 ValueView::Seq(items) => {
                     let mut sorted = items.to_vec();

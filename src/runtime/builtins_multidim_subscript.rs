@@ -779,7 +779,7 @@ impl Interpreter {
                             let arr = crate::value::gc_data_mut(live);
                             for i in &leaves {
                                 if *i >= 0 && (*i as usize) < arr.len() {
-                                    arr.live_mut()[*i as usize] = hole_value.clone();
+                                    arr.replace_elem_raw(*i as usize, hole_value.clone());
                                 }
                             }
                         })

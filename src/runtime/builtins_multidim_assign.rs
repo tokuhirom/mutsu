@@ -403,7 +403,7 @@ impl Interpreter {
                             index + 1,
                             Value::package(crate::symbol::wk::any()),
                         )?;
-                        Value::assign_element_slot(&mut items.live_mut()[index], value.clone());
+                        items.assign_elem_through_raw(index, value.clone());
                         if let Some(root) = method_args.first() {
                             self.env
                                 .insert(var_name.clone(), Self::detached_lvalue_value(root));
@@ -890,7 +890,7 @@ impl Interpreter {
                             Self::native_fill_for_constraint(native),
                         )?;
                     }
-                    new_items.live_mut()[idx] = effective_value.clone();
+                    new_items.replace_elem_raw(idx, effective_value.clone());
                     let rebuilt = Value::array_with_kind(crate::gc::Gc::new(new_items), kind);
                     match meta {
                         Some(meta) => self.tag_container_metadata(rebuilt, meta),

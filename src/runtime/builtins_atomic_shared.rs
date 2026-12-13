@@ -66,10 +66,10 @@ impl Interpreter {
             Some(ValueView::Array(a, kind)) => {
                 let mut data = a.as_ref().clone();
                 data.clear_native_storage();
-                for v in data.live_mut().iter_mut() {
+                data.rewrite_items_raw(|_, v| {
                     let taken = std::mem::replace(v, Value::NIL);
                     *v = Self::boxed_elem_cell(taken);
-                }
+                });
                 Value::array_with_kind(crate::gc::Gc::new(data), kind)
             }
             _ => {
@@ -237,7 +237,7 @@ impl Interpreter {
             v.clone()
         };
         let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(seed));
-        data.live_mut()[idx] = Value::container_ref(cell.clone());
+        data.replace_elem_raw(idx, Value::container_ref(cell.clone()));
         let updated = Value::array_with_kind(crate::gc::Gc::new(data), kind);
         shared.insert(atomic_key.to_string(), updated);
         drop(shared);
@@ -698,9 +698,10 @@ impl Interpreter {
                 new_elements.push(Value::int(0));
             }
             if dims.len() == 1 {
-                Value::assign_element_slot(&mut new_elements.live_mut()[idx], value);
+                new_elements.assign_elem_through_raw(idx, value);
             } else {
-                new_elements.live_mut()[idx] = Self::multidim_set(&new_elements[idx], &dims[1..], value);
+                let row = Self::multidim_set(&new_elements[idx], &dims[1..], value);
+                new_elements.replace_elem_raw(idx, row);
             }
             Value::array_with_kind(crate::gc::Gc::new(new_elements), kind)
         } else {

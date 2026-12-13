@@ -66,7 +66,7 @@ impl Interpreter {
                     if i >= items.items().len() {
                         items.resize(i + 1, Value::package(crate::symbol::wk::any()));
                     }
-                    Value::assign_element_slot(&mut items.live_mut()[i], value.clone());
+                    items.assign_elem_through_raw(i, value.clone());
                 });
             });
             return true;

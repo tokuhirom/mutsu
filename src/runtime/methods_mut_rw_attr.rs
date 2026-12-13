@@ -546,7 +546,8 @@ impl Interpreter {
                 data.resize(idx + 1, Value::NIL);
             }
             let value = self.element_nil_reset(&container, data.get(idx), value);
-            data.live_mut()[idx] = value.clone();
+            // `element_nil_reset` above decayed a `Nil`.
+            data.replace_elem_raw(idx, value.clone());
             (Value::array_with_kind(crate::gc::Gc::new(data), kind), value)
         } else {
             let key = index_value.to_string_value();
