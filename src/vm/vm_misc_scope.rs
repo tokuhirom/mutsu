@@ -355,6 +355,24 @@ impl Interpreter {
         // type (`state buf32 $w`) holds a Buf whose element-assignment path
         // (`$w[$j] = ...` — Digest's SHA2) must see the Buf, not a cell, so it
         // keeps the plain store. `Mu` is universal — no constraint to check.
+        // An object-hash declaration (`state %h{Any} = ...`): its key type
+        // and value type, so the initializer's pairs keep their key objects
+        // as `my %h{Any} = ...` does (#21590, Getopt::Long).
+        let (key_type, value_type) = if name.starts_with('%') {
+            let key = crate::runtime::hash_key_type_of(&self.locals[slot_idx])
+                .or_else(|| self.var_hash_key_constraint_sym(name, name_sym));
+            let value = self
+                .var_type_constraint_sym(name_sym)
+                .map(|tc| {
+                    crate::runtime::types::split_object_hash_constraint(&tc)
+                        .0
+                        .to_string()
+                })
+                .unwrap_or_else(|| "Any".to_string());
+            (key, value)
+        } else {
+            (None, String::new())
+        };
         let scalar_type_constraint: Option<String> =
             (!name.starts_with('@') && !name.starts_with('%') && Self::env_type_constraint_seen())
                 .then(|| {
@@ -393,8 +411,7 @@ impl Interpreter {
             } else if name.starts_with('%') {
                 Self::named_state_container(
                     name,
-                    self.coerce_object_to_hash(init_val)
-                        .detach_shared_container(),
+                    self.state_hash_initial(init_val, key_type.clone(), value_type.clone()),
                 )
             } else {
                 Self::itemize_scalar_store(name, init_val)
@@ -457,8 +474,7 @@ impl Interpreter {
             } else if name.starts_with('%') {
                 Self::named_state_container(
                     name,
-                    self.coerce_object_to_hash(init_val)
-                        .detach_shared_container(),
+                    self.state_hash_initial(init_val, key_type.clone(), value_type.clone()),
                 )
             } else if matches!(init_val.view(), ValueView::Nil)
                 && let Some(tc) = &scalar_type_constraint
@@ -505,8 +521,12 @@ impl Interpreter {
                         None
                     },
                     value_type,
+                    // The key type read before the initializer was built
+                    // (#21590): re-tagging without it would strip it again.
                     key_type: if name.starts_with('%') {
-                        self.var_hash_key_constraint(name)
+                        key_type
+                            .clone()
+                            .or_else(|| self.var_hash_key_constraint(name))
                     } else {
                         None
                     },

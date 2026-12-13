@@ -176,6 +176,10 @@ impl Compiler {
                 });
                 return;
             }
+            VarTraitOp::Initializer => {
+                self.code.emit(OpCode::MarkExplicitInitializerContext);
+                return;
+            }
             VarTraitOp::Site(site) => VarTraitCtl::Site(
                 site.as_ref()
                     .map(|t| (constant(self, &t.site), constant(self, &t.owner))),

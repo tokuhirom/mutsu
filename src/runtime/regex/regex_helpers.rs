@@ -1,6 +1,7 @@
 use super::super::*;
 use crate::builtins::cclass;
-use crate::value::ValueMap;
+pub(crate) use crate::regex_syntax::parse_state::*;
+pub(crate) use crate::regex_syntax::build::*;
 use rustc_hash::FxHashMap as HashMap;
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
@@ -45,20 +46,6 @@ thread_local! {
     /// regex declaration look already initialized.
     pub(crate) static GRAMMAR_DYNVAR_SCOPE_KEYS: RefCell<Vec<std::collections::HashSet<String>>> =
         const { RefCell::new(Vec::new()) };
-    /// The defining scope of a `<$re>`-interpolated `Regex` closure, active
-    /// while `self`/`self.env` is re-parsing/re-interpolating THAT regex's
-    /// OWN pattern text (issue #8951). `<$re>` resolves `$re`'s pattern
-    /// STRING and splices it into the outer pattern at the outer match site
-    /// — a site that has no reason to carry the inner regex's own captured
-    /// lexicals (e.g. a `token`/regex literal's `@(%hash.keys)` needs
-    /// `%hash` from where the literal was written, not from wherever it is
-    /// later interpolated). The `&self` interpolation pre-pass consults it
-    /// while resolving `$re`'s text (an embedded `$(...)`/`@(...)` is left
-    /// for match time, where `CaptureIsolatedGroupScoped` installs the same
-    /// scope); it overlays reads without
-    /// mutating the live interpreter. `None` on the overwhelmingly common path where
-    /// no `Regex` value being interpolated is itself a closure.
-    pub(crate) static REGEX_INTERP_CLOSURE_SCOPE: RefCell<Option<Arc<ValueMap>>> = const { RefCell::new(None) };
     /// Set while a `Grammar.parse(:actions(...))` dispatches each subrule's action
     /// at its reduction (ADR-7576); see [`reduce_dispatch_armed`].
     pub(crate) static REDUCE_DISPATCH: Cell<bool> = const { Cell::new(false) };
@@ -143,26 +130,6 @@ pub(crate) fn grammar_dynvar_scope_active(name: &str) -> bool {
         .with(|stack| stack.borrow().iter().rev().any(|keys| keys.contains(name)))
 }
 
-/// Set the first time the regex parser lowers an atom that READS the enclosing
-/// captures — a `$0` / `$<name>` backreference, or a code atom (`{ … }`,
-/// `<?{ … }>`, `:my …;`), whose body sees `$/` and `$0…`. Until then, none of
-/// the outer-capture seeding below can matter, so the whole mechanism
-/// (including the per-atom sub-pattern scan) is skipped with a single relaxed
-/// load. Process-global rather than thread-local on purpose: a grammar is often
-/// parsed on one thread and matched on another.
-pub(crate) static REGEX_CAPTURE_READER_LOWERED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// Called by the regex parser when it emits a backreference atom.
-pub(crate) fn note_regex_backref_lowered() {
-    REGEX_CAPTURE_READER_LOWERED.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Called by the regex parser when it emits a code atom.
-pub(crate) fn note_regex_code_lowered() {
-    REGEX_CAPTURE_READER_LOWERED.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
 /// Does this atom's sub-pattern contain a backreference anywhere inside it?
 /// Only such an atom needs to pay for snapshotting the enclosing captures.
 pub(crate) fn atom_contains_backref(atom: &RegexAtom) -> bool {
@@ -226,100 +193,6 @@ pub(crate) fn atom_contains_code(atom: &RegexAtom) -> bool {
     }
 }
 
-thread_local! {
-    /// Scalar names an enclosing `:my`/`:let` declared in the regex parse(s)
-    /// currently in flight. A sub-pattern — a group, an alternative, a
-    /// lookaround body — is parsed by a *nested* `parse_regex_uncached` call
-    /// that would otherwise not know about them, and would both pre-substitute
-    /// the outer-scope `$v` and fail to lower the bare `$v` to a match-time
-    /// `VarInterp` atom (YAMLish's `block-string` matches its measured indent
-    /// inside a quantified group: `[ $indent $new-indent … ]+ % <.line-break>`).
-    static ENCLOSING_REGEX_VARS: RefCell<std::collections::HashSet<String>> =
-        RefCell::new(std::collections::HashSet::new());
-    /// The subset of [`ENCLOSING_REGEX_VARS`] an in-regex `:my`/`:let`
-    /// declared: their values live in the match's `regex_vars`, not in the
-    /// env a rule's parameters and a pattern's hoisted scalars are bound in.
-    static ENCLOSING_REGEX_MY_VARS: RefCell<std::collections::HashSet<String>> =
-        RefCell::new(std::collections::HashSet::new());
-}
-
-/// Restores [`ENCLOSING_REGEX_VARS`] to its entry state, so a sub-pattern's own
-/// declarations do not leak back out to the pattern that contains it.
-pub(crate) struct EnclosingRegexVarsGuard(
-    std::collections::HashSet<String>,
-    std::collections::HashSet<String>,
-);
-
-impl EnclosingRegexVarsGuard {
-    /// Snapshot the enclosing declarations; the returned set is what a nested
-    /// parse should start its own `declared_regex_vars` from.
-    pub(crate) fn enter() -> (Self, std::collections::HashSet<String>) {
-        let snapshot = ENCLOSING_REGEX_VARS.with(|s| s.borrow().clone());
-        let my_snapshot = ENCLOSING_REGEX_MY_VARS.with(|s| s.borrow().clone());
-        (Self(snapshot.clone(), my_snapshot), snapshot)
-    }
-}
-
-impl Drop for EnclosingRegexVarsGuard {
-    fn drop(&mut self) {
-        ENCLOSING_REGEX_VARS.with(|s| *s.borrow_mut() = std::mem::take(&mut self.0));
-        ENCLOSING_REGEX_MY_VARS.with(|s| *s.borrow_mut() = std::mem::take(&mut self.1));
-    }
-}
-
-/// Normalize a `<name>` / `<.name>` / `<&name>` subrule lookup name and check
-/// whether it names the `ws` rule (implicit sigspace or an explicit `<.ws>` /
-/// `<ws>` / method-form lookup). Shared between the regex parser's own
-/// `<.ws>`-detection (`regex_parse_core.rs`'s `token_is_ws_like`, which needs
-/// this to classify a token as ws-like at parse time) and the LTM
-/// declarative-prefix mode's atom classifier (ADR-0022 §4.2: `ws` terminates
-/// the prefix, same as an explicit code block).
-pub(crate) fn named_lookup_is_ws(name: &str) -> bool {
-    let mut raw = name.trim();
-    if let Some(stripped) = raw.strip_prefix('.') {
-        raw = stripped.trim();
-    }
-    if let Some(stripped) = raw.strip_prefix('&') {
-        raw = stripped.trim();
-    }
-    raw == "ws"
-}
-
-/// Is this env key a dynamic variable (`$*x` is stored as `*x`; `@*a` / `%*h`
-/// keep their sigil)? Such a name declared by an in-regex `:my` belongs to the
-/// per-rule dynvar machinery, not to the regex-lexical snapshot/restore.
-pub(crate) fn is_dynamic_regex_var_key(key: &str) -> bool {
-    key.starts_with('*') || key.starts_with("@*") || key.starts_with("%*")
-}
-
-/// Publish a `:my`/`:let` scalar name to the sub-pattern parses that follow it.
-pub(crate) fn declare_enclosing_regex_var(name: &str) {
-    ENCLOSING_REGEX_VARS.with(|s| {
-        s.borrow_mut().insert(name.to_string());
-    });
-}
-
-/// Publish a scalar an in-regex `:my`/`:let` declares (see
-/// [`ENCLOSING_REGEX_MY_VARS`]).
-pub(crate) fn declare_enclosing_regex_my_var(name: &str) {
-    declare_enclosing_regex_var(name);
-    ENCLOSING_REGEX_MY_VARS.with(|s| {
-        s.borrow_mut().insert(name.to_string());
-    });
-}
-
-/// Is `name` a scalar an in-regex `:my`/`:let` of a pattern still being
-/// parsed declared, whose value lives in the match's `regex_vars`?
-pub(crate) fn is_enclosing_regex_my_var(name: &str) -> bool {
-    ENCLOSING_REGEX_MY_VARS.with(|s| s.borrow().contains(name))
-}
-
-/// Was `name` declared by a `:my`/`:let` in an enclosing pattern still being
-/// parsed? Such a name must not be pre-substituted from the outer env.
-pub(crate) fn is_enclosing_regex_var(name: &str) -> bool {
-    ENCLOSING_REGEX_VARS.with(|s| s.borrow().contains(name))
-}
-
 /// Whether a subrule that just reduced should run its grammar action now: an
 /// action-driven parse is live and the matcher is in its real pass (never the
 /// LTM measurement or a failure-position probe, ADR-0009).
@@ -369,39 +242,6 @@ pub(crate) fn replace_defining_unit(unit: Option<Symbol>) -> Option<Symbol> {
 // Cost: O(1).
 pub(crate) fn defining_unit() -> Option<Symbol> {
     REGEX_DEFINING_UNIT.with(|u| u.get())
-}
-
-/// Consult [`REGEX_INTERP_CLOSURE_SCOPE`] for a name, or `None` when it is
-/// inactive or has no entry for the name. `key` is the env form (`$x` ->
-/// `"x"`, `@x`/`%x`/`&x` keep their sigil).
-pub(crate) fn interp_closure_scope_get(key: &str) -> Option<Value> {
-    REGEX_INTERP_CLOSURE_SCOPE.with(|slot| {
-        slot.borrow()
-            .as_ref()
-            .and_then(|scope| scope.get(key))
-            .cloned()
-    })
-}
-
-/// RAII guard that activates [`REGEX_INTERP_CLOSURE_SCOPE`] for the duration
-/// of re-resolving a `<$re>`-interpolated `Regex` closure's own pattern text,
-/// restoring whatever scope (if any) was already active on drop — so a
-/// closure regex interpolating ANOTHER closure regex nests correctly.
-pub(crate) struct RegexInterpClosureScopeGuard {
-    prev: Option<Arc<ValueMap>>,
-}
-
-impl RegexInterpClosureScopeGuard {
-    pub(crate) fn activate(scope: Arc<ValueMap>) -> Self {
-        let prev = REGEX_INTERP_CLOSURE_SCOPE.with(|slot| slot.borrow_mut().replace(scope));
-        RegexInterpClosureScopeGuard { prev }
-    }
-}
-
-impl Drop for RegexInterpClosureScopeGuard {
-    fn drop(&mut self) {
-        REGEX_INTERP_CLOSURE_SCOPE.with(|slot| *slot.borrow_mut() = self.prev.take());
-    }
 }
 
 /// Strip combining marks from a character, returning just the base character(s).
@@ -498,66 +338,6 @@ fn strip_marks_token(token: &RegexToken, strip: &MarkStrip) -> RegexToken {
         subrule_call_capture: token.subrule_call_capture,
         sym_literal_capture: token.sym_literal_capture,
     }
-}
-
-/// Wrap an already-parsed `RegexPattern` in a single-token pattern whose atom
-/// is `RegexAtom::CaptureIsolatedGroup` — a sub-match that resolves its OWN
-/// captures normally (so a backreference inside `pattern` to its own capture
-/// still works — verified against real `raku`: `rx/ $<b>=(\w+) " " $<b> /`
-/// invoked via `<$var>` still matches its repeated boundary), but does not
-/// publish any positional or named capture into the caller's numbering (a
-/// `<$var>`-family call gets its own discarded `Match` object in Raku). See
-/// `todo/tickets/stored-regex-loses-its-defining-scope-lexicals.md` bug 2.
-pub(crate) fn wrap_capture_isolated(pattern: RegexPattern) -> RegexPattern {
-    let (ignore_case, ignore_mark) = (pattern.ignore_case, pattern.ignore_mark);
-    wrap_capture_isolated_atom(
-        RegexAtom::CaptureIsolatedGroup(pattern),
-        ignore_case,
-        ignore_mark,
-    )
-}
-
-/// [`wrap_capture_isolated`], but the interpolated `Regex` value closed over
-/// `scope` of its own (issue #8951) — see
-/// `RegexAtom::CaptureIsolatedGroupScoped`'s doc comment.
-pub(crate) fn wrap_capture_isolated_scoped(
-    pattern: RegexPattern,
-    scope: Arc<crate::value::ValueMap>,
-) -> RegexPattern {
-    let (ignore_case, ignore_mark) = (pattern.ignore_case, pattern.ignore_mark);
-    wrap_capture_isolated_atom(
-        RegexAtom::CaptureIsolatedGroupScoped(pattern, scope),
-        ignore_case,
-        ignore_mark,
-    )
-}
-
-fn wrap_capture_isolated_atom(
-    atom: RegexAtom,
-    ignore_case: bool,
-    ignore_mark: bool,
-) -> RegexPattern {
-    RegexPattern::from_syntax(RegexPatternSyntax {
-        tokens: vec![RegexToken {
-            atom,
-            quant: RegexQuant::One,
-            named_capture: None,
-            secondary_named_capture: None,
-            hash_capture: None,
-            force_list_capture: false,
-            ratchet: false,
-            frugal: false,
-            separator: None,
-            from_runtime_interpolation: false,
-            subrule_call_capture: false,
-            sym_literal_capture: false,
-        }],
-        anchor_start: false,
-        anchor_end: false,
-        ignore_case,
-        ignore_mark,
-        exact_mark: false,
-    })
 }
 
 fn strip_marks_atom(atom: &RegexAtom, strip: &MarkStrip) -> RegexAtom {

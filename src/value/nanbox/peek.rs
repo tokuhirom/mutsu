@@ -297,6 +297,31 @@ impl NanBox {
         }
     }
 
+    /// Whether the binder must hllize this word: a raw `VMArray`/`VMHash`, a
+    /// `BOOTInt`/`BOOTNum`/`BOOTStr` box, or one of those three type objects
+    /// -- `Value::needs_hllize_for_binding` with one classification, so the
+    /// common immediate `Int`/`Num` answers after the page test (#20099).
+    // Cost: O(1).
+    #[inline]
+    pub(in crate::value) fn needs_hllize_for_binding(&self) -> bool {
+        let bits = self.0.get();
+        let is_boot = |class: Symbol| {
+            class == crate::symbol::wk::boot_int()
+                || class == crate::symbol::wk::boot_num()
+                || class == crate::symbol::wk::boot_str()
+        };
+        match classify(bits) {
+            Classified::Kind(Kind::VmArray | Kind::VmHash) => true,
+            Classified::Kind(Kind::Instance) => {
+                // SAFETY: Instance words carry a `Gc<InstanceAttrs>`.
+                let attrs = unsafe { peek_gc::<InstanceAttrs>(bits) };
+                is_boot(attrs.class_name())
+            }
+            Classified::Kind(Kind::Package) => is_boot(Symbol::from_id(inline_payload(bits))),
+            _ => false,
+        }
+    }
+
     /// Whether this word is a raw nqp `VMHash` (ADR-12666).
     #[inline]
     pub(in crate::value) fn is_vm_hash(&self) -> bool {

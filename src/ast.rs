@@ -2628,6 +2628,10 @@ pub(crate) enum VarTraitOp {
     /// then a cell of its own carrying it (ADR-20492 §5.4). Rakudo's
     /// per-entry Scalar is a clone of the static one, descriptor included.
     CloneDescriptor { from: String },
+    /// Marks the assignment that follows as the declaration's initializer,
+    /// split off a declaration whose user traits were lifted: a role a trait
+    /// mixed into the `@`/`%` gets `STORE(..., :INITIALIZE)` (#21609).
+    Initializer,
 }
 
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]

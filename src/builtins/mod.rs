@@ -455,6 +455,24 @@ pub(crate) fn default_decode_encoding(class_name: &str) -> &'static str {
     }
 }
 
+/// `.Str` of an encoded-string buffer: rakudo's `utf8` and `utf16` decode
+/// (`utf16.new(0x41).Str` is "A"). `None` for any other value, whose `.Str`
+/// refuses with `X::Buf::AsStr` (or is not a buffer at all). Every place that
+/// stringifies a buffer (`.Str`/`.Stringy`, `~`, interpolation, the string
+/// comparators) asks this one rule.
+// Cost: O(1) for a non-`utf8`/`utf16` value, O(e) to decode, e = elements.
+pub(crate) fn decode_encoded_string(target: &Value) -> Option<Result<Value, RuntimeError>> {
+    let ValueView::Instance { class_name, .. } = target.view() else {
+        return None;
+    };
+    let encoding = match class_name.resolve().as_str() {
+        "utf8" => "utf-8",
+        "utf16" => "utf-16",
+        _ => return None,
+    };
+    decode_buf_method(target, Some(encoding))
+}
+
 pub(crate) fn decode_buf_method(
     target: &Value,
     encoding: Option<&str>,

@@ -1069,6 +1069,24 @@ impl Interpreter {
                 ),
             ));
         }
+        // The base class's own `Str`/`Stringy` answers its mixed type object,
+        // as `gist` does below (`(C but R).Str` is `C.Str`, #21589).
+        if matches!(method, "Str" | "Stringy")
+            && args.is_empty()
+            && let ValueView::Package(base) = inner.view()
+            && self.has_user_method_sym(
+                base.as_str(),
+                if method == "Str" {
+                    crate::sym!("Str")
+                } else {
+                    crate::sym!("Stringy")
+                },
+            )
+            && let Some(answer) =
+                self.try_dispatch_compiled_method_direct_as(base, target, method, &args)
+        {
+            return Some(answer);
+        }
         if method == "Str"
             && args.is_empty()
             && matches!(inner.as_ref().view(), ValueView::Package(_))

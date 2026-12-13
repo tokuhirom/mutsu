@@ -20,6 +20,7 @@ mod registration_class_body_tail;
 pub(crate) mod registration_class_body_method_forms;
 mod registration_class_compose;
 mod registration_class_compose_body;
+mod registration_class_compose_role_bodies;
 pub(crate) mod registration_class_compose_record;
 mod registration_class_decl;
 mod registration_class_deferred_parents;

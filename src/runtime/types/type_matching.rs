@@ -367,6 +367,7 @@ impl Interpreter {
                         resolved
                     } else {
                         self.type_alias_target(arg)
+                            .or_else(|| self.rebound_type_arg_name(arg))
                             .unwrap_or_else(|| arg.to_string())
                     }
                 })
