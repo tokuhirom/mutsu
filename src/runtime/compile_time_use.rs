@@ -62,10 +62,14 @@ impl Interpreter {
                 // up, as before.
                 None => true,
             };
+        // A module with a `sub EXPORT` runs it for this `use` too, a slang
+        // module's included: what it returns is what this `use` imports, and
+        // the parse reads the names (and a slang action their values) from it.
+        let has_export_hook = self.module.module_export_defs.contains_key(bare);
         if already_loaded
             && (request.empty_import
-                || activation_recorded
-                || (!request.activates_slang && !self.module.module_export_defs.contains_key(bare)))
+                || (activation_recorded && !has_export_hook)
+                || (!request.activates_slang && !has_export_hook))
         {
             return LoadOutcome::Loaded;
         }
