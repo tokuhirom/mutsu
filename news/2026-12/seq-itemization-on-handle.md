@@ -16,3 +16,7 @@ for $s.item { .say }     # one iteration, with the Seq
 A block that ends in `$x = ...` now yields the variable's container, so
 `my @x = do { $a = [1, 2] }` gets one element and a sunk
 `do { $s = SEQ }` leaves the sequence unpulled.
+
+Assigning to a read-only parameter as the last statement of a block
+(`sub f($x) { if 1 { $x = 5 } }`) now dies with `Cannot assign to a
+readonly variable or a value`, as rakudo does; it used to assign silently.

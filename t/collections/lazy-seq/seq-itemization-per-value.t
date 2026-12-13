@@ -4,7 +4,7 @@ use Test;
 # (ADR-21448): a bare handle of a `$`-held Seq is sunk, an item one is not,
 # and `.item` retags without pulling (#21448, #21556).
 
-plan 14;
+plan 23;
 
 class Counter does Iterator {
     has $.pulled is rw = 0;
@@ -64,4 +64,27 @@ is pulled(-> $s { my $t = $s.item; 1 }), 0, '.item does not pull the Seq';
     my $a;
     my @x = do { $a = [1, 2] };
     is @x.elems, 1, 'a block ending in $a = [...] yields the container';
+}
+
+{
+    sub s { (1, 2, 3).map(* + 0) }
+    sub star(*@a) { @a.elems }
+    sub plus(+@a) { @a.elems }
+    is [s().item].elems, 1, '[$s.item] is one element';
+    is [(1, 2, 3).Seq.item].elems, 1, '[(1,2,3).Seq.item] is one element';
+    is Array.new(s().item).elems, 1, 'Array.new($s.item) is one element';
+    is star(s().item), 1, 'a *@ slurpy keeps $s.item whole';
+    is plus(s().item), 3, 'a +@ slurpy flattens it, as rakudo does';
+    my @a; @a.append(s().item);
+    is @a.elems, 1, '.append($s.item) appends one element';
+}
+
+{
+    my %h;
+    isa-ok (do { %h = a => 1 }), Hash, 'a block ending in %h = ... yields the Hash';
+    my $x is default(7);
+    is (do { $x = Nil }), 7, 'and one ending in $x = Nil yields the default';
+    sub f($p) { if 1 { $p = 5 } }
+    throws-like { f(1) }, Exception, message => /readonly/,
+        'a tail assignment to a read-only parameter dies';
 }

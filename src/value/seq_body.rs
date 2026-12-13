@@ -264,6 +264,14 @@ pub(crate) enum SeqView {
     ItemSeq,
 }
 
+impl SeqView {
+    /// Whether the handle is `$`-held (ADR-21448 D1).
+    // Cost: O(1).
+    pub(crate) fn is_item(self) -> bool {
+        matches!(self, SeqView::ItemSeq | SeqView::ItemList)
+    }
+}
+
 /// The shared reification/consumption machinery a `Seq`, `HyperSeq`, or
 /// `RaceSeq` body owns. Behind its own `Arc` (inside [`SeqBody::core`]) so
 /// that two [`SeqBody`] handles with different [`SeqView`]s — e.g. a `Seq`

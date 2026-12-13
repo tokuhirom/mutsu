@@ -50,13 +50,16 @@ retags the handle it stores and touches nothing shared.
 
 **D2. A method's invocant is decontainerized.** The receiver step (ADR-11276 §2.4) redirects an
 `ItemSeq`/`ItemList` receiver to the same core's `Seq`/`List` handle, as it already does for an
-itemized `Array` or `Hash`, except for the methods that observe the container (`raku`, `perl`).
+itemized `Array` or `Hash`, except for the methods that observe the container (`raku`, `perl`, `VAR`).
 So `$s.Seq` answers a bare `Seq` (rakudo's `self` is decontainerized) and its statement sink pulls
 it, with no call-site special case.
 
 **D3. `.item` of a `Seq` retags, it never wraps or pulls.** `Value::item` gives a `Seq` handle its
 item view (as a scalar store does), and the `Seq` `item` row is `LAZY_OK`. The answer stays a
-`Seq` to every reader, so reading it later still reifies it.
+`Seq` to every reader, so reading it later still reifies it. Every single-argument-rule site
+that keeps an itemized `Array` whole keeps an item-view `Seq` whole too: the `[...]` constructor
+(`[$s.item]`), `Array.new($s.item)` and a `*@` slurpy are one element, as in rakudo, while a `+@`
+slurpy still flattens it (three elements), also as in rakudo.
 
 **D4. `for` iterates an item-view `Seq` handle as one item**, as it does an itemized `Array`
 (`for $(1, 2)`): `for $s.item { }` runs once with the `Seq`. A variable read (`for $s`) already
@@ -65,7 +68,8 @@ behaves this way through the variable's container.
 **D5. #21567's call-site peephole is removed** (`src/vm/vm_sink_decont_seq.rs`); D1 and D2 cover
 what it did. Its test stays.
 
-**D6. A block that ends in `$x = ...` yields what `$x` holds, read back**, as a routine's tail
+**D6. A block that ends in `$x = ...` yields what `$x` holds, read back** (see §3.1 for what
+this changes beyond `Seq`), as a routine's tail
 assignment already does (`emit_tail_var_stmt_value`), instead of a copy of the right-hand side taken
 before the store. Rakudo yields the container. Without this a `do { $s = SEQ }` (or a nested
 parse-time `BEGIN $s = SEQ`, whose value the unit replays and sinks) handed a bare handle to the
@@ -85,8 +89,32 @@ as in rakudo.
   flag. A routine whose return path strips the tag would change behaviour; finding one is a bug
   in that path, not a reason to keep the flag.
 - `Value::item` of a `Seq` is no longer a `Scalar`: code that matched `ValueView::Scalar` to find
-  an item gets an item-view `Seq` instead, which the renderer (`$(...)`) and the flattening rules
-  (`flat.rs`) already treat as an item.
+  an item gets an item-view `Seq` instead. The renderer (`$(...)`) and `flat.rs` (an item-view
+  `Seq` element stays one element; a top-level `flat` operand is de-itemized) already treated it
+  as an item. The single-argument-rule sites that matched only `Scalar` or an itemized `Array` --
+  `MakeRealArray` (`[...]`), `Array.new` and both `*@` flatteners (`flatten_into_slurpy`,
+  `flatten_value_for_slurpy`) -- now also keep an item-view `Seq` whole (D3).
+
+### 3.1 What D6 changes about a block's value
+
+D6 is a change to the value of any block whose last statement is `$x = ...`, `@a = ...` or
+`%h = ...`, not only to `Seq`s: the value is now the variable after the store, as rakudo has it.
+Before, the value was a copy of the right-hand side taken before the store, so the store's
+container, coercion, default and `FETCH` never reached it. Each row below is the value now, and
+matches raku 2026.11:
+
+| block | value now |
+| --- | --- |
+| `my @x = do { $a = [1, 2] }` | one element (the `$`-held Array), was two |
+| `do { @a = 1, 2 }` | the `Array` `@a` |
+| `do { %h = a => 1 }` | the `Hash` `%h` |
+| `do { $x = Nil }` with `$x is default(7)` | `7` |
+| `do { $x = "42" }` with `my Int() $x` | `42`, the coerced `Int` |
+| `do { $p = 5 }` with `$p` a `Proxy` | what the `Proxy`'s `FETCH` answers |
+| `sub f($x) { if 1 { $x = 5 } }` | dies `Cannot assign to a readonly variable or a value` |
+
+The last row is a correctness fix that can surface in existing code: the tail fast path skipped
+the readonly check a non-tail assignment enforces; the full statement compile now runs it.
 
 ## 4. Alternatives considered
 
