@@ -1420,9 +1420,8 @@ impl Interpreter {
         // quoted pseudo-method the class overrides) sends it to the
         // interpreter's resolution: the one shadow query (ADR-11276 §2.3).
         // `VAR` is never a built-in row.
-        let mut skip_native =
-            vm_receiver_classify::reflects_container(method)
-                || self.user_shadows_builtin(&target, method_sym, &args, quoted)?;
+        let mut skip_native = vm_receiver_classify::reflects_container(method)
+            || self.user_shadows_builtin(&target, method_sym, &args, quoted)?;
         // Tag-probed from here on where a lazy Match receiver would otherwise
         // reach a `view()` that materializes it (#12917).
         if !skip_native
@@ -1598,7 +1597,8 @@ impl Interpreter {
             }
         };
         // Pseudo-methods (WHAT, WHICH, etc.) cannot be used with .* or .+
-        if matches!(modifier, Some("*") | Some("+")) && vm_receiver_classify::is_pseudo_method(method)
+        if matches!(modifier, Some("*") | Some("+"))
+            && vm_receiver_classify::is_pseudo_method(method)
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept(
                 "callmethod",
