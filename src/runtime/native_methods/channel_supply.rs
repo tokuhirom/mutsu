@@ -150,7 +150,7 @@ impl Interpreter {
         }
         let tap_id = ch.attach_tap(emitter.clone());
         let delivery = self.channel_tap_delivery();
-        let mut pump = match delivery {
+        let pump = match delivery {
             ChannelTapDelivery::Pool => Some(super::state_scheduled_pump::register_scheduled_pump()),
             _ => None,
         };
@@ -160,17 +160,19 @@ impl Interpreter {
             "__mutsu_channel_supply_poll",
             true,
         );
-        let notifier = match delivery {
-            ChannelTapDelivery::Inline => poll,
-            ChannelTapDelivery::Cue(scheduler) => Self::build_scheduled_cue_shim(scheduler, poll, "emit"),
-            ChannelTapDelivery::Pool => {
-                let (id, rx) = pump.take().expect("pool delivery registers a pump");
+        let notifier = match (delivery, pump) {
+            (ChannelTapDelivery::Cue(scheduler), _) => {
+                Self::build_scheduled_cue_shim(scheduler, poll, "emit")
+            }
+            (ChannelTapDelivery::Pool, Some((id, rx))) => {
                 // The tap's serialized drain worker (ADR-0028's `ActLoop`):
                 // one poll per notification, on a forked interpreter, so the
                 // callback and every stage before it run off the sender.
                 super::ActLoop::new(self.fork_for_callback(), poll).start(rx, None);
                 Self::build_scheduled_pump_shim(id, "emit")
             }
+            // `CurrentThreadScheduler`: polled inline by the notifying thread.
+            _ => poll,
         };
         ch.set_tap_notifier(tap_id, notifier);
         if let ValueView::Instance { attributes, .. } = emitter.view()
