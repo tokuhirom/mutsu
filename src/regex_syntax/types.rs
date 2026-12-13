@@ -22,7 +22,7 @@ pub(crate) struct RegexPattern {
 
 /// The structural fields of one parsed regex node. Nested atoms may contain
 /// their own pattern nodes and matcher caches.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct RegexPatternSyntax {
     pub(crate) tokens: Vec<RegexToken>,
     pub(crate) anchor_start: bool,
@@ -97,7 +97,7 @@ impl RegexPattern {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct RegexToken {
     pub(crate) atom: RegexAtom,
     pub(crate) quant: RegexQuant,
@@ -148,7 +148,7 @@ pub(crate) struct RegexToken {
     pub(crate) sym_literal_capture: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct RegexSeparatorSpec {
     /// The separator sub-pattern (matched between iterations). Holding a full
     /// pattern preserves named captures, quantifiers, and other structure of
@@ -228,7 +228,7 @@ impl PartialEq<&str> for NamedAtom {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) enum RegexAtom {
     Literal(char),
     /// A literal *grapheme* that spans more than one codepoint, e.g. the
@@ -275,6 +275,10 @@ pub(crate) enum RegexAtom {
     /// match, exactly like
     /// `Interpreter::install_regex_closure_scope` does for
     /// a `RegexCaptured` matched directly.
+    #[serde(
+        serialize_with = "refuse_scoped_group",
+        deserialize_with = "refuse_scoped_group_de"
+    )]
     CaptureIsolatedGroupScoped(RegexPattern, Arc<crate::value::ValueMap>),
     Alternation(Vec<RegexPattern>),
     SequentialAlternation(Vec<RegexPattern>),
@@ -289,6 +293,8 @@ pub(crate) enum RegexAtom {
         /// retaining the same inline execution path as legacy regex values.
         body: Option<std::sync::Arc<Vec<crate::ast::Stmt>>>,
         /// Stable carrier-compile cache key for a parser-produced body.
+        /// Process-local: a decoded plan mints a fresh one (ADR-17640 §2.3).
+        #[serde(with = "code_cache_id_codec")]
         code_cache_id: u64,
     },
     /// `<{ code }>` — closure interpolation: evaluate code and match result as regex
@@ -437,7 +443,7 @@ pub(crate) enum RegexAtom {
     },
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) enum RegexQuant {
     One,
     ZeroOrMore,
@@ -449,13 +455,13 @@ pub(crate) enum RegexQuant {
     RepeatCode(String),
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct CharClass {
     pub(crate) negated: bool,
     pub(crate) items: Vec<ClassItem>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) enum ClassItem {
     Range(char, char),
     Char(char),
@@ -503,3 +509,65 @@ pub(crate) enum ClassItem {
         negated: bool,
     },
 }
+
+// ----- serialization (ADR-17640 §2.3) ----------------------------------------
+//
+// A plan is plain data and is encoded by derive, with three exceptions written
+// here: a pattern's runtime caches (`PatternDerived`) and a named atom's
+// memoized spec start empty on decode; a code body's cache id is process-local
+// and is minted again; and a scoped capture-isolated group, which holds a
+// snapshot of a lexical scope, refuses to encode, which makes the whole plan
+// unstorable.
+
+impl serde::Serialize for RegexPattern {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.syntax.serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for RegexPattern {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        RegexPatternSyntax::deserialize(deserializer).map(RegexPattern::from_syntax)
+    }
+}
+
+impl serde::Serialize for NamedAtom {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.text.serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for NamedAtom {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer).map(NamedAtom::from)
+    }
+}
+
+fn refuse_scoped_group<S: serde::Serializer>(
+    _pattern: &RegexPattern,
+    _scope: &Arc<crate::value::ValueMap>,
+    _serializer: S,
+) -> Result<S::Ok, S::Error> {
+    Err(serde::ser::Error::custom(
+        "a scoped capture-isolated group holds a lexical scope and is not stored",
+    ))
+}
+
+fn refuse_scoped_group_de<'de, D: serde::Deserializer<'de>>(
+    _deserializer: D,
+) -> Result<(RegexPattern, Arc<crate::value::ValueMap>), D::Error> {
+    Err(serde::de::Error::custom("a scoped capture-isolated group is never stored"))
+}
+
+/// `code_cache_id` is stored as whether it was set; a set one is minted again.
+mod code_cache_id_codec {
+    pub(super) fn serialize<S: serde::Serializer>(id: &u64, serializer: S) -> Result<S::Ok, S::Error> {
+        serde::Serialize::serialize(&(*id != 0), serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+        let set: bool = serde::Deserialize::deserialize(deserializer)?;
+        Ok(if set { crate::value::next_instance_id() } else { 0 })
+    }
+}
+
