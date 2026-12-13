@@ -603,6 +603,7 @@ pub(crate) use gather_origin::GatherOrigin;
 pub(crate) mod ancestor_stack;
 pub(crate) mod array_coerce;
 mod array_data_ops;
+mod array_elem_assign;
 mod array_holes;
 mod array_nil_store;
 pub(crate) use array_nil_store::{NativeNilStore, NativeNilStoreOp, native_store_refuses};

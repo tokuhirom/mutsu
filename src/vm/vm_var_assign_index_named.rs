@@ -1463,6 +1463,7 @@ impl Interpreter {
             let idx_i = crate::runtime::utils::to_int(&idx);
             if idx_i >= 0 {
                 let idx_u = idx_i as usize;
+                let mut refused = None;
                 attributes.with_attr_mut("__mutsu_array_storage", |storage| {
                     Self::with_array_storage_mut(storage, |items| {
                         let old_len = items.items().len();
@@ -1474,8 +1475,17 @@ impl Interpreter {
                             items.resize(idx_u + 1, Self::native_fill_for_constraint(None));
                         }
                         // Through an element container a `for` alias or a `:=`
-                        // bind holds, like a plain Array's store (#10350).
-                        Value::assign_element_slot(&mut items.live_mut()[idx_u], val.clone());
+                        // bind holds, like a plain Array's store (#10350); a
+                        // `Nil` decays to the element default (ADR-0049).
+                        if let Err(native) = items.assign_elem(
+                            idx_u,
+                            val.clone(),
+                            crate::value::ArrayKind::Array,
+                            |t| self.nominal_element_type_object(t),
+                        ) {
+                            refused = Some(native);
+                            return;
+                        }
                         // Materialize the "all present" range before recording
                         // `idx_u` as present, so a skipped intermediate slot from
                         // the resize above is correctly left OUT and reads as a
@@ -1486,6 +1496,9 @@ impl Interpreter {
                             .insert(idx_u);
                     });
                 });
+                if let Some(native) = refused {
+                    return Err(native.into_error(crate::value::NativeNilStoreOp::Element(idx_i)));
+                }
                 self.stack.push(val);
                 return Ok(());
             }
@@ -1800,11 +1813,11 @@ impl Interpreter {
                         items.get(i).map(Value::view),
                         Some(ValueView::Scalar(_) | ValueView::ContainerRef(_))
                     ) {
-                    Some((items.clone(), i))
+                    Some((items.clone(), i, kind))
                 } else {
                     None
                 };
-                if let Some((items, i)) = list_container_hit {
+                if let Some((items, i, kind)) = list_container_hit {
                     // Write through the element's container in place.
                     // SAFETY: aliased in-place mutation of a shared list backing;
                     // see `gc_contents_mut`. No borrow into the items is live
@@ -1812,13 +1825,16 @@ impl Interpreter {
                     // straight to `*mut Vec<Value>`, assuming `items` sits at
                     // offset 0; this types it properly as `&mut ArrayData`.)
                     let data = unsafe { crate::value::gc_contents_mut(&items) };
-                    let slot = &mut data.live_mut()[i];
-                    if let ValueView::ContainerRef(cell) = slot.view() {
+                    if let Some(ValueView::ContainerRef(cell)) = data.get(i).map(Value::view) {
                         // A shared cell keeps its identity: every other alias of
                         // the same variable observes the write.
                         cell.store(val.clone());
                     } else {
-                        *slot = Value::scalar(val.clone());
+                        // A fresh `Scalar` is neither `Nil` nor a type object,
+                        // so the store primitive neither decays nor refuses it.
+                        let _ = data.store_elem(i, Value::scalar(val.clone()), kind, |t| {
+                            self.nominal_element_type_object(t)
+                        });
                     }
                     self.stack.push(val);
                     return Ok(());
@@ -2073,15 +2089,25 @@ impl Interpreter {
                 } else if let Some(idx_usize) = Self::index_to_usize(key) {
                     // For array variables with junction index, use numeric indices
                     // (descend through any `:=`-bound cell, same as the hash arm).
-                    self.place_root_mut(place, &var_name)
-                        .as_deref_mut()
+                    // The clone shares the node, so the write lands in place
+                    // (container identity, §3) while `self` stays free for
+                    // the element type's nominal default.
+                    let container = self.place_root_mut(place, &var_name).as_deref().cloned();
+                    container
                         .and_then(|container| {
-                            container.with_array_mut(|items, _| -> Result<(), RuntimeError> {
-                                let arr = crate::value::gc_data_mut(items);
+                            container.with_array_inplace(|arr, kind| -> Result<(), RuntimeError> {
                                 let fill = arr.gap_fill(native_fill.clone());
                                 Self::autoviv_grow(arr, idx_usize + 1, fill)?;
-                                arr.live_mut()[idx_usize] = v;
-                                Ok(())
+                                // A `Nil` decays to the element default
+                                // (ADR-0049); a native element refuses it.
+                                arr.store_elem(idx_usize, v, kind, |t| {
+                                    self.nominal_element_type_object(t)
+                                })
+                                .map_err(|native| {
+                                    native.into_error(crate::value::NativeNilStoreOp::Element(
+                                        idx_usize as i64,
+                                    ))
+                                })
                             })
                         })
                         .transpose()?;
@@ -3370,7 +3396,7 @@ impl Interpreter {
                                         // back-references). Reads decont at
                                         // `resolve_array_entry`; writes go
                                         // through the cell arm below.
-                                        arr.live_mut()[i] = Value::container_ref(cell.clone());
+                                        arr.bind_elem_cell(i, cell.clone());
                                         if let Some(source_name) = source_install {
                                             pending_source_cell =
                                                 Some((source_name.clone(), cell.clone()));
@@ -3380,10 +3406,14 @@ impl Interpreter {
                                     {
                                         pending_varref_update =
                                             Some((source_name.clone(), source_index, val.clone()));
-                                        arr.live_mut()[i] = Self::make_varref_value(
-                                            source_name,
-                                            val.clone(),
-                                            source_index,
+                                        // A var-ref element is never `Nil`.
+                                        arr.store_element(
+                                            i,
+                                            Self::make_varref_value(
+                                                source_name,
+                                                val.clone(),
+                                                source_index,
+                                            ),
                                         );
                                     } else if let ValueView::ContainerRef(cell) = arr[i].view() {
                                         if !bind_mode && arr[i].is_element_share_word() {
@@ -3392,7 +3422,9 @@ impl Interpreter {
                                             // REPLACES the slot (raku value
                                             // semantics) — drop the shared cell so
                                             // the source stays unaffected.
-                                            arr.live_mut()[i] = native_store_val.clone();
+                                            // `native_store_val` already took
+                                            // the `Nil` decay above.
+                                            arr.store_element(i, native_store_val.clone());
                                         } else {
                                             // Phase 2: the element is a `:=`-bound
                                             // shared cell — write through it so the
@@ -3400,7 +3432,11 @@ impl Interpreter {
                                             cell.store(native_store_val.clone());
                                         }
                                     } else {
-                                        arr.live_mut()[i] = if is_self_array_ref {
+                                        // The value already took the `Nil`
+                                        // decay above (with the declaration's
+                                        // default, which the node may not
+                                        // carry yet).
+                                        let stored = if is_self_array_ref {
                                             // `@a[i] = @a` stores the array
                                             // *itself*, so the structure is
                                             // genuinely circular (rakudo does the
@@ -3414,6 +3450,7 @@ impl Interpreter {
                                             // expression still yields the original.
                                             native_store_val.clone()
                                         };
+                                        arr.store_element(i, stored);
                                     }
                                     Ok(())
                                 })
@@ -4714,7 +4751,7 @@ impl Interpreter {
                     nested_cell_addr,
                     container,
                 );
-                container.with_array_mut(|outer_arr, _kind| -> Result<bool, RuntimeError> {
+                container.with_array_mut(|outer_arr, outer_kind| -> Result<bool, RuntimeError> {
                     let Ok(inner_i) = inner_key.parse::<usize>() else {
                         return Ok(false);
                     };
@@ -4761,7 +4798,19 @@ impl Interpreter {
                             Self::scalar_slot_position(&arr[inner_i], outer_positional, &outer_key)
                     {
                         at?;
-                        arr.live_mut()[inner_i] = val.clone();
+                        // `value_type` is unset, so a `Nil` decays to `Any`
+                        // (or the node's `is default`) without asking for a
+                        // nominal type object.
+                        arr.store_elem(
+                            inner_i,
+                            val.clone(),
+                            *outer_kind,
+                            Self::row_nominal_fallback,
+                        )
+                        .map_err(|native| {
+                            native
+                                .into_error(crate::value::NativeNilStoreOp::Element(inner_i as i64))
+                        })?;
                         return Ok(true);
                     }
                     // A slot that already holds a DEFINED non-container value
@@ -4801,19 +4850,25 @@ impl Interpreter {
                         // A brand-new autovivified row: every slot is an
                         // unassigned gap until a write below marks its index,
                         // so `@a[0][1] = 5` leaves `@a[0][0]:exists` False.
-                        arr.live_mut()[inner_i] = (if outer_positional {
-                            Value::real_array_unassigned(Vec::new())
-                        } else {
-                            Value::hash(ValueMap::default())
-                        })
-                        .itemize_for_element_store();
+                        // A fresh container is never `Nil`: no decay applies.
+                        arr.store_element(
+                            inner_i,
+                            (if outer_positional {
+                                Value::real_array_unassigned(Vec::new())
+                            } else {
+                                Value::hash(ValueMap::default())
+                            })
+                            .itemize_for_element_store(),
+                        );
                     }
                     // A bound element holds a shared cell: write through it so the
                     // mutation reaches the aliased container (`@h[i] := @inner;
                     // @h[i][j] = v` updates `@inner[j]`).
                     if matches!(arr[inner_i].view(), ValueView::ContainerRef(_)) {
+                        // The clone shares the cell, which is all the store
+                        // writes through.
                         Self::assign_into_nested_container_keyed(
-                            &mut arr.live_mut()[inner_i],
+                            &mut arr[inner_i].clone(),
                             &outer_key,
                             Some(&outer_idx),
                             val.clone(),
@@ -4835,7 +4890,9 @@ impl Interpreter {
                         // treats every ArrayKind as descendable) -- only here,
                         // once the specific reached element's own shape is
                         // known.
-                        arr.live_mut()[inner_i].with_array_mut(
+                        // Descend through a clone of the element: it shares
+                        // the inner node, which `gc_data_mut` writes in place.
+                        arr[inner_i].clone().with_array_mut(
                             |inner_arr, kind| -> Result<(), RuntimeError> {
                                 if let Ok(j) = outer_key.parse::<usize>() {
                                     if matches!(
@@ -4852,10 +4909,18 @@ impl Interpreter {
                                     // alias, a by-value holder).
                                     let inner = crate::value::gc_data_mut(inner_arr);
                                     Self::autoviv_resize_tracking(inner, j, native_fill.clone())?;
-                                    Value::assign_element_slot(
-                                        &mut inner.live_mut()[j],
-                                        val.clone(),
-                                    );
+                                    inner
+                                        .assign_elem(
+                                            j,
+                                            val.clone(),
+                                            *kind,
+                                            Self::row_nominal_fallback,
+                                        )
+                                        .map_err(|native| {
+                                            native.into_error(
+                                                crate::value::NativeNilStoreOp::Element(j as i64),
+                                            )
+                                        })?;
                                 }
                                 Ok(())
                             },
@@ -4863,7 +4928,7 @@ impl Interpreter {
                     } {
                         r?;
                     } else {
-                        let _ = arr.live_mut()[inner_i].with_hash_mut(|inner_hash| {
+                        let _ = arr[inner_i].clone().with_hash_mut(|inner_hash| {
                             Self::insert_hash_element_keyed(
                                 inner_hash,
                                 &outer_key,
@@ -5398,6 +5463,21 @@ impl Interpreter {
     /// chained-bracket form (`@a[i][j] = v`) is compiled to an entirely
     /// different opcode and never ran any of those sites, so `@a[0][1] = 5`
     /// left `@a[0][0]:exists` answering `True`.
+    /// The nominal type object a `Nil` stored into a typed nested row decays
+    /// to, for a store made while the descent holds the interpreter borrowed.
+    /// The statement's `Nil` decay already ran with the declaration's default,
+    /// so only a typed row reached with a `Nil` left over asks for this.
+    // TODO: resolve through `Interpreter::nominal_element_type_object` (type
+    // captures, `constant` aliases, coercion types) once the descent no longer
+    // holds `self` borrowed; the bare constraint name is right for a plain
+    // nominal type only.
+    // Cost: O(n), n = constraint length.
+    fn row_nominal_fallback(constraint: &str) -> Value {
+        Value::package(crate::symbol::Symbol::intern(
+            crate::type_smiley::strip_type_smiley(constraint),
+        ))
+    }
+
     pub(crate) fn autoviv_resize_tracking(
         arr: &mut crate::value::ArrayData,
         idx: usize,
@@ -5458,7 +5538,7 @@ impl Interpreter {
             // (mirrors the array-outer nested-assign arm) instead of falling
             // through to `with_array_mut`/`with_hash_mut`, which return
             // `None` for an Instance and silently no-op the write.
-        } else if let Some(r) = target.with_array_mut(|arr, _| -> Result<(), RuntimeError> {
+        } else if let Some(r) = target.with_array_mut(|arr, kind| -> Result<(), RuntimeError> {
             if let Ok(i) = outer_key.parse::<usize>() {
                 // Autovivified gaps fill with the `Any` type object (matching
                 // a direct `@a[i] = v`), not `Nil`. A nested hash/array element
@@ -5467,7 +5547,10 @@ impl Interpreter {
                 // Container identity (§3): write through a shared node.
                 let a = crate::value::gc_data_mut(arr);
                 Self::autoviv_resize_tracking(a, i, fill)?;
-                Value::assign_element_slot(&mut a.live_mut()[i], val.clone());
+                a.assign_elem(i, val.clone(), *kind, Self::row_nominal_fallback)
+                    .map_err(|native| {
+                        native.into_error(crate::value::NativeNilStoreOp::Element(i as i64))
+                    })?;
             }
             Ok(())
         }) {
@@ -6440,9 +6523,14 @@ impl Interpreter {
                                     && !pair_holds_next;
                                 if needs_viv {
                                     binding_creates_path = true;
-                                    arr.live_mut()[i] =
-                                        Self::fresh_autoviv_container(next_positional);
+                                    // A fresh container is never `Nil`.
+                                    arr.store_element(
+                                        i,
+                                        Self::fresh_autoviv_container(next_positional),
+                                    );
                                 }
+                                // The descent's next level is this slot itself
+                                // (a write through it may replace the slot).
                                 Ok(&mut arr.live_mut()[i] as *mut Value)
                             } else {
                                 Ok(current)
@@ -6520,8 +6608,12 @@ impl Interpreter {
                                         i,
                                         Value::package(crate::symbol::wk::any()),
                                     )?;
-                                    arr.live_mut()[i] =
-                                        Self::fresh_autoviv_container(next_positional);
+                                    // A fresh container is never `Nil`.
+                                    arr.store_element(
+                                        i,
+                                        Self::fresh_autoviv_container(next_positional),
+                                    );
+                                    // The descent's next level is this slot.
                                     Ok(&mut arr.live_mut()[i] as *mut Value)
                                 } else {
                                     Ok(current)
@@ -6604,12 +6696,21 @@ impl Interpreter {
                                 let arr = crate::value::gc_data_mut(arr_arc);
                                 Self::autoviv_resize_tracking(arr, i, native_fill.clone())?;
                                 if is_bind_value {
+                                    // A bind is not a store: a bound `Nil`
+                                    // stays, so this is a raw slot write.
                                     arr.live_mut()[i] = leaf_val.clone();
                                 } else {
-                                    Value::assign_element_slot(
-                                        &mut arr.live_mut()[i],
+                                    arr.assign_elem(
+                                        i,
                                         leaf_val.clone(),
-                                    );
+                                        *kind,
+                                        Self::row_nominal_fallback,
+                                    )
+                                    .map_err(|native| {
+                                        native.into_error(crate::value::NativeNilStoreOp::Element(
+                                            i as i64,
+                                        ))
+                                    })?;
                                 }
                             }
                             Ok(())
@@ -7078,7 +7179,7 @@ impl Interpreter {
                 }
                 self.stack.push(val);
             }
-            ValueView::Array(arc, _kind) => {
+            ValueView::Array(arc, kind) => {
                 // Interior mutation: write into the array via raw pointer
                 // so the change is visible to all holders of the same Arc.
                 if let Ok(i) = key.parse::<usize>() {
@@ -7087,23 +7188,29 @@ impl Interpreter {
                     // `gc_contents_mut`.
                     let data = unsafe { crate::value::gc_contents_mut(&arc) };
                     let fill = data.gap_fill(Value::package(crate::symbol::wk::any()));
-                    let v = data.items_raw_mut();
-                    Self::autoviv_resize(v, i + 1, fill)?;
+                    Self::autoviv_grow(data, i + 1, fill)?;
                     match &bind_cell {
                         // Bind mode installs the shared cell at the element;
                         // the same cell is written back to the source var
                         // below so both sides alias.
-                        Some((_, cell)) => v[i] = Value::container_ref(cell.clone()),
+                        Some((_, cell)) => data.bind_elem_cell(i, cell.clone()),
                         // An element source (`:= @b[j]`) not promoted to a
                         // cell installs the payload directly (rare; left to a
-                        // later slice).
-                        None if bind_source.is_some() => v[i] = val.clone(),
+                        // later slice). A bind is not a store: a bound `Nil`
+                        // stays, so this is a raw slot write.
+                        None if bind_source.is_some() => data.items_raw_mut()[i] = val.clone(),
                         None => {
                             // Write THROUGH an existing `:=`-bound cell so an
                             // assignment reached via a stack target (e.g.
                             // `get()<subkey>[1] = …`) updates the shared cell
-                            // instead of clobbering it (nested.t 11-12).
-                            Value::assign_element_slot(&mut v[i], val.clone());
+                            // instead of clobbering it (nested.t 11-12); any
+                            // other element takes a store, with the `Nil` decay.
+                            data.assign_elem(i, val.clone(), kind, |t| {
+                                self.nominal_element_type_object(t)
+                            })
+                            .map_err(|native| {
+                                native.into_error(crate::value::NativeNilStoreOp::Element(i as i64))
+                            })?;
                         }
                     }
                     // For a fresh-cell bind, write the cell back to the source var.
@@ -7232,22 +7339,32 @@ impl Interpreter {
                 if attributes.contains_key(crate::symbol::wk::array_storage()) =>
             {
                 if let Ok(i) = key.parse::<usize>() {
+                    let mut refused = None;
                     attributes.with_attr_mut("__mutsu_array_storage", |storage| {
                         Self::with_array_storage_mut(storage, |items| {
                             if i >= items.items().len() {
                                 items.resize(i + 1, Value::package(crate::symbol::wk::any()));
                             }
                             match &bind_cell {
-                                Some((_, cell)) => {
-                                    items.live_mut()[i] = Value::container_ref(cell.clone())
+                                Some((_, cell)) => items.bind_elem_cell(i, cell.clone()),
+                                None => {
+                                    refused = items
+                                        .assign_elem(
+                                            i,
+                                            val.clone(),
+                                            crate::value::ArrayKind::Array,
+                                            |t| self.nominal_element_type_object(t),
+                                        )
+                                        .err();
                                 }
-                                None => Value::assign_element_slot(
-                                    &mut items.live_mut()[i],
-                                    val.clone(),
-                                ),
                             }
                         });
                     });
+                    if let Some(native) = refused {
+                        return Err(
+                            native.into_error(crate::value::NativeNilStoreOp::Element(i as i64))
+                        );
+                    }
                     if let Some((Some(src), cell)) = &bind_cell {
                         let cell_val = Value::container_ref(cell.clone());
                         self.set_env_with_main_alias(src, cell_val.clone());
