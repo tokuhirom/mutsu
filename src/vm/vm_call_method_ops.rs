@@ -1491,42 +1491,6 @@ impl Interpreter {
         // (`layered_capture`), and the callee chains its own frame over it
         // (#12882).
 
-        // `Lock::Async.protect-or-queue-on-recursion` /
-        // `.with-lock-hidden-from-recursion-check`: the recursion-aware
-        // siblings of `.protect`. See `runtime::lock_async_recursion`.
-        if matches!(
-            method,
-            "protect-or-queue-on-recursion" | "with-lock-hidden-from-recursion-check"
-        ) && args.len() == 1
-            && let ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } = target.view()
-            && class_name == crate::sym!("Lock::Async")
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethod",
-                "lock-async-recursion",
-            );
-            let lock_id = match attributes.as_map().get("lock-id").map(Value::view) {
-                Some(ValueView::Int(id)) if id > 0 => id as u64,
-                _ => {
-                    return Err(RuntimeError::new(format!(
-                        "Lock::Async.{method} called on a Lock without lock-id"
-                    )));
-                }
-            };
-            let code_val = args.into_iter().next().unwrap_or(Value::NIL);
-            let result = if method == "protect-or-queue-on-recursion" {
-                self.exec_lock_protect_or_queue_on_recursion(lock_id, code_val)?
-            } else {
-                self.exec_lock_with_lock_hidden_from_recursion_check(lock_id, code_val)?
-            };
-            self.stack.push(result);
-            return Ok(());
-        }
-
         // A declaration of the program that takes the call from the built-in
         // row (a user method or accessor, a role mixed in, an `augment`, a
         // quoted pseudo-method the class overrides) sends it to the
