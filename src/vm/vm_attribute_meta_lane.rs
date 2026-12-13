@@ -55,7 +55,7 @@ impl Interpreter {
         // `plain_call`: no `.^`/`.?`/`.!` modifier and no quoted name.
         if !lane_method(method)
             || !plain_call
-            || self.accessor_ref_pending
+            || self.accessor_ref().get()
             || self.registry().method_name_ever_wrapped(method)
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
