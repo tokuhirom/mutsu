@@ -280,6 +280,7 @@ impl Interpreter {
         &mut self,
         name: &str,
         arg_values: &[Value],
+        site: &CallSite,
     ) -> Resolved {
         // Consult the sound multi-resolution cache (`func_multi_resolve_cache`)
         // rather than resolving from scratch: for a type+arity-deterministic
@@ -287,7 +288,9 @@ impl Interpreter {
         // per-call candidate gather + match + rank + dedup. Un-keyable
         // arguments, value-dependent candidates and ambiguity all resolve fresh
         // inside it, so this is behaviour-preserving.
-        if let Some(def) = self.resolve_function_multi_cached(name, arg_values)? {
+        if let Some(def) =
+            self.resolve_function_multi_cached_sym(name, Symbol::intern(name), arg_values, site)?
+        {
             return Ok(Some(def));
         }
         // No `:` at all, so in particular no `::` qualifier.
@@ -295,7 +298,7 @@ impl Interpreter {
             return Ok(None);
         }
         for alias in [format!("prefix:<{name}>"), format!("postfix:<{name}>")] {
-            if let Some(def) = self.resolve_function_with_types(&alias, arg_values)? {
+            if let Some(def) = self.resolve_function_with_types_at(&alias, arg_values, site)? {
                 return Ok(Some(def));
             }
         }

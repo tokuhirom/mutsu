@@ -335,7 +335,8 @@ impl Interpreter {
                     .and_then(|target| self.bind_lvalue_unit_redirect(&target));
                 let result = match self.trir_declared_amp_callable(chunk, call.name) {
                     Some(callable) => self.vm_call_sub_value(callable, args),
-                    None => match self.trir_user_routine_shadowing_builtin(name, &args) {
+                    None => match self.trir_user_routine_shadowing_builtin(name, &args, &call_site)
+                    {
                         Ok(Some(def)) => self.call_routine_def_at(&def, args, &call_site),
                         Ok(None) => self.call_function_at(name, args, &call_site),
                         Err(e) => Err(e),
@@ -485,6 +486,7 @@ impl Interpreter {
         &mut self,
         name: &str,
         args: &[Value],
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Option<std::sync::Arc<crate::ast::FunctionDef>>, RuntimeError> {
         if !Self::is_builtin_routine_name(name)
             || Self::name_is_core_type_coercer(name)
@@ -493,7 +495,7 @@ impl Interpreter {
         {
             return Ok(None);
         }
-        self.resolve_function_with_types(name, args)
+        self.resolve_function_with_types_at(name, args, site)
     }
 
     /// Which of the routine named `name`'s first 64 positional parameters are

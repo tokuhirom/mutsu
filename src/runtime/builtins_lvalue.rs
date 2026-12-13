@@ -837,7 +837,7 @@ impl Interpreter {
             return self.assign_through_rw_result(result?, value);
         }
 
-        if let Some(def) = self.resolve_function_with_alias(name, &call_args)? {
+        if let Some(def) = self.resolve_function_with_alias(name, &call_args, &CallSite::none())? {
             // ADR-0059: the routine always runs, and the assignment writes
             // through the container it hands back. That container is produced
             // by the compiler — a `return-rw` operand, or the bare tail of an

@@ -69,7 +69,7 @@ impl Interpreter {
         full_name: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        if let Some(def) = self.resolve_function_with_alias(full_name, &args)? {
+        if let Some(def) = self.resolve_function_with_alias(full_name, &args, &CallSite::none())? {
             return self.call_routine_def(&def, args);
         }
         let env_name = format!("&{}", full_name);
@@ -83,7 +83,7 @@ impl Interpreter {
         if let Some((_, short_name)) = crate::qualified::split_qualified(Symbol::intern(full_name))
         {
             let short_name = short_name.as_str();
-            if let Some(def) = self.resolve_function_with_alias(short_name, &args)? {
+            if let Some(def) = self.resolve_function_with_alias(short_name, &args, &CallSite::none())? {
                 return self.call_routine_def(&def, args);
             }
             let env_short = format!("&{}", short_name);

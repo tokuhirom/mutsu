@@ -74,7 +74,7 @@ impl Interpreter {
             .strip_prefix("prefix:<")
             .and_then(|s| s.strip_suffix('>'))
         {
-            if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed)? {
+            if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed, site)? {
                 return self.call_routine_def_at(&def, args.to_vec(), site);
             }
             if let Some(callable) = self.env.get(&format!("&{}", name)).cloned() {
@@ -175,7 +175,7 @@ impl Interpreter {
             .strip_prefix("postfix:<")
             .and_then(|s| s.strip_suffix('>'))
         {
-            if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed)? {
+            if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed, site)? {
                 return self.call_routine_def_at(&def, args.to_vec(), site);
             }
             if let Some(callable) = self.env.get(&format!("&{}", name)).cloned() {
@@ -458,7 +458,7 @@ impl Interpreter {
             || Self::is_core_code_ref_function(name))
             && prefailed.is_none()
             && self
-                .resolve_function_with_alias(name, args)
+                .resolve_function_with_alias(name, args, site)
                 .is_ok_and(|def| def.is_some()))
             || self.user_only_sub_hides_builtin(name, args);
         if !user_shadows_builtin {
@@ -607,7 +607,7 @@ impl Interpreter {
         {
             return self.call_sub_value(sub_val, args.to_vec());
         }
-        if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed)? {
+        if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed, site)? {
             // Collect remaining candidates for callsame/nextcallee/callwith.
             // Use all multi candidates (not just matching ones) because callwith()
             // can re-dispatch with different arguments.
