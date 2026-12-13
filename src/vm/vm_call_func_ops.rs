@@ -2076,7 +2076,6 @@ impl Interpreter {
         let site = super::vm_closure_dispatch::TopicArgSite {
             bare: bare_args,
             source: Self::topic_alias_source(&args, arg_sources.as_ref()),
-            call: CallSite::none(),
         };
         self.set_pending_call_arg_sources(arg_sources);
         let rw_callable = self.in_lvalue_assignment
@@ -2329,7 +2328,6 @@ impl Interpreter {
             let site = super::vm_closure_dispatch::TopicArgSite {
                 bare: bare_args,
                 source: Self::topic_alias_source(&args, arg_sources.as_deref()),
-                call: CallSite::none(),
             };
             self.set_pending_call_arg_sources_shared(arg_sources);
             let rw_callable = matches!(
@@ -2489,7 +2487,7 @@ impl Interpreter {
             // term wherever it is written (#10746). Resolve and run
             // the winning multi candidate VM-natively (compiled bytecode) instead
             // of bouncing through interpreter `call_proto_dispatch` + `run_block`.
-            return self.vm_call_proto_dispatch(code, compiled_fns);
+            return self.vm_call_proto_dispatch(code, compiled_fns, site);
         }
         // The value adverbs of a subscript (`%h<a>:p`) lower to this compiler-
         // internal builtin. No user routine can carry the name, so the
@@ -2944,6 +2942,7 @@ impl Interpreter {
                         compiled_fns,
                         None,
                         name_sym,
+                        site,
                     );
                     self.set_pending_call_arg_sources(None);
                     let result = result?;
@@ -3021,6 +3020,7 @@ impl Interpreter {
                             compiled_fns,
                             None,
                             name_sym,
+                            site,
                         );
                         self.set_pending_call_arg_sources(None);
                         let result = result?;
@@ -3104,6 +3104,7 @@ impl Interpreter {
                                 compiled_fns,
                                 trir_args.map(|raw| (code, raw)),
                                 name_sym,
+                                site,
                             );
                             self.set_pending_call_arg_sources(None);
                             let result = result?;
@@ -3185,6 +3186,7 @@ impl Interpreter {
                         compiled_fns,
                         caller_code,
                         name_sym,
+                        site,
                     );
                     self.set_pending_call_arg_sources(None);
                     let result = result?;
@@ -3611,6 +3613,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         // `{*}` is resolved from the callers (#10746): `Nil` when a method,
         // multi candidate or wrapper sits between it and the innermost proto
@@ -3627,7 +3630,7 @@ impl Interpreter {
         // The winning candidate runs as a method call: a `{*}` inside it finds
         // the candidate's own dispatcher, not this proto body again.
         self.enter_method_call();
-        let result = self.vm_dispatch_proto_frame(code, compiled_fns, frame);
+        let result = self.vm_dispatch_proto_frame(code, compiled_fns, frame, site);
         self.leave_method_call();
         result
     }
@@ -3637,6 +3640,7 @@ impl Interpreter {
         code: &CompiledCode,
         compiled_fns: &CompiledFns,
         frame: crate::runtime::ProtoDispatchFrame,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         if let Some(dispatcher) = &frame.dispatcher {
             return self.call_proto_frame_dispatcher(dispatcher, frame.args.clone());
@@ -3679,7 +3683,8 @@ impl Interpreter {
         {
             // pending_call_arg_sources is still set (resolution only reads it);
             // `compile_and_call_function_def`'s bind consumes it for the rw chain.
-            let result = self.compile_and_call_function_def(&def, args, compiled_fns);
+            let result =
+                self.compile_and_call_function_def_at(&def, args, compiled_fns, None, site);
             if had_rw_sources {
                 self.set_pending_call_arg_sources(None);
             }

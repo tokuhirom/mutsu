@@ -75,7 +75,7 @@ impl Interpreter {
             .and_then(|s| s.strip_suffix('>'))
         {
             if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed)? {
-                return self.call_routine_def(&def, args.to_vec());
+                return self.call_routine_def_at(&def, args.to_vec(), site);
             }
             if let Some(callable) = self.env.get(&format!("&{}", name)).cloned() {
                 return self.call_sub_value(callable, args.to_vec());
@@ -176,7 +176,7 @@ impl Interpreter {
             .and_then(|s| s.strip_suffix('>'))
         {
             if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed)? {
-                return self.call_routine_def(&def, args.to_vec());
+                return self.call_routine_def_at(&def, args.to_vec(), site);
             }
             if let Some(callable) = self.env.get(&format!("&{}", name)).cloned() {
                 return self.call_sub_value(callable, args.to_vec());
@@ -684,7 +684,7 @@ impl Interpreter {
                         .param_defs
                         .iter()
                         .any(|pd| self.param_runs_constraint_predicate(pd));
-                let result = self.call_routine_def(&def, args.to_vec());
+                let result = self.call_routine_def_at(&def, args.to_vec(), site);
                 // Not consumed (no general bind ran): it must not reach an
                 // unrelated later bind.
                 self.pending_skip_constraint_recheck = false;

@@ -46,8 +46,6 @@ pub(crate) struct TopicArgSite {
     /// is a plain scalar lexical: raku binds the implicit `$_` raw, so `my $b =
     /// { $_ = 9 }; $b($v)` leaves `$v` at 9.
     pub(crate) source: Option<String>,
-    /// The call site's facts for the callee's binder (ADR-21711 E1).
-    pub(crate) call: crate::runtime::call_site::CallSite,
 }
 
 impl Interpreter {
@@ -956,7 +954,7 @@ impl Interpreter {
                     }
                     return Err(self.enhance_binding_error_at_site(
                         e,
-                        &site.call,
+                        &crate::runtime::call_site::CallSite::none(),
                         data.package,
                         &data.name.resolve(),
                         &data.param_defs,

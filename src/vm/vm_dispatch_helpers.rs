@@ -1202,7 +1202,7 @@ impl Interpreter {
                     fns,
                     (name_sym.as_str(), name_sym),
                     None,
-                    &site.call,
+                    &crate::runtime::call_site::CallSite::none(),
                 );
             }
             // A value call is never compile-time-diagnosable: keep a binding
