@@ -113,6 +113,8 @@ SYNTAX = [
     "compile_time_loader", "slang_link", "slang_replay",
     # Env-key spelling classifiers, moved below `env` (ADR-21905 slice 2).
     "env_key_names",
+    # The packed string tables the Unicode name tables are built from.
+    "packed_strs",
 ]
 # lib.rs re-exports of modules outside SYNTAX, reachable as `crate::<Name>`.
 OUTSIDE_REEXPORTS = [
