@@ -485,7 +485,7 @@ impl Interpreter {
             // `ContainerRef` cell uniformly.
             let mut new_data = (*items).clone();
             drop(structure);
-            new_data.live_mut()[actual_idx] = current_topic;
+            new_data.replace_elem_raw(actual_idx, current_topic);
             let mut updated_value = Value::array_with_kind(crate::gc::Gc::new(new_data), kind);
             // Keep the scalar's itemization wrapper if it had one.
             if raw_source
@@ -583,7 +583,7 @@ impl Interpreter {
         // `.raku`, and shaped `:delete`-dies behaviour).
         let mut new_data = (*items).clone();
         drop(structure);
-        new_data.live_mut()[actual_idx] = current_topic;
+        new_data.replace_elem_raw(actual_idx, current_topic);
         let updated_value = Value::array_with_kind(crate::gc::Gc::new(new_data), kind);
         self.write_back_container_source(code, source, source_slot, &raw_source, updated_value);
     }

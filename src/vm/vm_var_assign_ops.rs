@@ -450,7 +450,8 @@ impl Interpreter {
                         )?;
                     }
                     for (offset, i) in slice_indices.iter().enumerate() {
-                        updated.live_mut()[*i] = vals.get(offset).cloned().unwrap_or(Value::NIL);
+                        updated
+                            .replace_elem_raw(*i, vals.get(offset).cloned().unwrap_or(Value::NIL));
                     }
                 } else if let Some(i) = Self::index_to_usize(idx) {
                     Self::autoviv_grow(
@@ -458,7 +459,7 @@ impl Interpreter {
                         i + 1,
                         Value::package(crate::symbol::wk::any()),
                     )?;
-                    updated.live_mut()[i] = val.clone();
+                    updated.replace_elem_raw(i, val.clone());
                 } else {
                     return Ok(false);
                 }
@@ -612,7 +613,7 @@ impl Interpreter {
                     let arr = crate::value::gc_data_mut(items);
                     let fill = arr.gap_fill(Value::package(crate::symbol::wk::any()));
                     Self::autoviv_grow(arr, i + 1, fill)?;
-                    arr.live_mut()[i] = value.take().unwrap_or(Value::NIL);
+                    arr.replace_elem_raw(i, value.take().unwrap_or(Value::NIL));
                     Ok(())
                 }) {
                     res?;
@@ -643,7 +644,7 @@ impl Interpreter {
                 let arr = crate::value::gc_data_mut(items);
                 let fill = arr.gap_fill(Value::package(crate::symbol::wk::any()));
                 Self::autoviv_grow(arr, i + 1, fill)?;
-                arr.live_mut()[i] = value;
+                arr.replace_elem_raw(i, value);
                 Ok(())
             }) else {
                 return Err(RuntimeError::assignment_ro(None));
@@ -955,12 +956,12 @@ impl Interpreter {
             );
             let data = unsafe { crate::value::gc_contents_mut(&result_arc) };
             for idx in &circular_indices {
-                data.live_mut()[*idx] = Value::array_with_kind(result_arc.clone(), *kind);
+                data.replace_elem_raw(*idx, Value::array_with_kind(result_arc.clone(), *kind));
             }
             for idx in &hash_fixup_indices {
                 let mut seen = Vec::new();
                 Self::replace_array_refs_in_value(
-                    &mut data.live_mut()[*idx],
+                    data.elem_slot_raw(*idx).expect("element index in range"),
                     *old_ptr,
                     &result_arc,
                     *kind,
@@ -1140,9 +1141,9 @@ impl Interpreter {
             );
         }
         let mut seen = Vec::new();
-        for item in new_data.live_mut().iter_mut() {
+        new_data.rewrite_items_raw(|_, item| {
             Self::replace_array_refs_in_value(item, new_ptr, old_gc, kind, &mut seen);
-        }
+        });
         // The refill is the same object: it keeps the container's identity.
         new_data.which_id.inherit(&old_gc.which_id);
         // SAFETY: single audited aliased in-place write; `new_data` is a fresh
