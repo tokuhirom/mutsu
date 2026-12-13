@@ -109,8 +109,9 @@ bits) plus a `&'static HostVtable` (clone and drop) **held by each instance**, n
 
 - `mutsu_syntax` is a public crate and `#[doc(hidden)]` is not access control, so every way to
   make a `HostValue` from bits is an `unsafe fn` whose contract is written on it: the bits must
-  be one owned reference that the given vtable's `clone` / `drop` accept, and ownership passes
-  to the `HostValue`. Safe code outside `mutsu` cannot reach undefined behaviour through it.
+  be one owned reference that the given vtable's `clone` / `drop` accept, the payload must be
+  `Send + Sync`, and ownership passes to the `HostValue`. `mutsu`'s accessor that reads a
+  `Value` back carries `debug_assert!(ptr::eq(vtable, &MUTSU_VTABLE))`. Safe code outside `mutsu` cannot reach undefined behaviour through it.
 - `mutsu` moves a `Value`'s ownership into the bits and back through explicit methods on the
   `Value` side (`Value::into_bits(self) -> NonZeroU64`, which forgets `self`, and
   `unsafe Value::from_bits`), never by `transmute`: neither `Value` nor `NanBox` is
