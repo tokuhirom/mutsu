@@ -1,6 +1,6 @@
 # ADR-21448: A `Seq`'s itemization lives on the handle, not on the shared body
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-13)
 - **Relates to**: ADR-0034 (a `Seq` has a real, shared body), ADR-0038 (the `SeqView` tag is a
   property of the value; its 2026-08-30 amendment added `ItemList`), ADR-11276 §2.4 (the
   receiver step every dispatch entry runs), ADR-21132 D3 (`CONSUMES` / `LAZY_OK` rows)
