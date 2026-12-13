@@ -7489,6 +7489,10 @@ const LOCAL_READ_PLAIN_AGGREGATE: u8 = 2;
 const LOCAL_READ_PLAIN_USER_ARRAY: u8 = 3;
 /// The `%` twin of [`LOCAL_READ_PLAIN_USER_ARRAY`].
 const LOCAL_READ_PLAIN_USER_HASH: u8 = 4;
+/// A plain scalar that is also a sigilless parameter sharing its name with a
+/// captured outer lexical (forced free var): `local_read_plain`, but not
+/// `local_read_front_plain`, since `GetLocal` reads such a slot deitemized.
+const LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW: u8 = 5;
 
 #[derive(Debug, Clone)]
 pub(crate) struct CompiledCode {
@@ -9725,6 +9729,19 @@ impl CompiledCode {
     /// runs on the single most frequent opcode in the VM, and the byte tests
     /// plus the attribute-key probe are a pure function of the chunk.
     pub(crate) fn local_read_plain(&self, idx: usize) -> bool {
+        matches!(
+            self.local_read_class(idx),
+            LOCAL_READ_PLAIN_SCALAR | LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW
+        )
+    }
+
+    /// [`Self::local_read_plain`], and also none of the arms `GetLocal`
+    /// runs *before* its scalar fast path applies by the slot alone: not a
+    /// slot frame's attribute read (an attribute slot is never plain) and not
+    /// a sigilless parameter shadowing a forced free var. The rest of that
+    /// fast path's conditions are runtime facts the caller checks (#20170).
+    // Cost: O(1) (memoized per chunk with `local_read_plain`).
+    pub(crate) fn local_read_front_plain(&self, idx: usize) -> bool {
         self.local_read_class(idx) == LOCAL_READ_PLAIN_SCALAR
     }
 
@@ -9784,6 +9801,13 @@ impl CompiledCode {
                             }
                         }
                         Some(b'@') | Some(b'%') => LOCAL_READ_PLAIN_AGGREGATE,
+                        _ if self.local_sym(i).is_some_and(|sym| {
+                            self.forced_free_var_syms.contains(&sym)
+                                && self.param_locals.contains(&sym)
+                        }) =>
+                        {
+                            LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW
+                        }
                         _ => LOCAL_READ_PLAIN_SCALAR,
                     }
                 })
