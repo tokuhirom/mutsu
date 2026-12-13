@@ -788,18 +788,18 @@ impl Compiler {
             return;
         }
 
-        // `key => (my $x)` written as a call argument (`f :deps(my $x)`): the
-        // declaration took a real slot (`call_arg_decl_slots`), so the Pair's
-        // value is tagged with it like `key => $x` is, and a `|c` capture or an
-        // `is raw` parameter reaches the declared variable itself (#16121).
+        // `key => my $x` (and `f :deps(my $x)`): the declaration takes a real
+        // slot (`call_arg_decl_slots`), so the Pair's value is tagged with it
+        // like `key => $x` is. A `|c` capture or an `is raw` parameter reaches
+        // the declared variable itself (#16121), and so does a bind to the
+        // pair's `.value` (`%h{.key} := .value`, Getopt::Long, #21649).
         if matches!(op, TokenKind::FatArrow)
             && !self.suppress_pair_capture
             && let Some(name) = Self::method_arg_decl_slot_name(right)
-            && self.call_arg_decl_slots.contains(&name)
             && !self.promoted_expr_decl_names.contains(&name)
         {
             self.compile_expr(left);
-            self.compile_expr(right);
+            self.with_call_arg_decl_slot(right, |s| s.compile_expr(right));
             self.emit_wrap_var_ref(&name);
             self.emit_make_pair(mint_named_pair, false);
             return;
