@@ -1,12 +1,10 @@
-# `Metamodel::C3MRO`, `BUILDPLAN`, `MultiMethodContainer` and `REPRComposeProtocol` are composable roles
+# A metaclass built from rakudo's metamodel roles compiles
 
-A metaclass written from rakudo's metamodel roles names them in its `does`
-list. mutsu knew `Naming`, `Stashing`, `MultipleInheritance`,
-`AttributeContainer` and a few others, but not `C3MRO`, `BUILDPLAN`,
-`MultiMethodContainer` or `REPRComposeProtocol`, so
-`Inline::Perl5::ClassHOW` died with "Invalid typename 'Metamodel::C3MRO'"
-while loading (#21795).
-
-The four join the metamodel role preludes as marker roles, like
-`AttributeContainer` and `MethodContainer`: mutsu's native HOW does the work
-they name, and a class that composes them gets the role.
+`Metamodel::C3MRO`, `BUILDPLAN`, `MultiMethodContainer` and
+`REPRComposeProtocol` were not roles in mutsu, so a metaclass that names them
+in its `does` list did not compile. They are now composable roles, and the
+metamodel roles declare rakudo's private attributes (`@!parents`, `@!hides`,
+`@!attributes`, `%!attribute_lookup`, `$!shortname`, `$!composed_repr`, ...),
+which such a metaclass binds and reads directly. `List.FLATTENABLE_LIST`
+answers the list's elements. Together these let `Inline::Perl5::ClassHOW`
+load (#21795).
