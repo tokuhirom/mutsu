@@ -1,6 +1,6 @@
 # ADR-21813: A slang's `statement` action runs as each statement is parsed, and a lexical it merges is declared in the scope being parsed
 
-- **Status**: Proposed
+- **Status**: Accepted (approved by the maintainer, 2026-12-13)
 - **Date**: 2026-12-13
 - **Issue**: [#21813](https://github.com/tokuhirom/mutsu/issues/21813) (BDD::Behave `t/let/let-bareword`)
 - **Related**: [ADR-15762](15762-slangs-by-execution.md) (slangs by execution; Amendment 3
