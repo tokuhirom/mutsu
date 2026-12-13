@@ -8216,6 +8216,14 @@ pub(crate) struct CompiledCode {
     /// Empty for almost every chunk, so the call handlers' probe is one
     /// `is_empty` test.
     pub(crate) lexical_routines: Vec<FrameLexicalRef>,
+    /// Frame-lexical routines a mainline block declares (ADR-20766): each
+    /// `(name constant, routine)` pair is one block's binding of the name.
+    /// Unlike [`Self::lexical_routines`], whose entry covers the whole chunk,
+    /// this one covers only the call sites inside the declaring block: the
+    /// compiler gave those sites a name constant of their own
+    /// (`compiler::block_lexical_routines`), so a call of the same name
+    /// elsewhere in the chunk keeps resolving by name.
+    pub(crate) block_lexical_routines: Vec<(u32, FrameLexicalRef)>,
     /// Bare call names (`f(...)`) this chunk compiled as a call on the code
     /// variable `&f` because a `my &f` binding (or `&f` parameter) in scope
     /// shadows any routine of that name. A runtime path that compiles this
@@ -9203,6 +9211,28 @@ impl CompiledCode {
             .copied()
     }
 
+    /// The frame-lexical routine a bare call naming constant `name_idx`
+    /// denotes: a mainline block's own routine when the site is inside that
+    /// block (ADR-20766), else the chunk-wide one of
+    /// [`Self::lexical_routine`].
+    // Cost: O(b + l), b = block-scoped entries, l = chunk-wide entries (both
+    // short lists, empty for almost every chunk).
+    #[inline]
+    pub(crate) fn lexical_routine_at(&self, name_idx: u32) -> Option<FrameLexicalRef> {
+        if !self.block_lexical_routines.is_empty()
+            && let Some((_, r)) = self
+                .block_lexical_routines
+                .iter()
+                .find(|(idx, _)| *idx == name_idx)
+        {
+            return Some(*r);
+        }
+        if self.lexical_routines.is_empty() {
+            return None;
+        }
+        self.lexical_routine(self.const_sym(name_idx))
+    }
+
     pub(crate) fn remap_sub_decl_compiled_routine_keys(
         &mut self,
         remap: &rustc_hash::FxHashMap<Symbol, Symbol>,
@@ -9583,6 +9613,7 @@ impl CompiledCode {
             free_var_call_arg_syms: Vec::new(),
             named_sub_captures: Vec::new(),
             lexical_routines: Vec::new(),
+            block_lexical_routines: Vec::new(),
             amp_shadowed_calls: Vec::new(),
             routine_shadowed_calls: Vec::new(),
             lexsub_refs: Vec::new(),
@@ -14701,6 +14732,18 @@ impl CompiledCode {
         self.constants.push(value);
         self.const_index.insert(key, idx);
         crate::const_pool_stats::record_const_add(false);
+        idx
+    }
+
+    /// Append `value` as a constant of its own, never shared with an equal
+    /// one: a mainline block's call sites of its frame-lexical routine are
+    /// told from the chunk's other sites of the same name by their constant
+    /// index (ADR-20766, [`Self::block_lexical_routines`]).
+    // Cost: O(1).
+    pub(crate) fn add_unshared_constant(&mut self, value: Value) -> u32 {
+        let idx = self.constants.len() as u32;
+        self.push_const_sym(&value);
+        self.constants.push(value);
         idx
     }
 
