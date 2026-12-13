@@ -60,7 +60,6 @@ pub(crate) fn liftable_traits(stmt: &Stmt, allow_init: bool) -> Option<(String, 
     let Stmt::VarDecl {
         name,
         is_state: false,
-        is_our: false,
         is_export: false,
         custom_traits,
         has_initializer,
@@ -72,7 +71,7 @@ pub(crate) fn liftable_traits(stmt: &Stmt, allow_init: bool) -> Option<(String, 
     else {
         return None;
     };
-    if name.starts_with('&') || (*has_initializer && !allow_init) {
+    if *has_initializer && !allow_init {
         return None;
     }
     let applied: Vec<_> = custom_traits
@@ -86,6 +85,12 @@ pub(crate) fn liftable_traits(stmt: &Stmt, allow_init: bool) -> Option<(String, 
     Some((name.clone(), applied))
 }
 
+/// Whether `stmt` is an `our` declaration.
+// Cost: O(1).
+pub(crate) fn declares_our(stmt: &Stmt) -> bool {
+    matches!(stmt, Stmt::VarDecl { is_our: true, .. })
+}
+
 /// The prologue statements that apply `applied` to the variable `name`, with
 /// `Variable.block.add_phaser` filing under `site`.
 pub(crate) fn trait_body(
@@ -93,6 +98,7 @@ pub(crate) fn trait_body(
     applied: &[(String, Option<Expr>)],
     site: &str,
     owner: &str,
+    is_our: bool,
 ) -> Vec<Stmt> {
     let step = |op| Stmt::VarTrait {
         name: name.to_string(),
@@ -109,6 +115,7 @@ pub(crate) fn trait_body(
         body.push(step(VarTraitOp::Apply {
             trait_name: trait_name.clone(),
             arg: arg.clone(),
+            is_our,
         }));
     }
     body.push(step(VarTraitOp::Site(None)));

@@ -187,6 +187,9 @@ impl Interpreter {
                         if let Some(file) = span.file {
                             args.push(Value::pair("file".to_string(), Value::str(file)));
                         }
+                        if span.parse_scope {
+                            args.push(Value::pair("parse-scope".to_string(), Value::TRUE));
+                        }
                     }
                     args
                 },
@@ -226,12 +229,22 @@ impl Interpreter {
     /// the core rule at it; extra arguments (`arglist(|args)`) are ignored.
     // Cost: O(1) (compiles a one-line method).
     pub(super) fn slang_core_method(&mut self, invocant: &Value, name: &str) -> Option<Value> {
-        if !crate::parser::slang_host_wrapped_rule(name) {
-            return None;
-        }
         let ValueView::Instance { class_name, .. } = invocant.view() else {
             return None;
         };
+        // `nqp::findmethod($*LANG.slang_actions('MAIN'), 'statement')` on the
+        // actions handle: the core action a slang's override delegates to
+        // (BDD::Behave calls it as `(self, $match)`). The core node is the
+        // `Match`'s `.ast` already, so the core action answers it, as the
+        // host's own base actions do.
+        if class_name.as_str() == super::slang_activation::ACTIONS_HANDLE_CLASS
+            && crate::parser::slang_action_rule(name)
+        {
+            return self.eval_code_string("method (Mu $/) { $/.ast }").ok();
+        }
+        if !crate::parser::slang_host_wrapped_rule(name) {
+            return None;
+        }
         if class_name.as_str() != super::slang_activation::GRAMMAR_HANDLE_CLASS {
             return None;
         }

@@ -137,7 +137,7 @@ impl Interpreter {
                             .rev()
                             .find_map(|f| f.def_file);
                     }
-                    self.routine_stack.push_copy(frame);
+                    self.routine_stack.push_copy_with_visible_record(frame);
                 }
                 (self.types.method_class_stack.len() > method_depth)
                     .then(|| self.types.method_class_stack.split_off(method_depth))
@@ -213,6 +213,15 @@ impl Interpreter {
                         && !same_frame
                     {
                         signal.set_return_target_callable_id(return_target);
+                    }
+                    // A `fail` likewise leaves the routine that installed
+                    // the handler: unstamped, the first routine on the way
+                    // out (the dying method) turned it into its own Failure.
+                    if signal.is_fail()
+                        && signal.fail_target_callable_id().is_none()
+                        && !same_frame
+                    {
+                        signal.set_fail_target_callable_id(return_target);
                     }
                     if signal.is_return() {
                         signal.set_raised_by_catch(Some(token));
