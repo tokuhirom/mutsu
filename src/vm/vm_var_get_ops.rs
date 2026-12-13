@@ -1282,6 +1282,11 @@ impl Interpreter {
                 // `M::Nested::In` through a package a stash binding placed.
                 } else if let Some(found) = self.stash_bound_member(bare) {
                     found
+                // `Foo::Mine` after `class Foo::Mine::Boom`: an intermediate
+                // package of a declared name is a namespace with members,
+                // as rakudo's stub for it is (#21572).
+                } else if self.package_namespace_exists(bare) {
+                    Value::package(Symbol::intern(bare))
                 } else {
                     return Err(self.no_such_qualified_symbol(pkg, sym));
                 }

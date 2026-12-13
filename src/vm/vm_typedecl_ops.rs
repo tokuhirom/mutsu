@@ -1348,17 +1348,8 @@ impl Interpreter {
             let written = source_compound_name
                 .as_deref()
                 .or(nested_compound.then_some(resolved_name.as_str()));
-            if !*is_lexical {
-                match written {
-                    Some(written) => self.install_into_outer_package(written, &qualified_name),
-                    None => {
-                        if let Some(parent) =
-                            crate::qualified::package_parent(Symbol::intern(&qualified_name))
-                        {
-                            self.declare_intermediate_packages(parent);
-                        }
-                    }
-                }
+            if !*is_lexical && let Some(written) = written {
+                self.install_into_outer_package(written, &qualified_name);
             }
             self.record_module_owned_type(&storage_name);
             self.types.last_registered_class_key = Some(storage_name.clone());

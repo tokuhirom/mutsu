@@ -6,8 +6,8 @@
 //! `X::Imported` is created inside it and holds `Boom`. The importer then
 //! writes `X::Imported::Boom` and `X::Imported.WHO.keys` is `(Boom)`. mutsu
 //! keeps the type under its qualified name and binds the written spelling in
-//! the `our` store to it, declaring the intermediate packages, so both the
-//! name and the stash walk find it.
+//! the `our` store to it, so both the name and the stash walk find it (the
+//! intermediate `X::Imported` is a namespace through that binding).
 
 use super::*;
 
@@ -32,7 +32,6 @@ impl Interpreter {
         if !self.names_outer_package_head(head.as_str(), qualified, written) {
             return;
         }
-        self.declare_intermediate_packages(parent);
         self.set_our_var_exact(
             written.to_string(),
             Value::package(Symbol::intern(qualified)),
@@ -52,31 +51,5 @@ impl Interpreter {
         !self.has_type_direct(&own_head)
             && !self.registry().package_kinds.contains_key(&own_head)
             && (matches!(head, "X" | "CX") || self.has_type_direct(head))
-    }
-
-    /// Declare the packages between a type and the outermost package of its
-    /// name, `parent` being the type's own package (`Foo::Mine` and `Foo` for
-    /// `class Foo::Mine::Boom`), as rakudo creates their stubs. CORE's `X`/`CX`
-    /// and a built-in type at the head stay what they are.
-    // Cost: O(s * n), s = segments of `parent`, n = its length.
-    pub(crate) fn declare_intermediate_packages(&mut self, parent: Symbol) {
-        let ancestors: Vec<Symbol> = crate::qualified::package_ancestors(parent).collect();
-        let Some(head) = ancestors.last().copied() else {
-            return;
-        };
-        let head_is_core =
-            matches!(head.as_str(), "X" | "CX") || Self::is_builtin_type(head.as_str());
-        let stop = if head_is_core {
-            ancestors.len() - 1
-        } else {
-            ancestors.len()
-        };
-        // Outermost first, so each package's parent exists when it is declared.
-        for package in ancestors[..stop].iter().rev() {
-            let name = package.as_str();
-            if !self.has_type_direct(name) && !self.is_known_package(name) {
-                self.declare_package_namespace(*package);
-            }
-        }
     }
 }
