@@ -1,6 +1,6 @@
 # ADR-8819: Interpreter loop cost outside the kernels — a JIT driver for condition loops and a fused loop test
 
-- **Status**: Proposed (2026-12-14)
+- **Status**: Accepted (maintainer approval 2026-12-14; proposed 2026-12-14)
 - **Issue**: [#8819](https://github.com/tokuhirom/mutsu/issues/8819)
 - **Related**:
   - [ADR-0004](0004-jit-strategy.md) §2.5 J0 (threaded dispatch frozen) and
