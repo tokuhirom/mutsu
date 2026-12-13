@@ -10,3 +10,8 @@ A `return` inside a `sub` passed to `.grep` ran inline as if the sub were a
 bare block, so `return False` escaped the enclosing routine. A routine
 callback now takes the real call path, as `.map` already did. Test::Fuzz's
 generator and fuzz tests rely on both.
+
+`.roll(n)` on a non-integer range (`(0.chr .. 0xc3bf.chr).roll(500)`) built
+the range's whole enumeration again for every pick. It is now built once per
+call, which took Test::Fuzz's Str sample generator from minutes to well under
+a second.
