@@ -246,12 +246,12 @@ impl Interpreter {
                 return Ok(Value::package(Symbol::intern(&name)));
             }
             ValueView::Scalar(inner) => {
-                return self.call_method_with_values_unviewed(inner.clone(), "WHAT", args.clone());
+                return self.dispatch_what(&inner, args.clone());
             }
             ValueView::LazyThunk(thunk_data) => {
                 let cache = thunk_data.cache.lock().unwrap();
                 if let Some(ref cached) = *cache {
-                    return self.call_method_with_values(cached.clone(), "WHAT", args.clone());
+                    return self.dispatch_what(&cached.clone(), args.clone());
                 }
                 "Scalar"
             }

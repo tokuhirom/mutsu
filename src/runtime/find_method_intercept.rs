@@ -39,18 +39,14 @@ pub(crate) fn any_user_find_method() -> bool {
     ANY_USER_FIND_METHOD.load(Ordering::Relaxed)
 }
 
-/// The method names Rakudo compiles as macros rather than method calls, so a
-/// user `find_method` never sees them.
-/// A package-qualified call (`$obj.Foo::bar`, and the `Class::name` form a
-/// Method object's `CALL-ME` re-dispatches through) names its candidate
-/// explicitly and does not ask the receiver's `find_method` either.
+/// A metamethod or private call, or a package-qualified call (`$obj.Foo::bar`,
+/// and the `Class::name` form a Method object's `CALL-ME` re-dispatches
+/// through), which names its candidate explicitly and does not ask the
+/// receiver's `find_method`. (The MOP macros never get here: the plain call
+/// is `OpCode::MopMacro`, and every other form asks `find_method` as Rakudo
+/// does, ADR-22082.)
 fn bypasses_method_lookup(method: &str) -> bool {
-    method.starts_with(['^', '!'])
-        || crate::qualified::is_qualified(Symbol::intern(method))
-        || matches!(
-            method,
-            "WHAT" | "HOW" | "VAR" | "WHO" | "DEFINITE" | "REPR" | "WHERE"
-        )
+    method.starts_with(['^', '!']) || crate::qualified::is_qualified(Symbol::intern(method))
 }
 
 impl Interpreter {

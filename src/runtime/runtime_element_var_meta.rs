@@ -101,7 +101,7 @@ impl Interpreter {
             // symbols, mutsu#10757): its `.VAR` is that aggregate, named by
             // its own descriptor, not a `Scalar` element descriptor.
             if matches!(element.view(), ValueView::Array(..) | ValueView::Hash(_)) {
-                return self.call_method_with_values(element, "VAR", Vec::new());
+                return Ok(element);
             }
             return self.element_var_meta(element, None, &key, None);
         }

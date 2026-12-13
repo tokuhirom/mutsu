@@ -22,20 +22,16 @@ macro_rules! row {
             name: $name,
             arity: 0,
             handler: $handler,
-            flags: RowFlags::TYPE_OBJECT_OK
-                .or(RowFlags::LAZY_OK)
-                .or(RowFlags::MIXIN_SELF)$(.or($extra))?,
+            flags: RowFlags::TYPE_OBJECT_OK.or(RowFlags::LAZY_OK)$(.or($extra))?,
             named: &[],
         }
     };
 }
 
-/// `VAR` is owner-only: a by-name `.VAR` on a variable is the variable's
-/// container load (ADR-22082 D2), which a row reached by shape would preempt.
 pub(super) static ROWS: &[MethodRow] = &[
     row!("WHAT", Handler::Interp(what)),
     row!("HOW", Handler::Interp(how)),
-    row!("VAR", Handler::Pure(var), RowFlags::OWNER_ONLY),
+    row!("VAR", Handler::Pure(var)),
 ];
 
 /// `Mu.WHAT`: the receiver's type object (`Interpreter::dispatch_what`, which

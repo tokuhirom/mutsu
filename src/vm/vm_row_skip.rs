@@ -10,7 +10,7 @@
 //! they are decided here once, so the ops hold no method-name tests for them
 //! (ADR-21132 D6 condition 2).
 
-use super::vm_receiver_classify::{is_pseudo_method, reflects_container};
+use super::vm_receiver_classify::reflects_container;
 use super::*;
 
 /// The callbacks that bind `$_` rw: on a named array (`@a.map({ $_++ })`)
@@ -33,11 +33,10 @@ fn reads_declared_key_type(method: &str) -> bool {
 }
 
 impl Interpreter {
-    /// Whether a `CallMethod` call skips the built-in rows: `.VAR` (never a
-    /// row), a declaration of the program that shadows the row, or a
-    /// carried-state owner that declares the method. A quoted pseudo-method
-    /// that skips is remembered so the reflection macro defers to the
-    /// class's method (`$obj."WHAT"()`).
+    /// Whether a `CallMethod` call skips the built-in rows: a declaration of
+    /// the program that shadows the row, or a carried-state owner that
+    /// declares the method. (An unquoted `.VAR` is no `CallMethod`: it is
+    /// `OpCode::MopMacro`, ADR-22082.)
     // Cost: O(1) for most calls; the shadow query and owner lookup are hash
     // probes.
     pub(crate) fn call_skips_rows(
@@ -45,19 +44,16 @@ impl Interpreter {
         target: &Value,
         method_sym: Symbol,
         args: &[Value],
-        quoted: bool,
     ) -> Result<bool, RuntimeError> {
-        let method = method_sym.as_str();
-        let skip = reflects_container(method)
-            || self.user_shadows_builtin(target, method_sym, args, quoted)?
+        let skip = self.user_shadows_builtin(target, method_sym, args)?
             || Self::carried_state_owner_declares(target, method_sym);
-        self.note_quoted_pseudo_skip(method, quoted, skip);
         Ok(skip)
     }
 
     /// Whether a `CallMethodMut` call on the variable `target_name` skips the
-    /// built-in rows. Beyond the `CallMethod` questions: a quoted `.VAR`
-    /// always skips (an unquoted one is the container view), a rw callback on
+    /// built-in rows. Beyond the `CallMethod` questions: an unquoted `.VAR`
+    /// always skips, since it is the variable's container load (ADR-22082
+    /// D2), while a quoted one is ordinary dispatch; a rw callback on
     /// a named array or hash writes back, a `role R is Hash` pun whose role declares
     /// the method answers it, and `.keys` on a hash with a declared key type
     /// reads that type from the variable.
@@ -72,8 +68,8 @@ impl Interpreter {
         quoted: bool,
     ) -> Result<bool, RuntimeError> {
         let method = method_sym.as_str();
-        let skip = (quoted && reflects_container(method))
-            || self.user_shadows_builtin(target, method_sym, args, quoted)?
+        let skip = (!quoted && reflects_container(method))
+            || self.user_shadows_builtin(target, method_sym, args)?
             || (writes_back_through_callback(method)
                 && (target_name.starts_with('@') || target_name.starts_with('%')))
             || self.hash_pun_role_declares(target, method)
@@ -81,7 +77,6 @@ impl Interpreter {
                 && target_name.starts_with('%')
                 && loan_env!(self, var_hash_key_constraint(target_name)).is_some())
             || Self::carried_state_owner_declares(target, method_sym);
-        self.note_quoted_pseudo_skip(method, quoted, skip);
         Ok(skip)
     }
 
@@ -108,18 +103,5 @@ impl Interpreter {
                 .iter()
                 .any(|owner| crate::builtins::method_table::owner_declares(owner, method_sym))
         })
-    }
-
-    /// `skip_pseudo_method_native` exists for exactly one purpose: a *quoted*
-    /// MOP pseudo-method call (`$obj."WHAT"()`) must dispatch a user-defined
-    /// method of that name instead of the reflection macro
-    /// (`dispatch_method_by_name_1` consumes it). It is NOT a general "this
-    /// receiver skips native dispatch" signal: setting it for every skip
-    /// leaked the flag into the *first* nested dispatch of the same method
-    /// name (`my $r = any("5","6"); $r.raku` rendered `any(5, "6")`).
-    fn note_quoted_pseudo_skip(&mut self, method: &str, quoted: bool, skip: bool) {
-        if quoted && skip && is_pseudo_method(method) {
-            self.dispatch.skip_pseudo_method_native = Some(method.to_string());
-        }
     }
 }

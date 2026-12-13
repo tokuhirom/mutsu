@@ -88,7 +88,7 @@ impl Interpreter {
         // A probe: a dying resolution declines the lane; the generic call
         // path resolves the method again and reports it.
         let row = if self
-            .user_shadows_builtin(&target, method, &[], false)
+            .user_shadows_builtin(&target, method, &[])
             .unwrap_or(true)
             || self.native_lever_a_user_override_sym(&target, method)
         {

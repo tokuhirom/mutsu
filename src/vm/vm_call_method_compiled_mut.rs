@@ -366,11 +366,8 @@ impl Interpreter {
                 }
                 _ => false,
             };
-        if !user_ordinary_pseudo
-            && matches!(
-                method,
-                "DEFINITE" | "WHAT" | "WHO" | "HOW" | "WHY" | "WHICH" | "WHERE" | "VAR"
-            )
+        if (!user_ordinary_pseudo && matches!(method, "WHY" | "WHICH"))
+            || super::vm_receiver_classify::reflects_container(method)
         {
             // CARRIER: MOP pseudo-methods, mut (reflection). See ledger §C.
             crate::vm::vm_stats::record_method_fallback(method);

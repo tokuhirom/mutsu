@@ -19,26 +19,14 @@
 use super::*;
 use crate::symbol::Symbol;
 
-/// The six MOP pseudo-methods a user method cannot override except through a
-/// quoted call (`$x."WHAT"()`): Rakudo compiles them as macros. `WHICH` and
-/// `WHY` are not among them: they are ordinary, overridable methods.
-// Cost: O(1).
-pub(crate) fn is_mop_pseudo_method(method: &str) -> bool {
-    matches!(
-        method,
-        "DEFINITE" | "WHAT" | "WHO" | "HOW" | "WHERE" | "VAR"
-    )
-}
-
 impl Interpreter {
     /// Whether a declaration of the program takes `target.method(|args)` from
     /// the built-in row: a method (or a public or class-scoped accessor) of
     /// the receiver's class or a role it does, a role
     /// mixed into the receiver, an `augment` or `.wrap` of the built-in type
     /// it is, or, for a `Cool`-only name the class lacks, its `handles *` or
-    /// `FALLBACK`. `quoted` is a call whose name was a string literal
-    /// (`$x."WHAT"()`), the one form in which a MOP pseudo-method can be
-    /// overridden.
+    /// `FALLBACK`. A MOP macro's name is no exception: the plain macro call
+    /// never dispatches (ADR-22082), so every call that does is ordinary.
     // Cost: O(1) amortized: each probe is memoized per `(class, method)` for
     // one registry write generation; a miss is O(d), d = MRO depth.
     pub(crate) fn user_shadows_builtin(
@@ -46,22 +34,12 @@ impl Interpreter {
         target: &Value,
         method: Symbol,
         args: &[Value],
-        quoted: bool,
     ) -> Result<bool, RuntimeError> {
         let name = method.as_str();
         // A deferral (`nextsame`/`callsame`) into the built-in method runs it
         // for exactly this receiver: nothing shadows it there.
         if self.native_base_bypass_hit(target, method) {
             return Ok(false);
-        }
-        if is_mop_pseudo_method(name) {
-            return Ok(quoted
-                && match target.view() {
-                    ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => {
-                        self.grammar_has_user_method_memo(class_name, method)
-                    }
-                    _ => false,
-                });
         }
         // A lazy Match dispatches under its cursor's class (a grammar's own
         // methods come first); `view()` would materialize it.

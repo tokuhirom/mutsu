@@ -123,9 +123,6 @@ pub(crate) struct ProtocolCall<'a> {
     pub method_sym: Symbol,
     pub args: &'a [Value],
     pub modifier: Option<&'a str>,
-    /// The name was a string literal (`$x."WHAT"()`), the one form in which
-    /// a MOP pseudo-method can be overridden.
-    pub quoted: bool,
 }
 
 impl Interpreter {
@@ -147,7 +144,6 @@ impl Interpreter {
             method_sym,
             args,
             modifier,
-            quoted,
         } = *call;
         // `Failure`. A modifier call (`$f.?nosuch`) explodes an unhandled
         // one too, as in Rakudo.
@@ -231,7 +227,7 @@ impl Interpreter {
             // An absorb is only `Nil.FALLBACK`'s answer when no declaration
             // of the program (an `augment` of `Nil` or `Any`) answers it.
             let steps = if steps == NilSteps::VerdictsAndAbsorb
-                && self.user_shadows_builtin(target, method_sym, args, quoted)?
+                && self.user_shadows_builtin(target, method_sym, args)?
             {
                 NilSteps::Verdicts
             } else {

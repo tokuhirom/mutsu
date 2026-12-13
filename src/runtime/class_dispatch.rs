@@ -740,11 +740,6 @@ impl Interpreter {
         invocant: Option<Value>,
     ) -> Result<(Value, AttrMap), RuntimeError> {
         if let Some((ref attr_var_name, ref target_method)) = method_def.delegation {
-            // Clear skip_pseudo_method_native: the outer call set it for the
-            // delegator's own method name, but we're about to forward to a
-            // different name on a (possibly different) target, so the flag
-            // must not leak into the delegate dispatch.
-            let saved_skip_pseudo = self.dispatch.skip_pseudo_method_native.take();
             // Method-based delegation: attr_var_name starts with `&`, meaning
             // the delegate is obtained by invoking the named method on self.
             let delegate = if let Some(source_method) = attr_var_name.strip_prefix('&') {
@@ -835,7 +830,6 @@ impl Interpreter {
                 };
                 let r = r?;
                 if let Some(updated) = updated {
-                    self.dispatch.skip_pseudo_method_native = saved_skip_pseudo;
                     let mut attrs = attributes;
                     attrs.insert(attr_key.to_string(), updated);
                     return Ok((r, attrs));
@@ -844,8 +838,6 @@ impl Interpreter {
             } else {
                 self.call_method_with_values(delegate, target_method, args)?
             };
-            // Restore the saved skip_pseudo flag so the outer caller is unaffected.
-            self.dispatch.skip_pseudo_method_native = saved_skip_pseudo;
             // For Instance delegates, check if the delegate was mutated and update
             // the frontend's attribute with the updated delegate.
             if !is_method_based && let (Some(did), Some(dcn)) = (delegate_id, delegate_class) {

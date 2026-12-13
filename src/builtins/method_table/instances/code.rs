@@ -166,7 +166,7 @@ fn of(
         return Some(
             interp
                 .evaluate_definite_return_value(&type_name)
-                .and_then(|value| interp.try_compiled_method_or_interpret(value, "WHAT", vec![])),
+                .and_then(|value| interp.dispatch_what(&value, Vec::new())),
         );
     }
     // `--> C[T]` for a `C` with its own `^parameterize` denotes the type object

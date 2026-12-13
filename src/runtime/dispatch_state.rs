@@ -95,9 +95,6 @@ pub(crate) struct DispatchState {
     /// then goes to that index (`@a[1.5] = v` through Array::Rounded's
     /// rounding candidate, #16294).
     pub(crate) subscript_lvalue_capture: Option<Option<Value>>,
-    /// When set, pseudo-method names (DEFINITE, WHAT, etc.) bypass native fast path.
-    /// Used for quoted method calls like `."DEFINITE"()`.
-    pub(crate) skip_pseudo_method_native: Option<String>,
     /// Set by multi-method resolution when two or more candidates are equally
     /// specific (an ambiguous dispatch). Consumed by the caller to raise an
     /// `X::Multi::Ambiguous` error instead of silently picking one.

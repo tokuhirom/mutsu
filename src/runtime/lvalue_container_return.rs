@@ -280,7 +280,7 @@ impl Interpreter {
                 user_args.extend(method_args.iter().cloned());
                 self.call_method_with_values(target.clone(), method, user_args)
             } else {
-                self.call_method_with_values(target.clone(), "HOW", Vec::new())
+                self.dispatch_how(&target, &[])
                     .and_then(|how| {
                     let mut how_args = Vec::with_capacity(method_args.len() + 1);
                     how_args.push(target.clone());

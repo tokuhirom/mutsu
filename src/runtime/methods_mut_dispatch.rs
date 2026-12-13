@@ -611,10 +611,6 @@ impl Interpreter {
                     "callmethodmutwithvalues",
                     "delegation",
                 );
-                // Clear skip_pseudo_method_native so the inner delegate dispatch
-                // does not inherit the outer call's bypass flag (which was set
-                // for the delegator's own method name).
-                let saved_skip_pseudo = self.dispatch.skip_pseudo_method_native.take();
                 let (attr_var_name, target_method) = method_def.delegation.as_ref().unwrap();
                 let is_method_based = attr_var_name.starts_with('&');
                 let attr_key = attr_var_name
@@ -702,10 +698,7 @@ impl Interpreter {
                 };
                 let result = match result {
                     Ok(result) => result,
-                    Err(err) => {
-                        self.dispatch.skip_pseudo_method_native = saved_skip_pseudo;
-                        return Err(err);
-                    }
+                    Err(err) => return Err(err),
                 };
                 // A Proxy attribute keeps its Proxy: the fetched value is not stored back.
                 if let Some(cell) = attr_cell.filter(|_| !was_proxy) {
@@ -720,8 +713,6 @@ impl Interpreter {
                         self.env.insert(target_var.to_string(), written);
                     }
                 }
-                // Restore skip_pseudo for the outer caller.
-                self.dispatch.skip_pseudo_method_native = saved_skip_pseudo;
                 return Ok(result);
             }
 
@@ -786,22 +777,6 @@ impl Interpreter {
                     }
                 }
             }
-            let skip_pseudo = self
-                .dispatch
-                .skip_pseudo_method_native
-                .as_ref()
-                .is_some_and(|m| m == method);
-            if skip_pseudo {
-                self.dispatch.skip_pseudo_method_native = None;
-            }
-            // WHICH/WHY are excluded here: unlike the other six MOP
-            // pseudo-methods, raku treats them as ordinary, overridable
-            // methods in every call form (not just a compile-time-literal
-            // quoted call), so a user-defined override must win below.
-            let is_pseudo_method = matches!(
-                method,
-                "DEFINITE" | "WHAT" | "WHO" | "HOW" | "WHERE" | "VAR"
-            );
             // A class-level public accessor shadows a same-named method from a
             // composed role. The VM opcode handles ordinary zero-argument
             // accessor reads before entering this runtime mut-dispatch lane,
@@ -817,9 +792,7 @@ impl Interpreter {
             {
                 return self.call_method_with_values(target, method, args);
             }
-            if self.has_user_method(&class_name.resolve(), method)
-                && (!is_pseudo_method || skip_pseudo)
-            {
+            if self.has_user_method(&class_name.resolve(), method) {
                 crate::vm::vm_stats::record_dispatch_entry_outcome(
                     "callmethodmutwithvalues",
                     "user",
