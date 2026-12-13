@@ -109,6 +109,51 @@ pub(crate) fn touch_of(method: &str, phase: Phase) -> Option<TouchFn> {
     resolved.get(method).and_then(|slots| slots[phase as usize])
 }
 
+/// The guard's refusal step (ADR-21132 D3): a `Seq.new($iterator)` nothing
+/// has pulled whose iterator says it is lazy, reaching a row that is neither
+/// `LAZY_OK` nor answered by a touch, becomes a lazy stream over the iterator
+/// (the `LazyList` a `.map` over it would also be). The lazy lane then gives
+/// Rakudo's answers: the coercions and renderers that stay lazy (`List`,
+/// `Array`, `Str`, `join`, `raku`) answer, and the methods that need every
+/// element (`elems`, `sort`, `sum`, `Set`, ...) raise `X::Cannot::Lazy`
+/// instead of pulling forever. The `Seq` is consumed, as the call would
+/// consume it. `None` for every other body.
+// Cost: one `is-lazy` call on a user iterator, at most.
+pub(crate) fn lazy_iterator_stream(
+    interp: &mut Interpreter,
+    body: &Arc<SeqBody>,
+) -> Option<Result<Value, RuntimeError>> {
+    match lazy_unpulled_iterator(interp, body) {
+        Err(err) => return Some(Err(err)),
+        Ok(false) => return None,
+        Ok(true) => {}
+    }
+    let iterator = match body.take_iterator_source() {
+        Err(err) => return Some(Err(err)),
+        Ok(iterator) => iterator?,
+    };
+    let fresh = SeqBody::deferred(SeqSource::Iterator(iterator));
+    fresh.mark_lazy();
+    Some(Ok(Value::lazy_list(crate::gc::Gc::new(
+        crate::value::LazyList::new_stream_pipe(Value::seq_body(fresh)),
+    ))))
+}
+
+/// Whether `body` is a `Seq.new($iterator)` nothing has pulled whose
+/// iterator is lazy. A touch that would read every element declines on it,
+/// leaving the receiver to [`lazy_iterator_stream`].
+// Cost: one `is-lazy` call on a user iterator, at most.
+pub(super) fn lazy_unpulled_iterator(
+    interp: &mut Interpreter,
+    body: &SeqBody,
+) -> Result<bool, RuntimeError> {
+    if body.unpulled_iterator().is_none() {
+        return Ok(false);
+    }
+    interp.resolve_seq_iterator_laziness(body)?;
+    Ok(body.is_lazy())
+}
+
 /// `is-lazy` and `gist` ask a `Seq.new($iterator)` for its laziness first
 /// (`gist` of a lazy one is `(...)`), then go on.
 // Cost: one `is-lazy` call on the iterator, at most.
