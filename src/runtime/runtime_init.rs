@@ -201,7 +201,7 @@ impl Interpreter {
                 crate::symbol::Symbol::intern("GLOBAL").id(),
             )),
             routine_stack: crate::runtime::routine_stack::RoutineStack::default(),
-            callframe_stack: Vec::new(),
+            callframe_stack: crate::runtime::callframe_stack::CallFrameStack::new(),
             pending_call_arg_sources: None,
             pending_skip_constraint_recheck: false,
             pending_raw_invocant: None,
@@ -249,7 +249,6 @@ impl Interpreter {
             resume_ip: None,
             #[cfg(feature = "jit")]
             jit_error: None,
-            accessor_ref_pending: false,
             mark_ctx: Box::default(),
             array_share_active: false,
             pending_rw_writeback_sources: Vec::new(),

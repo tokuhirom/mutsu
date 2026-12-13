@@ -50,7 +50,7 @@ impl Interpreter {
             || modifier_idx.is_some()
             || quoted
             || arg_sources_idx.is_some()
-            || self.accessor_ref_pending
+            || self.accessor_ref().get()
         {
             return None;
         }

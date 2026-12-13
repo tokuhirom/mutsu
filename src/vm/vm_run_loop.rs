@@ -202,7 +202,7 @@ impl Interpreter {
         // recovered from — see `recover_call_frames_after_panic`.
         let entry_call_frame_depth = self.call_frames.len();
         let entry_stack_depth = self.stack.len();
-        let entry_caller_env_depth = self.caller_env_stack_depth();
+        let entry_caller_env_depth = self.caller_frame_depth();
         let entry_let_saves_mark = self.let_saves_len();
         let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
@@ -246,7 +246,7 @@ impl Interpreter {
         let prev = IN_VM_PANIC_BOUNDARY.with(|f| f.replace(true));
         let entry_call_frame_depth = self.call_frames.len();
         let entry_stack_depth = self.stack.len();
-        let entry_caller_env_depth = self.caller_env_stack_depth();
+        let entry_caller_env_depth = self.caller_frame_depth();
         let entry_let_saves_mark = self.let_saves_len();
         let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
@@ -646,7 +646,7 @@ impl Interpreter {
         self.topic_state.copy_in_smartmatch = false;
         self.dispatch.method_dispatch_pure = false;
         self.topic_state.container_ref_reversed = false;
-        self.accessor_ref_pending = false;
+        self.accessor_ref().set(false);
         self.topic_state.loop_cond_active = false;
         self.nested_run_depth += 1;
 
@@ -1044,7 +1044,7 @@ impl Interpreter {
         // recovered from — see `recover_call_frames_after_panic`.
         let entry_call_frame_depth = self.call_frames.len();
         let entry_stack_depth = self.stack.len();
-        let entry_caller_env_depth = self.caller_env_stack_depth();
+        let entry_caller_env_depth = self.caller_frame_depth();
         let entry_let_saves_mark = self.let_saves_len();
         let entry_test_assertion_depth = self.test_assertion_line_stack_depth();
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
@@ -1462,24 +1462,15 @@ impl Interpreter {
     /// reifying first (found via Net::Netmask's `enumerate(:nets)` results
     /// compared through `Test::is`).
     ///
-    /// `mark_itemized()` must run too: a bare `%h<k> .= unique;` statement
-    /// discards the assignment expression's value in SINK context, and
-    /// `SeqBody::sink_inner` only exempts a body the `itemized` flag names
-    /// (checked separately from the `ItemSeq` view tag this itemizes to) —
-    /// the same flag the plain-scalar `$s = SEQ` store sets via its own
-    /// direct `mark_itemized()` call. Without it, the implicit sink poisons
-    /// the SAME shared core the element just stored, so the very next read
-    /// throws `X::Seq::Consumed` even though this is its first real read
-    /// (`t/lang/operators/dot-eq.t`'s `%a<foo>.=unique`).
+    /// The `ItemSeq` view is also what keeps a bare `%h<k> .= unique;`
+    /// statement's implicit sink from consuming the element it just stored
+    /// (ADR-21448 D1; `t/lang/operators/dot-eq.t`'s `%a<foo>.=unique`).
     pub(crate) fn itemize_value_for_element_store(val: Value) -> Value {
         if let ValueView::Seq(body) = val.view() {
             return match body.view() {
                 crate::value::SeqView::ItemList | crate::value::SeqView::ItemSeq => val,
                 crate::value::SeqView::List => Value::seq_body(body.as_item_list_view()),
-                crate::value::SeqView::Seq => {
-                    body.mark_itemized();
-                    Value::seq_body(body.as_item_seq_view())
-                }
+                crate::value::SeqView::Seq => Value::seq_body(body.as_item_seq_view()),
             };
         }
         Self::itemize_value(val)
@@ -1560,23 +1551,12 @@ impl Interpreter {
             // real Array. Retag the handle without pulling its source, exactly
             // as the Array arm changes List -> ItemList without copying data.
             //
-            // Every arm below also marks the shared reification core
-            // itemized (`SeqBody::mark_itemized`): a `$`-held Seq/List
-            // survives an implicit statement sink un-consumed (`my $s =
-            // (1,2,3).Seq;` alone must not exhaust it), exactly like the
-            // dedicated `body.mark_itemized()` call `SetLocal`'s own store
-            // path (`vm_var_assign_set_local.rs`) makes beside its own call
-            // into this function. Without it here too, a caller with no such
-            // separate call of its own -- the attribute-accessor store
-            // (`itemize_attr_store_value`) -- left the body un-itemized, so
-            // `$obj.w = (1,2,3).Seq;`'s own implicit sink silently consumed
-            // it before any later read (#9042).
-            ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemList => {
-                body.mark_itemized();
-                val
-            }
+            // The item view is what exempts a `$`-held Seq/List from an
+            // implicit statement sink (`my $s = (1,2,3).Seq;` alone must not
+            // exhaust it; `$obj.w = (1,2,3).Seq;` neither, #9042): the sink
+            // reads the handle, not the shared core (ADR-21448 D1).
+            ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemList => val,
             ValueView::Seq(body) if body.view() == crate::value::SeqView::List => {
-                body.mark_itemized();
                 Value::seq_body(body.as_item_list_view())
             }
             // A real `Seq` records the `$` container on the HANDLE (a second
@@ -1587,7 +1567,6 @@ impl Interpreter {
             // must stay a `Seq` to every consumer while `.raku` renders the
             // container. Retagging pulls nothing, so a lazy source stays lazy.
             ValueView::Seq(body) if body.view() == crate::value::SeqView::Seq => {
-                body.mark_itemized();
                 Value::seq_body(body.as_item_seq_view())
             }
             // Unlike Arrays and Hashes, a Range has no itemized representation

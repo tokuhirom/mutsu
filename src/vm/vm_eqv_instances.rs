@@ -185,6 +185,21 @@ impl EqvInstanceHook for RakudoInstanceEqv<'_> {
         if self.error.is_some() {
             return InstanceEqv::Decided(false);
         }
+        // An `IO::Path` leaves its `SPEC` and `CWD` unset when they are the
+        // defaults (a `dir` entry), while `.IO` records them: compare what
+        // `.raku` renders, Rakudo's `Any:D eqv Any:D`, which fills both in.
+        let io_path = crate::sym!("IO::Path");
+        if class_name == io_path
+            && let ValueView::Instance { class_name: cb, .. } = b.view()
+            && cb == io_path
+        {
+            if let Some(ra) = self.render_raku(a)
+                && let Some(rb) = self.render_raku(b)
+            {
+                return InstanceEqv::Rendered(ra == rb);
+            }
+            return InstanceEqv::Decided(false);
+        }
         let mode = self.class_mode(class_name);
         // The default `.raku` Rakudo compares reads every public attribute,
         // which vivifies it (`nqp::attrinited` turns true, #11003). Two

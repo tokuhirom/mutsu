@@ -2,6 +2,8 @@
 
 - **Status**: Accepted (maintainer decision 2026-12-13; proposed 2026-12-13). Q1 is decided as
   recommended: the acceptance condition is rakudo's ratio, and 25% stays a stretch goal.
+  Amendment 1 (§7, accepted 2026-12-13 by maintainer decision) corrects §1's cost split (the two blocks overlap, and the
+  per-body figure is wrong) and reorders §2.5.
 
 ## 1. Context
 
@@ -245,3 +247,70 @@ skill. #17640 closes only on its stated goal.
   whenever its recorded answers agree (§2.1). §2.2 therefore stores one plan per declaration.
   Slice 3 measures the real section size and reports it against this estimate. If it is more than
   twice the estimate, the encoding is revisited before landing.
+
+## 7. Amendments
+
+### Amendment 1 (accepted 2026-12-13, maintainer decision): the "LTM NFA" block is mostly rule parsing
+
+**What was wrong.** §1's two blocks overlap. The ~134M counted under LTM NFAs included the
+rule-body parses that the NFA-adjacent call resolution triggers, which block 1 counts as well.
+The "285K Ir per body" figure divided that inclusive total by the 472 bodies built; the builder's
+own work (`NfaBuilder` self cost) is about 1M in all, or about 2K per body.
+
+**The split that does add up.** Same workload and build as §1 (`af9e29d15` plus #21591,
+`MUTSU_JIT=off`, callgrind collecting inside `grammar_parse`, one parse). Every row below is a
+callgrind inclusive cost, chosen so that no row contains another, except the last, which is the
+remainder. Each measured row is the same in the one-parse and three-parse runs to within 3%, so it
+is one-time work:
+
+| one-time cost, non-overlapping | Ir |
+| --- | ---: |
+| rule-body parsing: `parse_candidate_in_pkg` (of which `parse_regex_uncached` 70.8M) | 82.3M |
+| call resolution around it: `resolve_call_target` minus the parses it reaches | 22.3M |
+| ASCII fast-path sets: `RxProgram::ascii_set` (773 sets, 759 single literals) | 31.1M |
+| LTM NFA build: `build_alternation` + `build_proto` (incl. `LtmNfa::new` 15.2M) | 40.0M |
+| not attributed to one entry (program compilation, allocator, the rest) | 44.9M |
+| **first-parse extra** | **220.6M** |
+
+All 82.3M of parsing is reached through `resolve_call_target`
+(`call_target_from_candidates` -> `left_cone_is_acyclic` -> `resolve_parsed_token_candidates_in_pkg`
+for 69.5M, `parsed_subrule_candidates` for the rest), not through the NFA builder. The parses are
+memoized in `REGEX_PARSE_CACHE` already and happen once per process whichever caller asks first, so
+sharing procedures between roots (§2.4) does not remove them. §2.4 can remove only the duplicated
+part of the 40.0M build.
+
+**Outlook against Q1.** The acceptance condition is rakudo's ratio, about 105% of a steady parse
+(~155M). Step 1 below brings the extra to about 193M (124%). Plan precompile (§2.2-2.3) removes the
+82.3M of parsing, leaving about 111M (~72%), below rakudo's ratio without §2.4. Loading the stored
+plans costs something, and part of the 22.3M of resolution may or may not go with the parses, so
+the re-measure in step 4 decides; the arithmetic leaves about 50M of headroom.
+
+**Order.** This changes neither the decision of §2.1-2.4 nor Q1, only what each part is expected
+to buy, and so the order of §2.5:
+
+1. Share the probed ASCII sets of atoms whose answer depends only on the atom and `:ignorecase`
+   (literals, `.`, `\n`, `\N`), per thread. A bounded slice outside this ADR's design; the sets
+   stay `match_consuming_atom`'s own answers (ADR-0135 D4). Measured on branch
+   `perf/17640-shared-literal-ascii-sets` (#21732): `ascii_set` 31.1M to 3.7M, first-parse extra
+   220.6M to about 193M.
+2. `PlanInputs` (§2.1), unchanged.
+3. Plan serialization and the precompile pass (§2.2-2.3). This is now the main lever.
+4. Re-measure, then decide §2.4 by the criterion below, and Q2 on the new numbers.
+
+§2-§6 refer to slices by their original §2.5 numbers. Read "slice 2" there as **shared LTM
+procedures (§2.4)** and "slice 3" as **plan serialization and the precompile pass (§2.2-2.3)**,
+whatever position they now take.
+
+**When §2.4 lands.** Its implementation lands only if the duplicated procedure builds are worth at
+least 5% of the first-parse extra measured in step 4. Measured on the same workload and build:
+
+- make the body build one non-inlined function (`NfaBuilder::build_procedure_body`, marked
+  `#[inline(never)]`), so callgrind reports its call count `B` and inclusive cost `C`;
+- count the distinct `(rule, dispatch package, ignore_case)` keys `K` it is called with, from the
+  same run (a debug-build counter, or `B` on a run with §2.4's shared table enabled);
+- the duplicated cost is `C * (B - K) / B`. That assumes every body costs the same; when the
+  result is near 5%, count only the repeat builds (the calls after a key's first) and their cost
+  directly instead.
+
+If that is under 5%, §2.4 stays decided but unimplemented. If it lands, §2.4's steady-state
+threshold applies unchanged.

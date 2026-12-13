@@ -1273,6 +1273,13 @@ impl Interpreter {
                     return Ok(false);
                 }
 
+                // A named `::T` capture binds before a later parameter's `T`
+                // is checked, as a positional one does (#21757).
+                if let Some(captured_name) = pd.captured_type_name()
+                    && let Some(ref val) = arg_val
+                {
+                    self.bind_type_capture(captured_name, val);
+                }
                 // Check type constraint on named param
                 if let Some(constraint) = &pd.type_constraint
                     && let Some(ref val) = arg_val

@@ -120,11 +120,14 @@ impl Interpreter {
     /// re-applied.
     pub(crate) fn code_frame_value(&self, frame: &CodeFrame) -> Value {
         match frame {
-            CodeFrame::Ready(v) => v.clone(),
+            CodeFrame::Ready(v) => self.mark_multi_candidate_frame(v),
             CodeFrame::Lazy(l) => l
                 .materialized
                 .get_or_init(|| {
-                    let sub_val = Value::make_sub(
+                    // The routine's own bytecode rides along, so the frame's
+                    // code object can be called (`callframe(1).code()(...)`,
+                    // Self::Recursion's `&_`), as `&?ROUTINE` can.
+                    let mut data = Value::new_code_object(
                         l.package,
                         l.name,
                         l.cf.params.clone(),
@@ -133,10 +136,74 @@ impl Interpreter {
                         false,
                         l.env.flattened(),
                     );
+                    data.compiled_routine = Some(l.cf.clone());
+                    // A frame of a multi: the proto's own frame (a `proto`
+                    // with a block body runs as one) is the dispatcher, which
+                    // its caller can call to dispatch again; a candidate's
+                    // frame is a `.multi` candidate (Self::Recursion tells the
+                    // two apart through `callframe`).
+                    let short = l.name.resolve();
+                    if self.has_multi_candidates_unindexed(&short) {
+                        let proto_frame = self
+                            .resolve_proto_function_shared(&short)
+                            .and_then(|def| {
+                                def.compiled_fn().map(|cf| {
+                                    std::sync::Arc::ptr_eq(cf, &l.cf)
+                                        || std::sync::Arc::ptr_eq(&cf.code, &l.cf.code)
+                                })
+                            })
+                            .unwrap_or(false);
+                        if proto_frame {
+                            let dispatcher = self.resolve_code_var_unshadowed(&short);
+                            if !dispatcher.is_nil() {
+                                return dispatcher;
+                            }
+                        } else {
+                            data.env
+                                .insert("__mutsu_is_multi_candidate".to_string(), Value::TRUE);
+                        }
+                    }
+                    let sub_val = Value::sub_value(crate::gc::Gc::new(data));
                     self.with_def_routine_cell(sub_val, l)
                 })
                 .clone(),
         }
+    }
+
+    /// A frame's ready code object, marked a `.multi` candidate when it is a
+    /// candidate of a multi that runs as its own frame (the candidate a
+    /// dispatch called carries no such mark, and Self::Recursion reads
+    /// `callframe(1).code.?multi`). The dispatcher itself is left alone.
+    // Cost: O(1) unless the name is a multi; then a proto lookup and one
+    // `SubData` copy.
+    fn mark_multi_candidate_frame(&self, value: &Value) -> Value {
+        let ValueView::Sub(data) = value.view() else {
+            return value.clone();
+        };
+        if data.is_bare_block
+            || data.env.contains_key("__mutsu_is_multi_candidate")
+            || data.name.as_str().is_empty()
+        {
+            return value.clone();
+        }
+        let short = data.name.resolve();
+        if !self.has_multi_candidates_unindexed(&short) {
+            return value.clone();
+        }
+        let is_proto = match (&data.compiled_routine, self.resolve_proto_function_shared(&short)) {
+            (Some(cf), Some(def)) => def.compiled_fn().is_some_and(|pcf| {
+                std::sync::Arc::ptr_eq(pcf, cf) || std::sync::Arc::ptr_eq(&pcf.code, &cf.code)
+            }),
+            _ => false,
+        };
+        if is_proto || data.compiled_routine.is_none() {
+            return value.clone();
+        }
+        let mut new_data = (**data).clone();
+        new_data
+            .env
+            .insert("__mutsu_is_multi_candidate".to_string(), Value::TRUE);
+        Value::sub_value(crate::gc::Gc::new(new_data))
     }
 
     /// `sub_val` sharing the composition cell of the registered routine

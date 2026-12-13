@@ -197,7 +197,7 @@ impl Interpreter {
     /// Parse a candidate's pattern in its OWN package so nested unqualified
     /// token references (notably char-class `<+name>` items) resolve against
     /// the grammar that defines them, not the outer caller's package.
-    pub(in crate::runtime::regex) fn parse_candidate_in_pkg(
+    pub(crate) fn parse_candidate_in_pkg(
         &mut self,
         sub_pat: &str,
         sub_pkg: Symbol,

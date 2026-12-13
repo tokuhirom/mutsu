@@ -848,6 +848,10 @@ fn stmt_list_inner(
                 // `BEGIN`s, which the list holds one by one.
                 // A declaration's user variable traits run now, when the
                 // loader takes them (#20166).
+                // A slang's `statement` action sees the statement as the list
+                // commits it (ADR-21813).
+                let (stmt, merged) =
+                    super::slang_statement_offer::offer_statement(input_before_stmt, r, stmt)?;
                 let members = super::var_traits_of(input_before_stmt, stmt)
                     .map_err(|message| PError::fatal_at(message, input_before_stmt))?;
                 let members: Vec<Stmt> = members
@@ -863,6 +867,7 @@ fn stmt_list_inner(
                 }
                 stmts.extend(hook);
                 stmts.extend(members);
+                stmts.extend(merged);
                 stmts.extend(compose_replay);
                 rest = consume_trailing_comma(r);
                 // In Raku, a stray `)` before `;` at statement level is allowed

@@ -716,6 +716,7 @@ include!("modules_registration.rs");
 include!("modules_state_run.rs");
 include!("modules_supply_system.rs");
 include!("modules_utilities.rs");
+pub(crate) use self::callframe_stack::{LightCallerFrame, LightFrameStub};
 pub(crate) use self::locals::Locals;
 pub(crate) use self::methods_subscript_protocol::{refuse_map_assignment, refuse_map_removal};
 pub(crate) use self::output_sink::OutputSink;
@@ -2033,7 +2034,7 @@ pub struct Interpreter {
     /// atomic as a mirror, which made every package switch and read allocate.
     current_package_sym: Arc<AtomicU32>,
     routine_stack: routine_stack::RoutineStack,
-    callframe_stack: Vec<CallFrameEntry>,
+    callframe_stack: callframe_stack::CallFrameStack,
     pending_call_arg_sources: Option<std::sync::Arc<Vec<Option<String>>>>,
     /// Set right before binding the winning candidate of a value-dependent
     /// `multi` (one carrying a `where` clause or a user-subset-typed
@@ -2325,10 +2326,6 @@ pub struct Interpreter {
     /// `Arc<RwLock<String>>`/`Arc<AtomicU32>` backing works) — see
     /// `crate::vm::vm_call_state_guard`'s module doc for the full history.
     pub(crate) mark_ctx: Box<crate::runtime::mark_context::MarkContextState>,
-    /// Set by `MarkAccessorRefContext` immediately before a CallMethod(Mut)
-    /// whose result is wanted as a container (`:=` bind RHS / `.VAR` chain).
-    /// Consumed and unconditionally cleared at CallMethod entry.
-    pub(crate) accessor_ref_pending: bool,
     /// Slice 2a: cheap gate — `true` once any `__mutsu_array_share::` marker has
     /// been set, so the `SetLocal` write-through fast path only pays the marker
     /// lookup when at least one `=`-array-shared scalar exists.

@@ -746,6 +746,34 @@ the native attribute case differs. Both agree that the attribute is an
   [#21420](https://github.com/tokuhirom/mutsu/pull/21420),
   `t/oo/attribute/attribute-int-array-initializer.t`.
 
+### C23. An `@`/`%` a BEGIN-time closure captured is shared from the first entry
+
+When a closure made in a nested `BEGIN` captures an `@`/`%` of the scope and the `BEGIN` itself
+does not touch the variable, rakudo gives the scope's first entry a clone of the static container
+if that entry touches the variable before the closure runs. Every later entry, and every entry
+when the `BEGIN` touches the variable itself, gets the static container. mutsu binds every entry,
+the first included, to the static container (#10333), which the closure holds too.
+
+```raku
+my $c;
+{ my @w; BEGIN { $c = { @w.push(5) } }; say @w; $c(); say @w }
+```
+
+- raku: `[]` then `[]`.
+- mutsu (after the ADR-21236 implementation): `[]` then `[5]`.
+
+The first entry's writes stay in the static container, so in a loop every iteration differs
+(`for 1..3 { my @w; BEGIN { $c = { @w.push(5) } }; print @w.raku; $c(); @w.push(1); say @w.raku }`:
+raku `[][1] / [5][5, 5, 1] / ...`, mutsu `[][5, 1] / [5, 1][5, 1, 5, 1] / ...`), while a sub
+whose first call does not write differs only in that call (`[][]` against `[][5]`).
+
+- Reason: the prologue cannot yet tell a `BEGIN` that only made a closure from one that touched
+  the variable (ADR-21236 amendment, Alternatives); one rule for every entry keeps the sharing
+  that `my @a; BEGIN @a.push(1)` relies on. To be removed when the first-entry clone lands.
+- Refs: [ADR-21236](adr/21236-lazy-vivification-of-a-scope-variable-from-its-static-cell.md)
+  (amendment 2026-12-13), [#21236](https://github.com/tokuhirom/mutsu/issues/21236), [#21798](https://github.com/tokuhirom/mutsu/issues/21798),
+  [#10333](https://github.com/tokuhirom/mutsu/issues/10333).
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself
@@ -940,9 +968,11 @@ failure shapes are in `ecosystem/accepted-divergences.toml`
 | MCP::Server `t/21-elicitation-dispatch` | cold-pool task order (D3) | [#17724](https://github.com/tokuhirom/mutsu/issues/17724), [#14684](https://github.com/tokuhirom/mutsu/issues/14684) |
 | NativeHelpers::Blob `t/02-cstruct` | `$*VM.name` is not `moar` (D1) | [#12829](https://github.com/tokuhirom/mutsu/issues/12829) |
 | Object::Delayed `t/02-basic` | thread-timing race (D3) | [#16898](https://github.com/tokuhirom/mutsu/issues/16898) |
+| panda `t/installer.t` | the fixture ships `foo.moarvm`; `$*VM.precomp-ext` is `mutsu` (D1) | [#20156](https://github.com/tokuhirom/mutsu/issues/20156) |
 | ParaSeq `t/08-grep`, `t/20-unique` | a race in ParaSeq 0.2.7 itself | [#17723](https://github.com/tokuhirom/mutsu/issues/17723) |
 | ParaSeq `t/27-batch` | ParaSeq 0.2.7's unclamped `nqp::slice` on a short final batch; rakudo hangs the same way with a fixed batch size | [#19144](https://github.com/tokuhirom/mutsu/issues/19144) |
 | Rakudo::Options `t/02-with` | `MVM_SPESH_LOG` (D1) | [#16953](https://github.com/tokuhirom/mutsu/issues/16953) |
+| Rakudo::Perl6::Tracer `t/01-shebang`, `t/02-routines` | rakudo's compiler grammar `Perl6::Grammar:from<NQP>` | [#21952](https://github.com/tokuhirom/mutsu/issues/21952) |
 | SOAP::Client `t/05-simple-service`, URI::FetchFile `t/060-http-useragent` | bundled module runs its real flow (D2) | [#15525](https://github.com/tokuhirom/mutsu/issues/15525) |
 
 A related policy, which is not a behaviour divergence: a distribution that does

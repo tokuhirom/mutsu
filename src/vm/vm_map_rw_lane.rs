@@ -53,7 +53,7 @@ impl Interpreter {
             || modifier_idx.is_some()
             || quoted
             || !Self::const_str(code, target_name_idx).starts_with('@')
-            || self.accessor_ref_pending
+            || self.accessor_ref().get()
             || self.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {

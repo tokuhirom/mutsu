@@ -390,6 +390,16 @@ impl Interpreter {
             // "packages were stubbed but not defined" at program exit.
             let storage_name = match self.lexical_class_pending_stub(&qualified_name) {
                 Some(pending_storage) => pending_storage,
+                // A `my class F { }` completes a package-scoped stub
+                // `class F { ... }` of the same package: rakudo finds the stub
+                // in the lexical scope (an `our` class is installed there
+                // too) and the definition is that type (Build::Graph, #21778).
+                None if *is_lexical
+                    && !*is_stub
+                    && self.registry().class_stubs.contains(&qualified_name) =>
+                {
+                    qualified_name.clone()
+                }
                 None if *is_lexical && *decl_id != 0 => {
                     let mangled = format!("{qualified_name}\u{0}{decl_id}");
                     self.record_lexical_class_pending(qualified_name.clone(), mangled.clone());
@@ -1702,7 +1712,7 @@ impl Interpreter {
                 if adopted {
                     self.registry_mut().bump_method_generation();
                 }
-                self.give_role_captures_to_composed_classes(&qualified_name);
+                self.give_role_captures_to_composed_classes(&qualified_name, role_id);
                 // The declaration's value is the role, as for one it registers.
                 self.types.last_registered_role_key = Some(qualified_name.clone());
                 return Ok(());
@@ -1995,7 +2005,7 @@ impl Interpreter {
             self.record_role_body_bind_cells(code, &qualified_name, body_bind_source_slots);
             // A class composed before this registration ran (a hoisted shell)
             // copied the role's methods and attributes without these captures.
-            self.give_role_captures_to_composed_classes(&qualified_name);
+            self.give_role_captures_to_composed_classes(&qualified_name, *role_id);
 
             // A role declared through a superseded `role` declarator (or a
             // role-kind slang declarator) is built with that declarator's HOW.

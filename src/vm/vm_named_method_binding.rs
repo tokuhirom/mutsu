@@ -80,7 +80,7 @@ impl Interpreter {
             target_slot,
             |vm| match name {
                 Err(callable) => {
-                    vm.accessor_ref_pending = false;
+                    vm.accessor_ref().set(false);
                     vm.exec_dynamic_callable_method(
                         code,
                         callable,
