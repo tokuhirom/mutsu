@@ -632,7 +632,9 @@ impl Interpreter {
                 } else {
                     v.clone()
                 }),
-                ValueView::ValuePair(k, v) => Some(if name == "!key" { k.clone() } else { v.clone() }),
+                ValueView::ValuePair(k, v) => {
+                    Some(if name == "!key" { k.clone() } else { v.clone() })
+                }
                 _ => None,
             })
         {
