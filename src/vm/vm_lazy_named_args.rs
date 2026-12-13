@@ -118,7 +118,7 @@ impl Interpreter {
             || code.const_sym(name_idx) != crate::symbol::wk::new_method()
             || modifier_idx.is_some()
             || quoted
-            || self.accessor_ref_pending
+            || self.accessor_ref().get()
         {
             return false;
         }

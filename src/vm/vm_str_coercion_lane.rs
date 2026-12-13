@@ -78,7 +78,7 @@ impl Interpreter {
         // A pending accessor-ref request (`f(.key.Str)` into a sigilless
         // parameter) asks an accessor for its container; a Str or Int has
         // none, so the chain only consumes it here, and so does the lane.
-        self.accessor_ref_pending = false;
+        self.accessor_ref().set(false);
         self.pending_call_arg_source_slots.clear();
         self.set_pending_call_arg_sources(None);
         self.dispatch.method_dispatch_pure = true;
