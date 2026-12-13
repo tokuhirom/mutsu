@@ -391,6 +391,15 @@ impl Interpreter {
             } else {
                 cx.role_def.attributes.push(attr.clone());
             }
+            // Its `is built` / `is built(:bind)` goes with it, or a class
+            // composing this role never binds the attribute from its
+            // constructor argument (#21689).
+            if let Some(&built) = role.attribute_built.get(&attr.name) {
+                cx.role_def
+                    .attribute_built
+                    .entry(attr.name.clone())
+                    .or_insert(built);
+            }
         }
         // Carry the parent role's own deferred param-type checks (#8083)
         // forward so a bogus type in ONE of its methods is still caught once
