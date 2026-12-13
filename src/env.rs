@@ -945,6 +945,27 @@ impl OverlayPin {
 }
 
 impl Env {
+    /// Number of parent tiers below this env (0 for a flat env).
+    // Cost: O(1).
+    pub(crate) fn chain_depth(&self) -> u16 {
+        self.depth
+    }
+
+    /// This env's ancestor at chain depth `depth` (walking `parent`), or the
+    /// shallowest env of the chain when it is not that deep: a light call's
+    /// caller-frame stub recovers the caller's env this way (ADR-7565 D2).
+    // Cost: O(d), d = chain depth (bounded by `MAX_OVERLAY_DEPTH`).
+    pub(crate) fn ancestor_at_depth(&self, depth: u16) -> &Env {
+        let mut env = self;
+        while env.depth > depth {
+            match env.parent.as_deref() {
+                Some(parent) => env = parent,
+                None => break,
+            }
+        }
+        env
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             inner: Arc::new(Tier::default()),

@@ -79,7 +79,7 @@ impl Interpreter {
                 self.current_package_sym().id(),
             )),
             routine_stack: crate::runtime::routine_stack::RoutineStack::default(),
-            callframe_stack: Vec::new(),
+            callframe_stack: crate::runtime::callframe_stack::CallFrameStack::new(),
             pending_call_arg_sources: None,
             pending_skip_constraint_recheck: false,
             pending_raw_invocant: None,

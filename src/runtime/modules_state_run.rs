@@ -23,6 +23,7 @@ pub(crate) mod return_target;
 mod builtin_candidates;
 mod routine_candidate_defs;
 pub(crate) mod routine_stack;
+pub(crate) mod callframe_stack;
 pub(crate) mod side_frames;
 mod run;
 mod run_dist;

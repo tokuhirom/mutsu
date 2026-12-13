@@ -88,12 +88,13 @@ impl Interpreter {
         let code = code
             .map(CodeFrame::Ready)
             .or_else(|| self.block_stack.last().cloned());
+        let package = self.current_package_sym();
         self.callframe_stack.push(CallFrameEntry {
             file,
             line,
             code,
             env: entry_env,
-            package: self.current_package_sym(),
+            package,
             routine: self.routine_stack.last().copied(),
             synthetic: false,
             eval_frame: false,
@@ -140,6 +141,21 @@ impl Interpreter {
         self.callframe_stack.len()
     }
 
+    /// Pop what [`Self::push_light_call_caller_frame`] pushed: a stub or a
+    /// full entry.
+    // Cost: O(1).
+    pub(crate) fn pop_light_call_caller_frame(&mut self, pushed: LightCallerFrame) {
+        match pushed {
+            LightCallerFrame::None => {}
+            LightCallerFrame::Entry => self.pop_caller_env(),
+            LightCallerFrame::Stub => {
+                if let Some(stub) = self.callframe_stack.light.pop() {
+                    self.cur_source_line = stub.line;
+                }
+            }
+        }
+    }
+
     pub(crate) fn pop_caller_env(&mut self) {
         // Restore the caller's current line (recorded at push time). The
         // env-based `?LINE` got this for free from the `saved_env` restore;
@@ -179,9 +195,21 @@ impl Interpreter {
     /// that panic recovery has already discarded (via the `call_frames`
     /// pop-loop), so replaying those writes would write stale values into the
     /// now-restored caller env instead.
-    pub(crate) fn truncate_caller_env_stack(&mut self, depth: usize) {
-        self.callframe_stack
-            .truncate(depth.min(self.callframe_stack.len()));
+    ///
+    /// The light-call stubs beside the entries (ADR-7565 D4) are discarded
+    /// back to the same recovery point.
+    pub(crate) fn truncate_caller_env_stack(
+        &mut self,
+        depth: crate::runtime::callframe_stack::CallFrameDepth,
+    ) {
+        self.callframe_stack.truncate_to(depth);
+    }
+
+    /// Both caller-frame stacks' depths, for panic-unwind recovery
+    /// ([`Self::truncate_caller_env_stack`]).
+    // Cost: O(1).
+    pub(crate) fn caller_frame_depth(&self) -> crate::runtime::callframe_stack::CallFrameDepth {
+        self.callframe_stack.depth()
     }
 
     /// Push the caller frames an `EVAL` inserts between the EVAL'd unit's
@@ -196,13 +224,14 @@ impl Interpreter {
         if let Some(invoker) = self.callframe_stack.last_mut() {
             invoker.eval_frame = true;
         }
+        let package = self.current_package_sym();
         for _ in 0..2 {
             self.callframe_stack.push(CallFrameEntry {
                 file: Symbol::intern("EVAL"),
                 line: 0,
                 code: None,
                 env: Env::new(),
-                package: self.current_package_sym(),
+                package,
                 routine: None,
                 synthetic: true,
                 eval_frame: true,

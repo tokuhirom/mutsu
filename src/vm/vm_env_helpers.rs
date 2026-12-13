@@ -355,7 +355,7 @@ impl Interpreter {
         &mut self,
         entry_depth: usize,
         entry_stack_depth: usize,
-        entry_caller_env_depth: usize,
+        entry_caller_env_depth: crate::runtime::callframe_stack::CallFrameDepth,
         entry_let_saves_mark: usize,
         entry_test_assertion_depth: usize,
     ) {

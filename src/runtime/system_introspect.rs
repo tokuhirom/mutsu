@@ -95,15 +95,18 @@ impl Interpreter {
         Some(Value::make_instance(Symbol::intern("CallFrame"), attrs))
     }
 
-    /// `callframe_stack` plus an entry for every routine frame that a frameless
-    /// light/fast call path pushed on `routine_stack` without pushing a
-    /// `callframe_stack` entry (those paths skip `push_caller_env`). The
+    /// `callframe_stack`, with the light-call stubs rebuilt into entries
+    /// ([`Self::callframes_with_light_stubs`]), plus an entry for every
+    /// routine frame that a frameless light/fast call path pushed on
+    /// `routine_stack` without recording a caller frame at all. The
     /// synthesized entry's line/file are the call site recorded on the routine
     /// frame; its lexicals are unavailable (empty env).
-    // Cost: O(r + c), r = routine_stack depth, c = callframe_stack depth.
+    // Cost: O(r * c + s * d), r = routine_stack depth, c = caller frames,
+    // s = light stubs, d = env chain depth.
     fn effective_callframes(&self) -> std::borrow::Cow<'_, [CallFrameEntry]> {
+        let entries = self.callframes_with_light_stubs();
         let claimed =
-            |k: usize| self.callframe_stack.iter().any(|e| !e.eval_frame && e.routine_depth == k);
+            |k: usize| entries.iter().any(|e| !e.eval_frame && e.routine_depth == k);
         let missing = |f: &RoutineFrame| {
             !f.is_block && !f.is_inlined_block && !f.is_method && !f.name.is_empty()
         };
@@ -113,10 +116,10 @@ impl Interpreter {
             .enumerate()
             .any(|(k, f)| missing(f) && !claimed(k))
         {
-            return std::borrow::Cow::Borrowed(&self.callframe_stack);
+            return entries;
         }
-        let mut out = Vec::with_capacity(self.callframe_stack.len() + 4);
-        let mut real = self.callframe_stack.iter().peekable();
+        let mut out = Vec::with_capacity(entries.len() + 4);
+        let mut real = entries.iter().peekable();
         for k in 0..=self.routine_stack.len() {
             while let Some(e) = real.next_if(|e| e.routine_depth <= k) {
                 out.push(e.clone());
@@ -143,6 +146,59 @@ impl Interpreter {
         }
         out.extend(real.cloned());
         std::borrow::Cow::Owned(out)
+    }
+
+    /// `callframe_stack` with each light-call stub (ADR-7565) rebuilt into the
+    /// entry it stands for, at its place among the full entries. A stub's env
+    /// is recovered from the live chain (D2): walking newest to oldest, the
+    /// probe is `self.env`, a full entry resets it to that entry's env, and a
+    /// stub takes the probe's ancestor at its recorded chain depth, which is
+    /// the caller's env object (or, past a `MAX_OVERLAY_DEPTH` flatten, an env
+    /// that still reads through to every name it had).
+    // Cost: O(c + s * d), c = entries, s = stubs, d = env chain depth; O(1)
+    // when there are no stubs.
+    fn callframes_with_light_stubs(&self) -> std::borrow::Cow<'_, [CallFrameEntry]> {
+        let stubs = &self.callframe_stack.light;
+        if stubs.is_empty() {
+            return std::borrow::Cow::Borrowed(self.callframe_stack.as_slice());
+        }
+        let real = self.callframe_stack.as_slice();
+        // Newest to oldest, so each stub's env can be recovered from the
+        // probe of the frames above it.
+        let mut rev: Vec<CallFrameEntry> = Vec::with_capacity(real.len() + stubs.len());
+        let mut probe = self.env.clone();
+        let mut next_real = real.len();
+        for stub in stubs.iter().rev() {
+            while next_real > stub.at {
+                next_real -= 1;
+                let entry = &real[next_real];
+                probe = entry.env.clone();
+                rev.push(entry.clone());
+            }
+            let env = probe.ancestor_at_depth(stub.env_depth).clone();
+            probe = env.clone();
+            rev.push(CallFrameEntry {
+                file: stub.file,
+                line: stub.line,
+                code: stub.code.clone(),
+                env,
+                package: stub.package,
+                routine: stub
+                    .routine_depth
+                    .checked_sub(1)
+                    .and_then(|k| self.routine_stack.get(k))
+                    .copied(),
+                synthetic: false,
+                eval_frame: false,
+                routine_depth: stub.routine_depth,
+                flushed: Vec::new(),
+                flushed_frame: (stub.frame.0 != 0).then_some(stub.frame),
+                flush_deferred: true,
+            });
+        }
+        rev.extend(real[..next_real].iter().rev().cloned());
+        rev.reverse();
+        std::borrow::Cow::Owned(rev)
     }
 
     /// The code object for a frame whose entry carries no code: a method (its
