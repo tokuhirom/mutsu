@@ -857,7 +857,7 @@ impl Interpreter {
         imports: &[String],
         set: Symbol,
     ) -> Result<(), RuntimeError> {
-        let mut values = HashMap::new();
+        let mut values = rustc_hash::FxHashMap::default();
         let mut missing = Vec::new();
         for symbol in imports {
             match self.required_symbol_materialized(module, symbol) {
