@@ -81,10 +81,19 @@ impl LazyList {
         // An `IO::Handle.lines` / `.words` source (#16065) is finite: the
         // stage over it is as lazy as that Seq, not `.lazy`-marked.
         // A `Seq.new($iterator)` whose iterator is not `is-lazy` (#16132) is too.
-        if !matches!(source.view(), ValueView::Seq(body)
-            if body.has_io_lines_pipe_source()
-                || (body.unpulled_iterator().is_some() && !body.is_lazy()))
-        {
+        // So is a gather, or a stage over one that does not report lazy: the
+        // stage pulls it on demand, which an infinite gather needs, but it
+        // is no lazier than its source (#22017).
+        let not_lazy_source = match source.view() {
+            ValueView::Seq(body) => {
+                body.has_io_lines_pipe_source()
+                    || body.is_gather_source()
+                    || (body.unpulled_iterator().is_some() && !body.is_lazy())
+            }
+            ValueView::LazyList(ll) => ll.draws_on_open_gather() && !ll.is_genuinely_lazy(),
+            _ => false,
+        };
+        if !not_lazy_source {
             env.insert(
                 "__mutsu_preserve_lazy_on_array_assign".to_string(),
                 Value::TRUE,
