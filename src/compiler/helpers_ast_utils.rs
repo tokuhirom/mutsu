@@ -703,8 +703,12 @@ impl Compiler {
         self.code.eval_scope_names.extend(names);
         // The routine-declared ones shadow a same-named class/package `my` in
         // the `EVAL`'d unit (#21673).
-        let mut seen: std::collections::HashSet<crate::symbol::Symbol> =
-            self.code.eval_routine_scoped_names.iter().copied().collect();
+        let mut seen: std::collections::HashSet<crate::symbol::Symbol> = self
+            .code
+            .eval_routine_scoped_names
+            .iter()
+            .copied()
+            .collect();
         let fresh: Vec<crate::symbol::Symbol> = self
             .routine_scoped_names_here()
             .map(|name| crate::symbol::Symbol::intern(name))

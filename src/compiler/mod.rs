@@ -3643,11 +3643,15 @@ impl Compiler {
     pub(crate) fn routine_scoped_names_here(&self) -> impl Iterator<Item = &String> {
         let own = (self.is_routine || self.lexically_in_routine) && !self.is_mainline;
         let own_scopes = own.then(|| {
-            self.local_map
-                .keys()
-                .chain(self.local_scopes.iter().flat_map(|frame| frame.all_declared_names()))
+            self.local_map.keys().chain(
+                self.local_scopes
+                    .iter()
+                    .flat_map(|frame| frame.all_declared_names()),
+            )
         });
-        self.routine_scoped_names.iter().chain(own_scopes.into_iter().flatten())
+        self.routine_scoped_names
+            .iter()
+            .chain(own_scopes.into_iter().flatten())
     }
 
     /// Fill `CompiledCode::routine_scoped_free`: the free variables of the
