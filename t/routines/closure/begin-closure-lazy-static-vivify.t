@@ -6,7 +6,7 @@ use Test;
 # (ADR-21236). Each row runs as its own program and is named after the
 # ADR's row; every expectation is what rakudo 2026.11 prints.
 
-plan 30;
+plan 35;
 
 sub run-code(Str $code) {
     my $proc = run $*EXECUTABLE, '-e', $code, :out, :err;
@@ -116,6 +116,22 @@ for (
 [1 2]
 [1 2 3]
 ⦄, 'M5',
+    q⦃my $c; { my $w; BEGIN { $c = { $w = 5 } }; say $c() + ($w // 0) }⦄,
+        q⦃10
+⦄, 'X',
+    q⦃my $c; { my $w; BEGIN { $c = { $w = 7 } }; say "got {$c()} " ~ ($w // 'none') }⦄,
+        q⦃got 7 7
+⦄, 'X2',
+    q⦃my $c; { my $w; BEGIN { $c = { $w = 3 } }; say ($w // 'none') ~ " {$c()}"; say $w }⦄,
+        q⦃none 3
+(Any)
+⦄, 'X3',
+    q⦃my $c; { my $w; BEGIN { $c = { $w = 2 } }; say $c() == 2 && $w == 2 ?? 'seen' !! 'stale' }⦄,
+        q⦃seen
+⦄, 'X4',
+    q⦃my $c; { my $w; BEGIN { $c = { $w = 4 } }; $c(); my $x = $w + 1; $w = 9; say "$x $w" }⦄,
+        q⦃5 9
+⦄, 'X5',
 ) -> $code, $out, $row {
     is run-code($code), $out, "row $row";
 }

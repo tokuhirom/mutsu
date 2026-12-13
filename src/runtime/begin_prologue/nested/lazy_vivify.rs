@@ -10,6 +10,12 @@
 //! BEGIN-time closure that writes the cell between the entry and the first
 //! touch is seen, and one that writes it after is not.
 //!
+//! When every mention in a statement is a plain value read (an operand of an
+//! arithmetic, comparison or string operator, a `?? !!` condition, a part of
+//! an interpolation), the refresh runs at each read instead, so a BEGIN-time
+//! closure the same statement calls first is seen (#21772). Any other mention
+//! may need the container itself, and keeps the refresh before the statement.
+//!
 //! A run-time closure's body is a statement list of the scope too, so its
 //! own access refreshes (J, P of the ADR). A statement that runs an `EVAL` or
 //! reads a pseudo-stash counts as mentioning every refreshed variable, since
@@ -21,7 +27,7 @@
 
 use super::cell_ast::read_var;
 use crate::ast::{Expr, Stmt};
-use crate::ast_visit::{Visit, VisitMut, walk_expr, walk_stmt};
+use crate::ast_visit::{Visit, VisitMut, walk_expr, walk_expr_mut, walk_stmt};
 
 /// A variable the scope refreshes from its cell: its name, its cell's name
 /// and the name of its flag (all in `VarDecl` naming).
@@ -134,12 +140,154 @@ impl VisitMut for Inserter<'_> {
                 body.push(stmt);
                 continue;
             }
-            if direct_mentions(&stmt, &self.var.name) > 0 {
+            let mentions = direct_mentions(&stmt, &self.var.name);
+            self.visit_stmt_mut(&mut stmt);
+            if mentions > 0 && !refresh_reads_in_place(&mut stmt, self.var, mentions) {
                 body.push(self.refresh.clone());
             }
-            self.visit_stmt_mut(&mut stmt);
             body.push(stmt);
         }
+    }
+}
+
+/// Refreshes each of the `mentions` direct mentions of `var` in `stmt` at the
+/// read itself, when every one of them is a plain value read
+/// ([`ReadRewriter`]), so a BEGIN-time closure the statement calls before the
+/// read is seen (#21772). Leaves `stmt` alone and returns false otherwise:
+/// the refresh then runs before the whole statement.
+// Cost: O(n), n = size of `stmt`.
+fn refresh_reads_in_place(stmt: &mut Stmt, var: &LazyVar, mentions: usize) -> bool {
+    let mut rewritten = stmt.clone();
+    let mut reads = ReadRewriter { var, n: 0 };
+    reads.visit_stmt_mut(&mut rewritten);
+    if reads.n != mentions {
+        return false;
+    }
+    *stmt = rewritten;
+    true
+}
+
+/// `$flag || do { VAR = CELL; $flag = True } ?? VAR !! VAR`: the variable's
+/// value, refreshed from its cell first while the flag is false.
+fn refreshing_read(var: &LazyVar) -> Expr {
+    let assign = |name: &str, expr: Expr| Stmt::Assign {
+        name: name.to_string(),
+        expr,
+        op: crate::ast::AssignOp::Assign,
+        target_is_sigilless: false,
+    };
+    let refreshed = Expr::Binary {
+        left: Box::new(read_var(&var.flag)),
+        op: crate::token_kind::TokenKind::OrOr,
+        right: Box::new(Expr::desugar_block(vec![
+            assign(&var.name, read_var(&var.cell)),
+            assign(&var.flag, Expr::Literal(crate::value::Value::TRUE)),
+        ])),
+        form: crate::ast::BinaryForm::Infix,
+    };
+    Expr::Ternary {
+        cond: Box::new(refreshed),
+        then_expr: Box::new(read_var(&var.name)),
+        else_expr: Box::new(read_var(&var.name)),
+    }
+}
+
+/// Rewrites each mention of a variable that only reads its value, in a
+/// statement's own expressions, into [`refreshing_read`], counting them. A
+/// read is the variable as an operand of an infix or prefix operator that
+/// takes values (arithmetic, comparison, string, `//`, `||`, `&&`), the
+/// condition of a `?? !!`, or a part of a string interpolation, looked at
+/// through parentheses. Any other mention (an assignment, a call argument, a
+/// method invocant, a container operator such as `=:=`, `,` or `=>`) may need
+/// the container itself, and is left uncounted.
+struct ReadRewriter<'a> {
+    var: &'a LazyVar,
+    n: usize,
+}
+
+impl ReadRewriter<'_> {
+    /// Rewrites `expr` when it is (in parentheses or not) a read of the
+    /// variable.
+    fn take_read(&mut self, expr: &mut Expr) {
+        let mut target = &mut *expr;
+        while let Expr::Grouped(inner) = target {
+            target = inner;
+        }
+        if matches!(target, Expr::Var(name) if *name == self.var.name) {
+            *target = refreshing_read(self.var);
+            self.n += 1;
+        }
+    }
+
+    /// Rewrites the children of `expr` that read the variable's value. A
+    /// rewritten read holds no further read: its own mentions are the
+    /// `?? !!` branches and the nested refresh block.
+    fn take_child_reads(&mut self, expr: &mut Expr) {
+        use crate::token_kind::TokenKind as T;
+        match expr {
+            Expr::Binary {
+                left, op, right, ..
+            } if is_value_infix(op) => {
+                self.take_read(left);
+                self.take_read(right);
+            }
+            Expr::Unary {
+                op: T::Bang | T::Minus | T::Plus | T::Tilde | T::Question,
+                expr,
+                ..
+            } => self.take_read(expr),
+            Expr::Ternary { cond, .. } => self.take_read(cond),
+            Expr::StringInterpolation(parts) => {
+                for part in parts {
+                    self.take_read(part);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether the infix `op` takes its operands' values only.
+// Cost: O(1).
+fn is_value_infix(op: &crate::token_kind::TokenKind) -> bool {
+    use crate::token_kind::TokenKind as T;
+    match op {
+        T::Plus
+        | T::Minus
+        | T::Star
+        | T::StarStar
+        | T::Percent
+        | T::PercentPercent
+        | T::Slash
+        | T::Tilde
+        | T::EqEq
+        | T::BangEq
+        | T::EqEqEq
+        | T::Lt
+        | T::Lte
+        | T::Gt
+        | T::Gte
+        | T::AndAnd
+        | T::OrOr
+        | T::XorXor
+        | T::OrWord
+        | T::AndWord
+        | T::SlashSlash => true,
+        T::Ident(name) => matches!(
+            name.as_str(),
+            "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "cmp" | "leg" | "div" | "mod" | "x"
+        ),
+        _ => false,
+    }
+}
+
+impl VisitMut for ReadRewriter<'_> {
+    // A nested statement list refreshes on its own.
+    fn visit_stmts_mut(&mut self, _body: &mut Vec<Stmt>) {}
+
+    fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        self.take_child_reads(expr);
+        walk_expr_mut(self, expr);
     }
 }
 
