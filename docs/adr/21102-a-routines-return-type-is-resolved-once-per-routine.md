@@ -127,7 +127,16 @@ same per-code side table the method-site memo uses
 re-resolves and replaces it. Any registry write (a later class declaration,
 an `augment`, a runtime mixin) moves the generation and re-resolves on the
 next call. A role method composed into several classes therefore stays
-correct; it only misses when calls alternate between classes.
+correct; it only misses when calls alternate between classes. If
+measurement shows such alternating calls matter, the entry may grow into a
+small fixed array keyed the same way, without changing anything else here.
+
+The entry follows the synchronization the method-site memo already uses
+(`MethodSiteCaches`, `src/value/method_site.rs`): a per-chunk table built
+once, each word behind its own lock and tagged with the interpreter's
+registry write generation, which starts in a range of its own per
+interpreter, so another thread's interpreter never reads a word it did not
+fill as current. A cloned chunk starts cold.
 
 Resolution reads the environment through three paths. For a routine whose
 flag is `true`, each of them can only reach a binding that every activation
