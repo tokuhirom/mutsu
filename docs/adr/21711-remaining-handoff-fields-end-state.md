@@ -17,17 +17,16 @@ stack to a compiler-named consumer, or a refiling (`rw_param_rebinds` to `frame`
 
 `scripts/interp-fields.d/handoff.txt` still names 23 live fields (68 direct fields in total,
 2026-12-13). The last two status notes on #10779 found that none of them converts mechanically.
-A survey of each field's writers and readers explains why: they are three different kinds of
-state, and only the first has the shape D3 assumes.
+A survey of each field's writers and readers explains why: they are different kinds of state,
+and only the first group has the shape D3 assumes.
 
-### Group 1: call-site facts (10 fields)
+### Group 1: call-site facts read by dispatch and the binder (7 fields)
 
-Set by a call opcode (or a `Mark*` op just before it) and read by the callee's dispatch, binder
-or, for argument names, a few built-ins. Each one already guards by hand against leaking into a
-nested call, which is the hazard D3 names: take-at-entry (`static_call_args`,
+Set by a call opcode (or a `Mark*` op just before it) and read only by the dispatch of that call
+and the callee's binder, before the callee's body runs. Each one already guards by hand against
+leaking into a nested call, which is the hazard D3 names: take-at-entry (`static_call_args`,
 `pending_skip_constraint_recheck`, `pending_raw_invocant`, `accessor_ref_pending`) or
-publish-and-restore around the call (`literal_native_args`, `rw_return_context`,
-`in_lvalue_assignment`, `pending_call_arg_sources`).
+publish-and-restore around the call (`literal_native_args`, `pending_call_arg_sources`).
 
 | field | writer | reader |
 |---|---|---|
@@ -37,12 +36,9 @@ publish-and-restore around the call (`literal_native_args`, `rw_return_context`,
 | `static_call_args` | `exec_call_func_op`, TRIR `exec_call` | binder's `enhance_binding_error` |
 | `pending_skip_constraint_recheck` | `dispatch_func_call_inner`, `compiled_mut_resolved_dispatch` | `bind_function_args_values_inner` |
 | `pending_raw_invocant` | `arm_raw_invocant_arrival` (method-call op) | the two compiled-method binders |
-| `test_pending_callsite_line` | every call dispatch | `Test` assertions; cleared by every nqp op (inline in the JIT) |
-| `in_lvalue_assignment` | `f() = v`, `$o.m = v` lvalue paths (save/restore) | the call path: do not auto-`FETCH` a `Proxy` return |
-| `rw_return_context` | the indirect block call of an `is rw` routine (`\|=`, save/restore) | scalar reads in that block's body keep their container |
-| `accessor_ref_pending` | `MarkAccessorRefContext`, `MarkLvalueInvocantRefContext`, `MarkRwArgRefContext{,Callee}` | the next `CallMethod(Mut)`, which takes it |
+| `accessor_ref_pending` | `MarkAccessorRefContext`, `MarkLvalueInvocantRefContext`, `MarkRwArgRefContext{,Callee}` | the next `CallMethod(Mut)` (about 15 readers, including the JIT site arm, `vm_jit_site_arm.rs`, and the method-site IC guard, `vm_method_site_ic.rs`) |
 
-### Group 2: the dual-store reconciliation log (8 fields)
+### Group 2: the dual-store reconciliation log (7 fields)
 
 `locals` (slots) and `env` (names) are both stores today. These fields record by-name `env`
 writes that have not yet reached the slot of the frame that owns the variable, and the call
@@ -55,10 +51,9 @@ sites that drain them into slots. docs/vm-single-store.md describes the mechanis
 | `pending_local_updates` | one regex match; variables a code block assigned |
 | `pending_rw_writeback_sources` | from a callee's return to the caller's call op |
 | `pending_rw_writeback_slots` | from argument binding to the drain, tagged with the owning frame depth |
-| `pending_caller_var_writeback` | **retained across frames** until the owning frame absorbs it (`$CALLER::x = v`) |
+| `pending_caller_var_writeback` | **retained across frames** until a frame that owns the slot absorbs it (`$CALLER::x = v`); no owning depth is known when it is written |
 | `pending_runtime_name_writes` | subset of the above whose name was resolved at run time; carried across frame boundaries |
 | `pending_alias_bind_names` | from a closure's `:=` to the caller resolving them into `local_bind_pairs` |
-| `local_bind_pairs` | per call frame (saved and restored by every call path) |
 
 These are not arguments of one call. Several deliberately outlive the call that produced them,
 and the producer is often arbitrary user code (a regex code block, an EVAL'd snippet, a Proxy
@@ -66,8 +61,26 @@ and the producer is often arbitrary user code (a regex code block, an EVAL'd sni
 through every return path, for state whose end state is to disappear: once a by-name writer
 knows its slot (vm-single-store R1) its entry in this log is no longer needed.
 
-### Group 3: extent state and a gate (5 fields)
+### Group 3: extent state, frame state and a gate (9 fields)
 
+These are read by code that runs *inside* the region or frame they describe, often in the
+callee's body, so no parameter of one call reaches the readers.
+
+- `rw_return_context`: set (`|=`) around the indirect block call of an `is rw` routine, and read
+  by ops executing in that block's body (`vm_var_assign_local_get.rs`, `vm_get_global.rs`,
+  `vm_index_upvalue.rs`, `vm_jit_element_step.rs`, `vm_kernel_elem.rs`) so scalar reads keep
+  their container. `vm_call_named` resets it to `false`.
+- `in_lvalue_assignment`: set and restored around `f() = v` / `$o.m = v` lvalue paths, and read
+  by the call path (no auto-`FETCH` of a `Proxy` return). Nested calls made in that region see it
+  too.
+- `test_pending_callsite_line`: set by every call dispatch, injected into `cur_source_line` at
+  function entry, read by `Test` assertions, the deprecation warning (`class_dispatch.rs`) and
+  `die`'s line (`builtins_control_flow.rs`), and cleared by every nqp op (inline in the JIT's
+  Tier B, at a fixed offset from `vm_jit_layout`) and the `GetBareWord` family. It is read in the
+  callee's extent, so it is frame state, not a call argument.
+- `local_bind_pairs`: an intra-frame alias table between two of the running frame's own slots
+  (`slot_is_bind_pair_source`), saved and restored with every call frame. It is frame state like
+  `rw_param_rebinds`, not part of the reconciliation log.
 - `trait_mod_writeback_key`, `trait_mod_writeback_value`, `trait_mod_attr_writeback_value`: the
   key is armed around a user `trait_mod:<is>` handler. While it runs, any `does`/`but` on the
   armed target records its result in the two value fields, and `apply_attribute_traits` reads
@@ -85,7 +98,7 @@ knows its slot (vm-single-store R1) its entry in this log is no longer needed.
 
 The call opcode builds a `CallSite` value and passes it by reference down the dispatch path to
 the binder (and to the built-in dispatcher for the built-ins that read argument names). It
-replaces nine fields:
+replaces six fields:
 
 ```rust
 pub(crate) struct CallSite<'a> {
@@ -95,9 +108,6 @@ pub(crate) struct CallSite<'a> {
     pub static_args: StaticCallSite,
     pub skip_constraint_recheck: bool,
     pub raw_invocant: Option<&'a PendingRawInvocant>,
-    pub callsite_line: Option<i64>,
-    pub lvalue: bool,      // was in_lvalue_assignment
-    pub rw_return: bool,   // was rw_return_context
 }
 ```
 
@@ -106,60 +116,94 @@ rejected because a struct field keeps the leak-on-early-return hazard. A `CallSi
 the caller's native stack frame for one call. A nested call builds its own, so none of the
 take-at-entry and save/restore code above is needed, and a forgotten take can no longer leak a
 fact into an unrelated call. Grouping the facts matters for cost: one pointer argument
-replaces up to nine store/restore pairs on the call path.
+replaces up to six store/restore pairs on the call path.
+
+Only facts whose every reader runs before the callee's body qualify. A fact read by the
+callee's body (group 3) cannot be a `CallSite` member, because the body's ops do not receive
+the parameter.
 
 Field names are indicative. Each implementation slice may shape the struct to what its call
 path needs (for example, the arg-source slots may become a slice decoded from the opcode).
 
-### E2. `accessor_ref_pending` becomes a mark-context bit
+### E2. `accessor_ref_pending` becomes a mark-context bit, taken before any guard
 
 Its writers are `Mark*` ops and its consumer is the next `CallMethod(Mut)`, which is the
 "one-shot flag consumed by the next op" shape of the mark-context word. Three of its four
 writers decide at run time whether to set it, so it is the bit `ACCESSOR_REF` (the
-`SHAPED_DECL` form) rather than a compile-time operand. Folding the run-time test into the
-consumer and making it an operand is a later option, not part of this decision.
+`SHAPED_DECL` form) rather than a compile-time operand.
 
-### E3. The reconciliation log is refiled as one `frame` holder, not converted
+`MarkContextGuard` saves, clears and restores the whole word on 14 call paths. A bit that is
+still set when a guard is installed would be invisible to its consumer, and would reappear
+after the guard restores the word. So the rule is: **the `CallMethod(Mut)` op takes (reads and
+clears) `ACCESSOR_REF` into a local at its entry, before any path that installs a
+`MarkContextGuard`**, and passes the local down; no later reader reads the bit from the word.
+That is the take-at-entry the field already has at its two main readers, made the only form.
 
-The 8 group 2 fields move into one holder, `SlotCoherence`, filed under `frame` (ADR-10779 D1:
-`frame` is the execution core). They are not converted to parameters. Each field leaves when
-the single-store work makes it unnecessary, and the holder goes when it is empty. The move is
-behavior-preserving. The one rule it adds is that entries carry the frame depth that owns
-them, as `pending_rw_writeback_slots` already does, so a frame unwound by an exception
-discards its own entries instead of leaving them for the next drain.
+The slice converts all about 15 readers, including the JIT site arm and the method-site IC
+guard, and reports a `bench-det` A/B (perf-tuning skill), because those readers are on the
+method-call fast path. Folding the run-time test into the consumer and making it an operand is
+a later option, not part of this decision.
+
+### E3. The reconciliation log moves into one embedded `frame` holder, unchanged
+
+The 7 group 2 fields move into one holder, `SlotCoherence`, filed under `frame` (ADR-10779 D1:
+`frame` is the execution core). The holder is a plain struct embedded in `Interpreter`, not a
+`Box`, so a field access stays one offset from `self`. They are not converted to parameters.
+Each field leaves when the single-store work makes it unnecessary, and the holder goes when it
+is empty.
+
+The move is behavior-preserving: fields and their methods move, nothing else. Several of these
+fields are saved and restored on every call, so the PR still reports a `bench-det` A/B.
+
+Discarding a frame's entries when an exception unwinds it is a separate question, decided per
+field in its own slice, because the fields do not share one meaning of "owner":
+`pending_rw_writeback_slots` already records its owning depth, `pending_rw_writeback_sources`
+belongs to the caller of the call that returned, and `pending_caller_var_writeback` (with
+`pending_runtime_name_writes`) has no owning depth at all: it is retained until some frame that
+owns the slot absorbs it.
 
 This is a different thing from the rejected `HandoffState`. That struct would have named a
 set of implicit arguments. `SlotCoherence` names state whose lifetime spans frames and whose
 removal is planned by a different design (docs/vm-single-store.md).
 
-### E4. Extent state moves to its subsystem
+### E4. Extent and frame state move to their subsystems
 
-- The three `trait_mod_*` fields become one `types` field, `trait_capture:
-  Option<TraitWritebackCapture { key, last_value, attr_value }>`. Arming it is a guard that
-  saves and restores the previous capture, which is what the nested save/restore sites do
-  today by hand.
+- The three `trait_mod_*` fields become one member of the existing `TypeState` holder
+  (`self.types`), `trait_capture: Option<TraitWritebackCapture { key, last_value, attr_value }>`.
+  Arming it is a guard that saves and restores the previous capture, which is what the nested
+  save/restore sites do today by hand. No direct field is added.
 - `pending_eval_context_routine` moves into `EvalState` (the `eval` holder from #21144). It
   keeps its save/restore around each EVAL call, and that save/restore is what gives a nested
   EVAL the inheritance it needs.
+- `rw_return_context`, `in_lvalue_assignment` and `test_pending_callsite_line` are refiled as
+  `frame`. They stay direct fields: hot VM ops and the JIT read them, and the JIT addresses
+  `test_pending_callsite_line` by offset.
+- `local_bind_pairs` is refiled as `frame`, as `rw_param_rebinds` was.
 - `array_share_active` is refiled as `lexicals` (a gate on the `=`-array-share markers). It
   stays a direct field, because the `SetLocal` fast path reads it.
 
 ### E5. Order and accounting
 
-1. Refilings with no code change: `array_share_active` to `lexicals`.
-2. E2 (`ACCESSOR_REF` bit).
-3. E4: the `trait_capture` holder, then `pending_eval_context_routine` into `EvalState`.
-4. E3: `SlotCoherence`, one PR (fields move, methods keep their names).
+1. Refilings with no code change: `rw_return_context`, `in_lvalue_assignment`,
+   `test_pending_callsite_line`, `local_bind_pairs` to `frame`; `array_share_active` to
+   `lexicals`.
+2. E4: `trait_capture` in `TypeState`, then `pending_eval_context_routine` into `EvalState`.
+3. E2 (`ACCESSOR_REF` bit), with its `bench-det` A/B.
+4. E3: `SlotCoherence`, one PR (fields move, methods keep their names), with its `bench-det`
+   A/B. Per-field unwind rules follow as separate slices, if any field needs one.
 5. E1, in slices from the narrowest call path to the widest: `static_call_args` +
-   `literal_native_args` + `skip_constraint_recheck`; `raw_invocant`; `lvalue` + `rw_return`;
-   `arg_sources` + `arg_source_slots`; `callsite_line` last, because the JIT clears it at a
-   fixed offset (`vm_jit_layout`).
+   `literal_native_args` + `skip_constraint_recheck`; `raw_invocant`; `arg_sources` +
+   `arg_source_slots`.
 
-Each E1 slice is on the call path, so it reports a `bench-det` A/B (perf-tuning skill) in its
-PR. A slice that slows a call-dominated row by more than 1% is not merged as it is.
+Each slice on the call path (E1, E2, E3) reports a `bench-det` A/B in its PR. A slice that slows
+a call-dominated row by more than 1% is not merged as it is.
 
-Expected result: 68 to 48 direct fields, and `handoff.txt` empty. After that, D4's "handoff"
-category has no members, and the ratchet file can be deleted.
+Expected result: 68 to 51 direct fields, and `handoff.txt` empty. After that, D4's `handoff`
+category has no members, and the ratchet file can be deleted. Moving the three refiled flags
+off `Interpreter` (for example onto the call frame) is possible later, but is not decided here.
+
+When this ADR is Accepted, ADR-10779's Status line gets the suffix "D3 partly superseded by
+ADR-21711" in the same PR that changes this ADR's Status.
 
 ## Consequences
 
@@ -169,29 +213,33 @@ category has no members, and the ratchet file can be deleted.
 - Group 2 stays as state until the single-store work removes it. The field count does not reach
   its floor through this ADR alone.
 - The leak class D3 named goes for group 1 by construction (a stack value cannot outlive its
-  call) and for group 2 through E3's frame-depth tagging.
+  call). Group 2 keeps its current behavior until a per-field slice decides otherwise.
 
 ## Alternatives considered
 
 - **Convert all 23 to parameters (D3 as written).** Rejected: group 2 entries are produced by
-  user code and outlive the producing call, and group 3 spans user code. Threading them would
-  add a parameter to every call and return path for state that is not an argument, and
-  retain-on-miss (`pending_caller_var_writeback`) cannot be expressed as a return value at all.
-- **One parameter per call-site fact.** Rejected: nine new arguments on the hottest path, and
+  user code and outlive the producing call, and group 3 is read inside the callee's body or
+  across user code. Threading them would add a parameter to every call and return path for
+  state that is not an argument, and retain-on-miss (`pending_caller_var_writeback`) cannot be
+  expressed as a return value at all.
+- **One parameter per call-site fact.** Rejected: six new arguments on the hottest path, and
   every intermediate dispatch function would forward each one.
 - **Put the call-site facts on `VmCallFrame`.** Rejected: a frame is pushed after dispatch has
   already resolved the candidate, but multi dispatch reads `literal_native_args` and the
   constraint-recheck flag before then. Several light call paths push no frame at all
   (ADR-7565).
+- **Put `rw_return_context` and `in_lvalue_assignment` in `CallSite`.** Rejected: their readers
+  run in the callee's body and in nested calls, which do not receive the parameter.
 - **Leave group 2 in `handoff.txt`.** Rejected: it keeps a category whose rule (become a
   parameter) the fields cannot follow, so the ratchet would describe a plan nobody can carry
   out.
 
 ## Open questions
 
-- `rw_return_context` is OR-ed into the current value (`|=`), so a nested call can inherit it,
-  but `vm_call_named` resets it to `false`. The E1 slice must decide from the tests whether
-  inheritance is intended (copy the caller's flag into the nested `CallSite`) or an accident.
+- `rw_return_context` is OR-ed into the current value (`|=`), so a nested call inherits it, but
+  `vm_call_named` resets it to `false`. `in_lvalue_assignment` is likewise visible to nested
+  calls made in its region. Whether that inheritance is intended or an accident decides whether
+  they can later become flags of the frame they describe; E4 only refiles them.
 - Built-ins that read argument names (`dd`, `map`, `grep`, `classify`, `=:=`) need the
   `CallSite` from the built-in dispatcher. If that dispatcher's signature turns out to be too
   wide to change in one slice, a narrower interim form is to pass only `arg_sources` to it.
