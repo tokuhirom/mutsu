@@ -57,7 +57,7 @@ impl Interpreter {
 
     /// Cost: O(e) callable calls, e = elements (every running value is kept, so
     /// the output is e values). A lazy source throws X::Cannot::Lazy before
-    /// reaching here (see `lazy_list_needs_forcing`).
+    /// reaching here (see `lazy_lane_reifies`).
     pub(super) fn eval_produce_over_items(
         &mut self,
         callable: Value,
