@@ -67,6 +67,72 @@ pub(super) fn scan_chunk(
 ) -> (Vec<Symbol>, Vec<Symbol>) {
     let mut called = Vec::new();
     let mut bad = Vec::new();
+    scan_ops(code, 0..code.ops.len(), names, &mut called, &mut bad);
+    // A body stashed as AST and compiled at run time (a `gather` body) would
+    // compile its calls without this chunk's table.
+    // A closure literal's pool slot is exempt when every op that creates it
+    // carries its compiled chunk: that chunk is what runs, and it is visited
+    // (and equipped) as one of `closure_compiled_codes`.
+    if !code.stmt_pool.is_empty() {
+        let (compiled_slots, ast_slots) = closure_pool_slots(code, 0..code.ops.len());
+        for (idx, stmt) in code.stmt_pool.iter().enumerate() {
+            let idx = idx as u32;
+            if compiled_slots.contains(&idx) && !ast_slots.contains(&idx) {
+                continue;
+            }
+            for sym in names {
+                if stmt_names(stmt, sym.as_str()) {
+                    bad.push(*sym);
+                }
+            }
+        }
+    }
+    (called, bad)
+}
+
+/// The `stmt_pool` slots the ops in `range` create closures from with their
+/// compiled chunk, and the ones they create from the AST alone.
+// Cost: O(r), r = ops in `range`.
+pub(super) fn closure_pool_slots(
+    code: &CompiledCode,
+    range: std::ops::Range<usize>,
+) -> (HashSet<u32>, HashSet<u32>) {
+    let mut compiled_slots: HashSet<u32> = HashSet::new();
+    let mut ast_slots: HashSet<u32> = HashSet::new();
+    for op in &code.ops[range] {
+        if let OpCode::MakeAnonSub(idx, cc, _)
+        | OpCode::MakeAnonSubParams(idx, cc, _, _, _)
+        | OpCode::MakeLambda(idx, cc, _)
+        | OpCode::MakeBlockClosure(idx, cc) = op
+        {
+            if cc.is_some() {
+                compiled_slots.insert(*idx);
+            } else {
+                ast_slots.insert(*idx);
+            }
+        }
+        if let OpCode::WheneverScope {
+            body_idx, phasers, ..
+        } = op
+        {
+            compiled_slots.insert(*body_idx);
+            compiled_slots.extend(phasers.iter().map(|phaser| phaser.body_idx));
+        }
+    }
+    (compiled_slots, ast_slots)
+}
+
+/// [`scan_chunk`]'s bytecode half over the ops in `range`: the candidate
+/// names those ops call by bare name or read as a bare `&name` go to
+/// `called`, the ones they reference otherwise to `bad`.
+// Cost: O(r), r = ops in `range`.
+pub(super) fn scan_ops(
+    code: &CompiledCode,
+    range: std::ops::Range<usize>,
+    names: &HashSet<Symbol>,
+    called: &mut Vec<Symbol>,
+    bad: &mut Vec<Symbol>,
+) {
     let const_sym = |idx: u32| -> Option<Symbol> {
         match code.constants.get(idx as usize).map(Value::view) {
             Some(ValueView::Str(s)) => {
@@ -78,7 +144,7 @@ pub(super) fn scan_chunk(
             _ => None,
         }
     };
-    for op in &code.ops {
+    for op in &code.ops[range] {
         // A statically linked call carries its callee in its site, not in a
         // name constant. Its cold fallback reaches a frame lexical through
         // this chunk's lexical table, so it counts as a bare call.
@@ -136,54 +202,13 @@ pub(super) fn scan_chunk(
             bad.push(sym);
         }
     }
-    // A body stashed as AST and compiled at run time (a `gather` body) would
-    // compile its calls without this chunk's table.
-    // A closure literal's pool slot is exempt when every op that creates it
-    // carries its compiled chunk: that chunk is what runs, and it is visited
-    // (and equipped) as one of `closure_compiled_codes`.
-    if !code.stmt_pool.is_empty() {
-        let mut compiled_slots: HashSet<u32> = HashSet::new();
-        let mut ast_slots: HashSet<u32> = HashSet::new();
-        for op in &code.ops {
-            if let OpCode::MakeAnonSub(idx, cc, _)
-            | OpCode::MakeAnonSubParams(idx, cc, _, _, _)
-            | OpCode::MakeLambda(idx, cc, _)
-            | OpCode::MakeBlockClosure(idx, cc) = op
-            {
-                if cc.is_some() {
-                    compiled_slots.insert(*idx);
-                } else {
-                    ast_slots.insert(*idx);
-                }
-            }
-            if let OpCode::WheneverScope {
-                body_idx, phasers, ..
-            } = op
-            {
-                compiled_slots.insert(*body_idx);
-                compiled_slots.extend(phasers.iter().map(|phaser| phaser.body_idx));
-            }
-        }
-        for (idx, stmt) in code.stmt_pool.iter().enumerate() {
-            let idx = idx as u32;
-            if compiled_slots.contains(&idx) && !ast_slots.contains(&idx) {
-                continue;
-            }
-            for sym in names {
-                if stmt_names(stmt, sym.as_str()) {
-                    bad.push(*sym);
-                }
-            }
-        }
-    }
-    (called, bad)
 }
 
 impl Compiler {
     /// The `my sub` declarations directly in `body` that are shaped for the
     /// frame-lexical treatment on their own (no traits, no multi, a plain
     /// name that no builtin answers to, not the body's value).
-    fn frame_lexical_candidates(&self, body: &[Stmt]) -> Vec<Symbol> {
+    pub(super) fn frame_lexical_candidates(&self, body: &[Stmt]) -> Vec<Symbol> {
         let last_decl = match crate::ast::last_value_stmt(body, crate::ast::TailSkip::Markers) {
             Some(Stmt::SubDecl { name, .. }) => Some(*name),
             _ => None,

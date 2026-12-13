@@ -1104,6 +1104,7 @@ pub(crate) mod begin_use;
 mod bind_ternary;
 mod block_imported_vars;
 mod block_lexical_types;
+mod block_lexical_routines;
 mod block_lexsubs;
 mod block_operator_sets;
 mod body_scans;
@@ -1363,6 +1364,9 @@ pub(crate) struct Compiler {
     /// for the closures nested in it, as `(local_scopes depth, name)`; see
     /// `block_lexsubs.rs` (ADR-12529 phase 2).
     block_lexsub_decls: Vec<(usize, Symbol)>,
+    /// Mainline blocks whose routines may be block-lexical frame lexicals,
+    /// innermost last (ADR-20766, `block_lexical_routines.rs`).
+    block_lex_marks: Vec<block_lexical_routines::BlockLexMark>,
     /// Sub declaration plans (by decl index) whose static view
     /// (`CompiledSubDeclPlan::static_view_slots`) is baked when the scope at
     /// the given depth closes (ADR-12529 amendment A1 (b)).
@@ -2436,6 +2440,7 @@ impl Compiler {
             scope_routine_decls: Vec::new(),
             inherited_scope_routine_decls: Vec::new(),
             block_lexsub_decls: Vec::new(),
+            block_lex_marks: Vec::new(),
             static_view_pending: Vec::new(),
             enclosing_lexsubs: Vec::new(),
             block_lexical_type_decls: Vec::new(),
@@ -4029,6 +4034,7 @@ impl Compiler {
         };
         let frame = std::rc::Rc::unwrap_or_clone(frame);
         let depth = self.local_scopes.len();
+        self.finish_block_lexical_routines(depth + 1);
         // A nested block of the unit (the popped frame sat above its root).
         if !self.in_lexical_scope && depth > self.unit_root_scope {
             self.unit_block_lexicals.extend(frame.keys().cloned());

@@ -165,7 +165,7 @@ impl Interpreter {
                 // every call (Digest::RIPEMD's `rotl($A[2], 10)`, #11686).
                 // The call handler dispatches such a site to the chunk's own
                 // routine first; ask that routine's signature, as it does.
-                if let Some(def) = self.frame_lexical_call_def(code, name_sym) {
+                if let Some(def) = self.frame_lexical_call_def(code, *name_idx) {
                     return positional_binds_container_at(
                         def.param_defs.iter().filter(|p| !p.named),
                         positional,

@@ -215,9 +215,9 @@ impl Interpreter {
     pub(super) fn frame_lexical_call_def(
         &self,
         code: &CompiledCode,
-        name: Symbol,
+        name_idx: u32,
     ) -> Option<&Arc<crate::ast::FunctionDef>> {
-        let r = code.lexical_routine(name)?;
+        let r = code.lexical_routine_at(name_idx)?;
         let def = self.lexicals.frame_lexical_routines.get(&r)?.def.as_ref()?;
         // A wrapped routine runs its chain (ADR-20889 W1).
         if self.any_routine_wrapped() && def.routine_cell.has_wrappers() {
