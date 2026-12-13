@@ -49,8 +49,8 @@ pub(super) fn check_unicode_property(name: &str, c: char) -> bool {
 
 /// Check a Unicode property with arguments, e.g. NumericValue(0 ^..^ 1) or name(/:s LATIN SMALL/).
 pub(super) fn check_unicode_property_with_args(prop: &str, args: &str, c: char) -> bool {
-    // A quoted value form such as <:Line_Break("ID")> passes the surrounding
-    // quotes through in `args`; strip a single matching pair so the value
+    // A quoted value form such as <:Line_Break("ID")> or <:Block(｢Basic Latin｣)>
+    // passes the surrounding quotes through in `args`; strip a single matching pair so the value
     // compares equal to the property's string value.
     let trimmed = args.trim();
     let args = trimmed
@@ -61,6 +61,8 @@ pub(super) fn check_unicode_property_with_args(prop: &str, args: &str, c: char) 
                 .strip_prefix('\'')
                 .and_then(|s| s.strip_suffix('\''))
         })
+        // `<:Block(｢Basic Latin｣)>`: the corner-bracket quote is a string too.
+        .or_else(|| trimmed.strip_prefix('｢').and_then(|s| s.strip_suffix('｣')))
         .unwrap_or(trimmed);
     let prop_lower = prop.to_lowercase();
     match prop_lower.as_str() {
