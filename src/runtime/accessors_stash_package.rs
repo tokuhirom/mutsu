@@ -656,11 +656,6 @@ impl Interpreter {
             if Self::plain_role_pun_source(class_name).is_some() {
                 continue;
             }
-            // An anonymous declaration (`class { }`, `anon class Foo { }`) is
-            // installed nowhere (#21636).
-            if Self::is_anon_declaration_key(class_name) {
-                continue;
-            }
             // Skip classes hidden from package stash lookups (transitive deps)
             if package_name != "MY"
                 && !pkg_is_global
@@ -696,7 +691,9 @@ impl Interpreter {
             let Some(rest) = Self::stash_member_tail(class_name, &package_name) else {
                 continue;
             };
-            if rest.is_empty() {
+            // An anonymous declaration (`class { }`, `anon class Foo { }`) is
+            // installed nowhere (#21636).
+            if rest.is_empty() || Self::is_anon_declaration_key(rest) {
                 continue;
             }
             // `class M::c2` inside `module M` is the plain member `c2`.
@@ -737,17 +734,14 @@ impl Interpreter {
                 continue;
             }
             // A `my role` is lexical: like a `my class` (classes loop above) it
-            // is never a member of the enclosing package's stash; nor is an
-            // anonymous `role { }` (#21636).
-            if self.is_my_scoped_package_item(role_name)
-                || Self::is_anon_declaration_key(role_name)
-            {
+            // is never a member of the enclosing package's stash.
+            if self.is_my_scoped_package_item(role_name) {
                 continue;
             }
             let Some(rest) = Self::stash_member_tail(role_name, &package_name) else {
                 continue;
             };
-            if rest.is_empty() {
+            if rest.is_empty() || Self::is_anon_declaration_key(rest) {
                 continue;
             }
             if let Some(head) = Self::stash_tail_sub_package(rest) {

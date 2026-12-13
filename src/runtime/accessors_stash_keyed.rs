@@ -35,7 +35,7 @@ impl Interpreter {
         // example, the inline-package prepass marker contains
         // `::Exporter::exported`). They must not appear as pseudo-package
         // members when a named package's stash is assembled.
-        if key_s.starts_with("__mutsu_") || Self::is_anon_declaration_key(key_s) {
+        if key_s.starts_with("__mutsu_") {
             return None;
         }
         let is_global = Symbol::intern(package_name) == crate::symbol::wk::global_package();
@@ -67,6 +67,9 @@ impl Interpreter {
             return Some(EnvStashMember::Value(stash_key));
         }
         let rest = Self::stash_member_tail(effective_key, package_name)?;
+        if Self::is_anon_declaration_key(rest) {
+            return None;
+        }
         // A member whose tail is itself qualified (`foo::bar` seen from
         // GLOBAL) does not name a symbol of THIS package -- it names a
         // symbol of a *sub-package*. The stash member is that
@@ -128,8 +131,8 @@ impl Interpreter {
         )))
     }
 
-    /// Whether the env or `our`-store key `key` is the registry name of an
-    /// anonymous declaration: an unnamed one's `__ANON_<KIND>_<n>__` marker
+    /// Whether a stash member tail `key` (the key past the listed package)
+    /// is the registry name of an anonymous declaration: an unnamed one's `__ANON_<KIND>_<n>__` marker
     /// (`class { }`, `role { }`), or a named `anon class Foo { }`'s
     /// NUL-mangled site name. Rakudo installs an anonymous package nowhere,
     /// so no stash lists it (#21636).
@@ -168,7 +171,7 @@ impl Interpreter {
         key: &str,
         package_name: &str,
     ) -> Option<EnvStashMember> {
-        if key.starts_with("__mutsu_") || Self::is_anon_declaration_key(key) {
+        if key.starts_with("__mutsu_") {
             return None;
         }
         // A sigil-less `our constant` is a term: its stash name is the bare
@@ -187,6 +190,9 @@ impl Interpreter {
             return Some(EnvStashMember::Value(stash_key));
         }
         let rest = Self::stash_member_tail(key, package_name)?;
+        if Self::is_anon_declaration_key(rest) {
+            return None;
+        }
         if let Some(member) = Self::self_qualified_member(rest, package_name) {
             return Some(EnvStashMember::Value(Self::stash_symbol_key_from_env_tail(
                 member,
