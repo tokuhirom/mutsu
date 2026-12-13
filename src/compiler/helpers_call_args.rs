@@ -1806,7 +1806,10 @@ impl Compiler {
                     .traits
                     .iter()
                     .any(|t| t == "rw" || t == "copy" || t == "raw");
-                is_native && !has_rw_or_copy
+                // An attribute-binding parameter (`uint32 :$!mode`) binds the
+                // attribute itself, which stays assignable (#21784).
+                let binds_attribute = pd.name.starts_with(['!', '.']);
+                is_native && !has_rw_or_copy && !binds_attribute
             })
             .map(|pd| pd.name.as_str())
             .collect();

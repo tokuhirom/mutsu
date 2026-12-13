@@ -24,6 +24,11 @@ pub(crate) struct PatternDerived {
     /// sigspace term inside it stays backtrackable). Set where the callee's
     /// body is parsed for a subrule call.
     pub(crate) declared_ratchet: std::sync::atomic::AtomicBool,
+    /// The questions the parse that produced this pattern asked, set where
+    /// the sub-pattern memo stores it (ADR-17640 §2.1). Unset for a pattern
+    /// no recording parse produced, which counts as uncacheable. Kept on the
+    /// pattern so every memo hit, at any level, carries it along.
+    pub(crate) plan_inputs: std::sync::OnceLock<Arc<super::plan_inputs::PlanInputs>>,
     /// Mark-stripped form, for scoped `:ignoremark` (which can enter the same
     /// pattern many times during one match).
     pub(crate) stripped: std::sync::OnceLock<Arc<RegexPattern>>,
