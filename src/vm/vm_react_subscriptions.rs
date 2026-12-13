@@ -31,7 +31,7 @@ impl Interpreter {
     /// `.lines` source, honoring `.head`). `Ok(true)`: a consumer raised
     /// react `done`.
     // Cost: O(l) for a `.lines` chunk of l lines, else one handler call.
-    fn dispatch_emit_event(
+    pub(super) fn dispatch_emit_event(
         &mut self,
         sub: &mut ReactSubscription,
         value: Value,
