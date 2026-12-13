@@ -250,7 +250,7 @@ impl Interpreter {
         if args.is_empty()
             && let Some(count) = self.seq_unpulled_count_only(&target)
         {
-            return Some(Ok(count));
+            return Some(count);
         }
         // An unread Seq whose source knows its count (`%h.keys`, `@a.keys`)
         // answers without reifying (#19499).
