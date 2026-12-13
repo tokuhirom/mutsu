@@ -213,7 +213,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let file = self
-            .env
+            .env()
             .get("*PROGRAM-NAME")
             .map(|v| v.deref_container().to_string_value())
             .unwrap_or_default();
