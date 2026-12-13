@@ -47,7 +47,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 1.94,
+        "secs": 2.67,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -57,7 +57,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 36.34,
+        "secs": 37.76,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -94,7 +94,7 @@
     "date": "2026-12-12",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "5601c465",
+    "mutsu_commit": "bfc67e85",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -103,7 +103,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/R/AK/RAKUAST_RAKUDOC_RENDER/e2cf2288c3c4d92230ab11517cf579ba351c94f4.tar.gz"
+    "url": "https://360.zef.pm/R/AK/RAKUAST_RAKUDOC_RENDER/dcb5423dd07dd5a41fbac083455b82341ca84789.tar.gz"
   },
   "status": "green",
   "totals": {
@@ -113,5 +113,5 @@
     "parity_files": 1,
     "regressed_files": 0
   },
-  "version": "1.2.1"
+  "version": "1.2.3"
 }

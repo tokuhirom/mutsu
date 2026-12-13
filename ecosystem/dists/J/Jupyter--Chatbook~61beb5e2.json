@@ -73,7 +73,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 2.48,
+        "secs": 2.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -83,7 +83,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 3.34,
+        "secs": 5.91,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -97,7 +97,7 @@
         "nok": 2,
         "ok": 52,
         "plan": 54,
-        "secs": 9.97,
+        "secs": 13.07,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -111,7 +111,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 5,
-        "secs": 1.16,
+        "secs": 1.45,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -125,20 +125,20 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.8,
+        "secs": 0.99,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "accepted",
+      "cmp": "regression",
       "mutsu": {
-        "first_failure": "X::InvalidCodepoint: Invalid surrogate codepoint 55296",
+        "first_failure": "Unknown function: _init_io",
         "nok": 0,
         "ok": 10,
         "plan": null,
-        "secs": 0.33,
+        "secs": 0.4,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -148,7 +148,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 1.06,
+        "secs": 1.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -162,7 +162,7 @@
         "nok": 0,
         "ok": 48,
         "plan": 56,
-        "secs": 2.98,
+        "secs": 3.67,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -174,7 +174,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 0.16,
+        "secs": 0.17,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -184,7 +184,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 0.66,
+        "secs": 0.82,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -196,7 +196,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.02,
+        "secs": 0.04,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -206,7 +206,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.33,
+        "secs": 0.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -220,7 +220,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 7,
-        "secs": 0.72,
+        "secs": 0.88,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -234,7 +234,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 4.89,
+        "secs": 5.93,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -246,7 +246,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.04,
+        "secs": 0.05,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -256,7 +256,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.35,
+        "secs": 0.49,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -282,7 +282,7 @@
     "date": "2026-12-12",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "5601c465",
+    "mutsu_commit": "bfc67e85",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -293,13 +293,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/J/UP/JUPYTER_CHATBOOK/08e9607c769c37fb84c1ff617210e87a94ffa94d.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
-    "baseline_assertions": 14,
-    "baseline_files": 4,
-    "mutsu_assertions": 14,
+    "baseline_assertions": 35,
+    "baseline_files": 5,
+    "mutsu_assertions": 24,
     "parity_files": 4,
-    "regressed_files": 0
+    "regressed_files": 1
   },
   "version": "0.3.9"
 }

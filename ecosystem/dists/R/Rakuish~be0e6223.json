@@ -74,6 +74,7 @@
     "Rakuish::Kernel": "ok",
     "Rakuish::Kernel::Factory": "ok",
     "Rakuish::Kernel::Notebook": "ok",
+    "Rakuish::MCP": "Failed to parse module 'Rakuish::MCP': Failed to parse module 'Rakuish::REPL::Session': Failed to parse module 'Rakuish::REPL::Session::Config': Failed to parse module 'Rakuish::REPL::Shell': Failed t",
     "Rakuish::Py": "ok",
     "Rakuish::REPL::Chrome": "ok",
     "Rakuish::REPL::Complete": "ok",
@@ -133,7 +134,7 @@
     "date": "2026-12-12",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "5601c465",
+    "mutsu_commit": "bfc67e85",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -142,7 +143,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/R/AK/RAKUISH/9c0b6cd2a6e4af76a55cc6166ea0039c26a7a182.tar.gz"
+    "url": "https://360.zef.pm/R/AK/RAKUISH/e154af56dfd88f45e8177d1f74bdc818b9a59d1a.tar.gz"
   },
   "status": "blocked_load",
   "totals": {
@@ -152,5 +153,5 @@
     "parity_files": 0,
     "regressed_files": 0
   },
-  "version": "1.29.1"
+  "version": "1.30.0"
 }
