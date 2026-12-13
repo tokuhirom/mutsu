@@ -306,9 +306,9 @@ the implementing PR adds that one divergence entry, with D4 as its repro.
   already do; the rakudo behaviour depends on whether an earlier entry vivified the slot, which no
   roast file or documentation specifies.
 
-## Amendment (2026-12-13, Proposed): an `@`/`%` stays bound to its static cell on every entry
+## Amendment (2026-12-13, Accepted): an `@`/`%` stays bound to its static cell on every entry
 
-**Status of this amendment**: Proposed (needs the maintainer's approval). It replaces the
+**Status of this amendment**: Accepted (2026-12-13, maintainer decision in the project thread). It replaces the
 `@`/`%` part of option A. Scalars and `state` are unchanged.
 
 ### What changed
