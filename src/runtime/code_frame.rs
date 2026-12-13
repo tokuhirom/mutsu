@@ -124,7 +124,10 @@ impl Interpreter {
             CodeFrame::Lazy(l) => l
                 .materialized
                 .get_or_init(|| {
-                    let sub_val = Value::make_sub(
+                    // The routine's own bytecode rides along, so the frame's
+                    // code object can be called (`callframe(1).code()(...)`,
+                    // Self::Recursion's `&_`), as `&?ROUTINE` can.
+                    let mut data = Value::new_code_object(
                         l.package,
                         l.name,
                         l.cf.params.clone(),
@@ -133,6 +136,8 @@ impl Interpreter {
                         false,
                         l.env.flattened(),
                     );
+                    data.compiled_routine = Some(l.cf.clone());
+                    let sub_val = Value::sub_value(crate::gc::Gc::new(data));
                     self.with_def_routine_cell(sub_val, l)
                 })
                 .clone(),

@@ -80,7 +80,7 @@ impl Interpreter {
             .code
             .as_ref()
             .map(|frame| self.code_frame_value(frame))
-            .unwrap_or_else(|| Self::routine_frame_code(entry));
+            .unwrap_or_else(|| self.routine_frame_code(entry));
         let env = self.caller_entry_env(entry);
         let my_hash = self.build_lexical_hash(&env, Some(depth), entry.package);
         let mut attrs = ValueMap::default();
@@ -149,7 +149,7 @@ impl Interpreter {
     /// body pushes no code frame) or the unit's mainline (`<unit>`). Only
     /// name and package are known, which is what `.code.name` needs.
     // Cost: O(1).
-    fn routine_frame_code(entry: &CallFrameEntry) -> Value {
+    fn routine_frame_code(&self, entry: &CallFrameEntry) -> Value {
         if entry.synthetic {
             return Value::NIL;
         }
@@ -169,6 +169,19 @@ impl Interpreter {
                 );
             }
         };
+        // The registered routine of that name, when it is one with a body: a
+        // frame reached through a frameless call path still names a routine
+        // its caller can call (`callframe(1).code()(...)`, Self::Recursion).
+        // A multi's frame keeps the name-only stand-in, since the name answers
+        // the dispatcher, not the candidate that ran.
+        let qualified = crate::qualified::qualified(package, name);
+        let registered = self.resolve_code_var_unshadowed(qualified.as_str());
+        if let ValueView::Sub(data) = registered.view()
+            && data.compiled_routine.is_some()
+            && !self.has_multi_candidates_unindexed(qualified.as_str())
+        {
+            return registered;
+        }
         Value::make_sub(
             package,
             name,

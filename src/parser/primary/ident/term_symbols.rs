@@ -33,7 +33,11 @@ pub(crate) fn declared_term_symbol(input: &str) -> PResult<'_, Expr> {
         let empty_parens = input[consumed_len..]
             .strip_prefix('(')
             .is_some_and(|r| r.trim_start().starts_with(')'));
+        // A term spelled with a sigil (`term:<&_>`, Self::Recursion's) is
+        // never a routine name: `&_(...)` calls what the term returns.
+        let sigil_spelled = input.starts_with(['&', '$', '@', '%']);
         if input[consumed_len..].starts_with('(')
+            && !sigil_spelled
             && (callable
                 || crate::parser::stmt::simple::is_user_declared_sub(&name)
                 || (empty_parens && crate::parser::stmt::simple::is_user_declared_type(&name)))
