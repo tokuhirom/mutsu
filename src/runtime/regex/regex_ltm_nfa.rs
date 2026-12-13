@@ -306,7 +306,7 @@ impl Interpreter {
         ignore_case: bool,
     ) -> Arc<LtmNfa> {
         let generation = token_generation();
-        if let Some(nfa) = cached_ltm_nfa(&pattern.derived.ltm_nfa, pkg, ignore_case, generation) {
+        if let Some(nfa) = cached_ltm_nfa(&pattern.engine().ltm_nfa, pkg, ignore_case, generation) {
             return nfa;
         }
         let nfa = Arc::new(super::regex_ltm_nfa_build::NfaBuilder::new(self, 0).build(
@@ -314,7 +314,7 @@ impl Interpreter {
             pkg,
             ignore_case,
         ));
-        store_ltm_nfa(&pattern.derived.ltm_nfa, pkg, ignore_case, generation, &nfa);
+        store_ltm_nfa(&pattern.engine().ltm_nfa, pkg, ignore_case, generation, &nfa);
         nfa
     }
 }

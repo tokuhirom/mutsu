@@ -3,7 +3,8 @@
 //! (`CharClass`/`ClassItem`). The capture types (`RegexCaptures`, `CapNode`,
 //! `PosSlot`, …) live in `value::regex_caps` and are re-exported here.
 //!
-//! Matcher-derived caches live in `regex_pattern_derived`.
+//! Derived memos live in `regex_pattern_derived`; the matcher's own caches in
+//! `regex::regex_engine_caches`.
 
 pub(crate) use crate::value::regex_caps::{
     CapNode, OuterBackrefCaps, PosSlot, QuantifiedCaptureEntry, RegexCaptures, RegexVarMap,
@@ -11,7 +12,7 @@ pub(crate) use crate::value::regex_caps::{
 };
 use std::sync::Arc;
 
-pub(crate) use super::regex_pattern_derived::{PatternDerived, PkgPrefilter};
+pub(crate) use super::regex_pattern_derived::PatternDerived;
 
 #[derive(Clone)]
 pub(crate) struct RegexPattern {

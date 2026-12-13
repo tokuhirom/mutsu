@@ -71,7 +71,7 @@ thread_local! {
 // Cost: O(1) once compiled; the first call compiles, O(t), t = tokens.
 pub(super) fn markless_program_for(pattern: &RegexPattern) -> Option<&Arc<RxProgram>> {
     pattern
-        .derived
+        .engine()
         .rx_markless_program
         .get_or_init(|| rx_compile::compile_markless(pattern).ok().map(Arc::new))
         .as_ref()
@@ -104,7 +104,7 @@ pub(in crate::runtime::regex) fn ignoremark_strips_subject(pattern: &RegexPatter
 
 pub(super) fn program_for(pattern: &RegexPattern) -> Option<&Arc<RxProgram>> {
     pattern
-        .derived
+        .engine()
         .rx_program
         .get_or_init(|| {
             let compiled = rx_compile::compile(pattern);
