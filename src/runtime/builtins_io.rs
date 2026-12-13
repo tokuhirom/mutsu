@@ -138,6 +138,17 @@ impl Interpreter {
         if let ValueView::Bool(b) = test.view() {
             return b;
         }
+        // A test that is no routine is smartmatched (`$test.ACCEPTS($name)`),
+        // which binds no topic: only a callable test sees the entry as `$_`.
+        // Skipping the four topic writes per entry matters for a
+        // `dir(:test(rx))` over a system library directory (#18003).
+        let callable = matches!(
+            test.view(),
+            ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
+        );
+        if !callable && cwd_val.is_none() {
+            return self.smart_match(&Value::str(entry_name.to_string()), test);
+        }
 
         let saved_cwd = cwd_val.map(|cwd| {
             let saved = (self.env.get("$*CWD").cloned(), self.env.get("*CWD").cloned());
