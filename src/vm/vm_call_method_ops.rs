@@ -1046,7 +1046,15 @@ impl Interpreter {
             if !matches!(method, "elems" | "hyper" | "race") && ll.lazy_pipe.is_none() {
                 *self.env_mut() = saved_env;
             }
-            ll.reified_value(items)
+            let reified = ll.reified_value(items);
+            // The Seq guard's nested read ran on the unforced list, before
+            // its elements existed: a `.map` stage over a gather can produce
+            // not-yet-run `.map` Seqs (`(gather {...}).map({ (1, 2).map(...) })`),
+            // which a renderer or `.flat` would read as empty (#21996).
+            if crate::builtins::method_table::seq_touch_call::reads_nested(&reified, method) {
+                self.reify_nested_map_grep_for_read(&reified)?;
+            }
+            reified
         } else {
             target
         };
