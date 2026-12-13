@@ -100,7 +100,11 @@ impl Interpreter {
     /// now also arms around the Variable-trait dispatch, and drains after the
     /// call returns using its own `code`/slot context to perform the real
     /// local-slot write.
-    fn apply_trait_mod_does(&mut self, doee: Value, role: Value) -> Result<Value, RuntimeError> {
+    pub(crate) fn apply_trait_mod_does(
+        &mut self,
+        doee: Value,
+        role: Value,
+    ) -> Result<Value, RuntimeError> {
         let attribute_target = match doee.view() {
             ValueView::Instance {
                 class_name,

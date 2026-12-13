@@ -89,7 +89,7 @@ use crate::ast::{Expr, PhaserKind, Stmt};
 pub(crate) use closed::{ClosedBegin, UnitReach, begin_body_core_names, closure_captures_any};
 pub(crate) use routine_copy::closed_scope_token;
 use cell_ast::{
-    decl_from_cell, read_var, renamed_static_decl, sigil_of, static_scalar, untyped_cell_decl,
+    clone_decl_from_cell, decl_from_cell, read_var, renamed_static_decl, sigil_of, static_scalar, untyped_cell_decl,
 };
 use decls::TypeDecl;
 use routines::{Access, Dependencies, FrameBlock, Routine};
@@ -561,6 +561,8 @@ impl Walker<'_> {
                         .filter(|(t, _)| !t.starts_with("__"))
                         .all(|(t, _)| crate::var_trait_lift::is_user_trait(t)))
         );
+        let aggregate_user_traits =
+            !untyped && user_traits_only && matches!(sigil_of(&name), "@" | "%");
         let body_bind = !untyped
             && match sigil_of(&name) {
                 "@" | "%" => !has_trait,
@@ -586,7 +588,15 @@ impl Walker<'_> {
                     cell_decl = untyped_cell_decl(cell_decl);
                 }
                 self.lifted.decls.push(cell_decl);
-                let mut head = decl_from_cell(static_decl, &cell_name, bind);
+                // An `@`/`%` a user trait changed at BEGIN time (a role mixed
+                // in through `$v.var.VAR`) clones the static aggregate per
+                // entry, as rakudo clones the static container with its type,
+                // so each entry's container keeps the role (#21607).
+                let mut head = if aggregate_user_traits {
+                    clone_decl_from_cell(static_decl, &cell_name)
+                } else {
+                    decl_from_cell(static_decl, &cell_name, bind)
+                };
                 // A scalar's fresh container takes the static cell's custom
                 // descriptor too (ADR-20492 §5.4).
                 if sigil_of(&name).is_empty() && !bind {
@@ -634,10 +644,13 @@ impl Walker<'_> {
         // parse-time `BEGIN`'s replay, `$w := <container>`) hands the cell
         // that container, the static pad's (ADR-20690 option A).
         let scalar = body_bind && sigil_of(&name).is_empty();
+        // An `@`/`%` a user trait ran on binds back too: the trait may have
+        // mixed a role into the body's aggregate, which an assignment would
+        // leave behind (#21607).
         let copy_out = Stmt::Assign {
             name: cell_name,
             expr: read_var(&name),
-            op: if scalar {
+            op: if scalar || aggregate_user_traits {
                 crate::ast::AssignOp::Bind
             } else {
                 crate::ast::AssignOp::Assign
