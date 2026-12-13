@@ -918,15 +918,15 @@ impl Interpreter {
 
     /// A value as `.Stringy` sees it when it may be a Blob: the one rule for
     /// `~` with a Blob on one side, prefix `~` and `"$blob"` interpolation.
-    /// Only `utf8` stringifies (it decodes); any other Blob dies with
-    /// `X::Buf::AsStr` (method `Stringy`).
+    /// Only `utf8` and `utf16` stringify (they decode); any other Blob dies
+    /// with `X::Buf::AsStr` (method `Stringy`).
     pub(crate) fn concat_operand_stringy(v: Value) -> Result<Value, RuntimeError> {
         Self::concat_operand_stringy_via(v, "Stringy")
     }
 
     /// [`Self::concat_operand_stringy`] naming `method` (`Stringy` or `Str`) in
-    /// the `X::Buf::AsStr` it throws for a non-`utf8` Blob.
-    // Cost: O(1) for a non-Blob value, O(n) to decode a `utf8` Blob, n = its bytes.
+    /// the `X::Buf::AsStr` it throws for a Blob that is no encoded string.
+    // Cost: O(1) for a non-Blob value, O(n) to decode a `utf8`/`utf16` Blob, n = its bytes.
     pub(crate) fn concat_operand_stringy_via(
         v: Value,
         method: &str,
@@ -934,9 +934,7 @@ impl Interpreter {
         if !Self::is_buf_value(&v) {
             return Ok(Value::str(crate::runtime::utils::coerce_to_str(&v)));
         }
-        if Self::buf_class_name(&v).as_deref() == Some("utf8")
-            && let Some(decoded) = crate::builtins::decode_buf_method(&v, Some("utf-8"))
-        {
+        if let Some(decoded) = crate::builtins::decode_encoded_string(&v) {
             return decoded;
         }
         Err(Self::buf_as_str_error(&v, method))

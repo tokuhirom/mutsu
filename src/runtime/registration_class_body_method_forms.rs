@@ -261,6 +261,13 @@ impl Interpreter {
             .map(|p| p.type_constraint.as_deref().unwrap_or("Any"))
             .collect();
         let arc = std::sync::Arc::new(def);
+        // A routine a cached unit deferred under the same base name (an
+        // imported `multi sub bar` beside this `method bar is export`)
+        // registers first, as in source order: ADR-21203 materializes before
+        // a write to the family (#21652).
+        self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
+            crate::qualified::qualified_text(class_name, op_name),
+        ));
         if type_sig.iter().any(|t| *t != "Any") {
             let typed_fq = format!(
                 "{}::{}/{}:{}",
