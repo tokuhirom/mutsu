@@ -375,7 +375,7 @@ fn stmt_list_inner(
         for tail in empty_tails {
             let at = crate::parser::primary::source_offset(tail);
             let empty = crate::ast::Expr::spelled(
-                crate::ast::Expr::Literal(crate::value::Value::NIL),
+                crate::ast::Expr::Literal(crate::ast::Literal::NIL),
                 || crate::ast::spelled::Spelling::EmptyStatement,
             );
             stmts.push(Stmt::Expr(match at {

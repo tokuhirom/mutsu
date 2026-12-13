@@ -127,7 +127,7 @@ impl Interpreter {
                 let mut body = vec![crate::ast::Stmt::VarDecl { marks: Default::default(),
                     anonymous: false,
                     name: "self".to_string(),
-                    expr: crate::ast::Expr::Literal(outer_self),
+                    expr: crate::ast::Expr::Literal(crate::ast::Literal::from(outer_self)),
                     type_constraint: None,
                     is_state: false,
                     is_our: false,
@@ -254,6 +254,7 @@ impl Interpreter {
             // `is predicate`) can still resolve `attr` after its creating
             // sub returns. Only carried when the env actually holds captures.
             captured_env,
+            capture_cell: None,
             source_file: sub_data.source_file.clone(),
             role_param_bindings: None,
             nested_capture_index: None,

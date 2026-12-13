@@ -9,7 +9,6 @@ use crate::parser::helpers::{is_raku_identifier_continue, is_raku_identifier_sta
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 
 use super::adverb::parse_var_name_adverb_suffixes;
 use super::ident::{
@@ -107,7 +106,10 @@ pub(in crate::parser) fn parse_symbolic_deref_segments(
 ) -> PResult<'_, Expr> {
     loop {
         if let Some(after_sep) = rest.strip_prefix("::(") {
-            combined = concat_exprs(combined, Expr::Literal(Value::str("::".to_string())));
+            combined = concat_exprs(
+                combined,
+                Expr::Literal(crate::ast::Literal::str("::".to_string())),
+            );
             let (after_expr, seg_expr) = crate::parser::expr::expression(ws(after_sep)?.0)?;
             let (after_expr, _) = ws(after_expr)?;
             let (r, _) = parse_char(after_expr, ')')?;
@@ -116,7 +118,8 @@ pub(in crate::parser) fn parse_symbolic_deref_segments(
         } else if let Some(after_sep) = rest.strip_prefix("::") {
             if let Ok((r, ident)) = parse_ident_with_hyphens(after_sep) {
                 let sep_ident = format!("::{}", ident);
-                combined = concat_exprs(combined, Expr::Literal(Value::str(sep_ident)));
+                combined =
+                    concat_exprs(combined, Expr::Literal(crate::ast::Literal::str(sep_ident)));
                 rest = r;
             } else {
                 break;
@@ -357,7 +360,7 @@ pub(crate) fn scalar_var(input: &str) -> PResult<'_, Expr> {
                 &after_bracket[end + 1..],
                 Expr::Index {
                     target: Box::new(Expr::PseudoStash("::".to_string())),
-                    index: Box::new(Expr::Literal(Value::str(symbol.to_string()))),
+                    index: Box::new(Expr::Literal(crate::ast::Literal::str(symbol.to_string()))),
                     is_positional: false,
                     spelling: Default::default(),
                 },
@@ -370,8 +373,10 @@ pub(crate) fn scalar_var(input: &str) -> PResult<'_, Expr> {
         && let Ok((after_name, name)) = parse_qualified_ident_prefix_with_hyphens(after_colons)
         && after_name.starts_with("::(")
     {
-        let (rest, combined) =
-            parse_symbolic_deref_segments(after_name, Expr::Literal(Value::str(name)))?;
+        let (rest, combined) = parse_symbolic_deref_segments(
+            after_name,
+            Expr::Literal(crate::ast::Literal::str(name)),
+        )?;
         return Ok((
             rest,
             Expr::SymbolicDeref {
@@ -454,7 +459,7 @@ pub(crate) fn scalar_var(input: &str) -> PResult<'_, Expr> {
     let (rest, name) = parse_qualified_ident_prefix_with_hyphens(rest)?;
     if rest.starts_with("::(") {
         let (rest, combined) =
-            parse_symbolic_deref_segments(rest, Expr::Literal(Value::str(name)))?;
+            parse_symbolic_deref_segments(rest, Expr::Literal(crate::ast::Literal::str(name)))?;
         return Ok((
             rest,
             Expr::SymbolicDeref {
@@ -481,7 +486,7 @@ pub(crate) fn scalar_var(input: &str) -> PResult<'_, Expr> {
         let line = crate::parser::primary::current_line_number(input);
         return Ok((
             rest,
-            compiler_var(Expr::Literal(Value::int(line)), "$?LINE"),
+            compiler_var(Expr::Literal(crate::ast::Literal::int(line)), "$?LINE"),
         ));
     }
     // `$?LANG` is the language of this point of the unit: the slangs in force
@@ -491,13 +496,13 @@ pub(crate) fn scalar_var(input: &str) -> PResult<'_, Expr> {
     if full_name == "?LANG"
         && let Some(lang) = crate::parser::stmt::simple::comp_lang_value()
     {
-        return Ok((rest, Expr::Literal(lang)));
+        return Ok((rest, Expr::Literal(crate::ast::Literal::from(lang))));
     }
     // $?TABSTOP is a compile-time constant: hardcoded to 8
     if full_name == "?TABSTOP" {
         return Ok((
             rest,
-            compiler_var(Expr::Literal(Value::int(8)), "$?TABSTOP"),
+            compiler_var(Expr::Literal(crate::ast::Literal::int(8)), "$?TABSTOP"),
         ));
     }
     // $?FILE is a compile-time constant too: the file of the compilation unit
@@ -511,7 +516,9 @@ pub(crate) fn scalar_var(input: &str) -> PResult<'_, Expr> {
         return Ok((
             rest,
             compiler_var(
-                Expr::Literal(Value::str(crate::module_display_files::display_owned(file))),
+                Expr::Literal(crate::ast::Literal::str(
+                    crate::module_display_files::display_owned(file),
+                )),
                 "$?FILE",
             ),
         ));

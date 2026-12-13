@@ -4,7 +4,6 @@ use crate::ast::{Expr, spelled::Spelling};
 use crate::parser::expr::expression;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::PResult;
-use crate::value::Value;
 
 pub(super) fn parse(input: &str) -> PResult<'_, Option<Expr>> {
     let bracket_adjacent = input.starts_with('[');
@@ -29,10 +28,10 @@ pub(super) fn parse(input: &str) -> PResult<'_, Option<Expr>> {
         let words: Vec<&str> = stripped[..close].split_whitespace().collect();
         let argument = match words.as_slice() {
             [] => None,
-            [one] => Some(Expr::Literal(Value::str_from(one))),
+            [one] => Some(Expr::Literal(crate::ast::Literal::str_from(one))),
             many => Some(Expr::ArrayLiteral(
                 many.iter()
-                    .map(|w| Expr::Literal(Value::str_from(w)))
+                    .map(|w| Expr::Literal(crate::ast::Literal::str_from(w)))
                     .collect(),
             )),
         };

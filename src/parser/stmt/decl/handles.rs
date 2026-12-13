@@ -416,13 +416,14 @@ fn handle_method_name(value: &crate::value::Value) -> Option<String> {
 mod tests {
     use super::*;
     use crate::ast::Expr;
-    use crate::value::Value;
 
     #[test]
     fn nested_handle_lists_produce_static_names() {
         let term = Expr::ArrayLiteral(vec![
-            Expr::Literal(Value::str("keys".to_string())),
-            Expr::ArrayLiteral(vec![Expr::Literal(Value::str("Bool".to_string()))]),
+            Expr::Literal(crate::ast::Literal::str("keys".to_string())),
+            Expr::ArrayLiteral(vec![Expr::Literal(crate::ast::Literal::str(
+                "Bool".to_string(),
+            ))]),
         ]);
         let specs = handle_specs_from_term(&term).expect("static nested list");
         assert!(
@@ -432,7 +433,7 @@ mod tests {
 
     #[test]
     fn excessively_nested_handle_lists_are_refused() {
-        let mut term = Expr::Literal(Value::str("keys".to_string()));
+        let mut term = Expr::Literal(crate::ast::Literal::str("keys".to_string()));
         for _ in 0..129 {
             term = Expr::ArrayLiteral(vec![term]);
         }

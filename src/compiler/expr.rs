@@ -946,7 +946,7 @@ impl Compiler {
                     && let [Expr::Literal(v)] = args.as_slice()
                     && v.as_str().is_some() =>
             {
-                let name_idx = self.code.add_constant(v.clone());
+                let name_idx = self.code.add_constant(crate::value::Value::from(v.clone()));
                 self.code.emit(OpCode::VarHasContainer(name_idx));
             }
             Expr::Call { name, args, .. } => {

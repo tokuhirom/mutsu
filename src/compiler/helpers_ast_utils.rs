@@ -126,11 +126,11 @@ impl Compiler {
         if shadowed(&self.type_aliases) || shadowed(&self.outer_type_aliases) {
             None
         } else if crate::runtime::native_types::is_native_int_type(base) {
-            Some(Expr::Literal(Value::int(0)))
+            Some(Expr::Literal(crate::ast::Literal::int(0)))
         } else if matches!(base, "num" | "num32" | "num64") {
-            Some(Expr::Literal(Value::num(0.0)))
+            Some(Expr::Literal(crate::ast::Literal::num(0.0)))
         } else if base == "str" {
-            Some(Expr::Literal(Value::str(String::new())))
+            Some(Expr::Literal(crate::ast::Literal::str(String::new())))
         } else {
             None
         }
@@ -139,7 +139,9 @@ impl Compiler {
     /// The `Any` type-object literal seeded by
     /// `uninit_untyped_scalar_defaults_to_any` sites.
     pub(super) fn any_type_object_expr() -> Expr {
-        Expr::Literal(Value::package(crate::symbol::wk::any()))
+        Expr::Literal(crate::ast::Literal::from(Value::package(
+            crate::symbol::wk::any(),
+        )))
     }
 
     /// Whether a mutating method on a subscript still takes the name-based
@@ -701,6 +703,24 @@ impl Compiler {
             .cloned()
             .collect();
         self.code.eval_scope_names.extend(names);
+        // The routine-declared ones shadow a same-named class/package `my` in
+        // the `EVAL`'d unit (#21673).
+        let mut seen: std::collections::HashSet<crate::symbol::Symbol> = self
+            .code
+            .eval_routine_scoped_names
+            .iter()
+            .copied()
+            .collect();
+        // Sorted: the names come out of hash sets, and the list is part of
+        // the precompiled unit, which must be byte-identical across compiles.
+        let mut fresh: Vec<&String> = self.routine_scoped_names_here().collect();
+        fresh.sort_unstable();
+        let fresh: Vec<crate::symbol::Symbol> = fresh
+            .into_iter()
+            .map(|name| crate::symbol::Symbol::intern(name))
+            .filter(|sym| seen.insert(*sym))
+            .collect();
+        self.code.eval_routine_scoped_names.extend(fresh);
         self.note_eval_site_chain();
     }
 

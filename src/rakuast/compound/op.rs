@@ -391,7 +391,7 @@ pub(crate) fn short_circuit_compound_assign_expr(
     let keep_value = Expr::Ternary {
         cond: Box::new(Expr::Call {
             name: Symbol::intern("__mutsu_var_has_container"),
-            args: vec![Expr::Literal(Value::str(name.to_string()))],
+            args: vec![Expr::Literal(crate::ast::Literal::str(name.to_string()))],
             listop: false,
         }),
         then_expr: Box::new(Expr::Var(name.to_string())),

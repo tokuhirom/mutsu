@@ -113,7 +113,7 @@ impl Interpreter {
         let mut params = Vec::with_capacity(count);
         let mut param_defs = Vec::with_capacity(count);
         let mut call_args: Vec<Expr> = Vec::with_capacity(count + 1);
-        call_args.push(Expr::Literal(Value::str(fmt.to_string())));
+        call_args.push(Expr::Literal(crate::ast::Literal::str(fmt.to_string())));
         for i in 0..count {
             let pname = format!("a{i}");
             params.push(pname.clone());

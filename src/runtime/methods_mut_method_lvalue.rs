@@ -760,15 +760,15 @@ impl Interpreter {
                     self.env
                         .insert_through(var_name.to_string(), target.clone());
                 }
-                if self.trait_mod_writeback_key.is_some()
-                    && self.trait_mod_writeback_value.is_some()
+                if self.types.trait_capture.key.is_some()
+                    && self.types.trait_capture.value.is_some()
                 {
-                    self.trait_mod_writeback_value = Some(target.clone());
+                    self.types.trait_capture.value = Some(target.clone());
                 }
-                if self.trait_mod_writeback_key.is_some()
-                    && self.trait_mod_attr_writeback_value.is_some()
+                if self.types.trait_capture.key.is_some()
+                    && self.types.trait_capture.attr_value.is_some()
                 {
-                    self.trait_mod_attr_writeback_value = Some(target.clone());
+                    self.types.trait_capture.attr_value = Some(target.clone());
                 }
                 return Ok(value);
             }
@@ -786,15 +786,15 @@ impl Interpreter {
                 }
                 // See the role-attribute branch above: refresh the trait_mod
                 // writeback capture so the assignment survives past the trait.
-                if self.trait_mod_writeback_key.is_some()
-                    && self.trait_mod_writeback_value.is_some()
+                if self.types.trait_capture.key.is_some()
+                    && self.types.trait_capture.value.is_some()
                 {
-                    self.trait_mod_writeback_value = Some(new_mixin.clone());
+                    self.types.trait_capture.value = Some(new_mixin.clone());
                 }
-                if self.trait_mod_writeback_key.is_some()
-                    && self.trait_mod_attr_writeback_value.is_some()
+                if self.types.trait_capture.key.is_some()
+                    && self.types.trait_capture.attr_value.is_some()
                 {
-                    self.trait_mod_attr_writeback_value = Some(new_mixin);
+                    self.types.trait_capture.attr_value = Some(new_mixin);
                 }
                 return Ok(value);
             }
@@ -1647,7 +1647,7 @@ impl Interpreter {
         {
             let idx_val = match &index_expr {
                 Expr::Literal(v) => v.clone(),
-                Expr::Var(param) => match method_def
+                Expr::Var(param) => crate::ast::Literal::from(match method_def
                     .params
                     .iter()
                     .position(|p| p == param)
@@ -1655,8 +1655,8 @@ impl Interpreter {
                 {
                     Some(v) => v,
                     None => self.eval_block_value(&[Stmt::Expr(index_expr.clone())])?,
-                },
-                other => self.eval_block_value(&[Stmt::Expr(other.clone())])?,
+                }),
+                other => crate::ast::Literal::from(self.eval_block_value(&[Stmt::Expr(other.clone())])?),
             };
             return self.assign_rw_indexed_attr(
                 &attributes,
@@ -1664,7 +1664,7 @@ impl Interpreter {
                 target_id,
                 target_var,
                 "__mutsu_array_storage",
-                idx_val,
+                crate::value::Value::from(idx_val),
                 is_pos,
                 value,
             );

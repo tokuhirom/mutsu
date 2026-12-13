@@ -196,7 +196,7 @@ fn parse_trait_argument(
         let (rest, arg) = crate::parser::helpers::parse_trait_angle_arg(input).ok()?;
         return Some((
             rest,
-            Expr::Literal(crate::value::Value::str(arg.clone())),
+            Expr::Literal(crate::ast::Literal::str(arg.clone())),
             TraitArgument::Words(arg),
         ));
     }

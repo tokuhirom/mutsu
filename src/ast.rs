@@ -9,8 +9,9 @@ use std::hash::{Hash, Hasher};
 /// enclosing scope: a plain [`Stmt::SyntheticBlock`] or a typed desugaring
 /// stored the same way ([`Stmt::WillGroup`], [`Stmt::BindGroup`],
 /// [`Stmt::ReadonlyBindGroup`], [`Stmt::DestructureGroup`],
-/// [`Stmt::GroupDecl`], [`Stmt::TermDeclGroup`]), binding the statements. Code that only flattens or walks a sequence matches with this, so a desugaring that
-/// gets a typed variant (ADR-21128) is seen by every such site at once; code
+/// [`Stmt::GroupDecl`], [`Stmt::TermDeclGroup`], [`Stmt::MethodAssignGroup`]),
+/// binding the statements. Code that only flattens or walks a sequence matches
+/// with this, so a desugaring that gets a typed variant (ADR-21128) is seen by every such site at once; code
 /// that needs to know *which* desugaring a block is matches its variant.
 macro_rules! sequence {
     ($stmts:pat) => {
@@ -21,6 +22,7 @@ macro_rules! sequence {
             | $crate::ast::Stmt::DestructureGroup($stmts)
             | $crate::ast::Stmt::GroupDecl($stmts)
             | $crate::ast::Stmt::TermDeclGroup($stmts)
+            | $crate::ast::Stmt::MethodAssignGroup($stmts)
     };
 }
 pub(crate) use sequence;
@@ -1694,7 +1696,7 @@ pub(crate) enum Expr {
     TopicDotAssign(Box<Expr>),
     /// The current pointy `given`/`with` topic used by its synthetic binding.
     GivenPointyTopic,
-    Literal(Value),
+    Literal(Literal),
     /// A CORE term keyword (`True`, `False`, `Nil`, `Empty`, `Any`) parsed in a
     /// compunit that `use`d a module whose exports are computed by a run-time
     /// `sub EXPORT` hook, so the keyword's binding may be shadowed by whatever
@@ -1742,7 +1744,7 @@ pub(crate) enum Expr {
     /// transparent — identical to `Literal(value)` — but the sink-context
     /// warning analysis uses `source` so the "Useless use of ..." message
     /// preserves the format the user actually wrote.
-    LiteralSrc(Value, Box<str>),
+    LiteralSrc(Literal, Box<str>),
     /// Marks a parenthesized expression so the compiler can distinguish
     /// `(1|2)|3` (grouped) from `1|2|3` (list-associative chain).
     /// The compiler treats this as transparent — it simply compiles the
@@ -3015,6 +3017,12 @@ pub(crate) enum Stmt {
     /// container is a [`Stmt::BindGroup`]. Built only by
     /// [`sigilless_decl::term_decl_group`] (ADR-21128).
     TermDeclGroup(Vec<Stmt>),
+    /// A written `.=` declaration, `my T $x .= m(...)` / `my $x .= m(...)`,
+    /// lowered: the one declaration `my T $x = T.m(...)`, or the untyped
+    /// `my $x; $x = $x.m(...)`, then the postfix chain if any. Declared in
+    /// the enclosing scope. Built only by [`method_assign_decl::expand`]
+    /// (ADR-21128).
+    MethodAssignGroup(Vec<Stmt>),
     /// Opens the region of a loop iteration whose early exit runs the loop's
     /// exit phasers; closed by the matching [`Stmt::LoopExitGuardEnd`] later in
     /// the same statement list. Emitted only by `expand_loop_phasers`.
@@ -3879,7 +3887,7 @@ impl Stmt {
                 ..
             } = &mut decl
             {
-                *expr = Expr::Literal(value.clone());
+                *expr = Expr::Literal(crate::ast::Literal::from(value.clone()));
                 // It holds what the `BEGIN` left, even without an initializer
                 // of its own (`BEGIN my @log`).
                 *has_initializer = true;
@@ -3912,7 +3920,7 @@ impl Stmt {
                                 }
                                 _ => value.clone(),
                             };
-                            Expr::Literal(value)
+                            Expr::Literal(crate::ast::Literal::from(value))
                         })
                 })
                 .collect::<Option<Vec<_>>>()
@@ -3945,11 +3953,12 @@ impl Stmt {
         }
         let writes = left.iter().map(|(name, value)| Stmt::Assign {
             name: name.clone(),
-            expr: Expr::Literal(value.clone()),
+            expr: Expr::Literal(crate::ast::Literal::from(value.clone())),
             op: AssignOp::Assign,
             target_is_sigilless: false,
         });
-        let given = value.map(|value| Stmt::Expr(Expr::Literal(value.clone())));
+        let given =
+            value.map(|value| Stmt::Expr(Expr::Literal(crate::ast::Literal::from(value.clone()))));
         Stmt::Phaser {
             spans: None,
             kind: PhaserKind::Begin,
@@ -4022,6 +4031,8 @@ pub(crate) enum AssignOp {
 }
 
 pub(crate) mod anon_state;
+pub(crate) mod literal;
+pub(crate) use literal::Literal;
 pub(crate) mod atomic_op;
 pub(crate) mod attr_trait;
 pub(crate) mod attribute_modifier;
@@ -4485,7 +4496,7 @@ mod env_only_decl_tests {
             marks: Default::default(),
             name: name.to_string(),
             anonymous: false,
-            expr: Expr::Literal(crate::value::Value::NIL),
+            expr: Expr::Literal(crate::ast::Literal::NIL),
             type_constraint: None,
             is_state: false,
             is_our: false,
@@ -4521,7 +4532,7 @@ mod env_only_decl_tests {
         };
         // Wrapped in a gather-shaped Block([While { body: [...] }]).
         let body = vec![Stmt::Block(vec![Stmt::While {
-            cond: Expr::Literal(crate::value::Value::NIL),
+            cond: Expr::Literal(crate::ast::Literal::NIL),
             body: vec![inner_if],
             label: None,
             is_statement_modifier: false,

@@ -275,6 +275,11 @@ pub(crate) struct MethodDef {
     /// candidate matching overlay these bindings so body reads and declaration-
     /// time parameter expressions resolve lexically.
     pub(crate) captured_env: Option<crate::env::Env>,
+    /// For a method of a lexical class declared in a routine, the cell its
+    /// capture lives in once the class is kept across entries (ADR-17639 D1).
+    /// When present it supersedes `captured_env`; read the capture through
+    /// [`MethodDef::capture_env`].
+    pub(crate) capture_cell: Option<std::sync::Arc<super::SiteCaptureCell>>,
     /// Source file the method body was declared in (None = main script or a
     /// synthetic/native method with no real source). Flows into the pushed
     /// `RoutineFrame::def_file` at call time (`push_method_routine_with_location`),

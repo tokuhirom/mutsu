@@ -215,7 +215,7 @@ impl Compiler {
                     _ => {
                         self.compile_expr(&Expr::Call {
                             name: crate::symbol::Symbol::intern("die"),
-                            args: vec![Expr::Literal(Value::str_from(
+                            args: vec![Expr::Literal(crate::ast::Literal::str_from(
                                 "First child of a 'bind' op must be a variable",
                             ))],
                             listop: false,

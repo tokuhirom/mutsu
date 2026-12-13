@@ -108,8 +108,10 @@ mod tests {
 
     #[test]
     fn deeply_nested_source_is_rejected() {
-        let condition = Expr::Literal(Value::FALSE);
-        let mut body = vec![Stmt::Expr(Expr::Literal(Value::NIL))];
+        let condition = Expr::Literal(crate::ast::Literal::FALSE);
+        let mut body = vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
+            Value::NIL,
+        )))];
         for _ in 0..(MAX_DEPTH + 1) {
             body = vec![Stmt::Block(body)];
         }

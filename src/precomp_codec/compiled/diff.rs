@@ -193,6 +193,7 @@ pub(crate) fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Optio
         routine_scoped_free,
         self_capture_decl_locals,
         captures_own_declaration,
+        eval_routine_scoped_names,
         unscoped_amp_reads,
         bound_amp_reads,
         needs_cell_free_vars,

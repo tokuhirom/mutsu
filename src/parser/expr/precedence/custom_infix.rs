@@ -432,7 +432,9 @@ pub(crate) fn try_custom_infix_word<'a>(
             let mut iter = args.into_iter().rev();
             let mut acc = iter
                 .next()
-                .unwrap_or(Expr::Literal(crate::value::Value::NIL));
+                .unwrap_or(Expr::Literal(crate::ast::Literal::from(
+                    crate::value::Value::NIL,
+                )));
             for lhs in iter {
                 acc = Expr::InfixFunc {
                     name: name.clone(),

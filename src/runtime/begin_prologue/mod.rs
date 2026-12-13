@@ -528,9 +528,9 @@ fn partition_stmt(stmt: Stmt, prologue: &mut Vec<Stmt>, rest: &mut Vec<Stmt>) {
 // Cost: O(1).
 fn static_bind_decl(name: &str, type_constraint: Option<String>, is_dynamic: bool) -> Stmt {
     let expr = match name.as_bytes().first() {
-        Some(b'@') => Expr::Literal(crate::value::Value::real_array(Vec::new())),
-        Some(b'%') => Expr::Literal(crate::value::Value::hash(crate::value::ValueMap::default())),
-        _ => Expr::Literal(crate::value::Value::NIL),
+        Some(b'@') => Expr::Literal(crate::ast::Literal::from(crate::value::Value::real_array(Vec::new()))),
+        Some(b'%') => Expr::Literal(crate::ast::Literal::from(crate::value::Value::hash(crate::value::ValueMap::default()))),
+        _ => Expr::Literal(crate::ast::Literal::NIL),
     };
     Stmt::VarDecl { marks: crate::ast::var_marks::VarMarks {
             static_bind_half: true,

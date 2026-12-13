@@ -1,7 +1,6 @@
 //! Where each target of a nested declaration group reads from the staged RHS.
 
 use crate::ast::{Expr, SignatureDecl, SignatureGroup};
-use crate::value::Value;
 
 /// The position path of every flattened target of `decl`: its index in each
 /// enclosing group, outermost first. Without a nested group that is the
@@ -35,7 +34,7 @@ pub(super) fn staged_container(array_bare: &str, parent: &[usize]) -> Expr {
         .fold(Expr::ArrayVar(array_bare.to_string()), |target, &at| {
             Expr::Index {
                 target: Box::new(target),
-                index: Box::new(Expr::Literal(Value::int(at as i64))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::int(at as i64))),
                 is_positional: true,
                 spelling: Default::default(),
             }
@@ -46,11 +45,11 @@ pub(super) fn staged_container(array_bare: &str, parent: &[usize]) -> Expr {
 // Cost: O(d), d = nesting depth.
 pub(super) fn staged_element(array_bare: &str, path: &[usize]) -> Expr {
     let Some((position, parent)) = path.split_last() else {
-        return Expr::Literal(Value::NIL);
+        return Expr::Literal(crate::ast::Literal::NIL);
     };
     Expr::Index {
         target: Box::new(staged_container(array_bare, parent)),
-        index: Box::new(Expr::Literal(Value::int(*position as i64))),
+        index: Box::new(Expr::Literal(crate::ast::Literal::int(*position as i64))),
         is_positional: true,
         spelling: Default::default(),
     }

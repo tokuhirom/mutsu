@@ -12,7 +12,6 @@
 //! destructure`) gives the whole expansion.
 
 use crate::ast::{AssignOp, Expr, SignatureDecl, SignatureInit, Stmt};
-use crate::value::Value;
 
 /// The names of the targets [`predeclarations`] declares ahead of the RHS:
 /// plain, untyped, unconstrained `my` targets of an assignment.
@@ -44,7 +43,7 @@ pub(super) fn predeclarations(names: &[String]) -> impl Iterator<Item = Stmt> + 
         } else if name.starts_with('%') {
             Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer)
         } else {
-            Expr::Literal(Value::NIL)
+            Expr::Literal(crate::ast::Literal::NIL)
         };
         Stmt::VarDecl {
             marks: Default::default(),

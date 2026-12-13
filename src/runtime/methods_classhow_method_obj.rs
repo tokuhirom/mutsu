@@ -1268,70 +1268,16 @@ impl Interpreter {
                         .get(owner)
                         .is_some_and(|class_def| class_def.native_methods.contains(method_name))
                 })
-                // Keep the historical ClassHOW fallback for package and
-                // primitive receivers. An ordinary instance must not inherit
-                // the metaobject API (for example, `Row.new.^can('name')`).
-                // `name` is excluded for every receiver: only `Code` has a
-                // `name` method (`Int.^can('name')` and `False.^can('name')`
-                // are empty in rakudo), and the call itself now raises
-                // X::Method::NotFound (#9776), so `.^can` must agree with it.
-                || method_name != "name"
-                    && !matches!(
-                    target.view(),
-                    ValueView::Instance { .. } | ValueView::Mixin(..)
-                ) && {
+                // A declaration of the class the MRO walk above does not list
+                // as a method: a grammar's `token` / `rule` / `regex` (and its
+                // `proto`), found by the same lookup `.^lookup` makes. The
+                // built-in methods are rows, answered above; ClassHOW's own
+                // meta-methods are not methods of the introspected type
+                // (ADR-21132 D6 condition 3).
+                || {
                     let pkg = Value::package(Symbol::intern(&class_name));
-                    self.classhow_find_method(&pkg, method_name).is_some()
-                }
-                // `classhow_find_method` also covers native methods whose
-                // catalog row is not available. It intentionally reports
-                // ClassHOW's own methods (including `name`) for package
-                // receivers, so exclude those meta-method names here: they
-                // are not methods of an ordinary introspected instance.
-                || (!matches!(
-                    method_name,
-                    "name"
-                        | "shortname"
-                        | "array_type"
-                        | "ver"
-                        | "auth"
-                        | "api"
-                        | "mro"
-                        | "mro_unhidden"
-                        | "archetypes"
-                        | "isa"
-                        | "can"
-                        | "does"
-                        | "declares_method"
-                        | "lookup"
-                        | "find_method"
-                        | "add_attribute"
-                        | "add_method"
-                        | "add_private_method"
-                        | "add_meta_method"
-                        | "add_multi_method"
-                        | "add_fallback"
-                        | "set_body_block"
-                        | "multi_methods_to_incorporate"
-                        | "compose"
-                        | "methods"
-                        | "method_names"
-                        | "attributes"
-                        | "parents"
-                        | "roles"
-                        | "concretization"
-                        | "curried_role"
-                        | "pun"
-                        | "is_pun"
-                        | "pun_source"
-                        | "language-revision"
-                        | "method_table"
-                        | "private_method_table"
-                        | "submethod_table"
-                ) && {
-                    let pkg = Value::package(Symbol::intern(&class_name));
-                    self.classhow_find_method(&pkg, method_name).is_some()
-                });
+                    self.classhow_lookup_impl(&pkg, method_name, false).is_some()
+                };
             if has_native {
                 results.push(Value::routine_parts(
                     Symbol::intern(&class_name),

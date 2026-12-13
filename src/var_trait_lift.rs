@@ -159,7 +159,9 @@ pub(crate) fn entry_phasers(name: &str, site: &str) -> Vec<Stmt> {
             // Rakudo runs a `PRE`/`POST` a trait added without checking its
             // verdict; the phaser's own condition always holds.
             let condition = matches!(kind, PhaserKind::Pre | PhaserKind::Post).then(|| {
-                body.push(Stmt::Expr(Expr::Literal(crate::value::Value::TRUE)));
+                body.push(Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
+                    crate::value::Value::TRUE,
+                ))));
                 crate::symbol::Symbol::intern("{ ... }")
             });
             Stmt::Phaser {

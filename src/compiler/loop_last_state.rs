@@ -114,7 +114,7 @@ impl Compiler {
             marks: Default::default(),
             anonymous: false,
             name,
-            expr: source.unwrap_or(Expr::Literal(Value::NIL)),
+            expr: source.unwrap_or(Expr::Literal(crate::ast::Literal::NIL)),
             type_constraint: None,
             is_state: false,
             is_our: false,

@@ -31,10 +31,10 @@ pub(crate) fn parse_declarator_traits(input: &str) -> PResult<'_, Vec<(String, E
         rest = &rest[1..];
         let (r, name) = take_while1(rest, |c: char| c.is_alphanumeric() || c == '_' || c == '-')?;
         rest = r;
-        let mut value = Expr::Literal(Value::TRUE);
+        let mut value = Expr::Literal(crate::ast::Literal::TRUE);
         if let Some(inner) = rest.strip_prefix('<') {
             if let Some(end) = inner.find('>') {
-                value = Expr::Literal(Value::str(inner[..end].to_string()));
+                value = Expr::Literal(crate::ast::Literal::str(inner[..end].to_string()));
                 rest = &inner[end + 1..];
             } else {
                 return Err(PError::expected("closing '>' in trait value"));
@@ -47,7 +47,7 @@ pub(crate) fn parse_declarator_traits(input: &str) -> PResult<'_, Vec<(String, E
             // whole declaration.
             let parsed = match expression(body) {
                 Ok((tail, expr)) if tail.trim().is_empty() => expr,
-                _ => Expr::Literal(Value::str(body.to_string())),
+                _ => Expr::Literal(crate::ast::Literal::str(body.to_string())),
             };
             value = Expr::spelled(parsed, || {
                 crate::ast::spelled::Spelling::ParenthesizedDeclaratorAdverb

@@ -181,9 +181,9 @@ fn apply_plain_post_processing<'a>(
             let words: Vec<WordItem> = if flags.val {
                 s.split_whitespace()
                     .map(|w| {
-                        WordItem::Expr(Expr::Literal(
+                        WordItem::Expr(Expr::Literal(crate::ast::Literal::from(
                             crate::parser::primary::container::angle_word_value(w),
-                        ))
+                        )))
                     })
                     .collect()
             } else {
@@ -379,7 +379,10 @@ pub(crate) fn normalized_quote(adverb: &str, content: &str) -> Option<Expr> {
         "nfkd" => content.nfkd().collect(),
         _ => return None,
     };
-    Some(Expr::Literal(Value::uni(adverb.to_uppercase(), normalized)))
+    Some(Expr::Literal(crate::ast::Literal::from(Value::uni(
+        adverb.to_uppercase(),
+        normalized,
+    ))))
 }
 
 /// Helper to build the final expression from quoted content.

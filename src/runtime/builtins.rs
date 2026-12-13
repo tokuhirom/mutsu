@@ -405,6 +405,7 @@ impl Interpreter {
             "__mutsu_quotewords_atom" => self.builtin_quotewords_atom(&args),
             "__mutsu_words_atom" => self.builtin_words_atom(&args),
             "undefine" => Ok(Value::package(crate::symbol::wk::any())),
+            "from-json" | "to-json" => self.builtin_core_json(name, &args),
             // Compiled in front of every `undefine`: the use is a deprecation.
             "__mutsu_deprecated_undefine" => {
                 let file = self

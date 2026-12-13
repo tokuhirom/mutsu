@@ -2,49 +2,28 @@ use super::*;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    /// Rendering (`.raku`, `.gist`) a Rakudo metarole (`Metamodel::Naming`), or
-    /// a junction of them, dies: it is an NQP-level object whose `HOW` has no
-    /// `find_method`. `Kind`'s naming relies on that to fall back to the type
-    /// name (`Kind[Junction]`).
-    // Cost: O(v), v = values of a junction target; O(1) otherwise.
-    pub(super) fn metarole_render_failure(
-        method: &str,
-        target: &Value,
-    ) -> Result<(), RuntimeError> {
-        // `NQPMu` (the bootstrap type of an unbound `my ::T $x`) has no `Mu`
-        // methods beyond the meta-object ones; the native `gist`/`raku` lanes
-        // would otherwise answer before the dispatcher's gate sees it.
-        // Tag-probed: `view()` of a lazy Match would materialize it.
-        if target.is_package_value()
-            && matches!(target.view(), ValueView::Package(name) if name == crate::sym!("NQPMu"))
-            && matches!(
-                method,
-                "raku" | "gist" | "perl" | "Str" | "say" | "put" | "print"
-            )
-        {
-            return Err(
-                crate::runtime::methods_signature_errors::make_method_not_found_error(
-                    method, "NQPMu", false,
-                ),
-            );
+    /// Whether a method call reads its receiver through the Proxy: a live
+    /// (not decontainerized) Proxy, for a method that is not answered by the
+    /// container itself and is not an attribute of a Proxy subclass.
+    /// Cost: O(1) (one attribute-map probe).
+    pub(super) fn proxy_receiver_fetches(target: &Value, method: &str) -> bool {
+        if target.is_lazy_match_value() {
+            return false;
         }
-        if !matches!(method, "raku" | "gist") {
-            return Ok(());
-        }
-        let is_metarole = |v: &Value| {
-            matches!(v.view(), ValueView::Package(name)
-                if crate::runtime::types::metamodel_how_roles::metarole_bare_name(name.as_str()).is_some())
+        let ValueView::Proxy {
+            subclass,
+            decontainerized,
+            ..
+        } = target.view()
+        else {
+            return false;
         };
-        let hit = match target.view() {
-            ValueView::Junction { values, .. } => values.iter().any(is_metarole),
-            _ => is_metarole(target),
-        };
-        if hit {
-            return Err(RuntimeError::new(
-                "Cannot find method 'find_method' on object of type NQPParametricRoleHOW",
-            ));
+        if decontainerized || vm_receiver_classify::answers_without_fetch(method) {
+            return false;
         }
-        Ok(())
+        !subclass
+            .as_ref()
+            .is_some_and(|(_, attrs)| attrs.as_map().contains_key(method))
     }
 
     /// Fast path for a 0-arg public attribute-accessor read on an Instance
@@ -732,8 +711,7 @@ impl Interpreter {
             return Ok(());
         }
         Self::metarole_render_failure(method, &target)?;
-        if method == "raku"
-            && crate::builtins::methods_0arg::raku_repr::raku_scalar_itemized(&target)
+        if super::vm_render_guards::renders_itemized_raku(method, &target)
             && let Some(rendered) = self.raku_repr_with_dispatch(&target)
         {
             self.stack.push(Value::str(rendered));
@@ -832,7 +810,7 @@ impl Interpreter {
                 }
             }
         {
-            let fresh = if matches!(method, "ASSIGN-KEY" | "BIND-KEY") {
+            let fresh = if crate::builtins::method_table::vivifies_as_hash(method) {
                 Value::hash(crate::value::ValueMap::default())
             } else {
                 Value::real_array(Vec::new())
@@ -859,6 +837,17 @@ impl Interpreter {
         let target = if Self::renders_receiver_elements(method) && Self::holds_nested_proxy(&target)
         {
             loan_env!(self, resolve_proxies_in_value(&target))?
+        } else {
+            target
+        };
+        // A Junction argument's autothreading is decided by the receiver's
+        // candidates, so a Proxy receiver is FETCHed first (once, as the read
+        // below would): `$p.w(1|2)` on a Proxy whose value declares
+        // `multi method w(Junction $j)` binds the junction whole, as in Rakudo.
+        let target = if args.iter().any(Value::is_junction_value)
+            && Self::proxy_receiver_fetches(&target, method)
+        {
+            self.auto_fetch_proxy(&target)?
         } else {
             target
         };
@@ -992,23 +981,8 @@ impl Interpreter {
         // Auto-FETCH Proxy containers for reads, including `.WHAT`: type
         // introspection describes the fetched value, not the Proxy container.
         // Skip auto-FETCH for Proxy subclass attribute access and decontainerized proxies
-        let target = if !target.is_lazy_match_value()
-            && let ValueView::Proxy {
-                subclass,
-                decontainerized,
-                ..
-            } = target.view()
-            && !decontainerized
-            && !vm_receiver_classify::answers_without_fetch(method)
-        {
-            let has_subclass_attr = if let Some((_, attrs)) = subclass {
-                attrs.as_map().contains_key(method)
-            } else {
-                false
-            };
-            if has_subclass_attr {
-                target
-            } else {
+        let target = if Self::proxy_receiver_fetches(&target, method) {
+            {
                 let mut fetched = self.auto_fetch_proxy(&target)?;
                 // What the Proxy FETCHed may itself hold Proxy elements (an
                 // array built with `@bound[$n++] := proxy`): a renderer reads
@@ -1092,7 +1066,15 @@ impl Interpreter {
             if !matches!(method, "elems" | "hyper" | "race") && ll.lazy_pipe.is_none() {
                 *self.env_mut() = saved_env;
             }
-            ll.reified_value(items)
+            let reified = ll.reified_value(items);
+            // The Seq guard's nested read ran on the unforced list, before
+            // its elements existed: a `.map` stage over a gather can produce
+            // not-yet-run `.map` Seqs (`(gather {...}).map({ (1, 2).map(...) })`),
+            // which a renderer or `.flat` would read as empty (#21996).
+            if crate::builtins::method_table::seq_touch_call::reads_nested(&reified, method) {
+                self.reify_nested_map_grep_for_read(&reified)?;
+            }
+            reified
         } else {
             target
         };
@@ -1380,7 +1362,7 @@ impl Interpreter {
                 self.dispatch.method_dispatch_pure = false;
                 let optional_receiver = (modifier == Some("?")).then(|| target.clone());
                 let call_result = if !skip_native {
-                    if matches!(method, "values" | "kv" | "pairs")
+                    if super::vm_element_producers::views_elements(method)
                         && args.is_empty()
                         && !target.is_lazy_match_value()
                         && matches!(target.view(), ValueView::Array(..))

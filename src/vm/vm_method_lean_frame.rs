@@ -97,7 +97,7 @@ pub(crate) fn lean_frame_eligible_with(
         && cc.state_locals.is_empty()
         && cc.class_decl_plans.is_empty()
         && !cc.declares_inner_routines()
-        && def.captured_env.is_none()
+        && !def.has_capture()
         // A literal definite return (`--> Nil`) names a value, so its
         // finalize reads no capture or owner scope (#18267).
         && def

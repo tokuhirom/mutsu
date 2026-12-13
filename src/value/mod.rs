@@ -752,7 +752,7 @@ mod value_async;
 pub(crate) use value_async::{UnhandledBreak, unhandled_promise_text};
 mod value_channel_taps;
 pub(crate) use buf_bytes::BufBytes;
-pub(crate) use value_channel_taps::ChannelEnd;
+pub(crate) use value_channel_taps::{ChannelEnd, TapPoll};
 pub(crate) mod value_buf;
 pub(crate) mod value_buf_repr;
 pub(crate) mod value_carray;
@@ -4786,9 +4786,6 @@ struct ChannelState {
     /// exactly one consumer -- a tap, a `receive`/`poll`, or a react `whenever`
     /// draining the queue -- never for several.
     taps: Vec<ChannelTap>,
-    /// Round-robin cursor over `taps`: which tap the next value pumped out of
-    /// the queue goes to.
-    tap_turn: usize,
     next_tap_id: u64,
     /// Drive-loop wakers to poke on every send/close/fail, so a react
     /// polling this channel wakes immediately instead of on its poll cap.
@@ -4796,12 +4793,18 @@ struct ChannelState {
 }
 
 /// One tap of a `Channel.Supply`: the emitter of the on-demand supply that
-/// tap started. Values pumped out of the channel queue for this tap are
-/// emitted on it.
+/// tap started, and the callable a send notification invokes for it
+/// (ADR-21863). Each notification makes the tap poll the queue once, on the
+/// scheduler the tap started under.
 #[derive(Debug, Clone)]
 struct ChannelTap {
     id: u64,
     emitter: Value,
+    /// Invoked (with `True`) on the notifying thread once per send, close or
+    /// fail: polls inline for a `CurrentThreadScheduler` tap, forwards to the
+    /// tap's drain worker or its scheduler's `.cue` otherwise. `None` until
+    /// the producer has built it.
+    notifier: Option<Value>,
     /// The thread whose `.tap` call attached it.
     thread: std::thread::ThreadId,
     /// Set once that `.tap` call has registered its callback

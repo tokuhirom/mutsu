@@ -257,7 +257,9 @@ pub(crate) fn lower_if_chain(
         // An explicit `else {}` with an empty body should evaluate to Nil,
         // not be indistinguishable from a missing else clause.
         if body.is_empty() {
-            body.push(Stmt::Expr(Expr::Literal(crate::value::Value::NIL)));
+            body.push(Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
+                crate::value::Value::NIL,
+            ))));
         }
         body
     } else {

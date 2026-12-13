@@ -267,7 +267,7 @@ fn apply_adverbs(subscript: Expr, adverbs: &[(String, Expr)]) -> Option<Expr> {
             adverbs
                 .iter()
                 .map(|(key, value)| Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::str(key.clone()))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(key.clone()))),
                     op: crate::token_kind::TokenKind::FatArrow,
                     right: Box::new(value.clone()),
                     form: Default::default(),

@@ -193,6 +193,10 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::IndexArgRef(..)
             | OpCode::RwArgCalleeBindsContainer(..)
             | OpCode::IndexAutovivifyLazy { .. }
+            // The terminal subscript of a bind source (`my $t := %h<a>`),
+            // whose arm is the same straight-line call. Unlisted, every loop
+            // body binding an element ran interpreted (#17874).
+            | OpCode::IndexAutovivifyLazyTerminal { .. }
             // `%h{$k}++` / `@a[$i]--`: straight-line like the prefix forms
             // listed above (the lean `%` step, else the generic increment,
             // which may run a user `.succ` and raise like any other step).
