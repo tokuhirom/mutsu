@@ -35,7 +35,7 @@ impl Interpreter {
         // example, the inline-package prepass marker contains
         // `::Exporter::exported`). They must not appear as pseudo-package
         // members when a named package's stash is assembled.
-        if key_s.starts_with("__mutsu_") {
+        if key_s.starts_with("__mutsu_") || Self::is_anon_declaration_key(key_s) {
             return None;
         }
         let is_global = Symbol::intern(package_name) == crate::symbol::wk::global_package();
@@ -128,6 +128,19 @@ impl Interpreter {
         )))
     }
 
+    /// Whether the env or `our`-store key `key` is the registry name of an
+    /// anonymous declaration: an unnamed one's `__ANON_<KIND>_<n>__` marker
+    /// (`class { }`, `role { }`), or a named `anon class Foo { }`'s
+    /// NUL-mangled site name. Rakudo installs an anonymous package nowhere,
+    /// so no stash lists it (#21636).
+    // Cost: O(|key|).
+    pub(super) fn is_anon_declaration_key(key: &str) -> bool {
+        key.contains('\u{0}')
+            || key
+                .split("::")
+                .any(crate::value::is_internal_anon_type_name)
+    }
+
     /// Whether `key` is a key of the enum `package_name` itself, or of an enum
     /// declared directly in the package `package_name`.
     // Cost: O(e * v), e = declared enums, v = their keys; only for a
@@ -151,7 +164,7 @@ impl Interpreter {
         key: &str,
         package_name: &str,
     ) -> Option<EnvStashMember> {
-        if key.starts_with("__mutsu_") {
+        if key.starts_with("__mutsu_") || Self::is_anon_declaration_key(key) {
             return None;
         }
         // A sigil-less `our constant` is a term: its stash name is the bare
