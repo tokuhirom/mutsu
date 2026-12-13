@@ -638,8 +638,9 @@ impl Walker<'_> {
                     decl_from_cell(static_decl, &cell_name, bind)
                 };
                 // A scalar's fresh container takes the static cell's custom
-                // descriptor too (ADR-20492 §5.4).
-                if sigil_of(&name).is_empty() && !bind {
+                // descriptor too (ADR-20492 §5.4), and so does a `&`
+                // variable's: it is a Scalar container in rakudo as well.
+                if matches!(sigil_of(&name), "" | "&") && !bind {
                     head = Stmt::SyntheticBlock(vec![
                         head,
                         Stmt::VarTrait {
@@ -711,7 +712,7 @@ impl Walker<'_> {
         // run made captured, the static pad's (ADR-21236).
         let aggregate_replay = body_bind && matches!(sigil_of(&name), "@" | "%");
         let copy_out = Stmt::Assign {
-            name: cell_name,
+            name: cell_name.clone(),
             expr: read_var(&name),
             op: if scalar || aggregate_user_traits || aggregate_replay {
                 crate::ast::AssignOp::Bind
@@ -719,6 +720,21 @@ impl Walker<'_> {
                 crate::ast::AssignOp::Assign
             },
             target_is_sigilless: false,
+        };
+        // A `&` variable is a Scalar container too, but a `&` bind carries
+        // the code object, not the container: the custom descriptor a user
+        // trait hooked onto the body's container is handed to the cell
+        // explicitly, for every entry's declaration to clone (#22061).
+        let copy_out = if user_traits_only && sigil_of(&name) == "&" {
+            Stmt::SyntheticBlock(vec![
+                copy_out,
+                Stmt::VarTrait {
+                    name: cell_name,
+                    op: crate::ast::VarTraitOp::CloneDescriptor { from: name.clone() },
+                },
+            ])
+        } else {
+            copy_out
         };
         (copy_in, copy_out)
     }
