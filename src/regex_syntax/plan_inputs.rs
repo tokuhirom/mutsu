@@ -171,10 +171,16 @@ mod tests {
         record(defines("b", false));
         record(defines("a", true));
         let inner_log = inner.finish();
-        assert_eq!(inner_log.questions, vec![defines("b", false), defines("a", true)]);
+        assert_eq!(
+            inner_log.questions,
+            vec![defines("b", false), defines("a", true)]
+        );
         mark_uncacheable();
         let outer_log = outer.finish();
-        assert_eq!(outer_log.questions, vec![defines("a", true), defines("b", false)]);
+        assert_eq!(
+            outer_log.questions,
+            vec![defines("a", true), defines("b", false)]
+        );
         assert!(outer_log.uncacheable);
         assert!(!inner_log.uncacheable);
     }
@@ -202,6 +208,9 @@ mod tests {
         record(defines("a", true));
         drop(RecordScope::enter());
         record(defines("b", true));
-        assert_eq!(outer.finish().questions, vec![defines("a", true), defines("b", true)]);
+        assert_eq!(
+            outer.finish().questions,
+            vec![defines("a", true), defines("b", true)]
+        );
     }
 }
