@@ -1,6 +1,6 @@
 # ADR-21236: A scope variable with a static cell takes the cell's value when it is first touched
 
-- **Status**: Accepted (2026-12-13, option A, D4 kept as a clone and recorded as a rakudo divergence; maintainer decision in the project thread)
+- **Status**: Accepted (2026-12-13, option A, D4 kept as a clone and recorded as a rakudo divergence; maintainer decision in the project thread); amendment 1 Accepted; amendment 2 Proposed (2026-12-13)
 - **Issue**: [#21236](https://github.com/tokuhirom/mutsu/issues/21236)
 - **Related**: [ADR-20690](20690-inner-scope-static-pad.md) (a BEGIN-time closure captures the
   static container; option A), [ADR-0134](0134-begin-time-prologue.md) (static cells for the inner
@@ -387,3 +387,98 @@ Two scalar shapes stay wrong after the implementation and get their own issues: 
 takes the parse-time path whose replay binds the variable in place, so it never reaches the
 lazy head) and an access in the same statement as the closure call (`say $c() + $w`), since the
 refresh runs before the statement.
+
+## Amendment 2 (2026-12-13, Proposed): an `@`/`%` binds its static cell at the first touch only once the cell has been stored into
+
+**Status of this amendment**: Proposed. It replaces the Decision of the first amendment for
+`@`/`%`, and removes rakudo divergence C23 except for the narrow case under "Remaining
+divergence". Scalars and `state` are unchanged.
+
+### What changed
+
+The first amendment described rakudo's behaviour as "clone on the first entry only, when a
+BEGIN-time closure captured the variable and the entry touched it first", and deferred it to
+#21798 because the prologue could not tell a `BEGIN` that touched the variable from one that only
+made a closure over it. Measuring more shapes on raku 2026.11 shows that the rule is neither
+about the *first* entry nor about the closure. It is about whether the **static container has
+been stored into** when an entry first touches the variable (`my $c;` ahead of each row):
+
+| # | Code | raku |
+|---|---|---|
+| R1 | `sub f { my @w; BEGIN { $c = { @w.push(5) } }; print @w.raku; @w.push(1); say @w.raku }; f(); f(); $c(); f(); f()` | `[][1] / [][1] / [5][5, 1] / [5, 1][5, 1, 1]` |
+| R2 | `sub f { my @w; BEGIN { $c = { @w.push(5) } }; $c(); print @w.raku; $c(); say @w.raku }; f() for 1..3` | `[5][5, 5] / [5, 5, 5][5, 5, 5, 5] / ...` |
+| R3 | `sub f { my @w; BEGIN { $c = { @w } }; print @w.raku; @w.push(1); say @w.raku }; f(); $c(); f(); f()` | `[][1] / [][1] / [][1]` |
+| R4 | `sub f { my @w; BEGIN { @w.elems }; @w.push(2); say @w.raku }; f() for 1..3` | `[2] / [2] / [2]` |
+| R5 | `sub f { my @w; BEGIN { @w.push(1); @w.shift }; @w.push(2); say @w.raku }; f() for 1..3` | `[2] / [2, 2] / [2, 2, 2]` |
+| R6 | `sub f { my @w; my $g = { @w.push(2) }; BEGIN { $c = { @w.push(5) } }; $g(); $c(); say @w.raku }; f() for 1..3` | `[2] / [5, 2, 5] / [5, 2, 5, 2, 5]` |
+| R7 | `sub f { my %w; BEGIN { %w<a> = 1; %w<a>:delete }; %w{rand} = 1; say %w.elems }; f() for 1..3` | `1 / 2 / 3` |
+
+- R1: two entries before the closure ever runs each get their own Array, so it is not the first
+  entry that is special. Once the closure has pushed, every later entry shares.
+- R2: the closure pushes before the first entry's first touch, so the first entry shares too.
+- R3 and R4: a closure or a `BEGIN` that only *reads* the variable never starts the sharing.
+- R5 and R7: a store followed by a removal still starts it, even though the container is empty
+  again.
+
+This is what an entry's shallow clone of the static container gives in rakudo. The clone is a
+new `Array` (or `Hash`) object, but it shares the static object's element storage once that
+storage exists, and the storage is only created by the first store. #10333's sharing
+(`my @a; BEGIN @a.push(1)`) is the same effect, so one rule covers both. The `BEGIN` body
+and a closure the `BEGIN` made are not distinguished at all. That is why the parse-time run does
+not need to record anything per variable, which was the obstacle the first amendment named.
+
+### Decision
+
+- An `@`/`%` with a static cell, no initializer, no trait and not `state` gets the lazy head of
+  §2 that scalars already have. The head declares the variable as a **fresh** container of its
+  declared type (not bound to the cell) and declares the flag `__begin_vivified_N`.
+- Its refresh runs at the first touch, at the same places as a scalar's (before the statement, or
+  at the read itself, and inside run-time closures and interpolation blocks). The refresh binds
+  the variable to the cell when the cell holds at least one element, and otherwise leaves the
+  fresh container in place: `unless FLAG { @w := @cell if @cell.elems; FLAG = True }` (`%` alike).
+  An entry that binds shares the cell from then on, so its own stores go into the cell as later
+  entries and the BEGIN-time closure see them, as in rakudo (R1's last two calls, R6).
+- The cell stays the closure's container, and a parse-time `BEGIN`'s replay still binds the cell
+  back to the container its closure captured (first amendment, kept). The refresh reads the cell
+  at run time, so it sees the stores of a closure built at parse time as well as one built by the
+  prologue. Neither path needs instrumenting.
+- An `@`/`%` with only user traits keeps its per-entry `.clone` head (#21607), and one with
+  `is default` keeps its whole declaration (#21771). Neither is in this amendment.
+- Rows D, D1, D2, D3, D4 and U of §1, the table of the first amendment, and R1–R4 and R6 above all
+  match rakudo under this rule, and so do `t/control/begin-nested-container-shared-static.t` and
+  `t/control/begin-nested-typed-container.t`. C23 in `docs/rakudo-divergences.md` is replaced by
+  the remaining divergence below.
+
+### Remaining divergence
+
+mutsu decides by "the cell holds an element now", while rakudo decides by "the static container
+has ever been stored into". The two differ only when every stored element has been removed again
+before an entry's first touch (R5, R7). There rakudo shares and mutsu gives the entry a fresh
+container. mutsu `Array`/`Hash` values carry no record of a past store, and adding one to every
+container for this case is not worth its cost. C23 is rewritten to describe that case only.
+
+### Alternatives
+
+**Track "stored into" exactly.** A flag on the cell that every store sets would also match R5 and
+R7. The stores come from the `BEGIN` body, from closures it made, and from entries that already
+share the cell, and they include ones run by a closure the parse-time loader built and ran before
+the prologue exists. Setting the flag would need either a bit on the container value itself,
+written by every mutating Array/Hash operation, or instrumenting closures the parse-time loader
+compiles. Both are large changes for two rows nobody relies on.
+
+**Keep the first amendment's rule (bind on every entry) and C23.** That is what mutsu does today.
+It gets R1's first two calls and R3/R4 wrong as well as D2 and D4, and the rule above is no
+harder to implement than the scalar head mutsu already has.
+
+### Implementation notes
+
+- `nested/lazy_vivify.rs`: `is_lazy` accepts `@`/`%` names under the conditions above. A
+  `LazyVar` records its sigil, and `refresh`/`refreshing_read` build the bind form for an
+  aggregate. `ReadRewriter` does not rewrite aggregate reads, so an aggregate statement keeps the
+  refresh before the statement. An `@`/`%` used as a value operand is rare, and a read-in-place
+  form would have to give back the container.
+- `nested.rs` `cell_access`: a lazy `@`/`%` head is `decl_from_cell` with `bind: false` and an
+  empty initializer (the declared type's fresh container), plus the flag. The lifted body keeps
+  binding the cell, and copy-out keeps binding back.
+- Tests: the rows above, and the first amendment's table, as a new `t/routines/closure` file.
+  The two `t/control` files above must keep passing.
