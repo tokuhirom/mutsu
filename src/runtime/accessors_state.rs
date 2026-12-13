@@ -360,7 +360,7 @@ impl Interpreter {
             return def
                 .routine_cell
                 .has_wrappers()
-                .then(|| self.sub_value_from_function_def((*def).clone()));
+                .then(|| self.wrapped_routine_call_target(&def));
         }
         // A multi family's chain is on its family cell, which the family's
         // dispatcher carries.
