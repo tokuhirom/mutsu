@@ -658,9 +658,17 @@ jobs:
         # with it only because the flat t/ ordering happened to run
         # something that created the directory first. Nesting t/ reshuffled
         # the order and six IO/lazy-seq files started dying at `spurt`.
+        #
+        # `-j8` on the 4-core runner, not `-j4`: the suite's wall time is
+        # dominated by files that WAIT rather than compute. Of 13,112 files
+        # (2026-12-13), the slowest 100 are 27% of the summed per-file time
+        # and are almost all supply/timer/promise tests sleeping on a clock,
+        # so at -j4 a core idles behind each of them. Measured on a 4-core box
+        # with a release binary: 214s at -j4, 152s at -j8, same results, the
+        # slowest file 10.6s against the 45s budget. The roast step keeps -j4.
         run: |
           mkdir -p tmp
-          prove -r -j4 --merge -e 'scripts/run-t-test.sh' t/
+          prove -r -j8 --merge -e 'scripts/run-t-test.sh' t/
         env:
           MUTSU_BIN: target/release/mutsu
           MUTSU_T_TIMEOUT: "45"
@@ -675,13 +683,17 @@ jobs:
         # gone. The
         # list only grows (`scripts/rakuast-frontend.sh eval-update`); a listed
         # file that fails is a regression, fixed in the same PR.
+        #
+        # JOBS=8 for the reason on the TAP step: the same t/ files, the same
+        # sleeping timer tests. Measured on a 4-core box: 214s at 4, 170s at
+        # 8, both PASS over all 11,588 listed files.
         run: |
           mkdir -p tmp
           scripts/rakuast-frontend.sh eval-check
         env:
           MUTSU_BIN: target/release/mutsu
           MUTSU_T_TIMEOUT: "45"
-          JOBS: "4"
+          JOBS: "8"
 
       - name: RakuAST .AST text ratchet
         # RakuAST C1 (#15759): the `.AST` text of a pinned sample of roast
