@@ -18,6 +18,30 @@ fn sprintf_numify_str(s: &str) -> Option<Value> {
     super::str_numeric::parse_raku_str_to_numeric(s.trim())
 }
 
+/// The count a `*` width or precision takes from its argument: the
+/// argument's numeric value truncated to an integer, a `Str` numified the
+/// way a numeric directive numifies it (`sprintf('%-*s', "2", ...)`, LogP6's
+/// `%level{length=2}`, #21639). A value that is no number counts as 0.
+// Cost: O(n), n = the length of a Str argument.
+pub(crate) fn star_count(arg: Option<&Value>) -> i64 {
+    let Some(arg) = arg else { return 0 };
+    let numeric = if arg.is_str_value() {
+        match sprintf_numify_str(&arg.to_string_value()) {
+            Some(n) => n,
+            None => return 0,
+        }
+    } else {
+        arg.deref_container()
+    };
+    match numeric.view() {
+        ValueView::Int(i) => i,
+        _ => {
+            let f = numeric.to_f64();
+            if f.is_finite() { f.trunc() as i64 } else { 0 }
+        }
+    }
+}
+
 /// Whether the lexically-active language version is 6.e or later. Several
 /// sprintf flag semantics changed in 6.e: the sign is emitted before the radix
 /// prefix (`%#x` of -256 is `-0x100`, not `0x-100`), the `+`/space flags no
@@ -104,13 +128,13 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
         let mut width = String::new();
         if pos < len && bytes[pos] == b'*' {
             pos += 1;
-            let w = match args.get(arg_index).map(Value::view) {
-                Some(ValueView::Int(i)) => i as usize,
-                Some(ValueView::Num(f)) => f as usize,
-                _ => 0,
-            };
+            let w = star_count(args.get(arg_index));
             arg_index += 1;
-            width = w.to_string();
+            // A negative `*` width left-justifies, as in C and rakudo.
+            if w < 0 && !flags.contains('-') {
+                flags.push('-');
+            }
+            width = w.unsigned_abs().to_string();
         } else {
             while pos < len && bytes[pos].is_ascii_digit() {
                 width.push(bytes[pos] as char);
@@ -125,13 +149,15 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
             has_precision = true;
             if pos < len && bytes[pos] == b'*' {
                 pos += 1;
-                let p = match args.get(arg_index).map(Value::view) {
-                    Some(ValueView::Int(i)) => i as usize,
-                    Some(ValueView::Num(f)) => f as usize,
-                    _ => 0,
-                };
+                // A negative `*` precision is refused up front
+                // (`validate_sprintf_arg_types`); here it counts as none.
+                let p = star_count(args.get(arg_index));
                 arg_index += 1;
-                precision = p.to_string();
+                if p < 0 {
+                    has_precision = false;
+                } else {
+                    precision = p.to_string();
+                }
             } else {
                 while pos < len && bytes[pos].is_ascii_digit() {
                     precision.push(bytes[pos] as char);
