@@ -36,8 +36,8 @@ impl Interpreter {
     ) -> Result<bool, RuntimeError> {
         let topic_snapshot = self.when_topic(code);
 
-        // `when 2` numifies the topic as `~~ 2` does (#16750); `when *` arrives
-        // as `Num(Inf)` and is not a literal number.
+        // `when 2` numifies the topic as `~~ 2` does (#16750); `when Inf` is
+        // not a finite literal number.
         if matcher_kind == WhenMatcherKind::Literal
             && match cond_val.view() {
                 ValueView::Int(_) | ValueView::BigInt(_) => true,
@@ -47,9 +47,10 @@ impl Interpreter {
         {
             self.numeric_literal_topic_check(&topic_snapshot)?;
         }
-        // Num(Inf) represents Whatever (*) which always matches in `when *`
-        let matches = if matches!(cond_val.view(), ValueView::Num(v) if v.is_infinite() && v.is_sign_positive())
-        {
+        // `when *` always matches. `*` is the Whatever value; a `Num` Inf
+        // (`when Inf`) is an ordinary number and smartmatches numerically:
+        // `given 25.0 { when Inf { ... } }` took the branch (Avro).
+        let matches = if matches!(cond_val.view(), ValueView::Whatever) {
             true
         } else {
             // A `for` loop keeps its topic in a local slot on the optimized

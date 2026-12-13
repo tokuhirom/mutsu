@@ -123,5 +123,6 @@ pub(crate) mod user_thread_limit;
 pub(crate) mod thread_sharing;
 pub(crate) mod topic_state;
 pub(crate) mod eval_state;
+pub(crate) mod trait_capture;
 pub(crate) mod type_state;
 mod type_state_memos;

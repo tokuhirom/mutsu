@@ -760,15 +760,15 @@ impl Interpreter {
                     self.env
                         .insert_through(var_name.to_string(), target.clone());
                 }
-                if self.trait_mod_writeback_key.is_some()
-                    && self.trait_mod_writeback_value.is_some()
+                if self.types.trait_capture.key.is_some()
+                    && self.types.trait_capture.value.is_some()
                 {
-                    self.trait_mod_writeback_value = Some(target.clone());
+                    self.types.trait_capture.value = Some(target.clone());
                 }
-                if self.trait_mod_writeback_key.is_some()
-                    && self.trait_mod_attr_writeback_value.is_some()
+                if self.types.trait_capture.key.is_some()
+                    && self.types.trait_capture.attr_value.is_some()
                 {
-                    self.trait_mod_attr_writeback_value = Some(target.clone());
+                    self.types.trait_capture.attr_value = Some(target.clone());
                 }
                 return Ok(value);
             }
@@ -786,15 +786,15 @@ impl Interpreter {
                 }
                 // See the role-attribute branch above: refresh the trait_mod
                 // writeback capture so the assignment survives past the trait.
-                if self.trait_mod_writeback_key.is_some()
-                    && self.trait_mod_writeback_value.is_some()
+                if self.types.trait_capture.key.is_some()
+                    && self.types.trait_capture.value.is_some()
                 {
-                    self.trait_mod_writeback_value = Some(new_mixin.clone());
+                    self.types.trait_capture.value = Some(new_mixin.clone());
                 }
-                if self.trait_mod_writeback_key.is_some()
-                    && self.trait_mod_attr_writeback_value.is_some()
+                if self.types.trait_capture.key.is_some()
+                    && self.types.trait_capture.attr_value.is_some()
                 {
-                    self.trait_mod_attr_writeback_value = Some(new_mixin);
+                    self.types.trait_capture.attr_value = Some(new_mixin);
                 }
                 return Ok(value);
             }

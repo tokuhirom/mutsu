@@ -93,8 +93,8 @@ impl Interpreter {
     /// Reaching the ORIGINAL CALLER's variable (several frames further up, at
     /// the `my %h is restricted = ...` declaration site) needs one more step
     /// this function cannot perform itself: it has no access to that frame's
-    /// compiled local slot. So it reuses the existing `trait_mod_writeback_key`/
-    /// `trait_mod_writeback_value` relay (`runtime::mod`) — previously armed
+    /// compiled local slot. So it reuses the existing `TraitWritebackCapture` `key`/
+    /// `value` relay (`runtime::trait_capture`) — previously armed
     /// only around a Routine's `trait_mod:<is>` dispatch
     /// (`registration_sub.rs`) — which `vm_var_trait_ops::exec_apply_var_trait_op`
     /// now also arms around the Variable-trait dispatch, and drains after the
@@ -139,11 +139,11 @@ impl Interpreter {
             let current = current.deref_container();
             let mixed = self.vm_does_values(current, role)?;
             self.set_env_with_main_alias(&var_name, mixed.clone());
-            if self.trait_mod_writeback_key.is_some() {
-                self.trait_mod_writeback_value = Some(mixed.clone());
-                // See `trait_mod_attr_writeback_value`'s doc comment.
+            if self.types.trait_capture.key.is_some() {
+                self.types.trait_capture.value = Some(mixed.clone());
+                // See `TraitWritebackCapture::attr_value`'s doc comment.
                 if Self::how_target_from_value(&mixed).is_none() {
-                    self.trait_mod_attr_writeback_value = Some(mixed.clone());
+                    self.types.trait_capture.attr_value = Some(mixed.clone());
                 }
             }
             return Ok(mixed);
@@ -156,12 +156,12 @@ impl Interpreter {
                 .class_attribute_trait_objects
                 .insert((owner, attr_name), mixed.clone());
         }
-        if self.trait_mod_writeback_key.is_some()
+        if self.types.trait_capture.key.is_some()
             && crate::value::attribute_class::is_composed_meta_object(&mixed)
         {
-            self.trait_mod_writeback_value = Some(mixed.clone());
+            self.types.trait_capture.value = Some(mixed.clone());
             if Self::how_target_from_value(&mixed).is_none() {
-                self.trait_mod_attr_writeback_value = Some(mixed.clone());
+                self.types.trait_capture.attr_value = Some(mixed.clone());
             }
         }
         Ok(mixed)

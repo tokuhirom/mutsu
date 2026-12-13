@@ -220,7 +220,9 @@ impl Compiler {
     }
 
     pub(super) fn emit_wrap_var_ref(&mut self, name: &str) {
-        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        let name_idx = self
+            .code
+            .add_constant(Value::str(self.slot_spelling(name).into_owned()));
         let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
         self.register_container_ref_capture_if_free(name);
         self.code.emit(OpCode::WrapVarRef { name_idx, slot });
@@ -276,7 +278,9 @@ impl Compiler {
     /// `is_plain_lexical_name` already; this covers the sigil-less cases
     /// `is_plain_lexical_name` cannot distinguish from a real scalar name.
     pub(super) fn emit_wrap_var_ref_arg_tag(&mut self, name: &str) {
-        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        let name_idx = self
+            .code
+            .add_constant(Value::str(self.slot_spelling(name).into_owned()));
         let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
         self.code.emit(OpCode::WrapVarRef { name_idx, slot });
     }

@@ -2,51 +2,6 @@ use super::*;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    /// Rendering (`.raku`, `.gist`) a Rakudo metarole (`Metamodel::Naming`), or
-    /// a junction of them, dies: it is an NQP-level object whose `HOW` has no
-    /// `find_method`. `Kind`'s naming relies on that to fall back to the type
-    /// name (`Kind[Junction]`).
-    // Cost: O(v), v = values of a junction target; O(1) otherwise.
-    pub(super) fn metarole_render_failure(
-        method: &str,
-        target: &Value,
-    ) -> Result<(), RuntimeError> {
-        // `NQPMu` (the bootstrap type of an unbound `my ::T $x`) has no `Mu`
-        // methods beyond the meta-object ones; the native `gist`/`raku` lanes
-        // would otherwise answer before the dispatcher's gate sees it.
-        // Tag-probed: `view()` of a lazy Match would materialize it.
-        if target.is_package_value()
-            && matches!(target.view(), ValueView::Package(name) if name == crate::sym!("NQPMu"))
-            && matches!(
-                method,
-                "raku" | "gist" | "perl" | "Str" | "say" | "put" | "print"
-            )
-        {
-            return Err(
-                crate::runtime::methods_signature_errors::make_method_not_found_error(
-                    method, "NQPMu", false,
-                ),
-            );
-        }
-        if !matches!(method, "raku" | "gist") {
-            return Ok(());
-        }
-        let is_metarole = |v: &Value| {
-            matches!(v.view(), ValueView::Package(name)
-                if crate::runtime::types::metamodel_how_roles::metarole_bare_name(name.as_str()).is_some())
-        };
-        let hit = match target.view() {
-            ValueView::Junction { values, .. } => values.iter().any(is_metarole),
-            _ => is_metarole(target),
-        };
-        if hit {
-            return Err(RuntimeError::new(
-                "Cannot find method 'find_method' on object of type NQPParametricRoleHOW",
-            ));
-        }
-        Ok(())
-    }
-
     /// Fast path for a 0-arg public attribute-accessor read on an Instance
     /// (`$obj.x`). Returns `Some(value)` to push when it handled the call, or
     /// `None` to fall through to full method dispatch.
@@ -732,8 +687,7 @@ impl Interpreter {
             return Ok(());
         }
         Self::metarole_render_failure(method, &target)?;
-        if method == "raku"
-            && crate::builtins::methods_0arg::raku_repr::raku_scalar_itemized(&target)
+        if super::vm_render_guards::renders_itemized_raku(method, &target)
             && let Some(rendered) = self.raku_repr_with_dispatch(&target)
         {
             self.stack.push(Value::str(rendered));
@@ -832,7 +786,7 @@ impl Interpreter {
                 }
             }
         {
-            let fresh = if matches!(method, "ASSIGN-KEY" | "BIND-KEY") {
+            let fresh = if crate::builtins::method_table::vivifies_as_hash(method) {
                 Value::hash(crate::value::ValueMap::default())
             } else {
                 Value::real_array(Vec::new())
@@ -1092,7 +1046,15 @@ impl Interpreter {
             if !matches!(method, "elems" | "hyper" | "race") && ll.lazy_pipe.is_none() {
                 *self.env_mut() = saved_env;
             }
-            ll.reified_value(items)
+            let reified = ll.reified_value(items);
+            // The Seq guard's nested read ran on the unforced list, before
+            // its elements existed: a `.map` stage over a gather can produce
+            // not-yet-run `.map` Seqs (`(gather {...}).map({ (1, 2).map(...) })`),
+            // which a renderer or `.flat` would read as empty (#21996).
+            if crate::builtins::method_table::seq_touch_call::reads_nested(&reified, method) {
+                self.reify_nested_map_grep_for_read(&reified)?;
+            }
+            reified
         } else {
             target
         };
@@ -1380,7 +1342,7 @@ impl Interpreter {
                 self.dispatch.method_dispatch_pure = false;
                 let optional_receiver = (modifier == Some("?")).then(|| target.clone());
                 let call_result = if !skip_native {
-                    if matches!(method, "values" | "kv" | "pairs")
+                    if super::vm_element_producers::views_elements(method)
                         && args.is_empty()
                         && !target.is_lazy_match_value()
                         && matches!(target.view(), ValueView::Array(..))

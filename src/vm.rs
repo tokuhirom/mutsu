@@ -270,6 +270,7 @@ mod vm_protocol_verdicts;
 mod vm_pseudo_method_lane;
 mod vm_push_s_lexfree;
 mod vm_receiver_classify;
+mod vm_render_guards;
 mod vm_role_default_pun;
 mod vm_row_skip;
 mod vm_scalar_index_bind;

@@ -1572,6 +1572,41 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
     // `$obj.method: ...`, including its trailing-comma and statement-modifier
     // rules (`.label: :for($id), $text, unless $hide;`, HTML::Component).
     let (r2, _) = ws(rest)?;
+    // `.fill :preserve` -- whitespace, then a colonpair: an adverb on the
+    // call (`.fill(:preserve)`), as on `$_.fill :preserve`, not the colon
+    // argument list (which read `preserve` as a bareword argument, Cairo).
+    if r2.len() < rest.len()
+        && r2.starts_with(':')
+        && !r2.starts_with("::")
+        && let Ok((after, first)) = crate::parser::primary::misc::colonpair_expr(r2)
+    {
+        let mut args = vec![first];
+        let mut r_inner = after;
+        loop {
+            let (r3, _) = ws(r_inner)?;
+            if r3.len() < r_inner.len()
+                && r3.starts_with(':')
+                && !r3.starts_with("::")
+                && let Ok((r4, arg)) = crate::parser::primary::misc::colonpair_expr(r3)
+            {
+                args.push(arg);
+                r_inner = r4;
+                continue;
+            }
+            break;
+        }
+        return Ok((
+            r_inner,
+            Expr::MethodCall {
+                target: Box::new(Expr::Var("_".to_string())),
+                name,
+                args,
+                modifier,
+                quoted: false,
+                sugar: true,
+            },
+        ));
+    }
     if r2.starts_with(':') && !r2.starts_with("::") {
         let (r_inner, args) =
             crate::parser::stmt::assign::parse_colon_args_with(r2, parse_colon_method_arg)?;

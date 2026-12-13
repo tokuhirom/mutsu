@@ -199,6 +199,37 @@ impl Interpreter {
         }
     }
 
+    /// The core `from-json` / `to-json` subs: rakudo's setting still declares
+    /// both (`core_epilogue`, `is DEPRECATED("JSON::Fast, JSON::Tiny or
+    /// JSON::Pretty from https://raku.land/")`) as thin wrappers over
+    /// `Rakudo::Internals::JSON`, so they resolve with no `use`. Each call is
+    /// recorded for the exit-time deprecation report. A `from-json` that a
+    /// module exports, or that the program declares, wins over this one by the
+    /// usual routine lookup (#21776).
+    // Cost: as `try_rakudo_internals_json_method`, plus one deprecation record.
+    pub(crate) fn builtin_core_json(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let file = self
+            .env()
+            .get("*PROGRAM-NAME")
+            .map(|v| v.deref_container().to_string_value())
+            .unwrap_or_default();
+        crate::runtime::deprecation::record_deprecation(
+            "Sub",
+            name,
+            "GLOBAL",
+            "JSON::Fast, JSON::Tiny or JSON::Pretty from https://raku.land/",
+            &file,
+            self.cur_source_line,
+        );
+        let target = Value::package(crate::symbol::Symbol::intern("Rakudo::Internals::JSON"));
+        self.try_rakudo_internals_json_method(&target, name, args)
+            .unwrap_or_else(|| Err(RuntimeError::new(format!("Unknown JSON routine '{name}'"))))
+    }
+
     /// Dispatch `Rakudo::Internals::JSON.from-json` / `.to-json`. Unlike the
     /// module-provided `to-json`/`from-json` subs, this is a core Rakudo class
     /// always available (used by e.g. OpenSSL's `%?RESOURCES` loading and
