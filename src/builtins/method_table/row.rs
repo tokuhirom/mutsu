@@ -29,6 +29,24 @@ pub(crate) type MutFn = fn(
     Named<'_>,
 ) -> Option<Result<Value, RuntimeError>>;
 
+/// The calling frame a [`Handler::Frame`] row's frame path reads (ADR-21132
+/// D1): the frame's compiled code (its locals, the block literals it owns) and
+/// the source of the call's bound argument, when the call site has one
+/// (`MY::<$x>.BIND-KEY(...)`'s `:=` source variable).
+pub(crate) struct CallFrameCtx<'a> {
+    pub(crate) code: &'a crate::opcode::CompiledCode,
+    pub(crate) bind_source: Option<&'a str>,
+}
+
+/// The frame path of a [`Handler::Frame`] row.
+pub(crate) type FrameFn = fn(
+    &mut Interpreter,
+    &CallFrameCtx<'_>,
+    &Value,
+    &[Value],
+    Named<'_>,
+) -> Option<Result<Value, RuntimeError>>;
+
 /// A built-in method's implementation.
 #[derive(Clone, Copy)]
 pub(crate) enum Handler {
@@ -71,6 +89,17 @@ pub(crate) enum Handler {
     /// [`invoke_mut`](super::invoke_mut). The debug cross-check never re-runs
     /// it, because a second run would apply the mutation twice.
     Mut(MutFn),
+    /// A frame-bound built-in (ADR-21132 D1, G1): the frame path reads the
+    /// calling frame ([`CallFrameCtx`]), which only the VM's
+    /// `CallMethod`/`CallMethodMut` ops hold, so only they run it, through
+    /// [`invoke_frame`](super::invoke_frame). Every other entry
+    /// (`call_method_with_values`, `.^find_method(...)(...)`, `."$name"()`, a
+    /// deferral) runs the second function, the frame-free **fallback**, which
+    /// is an ordinary [`Self::Interp`] handler with the same semantics minus
+    /// the frame-dependent shortcut. A parity test per row keeps the two in
+    /// step. Every entry but [`invoke_frame`](super::invoke_frame) treats the
+    /// row as an `Interp` row.
+    Frame(FrameFn, InterpFn),
 }
 
 impl Handler {
@@ -79,7 +108,10 @@ impl Handler {
     pub(crate) const fn is_pure(self) -> bool {
         !matches!(
             self,
-            Handler::Interp(_) | Handler::InterpPureFirst(..) | Handler::Mut(_)
+            Handler::Interp(_)
+                | Handler::InterpPureFirst(..)
+                | Handler::Mut(_)
+                | Handler::Frame(..)
         )
     }
 
@@ -88,7 +120,10 @@ impl Handler {
     /// half can decline.
     // Cost: O(1).
     pub(crate) const fn needs_interp(self) -> bool {
-        matches!(self, Handler::Interp(_) | Handler::InterpPureFirst(..))
+        matches!(
+            self,
+            Handler::Interp(_) | Handler::InterpPureFirst(..) | Handler::Frame(..)
+        )
     }
 
     /// Whether the handler writes through its receiver, so that only
@@ -96,6 +131,13 @@ impl Handler {
     // Cost: O(1).
     pub(crate) const fn is_mut(self) -> bool {
         matches!(self, Handler::Mut(_))
+    }
+
+    /// Whether the handler has a frame path that
+    /// [`invoke_frame`](super::invoke_frame) runs.
+    // Cost: O(1).
+    pub(crate) const fn is_frame(self) -> bool {
+        matches!(self, Handler::Frame(..))
     }
 }
 
@@ -263,6 +305,15 @@ impl RowFlags {
     /// every row of the name on the owner a `Seq` resolves it to
     /// ([`seq_lazy_ok`](super::seq_lazy_ok)).
     pub(crate) const LAZY_OK: RowFlags = RowFlags(1 << 26);
+    /// The handler iterates a `Seq` receiver with `pull-one` (`sum`, `join`,
+    /// `min`, the QuantHash and Hash coercions, ...), as Rakudo's do, rather
+    /// than reifying it as a List (`List.from-iterator`, which calls a user
+    /// iterator's own `push-all`): an iterator whose methods have side
+    /// effects can tell (#17628). The consumption step pulls the receiver one
+    /// element at a time for such a row. Like [`Self::CONSUMES`], it is set on
+    /// every row of the name on the owner a `Seq` resolves it to
+    /// ([`seq_pulls_one`](super::seq_pulls_one)).
+    pub(crate) const PULL_ONE: RowFlags = RowFlags(1 << 27);
 
     /// The flags of both.
     // Cost: O(1).

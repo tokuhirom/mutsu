@@ -152,9 +152,12 @@ impl Interpreter {
                 }
                 value.with_array_mut(|items, _kind| {
                     let data = crate::gc::Gc::make_mut(items);
-                    for (slot, new) in data.live_mut().iter_mut().zip(fetched) {
-                        *slot = new;
-                    }
+                    let mut fetched = fetched.into_iter();
+                    data.rewrite_items_raw(|_, slot| {
+                        if let Some(new) = fetched.next() {
+                            *slot = new;
+                        }
+                    });
                 });
             }
             ValueView::Hash(map) => {

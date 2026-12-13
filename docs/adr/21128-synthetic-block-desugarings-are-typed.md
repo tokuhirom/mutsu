@@ -202,3 +202,37 @@ variant:
 `split_compound_decl` rebuilds the variant it split. The same temporary tripwire as slice 3, over
 every `t/` file and the whitelisted roast, checked that no `SyntheticBlock` still held the
 destructuring layout. `synthetic-block-consumers` is 50.
+
+### 6.5 Slice 5: the list of plain declarations is `Stmt::GroupDecl`
+
+A list of plain declarations lowers to `Stmt::GroupDecl(Vec<Stmt>)`, one `VarDecl` per element,
+built only by `ast::signature_decl::group_declaration`. It is an alternative of `ast::sequence!`.
+It declares each element in the enclosing scope. As an expression it is the list of the declared
+variables. Three producers call it:
+
+- `signature_expand::signature_decl` for the bare `my ($a, @b);`;
+- the lowering of `ParsedStmt::CommaDecls` (`my $a = 1, my $b = 2`), when every item expanded to one
+  plain declaration;
+- the subscript store through inline declarations, `(my $y = 2, my $z = 3)[1] = 99`.
+
+`group_declaration` leaves an empty list, or one with any other statement, a plain sequence. The
+old reader `is_group_declaration` matched any sequence made only of `VarDecl`s. So it matched all
+three forms, and also the one-declaration wrappers that have no typed variant yet: a sigilless
+declaration, and a typed `.=` declaration. Its five consumers now go through
+`signature_decl::declared_one_by_one` / `take_declared_one_by_one`, which return the group's
+members, or the declaration such a wrapper holds:
+
+- the BEGIN-prologue partition;
+- the package-body split (`split_body_stmt`, `has_runtime_part`);
+- the expression arm of `compile_block_stmt_value`;
+- the `X`/`Z` operand in `compile_expr_meta_op`.
+
+Without the wrapper case, the partition would no longer split a typed `.=` declaration's static
+half into the prologue, where a routine compiled there captures it (#11263). The phaser flattening in
+`runtime/phasers.rs` opens a group as it opened the sequence. `split_compound_decl` hoists a whole
+group out of a statement-modifier `for` loop.
+
+A temporary check panicked on a `SyntheticBlock` that the old reader matched and that held more
+than one statement. It ran over every `t/` file and the whitelisted roast. It found the comma-list
+and subscript-store producers, which now build the variant. `synthetic-block-consumers` is 40, and
+`synthetic-block-sites` is 7.

@@ -363,7 +363,7 @@ pub(super) enum RxOp {
 
 /// A compiled pattern. A pure function of the pattern (a `<subrule>` compiles to
 /// a call carrying its atom, resolved when the call is reached, so no program is
-/// keyed by package), memoized in its `PatternDerived`.
+/// keyed by package), memoized in its `PatternEngineCaches`.
 pub(crate) struct RxProgram {
     pub(super) ops: Vec<RxOp>,
     pub(super) atoms: Vec<RegexAtom>,

@@ -21,8 +21,9 @@
 //!   e.g. an `infix:<+>` candidate or a `.Numeric` coercion: that callee
 //!   builds its own frame over the unchanged caller env, and `CALLER::` from
 //!   it reads this frame's record and slots, ADR-0035 / ADR-18393 D3.)
-//! - [`Interpreter::slot_frame_entry_ok`] (per call): the process-wide
-//!   latches the `GetLocal` fast path depends on are still clear and no
+//! - [`Interpreter::slot_frame_entry_ok`] (per call): the latches the
+//!   `GetLocal` fast path depends on are still clear for this method's own
+//!   slot names (an atomic variable elsewhere does not count) and no
 //!   `$CALLER::` alias is live, so every `GetLocal` the body runs takes the
 //!   slot-only fast path. A refusal runs the ordinary lean frame.
 //!
@@ -162,6 +163,22 @@ pub(super) fn slot_frame_body_ok(
             .all(|init| !matches!(init, LocalInit::Outer))
 }
 
+/// The atomic-name mask of `cc`'s local slots, for
+/// [`Interpreter::slot_frame_entry_ok`]. An attribute slot (`$!x`) is entered
+/// under its bare name as well, the spelling an `atomicint` attribute could be
+/// registered under.
+// Cost: O(l·m), l = local slots, m = name bytes, once per plan.
+pub(super) fn slot_frame_atomic_names(
+    cc: &CompiledCode,
+) -> crate::runtime::atomic_names::AtomicNameMask {
+    crate::runtime::atomic_names::AtomicNameMask::of(cc.locals.iter().flat_map(|name| {
+        let bare = name
+            .strip_prefix('$')
+            .and_then(|rest| rest.strip_prefix(['!', '.']));
+        std::iter::once(name.as_str()).chain(bare)
+    }))
+}
+
 /// Whether local slot `idx` of `cc` is a scalar attribute (`$!x`, `$.x`),
 /// which a slot frame reads from the receiver's attribute cell
 /// ([`Interpreter::slot_frame_attr_read`]) rather than by name.
@@ -217,8 +234,19 @@ impl Interpreter {
     /// The per-call half of the slot frame's admission (module docs).
     // Cost: O(1).
     #[inline]
-    pub(super) fn slot_frame_entry_ok(&self) -> bool {
-        crate::vm::vm_jit::local_read_unspoiled()
+    pub(super) fn slot_frame_entry_ok(
+        &self,
+        atomic_names: &crate::runtime::atomic_names::AtomicNameMask,
+    ) -> bool {
+        // The `GetLocal` fast path's latches, in the per-name form its own
+        // arm uses (`local_fast_read_name_ok`, #20949): an atomic variable is
+        // a fact of its name, so one elsewhere in the program (Cro's `cas`
+        // counters) refuses only a frame whose own slots could be it. The
+        // mask covers every local, attribute slots included, so it also
+        // stands for the attribute read below.
+        (crate::vm::vm_jit::local_read_unspoiled()
+            || (crate::vm::vm_jit::local_read_unspoiled_by_any_name()
+                && !atomic_names.any_possible()))
             && self.lexicals.var_bindings.is_empty()
             // A `return` would look a rebound `&return` up by name.
             && !crate::env::return_rebound_possible()
@@ -227,7 +255,6 @@ impl Interpreter {
             // cross-thread dirty copy or a container request first, so any
             // of those keeps the lean frame.
             && !self.rw_return_context
-            && !self.atomic_var_seen()
             && !self.shared_vars_dirty_any()
     }
 
@@ -332,9 +359,15 @@ impl Interpreter {
                 match method_def.param_defs.get(idx) {
                     Some(pd) if pd.is_invocant => invocant.clone(),
                     Some(pd) if pd.slurpy => Value::NIL,
-                    pd => args
+                    _ => args
                         .get_mut(idx - inv_offset)
-                        .map(|v| this.itemize_fast_method_arg(pd, std::mem::replace(v, Value::NIL)))
+                        .map(|v| {
+                            this.itemize_method_param(
+                                method_def,
+                                idx,
+                                std::mem::replace(v, Value::NIL),
+                            )
+                        })
                         .unwrap_or(Value::NIL),
                 }
             };

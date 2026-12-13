@@ -1863,8 +1863,15 @@ impl Interpreter {
         // (fixed) arity — extra RHS values are discarded, matching raku's
         // bound-slice semantics. See the mirror-image handling in
         // `vm_var_assign_local.rs`'s expression-context assignment.
+        //
+        // A `my @x` declaration is never such a write: it creates a fresh
+        // container even when the slot still holds an earlier same-named
+        // variable's bound slice (a `for` body's `@x := @y.sort.List`, whose
+        // List carries `@y`'s element cells, shares the slot with a later
+        // `my @x` in another block), as the `SetGlobal` twin already decides.
         if !is_bind
             && !is_rebind
+            && !is_vardecl
             && name.starts_with('@')
             && Self::is_bound_array_slice_holder(&self.locals[idx])
         {

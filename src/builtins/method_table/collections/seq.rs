@@ -82,8 +82,18 @@ pub(super) static ROWS: &[MethodRow] = &[
     narrow!("sink", sink, RowFlags::CONSUMES),
     narrow!("head", super::terminals::head_one, RowFlags::CONSUMES),
     narrow_at!("head", 1, list::head, RowFlags::CONSUMES),
-    narrow_at!("join", 0, list::join, RowFlags::CONSUMES),
-    narrow_at!("join", 1, list::join, RowFlags::CONSUMES),
+    narrow_at!(
+        "join",
+        0,
+        list::join,
+        RowFlags::CONSUMES.or(RowFlags::PULL_ONE)
+    ),
+    narrow_at!(
+        "join",
+        1,
+        list::join,
+        RowFlags::CONSUMES.or(RowFlags::PULL_ONE)
+    ),
     narrow_at!("AT-POS", 1, positional::at_pos),
     narrow_at!("EXISTS-POS", 1, positional::exists_pos),
 ];

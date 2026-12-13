@@ -23,6 +23,7 @@ mod return_type;
 mod routine_spans;
 mod sub_decl;
 mod sub_name;
+mod trait_target_value;
 mod trait_type;
 mod traits;
 

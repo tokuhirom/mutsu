@@ -560,7 +560,7 @@ impl Interpreter {
         // Tail-style dispatch: call target with caller frame and return from current frame.
         let saved_env = self.env.clone();
         let saved_line = self.cur_source_line;
-        if let Some(parent_env) = self.caller_env_stack.last().cloned() {
+        if let Some(parent_env) = self.last_caller_env().cloned() {
             self.env = parent_env;
             // Frame elimination must also apply to the line tracking: the
             // target's $?CALLER::LINE is the *eliminated* frame's callsite

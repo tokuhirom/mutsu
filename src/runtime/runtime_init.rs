@@ -228,7 +228,6 @@ impl Interpreter {
             trait_mod_writeback_key: None,
             trait_mod_writeback_value: None,
             trait_mod_attr_writeback_value: None,
-            caller_env_stack: Vec::new(),
             raku_cycle_guards: Default::default(),
             pending_local_updates: Vec::new(),
 

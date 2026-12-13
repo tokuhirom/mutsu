@@ -54,9 +54,14 @@ pub(crate) fn key(target: &Value, _args: &[Value]) -> Option<Result<Value, Runti
 }
 
 /// `Pair.value`: the live value of a `for %h -> $p` pair's entry
-/// (`hash_entry_read`), a plain clone for any other pair.
-// Cost: O(1).
+/// (`hash_entry_read`), the live weight of a mutable QuantHash's `.pairs`
+/// pair (the weight container it carries, ADR-19693; ADR-21132 D1), a plain
+/// clone for any other pair.
+// Cost: O(1) expected.
 pub(crate) fn value(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if let Some(weight) = crate::runtime::Interpreter::quanthash_weight_pair_value(target) {
+        return Some(Ok(weight));
+    }
     match target.view() {
         ValueView::Pair(_, value) | ValueView::ValuePair(_, value) => {
             Some(Ok(value.hash_entry_read()))

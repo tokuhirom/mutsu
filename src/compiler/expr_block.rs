@@ -1440,9 +1440,9 @@ impl Compiler {
             }
             // An uninitialized grouped declaration (`my ($a, $b)`) is a List
             // expression whose elements are the newly declared scalar values.
-            // Its SyntheticBlock is scopeless: the declarations remain visible
-            // in the surrounding lexical scope.
-            Stmt::SyntheticBlock(inner) if crate::ast::is_group_declaration(inner) => {
+            // It is scopeless: the declarations remain visible in the
+            // surrounding lexical scope.
+            stmt if let Some(inner) = crate::ast::signature_decl::declared_one_by_one(stmt) => {
                 let mut values = Vec::with_capacity(inner.len());
                 for stmt in inner {
                     let Stmt::VarDecl { name, .. } = stmt else {

@@ -107,6 +107,68 @@ impl Interpreter {
         Ok(item)
     }
 
+    /// Bind one iteration's item where `sink` puts it: a slot-bound
+    /// multi-parameter loop's batch (`LoopItemSink::ChunkSlots`) element by
+    /// element into the parameters' slots, anything else through
+    /// [`Interpreter::set_loop_topic`]. `names` are the parameters' names and
+    /// their slots' hidden names ([`multi_param_syms`]).
+    ///
+    /// The batch's elements are bound as the bind prefix this replaces bound
+    /// them (`for_multi_slot`): a `Proxy` fetched, a container read through,
+    /// the value itemized as a `$` store is. Each name is marked readonly, as
+    /// the prefix marked it, so a write in the body raises as before, and is
+    /// mirrored into the env while a run-time name lookup could reach it. A
+    /// batch shorter than the parameters raises rakudo's "Too few
+    /// positionals" before anything is bound.
+    // Cost: O(p), p = parameters, plus a Proxy element's FETCH.
+    pub(super) fn set_loop_item(
+        &mut self,
+        names: &[(Symbol, Symbol)],
+        topic_local: Option<usize>,
+        sink: super::vm_for_loop_body::LoopItemSink,
+        item: Value,
+    ) -> Result<(), RuntimeError> {
+        let super::vm_for_loop_body::LoopItemSink::ChunkSlots { base, count } = sink else {
+            self.set_loop_topic(topic_local, sink, item);
+            return Ok(());
+        };
+        let single;
+        let elems: &[Value] = match item.view() {
+            ValueView::Array(chunk, ..) => {
+                single = chunk;
+                single.items()
+            }
+            _ => std::slice::from_ref(&item),
+        };
+        if elems.len() < count {
+            return Err(RuntimeError::new(format!(
+                "Too few positionals passed; expected {count} arguments but got {}",
+                elems.len()
+            )));
+        }
+        let mirror = crate::opcode::reflective_name_access_possible()
+            || crate::opcode::caller_frame_read_possible();
+        for (i, elem) in elems.iter().take(count).enumerate() {
+            let value = if matches!(elem.view(), ValueView::Proxy { .. }) {
+                self.auto_fetch_proxy(elem)?
+            } else {
+                elem.clone()
+            };
+            let value = Self::itemize_scalar_store_value(value.deref_container());
+            let slot = base + i;
+            let (sym, hidden) = names[i];
+            if mirror {
+                self.env_mut().insert_sym(sym, value.clone());
+            }
+            self.locals[slot] = value;
+            // A statement-form write checks the name, an expression-form one
+            // (`do for ... { $a = 9 }`) the slot's own name.
+            self.mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::Alias);
+            self.mark_readonly_sym_with(hidden, crate::ast::ReadonlyKind::Alias);
+        }
+        Ok(())
+    }
+
     /// Set the `%`-parameter names a bind preserves a QuantHash for, without
     /// reallocating when both the old and the new list are empty (the common
     /// case, every iteration of a loop with no `%` parameter).
@@ -120,4 +182,19 @@ impl Interpreter {
             state.quanthash_bind_params = quanthash_params.to_vec();
         }
     }
+}
+
+/// The names of a slot-bound multi-parameter loop's parameters, each paired
+/// with its slot's hidden name, interned once per loop for
+/// [`Interpreter::set_loop_item`]; empty for any other loop.
+// Cost: O(p), p = parameters.
+pub(super) fn multi_param_syms(spec: &ForLoopSpec, code: &CompiledCode) -> Vec<(Symbol, Symbol)> {
+    let Some(base) = spec.multi_param_slot_base else {
+        return Vec::new();
+    };
+    spec.multi_param_names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| (Symbol::intern(name), code.locals_sym[base as usize + i]))
+        .collect()
 }

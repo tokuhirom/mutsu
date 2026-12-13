@@ -1,0 +1,79 @@
+//! The running interpreter as the regex parser's [`RegexParseHost`] (#20250).
+
+use super::Interpreter;
+use crate::regex_syntax::host::{RegexParseHost, StaticTokenPattern};
+use crate::runtime::RegexAtom;
+use crate::symbol::Symbol;
+use crate::value::{RuntimeError, Value};
+use std::borrow::Cow;
+
+impl RegexParseHost for Interpreter {
+    fn current_package_sym(&self) -> Symbol {
+        Interpreter::current_package_sym(self)
+    }
+
+    fn current_package(&self) -> String {
+        Interpreter::current_package(self)
+    }
+
+    fn defines_token(&self, name: &str) -> bool {
+        self.resolve_token_defs(name).is_some()
+    }
+
+    fn has_proto_token_in_pkg(&self, name: &str, pkg: Symbol) -> bool {
+        Interpreter::has_proto_token_in_pkg(self, name, pkg)
+    }
+
+    fn resolve_token_patterns_static_in_pkg(
+        &self,
+        name: &str,
+        pkg: Symbol,
+    ) -> Vec<StaticTokenPattern> {
+        Interpreter::resolve_token_patterns_static_in_pkg(self, name, pkg)
+    }
+
+    fn env_var(&self, name: &str) -> Option<Value> {
+        self.env.get(name).cloned()
+    }
+
+    fn regex_package_chain_var_fallback(&self, name: &str) -> Option<Value> {
+        Interpreter::regex_package_chain_var_fallback(self, name)
+    }
+
+    fn get_env_with_main_alias(&self, name: &str) -> Option<Value> {
+        Interpreter::get_env_with_main_alias(self, name)
+    }
+
+    fn with_match_time_scalars<'p>(&self, pattern: &'p str, names: Vec<String>) -> Cow<'p, str> {
+        Interpreter::with_match_time_scalars(self, pattern, names)
+    }
+
+    fn interpolate_regex_scalars(&self, pattern: &str) -> Result<String, RuntimeError> {
+        Interpreter::interpolate_regex_scalars(self, pattern)
+    }
+
+    fn regex_qq_interp_atom(
+        &self,
+        opener: char,
+        body: &str,
+        ignore_case: bool,
+    ) -> Option<RegexAtom> {
+        Interpreter::regex_qq_interp_atom(self, opener, body, ignore_case)
+    }
+
+    fn regex_value_var(&self, var_name: &str) -> Option<Value> {
+        Interpreter::regex_value_var(self, var_name)
+    }
+
+    fn regex_routine_as_regex_value(&self, value: Value) -> Value {
+        Interpreter::regex_routine_as_regex_value(self, value)
+    }
+
+    fn monkey_see_no_eval(&self) -> bool {
+        Interpreter::monkey_see_no_eval(self)
+    }
+
+    fn check_undeclared_vars_in_pattern(&self, pattern: &str) -> Option<RuntimeError> {
+        Interpreter::check_undeclared_vars_in_pattern(self, pattern)
+    }
+}

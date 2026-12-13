@@ -241,22 +241,29 @@ pub(crate) fn is_builtin_constant_term(name: &str) -> bool {
     matches!(name, "IterationEnd")
 }
 
+/// The canonical parameterized name of a sized Buf/Blob alias (`buf8` ->
+/// `Buf[uint8]`), or `None` for any other name.
+// Cost: O(1) (a match over ten short literals).
+pub(crate) fn buf_type_alias(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "blob8" => "Blob[uint8]",
+        "blob16" => "Blob[uint16]",
+        "blob32" => "Blob[uint32]",
+        "blob64" => "Blob[uint64]",
+        "buf8" => "Buf[uint8]",
+        "buf16" => "Buf[uint16]",
+        "buf32" => "Buf[uint32]",
+        "buf64" => "Buf[uint64]",
+        "utf8" => "Blob[uint8]",
+        "utf16" => "Blob[uint16]",
+        _ => return None,
+    })
+}
+
 /// Normalize Buf/Blob type aliases to canonical form.
 // Cost: O(n), n = the name's length (the copy).
 pub(crate) fn normalize_buf_type_name(name: &str) -> String {
-    match name {
-        "blob8" => "Blob[uint8]".to_string(),
-        "blob16" => "Blob[uint16]".to_string(),
-        "blob32" => "Blob[uint32]".to_string(),
-        "blob64" => "Blob[uint64]".to_string(),
-        "buf8" => "Buf[uint8]".to_string(),
-        "buf16" => "Buf[uint16]".to_string(),
-        "buf32" => "Buf[uint32]".to_string(),
-        "buf64" => "Buf[uint64]".to_string(),
-        "utf8" => "Blob[uint8]".to_string(),
-        "utf16" => "Blob[uint16]".to_string(),
-        _ => name.to_string(),
-    }
+    buf_type_alias(name).unwrap_or(name).to_string()
 }
 
 #[cfg(test)]

@@ -37,8 +37,8 @@ impl Interpreter {
         if (outer_depth == 0 && !unit) || rest.is_empty() || crate::qualified::is_qualified_str(rest) {
             return None;
         }
-        let index = self.caller_env_stack.len().checked_sub(depth)?;
-        let env = self.caller_env_stack.get(index)?;
+        let index = self.callframe_stack.len().checked_sub(depth)?;
+        let env = self.caller_env_at(index)?;
         let key = format!("{sigil}{rest}");
         let found = if unit {
             env.unit_lexical(&key)

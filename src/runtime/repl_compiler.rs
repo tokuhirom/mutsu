@@ -102,7 +102,7 @@ pub(crate) struct ReplCompilerState {
     /// unit started, which the capture diffs against.
     capture_base: Option<CaptureBase>,
     /// While `$*CTXSAVE.ctxsave` runs: the unit context it should hand back,
-    /// and the `caller_env_stack` depth the call was made from.
+    /// and the `callframe_stack` depth the call was made from.
     ctxsave_unit: Option<(usize, usize)>,
     compiler: Option<Value>,
     /// Compiler objects registered by `nqp::bindcomp` under a language other
@@ -291,7 +291,7 @@ impl Interpreter {
         // sandbox that redirects `$*OUT` to capture a chunk's output),
         // replacing whatever stale copy the outer context captured (#16947).
         // Oldest caller first, so the nearest binding of a name wins.
-        for env in self.caller_env_stack.iter().chain(std::iter::once(&self.env)) {
+        for env in self.caller_envs().chain(std::iter::once(&self.env)) {
             let dynamics = env.filtered_flat(&|key, _| key.is_dynamic_var_env_key());
             for (key, value) in dynamics.iter() {
                 unit_env.insert_sym(*key, value.clone());

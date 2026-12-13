@@ -12,6 +12,21 @@
 use super::lexical_imports::{LATE_IMPORT_MARK, LexicalImport};
 use super::*;
 
+/// Whether `value` is a routine a hook may bind by name: a Sub, or a Sub with
+/// roles mixed in. A NativeCall `is native` sub is the latter
+/// (`Sub+{NativeCall::Native[...]}`), and Compress::Bzip2::Raw hands its
+/// native subs out through `sub EXPORT`; without the mixin case they were
+/// bound only as the importer's mainline env alias, so a sub of the importing
+/// module calling one died "Unknown function" (Net::Ethereum t/12.t).
+// Cost: O(1).
+fn is_routine_value(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Sub(_) => true,
+        ValueView::Mixin(inner, _) => matches!(inner.view(), ValueView::Sub(_)),
+        _ => false,
+    }
+}
+
 impl Interpreter {
     /// Whether the importing block declares the name a `sub EXPORT` hook
     /// returned under `key` (`$x`, `@a`, `vrai`) itself, and if so keep
@@ -53,7 +68,7 @@ impl Interpreter {
         // site, so it stays an env binding.
         if (name.contains(':') && !subscript_dispatcher)
             || name == "MAIN"
-            || !matches!(value.view(), ValueView::Sub(_))
+            || !is_routine_value(value)
         {
             return false;
         }
@@ -74,7 +89,7 @@ impl Interpreter {
     /// bound as the env alias `&name`, for [`Self::unit_hook_routine`].
     // Cost: O(|name|).
     pub(crate) fn note_unit_hook_routine(&mut self, name: &str, value: &Value) {
-        if name.contains(':') || !matches!(value.view(), ValueView::Sub(_)) {
+        if name.contains(':') || !is_routine_value(value) {
             return;
         }
         let unit = self.executing_unit_sym_for_module_load();

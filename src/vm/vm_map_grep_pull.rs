@@ -675,10 +675,13 @@ impl Interpreter {
             };
             // SAFETY: as below — no other borrow of the `Gc`'s contents is
             // live; the chunk's elements were cloned out before the map ran.
-            let slots = unsafe { crate::value::gc_contents_mut(&data) }.items_raw_mut();
+            let node = unsafe { crate::value::gc_contents_mut(&data) };
+            // The mapped values are the `$_` the block left in each element
+            // container: put them back, as the element's own write did.
+            let len = node.len();
             for (i, v) in items.into_iter().enumerate() {
-                if let Some(slot) = slots.get_mut(start + i) {
-                    *slot = v;
+                if start + i < len {
+                    node.replace_elem_raw(start + i, v);
                 }
             }
             return;

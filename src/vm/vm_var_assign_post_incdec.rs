@@ -362,6 +362,17 @@ impl Interpreter {
         let container = self
             .gate_local_slot_value_at(code, slot, &name)
             .or_else(|| self.get_env_with_main_alias_sym(&name, name_sym));
+        // A user QuantHash subclass instance steps the weight in its backing
+        // storage (#21569).
+        if !is_positional
+            && let Some(inst) = container.as_ref().map(Value::deref_container)
+            && matches!(inst.view(), ValueView::Instance { .. })
+            && let Some(stepped) = self.try_baggy_subclass_incdec(&name, &inst, &idx_val, increment)
+        {
+            let (old, new_val) = stepped?;
+            self.stack.push(if return_new { new_val } else { old });
+            return Ok(());
+        }
         // A `%h`/`@a` an escaping closure captured is held in a shared
         // `ContainerCell` (ADR-0055's container lane), so every classification
         // and read below has to look THROUGH the cell -- a celled `BagHash`
@@ -659,7 +670,7 @@ impl Interpreter {
                     // only `ArrayData::initialized` is.
                     items.resize(i + 1, Self::native_fill_for_constraint(None));
                 }
-                Value::assign_element_slot(&mut items.live_mut()[i], new_val.clone());
+                items.assign_elem_through_raw(i, new_val.clone());
                 // Materialize the "all present" range before recording `i`
                 // as present, so a skipped intermediate slot from the resize
                 // above is correctly left OUT and reads as a gap via
@@ -934,7 +945,7 @@ impl Interpreter {
                                 element_constraint_incdec.as_deref(),
                             ));
                             Self::autoviv_grow(data, i + 1, fill)?;
-                            Value::assign_element_slot(&mut data.live_mut()[i], new_val.clone());
+                            data.assign_elem_through_raw(i, new_val.clone());
                             // Materialize the "all present" range before
                             // recording `i` as present, so a skipped
                             // intermediate slot from the resize above is
@@ -1180,7 +1191,7 @@ impl Interpreter {
                         // gaps read as holes (`store_element`'s rule).
                         a.mark_initialized(i);
                         Self::autoviv_grow(a, i + 1, fill)?;
-                        Value::assign_element_slot(&mut a.live_mut()[i], new_val.clone());
+                        a.assign_elem_through_raw(i, new_val.clone());
                         Ok(true)
                     } else {
                         Ok(false)

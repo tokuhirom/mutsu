@@ -115,11 +115,50 @@ impl SignatureVar {
     }
 }
 
-/// The expansion of a bare group declaration `my ($a, @b);`: plain
-/// declarations.
-pub(crate) fn is_group_declaration(inner: &[Stmt]) -> bool {
-    inner.iter().any(|s| matches!(s, Stmt::VarDecl { .. }))
-        && inner.iter().all(|s| matches!(s, Stmt::VarDecl { .. }))
+/// The list of plain declarations `decls` ([`Stmt::GroupDecl`]): the bare
+/// group declaration `my ($a, @b);`, or the comma list `my $a = 1, my $b = 2`
+/// when every item expanded to one plain declaration. The one producer of the
+/// variant. Anything else (no declaration at all, `my ()`, or an item whose
+/// expansion has more statements) stays a plain sequence.
+// Cost: O(d), d = `decls`.
+pub(crate) fn group_declaration(decls: Vec<Stmt>) -> Stmt {
+    if !decls.is_empty() && decls.iter().all(|s| matches!(s, Stmt::VarDecl { .. })) {
+        Stmt::GroupDecl(decls)
+    } else {
+        Stmt::SyntheticBlock(decls)
+    }
+}
+
+/// The plain declarations `stmt` makes one by one in the enclosing scope, as
+/// a pass that splits a declaration's static half from its run-time half, or
+/// lists the declared variables, reads them: a [`Stmt::GroupDecl`]'s members,
+/// or the declaration a one-declaration plain sequence wraps (`my T $x .= m`,
+/// `my \x = …`), which has no typed variant yet (ADR-21128).
+// Cost: O(1).
+pub(crate) fn declared_one_by_one(stmt: &Stmt) -> Option<&[Stmt]> {
+    match stmt {
+        Stmt::GroupDecl(decls) => Some(decls),
+        Stmt::SyntheticBlock(inner) if declared_one_by_one_slice(inner) => Some(inner),
+        _ => None,
+    }
+}
+
+/// [`declared_one_by_one`], taking the declarations out of `stmt` (left an
+/// empty sequence); `None`, with `stmt` untouched, when it is not such a
+/// statement.
+// Cost: O(1).
+pub(crate) fn take_declared_one_by_one(stmt: &mut Stmt) -> Option<Vec<Stmt>> {
+    match stmt {
+        Stmt::GroupDecl(decls) => Some(std::mem::take(decls)),
+        Stmt::SyntheticBlock(inner) if declared_one_by_one_slice(inner) => {
+            Some(std::mem::take(inner))
+        }
+        _ => None,
+    }
+}
+
+fn declared_one_by_one_slice(inner: &[Stmt]) -> bool {
+    matches!(inner, [Stmt::VarDecl { .. }])
 }
 
 /// The statements of the scope `stmts` makes up, with every

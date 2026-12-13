@@ -99,27 +99,23 @@ pub(crate) fn container_clone(target: &Value) -> Option<Value> {
             // shared cell (a `for ... is rw` alias, a `:=` bind) must
             // not keep aliasing the source (`my @c = @a.clone; @c[0] = 9`
             // leaves `@a` alone, as in rakudo).
-            for item in data.live_mut().iter_mut() {
+            data.rewrite_items_raw(|_, item| {
                 if item.is_container_ref() {
                     *item = item.deref_container();
                 }
-            }
+            });
             if kind == crate::value::ArrayKind::Shaped || data.shape.is_some() {
                 fn clone_rows(v: &Value) -> Value {
                     match v.view() {
                         ValueView::Array(rows, k) => {
                             let mut d = (**rows).clone();
-                            for item in d.live_mut().iter_mut() {
-                                *item = clone_rows(item);
-                            }
+                            d.rewrite_items_raw(|_, item| *item = clone_rows(item));
                             Value::array_with_kind(crate::gc::Gc::new(d), k)
                         }
                         _ => v.clone(),
                     }
                 }
-                for item in data.live_mut().iter_mut() {
-                    *item = clone_rows(item);
-                }
+                data.rewrite_items_raw(|_, item| *item = clone_rows(item));
             }
             // Itemization is a property of the CONTAINER, not of the
             // object, and `.clone` copies the object. So the clone comes

@@ -565,10 +565,11 @@ impl Interpreter {
             // matched elements were cloned out before the callback ran), and
             // `promotion_guard` excludes another thread's structural write.
             let data = unsafe { crate::value::gc_contents_mut(&items) };
-            let slots = data.items_raw_mut();
+            // A promotion to a shared cell is a slot write, not a store.
+            let len = data.len();
             for (i, v) in promoted.into_iter().enumerate() {
-                if start + i < slots.len() {
-                    slots[start + i] = v;
+                if start + i < len {
+                    data.replace_elem_raw(start + i, v);
                 }
             }
         }

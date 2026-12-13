@@ -74,13 +74,13 @@ impl Interpreter {
         target: &Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // An instance's call builds a fresh value of its type, as rakudo's
+        // `nqp::create(self)` does (`mix(...).new-from-pairs(...)`, Clifford's
+        // `self.new-from-pairs: $_` in an `is Mix` method, #21554).
         let type_name = match target.view() {
             ValueView::Package(name) => name.resolve(),
-            _ => {
-                return Err(RuntimeError::new(
-                    "new-from-pairs can only be called on a type object",
-                ));
-            }
+            ValueView::Instance { class_name, .. } => class_name.resolve(),
+            _ => crate::value::type_name::value_type_name(target).to_string(),
         };
         // Check for lazy iterables
         for arg in &args {
@@ -249,10 +249,13 @@ impl Interpreter {
                     Value::set_typed(elems, originals)
                 })
             }
-            _ => Err(RuntimeError::new(format!(
-                "new-from-pairs not supported on {}",
-                type_name
-            ))),
+            _ => match self.quanthash_subclass_new_from_pairs(&type_name, items) {
+                Some(result) => result,
+                None => Err(RuntimeError::new(format!(
+                    "new-from-pairs not supported on {}",
+                    type_name
+                ))),
+            },
         }
     }
 

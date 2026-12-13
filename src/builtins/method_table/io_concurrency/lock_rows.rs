@@ -8,7 +8,7 @@
 //! snapshot of the attributes, so a method that blocks (`lock`, `wait`) or runs
 //! user code (`protect`) holds no lock on them.
 
-use crate::builtins::method_table::{Handler, MethodRow, Named, RowFlags};
+use crate::builtins::method_table::{CallFrameCtx, Handler, MethodRow, Named, RowFlags};
 use crate::runtime::Interpreter;
 use crate::value::{AttrMap, RuntimeError, Value, ValueView};
 
@@ -36,16 +36,25 @@ const BLOCK_ARGS: RowFlags = RowFlags::SLURPY
     .or(RowFlags::ANY_ARGS)
     .or(RowFlags::OBJECT_ARGS);
 
+/// `protect`: [`BLOCK_ARGS`], and the type object reaches the handler, which
+/// refuses it with the `X::Multi::NoMatch` of the multi's other candidates.
+const PROTECT: RowFlags = BLOCK_ARGS.or(RowFlags::TYPE_OBJECT_OK);
+
 pub(super) static ROWS: &[MethodRow] = &[
-    row!("Lock", "protect", Handler::Interp(protect), BLOCK_ARGS),
+    row!(
+        "Lock",
+        "protect",
+        Handler::Frame(protect_in_frame, protect),
+        PROTECT
+    ),
     row!("Lock", "lock", Handler::Interp(lock)),
     row!("Lock", "unlock", Handler::Interp(unlock)),
     row!("Lock", "condition", Handler::Narrow(condition)),
     row!(
         "Lock::Async",
         "protect",
-        Handler::Interp(protect),
-        BLOCK_ARGS
+        Handler::Frame(protect_in_frame, protect),
+        PROTECT
     ),
     row!("Lock::Async", "lock", Handler::Interp(lock)),
     row!("Lock::Async", "unlock", Handler::Interp(unlock)),
@@ -74,9 +83,33 @@ fn attrs(target: &Value) -> Option<AttrMap> {
     }
 }
 
+// The frame path (ADR-21132 D1): a block literal of the calling frame runs
+// inline, reading and writing the frame's locals in place; any other block is
+// called as the closure it is, as by the fallback (`exec_protect_block_inline`
+// makes that choice). The inline run is an optimisation, so the two paths
+// answer alike (`t/concurrency/thread-lock/lock-protect-frame-row-parity.t`).
+// Cost: O(1) plus the wait for the lock and the block's own cost.
+fn protect_in_frame(
+    interp: &mut Interpreter,
+    ctx: &CallFrameCtx<'_>,
+    target: &Value,
+    args: &[Value],
+    _: Named<'_>,
+) -> Answer {
+    let code = ctx.code;
+    Some(interp.lock_protect_with(target, args, |interp, block| {
+        match interp.try_exec_simple_shared_protect_block(code, block)? {
+            Some(value) => Ok(value),
+            None => interp.exec_protect_block_inline(code, block),
+        }
+    }))
+}
+
+// The fallback: every entry without a frame (`call_method_with_values`,
+// `.^find_method('protect')(...)`, `."$name"()`).
 // Cost: O(1) plus the wait for the lock and the block's own cost.
 fn protect(interp: &mut Interpreter, target: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    Some(interp.lock_protect(&attrs(target)?, args))
+    Some(interp.lock_protect_with(target, args, Interpreter::call_protect_block))
 }
 
 // Cost: O(1) plus the wait for the lock.

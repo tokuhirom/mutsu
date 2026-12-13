@@ -370,4 +370,46 @@ impl Interpreter {
             .insert_through(target_name.to_string(), updated_instance.clone());
         updated_instance
     }
+
+    /// `$b<k>++` / `$b<k>--` (and the prefix forms) on an instance of a user
+    /// `is BagHash`/`is MixHash`/`is SetHash` subclass: read the weight from
+    /// the backing `__baggy_data__` and write the stepped weight back through
+    /// the same store an element assignment uses (#21569). Answers the old
+    /// and the new weight, or `None` when `target` keeps no QuantHash storage.
+    // Cost: O(1) average, one weight read and one in-place weight write.
+    pub(crate) fn try_baggy_subclass_incdec(
+        &mut self,
+        target_name: &str,
+        target: &Value,
+        key: &Value,
+        increment: bool,
+    ) -> Option<Result<(Value, Value), RuntimeError>> {
+        let old = match self.try_baggy_storage_delegate_mut(
+            target_name,
+            target,
+            "__mutsu_container_at_key",
+            std::slice::from_ref(key),
+        )? {
+            Ok(v) => v.deref_container(),
+            Err(e) => return Some(Err(e)),
+        };
+        let effective =
+            Self::normalize_incdec_source(if old.is_nil() { Value::int(0) } else { old });
+        let stepped = if increment {
+            self.increment_value_smart(&effective)
+        } else {
+            self.decrement_value_smart(&effective)
+        };
+        let new_val = match stepped {
+            Ok(v) => v,
+            Err(e) => return Some(Err(e)),
+        };
+        let stored = self.try_baggy_storage_delegate_mut(
+            target_name,
+            target,
+            "__mutsu_container_assign_key",
+            &[key.clone(), new_val.clone()],
+        )?;
+        Some(stored.map(|_| (effective, new_val)))
+    }
 }

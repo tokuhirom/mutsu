@@ -165,7 +165,17 @@ impl<'ast> Visit<'ast> for Finder {
             kind: PhaserKind::Begin,
             body,
         } = expr
-            && is_replay(body)
+            && (is_replay(body)
+                // Nor did a module's that ran at its parse with an effect
+                // the entry cannot record, which keeps its replay beside
+                // the body (ADR-21056 A2).
+                || matches!(
+                    body.as_slice(),
+                    [Stmt::BeginRanAtParse {
+                        replay: Some(_),
+                        ..
+                    }]
+                ))
         {
             return;
         }

@@ -970,3 +970,22 @@ The undeclared-routine check still gives up on a unit with a top-level
 `use`. Trusting a loaded `use`'s imports there needs the imported terms
 too (constants, enum values), which `Stmt::Use::imports` does not carry
 (#21406).
+
+### 7.27 Plan A.3, types: a loaded `use` registers the loaded unit's types (2026-12-13)
+
+The scan's type names now wait like its routines (`DeferredScan`): a `use`
+the parse loaded registers the types the loaded facts name
+(`LoadedFacts::types`, from `loaded_type_names`), and the scan's names only
+when no load answers. The measurement over the `t/` files that `use` a
+non-core module found 5555 distinct scan-only type pairs, almost all
+`EXPORT` stash names, dependency types and lexical `my class` names the
+loaded unit rightly omits.
+
+One real gap was found and closed: a qualified declaration whose head names
+a package that exists outside the module (`class X::Imported::Boom` inside
+`unit module M`, `X` being CORE's) is installed into that package by rakudo,
+so the importer writes `X::Imported::Boom`. The loaded facts now name that
+form too (`names_outer_package`: CORE's `X`/`CX`, or a global type). The
+run-time half, `X::Imported` existing as a package after the load, is
+#21572. The scan's remaining families (variables, enum values, terms,
+declarators) are still registered from the scan.

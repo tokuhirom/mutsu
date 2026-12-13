@@ -256,6 +256,7 @@ mod vm_ctor_early_lane;
 mod vm_ctor_lane;
 mod vm_ctor_site_front;
 mod vm_eqv_instances;
+mod vm_frame_row;
 mod vm_instance_method_front;
 mod vm_istype_branch;
 mod vm_lazy_named_args;
@@ -371,6 +372,8 @@ mod vm_infix_shape;
 pub(crate) mod vm_jit;
 #[cfg(feature = "jit")]
 mod vm_jit_bareword_step;
+#[cfg(feature = "jit")]
+mod vm_jit_call_count;
 #[cfg(feature = "jit")]
 mod vm_jit_compile;
 #[cfg(feature = "jit")]
@@ -646,10 +649,12 @@ mod vm_rw_param_rebind;
 mod vm_scalar_incdec;
 pub(crate) mod vm_scalar_param_bind;
 mod vm_scope_ops;
+mod vm_seq_str_reify;
 mod vm_set_arith_ops;
 mod vm_set_ops;
 mod vm_sigilless_aggregate_store;
 mod vm_sink_call;
+mod vm_sink_decont_seq;
 mod vm_sink_lazy_pipe;
 mod vm_sink_pop_op;
 pub(crate) mod vm_smart_match;

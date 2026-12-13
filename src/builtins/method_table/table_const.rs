@@ -601,6 +601,19 @@ const fn mro_early_names() -> [bool; U] {
     out
 }
 
+/// Per name, whether some row of it is a [`Handler::Frame`](super::Handler::Frame) row.
+const fn frame_names() -> [bool; U] {
+    let mut out = [false; U];
+    let mut id = 0;
+    while id < N {
+        if ROWS[id].handler.is_frame() {
+            out[ROW_NAME[id] as usize] = true;
+        }
+        id += 1;
+    }
+    out
+}
+
 /// The number of resolved `(receiver, name, arity)` entries.
 const M: usize = REGISTERED.len;
 
@@ -628,6 +641,8 @@ pub(super) static MUT_ARITIES: [u8; U] = mut_arities();
 pub(super) static PREEMPTIVE_MU_ARITIES: [u8; U] = preemptive_arities("Mu");
 /// The names whose late rows the by-name cascade walks for first.
 pub(super) static MRO_EARLY_NAMES: [bool; U] = mro_early_names();
+/// The names some [`Handler::Frame`](super::Handler::Frame) row has.
+pub(super) static FRAME_NAMES: [bool; U] = frame_names();
 /// Per name, one bit per [`DispatchShape`] some registered row answers on an instance.
 pub(super) static SHAPES: [u128; U] = REGISTERED.shapes;
 /// The same bits for a type object receiver.

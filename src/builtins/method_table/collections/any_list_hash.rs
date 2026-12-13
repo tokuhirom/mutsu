@@ -14,7 +14,7 @@ pub(super) static ROWS: &[MethodRow] = &[MethodRow {
     name: "hash",
     arity: 0,
     handler: Handler::Narrow(hash),
-    flags: RowFlags::TYPE_OBJECT_OK,
+    flags: RowFlags::TYPE_OBJECT_OK.or(RowFlags::PULL_ONE),
     named: &[],
 }];
 

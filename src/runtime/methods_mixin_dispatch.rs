@@ -304,6 +304,16 @@ impl Interpreter {
             return Some(self.call_sub_value(added, call_args));
         }
 
+        // A role mixed into a type object (`(Int but R).Str`) leaves a type
+        // object: `""` with the warning, naming the composed type rather than
+        // the wrapped one a delegation would name (#20654).
+        if matches!(method, "Str" | "Stringy")
+            && args.is_empty()
+            && let Some(name) = self.mixed_type_object_str_warn_name(target)
+        {
+            return Some(self.warn_type_object_string_context(&name, false));
+        }
+
         // An allomorph's row that binds its own arguments, given one the guard
         // step declined (`<1e0>.words(<1>)`): the row, on the part it reads
         // (ADR-11276 §9.101), before the delegation to the number below.

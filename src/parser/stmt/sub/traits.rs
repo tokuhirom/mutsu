@@ -313,6 +313,10 @@ pub(crate) fn parse_sub_traits_upto(
                     // replaces an earlier one, as in rakudo.
                     let paren_content = &before_parens[1..before_parens.len() - r.len() - 1];
                     let ref_op = paren_content.trim().to_string();
+                    // A term naming the routine (`is tighter(T)`) names it by
+                    // the value it computes at parse time (#21262).
+                    let ref_op = super::trait_target_value::evaluated_precedence_target(&ref_op)
+                        .unwrap_or(ref_op);
                     source_argument = Some(TraitArgument::Operator(ref_op.clone()));
                     precedence_trait = Some((trait_name.to_string(), ref_op));
                 } else if trait_name == "assoc" {

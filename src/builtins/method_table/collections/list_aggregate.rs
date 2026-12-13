@@ -19,12 +19,12 @@ macro_rules! rows {
 }
 
 pub(super) static ANY_ROWS: &[MethodRow] = rows!["Any":
-    "min" => min [RowFlags::CONSUMES],
-    "max" => max [RowFlags::CONSUMES],
+    "min" => min [RowFlags::CONSUMES.or(RowFlags::PULL_ONE)],
+    "max" => max [RowFlags::CONSUMES.or(RowFlags::PULL_ONE)],
     "minpairs" => minpairs,
     "maxpairs" => maxpairs,
-    "minmax" => minmax [RowFlags::CONSUMES],
-    "sum" => sum [RowFlags::CONSUMES],
+    "minmax" => minmax [RowFlags::CONSUMES.or(RowFlags::PULL_ONE)],
+    "sum" => sum [RowFlags::CONSUMES.or(RowFlags::PULL_ONE)],
 ];
 
 pub(super) static LIST_ROWS: &[MethodRow] = rows!["List":
