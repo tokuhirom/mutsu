@@ -380,7 +380,7 @@ pub(crate) fn module_decl(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("module", input).ok_or_else(|| PError::expected("module declaration"))?;
     let (rest, (name, name_span, is_anon)) = super::package_syntax::package_name_or_anon(
         rest,
-        crate::parser::primary::next_anon_module_name,
+        crate::anon_names::next_anon_module_name,
     )?;
     let (rest, traits) = parse_declarator_traits(rest)?;
     let (rest, _) = ws(rest)?;

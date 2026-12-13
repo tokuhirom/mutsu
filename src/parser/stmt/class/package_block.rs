@@ -19,7 +19,7 @@ pub(crate) fn package_decl_with_scope(input: &str, is_my: bool) -> PResult<'_, S
     let rest = keyword("package", input).ok_or_else(|| PError::expected("package declaration"))?;
     let (rest, (name, name_span, _)) = super::package_syntax::package_name_or_anon(
         rest,
-        crate::parser::primary::next_anon_package_name,
+        crate::anon_names::next_anon_package_name,
     )?;
     let (rest, adverbs) = parse_declarator_traits(rest)?;
     let (rest, _) = ws(rest)?;

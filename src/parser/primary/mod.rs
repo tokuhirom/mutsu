@@ -13,7 +13,6 @@ pub(crate) use misc::{
     mark_anon_package_stmt, next_anon_class_name, next_anon_grammar_name, next_anon_role_name,
     prepend_does_header,
 };
-pub(crate) use misc::{next_anon_module_name, next_anon_package_name};
 pub(in crate::parser) mod fragment_attempts;
 mod hexfloat;
 mod number;
