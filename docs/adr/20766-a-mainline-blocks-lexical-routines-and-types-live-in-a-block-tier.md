@@ -171,3 +171,25 @@ registry entry or tier.**
 - Whether `our`-scoped declarations in a block (`class K` inside `{ }`) need
   anything: they are package members visible to every routine in rakudo, so
   this ADR leaves them as they are.
+
+## 7. Implementation
+
+1. **Closed routines (§2 step 3).** A mainline block's own routine that is
+   *closed* needs no capture of the block, so it needs no tier either: the
+   compiler (`src/compiler/block_lexical_routines.rs`) makes it a frame
+   lexical of the block, as ADR-0113 does in a routine body. It registers
+   nothing; the block's call sites, and those of closures and routines
+   declared in the block, dispatch through the chunk's lexical routine table.
+   Because the unit shares one chunk across its blocks, the table is keyed
+   by constant index (`CompiledCode::block_lexical_routines`): each block's
+   calls get a constant of their own, so two blocks declaring the same `h`,
+   and the unit's own `h`, never meet. A routine is closed when its body
+   names no free variable, holds no `state`/`once`/cached/flip-flop state, is
+   not a `multi`, has one declaration in the block, and the block neither
+   reads `&h` nor runs `EVAL`. Every other block routine keeps the registry
+   form until step 2 lands, and so do types.
+2. **Remaining.** Types (`my class`/`my role`/`my grammar`, then
+   `my enum`/`my subset`/`my constant`), and routines that are not closed,
+   need the block tier and the unconditional capture of §2 steps 2 and 4,
+   with Red's whole-suite measurement.
+
