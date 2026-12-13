@@ -54,20 +54,26 @@ pub(crate) fn return_stmt(input: &str) -> PResult<'_, Stmt> {
             if is_stmt_modifier_keyword(after_close) {
                 return parse_statement_modifier(
                     after_close,
-                    Stmt::Return(Expr::Literal(Value::NIL)),
+                    Stmt::Return(Expr::Literal(crate::ast::Literal::NIL)),
                 );
             }
             let (after_close, _) = opt_char(after_close, ';');
-            return Ok((after_close, Stmt::Return(Expr::Literal(Value::NIL))));
+            return Ok((
+                after_close,
+                Stmt::Return(Expr::Literal(crate::ast::Literal::NIL)),
+            ));
         }
     }
     let (rest, _) = ws(rest)?;
     if is_stmt_modifier_keyword(rest) {
-        return parse_statement_modifier(rest, Stmt::Return(Expr::Literal(Value::NIL)));
+        return parse_statement_modifier(
+            rest,
+            Stmt::Return(Expr::Literal(crate::ast::Literal::NIL)),
+        );
     }
     if rest.starts_with(';') || rest.is_empty() || rest.starts_with('}') {
         let (rest, _) = opt_char(rest, ';');
-        return Ok((rest, Stmt::Return(Expr::Literal(Value::NIL))));
+        return Ok((rest, Stmt::Return(Expr::Literal(crate::ast::Literal::NIL))));
     }
     // Parse the return value at a precedence that stops before the loose
     // word-logicals (`and`/`or`/`andthen`/...): they are looser than `return`, so
@@ -240,7 +246,10 @@ pub(crate) fn goto_stmt(input: &str) -> PResult<'_, Stmt> {
     let (rest, _) = ws1(rest)?;
     // Bare identifier labels are treated as label names, not variable lookups.
     if let Ok((r, label)) = ident(rest) {
-        return parse_statement_modifier(r, Stmt::Goto(Expr::Literal(Value::str(label))));
+        return parse_statement_modifier(
+            r,
+            Stmt::Goto(Expr::Literal(crate::ast::Literal::str(label))),
+        );
     }
     let (rest, expr) = expression(rest)?;
     parse_statement_modifier(rest, Stmt::Goto(expr))
@@ -354,8 +363,10 @@ pub(crate) fn die_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = {
         let (r, _) = ws(rest)?;
         if crate::parser::expr::starts_with_loose_word_logical(r) {
-            let (r, _dead) =
-                crate::parser::expr::word_logical_tail_pub(r, Expr::Literal(Value::NIL))?;
+            let (r, _dead) = crate::parser::expr::word_logical_tail_pub(
+                r,
+                Expr::Literal(crate::ast::Literal::NIL),
+            )?;
             r
         } else {
             rest
@@ -573,7 +584,10 @@ pub(crate) fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
         && let Stmt::Expr(e) = &body[0]
         && let Some(v) = fold_compile_time_version(e)
     {
-        return Ok((rest, Stmt::Expr(Expr::Literal(v))));
+        return Ok((
+            rest,
+            Stmt::Expr(Expr::Literal(crate::ast::Literal::from(v))),
+        ));
     }
     // A unit-level `BEGIN` may run now, as on rakudo (ADR-17558 slice 5).
     let mut ran_left = None;
@@ -1126,7 +1140,7 @@ pub(crate) fn known_call_stmt(input: &str) -> PResult<'_, Stmt> {
     if is_test_assertion_callable(&name) {
         args.push(crate::ast::CallArg::Named {
             name: "__mutsu_test_callsite_line".to_string(),
-            value: Some(Expr::Literal(Value::int(
+            value: Some(Expr::Literal(crate::ast::Literal::int(
                 crate::parser::primary::current_line_number(input),
             ))),
             form: Default::default(),

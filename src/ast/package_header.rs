@@ -12,7 +12,6 @@
 
 use super::{Expr, Stmt};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 const SET_META: &str = "__MUTSU_SET_META__";
 const EXPORT_TYPE: &str = "__MUTSU_EXPORT_TYPE__";
@@ -52,8 +51,8 @@ pub(crate) fn meta_setter(type_name: &str, key: &str, value: Expr) -> Stmt {
     Stmt::Expr(Expr::Call {
         name: Symbol::intern(SET_META),
         args: vec![
-            Expr::Literal(Value::str(type_name.to_string())),
-            Expr::Literal(Value::str(key.to_string())),
+            Expr::Literal(crate::ast::Literal::str(type_name.to_string())),
+            Expr::Literal(crate::ast::Literal::str(key.to_string())),
             value,
         ],
         listop: false,
@@ -63,9 +62,11 @@ pub(crate) fn meta_setter(type_name: &str, key: &str, value: Expr) -> Stmt {
 /// The `__MUTSU_EXPORT_TYPE__(type, tags...)` statement of an exported type.
 // Cost: O(|name| + t), t = tags.
 pub(crate) fn export_registration(type_name: &str, tags: &[String]) -> Stmt {
-    let mut args = vec![Expr::Literal(Value::str(type_name.to_string()))];
+    let mut args = vec![Expr::Literal(crate::ast::Literal::str(
+        type_name.to_string(),
+    ))];
     for tag in tags {
-        args.push(Expr::Literal(Value::str(tag.clone())));
+        args.push(Expr::Literal(crate::ast::Literal::str(tag.clone())));
     }
     Stmt::Expr(Expr::Call {
         name: Symbol::intern(EXPORT_TYPE),

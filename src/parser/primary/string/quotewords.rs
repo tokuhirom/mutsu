@@ -195,7 +195,7 @@ pub(crate) fn quotewords_spelled_parts(
             parts.push(QuoteWordsPart::Text(if interpolates {
                 crate::parser::interpolate_qq_content(&content[from..to]).ok()?
             } else {
-                Expr::Literal(crate::value::Value::str(content[from..to].to_string()))
+                Expr::Literal(crate::ast::Literal::str(content[from..to].to_string()))
             }));
         }
         Some(())

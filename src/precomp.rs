@@ -209,7 +209,8 @@ pub(crate) fn interpreter_version() -> String {
     // 98: `CompiledFunction` gained `keeps_returned_proxy` (#21684).
     // 99: `CompiledCode` gained `block_lexical_routines` (ADR-20766).
     // 100: `Stmt` gained `MethodAssignGroup` (ADR-21128 slice 7).
-    const CACHE_FORMAT_VERSION: u32 = 100;
+    // 101: `CompiledClassDeclPlan` gained `in_nested_scope` (#22010).
+    const CACHE_FORMAT_VERSION: u32 = 101;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -696,8 +697,8 @@ mod tests {
     #[test]
     fn roundtrip_simple_ast() {
         let stmts = vec![
-            Stmt::Say(vec![Expr::Literal(Value::int(42))]),
-            Stmt::Expr(Expr::Literal(Value::str("hello".to_string()))),
+            Stmt::Say(vec![Expr::Literal(crate::ast::Literal::int(42))]),
+            Stmt::Expr(Expr::Literal(crate::ast::Literal::str("hello".to_string()))),
         ];
 
         // Create a temporary source file
@@ -731,7 +732,9 @@ mod tests {
         // Callers that already read the source pass it in; the content-hash
         // check must accept the same bytes and reject different ones without
         // consulting the file.
-        let stmts = vec![Stmt::Say(vec![Expr::Literal(Value::int(1))])];
+        let stmts = vec![Stmt::Say(vec![Expr::Literal(crate::ast::Literal::from(
+            Value::int(1),
+        ))])];
 
         let dir = tempdir("memhash");
         let source = dir.join("test-mem.rakumod");
@@ -753,7 +756,9 @@ mod tests {
 
     #[test]
     fn cache_invalidated_on_mtime_change() {
-        let stmts = vec![Stmt::Say(vec![Expr::Literal(Value::int(1))])];
+        let stmts = vec![Stmt::Say(vec![Expr::Literal(crate::ast::Literal::from(
+            Value::int(1),
+        ))])];
 
         let dir = tempdir("mtime");
         let source = dir.join("test2.rakumod");
@@ -836,7 +841,9 @@ mod tests {
         // interpreter_version() (as happens when the binary is rebuilt with
         // different parse/injection logic) must be rejected even when the
         // source file is byte-for-byte unchanged.
-        let stmts = vec![Stmt::Say(vec![Expr::Literal(Value::int(7))])];
+        let stmts = vec![Stmt::Say(vec![Expr::Literal(crate::ast::Literal::from(
+            Value::int(7),
+        ))])];
 
         let dir = tempdir("version");
         let source = dir.join("test3.rakumod");
@@ -876,7 +883,9 @@ mod tests {
     fn parse_effects_survive_the_round_trip() {
         // The whole point of the entry: a hit must be able to replay what the
         // skipped parse would have left in the parser's thread-locals.
-        let stmts = vec![Stmt::Say(vec![Expr::Literal(Value::int(1))])];
+        let stmts = vec![Stmt::Say(vec![Expr::Literal(crate::ast::Literal::from(
+            Value::int(1),
+        ))])];
         let effects = ParseEffects {
             language_version: "6.e".to_string(),
             warnings: vec!["Potential difficulties:\n    Duplicate 'is export' trait".to_string()],
@@ -916,7 +925,9 @@ mod tests {
         // The cache file name is only a 64-bit hash of the path, so an entry has
         // to be able to prove it belongs to the file being loaded rather than
         // being trusted because it sits at the expected name.
-        let stmts = vec![Stmt::Say(vec![Expr::Literal(Value::int(3))])];
+        let stmts = vec![Stmt::Say(vec![Expr::Literal(crate::ast::Literal::from(
+            Value::int(3),
+        ))])];
 
         let dir = tempdir("identity");
         let source = dir.join("identity.rakumod");
@@ -968,7 +979,9 @@ mod tests {
         // clean `None` that `.ok()?` reads as. The temp file is unique per
         // process now; this pins the second half of the fix, that an entry which
         // is corrupt for any other reason still only costs a reparse.
-        let stmts = vec![Stmt::Say(vec![Expr::Literal(Value::int(11))])];
+        let stmts = vec![Stmt::Say(vec![Expr::Literal(crate::ast::Literal::from(
+            Value::int(11),
+        ))])];
 
         let dir = tempdir("corrupt");
         let source = dir.join("corrupt.rakumod");

@@ -856,7 +856,7 @@ impl Interpreter {
         let name = name_val.to_string_value();
         self.materialize_pending_for_indirect(&name);
         self.stack
-            .push(loan_env!(self, resolve_indirect_type_name(&name)));
+            .push(loan_env!(self, resolve_source_indirect_type_name(&name)));
     }
 
     /// A qualified constraint written relative to the enclosing package

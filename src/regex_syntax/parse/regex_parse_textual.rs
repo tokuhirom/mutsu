@@ -12,7 +12,7 @@ impl RegexParser<'_> {
     /// Try to parse an inline scope modifier from the remaining source after ':'.
     /// Returns `Some(remaining)` if a modifier was recognized (and flags updated),
     /// or `None` if no modifier matched.
-    pub(super) fn try_parse_inline_modifier<'a>(
+    pub(crate) fn try_parse_inline_modifier<'a>(
         remaining: &'a str,
         ratchet: &mut bool,
         ignore_case: &mut bool,
@@ -56,7 +56,10 @@ impl RegexParser<'_> {
             let Some(after) = rest
                 .strip_prefix(long)
                 .filter(|after| is_word_boundary(after))
-                .or_else(|| rest.strip_prefix(short).filter(|after| is_word_boundary(after)))
+                .or_else(|| {
+                    rest.strip_prefix(short)
+                        .filter(|after| is_word_boundary(after))
+                })
             else {
                 continue;
             };
@@ -91,7 +94,7 @@ impl RegexParser<'_> {
     /// is a mark-exact level for its whole body, every `|` branch included
     /// (#18847).
     // Cost: O(m), m = the length of the body's leading modifiers.
-    pub(super) fn group_opens_mark_exact(body: &str) -> bool {
+    pub(crate) fn group_opens_mark_exact(body: &str) -> bool {
         let (mut ratchet, mut ignore_case, mut ignore_mark, mut sigspace) =
             (false, false, true, false);
         let mut rest = body.trim_start();
@@ -128,7 +131,7 @@ impl RegexParser<'_> {
     /// answered conservatively (any `{` counts), so a malformed pattern can
     /// never hide a code block behind a stray quote.
     // Cost: O(n), n = pattern length.
-    pub(super) fn has_code_brace(s: &str) -> bool {
+    pub(crate) fn has_code_brace(s: &str) -> bool {
         let chars: Vec<char> = s.chars().collect();
         let mut i = 0usize;
         let (mut in_squote, mut in_dquote, mut in_class) = (false, false, false);
@@ -184,7 +187,7 @@ impl RegexParser<'_> {
 
     /// Check if a regex pattern string contains dangerous code that could
     /// be used for injection attacks. Returns true if the pattern is dangerous.
-    pub(super) fn contains_dangerous_regex_code(pattern: &str) -> bool {
+    pub(crate) fn contains_dangerous_regex_code(pattern: &str) -> bool {
         let s = pattern.trim();
         // Check for nested assertions: <$var>, <@var> inside a reinterpreted string
         if s.contains("<$") || s.contains("<@") {
@@ -244,7 +247,7 @@ impl RegexParser<'_> {
             }
         }
         // Check for named rule with parens containing code: <alpha(...)>
-        if super::regex_ltm_split::contains_named_rule_call_with_args(s) {
+        if crate::regex_syntax::ltm_split::contains_named_rule_call_with_args(s) {
             return true;
         }
         // Check for :my variable declaration
@@ -263,7 +266,7 @@ impl RegexParser<'_> {
     /// position, i.e. before the first `=` that is not a `=>` fat arrow.
     /// A long name on the RHS (`<dt=Foo::Bar::rule>`) is a legal aliased
     /// call to a fully-qualified subrule and must NOT be flagged.
-    pub(super) fn contains_longname_alias(pattern: &str) -> bool {
+    pub(crate) fn contains_longname_alias(pattern: &str) -> bool {
         let s = pattern.trim();
         let bytes = s.as_bytes();
         let mut i = 0;
@@ -289,7 +292,7 @@ impl RegexParser<'_> {
     /// candidate reference such as `<value:sym<number>>` or
     /// `<value:<number>>` is the one additional valid continuation: the
     /// variant name is enclosed in its own angle brackets.
-    pub(super) fn check_subrule_name_tail(name: &str) -> Option<RuntimeError> {
+    pub(crate) fn check_subrule_name_tail(name: &str) -> Option<RuntimeError> {
         let proto_variant = name.find('<').is_some_and(|open| {
             name.ends_with('>') && (name[..open].ends_with(":sym") || name[..open].ends_with(':'))
         });
@@ -329,7 +332,7 @@ impl RegexParser<'_> {
     }
 
     /// Create an X::Syntax::Regex::Alias::LongName error.
-    pub(super) fn make_longname_alias_error() -> RuntimeError {
+    pub(crate) fn make_longname_alias_error() -> RuntimeError {
         let msg = "Can't use a long name as a regex alias";
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("message".to_string(), Value::str(msg.to_string()));
@@ -341,7 +344,7 @@ impl RegexParser<'_> {
 
     /// The `X::SecurityPolicy::Eval` a prohibited regex interpolation throws,
     /// with rakudo's payload; its message is the class's own.
-    pub(super) fn make_security_policy_error() -> RuntimeError {
+    pub(crate) fn make_security_policy_error() -> RuntimeError {
         let mut attrs = std::collections::HashMap::new();
         attrs.insert(
             "payload".to_string(),

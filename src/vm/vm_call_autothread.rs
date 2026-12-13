@@ -30,9 +30,10 @@ impl Interpreter {
         name: &str,
         args: &[Value],
         arg_sources: &Option<Vec<Option<String>>>,
-        call_has_named: bool,
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Option<Value>, RuntimeError> {
+        let call_has_named = site.arg_kinds.named;
         // Skip auto-threading for internal functions and junction constructors
         if name.starts_with("__mutsu_")
             || Self::core_candidate_takes_junction(name)
@@ -189,8 +190,8 @@ impl Interpreter {
                 name,
                 &threaded_args,
                 arg_sources,
-                call_has_named,
                 compiled_fns,
+                site,
             )? {
                 results.push(recursive_result);
             } else {
@@ -206,6 +207,7 @@ impl Interpreter {
                     call_me_override,
                     compiled_fns,
                     None,
+                    site,
                 )?;
                 results.push(result);
             }
@@ -618,6 +620,24 @@ impl Interpreter {
                             std::option::Option::None => junction_indices,
                         }
                     }
+                    // A role-mixed value (`$v but role { multi method m(Junction $j) }`)
+                    // binds by the candidates its composed roles declare, as
+                    // a class instance binds by its class's.
+                    ValueView::Mixin(_, mixins) => {
+                        let roles: Vec<String> = mixins
+                            .keys()
+                            .filter_map(|k| k.strip_prefix("__mutsu_role__"))
+                            .map(str::to_string)
+                            .collect();
+                        let mut indices = junction_indices;
+                        self.retain_indices_no_owner_candidate_takes_whole(
+                            &roles,
+                            method,
+                            args,
+                            &mut indices,
+                        );
+                        indices
+                    }
                     _ => junction_indices,
                 }
             }
@@ -702,9 +722,30 @@ impl Interpreter {
         if indices.is_empty() {
             return;
         }
+        let owners: Vec<String> = self
+            .class_mro(class_name)
+            .iter()
+            .map(|cn| cn.resolve())
+            .collect();
+        self.retain_indices_no_owner_candidate_takes_whole(&owners, method, args, indices);
+    }
+
+    /// [`Self::retain_indices_no_candidate_takes_whole`] over an explicit list
+    /// of method owners (a class's MRO, or the roles a mixin composes).
+    /// Cost: O(o * c * p), o = owners, c = candidates, p = parameters.
+    fn retain_indices_no_owner_candidate_takes_whole(
+        &mut self,
+        owners: &[String],
+        method: &str,
+        args: &[Value],
+        indices: &mut Vec<usize>,
+    ) {
+        if indices.is_empty() {
+            return;
+        }
         let bare = method.strip_prefix('!').unwrap_or(method);
         let mut overloads = Vec::new();
-        for cn in self.class_mro(class_name).iter() {
+        for cn in owners {
             if let Some(found) = self
                 .registry()
                 .get_method_overloads_with_role_fallback(cn.as_str(), bare)

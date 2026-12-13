@@ -127,7 +127,7 @@ impl Interpreter {
                 let mut body = vec![crate::ast::Stmt::VarDecl { marks: Default::default(),
                     anonymous: false,
                     name: "self".to_string(),
-                    expr: crate::ast::Expr::Literal(outer_self),
+                    expr: crate::ast::Expr::Literal(crate::ast::Literal::from(outer_self)),
                     type_constraint: None,
                     is_state: false,
                     is_our: false,

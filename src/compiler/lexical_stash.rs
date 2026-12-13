@@ -213,7 +213,9 @@ impl Compiler {
         }
         self.compile_expr(&Expr::Index {
             target: Box::new(Expr::PseudoStash("MY::".to_string())),
-            index: Box::new(Expr::Literal(Value::str(format!("{sigil}{bare}")))),
+            index: Box::new(Expr::Literal(crate::ast::Literal::str(format!(
+                "{sigil}{bare}"
+            )))),
             is_positional: false,
             spelling: Default::default(),
         });
@@ -381,7 +383,7 @@ impl Compiler {
         }
         self.compile_expr(&Expr::Index {
             target: Box::new(Expr::PseudoStash(format!("{prefix}::"))),
-            index: Box::new(Expr::Literal(Value::str(last.to_string()))),
+            index: Box::new(Expr::Literal(crate::ast::Literal::str(last.to_string()))),
             is_positional: false,
             spelling: Default::default(),
         });
@@ -392,7 +394,7 @@ impl Compiler {
     /// routine), or Nil.
     // Cost: one keyed pseudo-stash read.
     pub(crate) fn emit_core_stash_read(&mut self, key: &str) {
-        self.compile_subscript_index(&Expr::Literal(Value::str(key.to_string())));
+        self.compile_subscript_index(&Expr::Literal(crate::ast::Literal::str(key.to_string())));
         let name_idx = self.code.add_constant(Value::str("CORE::".to_string()));
         self.code.emit(OpCode::GetPseudoStashKeyed(name_idx));
     }

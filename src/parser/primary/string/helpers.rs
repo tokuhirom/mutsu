@@ -315,8 +315,8 @@ pub(crate) fn process_q_escapes(content: &str, delim: char) -> String {
 /// of a literal, so it is not read as a utf8-c8 synthetic (ADR-17800). The
 /// escapes therefore push the raw codepoint.
 // Cost: O(n), n = bytes of `s` (no copy for ASCII or text without the marker).
-pub(crate) fn literal_str(s: impl Into<String>) -> Value {
-    Value::str(crate::grapheme_break::escape_literal_marker_owned(
+pub(crate) fn literal_str(s: impl Into<String>) -> crate::ast::Literal {
+    crate::ast::Literal::str(crate::grapheme_break::escape_literal_marker_owned(
         crate::ucd::normalize::nfc(s.into()),
     ))
 }

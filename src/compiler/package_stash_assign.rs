@@ -51,7 +51,7 @@ impl Compiler {
             {
                 self.compile_expr(&Expr::Call {
                     name: Symbol::intern("die"),
-                    args: vec![Expr::Literal(Value::str(
+                    args: vec![Expr::Literal(crate::ast::Literal::str(
                         "Cannot assign to an immutable value".to_string(),
                     ))],
                     listop: false,

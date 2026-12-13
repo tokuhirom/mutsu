@@ -3613,15 +3613,7 @@ impl Compiler {
         // `my`; see `CompiledCode::routine_scoped_free`. A unit's mainline
         // compiled under a loader routine's frame is no such routine (#18017).
         sub.routine_scoped_names
-            .extend(self.routine_scoped_names.iter().cloned());
-        if (self.is_routine || self.lexically_in_routine) && !self.is_mainline {
-            sub.routine_scoped_names
-                .extend(self.local_map.keys().cloned());
-            for frame in self.local_scopes.iter() {
-                sub.routine_scoped_names
-                    .extend(frame.all_declared_names().cloned());
-            }
-        }
+            .extend(self.routine_scoped_names_here().cloned());
         sub.class_body_static_code_vars
             .extend(self.class_body_static_code_vars.iter().cloned());
         sub.class_body_our_code_vars
@@ -3676,6 +3668,24 @@ impl Compiler {
             .extend(self.use_declared_names.iter().cloned());
         sub.lexical_types_in_scope
             .extend(self.lexical_types_in_scope.iter().cloned());
+    }
+
+    /// The names the routines around code nested here declare: what the
+    /// routines further out declare, and, when this code is itself a routine
+    /// (or inside one), its own locals and the scopes open around the site.
+    // Cost: O(n), n = the names returned.
+    pub(crate) fn routine_scoped_names_here(&self) -> impl Iterator<Item = &String> {
+        let own = (self.is_routine || self.lexically_in_routine) && !self.is_mainline;
+        let own_scopes = own.then(|| {
+            self.local_map.keys().chain(
+                self.local_scopes
+                    .iter()
+                    .flat_map(|frame| frame.all_declared_names()),
+            )
+        });
+        self.routine_scoped_names
+            .iter()
+            .chain(own_scopes.into_iter().flatten())
     }
 
     /// Fill `CompiledCode::routine_scoped_free`: the free variables of the
@@ -5043,7 +5053,7 @@ impl Compiler {
                     )
                 };
                 let msg = Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::str(format!(
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(format!(
                         "Too few positionals passed; {}",
                         expected
                     )))),
@@ -5055,7 +5065,9 @@ impl Compiler {
                     cond: Expr::Binary {
                         left: Box::new(chunk_elems()),
                         op: crate::token_kind::TokenKind::Lt,
-                        right: Box::new(Expr::Literal(Value::int(required_arity as i64))),
+                        right: Box::new(Expr::Literal(crate::ast::Literal::int(
+                            required_arity as i64,
+                        ))),
                         form: Default::default(),
                     },
                     then_branch: vec![Stmt::Die(msg)],
@@ -5094,7 +5106,9 @@ impl Compiler {
                         target: Box::new(Expr::MethodCall {
                             target: Box::new(chunk_var()),
                             name: Symbol::intern("skip"),
-                            args: vec![Expr::Literal(Value::int(positional_slot as i64))],
+                            args: vec![Expr::Literal(crate::ast::Literal::int(
+                                positional_slot as i64,
+                            ))],
                             modifier: None,
                             quoted: false,
                             sugar: false,
@@ -5119,7 +5133,7 @@ impl Compiler {
             // present but undefined element is still bound, matching Raku.
             let element_expr = Expr::Index {
                 target: Box::new(chunk_var()),
-                index: Box::new(Expr::Literal(Value::int(slot as i64))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::int(slot as i64))),
                 is_positional: false,
                 spelling: Default::default(),
             };
@@ -5128,9 +5142,9 @@ impl Compiler {
             // short, like an unpassed optional in a routine call.
             let missing_expr = match params_def.get(i) {
                 Some(d) if d.default.is_some() => Some(d.default.clone().unwrap()),
-                Some(d) if d.optional_marker => Some(Expr::Literal(
+                Some(d) if d.optional_marker => Some(Expr::Literal(crate::ast::Literal::from(
                     crate::runtime::Interpreter::missing_optional_param_value(d),
-                )),
+                ))),
                 _ => None,
             };
             let has_fallback = missing_expr.is_some();
@@ -5139,7 +5153,7 @@ impl Compiler {
                     cond: Box::new(Expr::Binary {
                         left: Box::new(chunk_elems()),
                         op: crate::token_kind::TokenKind::Gt,
-                        right: Box::new(Expr::Literal(Value::int(slot as i64))),
+                        right: Box::new(Expr::Literal(crate::ast::Literal::int(slot as i64))),
                         form: Default::default(),
                     }),
                     then_expr: Box::new(element_expr),
@@ -6435,7 +6449,7 @@ impl Compiler {
                     // Compile so the body's final statement leaves its value on the
                     // stack, then move it onto the ENTER-result stack.
                     if body.is_empty() {
-                        self.compile_expr(&Expr::Literal(Value::NIL));
+                        self.compile_expr(&Expr::Literal(crate::ast::Literal::NIL));
                     } else {
                         for (j, inner) in body.iter().enumerate() {
                             if j == body.len() - 1 {
@@ -6445,7 +6459,9 @@ impl Compiler {
                                     }
                                     _ => {
                                         self.compile_stmt(inner);
-                                        self.compile_expr(&Expr::Literal(Value::TRUE));
+                                        self.compile_expr(&Expr::Literal(
+                                            crate::ast::Literal::TRUE,
+                                        ));
                                     }
                                 }
                             } else {

@@ -2076,13 +2076,6 @@ pub struct Interpreter {
     /// declared native variable); bit `16 + i` marks it as written as a
     /// literal, which is boxed for dispatch ([`LITERAL_MASK_SHIFT`]).
     pub(crate) literal_native_args: u32,
-    /// The CURRENT call site's `OpCode::CallFunc::static_arg_types`, published
-    /// by `exec_call_func_op` and restored when that call returns. The callee's
-    /// binder TAKES it (resetting it to `false`, so a call its body makes
-    /// through any other route never inherits it) and reports a binding
-    /// failure as the compile-time `X::TypeCheck::Argument` only when it was
-    /// set (#10640; see `Interpreter::enhance_binding_error`).
-    pub(crate) static_call_args: StaticCallSite,
     /// The callsite line a pending test assertion should report, set by every
     /// call dispatch and cleared by `exec_nqp_op`.
     ///
@@ -3134,7 +3127,9 @@ mod tests {
             name: Symbol::intern("__protect_test__"),
             params: crate::value::empty_params(),
             param_defs: crate::value::empty_param_defs(),
-            body: std::sync::Arc::new(vec![Stmt::Expr(Expr::Literal(Value::int(0)))]),
+            body: std::sync::Arc::new(vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
+                Value::int(0),
+            )))]),
             is_rw: false,
             is_raw: false,
             env,

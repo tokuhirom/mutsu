@@ -6,7 +6,6 @@ use crate::parser::expr::expression;
 use crate::parser::helpers::{skip_balanced_parens, ws, ws1};
 use crate::parser::parse_result::{PError, PResult};
 use crate::parser::stmt::{keyword, qualified_ident};
-use crate::value::Value;
 
 #[derive(Default)]
 pub(crate) struct PackageTraits {
@@ -36,7 +35,7 @@ pub(crate) fn parse_package_is_traits(input: &str) -> PResult<'_, PackageTraits>
             let (after, words) = crate::parser::helpers::parse_trait_angle_arg(after_name)?;
             (
                 after,
-                Some(Expr::Literal(Value::str(words.clone()))),
+                Some(Expr::Literal(crate::ast::Literal::str(words.clone()))),
                 Some(TraitArgument::Words(words)),
             )
         } else if let Some(inner) = after_name.strip_prefix('(') {

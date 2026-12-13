@@ -8,6 +8,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         (fn_package_sym, fn_name_sym): (Symbol, Symbol),
         activation: Option<&crate::env::Env>,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         // ADR-0100: refuse the call while there is still stack left to raise
         // with, so deep recursion becomes a catchable exception instead of a
@@ -20,6 +21,7 @@ impl Interpreter {
                 compiled_fns,
                 (fn_package_sym, fn_name_sym),
                 activation,
+                site,
             )
         );
         // Slice 6.3 step 2: signal env_dirty *precisely* (like
@@ -287,6 +289,7 @@ impl Interpreter {
                     *self.env_mut() = frame.saved_env;
                     return Err(self.enhance_binding_error_at_site(
                         e,
+                        site,
                         cf.package_sym(),
                         fn_name,
                         &cf.param_defs,
@@ -299,7 +302,6 @@ impl Interpreter {
         self.finish_call_capture(&args);
         // The binding is done: the call site's `static_arg_types` must not
         // reach a call the body makes through a route that publishes none.
-        self.static_call_args = crate::runtime::StaticCallSite::default();
         self.prepare_definite_return_slot(return_spec.as_deref());
 
         // Raku: $! is scoped per routine — fresh Nil on entry.

@@ -60,7 +60,7 @@ pub(crate) fn class_literal(input: &str) -> PResult<'_, Expr> {
                 &after_bracket[end + 1..],
                 Expr::Index {
                     target: Box::new(Expr::PseudoStash("::".to_string())),
-                    index: Box::new(Expr::Literal(Value::str(symbol.to_string()))),
+                    index: Box::new(Expr::Literal(crate::ast::Literal::str(symbol.to_string()))),
                     is_positional: false,
                     spelling: Default::default(),
                 },
@@ -175,11 +175,11 @@ pub(crate) fn class_literal(input: &str) -> PResult<'_, Expr> {
                 Expr::Binary {
                     left: Box::new(prev),
                     op: crate::token_kind::TokenKind::Tilde,
-                    right: Box::new(Expr::Literal(Value::str("::".to_string()))),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::str("::".to_string()))),
                     form: Default::default(),
                 }
             } else {
-                Expr::Literal(Value::str(format!("{}::", full_name)))
+                Expr::Literal(crate::ast::Literal::str(format!("{}::", full_name)))
             };
             dynamic_expr = Some(Expr::Binary {
                 left: Box::new(base),
@@ -191,11 +191,14 @@ pub(crate) fn class_literal(input: &str) -> PResult<'_, Expr> {
         } else if let Ok((r2, part)) = crate::parser::stmt::ident_pub(r2) {
             if let Some(ref mut dyn_expr) = dynamic_expr {
                 // Append static segment to the dynamic expression
-                let old = std::mem::replace(dyn_expr, Expr::Literal(Value::NIL));
+                let old = std::mem::replace(dyn_expr, Expr::Literal(crate::ast::Literal::NIL));
                 *dyn_expr = Expr::Binary {
                     left: Box::new(old),
                     op: crate::token_kind::TokenKind::Tilde,
-                    right: Box::new(Expr::Literal(Value::str(format!("::{}", part)))),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::str(format!(
+                        "::{}",
+                        part
+                    )))),
                     form: Default::default(),
                 };
             } else {
@@ -244,7 +247,9 @@ pub(crate) fn class_literal(input: &str) -> PResult<'_, Expr> {
     {
         return Ok((
             r,
-            Expr::IndirectTypeLookup(Box::new(Expr::Literal(Value::str(full_name)))),
+            Expr::IndirectTypeLookup(Box::new(Expr::Literal(crate::ast::Literal::from(
+                Value::str(full_name),
+            )))),
         ));
     }
     // `::Array`, `::Int:D`: RakuAST keeps the leading `::` as the name's
@@ -348,7 +353,7 @@ fn shadowable_term(expr: Expr, kw: &'static str) -> Expr {
         Expr::Literal(value) if crate::parser::stmt::simple::term_keywords_shadowable() => {
             Expr::ShadowableTermKeyword {
                 name: Symbol::intern(kw),
-                value,
+                value: value.into_value(),
             }
         }
         other => other,
@@ -447,7 +452,7 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
         if trimmed.starts_with("=>") && !trimmed.starts_with("==>") {
             return Err(PError::expected("not a pair key"));
         }
-        Ok((rest, Expr::Literal(val)))
+        Ok((rest, Expr::Literal(crate::ast::Literal::from(val))))
     };
 
     // The five CORE term keywords are ordinary lexical bindings in Raku, not
@@ -474,7 +479,9 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
     if input.starts_with('\u{2205}') {
         return Ok((
             &input['\u{2205}'.len_utf8()..],
-            Expr::Literal(Value::set(std::collections::HashSet::new())),
+            Expr::Literal(crate::ast::Literal::from(Value::set(
+                std::collections::HashSet::new(),
+            ))),
         ));
     }
     if let Ok(r) = try_kw("Inf", Value::num(f64::INFINITY)) {
@@ -484,7 +491,7 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
     if input.starts_with('\u{221E}') {
         return Ok((
             &input['\u{221E}'.len_utf8()..],
-            Expr::Literal(Value::num(f64::INFINITY)),
+            Expr::Literal(crate::ast::Literal::num(f64::INFINITY)),
         ));
     }
     if let Ok(r) = try_kw("-Inf", Value::num(f64::NEG_INFINITY)) {

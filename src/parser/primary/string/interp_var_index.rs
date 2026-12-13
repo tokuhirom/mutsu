@@ -89,7 +89,7 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
         let parse_one = |s: &str| -> Expr {
             let s = s.trim();
             if let Ok(n) = s.parse::<i64>() {
-                Expr::Literal(Value::int(n))
+                Expr::Literal(crate::ast::Literal::int(n))
             } else if let Ok((_, expr)) = crate::parser::expr::expression(s) {
                 expr
             } else {

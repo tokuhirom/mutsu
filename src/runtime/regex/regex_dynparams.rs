@@ -148,7 +148,7 @@ pub(crate) fn resolve_rule_routine_reads(body: &mut [crate::ast::Stmt], package:
             }
             _ => continue,
         };
-        *v = rewritten;
+        *v = crate::ast::Literal::from(rewritten);
     }
 }
 

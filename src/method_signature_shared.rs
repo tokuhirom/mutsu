@@ -67,8 +67,8 @@ pub(crate) fn placeholder_scope_error(kind: &str, placeholder: &str) -> Value {
 /// completely unchanged, since the method is still fully registered and
 /// dispatchable, it just always dies when called.
 pub(crate) fn direct_positional_placeholder_die_body() -> Vec<Stmt> {
-    vec![Stmt::Die(Expr::Literal(placeholder_scope_error(
-        "block", "@_",
+    vec![Stmt::Die(Expr::Literal(crate::ast::Literal::from(
+        placeholder_scope_error("block", "@_"),
     )))]
 }
 

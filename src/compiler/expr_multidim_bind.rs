@@ -13,7 +13,7 @@ impl Compiler {
             Expr::ArrayLiteral(items) => items
                 .iter()
                 .map(|item| match item {
-                    Expr::Literal(value) => Some(value.clone()),
+                    Expr::Literal(value) => Some(value.value().clone()),
                     _ => None,
                 })
                 .collect::<Option<Vec<_>>>(),

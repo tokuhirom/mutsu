@@ -326,17 +326,17 @@ impl Interpreter {
     /// tap (`SupplierEmitAction::ChannelSend`): the value is queued, never
     /// emitted behind the queue's back, and then the pump hands it to a tap of
     /// the channel's Supplies if one is ready -- those taps are consumers of the
-    /// queue like `receive` (see `native_methods::channel_supply`). The
+    /// queue like `receive`, notified to poll on their scheduler (see
+    /// `native_methods::channel_supply`). The
     /// forwarding tap used to queue it only, so
     /// `$supplier.Supply.Channel.Supply.tap(...)` (Cro's WebSocket handler
     /// feed) never saw a value emitted after the tap.
     // Cost: O(v * t), v = values the pump moves, t = the channel's attached taps.
     pub(crate) fn channel_send_value(&mut self, ch: &SharedChannel, value: Value) {
         ch.send(value);
-        // A tap callback that dies does not fail the sender (see
-        // `pump_channel_taps`); only completing a tap can error, and that
-        // happens on close, not here.
-        let _ = self.pump_channel_taps(ch);
+        // Each ready tap of the channel's Supplies polls once, on its own
+        // scheduler (ADR-21863); a tap callback never fails the sender.
+        self.notify_channel_taps(ch);
     }
 
     /// `Channel.send`: queue `value`; X::Channel::SendOnClosed on a closed
@@ -380,7 +380,7 @@ impl Interpreter {
             Some(reason) => ch.fail(Self::as_exception_value(reason)),
             None => ch.close(),
         }
-        self.pump_channel_taps(ch)?;
+        self.notify_channel_taps(ch);
         Ok(Value::NIL)
     }
 

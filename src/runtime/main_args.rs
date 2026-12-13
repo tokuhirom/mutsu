@@ -627,6 +627,7 @@ impl Interpreter {
             &name,
             args.clone(),
             &CompiledFns::default(),
+            &crate::runtime::call_site::CallSite::none(),
         ) {
             Some(result) => result,
             None => self.call_routine_def(candidate, args),

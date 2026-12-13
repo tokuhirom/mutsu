@@ -503,7 +503,7 @@ impl Interpreter {
                 }
             } else {
                 self.materialize_pending_for_indirect(&name);
-                loan_env!(self, resolve_indirect_type_name(&name))
+                loan_env!(self, resolve_source_indirect_type_name(&name))
             };
             self.stack.push(val);
             return;

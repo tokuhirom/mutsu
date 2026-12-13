@@ -997,6 +997,15 @@ impl Interpreter {
         } else {
             target
         };
+        // A Junction argument's autothreading is decided by the receiver's
+        // candidates: a Proxy receiver is FETCHed first, as on `CallMethod`.
+        let target = if args.iter().any(Value::is_junction_value)
+            && Self::proxy_receiver_fetches(&target, method)
+        {
+            self.auto_fetch_proxy(&target)?
+        } else {
+            target
+        };
         // The dispatch protocol steps (junction autothreading, `Failure`,
         // `Nil`) run before any method is chosen (ADR-21132 D2) -- and before
         // the plain-method lane and the accessor read, which would otherwise

@@ -86,9 +86,13 @@ fn no_container(operand: Expr, is_temp: bool) -> Stmt {
         target: Box::new(Expr::BareWord("X::Localizer::NoContainer".to_string())),
         name: crate::symbol::Symbol::intern("new"),
         args: vec![Expr::Binary {
-            left: Box::new(Expr::Literal(crate::value::Value::str_from("localizer"))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::from(
+                crate::value::Value::str_from("localizer"),
+            ))),
             op: crate::token_kind::TokenKind::FatArrow,
-            right: Box::new(Expr::Literal(crate::value::Value::str_from(localizer))),
+            right: Box::new(Expr::Literal(crate::ast::Literal::from(
+                crate::value::Value::str_from(localizer),
+            ))),
             form: Default::default(),
         }],
         modifier: None,
