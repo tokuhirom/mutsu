@@ -502,6 +502,9 @@ impl Interpreter {
     /// on a later read (#9158). A no-op for every other value.
     // Cost: one callback call per source element up to the `needed`-th
     // element produced.
+    // Inlined guard: every boolification asks, and anything but a Seq answers
+    // with one tag probe instead of a call.
+    #[inline]
     pub(crate) fn reify_map_grep_prefix(
         &mut self,
         value: &Value,
@@ -510,6 +513,15 @@ impl Interpreter {
         if !value.is_seq_value() {
             return Ok(());
         }
+        self.reify_map_grep_prefix_seq(value, needed)
+    }
+
+    #[inline(never)]
+    fn reify_map_grep_prefix_seq(
+        &mut self,
+        value: &Value,
+        needed: usize,
+    ) -> Result<(), RuntimeError> {
         if let ValueView::Seq(body) = value.view()
             && body.is_gather_source()
         {
