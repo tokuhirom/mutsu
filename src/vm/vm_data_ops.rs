@@ -146,7 +146,7 @@ impl Interpreter {
                 // declared constraint onto that promoted cell; other callers
                 // of `capture_var_cell_inner` (notably raw lvalue returns)
                 // have different mutability semantics and must not inherit it.
-                self.register_container_cell_constraint_for_name(&cell, &source_name);
+                self.register_slot_cell_constraint(code, slot_hint, &cell, &source_name);
                 elems.push(cell);
                 continue;
             }
@@ -198,6 +198,8 @@ impl Interpreter {
                     Self::extend_with_slip_items(&mut elems, &mut lazy_slots, &items);
                 }
                 ValueView::Array(_, kind) if kind.is_itemized() => elems.push(val),
+                // An item-view Seq (`$s.item`, ADR-21448 D3) is one element too.
+                ValueView::Seq(body) if body.view().is_item() => elems.push(val),
                 // Scalar-wrapped values (.item / $()) are never flattened.
                 ValueView::Scalar(_) => elems.push(val),
                 // Set/Bag/Mix are Iterable but NOT Positional, so they do not

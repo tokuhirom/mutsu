@@ -1,0 +1,1 @@
+`IO::Pipe.native-descriptor` on a `run :out` / `:err` pipe now answers the OS descriptor of the pipe's read end instead of dying with "No native method", so a caller can poll it itself (the epoll dist adds it to an epoll set). A `run :in` pipe dies with rakudo's "This pipe does not have an associated native descriptor".

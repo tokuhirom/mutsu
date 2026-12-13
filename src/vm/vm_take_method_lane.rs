@@ -38,7 +38,7 @@ impl Interpreter {
             || modifier_idx.is_some()
             || quoted
             || arg_sources_idx.is_some()
-            || self.accessor_ref_pending
+            || self.accessor_ref().get()
             || self.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {

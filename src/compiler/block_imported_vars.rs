@@ -50,6 +50,11 @@ impl Compiler {
             if !listed.contains(&key.as_str()) {
                 continue;
             }
+            if let Some(term) = key.strip_prefix('\\') {
+                self.imported_terms.insert(term.to_string());
+            } else if !key.starts_with(['$', '@', '%', '&']) {
+                self.imported_terms.insert(key.clone());
+            }
             let name_idx = self
                 .code
                 .add_constant(Value::str(if hook { key } else { source }));

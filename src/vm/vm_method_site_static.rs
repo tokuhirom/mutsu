@@ -76,10 +76,11 @@ impl Interpreter {
             // Most calls name a method no row has.
             && method_table::names_a_row(code.const_sym(name_idx), arity)
             // A callback that binds `$_` rw writes back into the named array
-            // (`@a.map({ $_++ })`): the rw-writeback dispatch must see the
+            // (`@a.map({ $_++ })`), or a Pair value into the named hash
+            // (`%h.map({ .value = 1 })`, #21876): the rw dispatch must see the
             // call (ADR-11276 §9.60). An inline receiver is not told apart.
             && !(matches!(name, "map" | "grep" | "first")
-                && target_name_idx.is_none_or(|t| Self::const_str(code, t).starts_with('@')))
+                && target_name_idx.is_none_or(|t| Self::const_str(code, t).starts_with(['@', '%'])))
             // A property of the receiver variable, not of the method.
             && !target_name_idx
                 .is_some_and(|t| Self::is_array_hash_attr_twigil(Self::const_str(code, t)))

@@ -600,14 +600,34 @@ impl Compiler {
 
     // Cost: O(c + m), c = enclosing `use`-blocks, m = bytes of `name`.
     fn emit_lex_import_builtin_named(&mut self, name: &str) {
-        let sym = Symbol::intern(name);
-        if let Some(chain_idx) = self.lexical_import_chain_idx(sym) {
-            let name_idx = self.code.add_constant(Value::str(name.to_string()));
-            self.code.emit(OpCode::LexImportBuiltinOp {
-                chain_idx,
-                name_idx,
-            });
+        if let Some(prefix) = self.lex_import_builtin_named_prefix(name) {
+            self.code.emit(prefix);
         }
+    }
+
+    /// The `OpCode::LexImportBuiltinOp` prefix [`Self::emit_lex_import_builtin_named`]
+    /// would emit for `name`, without emitting it.
+    // Cost: as `emit_lex_import_builtin_named`.
+    fn lex_import_builtin_named_prefix(&mut self, name: &str) -> Option<OpCode> {
+        let chain_idx = self.lexical_import_chain_idx(Symbol::intern(name))?;
+        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        Some(OpCode::LexImportBuiltinOp {
+            chain_idx,
+            name_idx,
+        })
+    }
+
+    /// The prefix [`Self::emit_lex_import_builtin_op`] emits for an operator
+    /// that `crate::lexical_builtin_op::infix_of_opcode` names, as an op the
+    /// caller places itself (a fused op that replaces already-emitted
+    /// operand reads, #18211); `None` when no prefix is due.
+    // Cost: as `emit_lex_import_builtin_op`.
+    pub(super) fn lex_import_builtin_infix_prefix(&mut self, opcode: &OpCode) -> Option<OpCode> {
+        if self.lexical_import_chain.is_empty() {
+            return None;
+        }
+        let name = crate::lexical_builtin_op::infix_of_opcode(opcode)?;
+        self.lex_import_builtin_named_prefix(name)
     }
 
     /// Emit an `OpCode::LexImportMeta` prefix for the reduction or hyper over

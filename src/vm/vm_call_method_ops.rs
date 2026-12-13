@@ -618,7 +618,7 @@ impl Interpreter {
     /// is not retro-bound).
     // Cost: O(1) for a one-step path, O(p) in the path length p when it writes.
     pub(super) fn hash_entry_invocant(method: &str, target: &Value) -> Value {
-        if matches!(method, "push" | "append" | "unshift" | "prepend") {
+        if crate::builtins::method_table::appends_elements(method) {
             // An earlier push through the same token already stored its Array.
             let stored = target.hash_entry_locate().and_then(|t| t.peek());
             let current = match &stored {
@@ -679,7 +679,7 @@ impl Interpreter {
             }
             _ => return,
         };
-        if method.as_str() != "VAR" {
+        if !vm_receiver_classify::reflects_container(method.as_str()) {
             self.stack[receiver_idx] = inner;
         }
     }
@@ -966,7 +966,7 @@ impl Interpreter {
         }
         // A recorded argument-less `.?name` miss (#17987). Only while no
         // accessor-ref marker is pending: this dispatch would consume it.
-        if !self.accessor_ref_pending
+        if !self.accessor_ref().get()
             && self.try_maybe_call_miss_lane(code, name.sym, arity, modifier_idx)
         {
             return Ok(());
@@ -1038,7 +1038,7 @@ impl Interpreter {
         let _region = crate::profile::enter(crate::profile::Region::MethodDispatch);
         // Consume (and unconditionally clear) the accessor-ref marker: it is
         // emitted immediately before this opcode and scoped to this one dispatch.
-        let want_ref = std::mem::take(&mut self.accessor_ref_pending);
+        let want_ref = self.accessor_ref().take();
         let decoded_sources = self.decode_arg_sources(code, arg_sources_idx);
         let method_raw = name.raw;
         let modifier = modifier_idx.map(|idx| Self::const_str(code, idx));
@@ -1188,7 +1188,7 @@ impl Interpreter {
         // dispatch, and returning it unchanged made a later `.WHAT`/`.^name`
         // indistinguishable from an aliased value. Keep the same cell identity
         // in a distinct view value instead.
-        if method == "VAR"
+        if vm_receiver_classify::reflects_container(method)
             && args.is_empty()
             && let ValueView::ContainerRef(cell) = target.view()
         {
@@ -1271,76 +1271,9 @@ impl Interpreter {
                 return Err(self.type_check_assignment_failure(sigil, &ty, &fresh));
             }
         }
-        // A lazy Match is none of the containers below; its `view()` would
-        // materialize it on every method call (#12917).
-        let target = if method != "VAR" && !target.is_lazy_match_value() {
-            match target.view() {
-                // A `.VAR` view answers container metadata as Scalar. Other
-                // methods retain ordinary value semantics by reading through the
-                // same cell, exactly as a bare ContainerRef does.
-                ValueView::ContainerView(_)
-                    if args.is_empty() && matches!(method, "WHAT" | "^name") =>
-                {
-                    target
-                }
-                // The metamethods of a `.VAR` view describe the `Scalar`
-                // container (`$obj.attr.VAR.^mro`, `.VAR.^isa(Scalar)`), as
-                // `.WHAT` does above, not the value it holds.
-                ValueView::ContainerView(_) if method.starts_with('^') || method == "isa" => {
-                    Value::package(Symbol::intern("Scalar"))
-                }
-                ValueView::ContainerView(_) => target.deref_container(),
-                ValueView::ContainerRef(_) => target.deref_container(),
-                // A deferred hash-entry token straight off an lvalue return
-                // (`sub g() is rw { %h<absent> }; g().defined`) reads as the
-                // entry's current value — `Any` while the key does not exist —
-                // exactly like the `:=`-bound spelling does through `GetLocal`.
-                //
-                // The push family is the exception for a MISSING entry: Raku's
-                // `Any:U` autovivification stores a fresh Array into the entry
-                // (`sub f($k) is rw { %h{$k} }; f('x').push: 5` leaves
-                // `%h = x => [5]`), so the token is written through first.
-                ValueView::HashEntryRef { .. } => Self::hash_entry_invocant(method, &target),
-                // ADR-0040 slice 1: a reference-pushed element
-                // (`@a.push(@b)`; `@a[0]` is `$`-itemized around a shared
-                // `ContainerRef` alias, i.e. `Scalar(ContainerRef(cell))`)
-                // is transparent to MOST method dispatch the same way a bare
-                // `ContainerRef` is — `@a[0].elems` must see `@b`'s live
-                // element count, not treat the wrapper as one item. But
-                // unlike the bare-`ContainerRef` case above, the itemization
-                // itself lives ONLY in this outer `Scalar` — stripping it
-                // before a renderer (`raku`/`gist`/`perl`) runs would lose
-                // the very `$` the wrapper exists to produce, so those three
-                // keep the Scalar wrapper intact (mirrors the `VAR`
-                // exception above).
-                ValueView::Scalar(inner)
-                    if inner.is_container_ref() && !matches!(method, "raku" | "gist") =>
-                {
-                    inner.deref_container()
-                }
-                // Scalar itemization must not hide a Range's methods.  Keep it
-                // visible to renderers, which deliberately show itemization.
-                ValueView::Scalar(inner)
-                    if matches!(method, "ACCEPTS" | "combinations" | "int-bounds")
-                        && inner.is_range() =>
-                {
-                    inner.clone()
-                }
-                // An itemized lazy sequence (`$seq.item`) answers through the
-                // lazy step like the bare one.
-                ValueView::Scalar(_)
-                    if let Some(inner) =
-                        crate::builtins::method_table::lazy_pull::itemized_lazy_receiver(
-                            &target, method,
-                        ) =>
-                {
-                    inner
-                }
-                _ => target,
-            }
-        } else {
-            target
-        };
+        // Receiver classification (ADR-21132 D5): which value the call is
+        // made on, a container or the value it holds.
+        let target = self.classify_call_receiver(method, target, &args);
         // ADR-0040 §9.2: a renderer resolves its receiver's `Proxy` elements
         // before rendering, because Rakudo renders a container by calling
         // `.gist`/`.Str`/`.raku` on each element and a method call deconts its
@@ -1412,7 +1345,7 @@ impl Interpreter {
         // reads `@x[0]` as the `Array[Int]` type object — pushing builds a fresh
         // typed `Array[Int]` whose elements are type-checked (so a later
         // `@x[0].push('foo')` still dies), and the result is written back to the slot.
-        if matches!(method, "push" | "append" | "unshift" | "prepend")
+        if crate::builtins::method_table::appends_elements(method)
             && target.is_package_value()
             && let ValueView::Package(type_name) = target.view()
             && let Some(result) = self.autoviv_typed_array_push(type_name.as_str(), &args)?
@@ -1487,8 +1420,8 @@ impl Interpreter {
         // quoted pseudo-method the class overrides) sends it to the
         // interpreter's resolution: the one shadow query (ADR-11276 §2.3).
         // `VAR` is never a built-in row.
-        let mut skip_native =
-            method == "VAR" || self.user_shadows_builtin(&target, method_sym, &args, quoted)?;
+        let mut skip_native = vm_receiver_classify::reflects_container(method)
+            || self.user_shadows_builtin(&target, method_sym, &args, quoted)?;
         // Tag-probed from here on where a lazy Match receiver would otherwise
         // reach a `view()` that materializes it (#12917).
         if !skip_native
@@ -1504,13 +1437,7 @@ impl Interpreter {
         {
             skip_native = true;
         }
-        if quoted
-            && skip_native
-            && matches!(
-                method,
-                "DEFINITE" | "WHAT" | "WHO" | "HOW" | "WHY" | "WHICH" | "WHERE" | "VAR"
-            )
-        {
+        if quoted && skip_native && vm_receiver_classify::is_pseudo_method(method) {
             self.dispatch.skip_pseudo_method_native = Some(method.to_string());
         }
         // Auto-FETCH Proxy containers for reads, including `.WHAT`: type
@@ -1523,10 +1450,8 @@ impl Interpreter {
                 ..
             } = target.view()
             && !decontainerized
-            && !matches!(
-                method,
-                "VAR" | "WHICH" | "WHERE" | "HOW" | "WHY" | "REPR" | "DEFINITE"
-            ) {
+            && !vm_receiver_classify::answers_without_fetch(method)
+        {
             let has_subclass_attr = if let Some((_, attrs)) = subclass {
                 attrs.as_map().contains_key(method)
             } else {
@@ -1673,10 +1598,7 @@ impl Interpreter {
         };
         // Pseudo-methods (WHAT, WHICH, etc.) cannot be used with .* or .+
         if matches!(modifier, Some("*") | Some("+"))
-            && matches!(
-                method,
-                "WHAT" | "WHICH" | "WHERE" | "HOW" | "WHY" | "WHO" | "DEFINITE" | "VAR"
-            )
+            && vm_receiver_classify::is_pseudo_method(method)
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept(
                 "callmethod",

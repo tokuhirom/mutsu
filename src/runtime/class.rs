@@ -103,6 +103,10 @@ impl Interpreter {
         pending: &[crate::value::PendingInstanceDestroy],
     ) -> Result<(), RuntimeError> {
         for item in pending {
+            // `Metamodel::Primitives.configure_destroy($type, 0)`.
+            if self.types.finalize_disabled.contains(&item.class_name) {
+                continue;
+            }
             let instance_class = item.class_name.resolve();
             // 6.e role-submethod DESTROY dispatch is keyed on the instance's
             // class declaration revision, not the globally-current version.

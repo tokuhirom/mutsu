@@ -11,6 +11,9 @@ use crate::value::{Value, ValueView};
 pub(crate) struct ActionSpan {
     pub(crate) end: usize,
     pub(crate) file: Option<String>,
+    /// The parser offers the statement as it commits it (ADR-21813): the
+    /// action's `$*R` answers the parser's open scopes.
+    pub(crate) parse_scope: bool,
 }
 
 /// The core dynamics in force where the host asked for a core production, which
