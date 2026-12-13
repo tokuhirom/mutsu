@@ -320,8 +320,7 @@ impl Interpreter {
                 self.async_state
                     .gather_for_loop_resume
                     .as_ref()
-                    .filter(|s| s.code_id() == Some(this_code_id))
-                    .and_then(|s| s.loop_ip())
+                    .and_then(|s| s.nested_loop_site(this_code_id))
                     .filter(|lip| *lip > body_start && *lip < loop_end)
             });
         let param_name = spec
