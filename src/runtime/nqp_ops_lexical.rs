@@ -138,8 +138,7 @@ impl Interpreter {
                 let name = name_operand(args, 0);
                 let key = lex_key(&name);
                 let found = self
-                    .caller_env_stack
-                    .iter()
+                    .caller_envs()
                     .rev()
                     .find_map(|env| env.get(key))
                     .cloned();
@@ -171,7 +170,7 @@ impl Interpreter {
                 // one): bind the calling frame's, which the caller reads once
                 // the call returns (#17453).
                 let implicit = matches!(key, "_" | "/" | "!");
-                if !implicit && !self.caller_env_stack.iter().any(|env| env.contains_key(key)) {
+                if !implicit && !self.caller_envs().any(|env| env.contains_key(key)) {
                     return Some(Err(RuntimeError::new(format!(
                         "Dynamic variable '{name}' not found"
                     ))));
@@ -182,7 +181,7 @@ impl Interpreter {
                     // binding only, which the caller drains on return.
                     if implicit {
                         self.bind_caller_implicit_lexical(key, value.clone());
-                    } else if let Some(caller) = self.caller_env_stack.last_mut() {
+                    } else if let Some(caller) = self.last_caller_env_mut() {
                         caller.insert(key.to_string(), value.clone());
                     }
                     self.record_caller_var_writeback(key);

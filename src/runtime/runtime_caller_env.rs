@@ -79,7 +79,6 @@ impl Interpreter {
         flush_deferred: bool,
     ) {
         let entry_env = Self::caller_overlay_env(self.env.clone(), &flushed);
-        self.caller_env_stack.push(entry_env.clone());
         // The entry describes the frame this call is being made *from*, so its
         // file is the file the currently-executing routine was defined in.
         let file = self
@@ -105,6 +104,36 @@ impl Interpreter {
         });
     }
 
+    /// The env each caller-frame entry recorded, oldest first. This is the
+    /// `$CALLER::` / `$DYNAMIC::` chain: one env handle per entry, held by
+    /// the `callframe_stack` entry itself (a separate `Vec<Env>` mirror cost
+    /// a second `Env` clone and drop per call, #7565).
+    // Cost: O(1) to build; iteration O(c), c = callframe_stack depth.
+    pub(crate) fn caller_envs(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = &Env> + ExactSizeIterator + Clone {
+        self.callframe_stack.iter().map(|entry| &entry.env)
+    }
+
+    /// The env of the caller-frame entry at `index` (0 = oldest).
+    // Cost: O(1).
+    pub(crate) fn caller_env_at(&self, index: usize) -> Option<&Env> {
+        self.callframe_stack.get(index).map(|entry| &entry.env)
+    }
+
+    /// The innermost caller-frame entry's env: the frame the running
+    /// routine was called from.
+    // Cost: O(1).
+    pub(crate) fn last_caller_env(&self) -> Option<&Env> {
+        self.callframe_stack.last().map(|entry| &entry.env)
+    }
+
+    /// [`Self::last_caller_env`], mutable.
+    // Cost: O(1).
+    pub(crate) fn last_caller_env_mut(&mut self) -> Option<&mut Env> {
+        self.callframe_stack.last_mut().map(|entry| &mut entry.env)
+    }
+
     /// Depth of the `callframe_stack`.
     // Cost: O(1).
     pub(crate) fn callframe_stack_len(&self) -> usize {
@@ -112,7 +141,6 @@ impl Interpreter {
     }
 
     pub(crate) fn pop_caller_env(&mut self) {
-        self.caller_env_stack.pop();
         // Restore the caller's current line (recorded at push time). The
         // env-based `?LINE` got this for free from the `saved_env` restore;
         // the field must be rolled back explicitly.
@@ -121,7 +149,8 @@ impl Interpreter {
         }
     }
 
-    /// Current depth of the (paired) `caller_env_stack`/`callframe_stack`,
+    /// Current depth of the `callframe_stack` (whose entries carry the
+    /// caller envs, [`Self::caller_envs`]),
     /// for panic-unwind recovery (`Interpreter::recover_call_frames_after_panic`).
     /// This is a SEPARATE push/pop stack from `call_frames` -- pushed by
     /// `push_caller_env`/`push_caller_env_with_code`, popped by
@@ -131,33 +160,26 @@ impl Interpreter {
     /// `recover_call_frames_after_panic` existed. See
     /// `todo/deep/panic-unwind-leaks-side-channel-call-state.md`.
     pub(crate) fn caller_env_stack_depth(&self) -> usize {
-        self.caller_env_stack.len()
+        self.callframe_stack.len()
     }
 
     /// `key`'s binding in the innermost caller frame that binds it in its
     /// own tiers, or `None`.
     // Cost: O(c * d), c = caller env entries, d = each frame's tiers.
     pub(crate) fn caller_frame_binding(&self, key: Symbol) -> Option<&Value> {
-        self.caller_env_stack
-            .iter()
+        self.caller_envs()
             .rev()
             .find_map(|env| env.get_sym_in_frame(key))
     }
 
-    /// Truncate `caller_env_stack`/`callframe_stack` back to `depth` (see
-    /// [`Self::caller_env_stack_depth`]). The two are always pushed/popped
-    /// together in lockstep (`push_caller_env_with_code`,
-    /// `pop_caller_env`/`pop_caller_env_with_writeback`,
-    /// `push_eval_caller_frames`/`pop_eval_caller_frames`), so a single depth
-    /// recovers both. Deliberately a bare truncate (discard), NOT
+    /// Truncate `callframe_stack` back to `depth` (see
+    /// [`Self::caller_env_stack_depth`]). Deliberately a bare truncate (discard), NOT
     /// `pop_caller_env_with_writeback`'s dynamic-variable writeback: the env
     /// each discarded entry would have written into belongs to a callee frame
     /// that panic recovery has already discarded (via the `call_frames`
     /// pop-loop), so replaying those writes would write stale values into the
     /// now-restored caller env instead.
     pub(crate) fn truncate_caller_env_stack(&mut self, depth: usize) {
-        self.caller_env_stack
-            .truncate(depth.min(self.caller_env_stack.len()));
         self.callframe_stack
             .truncate(depth.min(self.callframe_stack.len()));
     }
@@ -175,7 +197,6 @@ impl Interpreter {
             invoker.eval_frame = true;
         }
         for _ in 0..2 {
-            self.caller_env_stack.push(Env::new());
             self.callframe_stack.push(CallFrameEntry {
                 file: Symbol::intern("EVAL"),
                 line: 0,
@@ -202,7 +223,8 @@ impl Interpreter {
     /// Pop caller env and apply any dynamic variable writes back to the given env.
     /// Use this instead of `pop_caller_env()` at function return sites that restore `saved_env`.
     pub(crate) fn pop_caller_env_with_writeback(&mut self, restored_env: &mut Env) {
-        if let Some(popped) = self.caller_env_stack.pop()
+        let popped = self.callframe_stack.pop();
+        if let Some(entry) = popped.as_ref()
             // The walk below writes back only keys `is_var_dynamic` answers
             // true for, and -- past the `$_`/`$/`/`$!` trio it skips first --
             // that is exactly the `is dynamic` flag table. With no such
@@ -223,7 +245,7 @@ impl Interpreter {
                 .var_dynamic_flags
                 .iter()
                 .any(|(name, &dynamic)| dynamic && !name.starts_with('*'));
-            for (key, value) in &popped {
+            for (key, value) in &entry.env {
                 if !plain_dynamic && !key.is_dynamic_var_env_key() {
                     continue;
                 }
@@ -245,7 +267,7 @@ impl Interpreter {
                 });
             }
         }
-        if let Some(entry) = self.callframe_stack.pop() {
+        if let Some(entry) = popped {
             self.cur_source_line = entry.line;
         }
     }
@@ -303,7 +325,7 @@ impl Interpreter {
         caller_topic_strict: bool,
         own_frame: bool,
     ) -> Result<Option<Value>, RuntimeError> {
-        let stack_len = self.caller_env_stack.len();
+        let stack_len = self.callframe_stack.len();
         if depth == 0 || depth > stack_len {
             return Ok(None);
         }
@@ -311,7 +333,7 @@ impl Interpreter {
         if let Some(found) = self.caller_lexical_chain_var(name, depth) {
             return Ok(Some(found));
         }
-        let env = &self.caller_env_stack[stack_len - depth];
+        let env = &self.callframe_stack[stack_len - depth].env;
         // A sigil-less key is looked up as a term (a constant's term key,
         // #9962) first, then as itself (a lexical type), #17846.
         // A sigil-less key is reported as spelled, without a `$`.
@@ -346,11 +368,11 @@ impl Interpreter {
     /// Snapshot the lexical names in one caller frame for `CALLER::LEXICAL::`.
     // Cost: O(v), v = visible entries in the selected caller environment.
     pub(crate) fn caller_lexical_stash_entries(&self, depth: usize) -> ValueMap {
-        let stack_len = self.caller_env_stack.len();
+        let stack_len = self.callframe_stack.len();
         let Some(env) = depth
             .checked_sub(1)
             .and_then(|offset| stack_len.checked_sub(1 + offset))
-            .and_then(|index| self.caller_env_stack.get(index))
+            .and_then(|index| self.caller_env_at(index))
         else {
             return ValueMap::default();
         };
@@ -391,11 +413,11 @@ impl Interpreter {
     /// answering exactly needs a per-unit symbol table.
     // Cost: O(v), v = entries in the selected caller's unit scope.
     pub(crate) fn caller_unit_stash_entries(&self, depth: usize) -> ValueMap {
-        let stack_len = self.caller_env_stack.len();
+        let stack_len = self.callframe_stack.len();
         let Some(env) = depth
             .checked_sub(1)
             .and_then(|offset| stack_len.checked_sub(1 + offset))
-            .and_then(|index| self.caller_env_stack.get(index))
+            .and_then(|index| self.caller_env_at(index))
         else {
             return ValueMap::default();
         };
@@ -420,7 +442,7 @@ impl Interpreter {
         depth: usize,
         value: Value,
     ) -> Result<(), RuntimeError> {
-        let stack_len = self.caller_env_stack.len();
+        let stack_len = self.callframe_stack.len();
         if depth > stack_len {
             return Err(RuntimeError::new(format!(
                 "Cannot access caller variable '${name}' — not enough caller frames"
@@ -437,7 +459,7 @@ impl Interpreter {
             return Ok(());
         }
         let idx = stack_len - depth;
-        self.caller_env_stack[idx].insert(name.to_string(), value.clone());
+        self.callframe_stack[idx].env.insert(name.to_string(), value.clone());
         // Also update current env if the variable exists there
         if self.env.contains_key(name) {
             self.env.insert(name.to_string(), value);
@@ -465,7 +487,7 @@ impl Interpreter {
         depth: usize,
         value: Value,
     ) -> Result<(), RuntimeError> {
-        // `caller_env_stack` omits light/inlined call paths while each CALLER
+        // The caller envs omit light/inlined call paths while each CALLER
         // component counts a semantic routine frame, so validate against
         // `routine_stack` and let the runtime-name carrier cross the physical
         // frames (the same scheme as `CALLER::<$x> := v`, `bind_stash_key`).
@@ -553,8 +575,7 @@ impl Interpreter {
         let mut entries: ValueMap = ValueMap::default();
         // oldest caller first, current env last, so the nearest binding wins.
         let frames = self
-            .caller_env_stack
-            .iter()
+            .caller_envs()
             .chain(std::iter::once(&self.env));
         for env in frames {
             // Chain-aware: walk this frame's WHOLE overlay-parent chain
@@ -624,8 +645,7 @@ impl Interpreter {
             }
         }
         let frames = self
-            .caller_env_stack
-            .iter()
+            .caller_envs()
             .chain(std::iter::once(&self.env));
         for env in frames {
             let merged = env.filtered_flat(&|_, _| true);
@@ -718,8 +738,7 @@ impl Interpreter {
     pub(crate) fn global_qualified_dynamics(&self) -> Vec<(String, Value)> {
         let mut qualified: Vec<(String, Value)> = Vec::new();
         let frames = self
-            .caller_env_stack
-            .iter()
+            .caller_envs()
             .chain(std::iter::once(&self.env));
         for env in frames {
             for (key, value) in env.flattened().iter() {
@@ -748,7 +767,7 @@ impl Interpreter {
             self.env.insert(key.to_string(), value);
             return true;
         }
-        for env in self.caller_env_stack.iter_mut().rev() {
+        for env in self.callframe_stack.iter_mut().map(|e| &mut e.env).rev() {
             if env.contains_key(key) {
                 env.insert(key.to_string(), value);
                 return true;
@@ -760,7 +779,7 @@ impl Interpreter {
     /// Look up a variable through $DYNAMIC:: — searches the entire caller stack.
     pub(crate) fn get_dynamic_var(&self, name: &str) -> Result<Value, RuntimeError> {
         // Search from the most recent caller to the oldest
-        for env in self.caller_env_stack.iter().rev() {
+        for env in self.caller_envs().rev() {
             if let Some(val) = env.get(name)
                 && self.is_var_dynamic(name)
             {
@@ -786,7 +805,7 @@ impl Interpreter {
         source_name: &str,
         depth: usize,
     ) -> Result<(), RuntimeError> {
-        let stack_len = self.caller_env_stack.len();
+        let stack_len = self.callframe_stack.len();
         if depth > stack_len {
             return Err(RuntimeError::new(format!(
                 "Cannot access caller variable '${target_name}' — not enough caller frames"
@@ -807,7 +826,7 @@ impl Interpreter {
         // Copy the current value to the caller env and set up the binding alias
         let source_val = self.env.get(source_name).cloned().unwrap_or(Value::NIL);
         let idx = stack_len - depth;
-        self.caller_env_stack[idx].insert(target_name.to_string(), source_val.clone());
+        self.callframe_stack[idx].env.insert(target_name.to_string(), source_val.clone());
         // Set up binding alias so reads of target_name resolve to source_name
         // (latched process-wide: the Tier B inline GetLocal fast path relies
         // on a zero counter to skip resolve_binding — see CALLER_VAR_BINDS).

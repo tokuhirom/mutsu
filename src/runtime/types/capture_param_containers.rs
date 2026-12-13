@@ -162,8 +162,7 @@ impl Interpreter {
         // block would read a snapshot while the call runs (#16121).
         if self.env.get(&source).is_none()
             && let Some(cell) = self
-                .caller_env_stack
-                .last()
+                .last_caller_env()
                 .and_then(|env| env.get(&source).cloned())
                 .filter(|cell| matches!(cell.view(), ValueView::ContainerRef(_)))
         {

@@ -17,7 +17,7 @@ impl Interpreter {
         if key == "_" {
             self.bind_caller_topic_slot(&value);
         }
-        if let Some(caller) = self.caller_env_stack.last_mut() {
+        if let Some(caller) = self.last_caller_env_mut() {
             caller.insert(key.to_string(), value.clone());
         }
         if let Some(frame) = self.call_frames.last_mut() {

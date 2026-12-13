@@ -632,7 +632,7 @@ impl Interpreter {
         };
 
         if let Some(depth) = caller_depth {
-            // `caller_env_stack` deliberately omits light/inlined call paths,
+            // The caller envs deliberately omit light/inlined call paths,
             // while repeated CALLER components count semantic routine frames.
             // `routine_stack` retains those frames for backtraces, so validate
             // against it and let the runtime-name carrier below cross whatever
