@@ -118,6 +118,10 @@ take-at-entry and save/restore code above is needed, and a forgotten take can no
 fact into an unrelated call. Grouping the facts matters for cost: one pointer argument
 replaces up to six store/restore pairs on the call path.
 
+A re-dispatch that has no call opcode of its own (a proto's `{*}`, `nextsame` and kin)
+builds its own `CallSite` from the copy it already saved (`ctx.call_arg_sources` in
+`dispatch_proto_call.rs`), instead of re-publishing a field.
+
 Only facts whose every reader runs before the callee's body qualify. A fact read by the
 callee's body (group 3) cannot be a `CallSite` member, because the body's ops do not receive
 the parameter.
@@ -207,7 +211,9 @@ ADR-21711" in the same PR that changes this ADR's Status.
 
 ## Consequences
 
-- D3 is complete when these slices land. No `pending_*` side channel remains on `Interpreter`.
+- D3 is complete when these slices land: no field is classified `handoff` any more. Some
+  `pending_*` names remain, refiled as frame state (`test_pending_callsite_line`) or inside
+  `SlotCoherence`, until the single-store work removes them.
 - The binder's signature grows by one `&CallSite` argument. Call paths that build no call-site
   facts (internal calls from built-ins) pass `&CallSite::NONE`.
 - Group 2 stays as state until the single-store work removes it. The field count does not reach
