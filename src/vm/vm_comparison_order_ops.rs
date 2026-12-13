@@ -944,8 +944,10 @@ impl Interpreter {
     /// comparison sees its elements rather than the empty store of a List
     /// nothing has read yet. The List keeps what it reified.
     // Cost: O(1) for any other value; otherwise the pull of the list.
+    /// An itemized element (`($l,)` with `my $l = $seq.list`) is looked
+    /// through: the List inside its Scalar is what the comparison reads.
     fn reify_list_view_element(&mut self, value: &Value) -> Result<(), RuntimeError> {
-        if let ValueView::Seq(body) = value.view()
+        if let ValueView::Seq(body) = value.deref_container().view()
             && matches!(
                 body.view(),
                 crate::value::SeqView::List | crate::value::SeqView::ItemList
