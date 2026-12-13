@@ -207,6 +207,77 @@ struct Detacher<'a> {
     var: &'a LazyVar,
 }
 
+/// Whether `expr` is the `@`/`%` variable `name` (in `VarDecl` naming).
+// Cost: O(1).
+fn names_var(expr: &Expr, name: &str) -> bool {
+    match expr {
+        Expr::ArrayVar(bare) => name.strip_prefix('@') == Some(bare.as_str()),
+        Expr::HashVar(bare) => name.strip_prefix('%') == Some(bare.as_str()),
+        _ => false,
+    }
+}
+
+impl Detacher<'_> {
+    /// Whether `expr` is a list assignment (`($x, @w) = RHS`, an
+    /// `ASSIGN_CALLABLE` call with no call arguments) one of whose targets is
+    /// the variable.
+    fn is_list_assignment_to_var(&self, expr: &Expr) -> bool {
+        let Expr::LvalueCall {
+            form: crate::lvalue_call::LvalueCallForm::AssignCallable,
+            args,
+        } = expr
+        else {
+            return false;
+        };
+        let [targets, Expr::ArrayLiteral(call_args), _] = args.as_slice() else {
+            return false;
+        };
+        let Expr::ArrayLiteral(targets) = targets.peel_parens() else {
+            return false;
+        };
+        call_args.is_empty()
+            && targets
+                .iter()
+                .any(|target| names_var(target.peel_parens(), &self.var.name))
+    }
+
+    /// `@w =:= CELL ?? do { my $t := (RHS); @w := CELL.WHAT.new; (...) = $t<> }
+    /// !! (...) = RHS`: the right-hand side is evaluated while the variable
+    /// still shares the cell, then the variable detaches and the list
+    /// assignment fills its fresh container.
+    fn detach_list_assignment(&mut self, expr: &mut Expr) {
+        let Expr::LvalueCall { form, args } = &*expr else {
+            return;
+        };
+        let rhs_slot = super::next_slot("__begin_detached_rhs_");
+        let mut rhs_decl = super::cell_ast::static_scalar(&rhs_slot);
+        if let Stmt::VarDecl { expr: init, .. } = &mut rhs_decl {
+            *init = Expr::Grouped(Box::new(args[2].clone()));
+        }
+        let mut detached_args = args.clone();
+        detached_args[2] = super::cell_ast::slot_read(rhs_slot.clone());
+        let body = vec![
+            crate::ast::bind_decl::expand(rhs_decl),
+            Stmt::Assign {
+                name: self.var.name.clone(),
+                expr: method_call(method_call(read_var(&self.var.cell), "WHAT"), "new"),
+                op: crate::ast::AssignOp::Bind,
+                target_is_sigilless: false,
+            },
+            Stmt::Expr(Expr::LvalueCall {
+                form: *form,
+                args: detached_args,
+            }),
+        ];
+        let plain = expr.clone();
+        *expr = Expr::Ternary {
+            cond: Box::new(shares_cell(self.var)),
+            then_expr: Box::new(Expr::desugar_block(body)),
+            else_expr: Box::new(plain),
+        };
+    }
+}
+
 impl VisitMut for Detacher<'_> {
     fn visit_stmts_mut(&mut self, body: &mut Vec<Stmt>) {
         for stmt in body.iter_mut() {
@@ -245,6 +316,10 @@ impl VisitMut for Detacher<'_> {
 
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
         walk_expr_mut(self, expr);
+        if self.is_list_assignment_to_var(expr) {
+            self.detach_list_assignment(expr);
+            return;
+        }
         if let Expr::AssignExpr {
             name,
             expr: rhs,
