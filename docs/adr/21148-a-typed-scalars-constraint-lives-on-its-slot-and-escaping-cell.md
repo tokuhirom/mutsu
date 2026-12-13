@@ -69,6 +69,20 @@ flushes the slot to the env. This ADR adds no new escape point; it makes each
 one copy the constraint from the slot into the cell it makes, instead of
 leaving the cell to find it by name later.
 
+### 2.0 Making the list of escape points checkable
+
+The list above is what the code is known to do today; it is not assumed to
+be complete. Stage 1 (§4) keeps writing the record and adds an assertion on
+the *reading* side, in debug builds: every reader that answers a scalar's
+constraint by name (`var_type_constraint*`, `own_var_type_constraint_value_sym`,
+the frame-scope record walk) checks, when it finds a record for a name that
+has a declared slot in a live frame, that the slot holds a constrained cell
+or a baked bare word. A record found where the slot holds neither is an
+escape point this list missed: the assertion names the reader and the
+variable, and that path is made to seed a cell before stage 2 removes the
+record. Stage 2 starts only when the full `t/`, the roast whitelist and the
+batteries run clean under that assertion.
+
 ### 2.1 What retires
 
 Once every escape point seeds its cell from the slot, the record
@@ -119,14 +133,25 @@ with its constraint in the code.
 
 - The three rows of §1.1, plus the same shapes with a non-builtin type, a
   `::T` capture and a native, as a `t/` file checked against rakudo.
+- Stores that reach the variable by name after it was flushed to the env are
+  checked through the cell, in the same file: `EVAL q[$x = "s"]`,
+  `MY::<$x> = "s"`, `OUTER::<$x> = "s"` from a nested block, `CALLER::<$x>`
+  from a routine reading a `is dynamic` typed variable, and `::('$x') = "s"`,
+  each against a `my Int $x` (builtin, baked) and a `my Point $x` (cell at the
+  declaration).
+- The reading-side assertion of §2.0 runs clean (stage 1's exit condition).
 - A debug-build assertion at each escape point that the cell's constraint
   equals what the record held, kept for one release cycle while the record
   is still written (stage 1), before the record writes are removed (stage 2).
 - The full `t/` and the roast whitelist, plus the Text::CSV, JSON::Fast and
   Red batteries, whose typed locals shaped ADR-0042's history.
-- A callgrind A/B of `bench-json-fast` and a typed-local loop (`perf-tuning`):
-  removing the record writes must not cost more than the cells the escape
-  points add.
+- A callgrind A/B (`perf-tuning`) of `bench-json-fast`, a builtin-typed local
+  in a hot loop (`my Int $i` per iteration), and a **non-builtin-typed local
+  declared in a hot loop** (`for ^N { my Point $p = $q; ... }`), the case §2.2
+  makes allocate one cell per iteration. Removing the record writes must not
+  cost more than the cells added; if the `my Point $p` loop regresses past
+  the 2% landing bar, §2.2 is revisited (for example a per-activation reuse of
+  the slot's cell) before stage 2 lands.
 
 ## 5. Alternatives rejected
 
