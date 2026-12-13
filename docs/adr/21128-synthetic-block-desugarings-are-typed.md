@@ -236,3 +236,28 @@ A temporary check panicked on a `SyntheticBlock` that the old reader matched and
 than one statement. It ran over every `t/` file and the whitelisted roast. It found the comma-list
 and subscript-store producers, which now build the variant. `synthetic-block-consumers` is 40, and
 `synthetic-block-sites` is 7.
+
+### 6.6 Slice 6: the sigilless term declaration is `Stmt::TermDeclGroup`
+
+A sigilless declaration that binds no container, `my \x = 5` or `my \x .= new`, lowers to
+`Stmt::TermDeclGroup(Vec<Stmt>)`. It holds the term's `VarDecl`, marked `TermMark::Readonly`, alone.
+It is built only by `ast::sigilless_decl::term_decl_group`, and is an alternative of
+`ast::sequence!`. One that binds a container stays the one-declaration `Stmt::BindGroup` of
+slice 3. The two producers are `sigilless_lower::build_sigilless_bind_stmt` and
+`sigilless_decl::call_assign_expansion`. The consumers match the variant:
+
+- the expression arm of `compile_block_stmt_value`. It used to find the wrapper with
+  `var_marks::is_term_decl_group`, a sequence ending in a term declaration;
+- the sigilless predeclaration scan (`SigillessPredecls`);
+- `declared_one_by_one`;
+- the phaser flattening;
+- the pointy topic mark (`pointy_bind`);
+- the statement-modifier split's `.=` reader, `lowered_method_assign_declaration`.
+
+The TRIR sigilless-local arm matched `SyntheticBlock` beside `BindGroup`. It accepts only a
+declaration marked `bound`, and that lowers to a `BindGroup` since slice 3, so the `SyntheticBlock`
+alternative is gone.
+
+A temporary check panicked on a `SyntheticBlock` ending in a term declaration that reached the
+expression arm or the predeclaration scan. It ran over every `t/` file and the whitelisted roast,
+and found nothing. `synthetic-block-consumers` is 36.
