@@ -71,6 +71,29 @@ impl Interpreter {
         found.map(|(owner, f)| (owner.resolve(), f))
     }
 
+    /// The parameters of the `proto method` `method` that `class_name`'s
+    /// MRO finds, when it has a body of its own (`{*}` alone dispatches as
+    /// the candidates would, so it leaves threading to them).
+    // Cost: O(1) when no proto method of the name exists (memoized lookup).
+    pub(crate) fn proto_method_with_body_params(
+        &mut self,
+        class_name: &str,
+        method: &str,
+    ) -> Option<Arc<Vec<crate::ast::ParamDef>>> {
+        if method.starts_with('!') {
+            return None;
+        }
+        let (_, proto) = self.lookup_proto_method(class_name, method)?;
+        Self::proto_has_own_body(&proto).then(|| proto.param_defs.clone())
+    }
+
+    /// Whether a `proto` runs a body of its own: one that is not `{*}`
+    /// alone, which dispatches just as its candidates would.
+    // Cost: O(1).
+    pub(crate) fn proto_has_own_body(proto: &FunctionDef) -> bool {
+        !(proto.body.is_empty() || super::dispatch_proto_rewrite::is_only_star_block(&proto.body))
+    }
+
     /// Whether the `proto method` `method_name` that `class_name`'s MRO finds
     /// is transparent: a call through it dispatches exactly as the multi
     /// candidates would without it, so the call may take the ordinary multi

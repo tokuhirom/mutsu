@@ -277,6 +277,32 @@ impl Interpreter {
             self.set_pending_call_arg_sources(None);
         }
         let Some(def) = resolved? else {
+            // No candidate takes a Junction argument whole: `{*}` threads it,
+            // calling the routine again per eigenstate (the proto body bound
+            // the Junction whole, through a `|capture` or a `Mu` parameter).
+            if let Some((idx, kind, values, pair_key)) =
+                args.iter().enumerate().find_map(|(idx, arg)| match arg.view() {
+                    ValueView::Junction { kind, values } => Some((idx, kind, values.clone(), None)),
+                    ValueView::Pair(key, val) => match val.view() {
+                        ValueView::Junction { kind, values } => {
+                            Some((idx, kind, values.clone(), Some(key.clone())))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                })
+            {
+                let mut results = Vec::with_capacity(values.len());
+                for value in values.iter() {
+                    let mut threaded_args = args.clone();
+                    threaded_args[idx] = match &pair_key {
+                        Some(key) => Value::pair(key.clone(), value.clone()),
+                        None => value.clone(),
+                    };
+                    results.push(self.call_function(&proto_name, threaded_args)?);
+                }
+                return Ok(Value::junction(kind, results));
+            }
             if !self.has_multi_candidates(&proto_name) {
                 return Err(self.multi_no_candidates_error(&proto_name, &args));
             }
