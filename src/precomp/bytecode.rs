@@ -63,6 +63,9 @@ pub(crate) struct CompileLatches {
     #[serde(default)]
     pub(crate) deep_caller_read: bool,
     pub(crate) dispatcher: bool,
+    /// A `callframe` caller (#21699).
+    #[serde(default)]
+    pub(crate) callframe: bool,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]

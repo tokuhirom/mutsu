@@ -393,6 +393,7 @@ impl Interpreter {
                     latches.caller_frame_read,
                     latches.deep_caller_read,
                     latches.dispatcher,
+                    latches.callframe,
                 );
                 if verify_enabled() {
                     let _session = compile_session::enter_session(session);
@@ -432,6 +433,7 @@ impl Interpreter {
                         caller_frame_read: crate::opcode::caller_frame_read_possible(),
                         deep_caller_read: crate::opcode::deep_caller_read_possible(),
                         dispatcher: crate::opcode::dispatcher_possible(),
+                        callframe: crate::opcode::callframe_possible(),
                     };
                     let saved = crate::precomp::bytecode::save_code_entry(
                         &unit.source_path,

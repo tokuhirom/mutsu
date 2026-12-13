@@ -158,6 +158,11 @@ impl Interpreter {
         if crate::vm::vm_poll::profiler_armed() {
             return None;
         }
+        // A `callframe` reader needs every frame recorded, with its lexicals
+        // and line, which a TRIR frame does not keep (#21699).
+        if crate::opcode::callframe_possible() {
+            return None;
+        }
         let spills = chunk.params.iter().filter(|p| p.is_rw).count() as u16;
         let mut frame = self.trir.push_frame(chunk.n_native + spills, chunk.n_obj);
         // `Some(inherited)` for a frame-lexical routine: in its TRIR caller's
