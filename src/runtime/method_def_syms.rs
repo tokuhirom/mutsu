@@ -44,6 +44,11 @@ pub(crate) struct MethodDefSyms {
     /// The frame plan of a compiled call (`vm_method_frame_plan`), checked
     /// against the owner and compiled code it was built for on every use.
     pub(crate) frame_plan: OnceLock<crate::vm::vm_method_frame_plan::MethodFramePlan>,
+    /// Memo of the fast binder's per-parameter env decision that depends on
+    /// the method and its compiled code only
+    /// (`Interpreter::fast_param_env_mask`), with the address of the
+    /// `CompiledCode` it was computed for.
+    pub(crate) fast_param_env: OnceLock<(usize, Box<[bool]>)>,
 }
 
 type RoleBindingSyms = (

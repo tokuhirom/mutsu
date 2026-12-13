@@ -195,6 +195,10 @@ impl Interpreter {
             self.merge_stash_unit(module, &unit);
             return Ok(());
         }
+        // A unit an Installation repository loaded keeps the types it
+        // declared hidden until a `merge-symbols`; the request that asked for
+        // it merges them, as rakudo's `require` merges its GLOBALish.
+        self.reveal_globalish_symbols(answer);
         if self.module.world.loaded_modules.read().contains(module)
             || self.resolve_module_source(module).is_some()
         {
@@ -204,14 +208,35 @@ impl Interpreter {
             ValueView::Instance { class_name, .. } => class_name.resolve(),
             _ => "A user repository".to_string(),
         };
-        // TODO(#21291): import from a `CompUnit` an off-chain Installation
-        // answered; its `need` runs the unit with its symbols hidden and never
-        // marks it loaded.
         Err(RuntimeError::new(format!(
             "{link} answered `need` for {module} with a CompUnit mutsu cannot import from yet: \
              only a unit a CompUnit::Repository::FileSystem loaded, or one over a \
              CompUnit::Handle.from-unit stash, is supported"
         )))
+    }
+
+    /// Make the types a `CompUnit` lists as its `globalish-symbols` (what an
+    /// Installation repository's `need` loaded and kept hidden) visible by
+    /// name.
+    // Cost: O(g), g = the listed symbols.
+    fn reveal_globalish_symbols(&mut self, compunit: &Value) {
+        let ValueView::Instance { attributes, .. } = compunit.view() else {
+            return;
+        };
+        let Some(symbols) = attributes.as_map().get("globalish-symbols").cloned() else {
+            return;
+        };
+        let names: Vec<String> = symbols
+            .into_array()
+            .map(|(items, _)| items.iter().map(Value::to_string_value).collect())
+            .unwrap_or_default();
+        if names.is_empty() {
+            return;
+        }
+        let mut cur_repo = self.module.world.cur_repo.write_guard();
+        for name in &names {
+            cur_repo.pending_global_symbols.remove(name);
+        }
     }
 
     /// The stash of a `CompUnit` whose handle a repository built over it
@@ -236,17 +261,84 @@ impl Interpreter {
     /// `GLOBALish` contributions -- the whole stash, `$handle.globalish-package`
     /// -- are merged into `GLOBAL`, as rakudo's `require` merges them, and the
     /// module counts as loaded, so the request's load step finds it there.
-    // TODO(#21291): a `use` or a `require` with an import list should import
-    // from the unit's `export-package`; mutsu's import step reads a loaded
-    // module's own registry entries instead.
+    /// Its `export-package` (the unit's `EXPORT` package) is recorded for a
+    /// `use` to import from and a `require` with an import list to read
+    /// (`stash_unit_tag_entries`).
     // Cost: O(s), s = the stash's symbols.
     fn merge_stash_unit(&mut self, module: &str, unit: &Value) {
         let symbols = Self::stash_entries(unit);
         for (key, value) in &symbols {
             self.bind_package_stash_entry("GLOBAL", key, value);
         }
+        let export = symbols
+            .iter()
+            .find(|(key, _)| key == "EXPORT")
+            .and_then(|(_, export)| Self::package_named(export));
+        match export {
+            Some(export) => self.module.stash_unit_exports.insert(module.to_string(), export),
+            None => self.module.stash_unit_exports.remove(module),
+        };
         crate::runtime::cow_table_mut(&mut self.module.world.loaded_modules.write_guard())
             .insert(module.to_string());
+    }
+
+    /// The package a stash entry binds, if it binds one.
+    // Cost: O(1).
+    fn package_named(value: &Value) -> Option<Symbol> {
+        match value.deref_container().view() {
+            ValueView::Package(name) => Some(name),
+            _ => None,
+        }
+    }
+
+    /// The symbols the export package of the unit a user repository built
+    /// over a stash for `module` holds under `tag` (#21291); `None` when
+    /// `module` is no such unit or the tag is absent.
+    // Cost: O(e + t), e = the export package's entries, t = the tag's.
+    pub(crate) fn stash_unit_tag_entries(
+        &self,
+        module: &str,
+        tag: &str,
+    ) -> Option<Vec<(String, Value)>> {
+        let export = self.module.stash_unit_exports.get(module)?;
+        let tag_package = Self::stash_entries(&self.package_stash_value_ref(export.as_str()))
+            .into_iter()
+            .find(|(key, _)| key == tag)
+            .and_then(|(_, package)| Self::package_named(&package))?;
+        Some(Self::stash_entries(&self.package_stash_value_ref(tag_package.as_str())))
+    }
+
+    /// The value `symbol` names in the `export-package<DEFAULT>` of the unit
+    /// a user repository built over a stash for `module` (#21291), as
+    /// rakudo's `require` with an import list reads it.
+    // Cost: as `stash_unit_tag_entries`.
+    pub(crate) fn stash_unit_export(&self, module: &str, symbol: &str) -> Option<Value> {
+        self.stash_unit_tag_entries(module, "DEFAULT")?
+            .into_iter()
+            .find_map(|(key, value)| (key == symbol).then_some(value))
+    }
+
+    /// Import into the current scope what a `use` of `module` with `tags`
+    /// selects from the export package of a unit a user repository built
+    /// over a stash: `DEFAULT` with no tags, else the named tags (`ALL`
+    /// included), plus `MANDATORY`. Returns whether `module` is such a unit.
+    // Cost: O(t * e), t = the tags, e = each tag's entries.
+    pub(crate) fn import_stash_unit_exports(&mut self, module: &str, tags: &[String]) -> bool {
+        if !self.module.stash_unit_exports.contains_key(module) {
+            return false;
+        }
+        let mut wanted: Vec<&str> = if tags.is_empty() {
+            vec!["DEFAULT"]
+        } else {
+            tags.iter().map(String::as_str).collect()
+        };
+        wanted.push("MANDATORY");
+        for tag in wanted {
+            for (key, value) in self.stash_unit_tag_entries(module, tag).unwrap_or_default() {
+                self.import_env_insert(&key, value);
+            }
+        }
+        true
     }
 
     /// A built-in link's `need` reached while the chain is consulted for the

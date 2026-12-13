@@ -57,4 +57,48 @@ impl Interpreter {
                     .iter()
                     .any(|p| p.name == "_capture" || (p.slurpy && p.sigilless)))
     }
+
+    /// Call the user `postcircumfix:<[ ]>` / `postcircumfix:<{ }>`
+    /// assignment form (`multi sub postcircumfix:<[ ]>(A:D \a, $pos, $v)`)
+    /// that `target[idx] = value` dispatches to, if one matches. Shared by the
+    /// named-variable store and the expression-target store (`A.new[4] = 1`,
+    /// #21814), which must reach the same candidate before `ASSIGN-POS` /
+    /// `ASSIGN-KEY`. `None` when no assignment-form candidate takes these
+    /// arguments.
+    // Cost: O(1) when no assignment form is registered; otherwise one
+    // candidate resolution plus the call.
+    pub(crate) fn try_user_assign_form_postcircumfix(
+        &mut self,
+        target: &Value,
+        idx: &Value,
+        value: &Value,
+        is_positional: bool,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let op_name = if is_positional {
+            "postcircumfix:<[ ]>"
+        } else {
+            "postcircumfix:<{ }>"
+        };
+        if !self.has_assign_form_postcircumfix(op_name) {
+            return None;
+        }
+        let idx_arg = match idx.view() {
+            ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
+            _ => idx.clone(),
+        };
+        let args = vec![target.clone(), idx_arg, value.clone()];
+        // Only a candidate that takes the assigned value in a positional
+        // parameter of its own is an assignment form: a slurpy one
+        // (`postcircumfix:<[ ]>(CArray:D \array, *@pos)`, upstream
+        // NativeCall's slice reader) is outranked in rakudo by CORE's
+        // `(\SELF, Any:D \pos, Mu \assignee)`, which assigns through
+        // `ASSIGN-POS`.
+        let def = self
+            .resolve_function_with_types(op_name, &args)
+            .ok()
+            .flatten()
+            .filter(|def| Self::is_assign_form_candidate(def))?;
+        let empty_fns = crate::opcode::CompiledFns::default();
+        Some(self.compile_and_call_function_def(&def, args, &empty_fns))
+    }
 }

@@ -2608,9 +2608,12 @@ pub(crate) struct VarTraitSite {
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) enum VarTraitOp {
     /// Applies the user trait `trait_name` (with its argument) to the variable.
+    /// `is_our` marks an `our` declaration, which the handler reads as
+    /// `$*SCOPE`.
     Apply {
         trait_name: String,
         arg: Option<Expr>,
+        is_our: bool,
     },
     /// Sets, or with `None` clears, the declaration site the traits applied
     /// after it file their `Variable.block` phasers under.

@@ -79,7 +79,19 @@ impl Interpreter {
             };
             cur = attributes.as_map().clone();
         }
-        if stages.is_empty() || !cur.get("proc_output").is_some_and(Value::truthy) {
+        // The root is a stream the react drive loop reads itself: a
+        // `Proc::Async` output, or a Supply owning an event channel
+        // (`Supply.interval`, also behind a `.head(N)` stage reading its
+        // parent's channel, #21808). Run as an on-demand body instead, the
+        // stage tapped the stream and returned at once, which the react took
+        // for the supply's end.
+        let reads_parent_channel = cur
+            .get("parent_supply_id")
+            .and_then(Value::as_int)
+            .is_some_and(|id| id > 0 && crate::runtime::native_methods::has_supply_channel(id as u64));
+        if stages.is_empty()
+            || !(Self::is_channel_backed_source(&cur) || reads_parent_channel)
+        {
             return None;
         }
         let mut next = callback;
