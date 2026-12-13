@@ -112,7 +112,7 @@ fn is_declaration(stmt: &Stmt) -> bool {
 // Cost: O(1).
 fn lowered_method_assign_declaration(stmt: &Stmt) -> Option<&[Stmt]> {
     // `my \x .= new` is a typed `.=` too.
-    let (Stmt::SyntheticBlock(parts) | Stmt::TermDeclGroup(parts)) = stmt else {
+    let (Stmt::MethodAssignGroup(parts) | Stmt::TermDeclGroup(parts)) = stmt else {
         return None;
     };
     match parts.as_slice() {

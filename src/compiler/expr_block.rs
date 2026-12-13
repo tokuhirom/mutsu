@@ -1461,7 +1461,9 @@ impl Compiler {
                 self.compile_expr(&Expr::ArrayLiteral(values));
             }
             // The other sequences: the typed bind groups took their arms above.
-            Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner) => {
+            Stmt::SyntheticBlock(inner)
+            | Stmt::WillGroup(inner)
+            | Stmt::MethodAssignGroup(inner) => {
                 // Synthesized by a compile site, not written as braces, so it
                 // opens no scope a save could resolve at.
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);
