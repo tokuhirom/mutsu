@@ -90,9 +90,9 @@ impl<'a> RegexParser<'a> {
     /// own token/rule/regex `name`.
     // Cost: O(|name|) expected, a token-table probe.
     pub(crate) fn grammar_defines_token(&self, name: &str) -> bool {
-        let answer = self.rt.is_some_and(|rt| {
-            !rt.current_package().is_empty() && rt.defines_token(name)
-        });
+        let answer = self
+            .rt
+            .is_some_and(|rt| !rt.current_package().is_empty() && rt.defines_token(name));
         plan_inputs::record(PlanQuestion::DefinesToken(name.into(), answer));
         answer
     }

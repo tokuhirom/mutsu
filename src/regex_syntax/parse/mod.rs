@@ -19,6 +19,7 @@ pub(crate) mod regex_parse_split;
 pub(crate) mod regex_parse_split_atom;
 pub(crate) mod regex_parse_textual;
 pub(crate) mod regex_parser;
+pub(crate) mod regex_plan_replay;
 
 /// The names the parser modules reach through `use super::*`.
 pub(crate) use crate::regex_syntax::types::*;

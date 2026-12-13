@@ -947,13 +947,15 @@ impl RegexParser<'_> {
         let tok_gen = crate::regex_syntax::parse::regex_parse::TOKEN_DEFS_GEN
             .load(std::sync::atomic::Ordering::Relaxed);
         let bucket = (self.package_sym(), mode);
-        if let Some(hit) = crate::regex_syntax::parse::regex_parse::REGEX_SUBPATTERN_PARSE_CACHE.with(|c| {
-            c.borrow()
-                .get(&bucket)
-                .and_then(|m| m.get(interpolated))
-                .filter(|(entry_gen, _)| *entry_gen == tok_gen)
-                .map(|(_, p)| std::sync::Arc::clone(p))
-        }) {
+        if let Some(hit) = crate::regex_syntax::parse::regex_parse::REGEX_SUBPATTERN_PARSE_CACHE
+            .with(|c| {
+                c.borrow()
+                    .get(&bucket)
+                    .and_then(|m| m.get(interpolated))
+                    .filter(|(entry_gen, _)| *entry_gen == tok_gen)
+                    .map(|(_, p)| std::sync::Arc::clone(p))
+            })
+        {
             crate::regex_syntax::plan_inputs::merge(hit.derived.plan_inputs.get().map(|p| &**p));
             return Some((*hit).clone());
         }

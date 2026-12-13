@@ -878,7 +878,9 @@ impl RegexParser<'_> {
         crate::regex_syntax::plan_inputs::record(
             crate::regex_syntax::plan_inputs::PlanQuestion::TokenClassFold(
                 name.into(),
-                candidates.as_ref().map(|(_, c)| super::regex_plan_inputs::class_fold_digest(c)),
+                candidates
+                    .as_ref()
+                    .map(|(_, c)| super::regex_plan_replay::class_fold_digest(c)),
             ),
         );
         let (pkg, candidates) = candidates?;
@@ -1237,7 +1239,11 @@ impl RegexParser<'_> {
         }
         if let Some(prefix) = united {
             if subrule_branches.is_empty() && inline_branches.is_empty() {
-                return Some(Self::union_alternation(prefix, positive_items, negative_items));
+                return Some(Self::union_alternation(
+                    prefix,
+                    positive_items,
+                    negative_items,
+                ));
             }
             // A grammar-token part after the fold: keep the folded prefix as
             // one more alternative of the subrule alternation below.
