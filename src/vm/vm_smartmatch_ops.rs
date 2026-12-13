@@ -2,6 +2,15 @@
 use super::*;
 
 impl Interpreter {
+    /// True while this routine is running a smartmatch's right side: an
+    /// `s///`/`tr///` here is that smartmatch's RHS. A routine the RHS calls
+    /// runs one routine deeper, where the same op is an ordinary statement.
+    /// Cost: O(1).
+    pub(crate) fn in_own_smartmatch_rhs(&self) -> bool {
+        self.topic_state.in_smartmatch_rhs
+            && self.routine_stack_len() == self.topic_state.smartmatch_rhs_frame_depth
+    }
+
     /// Resolve the representation-sensitive native type-object match for a
     /// direct scalar-variable read. Native values are not carried through the
     /// NaN box as a distinct `Value` tag: their declared container type is the
@@ -235,12 +244,18 @@ impl Interpreter {
             self.apply_smartmatch_adverb_sync(code, &rhs_names.adverb);
         }
         let saved_in_smartmatch_rhs = self.topic_state.in_smartmatch_rhs;
+        let rhs_routine_depth = self.routine_stack_len();
+        let saved_rhs_frame_depth = std::mem::replace(
+            &mut self.topic_state.smartmatch_rhs_frame_depth,
+            rhs_routine_depth,
+        );
         self.topic_state.in_smartmatch_rhs = true;
         self.topic_state.transliterate_in_smartmatch = false;
         self.topic_state.substitution_in_smartmatch = false;
         self.topic_state.copy_in_smartmatch = false;
         let rhs_run = self.run_range(code, rhs_start, rhs_end, compiled_fns);
         self.topic_state.in_smartmatch_rhs = saved_in_smartmatch_rhs;
+        self.topic_state.smartmatch_rhs_frame_depth = saved_rhs_frame_depth;
         let was_transliterate = self.topic_state.transliterate_in_smartmatch;
         let was_substitution = self.topic_state.substitution_in_smartmatch;
         self.topic_state.transliterate_in_smartmatch = false;

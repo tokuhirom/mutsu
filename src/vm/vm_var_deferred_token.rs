@@ -130,12 +130,49 @@ impl Interpreter {
     /// `WhateverCode`) has no array slot to name, so it falls back to the
     /// associative treatment the path had before steps were typed rather than
     /// inventing an index.
-    pub(super) fn positional_step(index: &Value, is_positional: bool) -> Option<usize> {
+    pub(crate) fn positional_step(index: &Value, is_positional: bool) -> Option<usize> {
         is_positional.then(|| Self::index_to_usize(index)).flatten()
     }
 
+    /// `.AT-KEY(k)` on a missing element's DEFERRED vivification token
+    /// (`SELF.AT-KEY('a').AT-KEY('b')` on an empty hash): Rakudo's
+    /// `Any.AT-KEY` on an undefined container answers a container that
+    /// vivifies the whole path on its first write, so the token is extended by
+    /// one key step rather than read as `Any` (whose `AT-KEY` is a plain
+    /// `Any`, losing the write: Rakudo::Slippy::Semilist's `%h{||@path} = v`,
+    /// #21875). `None` for every other shape: an eager token or one whose
+    /// entry holds a value now, and a slice/junction key.
+    // Cost: O(p) in the token's path length p (the path is copied once).
+    pub(crate) fn deferred_token_at_key(target: &Value, key: &Value) -> Option<Value> {
+        let ValueView::HashEntryRef { root, path, eager } = target.view() else {
+            return None;
+        };
+        if eager || !target.hash_entry_read().is_any_type_object() {
+            return None;
+        }
+        if matches!(
+            key.view(),
+            ValueView::Array(..)
+                | ValueView::Junction { .. }
+                | ValueView::Seq(..)
+                | ValueView::Slip(..)
+                | ValueView::Range(..)
+                | ValueView::RangeExcl(..)
+                | ValueView::RangeExclStart(..)
+                | ValueView::RangeExclBoth(..)
+                | ValueView::GenericRange { .. }
+                | ValueView::Whatever
+                | ValueView::Sub(_)
+        ) {
+            return None;
+        }
+        let mut extended_path = path.clone();
+        extended_path.push(Self::deferred_path_step(key, false));
+        Some(Value::hash_entry_ref(root.clone(), extended_path))
+    }
+
     /// The deferred-path step a subscript contributes.
-    pub(super) fn deferred_path_step(
+    pub(crate) fn deferred_path_step(
         index: &Value,
         is_positional: bool,
     ) -> crate::value::EntryStep {
