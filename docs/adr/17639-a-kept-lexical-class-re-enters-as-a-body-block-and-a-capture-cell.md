@@ -108,6 +108,21 @@ nested block emitted right after the `RegisterClass` op:
   capture pass already boxes into a shared cell and captures (into the D1
   cell) exactly as it does `$x`. Such a class persists nothing into
   `package_lexicals` and injects nothing per method call.
+- **Write order is fixed: the cell is written where the `RegisterClass` op
+  runs, then the body block runs.** Neither happens at routine entry. A call
+  made in a later entry before the declaration is reached reads the previous
+  entry's frame and statics, as in rakudo 2026.11 (mutsu agrees today):
+
+  ```raku
+  my $K; my $have = False;
+  sub f($x) { my $r = $have ?? $K.m !! "none";
+              my class C { my $y = $x * 10; method m { "$x/$y" } };
+              $K = C; $have = True; $r }
+  print f($_), " " for 1..3;    # none 1/10 2/20
+  ```
+
+  The static shape (`method m { $x }`, no body statement) gives
+  `none 1 2`. Both are regression tests of the D1 and D2 PRs.
 - Emitting the block after the registration matches rakudo, which installs
   methods at compile time and runs body statements at entry: a body
   statement that calls `C.m` finds the method.
@@ -126,15 +141,41 @@ With D1 and D2, the re-entry of a kept class is: the site-stamp check, the
 type-name binding, the body block (if any) and one cell write. Its target is
 a few thousand instructions besides the body's own statements.
 
+### D4. Everything else the generation bump refreshes today
+
+Dropping the bump on re-entry is only sound if nothing else per entry relies
+on it. Each such consumer, and how this ADR treats it:
+
+| Consumer | Today | Under this ADR |
+| --- | --- | --- |
+| Method captures (`capture_declared_method_envs`) | rewritten into each `MethodDef`, then bump | the D1 cell |
+| `token`/`rule` captures (`capture_declared_token_envs`) | written into the token defs per entry | nothing to write for a kept class: `reentry_keeps_type` rejects a body `token`/`rule`, so such a class is fully re-registered (and bumps) as today. A later change admitting them puts their capture in the same cell |
+| Attribute initializers, `where` constraints and `is default` (`has $.z = $x * 10`, `has &.cb = { $x }`) | an expression that reads the declaring frame makes `reentry_header_is_static` false | unchanged: such a class is fully re-registered on every entry and bumps. An initializer that reads no frame lexical has nothing per entry |
+| `attr_var_defaults_current` (keyed by `method_generation`, `runtime_var_default.rs`) | invalidated by every re-entry bump | stays current across re-entries, which is correct: a kept class's attribute defaults read no frame lexical (row above) |
+| BUILDPLAN (`buildplan_of`) | derived per call unless the MOP stored one; its BUILD/TWEAK entries are methods | BUILD/TWEAK read their capture through the D1 cell like any method; nothing is cached against the generation |
+| Private methods and multi candidates of a kept class | rewritten and flushed with the rest | the same cell: every user `MethodDef` of the registration shares it |
+
+The D1 PR adds these shapes as regression tests; each already gives the
+same output on rakudo 2026.11 and mutsu v1.0.0: attribute defaults
+(`10 20`), a `where` constraint (`ok bad`), private and multi methods
+(`1i1s1 2i2s2`), a body `my sub` (`100 200`), `TWEAK` (`tw1 tw2`), an
+object kept from an earlier entry (`(2 2)`) and an attribute closure
+(`1 2`).
+
 ## 3. Consequences
 
 - Projected body-shape cost: ~140,000 minus `run_class_body` (~41,000),
   minus the cold cache (~21,000), minus the capture rewrite and statics
   injection (~14,000, replaced by a cell write), minus most of the remaining
-  registration bookkeeping, which is about 50,000 Ir per call, at the goal.
-  If the measured result stops short, the remainder is the ~16,000 Ir of a
+  registration bookkeeping, which is about 50,000 Ir per call. That is
+  about 2.8x of the 3.0x needed, so **this ADR may stop short of the goal**
+  (about 3.2x rakudo instead of 3x). The remainder is the ~16,000 Ir of a
   warm method call, which is the same on a top-level class and is filed as
-  its own `todo:perf` issue instead of growing this ADR.
+  its own `todo:perf` issue instead of growing this ADR; #17639 closes only
+  when its own condition is met.
+- D1 adds a lock read and an `Arc` clone to every method call on a kept
+  class, the static shape included. The D1 PR's A/B measures that cost on
+  both shapes and on a top-level class (which has no cell and must not move).
 - The static shape gains the D1 part alone (no cold cache, no `MethodDef`
   rewrite), which also helps the CSS::Module action-method case that
   motivated #16978.
