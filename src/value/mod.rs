@@ -2428,7 +2428,10 @@ impl SubData {
     // Cost: O(1).
     pub(crate) fn fetches_returned_proxy(&self) -> bool {
         !self.returns_container()
-            && !self.compiled_routine.as_ref().is_some_and(|cf| cf.keeps_returned_proxy)
+            && !self
+                .compiled_routine
+                .as_ref()
+                .is_some_and(|cf| cf.keeps_returned_proxy)
     }
 
     /// [`Self::returns_container`] for a multi candidate: a compiled routine

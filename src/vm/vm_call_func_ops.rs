@@ -2663,7 +2663,10 @@ impl Interpreter {
                         Some(code),
                     );
                     let result = result?;
-                    return loan_env!(self, maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy()));
+                    return loan_env!(
+                        self,
+                        maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy())
+                    );
                 }
                 // Try light call path for simple functions in tight loops.
                 // This avoids the expensive env clone/restore cycle.
@@ -2712,7 +2715,10 @@ impl Interpreter {
                     let result =
                         self.call_compiled_function_light(cf, &args, compiled_fns, name, name_sym);
                     let result = result?;
-                    return loan_env!(self, maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy()));
+                    return loan_env!(
+                        self,
+                        maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy())
+                    );
                 }
                 // A multi's winner is an ordinary compiled routine once it is
                 // resolved, so it takes the positional-light bind a plain sub
@@ -2774,7 +2780,10 @@ impl Interpreter {
                         self.pop_multi_dispatch();
                     }
                     let result = result?;
-                    return loan_env!(self, maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy()));
+                    return loan_env!(
+                        self,
+                        maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy())
+                    );
                 }
                 // A winner whose parameter constraints only the verified bind
                 // skips (a subset-typed parameter, ADR-18580 D2): record its
@@ -3105,10 +3114,7 @@ impl Interpreter {
                             );
                             self.set_pending_call_arg_sources(None);
                             let result = result?;
-                            return loan_env!(
-                                self,
-                                maybe_fetch_rw_proxy(result, fetches_proxy)
-                            );
+                            return loan_env!(self, maybe_fetch_rw_proxy(result, fetches_proxy));
                         }
                     }
                     crate::vm::vm_stats::record_function_fallback(name);
