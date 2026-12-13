@@ -315,7 +315,7 @@ impl Interpreter {
         let slash = outcome.slash.clone();
         self.env_mut().assign_match_var(slash.clone());
         self.publish_subst_capture_env(&slash);
-        self.topic_state.substitution_in_smartmatch = self.topic_state.in_smartmatch_rhs;
+        self.topic_state.substitution_in_smartmatch = self.in_own_smartmatch_rhs();
         // A non-list `s///` that matched nothing is `Nil`, the failed match's
         // value (Rakudo); the smartmatch form (`$x ~~ s///`) turns it into
         // `False` in `exec_smart_match_expr_op`.
@@ -383,7 +383,7 @@ impl Interpreter {
         let slash = outcome.slash.clone();
         self.env_mut().assign_match_var(slash.clone());
         self.publish_subst_capture_env(&slash);
-        self.topic_state.copy_in_smartmatch = self.topic_state.in_smartmatch_rhs;
+        self.topic_state.copy_in_smartmatch = self.in_own_smartmatch_rhs();
         self.stack.push(Value::str(outcome.text));
         Ok(())
     }
@@ -510,7 +510,7 @@ impl Interpreter {
         // (`given $in { $frag ~~ s/^"row="//; }` must not touch `$in`). The
         // smartmatch handler owns every writeback in that case, including
         // `$_ ~~ s///` via its own topic-source mirror.
-        if !self.topic_state.in_smartmatch_rhs
+        if !self.in_own_smartmatch_rhs()
             && let Some(source_var) = self.topic_state.topic_source_var.clone()
             && !source_var.starts_with('@')
             && !source_var.starts_with('%')
