@@ -76,7 +76,7 @@ impl Interpreter {
         // exactly as at the late gate (`plain_method_lane_key`), so a hit
         // replays the outcome recorded for such a call; the request is
         // consumed by the hit, as the full path consumes it.
-        let want_ref = self.accessor_ref_pending;
+        let want_ref = self.accessor_ref().get();
         if arity == 0 {
             self.refresh_method_caches_for_generation();
             let mut arg_keys = std::mem::take(&mut self.caches.plain_method_lane_scratch);
@@ -100,7 +100,7 @@ impl Interpreter {
             if !hit {
                 return None;
             }
-            self.accessor_ref_pending = false;
+            self.accessor_ref().set(false);
             let target = self.stack.pop()?;
             // What the stretch leaves behind for a call without arguments.
             self.caches.ctor_lane_candidate = None;
@@ -172,7 +172,7 @@ impl Interpreter {
             self.stack.extend(args);
             return None;
         }
-        self.accessor_ref_pending = false;
+        self.accessor_ref().set(false);
         let target = self.stack.pop()?;
         // What the stretch leaves behind for a call with these arguments.
         self.caches.ctor_lane_candidate = None;

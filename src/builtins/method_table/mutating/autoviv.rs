@@ -246,15 +246,23 @@ fn vivify_cell(
     }
 }
 
+/// Whether a method of this name appends elements to its receiver at either
+/// end (`push`, `append`, `unshift`, `prepend`): its arguments are stored as
+/// elements (so a native receiver wraps them to its element width first), an
+/// undefined receiver vivifies into an `Array`, and a receiver held by an
+/// instance's storage answers the updated instance. The VM's call-method ops
+/// ask this instead of naming the four methods (ADR-21132 D6).
+// Cost: O(1), a short name compare.
+pub(crate) fn appends_elements(name: &str) -> bool {
+    matches!(name, "push" | "append" | "unshift" | "prepend")
+}
+
 /// Whether a method of this name autovivifies an undefined receiver (the rows
 /// above): the subscript receiver producer hands such a call the element's
 /// location even when the element does not exist yet (ADR-13823).
 // Cost: O(1), a short name compare.
 pub(crate) fn vivifies_undefined_receiver(name: &str) -> bool {
-    matches!(
-        name,
-        "push" | "append" | "unshift" | "prepend" | "ASSIGN-KEY" | "BIND-KEY"
-    )
+    appends_elements(name) || matches!(name, "ASSIGN-KEY" | "BIND-KEY")
 }
 
 /// Whether a method of this name may write its receiver's *binding*: one of
