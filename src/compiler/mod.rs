@@ -4246,7 +4246,8 @@ impl Compiler {
                     && !tc
                         .bytes()
                         .any(|b| matches!(b, b':' | b'(' | b'[' | b'{' | b' '));
-                self.code.note_declared_constraint_text(name, tc_idx, plain, hoisted);
+                self.code
+                    .note_declared_constraint_text(name, tc_idx, plain, hoisted);
             }
         }
         if hoisted {
