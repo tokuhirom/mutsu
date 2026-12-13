@@ -557,8 +557,10 @@ impl Interpreter {
             .iter()
             .filter_map(|name| name.strip_prefix(&module_prefix))
             .filter(|rest| {
-                rest.split_once("::")
-                    .is_some_and(|(head, _)| self.names_outer_package(head))
+                use crate::qualified::{known_symbol, package_ancestors, package_parent};
+                package_parent(known_symbol(rest))
+                    .and_then(|parent| package_ancestors(parent).last())
+                    .is_some_and(|head| self.names_outer_package(head.as_str()))
             })
             .map(str::to_string)
             .collect();

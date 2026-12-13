@@ -487,11 +487,7 @@ pub(super) fn register_module_exports_deferring_routines(
 /// tagged enum value is admitted as before.
 /// `register_types` is false when the caller holds the scan's type names back
 /// ([`DeferredScan`]).
-fn apply_scan_types(
-    scan: &ModuleScanResult,
-    import_tags: Option<&[String]>,
-    register_types: bool,
-) {
+fn apply_scan_types(scan: &ModuleScanResult, import_tags: Option<&[String]>, register_types: bool) {
     // Replay the scanned module's inline `module Foo { ... is export }` tables
     // so a later `import Foo;` resolves them on a cache hit exactly as it does
     // after a fresh scan.
