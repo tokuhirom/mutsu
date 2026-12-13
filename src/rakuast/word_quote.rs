@@ -166,7 +166,9 @@ fn lower_parts(
                     if ws {
                         flush(&mut words, &mut current);
                     } else {
-                        current.push(Expr::Literal(Value::str(token.to_string())));
+                        current.push(Expr::Literal(crate::ast::Literal::from(Value::str(
+                            token.to_string(),
+                        ))));
                     }
                     rest = next;
                 }

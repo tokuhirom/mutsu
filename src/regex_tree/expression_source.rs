@@ -338,7 +338,7 @@ pub(crate) fn expression_source(expr: &crate::ast::Expr) -> Option<String> {
                 .map(|(key, value)| {
                     let pair = crate::ast::Expr::Binary {
                         left: Box::new(crate::ast::Expr::Literal(
-                            crate::value::Value::str(key.clone()),
+                            crate::ast::Literal::from(crate::value::Value::str(key.clone())),
                         )),
                         op: crate::token_kind::TokenKind::FatArrow,
                         right: Box::new(value.clone()?),

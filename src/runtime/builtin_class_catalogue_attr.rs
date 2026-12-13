@@ -112,7 +112,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
                 default_is_trait: false,
             }
         };
-        let nil_default = || Some(Expr::Literal(Value::NIL));
+        let nil_default = || Some(Expr::Literal(crate::ast::Literal::from(Value::NIL)));
         let mut attribute_types = HashMap::new();
         attribute_types.insert("in".to_string(), "IO::Pipe".to_string());
         attribute_types.insert("out".to_string(), "IO::Pipe".to_string());
@@ -157,7 +157,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
                 name: "path".to_string(),
                 is_public: true,
                 default: Some(crate::opcode::DeclTraitArg::Ast(Box::new(Expr::Literal(
-                    Value::package(Symbol::intern("IO")),
+                    crate::ast::Literal::from(Value::package(Symbol::intern("IO"))),
                 )))),
                 captured_env: None,
                 captured_unit: None,

@@ -28,7 +28,9 @@ pub(super) fn view(
     if bracket == '<' {
         let angle = Expr::Index {
             target: Box::new(target.clone()),
-            index: Box::new(Expr::Literal(Value::str(String::new()))),
+            index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                String::new(),
+            )))),
             is_positional: false,
             spelling: IndexSpelling::Angle,
         };

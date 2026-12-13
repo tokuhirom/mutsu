@@ -157,15 +157,20 @@ fn hidden_decls() -> [Stmt; 2] {
     };
     let first_run = Expr::Ternary {
         cond: Box::new(Expr::Var(SEEN_VAR.to_string())),
-        then_expr: Box::new(Expr::Literal(Value::int(0))),
+        then_expr: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(0)))),
         else_expr: Box::new(Expr::Grouped(Box::new(Expr::AssignExpr {
             name: SEEN_VAR.to_string(),
-            expr: Box::new(Expr::Literal(Value::int(1))),
+            expr: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(1)))),
             is_bind: false,
         }))),
     };
     [
-        decl(SEEN_VAR, Expr::Literal(Value::NIL), true, false),
+        decl(
+            SEEN_VAR,
+            Expr::Literal(crate::ast::Literal::from(Value::NIL)),
+            true,
+            false,
+        ),
         decl(FLAG_VAR, first_run, false, true),
     ]
 }
@@ -221,14 +226,14 @@ impl VisitMut for Lower {
                         frame.used = true;
                         Expr::Var(FLAG_VAR.to_string())
                     }
-                    _ => Expr::Literal(Value::int(0)),
+                    _ => Expr::Literal(crate::ast::Literal::from(Value::int(0))),
                 };
                 return;
             }
             if *name == Symbol::intern(TAKEFIRSTFLAG_OP) {
                 match self.frames.last().and_then(|f| f.code.clone()) {
                     Some(code) => *args = vec![code],
-                    None => *expr = Expr::Literal(Value::int(0)),
+                    None => *expr = Expr::Literal(crate::ast::Literal::from(Value::int(0))),
                 }
                 return;
             }

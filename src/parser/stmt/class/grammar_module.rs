@@ -147,7 +147,9 @@ pub(crate) fn token_decl(input: &str) -> PResult<'_, Stmt> {
         None => regex_value,
     }
     .with_regex_declared_source(&declared_source);
-    let body = vec![Stmt::Expr(Expr::Literal(regex_value))];
+    let body = vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
+        regex_value,
+    )))];
 
     if is_rule {
         Ok((

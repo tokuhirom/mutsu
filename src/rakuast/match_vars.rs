@@ -141,7 +141,11 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Runti
     let index = named_child_or_positional(node)?;
     let name = indexed_name(index).ok_or_else(|| unsupported(node))?;
     if let Some(pairs) = lower_colonpairs(names, node)? {
-        return adverbed(Expr::Literal(Value::str(name)), false, pairs);
+        return adverbed(
+            Expr::Literal(crate::ast::Literal::from(Value::str(name))),
+            false,
+            pairs,
+        );
     }
     match leaf_str(node, "sigil")?.as_str() {
         "$" => Ok(Expr::CaptureVar(name)),
@@ -214,7 +218,11 @@ pub(super) fn lower_positional(
         _ => return Err(unsupported(node)),
     };
     if let Some(pairs) = lower_colonpairs(names, node)? {
-        return adverbed(Expr::Literal(Value::int(n)), true, pairs);
+        return adverbed(
+            Expr::Literal(crate::ast::Literal::from(Value::int(n))),
+            true,
+            pairs,
+        );
     }
     // A parsed `@0` / `%0` is the capture contextualized, as the parser runs it.
     let method = match node.origin.3.as_deref() {

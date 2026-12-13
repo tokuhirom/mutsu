@@ -70,18 +70,20 @@ pub(crate) fn bind_source_metadata_expr(rhs: &Expr) -> Expr {
                 .iter()
                 .map(|item| {
                     if let Some(name) = bind_source_name(item) {
-                        Expr::Literal(Value::str(name))
+                        Expr::Literal(crate::ast::Literal::from(Value::str(name)))
                     } else {
-                        Expr::Literal(Value::NIL)
+                        Expr::Literal(crate::ast::Literal::from(Value::NIL))
                     }
                 })
                 .collect(),
         ),
         other => {
             if let Some(name) = bind_source_name(other) {
-                Expr::ArrayLiteral(vec![Expr::Literal(Value::str(name))])
+                Expr::ArrayLiteral(vec![Expr::Literal(crate::ast::Literal::from(Value::str(
+                    name,
+                )))])
             } else {
-                Expr::ArrayLiteral(vec![Expr::Literal(Value::NIL)])
+                Expr::ArrayLiteral(vec![Expr::Literal(crate::ast::Literal::from(Value::NIL))])
             }
         }
     }

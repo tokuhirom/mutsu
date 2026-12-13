@@ -87,10 +87,10 @@ fn lower_glued_atom(string: Expr, allomorphic: bool) -> Expr {
                 if let Expr::Literal(lit) = &part
                     && let Some(text) = lit.as_str()
                 {
-                    Expr::Literal(Value::scalar(Value::pair(
+                    Expr::Literal(crate::ast::Literal::from(Value::scalar(Value::pair(
                         QW_LITERAL.to_string(),
                         Value::str(text.to_string()),
-                    )))
+                    ))))
                 } else {
                     part
                 }
@@ -148,7 +148,7 @@ pub(super) fn lower_quotewords(val: bool, words: Vec<(bool, Expr)>) -> Expr {
 pub(super) fn lower_word_quote(quotewords: bool, val: bool, text: &str) -> Expr {
     match crate::parser::word_quote_items(quotewords, val, text) {
         Some(items) => lower_word_list(items, val),
-        None => Expr::Literal(Value::str(text.to_string())),
+        None => Expr::Literal(crate::ast::Literal::from(Value::str(text.to_string()))),
     }
 }
 

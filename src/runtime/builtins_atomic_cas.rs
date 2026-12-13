@@ -145,7 +145,7 @@ impl Interpreter {
                         Expr::Var(var_name) => {
                             self.env.get(&var_name).cloned().unwrap_or(Value::NIL)
                         }
-                        Expr::Literal(v) => v,
+                        Expr::Literal(v) => crate::value::Value::from(v),
                         other => self.eval_block_value(&[Stmt::Expr(other)])?,
                     };
                     return self.builtin_atomic_add_var(&[Value::str(name.clone()), delta]);
@@ -189,7 +189,7 @@ impl Interpreter {
                         Expr::Var(var_name) => {
                             self.env.get(&var_name).cloned().unwrap_or(Value::NIL)
                         }
-                        Expr::Literal(v) => v,
+                        Expr::Literal(v) => crate::value::Value::from(v),
                         other => self.eval_block_value(&[Stmt::Expr(other)])?,
                     };
                     return self.builtin_atomic_add_var(&[Value::str(name.clone()), delta]);

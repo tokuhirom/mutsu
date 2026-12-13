@@ -789,7 +789,7 @@ fn static_symbolic_calls(body: &[Stmt], global_scope_sub: &dyn Fn(&str) -> bool)
             // `MY::name` of a term nothing binds (checked by the caller)
             // reads nothing.
             if super::mentions::my_term_lookup(expr).is_some() {
-                *expr = Expr::Literal(crate::value::Value::NIL);
+                *expr = Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL));
                 return;
             }
             walk_expr_mut(self, expr);
@@ -820,7 +820,7 @@ fn without_evals(body: &[Stmt]) -> Vec<Stmt> {
                             if matches!(v.view(), crate::value::ValueView::Str(_)))
             );
             if literal_method_eval || matches!(expr, Expr::Call { name, .. } if crate::sym_in!(*name, "EVAL")) {
-                *expr = Expr::Literal(crate::value::Value::NIL);
+                *expr = Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL));
             } else {
                 walk_expr_mut(self, expr);
             }
@@ -844,7 +844,7 @@ fn without_closures(body: &[Stmt]) -> Vec<Stmt> {
             // handles, its own, like a closure's: its `$_` is no read of the
             // unit's.
             if matches!(stmt, Stmt::SubDecl { .. } | Stmt::Catch(_) | Stmt::Control(_)) {
-                *stmt = Stmt::Expr(Expr::Literal(crate::value::Value::NIL));
+                *stmt = Stmt::Expr(Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL)));
             } else if let Stmt::Given { topic, body, .. } = stmt {
                 // A `given` binds its own topic: its body's `$_` is that one
                 // (`will begin { $_ = 3 }`), but its topic expression is read
@@ -858,7 +858,7 @@ fn without_closures(body: &[Stmt]) -> Vec<Stmt> {
 
         fn visit_expr_mut(&mut self, expr: &mut Expr) {
             if is_closure(expr) {
-                *expr = Expr::Literal(crate::value::Value::NIL);
+                *expr = Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL));
             } else {
                 walk_expr_mut(self, expr);
             }

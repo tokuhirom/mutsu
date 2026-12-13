@@ -78,8 +78,10 @@ pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String>
                     && !name.starts_with(['@', '%'])
                     && !matches!(value.view(), crate::value::ValueView::ContainerRef(_))
                 {
-                    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(value.clone()));
-                    *value = crate::value::Value::container_ref(cell);
+                    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(
+                        value.clone().into_value(),
+                    ));
+                    *value = crate::ast::Literal::from(crate::value::Value::container_ref(cell));
                 }
             }
             let mut out = crate::var_trait_lift::entry_phasers(&name, &site);

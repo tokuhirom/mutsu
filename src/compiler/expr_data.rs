@@ -130,7 +130,7 @@ impl Compiler {
                 // `self` is the immutable method invocant, not a caller
                 // variable whose container should be passed to the helper.
                 Expr::BareWord("self".to_string()),
-                Expr::Literal(Value::str(attr_name.to_string())),
+                Expr::Literal(crate::ast::Literal::from(Value::str(attr_name.to_string()))),
                 Vec::new(),
                 value,
                 crate::lvalue_call::AssignMethodHints {
@@ -319,8 +319,10 @@ impl Compiler {
             // Build args: target, negated_bool, adverb_name, dim0, dim1, ...
             let mut call_args = vec![
                 mdtarget.as_ref().clone(),
-                Expr::Literal(Value::truth(negated)),
-                Expr::Literal(Value::str(adverb_str.to_string())),
+                Expr::Literal(crate::ast::Literal::from(Value::truth(negated))),
+                Expr::Literal(crate::ast::Literal::from(Value::str(
+                    adverb_str.to_string(),
+                ))),
             ];
             call_args.extend(dimensions.iter().cloned());
             let call = Expr::Call {
@@ -404,7 +406,7 @@ impl Compiler {
                 ..
             } => Some((delete_target.as_ref(), delete_index.as_ref())),
             Expr::ZenSlice(inner) => {
-                whatever_index = Expr::Literal(Value::WHATEVER);
+                whatever_index = Expr::Literal(crate::ast::Literal::from(Value::WHATEVER));
                 Some((inner.as_ref(), &whatever_index))
             }
             _ => None,
@@ -1138,7 +1140,7 @@ impl Compiler {
                 Expr::ArrayVar(name) => self.compile_expr(&Expr::Call {
                     name: crate::symbol::Symbol::intern("join"),
                     args: vec![
-                        Expr::Literal(Value::str(" ".to_string())),
+                        Expr::Literal(crate::ast::Literal::from(Value::str(" ".to_string()))),
                         Expr::ArrayVar(name.clone()),
                     ],
                     listop: false,

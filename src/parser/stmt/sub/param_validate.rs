@@ -133,11 +133,11 @@ fn parse_optional_trait_word_arg(input: &str) -> Option<(&str, Expr)> {
                 let inner = input[open.len_utf8()..i].trim();
                 let words: Vec<&str> = inner.split_whitespace().collect();
                 let arg = match words.as_slice() {
-                    [] => Expr::Literal(Value::str(String::new())),
-                    [one] => Expr::Literal(Value::str_from(one)),
+                    [] => Expr::Literal(crate::ast::Literal::from(Value::str(String::new()))),
+                    [one] => Expr::Literal(crate::ast::Literal::from(Value::str_from(one))),
                     many => Expr::ArrayLiteral(
                         many.iter()
-                            .map(|w| Expr::Literal(Value::str_from(w)))
+                            .map(|w| Expr::Literal(crate::ast::Literal::from(Value::str_from(w))))
                             .collect(),
                     ),
                 };
@@ -242,7 +242,7 @@ pub(crate) fn negate_literal_value(value: &Value) -> Option<Value> {
 
 pub(crate) fn literal_value_from_expr(expr: &Expr) -> Option<Value> {
     match expr {
-        Expr::Literal(v) => Some(v.clone()),
+        Expr::Literal(v) => Some(v.clone().into_value()),
         Expr::Unary { op, expr, .. } => {
             let inner = literal_value_from_expr(expr)?;
             match op {

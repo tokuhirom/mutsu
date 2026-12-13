@@ -224,11 +224,17 @@ impl Compiler {
                     stmts[idx] = AStmt::Take(AExpr::DoStmt(Box::new(s)), false);
                 }
                 _ => {
-                    stmts.push(AStmt::Take(AExpr::Literal(crate::value::Value::NIL), false));
+                    stmts.push(AStmt::Take(
+                        AExpr::Literal(crate::ast::Literal::from(crate::value::Value::NIL)),
+                        false,
+                    ));
                 }
             }
         } else {
-            stmts.push(AStmt::Take(AExpr::Literal(crate::value::Value::NIL), false));
+            stmts.push(AStmt::Take(
+                AExpr::Literal(crate::ast::Literal::from(crate::value::Value::NIL)),
+                false,
+            ));
         }
         stmts
     }
@@ -311,7 +317,7 @@ impl Compiler {
                 {
                     let range = |end: Expr, op: TokenKind| {
                         Expr::Grouped(Box::new(Expr::Binary {
-                            left: Box::new(Expr::Literal(Value::int(0))),
+                            left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(0)))),
                             op,
                             right: Box::new(end),
                             form: crate::ast::BinaryForm::Infix,

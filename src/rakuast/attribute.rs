@@ -100,7 +100,7 @@ impl AttributeTraits {
                         "required",
                         Some(paren_argument(
                             names,
-                            &Expr::Literal(Value::str(reason.clone())),
+                            &Expr::Literal(crate::ast::Literal::from(Value::str(reason.clone()))),
                         )?),
                     ),
                     _ => trait_is("required", None),
@@ -115,7 +115,10 @@ impl AttributeTraits {
                 AttrTrait::Built => match self.is_built {
                     Some(crate::ast::BuiltTrait::No) => trait_is(
                         "built",
-                        Some(paren_argument(names, &Expr::Literal(Value::truth(false)))?),
+                        Some(paren_argument(
+                            names,
+                            &Expr::Literal(crate::ast::Literal::from(Value::truth(false))),
+                        )?),
                     ),
                     Some(crate::ast::BuiltTrait::Bind) => {
                         trait_is("built", Some(paren_argument(names, &bind_adverb_expr())?))
@@ -128,7 +131,9 @@ impl AttributeTraits {
                         "DEPRECATED",
                         Some(paren_argument(
                             names,
-                            &Expr::Literal(Value::str(message.to_string())),
+                            &Expr::Literal(crate::ast::Literal::from(Value::str(
+                                message.to_string(),
+                            ))),
                         )?),
                     ),
                 },
@@ -228,7 +233,7 @@ fn view_handles_term(names: &NameScope, term: &Expr) -> Result<RakuAstNode, Runt
                 return;
             }
             if let Expr::BareWord(name) = expr {
-                *expr = Expr::Literal(Value::str(name.clone()));
+                *expr = Expr::Literal(crate::ast::Literal::from(Value::str(name.clone())));
                 return;
             }
             crate::ast_visit::walk_expr_mut(self, expr);
@@ -467,9 +472,11 @@ fn lower_trait_is(
 // Cost: O(1).
 fn bind_adverb_expr() -> Expr {
     Expr::Binary {
-        left: Box::new(Expr::Literal(Value::str("bind".to_string()))),
+        left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+            "bind".to_string(),
+        )))),
         op: crate::token_kind::TokenKind::FatArrow,
-        right: Box::new(Expr::Literal(Value::truth(true))),
+        right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::truth(true)))),
         form: crate::ast::BinaryForm::ColonPairTrue,
     }
 }

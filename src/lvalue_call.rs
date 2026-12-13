@@ -94,18 +94,18 @@ pub(crate) fn assign_method(
 ) -> Expr {
     let mut args = vec![invocant, method, Expr::ArrayLiteral(method_args), value];
     args.push(match hints.target_var {
-        Some(name) => Expr::Literal(Value::str(name)),
-        None => Expr::Literal(Value::NIL),
+        Some(name) => Expr::Literal(crate::ast::Literal::from(Value::str(name))),
+        None => Expr::Literal(crate::ast::Literal::from(Value::NIL)),
     });
     if hints.preserve_hash_entries || hints.dot_twigil {
         args.push(Expr::Literal(if hints.preserve_hash_entries {
-            Value::TRUE
+            crate::ast::Literal::from(Value::TRUE)
         } else {
-            Value::NIL
+            crate::ast::Literal::from(Value::NIL)
         }));
     }
     if hints.dot_twigil {
-        args.push(Expr::Literal(Value::TRUE));
+        args.push(Expr::Literal(crate::ast::Literal::from(Value::TRUE)));
     }
     call(LvalueCallForm::AssignMethod, args)
 }
@@ -116,7 +116,7 @@ pub(crate) fn assign_named_sub(routine: String, call_args: Vec<Expr>, value: Exp
     call(
         LvalueCallForm::AssignNamedSub,
         vec![
-            Expr::Literal(Value::str(routine)),
+            Expr::Literal(crate::ast::Literal::from(Value::str(routine))),
             Expr::ArrayLiteral(call_args),
             value,
         ],
@@ -146,7 +146,7 @@ pub(crate) fn assign_call_on(callable: Expr, call_args: Vec<Expr>, value: Expr) 
             callable,
             Expr::ArrayLiteral(call_args),
             value,
-            Expr::Literal(Value::TRUE),
+            Expr::Literal(crate::ast::Literal::from(Value::TRUE)),
         ],
     )
 }
@@ -158,9 +158,9 @@ pub(crate) fn incdec_named_sub(routine: String, call_args: Vec<Expr>, op_label: 
     call(
         LvalueCallForm::IncDecNamedSub,
         vec![
-            Expr::Literal(Value::str(routine)),
+            Expr::Literal(crate::ast::Literal::from(Value::str(routine))),
             Expr::ArrayLiteral(call_args),
-            Expr::Literal(Value::str_from(op_label)),
+            Expr::Literal(crate::ast::Literal::from(Value::str_from(op_label))),
         ],
     )
 }
@@ -177,11 +177,18 @@ pub(crate) fn index_assign_method(
     value: Expr,
     writeback: String,
 ) -> Expr {
-    let mut args = vec![invocant, Expr::Literal(Value::str(method.to_string()))];
+    let mut args = vec![
+        invocant,
+        Expr::Literal(crate::ast::Literal::from(Value::str(method.to_string()))),
+    ];
     if !method_args.is_empty() {
         args.push(Expr::BracketArray(method_args.to_vec(), false));
     }
-    args.extend([index, value, Expr::Literal(Value::str(writeback))]);
+    args.extend([
+        index,
+        value,
+        Expr::Literal(crate::ast::Literal::from(Value::str(writeback))),
+    ]);
     call(LvalueCallForm::IndexAssignMethod, args)
 }
 
@@ -198,9 +205,9 @@ pub(crate) fn index_delete_method(
         LvalueCallForm::IndexDeleteMethod,
         vec![
             invocant,
-            Expr::Literal(Value::str(method.to_string())),
+            Expr::Literal(crate::ast::Literal::from(Value::str(method.to_string()))),
             index,
-            Expr::Literal(Value::str(writeback)),
+            Expr::Literal(crate::ast::Literal::from(Value::str(writeback))),
         ],
     )
 }
@@ -447,7 +454,8 @@ mod tests {
 
     #[test]
     fn the_reader_names_the_arguments_each_constructor_wrote() {
-        let lit = |text: &str| Expr::Literal(Value::str(text.to_string()));
+        let lit =
+            |text: &str| Expr::Literal(crate::ast::Literal::from(Value::str(text.to_string())));
         let Expr::LvalueCall { form, args } = assign_method(
             lit("inv"),
             lit("meth"),
@@ -496,7 +504,7 @@ mod tests {
 
     #[test]
     fn constructors_preserve_typed_form_in_serialized_expr() {
-        let lit = || Expr::Literal(Value::NIL);
+        let lit = || Expr::Literal(crate::ast::Literal::from(Value::NIL));
         let forms = [
             assign_method(lit(), lit(), vec![], lit(), AssignMethodHints::default()),
             assign_named_sub("f".into(), vec![], lit()),

@@ -9,6 +9,7 @@ src/ast.rs                                                     23
 src/ast/anon_state.rs                                           2
 src/ast/atomic_op.rs                                            1
 src/ast/fingerprint_tests.rs                                    1
+src/ast/literal.rs                                              1
 src/ast/lvalue.rs                                               2
 src/ast/method_assign_decl.rs                                   2
 src/ast/package_header.rs                                       1

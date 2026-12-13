@@ -35,7 +35,9 @@ pub(super) fn staged_container(array_bare: &str, parent: &[usize]) -> Expr {
         .fold(Expr::ArrayVar(array_bare.to_string()), |target, &at| {
             Expr::Index {
                 target: Box::new(target),
-                index: Box::new(Expr::Literal(Value::int(at as i64))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(
+                    at as i64,
+                )))),
                 is_positional: true,
                 spelling: Default::default(),
             }
@@ -46,11 +48,13 @@ pub(super) fn staged_container(array_bare: &str, parent: &[usize]) -> Expr {
 // Cost: O(d), d = nesting depth.
 pub(super) fn staged_element(array_bare: &str, path: &[usize]) -> Expr {
     let Some((position, parent)) = path.split_last() else {
-        return Expr::Literal(Value::NIL);
+        return Expr::Literal(crate::ast::Literal::from(Value::NIL));
     };
     Expr::Index {
         target: Box::new(staged_container(array_bare, parent)),
-        index: Box::new(Expr::Literal(Value::int(*position as i64))),
+        index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(
+            *position as i64,
+        )))),
         is_positional: true,
         spelling: Default::default(),
     }

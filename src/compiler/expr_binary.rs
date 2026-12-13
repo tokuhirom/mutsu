@@ -35,7 +35,8 @@ impl Compiler {
     /// keep the conservative mark.
     pub(super) fn rhs_is_plain_regex_literal(expr: &Expr) -> bool {
         match expr {
-            Expr::Literal(v) | Expr::MatchRegex(v) => matches!(v.view(), ValueView::Regex(_)),
+            Expr::Literal(v) => matches!(v.view(), ValueView::Regex(_)),
+            Expr::MatchRegex(v) => matches!(v.view(), ValueView::Regex(_)),
             Expr::RegexLiteral { value, .. } => matches!(value.view(), ValueView::Regex(_)),
             Expr::MatchRegexTree { value, .. } => matches!(value.view(), ValueView::Regex(_)),
             _ => false,
@@ -188,7 +189,7 @@ impl Compiler {
             // for pair keys (`@a[0] = k => 1`).
             let key = match value.as_ref() {
                 Expr::BareWord(name) if !name.contains("::") => {
-                    Expr::Literal(Value::str(name.clone()))
+                    Expr::Literal(crate::ast::Literal::from(Value::str(name.clone())))
                 }
                 other => other.clone(),
             };

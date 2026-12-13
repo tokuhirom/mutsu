@@ -216,7 +216,11 @@ mod tests {
     #[test]
     fn every_expansion_reads_back_as_its_declaration() {
         for d in [
-            decl("x", Expr::Literal(Value::int(1)), Some(BindKind::Scalar)),
+            decl(
+                "x",
+                Expr::Literal(crate::ast::Literal::from(Value::int(1))),
+                Some(BindKind::Scalar),
+            ),
             decl("x", Expr::Var("y".to_string()), Some(BindKind::Scalar)),
             decl("x", Expr::BareWord("f".to_string()), Some(BindKind::Scalar)),
             decl("@a", Expr::ArrayVar("b".to_string()), None),
@@ -241,7 +245,11 @@ mod tests {
             other => panic!("unexpected expansion {other:?}"),
         };
         // `my $x := 1`: the readonly mark, then the declaration.
-        let literal = decl("x", Expr::Literal(Value::int(1)), Some(BindKind::Scalar));
+        let literal = decl(
+            "x",
+            Expr::Literal(crate::ast::Literal::from(Value::int(1))),
+            Some(BindKind::Scalar),
+        );
         assert_eq!(kind(literal.clone()), "readonly");
         let Stmt::ReadonlyBindGroup(stmts) = expand(literal) else {
             unreachable!()

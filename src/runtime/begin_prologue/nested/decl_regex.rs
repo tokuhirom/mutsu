@@ -198,7 +198,7 @@ impl Walker<'_> {
         if let Some(declared) = literal.regex_declared_source() {
             value = value.with_regex_declared_source(declared);
         }
-        *literal = value;
+        *literal = crate::ast::Literal::from(value);
         *source_regex = Some(lifted);
     }
 

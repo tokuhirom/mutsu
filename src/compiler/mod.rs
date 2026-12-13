@@ -5043,9 +5043,8 @@ impl Compiler {
                     )
                 };
                 let msg = Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::str(format!(
-                        "Too few positionals passed; {}",
-                        expected
+                    left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                        format!("Too few positionals passed; {}", expected),
                     )))),
                     op: crate::token_kind::TokenKind::Tilde,
                     right: Box::new(chunk_elems()),
@@ -5055,7 +5054,9 @@ impl Compiler {
                     cond: Expr::Binary {
                         left: Box::new(chunk_elems()),
                         op: crate::token_kind::TokenKind::Lt,
-                        right: Box::new(Expr::Literal(Value::int(required_arity as i64))),
+                        right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(
+                            required_arity as i64,
+                        )))),
                         form: Default::default(),
                     },
                     then_branch: vec![Stmt::Die(msg)],
@@ -5094,7 +5095,9 @@ impl Compiler {
                         target: Box::new(Expr::MethodCall {
                             target: Box::new(chunk_var()),
                             name: Symbol::intern("skip"),
-                            args: vec![Expr::Literal(Value::int(positional_slot as i64))],
+                            args: vec![Expr::Literal(crate::ast::Literal::from(Value::int(
+                                positional_slot as i64,
+                            )))],
                             modifier: None,
                             quoted: false,
                             sugar: false,
@@ -5119,7 +5122,9 @@ impl Compiler {
             // present but undefined element is still bound, matching Raku.
             let element_expr = Expr::Index {
                 target: Box::new(chunk_var()),
-                index: Box::new(Expr::Literal(Value::int(slot as i64))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(
+                    slot as i64,
+                )))),
                 is_positional: false,
                 spelling: Default::default(),
             };
@@ -5128,9 +5133,9 @@ impl Compiler {
             // short, like an unpassed optional in a routine call.
             let missing_expr = match params_def.get(i) {
                 Some(d) if d.default.is_some() => Some(d.default.clone().unwrap()),
-                Some(d) if d.optional_marker => Some(Expr::Literal(
+                Some(d) if d.optional_marker => Some(Expr::Literal(crate::ast::Literal::from(
                     crate::runtime::Interpreter::missing_optional_param_value(d),
-                )),
+                ))),
                 _ => None,
             };
             let has_fallback = missing_expr.is_some();
@@ -5139,7 +5144,9 @@ impl Compiler {
                     cond: Box::new(Expr::Binary {
                         left: Box::new(chunk_elems()),
                         op: crate::token_kind::TokenKind::Gt,
-                        right: Box::new(Expr::Literal(Value::int(slot as i64))),
+                        right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(
+                            slot as i64,
+                        )))),
                         form: Default::default(),
                     }),
                     then_expr: Box::new(element_expr),
@@ -6435,7 +6442,7 @@ impl Compiler {
                     // Compile so the body's final statement leaves its value on the
                     // stack, then move it onto the ENTER-result stack.
                     if body.is_empty() {
-                        self.compile_expr(&Expr::Literal(Value::NIL));
+                        self.compile_expr(&Expr::Literal(crate::ast::Literal::from(Value::NIL)));
                     } else {
                         for (j, inner) in body.iter().enumerate() {
                             if j == body.len() - 1 {
@@ -6445,7 +6452,9 @@ impl Compiler {
                                     }
                                     _ => {
                                         self.compile_stmt(inner);
-                                        self.compile_expr(&Expr::Literal(Value::TRUE));
+                                        self.compile_expr(&Expr::Literal(
+                                            crate::ast::Literal::from(Value::TRUE),
+                                        ));
                                     }
                                 }
                             } else {

@@ -85,7 +85,9 @@ fn let_subscript_stmt<'a>(
     {
         // TODO: a word list (`temp %h<a b>`) is a slice; it is still saved as the
         // one key "a b", and its deparse says so.
-        let key = Expr::Literal(Value::str(key_rest[..end_pos].to_string()));
+        let key = Expr::Literal(crate::ast::Literal::from(Value::str(
+            key_rest[..end_pos].to_string(),
+        )));
         (Ok(&key_rest[end_pos + 1..]), key)
     } else {
         let close = match rest.as_bytes().first() {

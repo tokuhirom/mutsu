@@ -208,9 +208,11 @@ fn hash_args_from_pairs(pairs: Vec<(String, Option<Expr>)>) -> Vec<Expr> {
     pairs
         .into_iter()
         .map(|(key, val_opt)| Expr::Binary {
-            left: Box::new(Expr::Literal(Value::str(key))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(key)))),
             op: crate::token_kind::TokenKind::FatArrow,
-            right: Box::new(val_opt.unwrap_or(Expr::Literal(Value::NIL))),
+            right: Box::new(
+                val_opt.unwrap_or(Expr::Literal(crate::ast::Literal::from(Value::NIL))),
+            ),
             form: Default::default(),
         })
         .collect()
@@ -367,7 +369,13 @@ fn parse_colon_pair_entry_legacy(input: &str) -> PResult<'_, (String, Option<Exp
     // :!name
     if let Some(r) = r.strip_prefix('!') {
         let (r, name) = crate::parser::stmt::ident_pub(r)?;
-        return Ok((r, (name, Some(Expr::Literal(Value::FALSE)))));
+        return Ok((
+            r,
+            (
+                name,
+                Some(Expr::Literal(crate::ast::Literal::from(Value::FALSE))),
+            ),
+        ));
     }
 
     // :Nname — numeric colon pair, e.g., :1status means status => 1
@@ -379,7 +387,13 @@ fn parse_colon_pair_entry_legacy(input: &str) -> PResult<'_, (String, Option<Exp
         let after_digits = &r[digit_end..];
         if let Ok((r, name)) = crate::parser::stmt::ident_pub(after_digits) {
             let num: i64 = digits.parse().unwrap_or(0);
-            return Ok((r, (name, Some(Expr::Literal(Value::int(num))))));
+            return Ok((
+                r,
+                (
+                    name,
+                    Some(Expr::Literal(crate::ast::Literal::from(Value::int(num)))),
+                ),
+            ));
         }
     }
 
@@ -512,15 +526,19 @@ fn parse_colon_pair_entry_legacy(input: &str) -> PResult<'_, (String, Option<Exp
                 r,
                 (
                     name,
-                    Some(Expr::Literal(
+                    Some(Expr::Literal(crate::ast::Literal::from(
                         crate::parser::primary::container::angle_word_value(words[0]),
-                    )),
+                    ))),
                 ),
             ));
         }
         let items = words
             .iter()
-            .map(|w| Expr::Literal(crate::parser::primary::container::angle_word_value(w)))
+            .map(|w| {
+                Expr::Literal(crate::ast::Literal::from(
+                    crate::parser::primary::container::angle_word_value(w),
+                ))
+            })
             .collect();
         return Ok((r, (name, Some(Expr::ArrayLiteral(items)))));
     }

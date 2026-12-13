@@ -36,7 +36,9 @@ pub(crate) fn parse_package_is_traits(input: &str) -> PResult<'_, PackageTraits>
             let (after, words) = crate::parser::helpers::parse_trait_angle_arg(after_name)?;
             (
                 after,
-                Some(Expr::Literal(Value::str(words.clone()))),
+                Some(Expr::Literal(crate::ast::Literal::from(Value::str(
+                    words.clone(),
+                )))),
                 Some(TraitArgument::Words(words)),
             )
         } else if let Some(inner) = after_name.strip_prefix('(') {

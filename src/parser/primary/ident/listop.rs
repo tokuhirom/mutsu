@@ -17,11 +17,11 @@ pub(crate) const CALLFRAME_LINE_KEY: &str = "__callframe_line";
 // Cost: O(1).
 pub(crate) fn callsite_line_arg(line: i64) -> Expr {
     Expr::Binary {
-        left: Box::new(Expr::Literal(Value::str(
+        left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
             TEST_CALLSITE_LINE_KEY.to_string(),
-        ))),
+        )))),
         op: crate::token_kind::TokenKind::FatArrow,
-        right: Box::new(Expr::Literal(Value::int(line))),
+        right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(line)))),
         form: Default::default(),
     }
 }
@@ -73,9 +73,11 @@ pub(crate) fn stamp_call_site_markers(name: &str, line: i64, args: &mut Vec<Expr
             || crate::parser::stmt::simple::is_user_declared_sub(name));
     if (name == "callframe" || name == "caller") && !user_caller {
         args.push(Expr::Binary {
-            left: Box::new(Expr::Literal(Value::str(CALLFRAME_LINE_KEY.to_string()))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                CALLFRAME_LINE_KEY.to_string(),
+            )))),
             op: crate::token_kind::TokenKind::FatArrow,
-            right: Box::new(Expr::Literal(Value::int(line))),
+            right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::int(line)))),
             form: Default::default(),
         });
     }

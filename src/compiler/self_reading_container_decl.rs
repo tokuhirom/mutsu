@@ -61,7 +61,9 @@ impl Compiler {
             return None;
         }
         let empty = match name.chars().next() {
-            Some('@') if !name.starts_with("@*") => Expr::Literal(Value::real_array(Vec::new())),
+            Some('@') if !name.starts_with("@*") => {
+                Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new())))
+            }
             Some('%') if !name.starts_with("%*") => Expr::Hash(Vec::new(), HashSpelling::Composer),
             _ => return None,
         };

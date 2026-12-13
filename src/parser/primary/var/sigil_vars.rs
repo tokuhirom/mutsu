@@ -114,10 +114,15 @@ fn parse_leading_colon_qualified(input: &str) -> Option<(&str, String, Option<Ex
                 Some(prev) => Expr::Binary {
                     left: Box::new(prev),
                     op: crate::token_kind::TokenKind::Tilde,
-                    right: Box::new(Expr::Literal(Value::str("::".to_string()))),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                        "::".to_string(),
+                    )))),
                     form: Default::default(),
                 },
-                None => Expr::Literal(Value::str(format!("{}::", full_name))),
+                None => Expr::Literal(crate::ast::Literal::from(Value::str(format!(
+                    "{}::",
+                    full_name
+                )))),
             };
             dynamic = Some(Expr::Binary {
                 left: Box::new(base),
@@ -128,11 +133,16 @@ fn parse_leading_colon_qualified(input: &str) -> Option<(&str, String, Option<Ex
             r = r3;
         } else if let Ok((r2b, part)) = parse_ident_with_hyphens(r2) {
             if let Some(dyn_expr) = dynamic.as_mut() {
-                let old = std::mem::replace(dyn_expr, Expr::Literal(Value::NIL));
+                let old = std::mem::replace(
+                    dyn_expr,
+                    Expr::Literal(crate::ast::Literal::from(Value::NIL)),
+                );
                 *dyn_expr = Expr::Binary {
                     left: Box::new(old),
                     op: crate::token_kind::TokenKind::Tilde,
-                    right: Box::new(Expr::Literal(Value::str(format!("::{}", part)))),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                        format!("::{}", part),
+                    )))),
                     form: Default::default(),
                 };
             } else {
@@ -608,7 +618,9 @@ pub(crate) fn hash_var(input: &str) -> PResult<'_, Expr> {
                 rest,
                 Expr::Call {
                     name: crate::symbol::Symbol::intern("__mutsu_undeclared_var_die"),
-                    args: vec![Expr::Literal(Value::str_from("%"))],
+                    args: vec![Expr::Literal(crate::ast::Literal::from(Value::str_from(
+                        "%",
+                    )))],
                     listop: false,
                 },
             ));
@@ -779,7 +791,9 @@ pub(crate) fn code_var(input: &str) -> PResult<'_, Expr> {
             ));
         }
         let combined = Expr::Binary {
-            left: Box::new(Expr::Literal(Value::str(format!("{}::", parts.join("::"))))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                format!("{}::", parts.join("::")),
+            )))),
             op: crate::token_kind::TokenKind::Tilde,
             right: Box::new(key_expr),
             form: Default::default(),
@@ -1001,13 +1015,17 @@ pub(crate) fn code_var(input: &str) -> PResult<'_, Expr> {
                 sigil: "&".to_string(),
                 expr: Box::new(Expr::Binary {
                     left: Box::new(Expr::Binary {
-                        left: Box::new(Expr::Literal(Value::str(format!("{name}:<")))),
+                        left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                            format!("{name}:<"),
+                        )))),
                         op: crate::token_kind::TokenKind::Tilde,
                         right: Box::new(name_expr),
                         form: Default::default(),
                     }),
                     op: crate::token_kind::TokenKind::Tilde,
-                    right: Box::new(Expr::Literal(Value::str(">".to_string()))),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                        ">".to_string(),
+                    )))),
                     form: Default::default(),
                 }),
             },

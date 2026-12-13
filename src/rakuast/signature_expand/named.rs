@@ -48,7 +48,9 @@ pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
         };
         let index_expr = Expr::Index {
             target: Box::new(Expr::HashVar(hash_bare.clone())),
-            index: Box::new(Expr::Literal(Value::str(bare_name.to_string()))),
+            index: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str(
+                bare_name.to_string(),
+            )))),
             is_positional: false,
             spelling: Default::default(),
         };

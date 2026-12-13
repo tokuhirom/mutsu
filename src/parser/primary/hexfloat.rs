@@ -157,7 +157,10 @@ pub(super) fn hex_float(input: &str) -> PResult<'_, Expr> {
     let scale = exponent - 4 * frac_digits.len() as i128;
 
     let value = scale_to_f64(&mantissa, scale);
-    Ok((rest, Expr::Literal(Value::num(value))))
+    Ok((
+        rest,
+        Expr::Literal(crate::ast::Literal::from(Value::num(value))),
+    ))
 }
 
 /// Round the exact value `mantissa * 2^exp` to the nearest `f64`, ties to even.

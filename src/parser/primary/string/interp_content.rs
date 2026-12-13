@@ -8,11 +8,13 @@ use super::helpers::literal_str;
 /// Assemble interpolation parts into a final expression.
 pub(crate) fn finalize_interpolation(parts: Vec<Expr>, current: String) -> Expr {
     if parts.is_empty() {
-        Expr::Literal(literal_str(current))
+        Expr::Literal(crate::ast::Literal::from(literal_str(current)))
     } else {
         let mut parts = parts;
         if !current.is_empty() {
-            parts.push(Expr::Literal(literal_str(current)));
+            parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
+                current,
+            ))));
         }
         if parts.len() == 1
             && matches!(&parts[0], Expr::Literal(v) if matches!(v.view(), ValueView::Str(_)))
@@ -71,7 +73,9 @@ pub(crate) fn interpolate_string_content_with_modes(
             && let Some(expr) = parse_closure_part(inner.trim())
         {
             if !current.is_empty() {
-                parts.push(Expr::Literal(literal_str(std::mem::take(&mut current))));
+                parts.push(Expr::Literal(crate::ast::Literal::from(literal_str(
+                    std::mem::take(&mut current),
+                ))));
             }
             parts.push(expr);
             rest = after;
@@ -198,7 +202,7 @@ pub(crate) fn try_embedded_qw(rest: &str) -> Result<Option<(&str, Expr)>, PError
         let base = if interpolate {
             interpolate_string_content(inner)?
         } else {
-            Expr::Literal(literal_str(inner.to_string()))
+            Expr::Literal(crate::ast::Literal::from(literal_str(inner.to_string())))
         };
         let words = Expr::MethodCall {
             target: Box::new(base),

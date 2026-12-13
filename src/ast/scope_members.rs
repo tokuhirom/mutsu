@@ -122,7 +122,7 @@ mod tests {
     use crate::value::Value;
 
     fn lit(n: i64) -> Stmt {
-        Stmt::Expr(Expr::Literal(Value::int(n)))
+        Stmt::Expr(Expr::Literal(crate::ast::Literal::from(Value::int(n))))
     }
 
     fn ints(members: Vec<&Stmt>) -> Vec<i64> {

@@ -5881,7 +5881,7 @@ impl DeclTraitArg {
     /// still-AST-walking paths produces one.
     pub(crate) fn as_expr(&self) -> Expr {
         match self {
-            DeclTraitArg::Literal(value) => Expr::Literal(value.clone()),
+            DeclTraitArg::Literal(value) => Expr::Literal(crate::ast::Literal::from(value.clone())),
             DeclTraitArg::Ast(expr) => (**expr).clone(),
             DeclTraitArg::Compiled(_) => {
                 unreachable!("DeclTraitArg::as_expr called on a Compiled chunk")

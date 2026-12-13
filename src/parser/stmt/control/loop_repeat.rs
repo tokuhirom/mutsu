@@ -53,7 +53,7 @@ fn loop_header_item(input: &str) -> PResult<'_, Stmt> {
                     marks: Default::default(),
                     anonymous: false,
                     name,
-                    expr: Expr::Literal(crate::value::Value::NIL),
+                    expr: Expr::Literal(crate::ast::Literal::from(crate::value::Value::NIL)),
                     type_constraint: None,
                     is_state,
                     is_our: false,

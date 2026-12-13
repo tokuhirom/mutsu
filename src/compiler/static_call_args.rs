@@ -125,7 +125,10 @@ impl Compiler {
         {
             return None;
         }
-        Some(Value::pair(key.to_string(), line.clone()))
+        Some(Value::pair(
+            key.to_string(),
+            crate::value::Value::from(line.clone()),
+        ))
     }
 }
 

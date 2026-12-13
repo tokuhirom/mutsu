@@ -15,7 +15,9 @@ use crate::value::Value;
 
 fn pair(key: &str, value: Expr) -> Expr {
     Expr::Binary {
-        left: Box::new(Expr::Literal(Value::str_from(key))),
+        left: Box::new(Expr::Literal(crate::ast::Literal::from(Value::str_from(
+            key,
+        )))),
         op: TokenKind::FatArrow,
         right: Box::new(value),
         form: Default::default(),
@@ -26,7 +28,7 @@ fn shape_value(dims: Vec<Expr>) -> Expr {
     if dims.len() == 1 {
         dims.into_iter()
             .next()
-            .unwrap_or(Expr::Literal(Value::int(0)))
+            .unwrap_or(Expr::Literal(crate::ast::Literal::from(Value::int(0))))
     } else {
         Expr::ArrayLiteral(dims)
     }
