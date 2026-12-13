@@ -149,7 +149,7 @@ impl Interpreter {
             || method_sym != crate::symbol::wk::bless_method()
             || modifier_idx.is_some()
             || quoted
-            || self.accessor_ref_pending
+            || self.accessor_ref().get()
             || crate::runtime::find_method_intercept::any_user_find_method()
             || self.registry().method_name_ever_wrapped("bless")
         {

@@ -177,7 +177,7 @@ pub(in crate::parser) use pragma_preseed::{
 /// sub-hoisting order (#8657).
 pub(crate) use pragma_preseed::{is_user_declared_enum_value, is_user_declared_type};
 pub(crate) use pragma_preseed::{
-    is_user_declared_sub, term_keywords_shadowable, visible_user_infix_subs,
+    is_user_declared_sub, parse_scope_declares, term_keywords_shadowable, visible_user_infix_subs,
 };
 pub(crate) use registry::lookup_custom_infix_precedence;
 pub(in crate::parser) use registry::{
