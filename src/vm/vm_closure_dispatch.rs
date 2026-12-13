@@ -2034,7 +2034,20 @@ impl Interpreter {
 
         // Clean up variables that were declared locally in this closure but
         // not captured from an outer scope.
-        for (idx, local_name) in cc.locals.iter().enumerate() {
+        //
+        // A removal below only happens when the name is NOT visible through
+        // `restored_env`'s whole chain (`*_through_callers`), and removing a
+        // name that is invisible changes nothing -- `remove_sym` finds no
+        // overlay entry and nothing below to tombstone. The two views differ
+        // only while a static link is followed (it makes a lookup skip caller
+        // frames), so without one the loop is a no-op, and skipping it saves
+        // up to three chain walks per local on every call.
+        let locals_to_clean: &[String] = if restored_env.follows_static_link() {
+            &cc.locals
+        } else {
+            &[]
+        };
+        for (idx, local_name) in locals_to_clean.iter().enumerate() {
             // `cc.local_sym(idx)` serves the name's Symbol from the chunk's
             // pre-interned table, so this membership test costs a u32 hash
             // instead of re-interning every local's *string* on every call —

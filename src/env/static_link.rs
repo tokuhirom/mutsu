@@ -491,6 +491,16 @@ impl Env {
         with_static_links_suppressed(|| self.contains_key_sym(key))
     }
 
+    /// Whether a lookup on this env can answer differently from its
+    /// `*_through_callers` twin: only a static link that is followed right
+    /// now makes a lookup skip caller frames. When this is false, `get_sym`
+    /// and [`Self::contains_key_sym_through_callers`] agree for every key.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn follows_static_link(&self) -> bool {
+        self.chain_has_static_link && !suppressed()
+    }
+
     /// Where a lookup of `key` that missed this env continues, when this env
     /// is a frame root whose static link skips the callers for it.
     // Cost: O(1) for a stored link; O(d) for a flagged frame
