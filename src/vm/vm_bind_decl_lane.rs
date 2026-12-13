@@ -267,18 +267,13 @@ impl Interpreter {
         }
     }
 
-    /// Seat the shared cell [`Self::scalar_alias_bind_plan`] chose in both
-    /// slots, after the declaration steps the general store runs for every
-    /// `my`.
-    // Cost: O(1).
-    fn commit_scalar_alias_bind(
-        &mut self,
-        code: &CompiledCode,
-        idx: usize,
-        src: usize,
-        reuse_cell: bool,
-    ) {
-        let (Some(name), Some(src_name)) = (code.locals.get(idx), code.locals.get(src)) else {
+    /// The declaration steps the general store runs for every `my $x := ...`
+    /// whose slot is env-free: the name's inherited default, readonly mark,
+    /// constant marker, binding keys and stale env cell describe an earlier
+    /// binding, not this one.
+    // Cost: O(1) when no such metadata of the name exists.
+    fn bind_decl_clear_steps(&mut self, code: &CompiledCode, idx: usize) {
+        let Some(name) = code.locals.get(idx) else {
             return;
         };
         self.clear_var_default(name);
@@ -298,6 +293,23 @@ impl Interpreter {
         }
         self.clear_bind_decl_name_keys(code, idx);
         self.drop_stale_env_binding(sym, name);
+    }
+
+    /// Seat the shared cell [`Self::scalar_alias_bind_plan`] chose in both
+    /// slots, after the declaration steps the general store runs for every
+    /// `my`.
+    // Cost: O(1).
+    fn commit_scalar_alias_bind(
+        &mut self,
+        code: &CompiledCode,
+        idx: usize,
+        src: usize,
+        reuse_cell: bool,
+    ) {
+        let Some(src_name) = code.locals.get(src) else {
+            return;
+        };
+        self.bind_decl_clear_steps(code, idx);
         // The fresh cell around the source's plain value replaces it in the
         // source slot; a reused cell is already there, and is read in place
         // (a clone would cost a reference count and its release).
@@ -401,4 +413,141 @@ impl Interpreter {
         self.commit_scalar_alias_bind(code, dst, src, reuse_cell);
         true
     }
+
+    /// The whole `my $x := %h<k>` / `my $x := @a[i]` statement at `op_idx`
+    /// (#17874), for the JIT: `SetVarDynamic` (bind declaration),
+    /// `GetLocal(agg)`, `LoadConst(key)`, `IndexAutovivifyLazyTerminal`,
+    /// `ContainerizePair`, `WrapVarRef` (the per-site
+    /// `__mutsu_bind_index_ref_N` tag), the three marks and `SetLocal(dst)`.
+    ///
+    /// The subscript runs as the op does, promoting the element to its own
+    /// cell. When the target slot is env-free and the result is a plain
+    /// element cell, the general store's whole effect is to seat that cell
+    /// (the tag names no source, `scalar_index_bind_names_no_source`), which
+    /// this does after `SetVarDynamic`'s env-free branch and the declaration
+    /// steps. See [`ElementBindDecl`] for what the caller still runs.
+    // Cost: O(1) plus the subscript's own cost.
+    #[cfg(feature = "jit")]
+    pub(super) fn try_fused_element_bind_decl(
+        &mut self,
+        code: &CompiledCode,
+        op_idx: usize,
+    ) -> Result<ElementBindDecl, RuntimeError> {
+        let Some(
+            &[
+                OpCode::SetVarDynamic {
+                    name_idx,
+                    dynamic: false,
+                    local_slot: Some(dst),
+                    reset: crate::opcode::DeclReset::Fresh,
+                    type_follows: false,
+                    bind_declaration: true,
+                    shadows_by_name: false,
+                },
+                OpCode::GetLocal(agg),
+                OpCode::LoadConst(key_idx),
+                OpCode::IndexAutovivifyLazyTerminal {
+                    is_positional,
+                    raw_list_elem: true,
+                },
+                OpCode::ContainerizePair,
+                OpCode::WrapVarRef {
+                    name_idx: tag_idx,
+                    slot: u32::MAX,
+                },
+                OpCode::MarkBindContext,
+                OpCode::MarkVarDeclContext,
+                OpCode::MarkScalarBindContext,
+                OpCode::SetLocal(store_slot),
+            ],
+        ) = code.ops.get(op_idx..op_idx + 10)
+        else {
+            return Ok(ElementBindDecl::Declined);
+        };
+        let (dst, agg) = (dst as usize, agg as usize);
+        if store_slot as usize != dst
+            || agg == dst
+            || agg >= self.locals.len()
+            || !code
+                .const_sym(tag_idx)
+                .as_str()
+                .starts_with("__mutsu_bind_index_ref_")
+            || !self.bind_decl_target_ok(code, dst, name_idx)
+        {
+            return Ok(ElementBindDecl::Declined);
+        }
+        // A plain local aggregate read straight from its slot, and a literal
+        // key of the subscript's kind.
+        let aggregate = &self.locals[agg];
+        let key = &code.constants[key_idx as usize];
+        let shape_ok = if is_positional {
+            matches!(aggregate.view(), ValueView::Array(_, kind) if !kind.is_itemized())
+                && matches!(key.view(), ValueView::Int(i) if i >= 0)
+        } else {
+            matches!(aggregate.view(), ValueView::Hash(_))
+                && !aggregate.hash_is_itemized()
+                && key.is_str_value()
+        };
+        if !shape_ok || !aggregate.is_plain_local_read() {
+            return Ok(ElementBindDecl::Declined);
+        }
+        self.stack.push(aggregate.clone());
+        self.stack.push(key.clone());
+        self.exec_index_autovivify_lazy_op_raw_list_elem(true, is_positional, true)?;
+        // The element's own promoted cell: the binding. Anything else (a
+        // deferred missing-key entry, an immutable element) is left on the
+        // stack for the general ops.
+        let plain_cell = self.stack.last().is_some_and(|v| {
+            v.is_container_ref()
+                && !v.container_ref_is_itemized()
+                && Self::binding_cell_of(v).is_none()
+        });
+        if !plain_cell {
+            return Ok(ElementBindDecl::IndexedOnly);
+        }
+        let cell = self.stack.pop().unwrap_or(Value::NIL);
+        let name = Self::const_str(code, name_idx);
+        self.set_var_dynamic(name, false);
+        self.vm_set_var_type_constraint_for(name, Some(code.const_sym(name_idx)), None);
+        self.bind_decl_clear_steps(code, dst);
+        if self.locals[dst].nanbox_bits() != cell.nanbox_bits() {
+            self.locals[dst] = cell;
+        }
+        Ok(ElementBindDecl::Done)
+    }
+
+    /// The checks both fused bind-declaration lanes make on the declared
+    /// slot `dst` of a `SetVarDynamic` naming `name_idx`: no pending store
+    /// flavour, an untyped plain `$` scalar whose slot is its only home.
+    // Cost: O(1).
+    #[cfg(feature = "jit")]
+    fn bind_decl_target_ok(&self, code: &CompiledCode, dst: usize, name_idx: u32) -> bool {
+        if dst >= self.locals.len()
+            || !self.mark_ctx.store_flags_clear()
+            || self.array_share_source_pending()
+            || code.locals_sym.get(dst).copied() != Some(code.const_sym(name_idx))
+        {
+            return false;
+        }
+        let (Some(name), Some(desc)) = (code.locals.get(dst), code.simple_scalar_local_desc(dst))
+        else {
+            return false;
+        };
+        code.declared_constraint(dst) == crate::binding_desc::DeclaredConstraint::Untyped
+            && self.env_free_bind_decl_slot(code, name, dst).is_some()
+            && self.set_local_plain_cell_metadata_lanes_clear(code, dst, desc)
+    }
+}
+
+/// What [`Interpreter::try_fused_element_bind_decl`] did.
+#[cfg(feature = "jit")]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum ElementBindDecl {
+    /// Nothing ran: the statement's ops run as compiled.
+    Declined,
+    /// The subscript ran and its result is on the stack; the declaration
+    /// (`SetVarDynamic`) and the ops after the subscript remain.
+    IndexedOnly,
+    /// The whole statement ran.
+    Done,
 }
