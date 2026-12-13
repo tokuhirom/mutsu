@@ -646,6 +646,7 @@ mod vm_rw_param_rebind;
 mod vm_scalar_incdec;
 pub(crate) mod vm_scalar_param_bind;
 mod vm_scope_ops;
+mod vm_seq_str_reify;
 mod vm_set_arith_ops;
 mod vm_set_ops;
 mod vm_sigilless_aggregate_store;

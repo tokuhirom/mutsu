@@ -870,6 +870,8 @@ impl Interpreter {
             // already carry (docs/adr/0058 §8.2) — this is the one string
             // path that had no surrounding coercion op to hang it on.
             self.reify_map_grep_seq(&v)?;
+            // Any other unpulled source (`Seq.new($iterator)`) too (#21576).
+            let v = self.reify_unpulled_seq_for_str(v)?;
             // A user `^find_method` answers `.Stringy` (`find_method_intercept`).
             if let Some(r) = self.user_find_method_stringify(&v, "Stringy") {
                 result.push_str(&r?.to_string_value());
