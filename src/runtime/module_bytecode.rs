@@ -229,7 +229,7 @@ fn trace(slot: &ModuleCodeSlot, what: &str) {
 }
 
 // Cost: O(1) after the first call.
-fn verify_enabled() -> bool {
+pub(crate) fn verify_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("MUTSU_PRECOMP_VERIFY").is_ok_and(|v| v != "0"))
 }

@@ -142,7 +142,7 @@ impl Interpreter {
             self.pop_multi_dispatch();
         }
         let result = match result {
-            Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, !cf.returns_container()))?,
+            Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, cf.fetches_returned_proxy()))?,
             Err(e) => {
                 // The callee's UNDO/LEAVE writes reach the caller's slots on
                 // an exceptional exit too, as on the generic path.

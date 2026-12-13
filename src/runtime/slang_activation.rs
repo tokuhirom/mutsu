@@ -40,7 +40,7 @@ use crate::value::ValueView;
 /// legacy role was mapped onto the same parser mode, so the prefix was kept off.
 pub(crate) use crate::parser::COMP_LANG_CLASS;
 pub(crate) const GRAMMAR_HANDLE_CLASS: &str = "Mutsu::Slang::Grammar";
-const ACTIONS_HANDLE_CLASS: &str = "Mutsu::Slang::Actions";
+pub(crate) const ACTIONS_HANDLE_CLASS: &str = "Mutsu::Slang::Actions";
 
 /// Whether `class_name` is one of the `$*LANG` object-graph classes above.
 // Cost: O(1).
