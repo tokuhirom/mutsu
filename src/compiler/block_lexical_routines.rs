@@ -73,7 +73,7 @@ impl Compiler {
     /// The scope level a block's routines are hoisted into: the innermost
     /// active scope, or the one about to be entered when its frame is still
     /// pending (a `for` body hoists before its frame is pushed).
-    fn hoist_level(&self) -> usize {
+    pub(super) fn hoist_level(&self) -> usize {
         self.local_scopes.len() + usize::from(self.pending_scope_frame.is_some())
     }
 

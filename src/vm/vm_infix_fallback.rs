@@ -284,7 +284,12 @@ impl Interpreter {
         if let Some(op_name) = infix_name
             && let Some(proto) = self.resolve_proto_function(op_name)
         {
-            return self.call_proto_function(op_name, &proto, &call_args);
+            return self.call_proto_function(
+                op_name,
+                &proto,
+                &call_args,
+                &crate::runtime::CallSite::none(),
+            );
         }
         match self.call_function_compiled_first(name, call_args.clone(), compiled_fns) {
             Ok(v) => Ok(v),

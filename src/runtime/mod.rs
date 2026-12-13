@@ -3,6 +3,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 mod attr_per_owner;
+pub(crate) mod block_routine_shadow;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
@@ -717,6 +718,7 @@ include!("modules_registration.rs");
 include!("modules_state_run.rs");
 include!("modules_supply_system.rs");
 include!("modules_utilities.rs");
+pub(crate) use self::call_site::CallSite;
 pub(crate) use self::callframe_stack::{LightCallerFrame, LightFrameStub};
 pub(crate) use self::locals::Locals;
 pub(crate) use self::methods_subscript_protocol::{refuse_map_assignment, refuse_map_removal};
@@ -724,7 +726,7 @@ pub(crate) use self::output_sink::OutputSink;
 pub(crate) use self::regex_types::*;
 pub(crate) use self::registration_class::{ClassDeclModifiers, HoistedShell};
 
-/// Where the literal half of `Interpreter::literal_native_args` starts.
+/// Where the literal half of `CallSite::literal_native_args` starts.
 pub(crate) const LITERAL_MASK_SHIFT: u32 = 16;
 pub(crate) use self::registry::Registry;
 pub(crate) use self::scope_stack::ScopeStack;
@@ -2063,19 +2065,6 @@ pub struct Interpreter {
     /// `Pair(name, Int(slot))` arg-source entries. Set alongside the names by
     /// `decode_arg_sources`, taken with them by `bind_function_args_values`.
     pub(crate) pending_call_arg_source_slots: rustc_hash::FxHashMap<crate::symbol::Symbol, u32>,
-    /// Bitmask of the CURRENT call's argument positions that were written as a
-    /// literal, published by `exec_call_func_op` from the call opcode's
-    /// `literal_native_args` and restored when that call returns. Multi
-    /// dispatch reads it in `unwrap_varref_for_dispatch` to give a literal the
-    /// native `var_type` a source variable would have carried, so
-    /// `multi d(int)` / `multi d(Int)` called as `d(5)` picks `int` as rakudo
-    /// does. Zero for every call site with no literal argument, which is the
-    /// common case and costs one `u32` store per call.
-    ///
-    /// Layout: bit `i` (`i < 16`) marks argument `i` as genuinely native (a
-    /// declared native variable); bit `16 + i` marks it as written as a
-    /// literal, which is boxed for dispatch ([`LITERAL_MASK_SHIFT`]).
-    pub(crate) literal_native_args: u32,
     /// The callsite line a pending test assertion should report, set by every
     /// call dispatch and cleared by `exec_nqp_op`.
     ///

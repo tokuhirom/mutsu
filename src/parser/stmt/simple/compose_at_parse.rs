@@ -539,10 +539,12 @@ pub(in crate::parser) fn composes_at_parse(decl: &Stmt) -> bool {
             marks,
             ..
         } if custom_traits.is_empty()
-            // A parametric one of a custom HOW (a superseded `role`) is
-            // composed by its HOW at each specialization.
+            // One of a custom HOW (an `EXPORTHOW` declarator, a superseded
+            // `role`) composes now too: rakudo runs its HOW's `compose` as
+            // the declaration closes, and the unit's registration then does
+            // not run it again (#20911).
             && ((type_params.is_empty() && type_param_defs.is_empty())
-                || (marks.declarator.is_none() && params_resolve(type_param_defs))) =>
+                || params_resolve(type_param_defs)) =>
         {
             body
         }
@@ -741,9 +743,9 @@ pub(in crate::parser) fn compose_observable(decl: &Stmt) -> bool {
 pub(in crate::parser) fn compose_observable_reason(decl: &Stmt) -> Option<&'static str> {
     match decl {
         Stmt::RoleDecl {
-            marks,
             custom_traits,
             body,
+            marks,
             ..
         } => {
             if marks.declarator.is_some() {

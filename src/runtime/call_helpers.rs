@@ -335,7 +335,7 @@ impl Interpreter {
         if !crate::runtime::registration_sub::test_assertion_name_possible(name) {
             return false;
         }
-        self.resolve_function_with_alias(name, args)
+        self.resolve_function_with_alias(name, args, &CallSite::none())
             .is_ok_and(|def| def.is_some_and(|def| def.is_test_assertion))
     }
 

@@ -120,7 +120,9 @@ impl Interpreter {
         } else {
             None
         };
-        let result = match plain.or_else(|| self.try_native_function(name_sym, &mut args)) {
+        let result = match plain
+            .or_else(|| self.try_native_function(name_sym, &mut args, site.literal_native_args))
+        {
             Some(result) => result,
             None => {
                 // The builtin declined these arguments: go on down the

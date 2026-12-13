@@ -696,7 +696,7 @@ impl Interpreter {
         // serve.
         if Self::is_builtin_routine_name(name) {
             self.reify_map_grep_seq_args(args)?;
-            return self.call_function_arms(name, args.to_vec(), false);
+            return self.call_function_arms(name, args.to_vec(), None);
         }
         Err(self.multi_no_match_error(name, args))
     }

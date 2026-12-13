@@ -110,7 +110,7 @@ impl Interpreter {
     /// / `is raw`, or spelling an explicit `return-rw` (which is assignable on
     /// its own) — see `routine_is_rw_capable`.
     fn named_sub_is_rw_capable(&mut self, name: &str, call_args: &[Value]) -> bool {
-        self.resolve_function_with_alias(name, call_args)
+        self.resolve_function_with_alias(name, call_args, &crate::runtime::CallSite::none())
             .is_ok_and(|def| def.is_some_and(|def| Self::routine_is_rw_capable(&def)))
     }
 

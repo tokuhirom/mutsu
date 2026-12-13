@@ -22,6 +22,12 @@ pub(crate) struct CallSite {
     pub(crate) arg_sources_idx: Option<u32>,
     /// The call's argument shape as its descriptor states it.
     pub(crate) arg_kinds: CallArgKinds,
+    /// The call op's `literal_native_args` mask (`OpCode::CallFunc`): bit `i`
+    /// (`i < 16`) marks argument `i` as a declared native variable, bit
+    /// `16 + i` ([`LITERAL_MASK_SHIFT`](super::LITERAL_MASK_SHIFT)) as written
+    /// as a literal. Multi dispatch and its cache key read it to rank a native
+    /// candidate against a boxed one (`multi d(int)` / `multi d(Int)`).
+    pub(crate) literal_native_args: u32,
 }
 
 impl CallSite {
@@ -46,11 +52,13 @@ impl CallSite {
         static_args: StaticCallSite,
         arg_sources_idx: Option<u32>,
         arg_kinds: CallArgKinds,
+        literal_native_args: u32,
     ) -> Self {
         Self {
             static_args,
             arg_sources_idx,
             arg_kinds,
+            literal_native_args,
         }
     }
 }

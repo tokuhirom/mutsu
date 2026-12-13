@@ -9,7 +9,7 @@ impl Interpreter {
     /// returns `None` here and reaches that table's `Value::num(...)` arm
     /// unchanged).
     ///
-    /// `self.literal_native_args` is normally a per-position "was this
+    /// The call site's `literal_native_args` is normally a per-position "was this
     /// argument written as a literal" mask for multi-dispatch ranking
     /// (`unwrap_varref_for_dispatch_at`); the compiler's
     /// `literal_native_args_mask` special-cases exactly these three
@@ -19,12 +19,12 @@ impl Interpreter {
     /// variable argument is unwrapped to its bare value well before this
     /// point (`normalize_call_args_for_target` strips the `VarRef` tag for
     /// any name with no user-declared candidate, builtins included), so the
-    /// mask -- published for the whole call by `exec_call_func_op` -- is the
-    /// only surviving signal.
+    /// mask -- the call's [`CallSite`](crate::runtime::call_site::CallSite)
+    /// fact -- is the only surviving signal.
     pub(super) fn try_native_floor_ceiling(
-        &self,
         name_sym: crate::symbol::Symbol,
         args: &[Value],
+        literal_native_args: u32,
     ) -> Option<Result<Value, RuntimeError>> {
         let name = name_sym.as_str();
         if !matches!(name, "floor" | "ceiling" | "ceil") || args.len() != 1 {
@@ -36,7 +36,7 @@ impl Interpreter {
         if f.is_nan() || f.is_infinite() {
             return None;
         }
-        let is_declared_native = self.literal_native_args & 1 != 0;
+        let is_declared_native = literal_native_args & 1 != 0;
         if is_declared_native {
             return None;
         }

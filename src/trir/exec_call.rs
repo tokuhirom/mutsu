@@ -290,10 +290,13 @@ impl Interpreter {
         // Borrowed from the interner: `resolve()` would allocate a `String`
         // per call.
         let name = call.name.as_str();
-        // Mirror `exec_call_func_op`'s save/restore of the multi-candidate
-        // provenance mask. Native variables must retain their source type
-        // when this call boxes them for ordinary multi dispatch.
-        let saved = std::mem::replace(&mut self.literal_native_args, call.native_args);
+        // The call site's multi-candidate provenance mask, as
+        // `exec_call_func_op` builds it: native variables must retain their
+        // source type when this call boxes them for ordinary multi dispatch.
+        let call_site = crate::runtime::call_site::CallSite {
+            literal_native_args: call.native_args,
+            ..crate::runtime::call_site::CallSite::none()
+        };
         // Only an `is rw` parameter was handed a container, so only then do
         // the arguments need keeping for the read-back below.
         let kept = (rw_mask != 0).then(|| args.clone());
@@ -308,7 +311,7 @@ impl Interpreter {
                     args,
                     None,
                     compiled_fns,
-                    &crate::runtime::call_site::CallSite::none(),
+                    &call_site,
                 );
                 self.trir.pending_activation = None;
                 r
@@ -332,9 +335,10 @@ impl Interpreter {
                     .and_then(|target| self.bind_lvalue_unit_redirect(&target));
                 let result = match self.trir_declared_amp_callable(chunk, call.name) {
                     Some(callable) => self.vm_call_sub_value(callable, args),
-                    None => match self.trir_user_routine_shadowing_builtin(name, &args) {
-                        Ok(Some(def)) => self.call_routine_def(&def, args),
-                        Ok(None) => self.call_function(name, args),
+                    None => match self.trir_user_routine_shadowing_builtin(name, &args, &call_site)
+                    {
+                        Ok(Some(def)) => self.call_routine_def_at(&def, args, &call_site),
+                        Ok(None) => self.call_function_at(name, args, &call_site),
                         Err(e) => Err(e),
                     },
                 };
@@ -343,7 +347,6 @@ impl Interpreter {
                 result
             }
         };
-        self.literal_native_args = saved;
         // Read the containers back, so an `is rw` parameter's write lands in
         // this frame's slot -- also when the callee died after assigning it
         // (`try f($n)`): rakudo aliases the container, so the write stands.
@@ -483,6 +486,7 @@ impl Interpreter {
         &mut self,
         name: &str,
         args: &[Value],
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Option<std::sync::Arc<crate::ast::FunctionDef>>, RuntimeError> {
         if !Self::is_builtin_routine_name(name)
             || Self::name_is_core_type_coercer(name)
@@ -491,7 +495,7 @@ impl Interpreter {
         {
             return Ok(None);
         }
-        self.resolve_function_with_types(name, args)
+        self.resolve_function_with_types_at(name, args, site)
     }
 
     /// Which of the routine named `name`'s first 64 positional parameters are

@@ -204,8 +204,26 @@ registry entry or tier.**
    The type identity check let a block's `K` instance pass as the unit's
    `K` through the demangled spelling; #21834 limits that bridge to a
    spelling that names no other registered type.
-3. **Remaining (#21848).** `my enum`/`my subset`/`my constant`, the cases item 2
-   names, and routines that are not closed, need the block tier and the
-   unconditional capture of §2 steps 2 and 4, with Red's whole-suite
+3. **Routines that are not closed: the unit's view (#21848).** A block
+   routine that is not closed keeps the registry form, so a unit-level
+   routine called from the block used to resolve its callee to the block's
+   same-named routine. Instead of a tier, the registration records the
+   unit-level routine it shadows (`src/runtime/block_routine_shadow.rs`,
+   gated by the compile-time `CompiledSubDeclPlan::mainline_block`), and a
+   call of a unit-level routine (`CompiledCode::outer_is_unit` and declared
+   in neither a block nor a routine) installs those unit definitions back
+   for the call's extent, then the block's again. The common program pays
+   one emptiness check per call. A record goes when its block definition is
+   no longer installed (`restore_routine_registry` prunes). An `if`/`else`
+   branch that declares a `sub` now runs under `BlockLocalScope`, whose exit
+   restores the routine registry, so the branch's routine no longer outlives
+   the branch. Not covered: a block `multi`, and a block routine that
+   escapes the block and is called after it (rakudo calls the block's).
+   An earlier attempt rewrote such a `sub h` into `my &h` plus an anonymous
+   routine; name-keyed machinery (lexical-sub aliases, BEGIN-time calls,
+   class-body subs) made it fail ~46 t/ files, so it was dropped.
+4. **Remaining (#21848).** `my enum`/`my subset`/`my constant`, the type
+   cases item 2 names, block multis and escaped routines need the block tier
+   and the unconditional capture of §2 steps 2 and 4, with Red's whole-suite
    measurement.
 

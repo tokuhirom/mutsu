@@ -85,9 +85,19 @@ impl Interpreter {
             .executing_source_file_sym()
             .unwrap_or_else(|| Symbol::intern(""));
         let line = self.cur_source_line;
+        // A method body pushes no code frame, so inside a method the top of
+        // `block_stack` is an outer routine's: the entry carries no code, and
+        // `callframe(N).code` is named from the method's routine frame (#21640).
+        let in_method = self.routine_stack.last().is_some_and(|f| f.is_method);
         let code = code
             .map(CodeFrame::Ready)
-            .or_else(|| self.block_stack.last().cloned());
+            .or_else(|| {
+                if in_method {
+                    None
+                } else {
+                    self.block_stack.last().cloned()
+                }
+            });
         let package = self.current_package_sym();
         self.callframe_stack.push(CallFrameEntry {
             file,

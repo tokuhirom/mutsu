@@ -1,5 +1,6 @@
 use super::vm_method_call_plan::MethodFastHints;
 use super::*;
+use crate::runtime::CallSite;
 use crate::vm::vm_method_call_attrs::CallAttrs;
 
 /// Cache-key stand-in for the parser's synthetic test-assertion callsite-line
@@ -168,24 +169,24 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Option<Vec<crate::symbol::Symbol>> {
+        self.multi_arg_type_keys_at(args, &CallSite::none())
+    }
+
+    /// [`Self::multi_arg_type_keys`] for the call at `site` (ADR-21711 E1),
+    /// whose literal and native arguments key apart from a plain value's.
+    // Cost: O(a), a = arguments (one type-key intern each).
+    pub(crate) fn multi_arg_type_keys_at(
+        &mut self,
+        args: &[Value],
+        site: &CallSite,
+    ) -> Option<Vec<crate::symbol::Symbol>> {
         let mut keys = Vec::with_capacity(args.len());
-        self.multi_arg_type_keys_into(args, &mut keys)
+        self.multi_arg_type_keys_impl(args, &mut keys, NamedArgs::Refuse, site.literal_native_args)
             .then_some(keys)
     }
 
-    /// [`Self::multi_arg_type_keys`] into a caller-owned (reusable) buffer;
-    /// `false` when some argument has no type key.
-    // Cost: O(a), a = arguments (one type-key intern each).
-    pub(crate) fn multi_arg_type_keys_into(
-        &mut self,
-        args: &[Value],
-        keys: &mut Vec<crate::symbol::Symbol>,
-    ) -> bool {
-        self.multi_arg_type_keys_impl(args, keys, NamedArgs::Refuse)
-    }
-
-    /// [`Self::multi_arg_type_keys_into`] for a call whose named arguments are
-    /// keyed by name and value type ([`NamedArgs::Key`]) instead of refusing
+    /// [`Self::multi_arg_type_keys`] into a caller-owned (reusable) buffer,
+    /// for a call whose named arguments are keyed by name and value type ([`NamedArgs::Key`]) instead of refusing
     /// the call: the plain-method lane's key.
     // Cost: O(a), a = arguments (one type-key intern each).
     pub(crate) fn multi_arg_type_keys_into_with_named(
@@ -193,7 +194,7 @@ impl Interpreter {
         args: &[Value],
         keys: &mut Vec<crate::symbol::Symbol>,
     ) -> bool {
-        self.multi_arg_type_keys_impl(args, keys, NamedArgs::LaneKey)
+        self.multi_arg_type_keys_impl(args, keys, NamedArgs::LaneKey, 0)
     }
 
     /// [`Self::multi_arg_type_keys`] for a METHOD candidate set, which keys a
@@ -204,8 +205,19 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Option<Vec<crate::symbol::Symbol>> {
+        self.multi_arg_type_keys_with_named_at(args, &CallSite::none())
+    }
+
+    /// [`Self::multi_arg_type_keys_with_named`] for the call at `site`
+    /// (ADR-21711 E1), as [`Self::multi_arg_type_keys_at`].
+    // Cost: O(a), a = arguments (one type-key intern each).
+    pub(crate) fn multi_arg_type_keys_with_named_at(
+        &mut self,
+        args: &[Value],
+        site: &CallSite,
+    ) -> Option<Vec<crate::symbol::Symbol>> {
         let mut keys = Vec::with_capacity(args.len() + 2);
-        self.multi_arg_type_keys_impl(args, &mut keys, NamedArgs::Key)
+        self.multi_arg_type_keys_impl(args, &mut keys, NamedArgs::Key, site.literal_native_args)
             .then_some(keys)
     }
 
@@ -214,6 +226,7 @@ impl Interpreter {
         args: &[Value],
         keys: &mut Vec<crate::symbol::Symbol>,
         named: NamedArgs,
+        literal_native_args: u32,
     ) -> bool {
         for (pos_idx, raw) in args.iter().enumerate() {
             // A lazy Match keys by its class, as its materialized `Instance`
@@ -286,7 +299,7 @@ impl Interpreter {
             // winner (#13776). Key the mask after unwrapping every argument.
             if pos_idx < 32
                 && named != NamedArgs::KeyedValue
-                && self.literal_native_args & (1 << pos_idx) != 0
+                && literal_native_args & (1 << pos_idx) != 0
                 && let Some(native) = match a.view() {
                     ValueView::Int(_) => Some(key_syms::native_int()),
                     ValueView::Num(_) => Some(key_syms::native_num()),
@@ -393,6 +406,7 @@ impl Interpreter {
                         std::slice::from_ref(value),
                         keys,
                         NamedArgs::KeyedValue,
+                        0,
                     ) {
                         return false;
                     }

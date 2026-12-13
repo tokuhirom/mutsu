@@ -58,7 +58,7 @@ impl Interpreter {
         }
         let pushed_dispatch = loan_env!(
             self,
-            push_multi_dispatch_frame_with_winner_sym(name, name_sym, args, Some(def))
+            push_multi_dispatch_frame_with_winner_sym(name, name_sym, args, Some(def), site)
         );
         self.push_samewith_context(name, None, None);
         // The winner's own nested-sub table, as `compile_and_call_function_def`

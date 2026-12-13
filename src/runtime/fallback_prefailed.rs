@@ -30,10 +30,11 @@ impl Interpreter {
         name: &str,
         args: &[Value],
         prefailed: &mut Option<RuntimeError>,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Resolved {
         match prefailed.take() {
             Some(e) => Err(e),
-            None => self.resolve_function_with_alias(name, args),
+            None => self.resolve_function_with_alias(name, args, site),
         }
     }
 }
