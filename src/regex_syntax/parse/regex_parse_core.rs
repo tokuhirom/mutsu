@@ -404,7 +404,7 @@ impl RegexParser<'_> {
     /// Raise [`PARSE_CONSULTED_AMBIENT_STATE`]
     /// for the parse in progress. Call this from any point in the structural
     /// parse that reads interpreter or ambient state, so
-    /// [`Interpreter::parse_regex_uncached`] does not memoize a tree that is
+    /// [`RegexParser::parse_regex_uncached`] does not memoize a tree that is
     /// not a function of its key.
     pub(crate) fn note_regex_parse_ambient_read() {
         crate::regex_syntax::parse::regex_parse::PARSE_CONSULTED_AMBIENT_STATE
@@ -993,7 +993,7 @@ impl RegexParser<'_> {
     /// The structural parse proper: everything after variable interpolation.
     /// Pure in `interpolated` given the grammar-token registry and (for a
     /// `<~~>`-bearing pattern) `PARSING_TOP_LEVEL_SOURCE` — which is what lets
-    /// [`Interpreter::parse_regex_uncached`] memoize around it.
+    /// [`RegexParser::parse_regex_uncached`] memoize around it.
     /// Scan the body of a regex GROUP that has just had its opening `open_ch`
     /// consumed, up to and including the matching `close_ch`, and return
     /// `(body, remaining_depth)` — a non-zero depth means the group was never
