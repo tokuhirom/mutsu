@@ -100,6 +100,10 @@ pub(crate) struct MethodCallPlan {
     /// (`vm_method_slot_frame::slot_frame_body_code`): built once with the
     /// plan, so the per-call path makes no decision about it.
     pub(crate) slot_body: Option<std::sync::Arc<CompiledCode>>,
+    /// The method's local slot names as one atomic-name mask, for the slot
+    /// frame's per-call entry check (`slot_frame_entry_ok`): built once, so a
+    /// process with an atomic variable somewhere asks only about these names.
+    pub(crate) slot_atomic_names: crate::runtime::atomic_names::AtomicNameMask,
     /// The method kernel of a slot-frame body that is closed arithmetic
     /// (`vm_method_kernel`), tried before the slot frame.
     pub(crate) kernel: Option<super::vm_method_kernel::MethodKernel>,
@@ -528,6 +532,11 @@ impl Interpreter {
         });
         let slot_body = slot_frame
             .then(|| std::sync::Arc::new(super::vm_method_slot_frame::slot_frame_body_code(cc)));
+        let slot_atomic_names = if slot_frame {
+            super::vm_method_slot_frame::slot_frame_atomic_names(cc)
+        } else {
+            Default::default()
+        };
         Some(std::sync::Arc::new(MethodCallPlan {
             owner,
             def: std::sync::Arc::clone(def),
@@ -546,6 +555,7 @@ impl Interpreter {
                     super::vm_method_kernel::MethodKernel::compile(def, cc, body, owner)
                 }),
             slot_body,
+            slot_atomic_names,
             facts,
         }))
     }
