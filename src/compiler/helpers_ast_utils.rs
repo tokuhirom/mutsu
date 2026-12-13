@@ -522,7 +522,7 @@ impl Compiler {
             // without this, this plan's `compiled_routine_keys` stays empty
             // forever (ADR-0019 C6e-3c: `CompiledSubDeclPlan` no longer has
             // an AST body to fall back to when that happens).
-            if let Some(key) = Self::sub_decl_site_key(decl) {
+            if let Some(key) = self.hoisted_plan_key(decl, idx) {
                 self.hoisted_sub_plans.push((name, key, idx));
             }
         }
@@ -755,18 +755,30 @@ impl Compiler {
         // same declaration can hand it the bytecode it compiles (see
         // `Compiler::hoisted_sub_plans`).
         if let Stmt::SubDecl { name, .. } = stmt
-            && let Some(key) = Self::sub_decl_site_key(stmt)
+            && let Some(key) = self.hoisted_plan_key(stmt, idx)
         {
             self.hoisted_sub_plans.push((*name, key, idx));
         }
     }
 
-    /// The key pairing a declaration's hoist-pass plan with its source-order
-    /// compile (`hoisted_sub_plans`): the registration fingerprint of the
-    /// declaration as written. The plans' own fingerprints hash the parameter
-    /// types after `constant` type aliases are resolved, and the source order
-    /// can resolve an alias the hoist pass had not seen yet (#21926). `None`
-    /// for a declaration with a computed name, which has no fingerprint.
+    /// The key pairing the declaration plan `idx` (of `stmt`) with the other
+    /// pass's plan of the same declaration (`hoisted_sub_plans`). A `multi`
+    /// candidate keys by the plan's own fingerprint: its hoisted twin of a
+    /// different signature is retired by the registry instead (#21659). Any
+    /// other routine keys by [`Self::sub_decl_site_key`].
+    // Cost: as [`Self::sub_decl_site_key`].
+    pub(super) fn hoisted_plan_key(&self, stmt: &Stmt, idx: u32) -> Option<u64> {
+        match stmt {
+            Stmt::SubDecl { multi: true, .. } => self.code.sub_decl_plan_fingerprint(idx),
+            _ => Self::sub_decl_site_key(stmt),
+        }
+    }
+
+    /// The registration fingerprint of a declaration as written. The plans'
+    /// own fingerprints hash the parameter types after `constant` type
+    /// aliases are resolved, and the source order can resolve an alias the
+    /// hoist pass had not seen yet (#21926). `None` for a declaration with a
+    /// computed name, which has no fingerprint.
     // Cost: O(n), n = the declaration's signature and body size (one hash).
     pub(super) fn sub_decl_site_key(stmt: &Stmt) -> Option<u64> {
         let Stmt::SubDecl {
