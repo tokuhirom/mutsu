@@ -46,6 +46,14 @@ impl Interpreter {
         ) {
             return Ok(());
         }
+        // Without a user `proto`, CORE's assignment candidates win over any
+        // user candidate that would delegate this way (#21815): the store is
+        // CORE's, or a plain assignment form's.
+        if self.core_subscript_candidates_compete(
+            crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional),
+        ) {
+            return Ok(());
+        }
         let Some(target) = target_slot
             .and_then(|slot| self.locals.get(slot as usize).cloned())
             .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
