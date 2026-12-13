@@ -1109,10 +1109,12 @@ impl Interpreter {
         // `++`/`--` are ranked against their core candidates first (below):
         // an imported family the frame binds as `&prefix:<++>` would get the
         // operand's value, and the core increment of it would be lost.
-        if IncrementOp::from_routine_name(Self::const_str(code, name_idx)).is_none()
-            && self
-                .env()
-                .frame_activation_binds_routine(Self::const_str(code, name_idx))
+        // The activation probe goes first: it is almost always a flag test,
+        // where the operator-name match reads the name's text.
+        if self
+            .env()
+            .frame_activation_binds_routine(Self::const_str(code, name_idx))
+            && IncrementOp::from_routine_name(Self::const_str(code, name_idx)).is_none()
         {
             return Some(self.exec_call_on_code_var_op(
                 code,
@@ -1161,11 +1163,9 @@ impl Interpreter {
         // (see its comment), applied to a qualified sub CALL (`Pkg::sub(...)`)
         // rather than a bareword term -- a call name never reaches that
         // function, so the two chokepoints need the same check independently.
-        {
+        if crate::qualified::is_qualified(code.const_sym(name_idx)) {
             let name_str = Self::const_str(code, name_idx);
-            if crate::qualified::is_qualified(code.const_sym(name_idx))
-                && !self.qualified_name_visible_here(name_str)
-            {
+            if !self.qualified_name_visible_here(name_str) {
                 return Some(Err(RuntimeError::new(format!(
                     "Could not find symbol '{}'",
                     name_str,

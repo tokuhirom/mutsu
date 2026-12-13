@@ -531,6 +531,12 @@ pub(crate) struct ModuleState {
     /// The last answer of `Interpreter::lexical_package_for_frame`, valid while
     /// the unit-scope epoch is unchanged (#15048).
     pub(crate) lexical_package_memo: std::cell::Cell<Option<LexicalPackageMemo>>,
+    /// The unit-scope epoch under which both module package tables were seen
+    /// empty (`u64::MAX` = never): while the epoch is unchanged no frame has a
+    /// lexical package, whatever its file. The tables only grow, and every
+    /// insert bumps the epoch, so the answer cannot go stale. Checking one
+    /// `Cell` replaces two `RwLock` read/unlock pairs on every routine call.
+    pub(crate) no_module_packages_epoch: std::cell::Cell<u64>,
     /// Stack of unit-module names currently being loaded; used by
     /// `register_exported_sub` to mirror GLOBAL registrations into
     /// `unit_module_exported_subs`.
@@ -941,6 +947,7 @@ impl ModuleState {
             module_unit_bound_imports: Vec::new(),
             module_imported_lexical_names: std::sync::Arc::new(PackageKeyed::default()),
             lexical_package_memo: std::cell::Cell::new(None),
+            no_module_packages_epoch: std::cell::Cell::new(u64::MAX),
             unit_module_loading_stack: Vec::new(),
             import_target_package: None,
             module_loading_unit_stack: Vec::new(),
@@ -1042,6 +1049,7 @@ impl ModuleState {
             module_unit_bound_imports: Vec::new(),
             module_imported_lexical_names: self.module_imported_lexical_names.clone(),
             lexical_package_memo: std::cell::Cell::new(None),
+            no_module_packages_epoch: std::cell::Cell::new(u64::MAX),
             unit_module_loading_stack: Vec::new(),
             import_target_package: None,
             module_loading_unit_stack: Vec::new(),
