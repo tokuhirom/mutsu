@@ -505,8 +505,14 @@ impl Interpreter {
                         None
                     },
                     value_type,
+                    // An object hash's key type travels on the hash the
+                    // declaration's `SetVarType` put in the slot, not under the
+                    // name (#21148): `state %h{Any:U} = ...` keeps it, as
+                    // `my %h{Any:U} = ...`'s store does (Getopt::Long).
                     key_type: if name.starts_with('%') {
-                        self.var_hash_key_constraint(name)
+                        self.var_hash_key_constraint(name).or_else(|| {
+                            self.slot_hash_key_constraint(code, slot_idx, name, Some(name_sym))
+                        })
                     } else {
                         None
                     },
