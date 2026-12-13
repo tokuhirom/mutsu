@@ -74,6 +74,7 @@ compared through `$*THREAD.id`):
 | two taps, four sends, `CurrentThreadScheduler` | `[A1 A2 A3 A4]` | `[A1 B2 A3 B4]` (round robin) |
 | two taps, four sends, pool | races: `[A1 B2 A3 B4]`, `[A1 A2 B3 A4]` | always `[A1 B2 A3 B4]` |
 | `fail("bad")` then a `quit` handler | `X::AdHoc`, payload `bad` | same |
+| `fail(X::Str::Numeric.new(...))` then a `quit` handler | `X::AdHoc`, payload the `X::Str::Numeric` | `X::Str::Numeric`, unwrapped |
 
 Log::Any's asynchronous pipeline taps a `Channel.Supply` with an adapter that sleeps, and its
 test checks that the adapter has not logged right after `log` returns; in mutsu `log` (that is,
@@ -120,11 +121,13 @@ value stays in the channel queue until that scheduled consumer polls it.**
    Every tap, whatever its scheduler, polls once per notification and one of them wins, as in
    rakudo. The round-robin hand-off in `pump_channel_taps` is removed altogether. Which pool
    tap wins a value is a race in rakudo too (`[A1 B2 A3 B4]` and `[A1 A2 B3 A4]` both occur),
-   so tests pin only that each value is delivered once.
+   so tests pin only that each value is delivered once. Within one tap, values still arrive in
+   queue order (one serialized worker per tap), and the tests pin that.
 5. **The end of a channel.** A poll that finds the queue empty on a closed channel completes the
    emitter: `done` when the channel was closed, `quit` with
-   `X::AdHoc.new(payload => $cause)` when it failed, as rakudo's body throws it (mutsu already
-   wraps it this way; the decision keeps it).
+   `X::AdHoc.new(payload => $cause)` when it failed, as rakudo's body throws it, whatever the
+   cause is. Today mutsu wraps only a string cause; a typed exception (`X::Str::Numeric`) is
+   passed to `quit` unwrapped, and the implementation wraps it too.
 6. **The ready handshake stays.** A tap is notified only once its `.tap` call has registered it
    (ADR-9900); `native_supply_mut` still notifies once after registering, so a value or a close
    that arrived during setup is picked up.
