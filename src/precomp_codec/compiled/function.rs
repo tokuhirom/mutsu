@@ -25,6 +25,7 @@ impl Encode for CompiledFunction {
             is_cached,
             is_raw,
             uses_return_rw,
+            keeps_returned_proxy,
             has_rw_positional_param,
             has_sigilless_positional_param,
             has_copy_positional_param,
@@ -69,6 +70,7 @@ impl Encode for CompiledFunction {
         is_cached.encode(encoder)?;
         is_raw.encode(encoder)?;
         uses_return_rw.encode(encoder)?;
+        keeps_returned_proxy.encode(encoder)?;
         has_rw_positional_param.encode(encoder)?;
         has_sigilless_positional_param.encode(encoder)?;
         has_copy_positional_param.encode(encoder)?;
@@ -120,6 +122,7 @@ impl Decode<DecodeCtx> for CompiledFunction {
             is_cached: Decode::decode(decoder)?,
             is_raw: Decode::decode(decoder)?,
             uses_return_rw: Decode::decode(decoder)?,
+            keeps_returned_proxy: Decode::decode(decoder)?,
             has_rw_positional_param: Decode::decode(decoder)?,
             has_sigilless_positional_param: Decode::decode(decoder)?,
             has_copy_positional_param: Decode::decode(decoder)?,
