@@ -188,7 +188,7 @@ pub(super) fn shaped_array_new_with_data_expr(dims: Vec<Expr>, data: Expr) -> Ex
     crate::ast::shaped_decl::new_with_data_expr(dims, data)
 }
 
-pub(super) fn register_term_symbol_from_decl_name(name: &str) {
+pub(in crate::parser) fn register_term_symbol_from_decl_name(name: &str) {
     if let Some(callable_name) = name.strip_prefix('&') {
         super::super::simple::register_user_callable_term_symbol(callable_name);
         // Also register operator categories (infix, prefix, postfix, circumfix,
