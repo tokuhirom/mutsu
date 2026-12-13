@@ -430,6 +430,7 @@ impl Interpreter {
         owner: &str,
         type_constraint: Option<&str>,
         smiley: Option<&str>,
+        is_rw: bool,
     ) -> Value {
         let full_name = format!("{}!{}", sigil, attr_name);
         // Same owner-chain resolution as `make_attribute_object`: a nested
@@ -461,6 +462,10 @@ impl Interpreter {
             Value::str(owner.to_string()),
         );
         meta.insert("is_public".to_string(), Value::truth(is_public));
+        // `has $.x is rw is custom` — CORE's `is rw` is already applied when
+        // the custom trait runs, so the handler sees `$attr.rw` (Trait::Enum
+        // adds its writer candidates only for an rw attribute).
+        meta.insert("is_rw".to_string(), Value::truth(is_rw));
         meta.insert("has_accessor".to_string(), Value::truth(is_public));
         meta.insert("is_built".to_string(), Value::truth(is_public));
         meta.insert("required".to_string(), Value::package(Symbol::intern("Mu")));
@@ -684,6 +689,7 @@ impl Interpreter {
                         owner,
                         type_constraint,
                         decl.type_smiley.as_deref(),
+                        decl.is_rw,
                     );
                     self.registry_mut()
                         .class_attribute_trait_objects
