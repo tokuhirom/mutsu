@@ -50,13 +50,24 @@ impl Interpreter {
             .filter(|(_, declared)| admits(declared))
             .map(|(name, _)| name.clone())
             .collect();
-        Some(
-            names
-                .iter()
-                .map(|name| self.exported_var_stash_key(module, name))
-                .filter(|key| !key.starts_with(['$', '@', '%', '&']))
-                .collect(),
-        )
+        // `enum A::B is export` / `class A::B is export` is imported under
+        // its last name segment, `B`, as Rakudo's `is export` installs it; the
+        // stash key keeps the declared (qualified) spelling, so the short name
+        // is added beside it.
+        let mut out = Vec::with_capacity(names.len());
+        for key in names
+            .iter()
+            .map(|name| self.exported_var_stash_key(module, name))
+            .filter(|key| !key.starts_with(['$', '@', '%', '&']))
+        {
+            if let Some((_, short)) = crate::qualified::split_qualified(Symbol::intern(&key))
+                && self.has_type_direct(&key)
+            {
+                out.push(short.resolve().to_string());
+            }
+            out.push(key);
+        }
+        Some(out)
     }
 
     /// The names a `sub EXPORT` hook module's `use` imports, when an `EVAL`'s
