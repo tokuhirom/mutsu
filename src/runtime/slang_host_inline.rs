@@ -145,6 +145,34 @@ impl Interpreter {
         })
     }
 
+    /// Run `read`, a query of the unit's parser state, in the state of the unit
+    /// whose production the innermost in-process hook runs (a `statement`
+    /// action's `$*R.resolve-lexical`, ADR-21813 §2.2); outside a hook, in the
+    /// parser state as it is.
+    // Cost: O(1) beyond `read` (two swaps of the parser's thread-locals).
+    pub(crate) fn in_unit_parse_state<T>(read: impl FnOnce() -> T) -> T {
+        let unit_parse = INLINE_HOOKS.with(|hooks| {
+            hooks
+                .borrow_mut()
+                .last_mut()
+                .and_then(|hook| hook.unit_parse.take())
+        });
+        let Some(unit_parse) = unit_parse else {
+            return read();
+        };
+        let host_parse = crate::parser::unit_state::suspend();
+        drop(unit_parse);
+        let answer = read();
+        let unit_parse = crate::parser::unit_state::suspend();
+        INLINE_HOOKS.with(|hooks| {
+            if let Some(hook) = hooks.borrow_mut().last_mut() {
+                hook.unit_parse = Some(unit_parse);
+            }
+        });
+        drop(host_parse);
+        answer
+    }
+
     /// Answer a back-call of the innermost in-process hook: parse the core
     /// production `rule` at `pos` of the unit's text, in the unit's parser
     /// state. `None` when no in-process hook is running (the activation

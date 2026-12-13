@@ -1270,6 +1270,11 @@ impl Interpreter {
                     .type_constraint
                     .as_ref()
                     .is_some_and(|tc| tc.contains('('))
+                // A typed `@`/`%` parameter (`Argument @arg`) checks its
+                // argument's element type, which only the full binder does:
+                // the fast binder checked the whole Array against `Argument`
+                // and every cached call after the first died (Getopt::Kinoko).
+                || (pd.type_constraint.is_some() && pd.name.starts_with(['@', '%']))
         });
         let has_role_bindings = method_def.role_param_bindings.is_some()
             || self

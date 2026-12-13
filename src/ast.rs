@@ -1499,6 +1499,18 @@ pub(crate) struct DeclPass {
     /// The declarator a `my method` / `my submethod` declaration lowered to a
     /// routine plan was written with (`Sub` for every ordinary routine).
     pub(crate) declarator: RoutineDeclarator,
+    /// The site fingerprint the hoist pass registered this same declaration
+    /// under, set on the source-order plan when the two differ: the source
+    /// order resolves a `constant` type alias the hoist pass could not see
+    /// yet, which changes the parameter types the fingerprint hashes. The
+    /// source-order registration then still knows the `&name` the hoisted run
+    /// installed is its own, not a redeclaration (#21926).
+    pub(crate) hoisted_twin: Option<u64>,
+    /// The structural body fingerprint of that hoisted twin
+    /// (`CompiledRoutineMetadata::body_fingerprint`), which hashes the
+    /// unresolved parameter types too: it identifies the twin a `multi`
+    /// candidate's source-order registration retires.
+    pub(crate) hoisted_twin_body: Option<u64>,
 }
 
 /// The source spelling of an [`Expr::Hash`] literal.
@@ -2606,9 +2618,12 @@ pub(crate) struct VarTraitSite {
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) enum VarTraitOp {
     /// Applies the user trait `trait_name` (with its argument) to the variable.
+    /// `is_our` marks an `our` declaration, which the handler reads as
+    /// `$*SCOPE`.
     Apply {
         trait_name: String,
         arg: Option<Expr>,
+        is_our: bool,
     },
     /// Sets, or with `None` clears, the declaration site the traits applied
     /// after it file their `Variable.block` phasers under.
