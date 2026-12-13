@@ -1084,6 +1084,7 @@ mod declaration_plan_tests {
 mod adverb_interp;
 mod amp_scope;
 mod attr_aggregate_slot;
+mod class_body_inline;
 mod deferred_slip;
 mod expr_incdec_method;
 mod fatalize;
