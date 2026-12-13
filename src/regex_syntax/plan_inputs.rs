@@ -32,7 +32,7 @@ use std::sync::Arc;
 /// One recorded question and its answer. The package is implicit: it is the
 /// package the parse ran under, and replaying asks again under whichever
 /// package the plan is offered to.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum PlanQuestion {
     /// `RegexParser::grammar_defines_token(name)`.
     DefinesToken(Box<str>, bool),
@@ -47,7 +47,7 @@ pub(crate) enum PlanQuestion {
 }
 
 /// The questions one parse asked, in first-asked order, without repeats.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PlanInputs {
     pub(crate) questions: Vec<PlanQuestion>,
     /// The parse read state no recorded question covers.

@@ -587,6 +587,19 @@ impl Interpreter {
         result: Result<Value, RuntimeError>,
         return_spec: Option<&str>,
     ) -> Result<Value, RuntimeError> {
+        self.finalize_return_with_spec_memo(result, return_spec, None)
+    }
+
+    /// [`Self::finalize_return_with_spec`] for a spec the routine's cache
+    /// resolved (ADR-21102): `memo` is the instance memo's type key computed
+    /// in the routine's scope, and the spec needs no second capture
+    /// resolution.
+    pub(crate) fn finalize_return_with_spec_memo(
+        &mut self,
+        result: Result<Value, RuntimeError>,
+        return_spec: Option<&str>,
+        memo: Option<Option<(crate::symbol::Symbol, bool)>>,
+    ) -> Result<Value, RuntimeError> {
         let Some(spec) = return_spec else {
             return match result {
                 Ok(v) => Ok(v),
@@ -600,7 +613,7 @@ impl Interpreter {
                 Err(e) if e.return_value.is_some() => e.return_value.unwrap(),
                 Err(e) => return Err(e),
             };
-            return self.enforce_return_type_constraint(spec, value);
+            return self.enforce_return_type_constraint_memo(spec, value, memo);
         }
 
         match result {
@@ -726,6 +739,19 @@ impl Interpreter {
         spec: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
+        self.enforce_return_type_constraint_memo(spec, value, None)
+    }
+
+    /// [`Self::enforce_return_type_constraint`]; `memo` is `Some` for a spec
+    /// a routine's cache resolved in its own scope (ADR-21102 §2.3), which
+    /// skips the second capture resolution and, when it holds a key, the
+    /// memo key's scope reads.
+    pub(crate) fn enforce_return_type_constraint_memo(
+        &mut self,
+        spec: &str,
+        value: Value,
+        memo: Option<Option<(crate::symbol::Symbol, bool)>>,
+    ) -> Result<Value, RuntimeError> {
         // `--> Mu` admits every value, a container or a `Proxy` included,
         // which is handed back as it is. It is the return type of every type
         // hook in Monad (`method maybe-type(--> Mu)`), so the resolution and
@@ -735,8 +761,12 @@ impl Interpreter {
         if spec == "Mu" && !self.is_subset_type_name("Mu") {
             return Ok(value);
         }
-        let resolved_spec = self.resolved_type_capture_name(spec);
-        let spec = resolved_spec.as_str();
+        let resolved_spec = if memo.is_some() {
+            std::borrow::Cow::Borrowed(spec)
+        } else {
+            std::borrow::Cow::Owned(self.resolved_type_capture_name(spec))
+        };
+        let spec: &str = &resolved_spec;
         // An `is rw` routine hands back a CONTAINER (ADR-0059). The return
         // constraint is a claim about the value inside it, and the container
         // itself must survive the check so the caller can still write through
@@ -821,7 +851,11 @@ impl Interpreter {
         // exported) is matched under the name it was declared with, which is
         // what the value's mixin records; a smartmatch evaluates the type
         // object and sees that name already.
-        if !self.type_matches_value_checked(spec, &checked)? {
+        let matched = match memo.flatten() {
+            Some(key) => self.return_type_matches_keyed(spec, &checked, key)?,
+            None => self.type_matches_value_checked(spec, &checked)?,
+        };
+        if !matched {
             let declared = if spec.contains('[') {
                 Some(self.resolve_declared_type_name(spec))
             } else {

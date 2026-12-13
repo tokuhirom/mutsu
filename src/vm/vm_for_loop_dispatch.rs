@@ -100,12 +100,14 @@ impl Interpreter {
                     container_binding,
                     resume_body_ip,
                     body_stack,
+                    collected,
                     inner,
                     ..
                 } => {
                     self.async_state.gather_for_loop_resume = inner.map(|b| *b);
                     self.async_state.gather_resume_body_ip = resume_body_ip;
                     self.async_state.gather_resume_body_stack = body_stack;
+                    self.async_state.gather_resume_collected = Some(collected);
                     self.topic_state.container_ref_var = container_binding.map(|(name, slot)| {
                         (Symbol::intern(&name), slot, Self::resume_code_fp(code))
                     });
@@ -161,6 +163,17 @@ impl Interpreter {
         }
 
         let mut iterable = self.stack.pop().unwrap();
+        // A `$`-held `Seq` (an `ItemSeq`/`ItemList` handle: `$s.item`, a
+        // routine handing back its `$s`, an element) is one item, as an
+        // itemized `List` is (ADR-21448 D4).
+        if let ValueView::Seq(body) = iterable.view()
+            && matches!(
+                body.view(),
+                crate::value::SeqView::ItemSeq | crate::value::SeqView::ItemList
+            )
+        {
+            iterable = Value::array(vec![iterable]);
+        }
         // A Range with an endpoint object doing `Real` iterates through the
         // object's `.Bridge` (#20783).
         if Self::is_object_endpoint_range(&iterable)

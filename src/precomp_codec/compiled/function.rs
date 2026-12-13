@@ -18,6 +18,8 @@ impl Encode for CompiledFunction {
             params,
             param_defs,
             return_type,
+            return_spec_capture_free,
+            return_spec_cache: _,
             fingerprint,
             is_hidden_from_backtrace,
             empty_sig,
@@ -25,6 +27,7 @@ impl Encode for CompiledFunction {
             is_cached,
             is_raw,
             uses_return_rw,
+            keeps_returned_proxy,
             has_rw_positional_param,
             has_sigilless_positional_param,
             has_copy_positional_param,
@@ -62,6 +65,7 @@ impl Encode for CompiledFunction {
         params.encode(encoder)?;
         Compat(param_defs).encode(encoder)?;
         return_type.encode(encoder)?;
+        return_spec_capture_free.encode(encoder)?;
         fingerprint.encode(encoder)?;
         is_hidden_from_backtrace.encode(encoder)?;
         empty_sig.encode(encoder)?;
@@ -69,6 +73,7 @@ impl Encode for CompiledFunction {
         is_cached.encode(encoder)?;
         is_raw.encode(encoder)?;
         uses_return_rw.encode(encoder)?;
+        keeps_returned_proxy.encode(encoder)?;
         has_rw_positional_param.encode(encoder)?;
         has_sigilless_positional_param.encode(encoder)?;
         has_copy_positional_param.encode(encoder)?;
@@ -113,6 +118,8 @@ impl Decode<DecodeCtx> for CompiledFunction {
             params: Decode::decode(decoder)?,
             param_defs: decode_serde(decoder)?,
             return_type: Decode::decode(decoder)?,
+            return_spec_capture_free: Decode::decode(decoder)?,
+            return_spec_cache: Default::default(),
             fingerprint: Decode::decode(decoder)?,
             is_hidden_from_backtrace: Decode::decode(decoder)?,
             empty_sig: Decode::decode(decoder)?,
@@ -120,6 +127,7 @@ impl Decode<DecodeCtx> for CompiledFunction {
             is_cached: Decode::decode(decoder)?,
             is_raw: Decode::decode(decoder)?,
             uses_return_rw: Decode::decode(decoder)?,
+            keeps_returned_proxy: Decode::decode(decoder)?,
             has_rw_positional_param: Decode::decode(decoder)?,
             has_sigilless_positional_param: Decode::decode(decoder)?,
             has_copy_positional_param: Decode::decode(decoder)?,
