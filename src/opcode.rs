@@ -14916,6 +14916,17 @@ impl CompiledCode {
         self.sub_decl_plans[*plan_idx as usize].fingerprint
     }
 
+    /// Record on the source-order plan `decl_idx` the fingerprint its hoisted
+    /// twin registered under (see [`crate::ast::DeclPass::hoisted_twin`]).
+    // Cost: O(1).
+    pub(crate) fn set_sub_decl_hoisted_twin(&mut self, decl_idx: u32, fingerprint: Option<u64>) {
+        let Some(CompiledDeclPlanRef::Sub(plan_idx)) = self.decl_plans.get(decl_idx as usize)
+        else {
+            panic!("declaration plan is not a sub");
+        };
+        self.sub_decl_plans[*plan_idx as usize].pass.hoisted_twin = fingerprint;
+    }
+
     pub(crate) fn set_sub_decl_compiled_routine_keys(&mut self, decl_idx: u32, keys: Vec<Symbol>) {
         let Some(CompiledDeclPlanRef::Sub(plan_idx)) = self.decl_plans.get(decl_idx as usize)
         else {
