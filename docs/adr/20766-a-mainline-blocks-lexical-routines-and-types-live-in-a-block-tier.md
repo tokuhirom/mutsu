@@ -1,6 +1,6 @@
 # ADR-20766: A mainline block's lexical routines and types live in a block tier, which a unit-level routine never sees
 
-- **Status**: Proposed (2026-12-13)
+- **Status**: Accepted (2026-12-13, by tokuhirom)
 - Related: ADR-12529 (frames resolve names through the static link; amendment
   A1), ADR-0113 (frame-lexical routines), #20766 (the carrier), #12529 (the
   campaign it is a slice of).
