@@ -111,21 +111,31 @@ impl RegexParser<'_> {
                                     chars.next();
                                 }
                             }
-                            for part in cname.split(',') {
-                                let part = part.trim();
-                                if let Some(ch) =
-                                    crate::token_kind::lookup_unicode_char_by_name(part)
-                                {
-                                    items.push(ClassItem::Char(ch));
+                            // A single `\c[...]` codepoint is one character, so it
+                            // can start a range (`<[\c[0x20]..\c[0x5B]]>`).
+                            if !cname.contains(',')
+                                && let Some(ch) = Self::class_c_name_char(cname.trim())
+                            {
+                                if is_neg {
+                                    EscResult::NegChar(ch)
+                                } else {
+                                    EscResult::Char(ch)
                                 }
-                            }
-                            if !is_neg {
-                                all_negated_escapes = false;
-                                tally.plain();
                             } else {
-                                tally.separate();
+                                for part in cname.split(',') {
+                                    let part = part.trim();
+                                    if let Some(ch) = Self::class_c_name_char(part) {
+                                        items.push(ClassItem::Char(ch));
+                                    }
+                                }
+                                if !is_neg {
+                                    all_negated_escapes = false;
+                                    tally.plain();
+                                } else {
+                                    tally.separate();
+                                }
+                                EscResult::Multi
                             }
-                            EscResult::Multi
                         } else if chars.peek().is_some_and(|c| c.is_ascii_digit()) {
                             // \c32 — decimal codepoint
                             let mut num_str = String::new();
@@ -752,6 +762,15 @@ impl RegexParser<'_> {
         peek.next() == Some('.') && peek.peek() == Some(&'.')
     }
 
+    /// One `\c[...]` entry inside a character class: a decimal codepoint
+    /// (`\c[93]`), a radix-prefixed one (`\c[0x5D]`) or a character name.
+    fn class_c_name_char(name: &str) -> Option<char> {
+        if !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()) {
+            return name.parse::<u32>().ok().and_then(char::from_u32);
+        }
+        crate::token_kind::lookup_unicode_char_by_name(name)
+    }
+
     /// Read a single character from a character class, handling escape sequences.
     /// Used for reading range endpoints like the `z` in `a..z` or `\]` in `\[..\]`.
     fn read_cc_char(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Option<char> {
@@ -779,7 +798,7 @@ impl RegexParser<'_> {
                             cname.push(c);
                             chars.next();
                         }
-                        crate::token_kind::lookup_unicode_char_by_name(cname.trim())
+                        Self::class_c_name_char(cname.trim())
                     } else if chars.peek().is_some_and(|c| c.is_ascii_digit()) {
                         let mut num_str = String::new();
                         while chars.peek().is_some_and(|c| c.is_ascii_digit()) {
@@ -1066,6 +1085,12 @@ impl RegexParser<'_> {
         // written before the first positive part are moved here as they come.
         let lead_negative = remaining.starts_with('-');
         let mut lead_negative_items: Vec<ClassItem> = Vec::new();
+        // `<+[\D] -punct +[./]>` is `(\D - punct) + [./]`: Raku evaluates the
+        // parts left to right, so a `+` part after a subtraction unites with
+        // the class built so far (as `parse_bracket_char_class` does for
+        // all-bracket classes), instead of joining the positives that the
+        // later subtraction would then filter.
+        let mut united: Option<RegexAtom> = None;
         while !remaining.is_empty() {
             if lead_negative && positive_items.is_empty() {
                 lead_negative_items.append(&mut negative_items);
@@ -1082,6 +1107,28 @@ impl RegexParser<'_> {
                 remaining = remaining[1..].trim_start();
             } else {
                 break;
+            }
+            if adding
+                && !lead_negative
+                && !negative_items.is_empty()
+                && (!positive_items.is_empty() || united.is_some())
+                && subrule_branches.is_empty()
+                && inline_branches.is_empty()
+                && !negative_has_grammar_token
+            {
+                let added = std::mem::take(&mut positive_items);
+                let rest = std::mem::take(&mut negative_items);
+                united = Some(match united.take() {
+                    Some(prefix) => Self::union_alternation(prefix, added, rest),
+                    None => Self::union_alternation(
+                        RegexAtom::CompositeClass {
+                            positive: added,
+                            negative: Vec::new(),
+                        },
+                        Vec::new(),
+                        rest,
+                    ),
+                });
             }
 
             // Check if this part is a bracket class [...]
@@ -1189,6 +1236,34 @@ impl RegexParser<'_> {
         }
         if lead_negative && positive_items.is_empty() {
             lead_negative_items.append(&mut negative_items);
+        }
+        if let Some(prefix) = united {
+            if subrule_branches.is_empty() && inline_branches.is_empty() {
+                return Some(Self::union_alternation(prefix, positive_items, negative_items));
+            }
+            // A grammar-token part after the fold: keep the folded prefix as
+            // one more alternative of the subrule alternation below.
+            inline_branches.push(RegexPattern::from_syntax(RegexPatternSyntax {
+                tokens: vec![RegexToken {
+                    atom: prefix,
+                    quant: RegexQuant::One,
+                    named_capture: None,
+                    secondary_named_capture: None,
+                    hash_capture: None,
+                    force_list_capture: false,
+                    ratchet: false,
+                    frugal: false,
+                    separator: None,
+                    from_runtime_interpolation: false,
+                    subrule_call_capture: false,
+                    sym_literal_capture: false,
+                }],
+                anchor_start: false,
+                anchor_end: false,
+                ignore_case: false,
+                ignore_mark: false,
+                exact_mark: false,
+            }));
         }
         if !lead_negative_items.is_empty()
             && !positive_items.is_empty()

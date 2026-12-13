@@ -31,7 +31,7 @@ impl Interpreter {
     /// `.lines` source, honoring `.head`). `Ok(true)`: a consumer raised
     /// react `done`.
     // Cost: O(l) for a `.lines` chunk of l lines, else one handler call.
-    fn dispatch_emit_event(
+    pub(super) fn dispatch_emit_event(
         &mut self,
         sub: &mut ReactSubscription,
         value: Value,
@@ -300,6 +300,7 @@ impl Interpreter {
         if self.async_state.pending_tap_closes.is_empty() {
             return Ok(false);
         }
+
         let mut fired = false;
         let mut i = 0;
         while i < self.async_state.pending_tap_closes.len() {
@@ -608,8 +609,22 @@ impl Interpreter {
                 if sub.done {
                     continue;
                 }
-                // Supplier-backed subs are fully serviced by the waker queue.
+                // Supplier-backed subs are fully serviced by the waker queue,
+                // until the on-demand supply whose body tapped them completes:
+                // a `done` in one of its `whenever`s (rewritten to
+                // `$emitter.done()`) ends the block, and with it every tap the
+                // block holds (#21767). Left live, the tap kept the react
+                // waiting on a source nothing reads any more.
                 if sub.supplier_id.is_some() {
+                    if sub
+                        .on_demand_done
+                        .as_ref()
+                        .is_some_and(|p| p.is_resolved() && p.status() != "Broken")
+                    {
+                        sub.done = true;
+                        progressed = true;
+                        continue;
+                    }
                     all_done = false;
                     continue;
                 }

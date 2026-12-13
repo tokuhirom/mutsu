@@ -396,11 +396,25 @@ impl Interpreter {
         match closed.writes {
             super::vm_block_env::BlockWrites::Tier(overlay) => {
                 let mut env = closed.base;
+                // A name the branch declared owns its type record for the
+                // branch only: the declaration's write (`my Int $x`) or
+                // removal (an untyped `my $x`) of `__mutsu_type::x` must not
+                // reach an enclosing same-named variable (#21717).
+                let declared_record = |k: &Symbol| {
+                    k.shadow_meta_subject().is_some_and(|subject| {
+                        block_declared.contains(&subject)
+                            && Interpreter::type_meta_key_for_sym(subject) == *k
+                    })
+                };
                 for (k, v) in overlay.iter() {
-                    env.insert_sym(*k, v.clone());
+                    if !declared_record(k) {
+                        env.insert_sym(*k, v.clone());
+                    }
                 }
                 for k in closed.removed.iter().flatten() {
-                    env.remove_sym(*k);
+                    if !declared_record(k) {
+                        env.remove_sym(*k);
+                    }
                 }
                 *self.env_mut() = env;
             }

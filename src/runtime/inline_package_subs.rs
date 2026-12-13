@@ -53,7 +53,7 @@ impl Interpreter {
             crate::compiler::Compiler::unit_use_set_ids(stmts)
         };
         let declarations: Vec<_> = collector
-            .out
+            .into_declarations()
             .into_iter()
             .map(|decl| (decl.package.clone().unwrap_or_else(|| unit_package.clone()), decl))
             .collect();
@@ -447,7 +447,92 @@ struct InlinePackageSubCollector {
     exports_only: bool,
     /// Inside the body of a `sub` or `proto`.
     in_routine: bool,
+    /// The `constant` names each enclosing package body declares directly,
+    /// innermost last.
+    package_constants: Vec<std::collections::HashSet<String>>,
+    /// The `(package, name)` routine families left to the package body
+    /// because a declaration of theirs names a package `constant`.
+    deferred_families: std::collections::HashSet<(String, Symbol)>,
     out: Vec<InlinePackageDecl>,
+}
+
+impl InlinePackageSubCollector {
+    /// The collected declarations, without the families left to the
+    /// package body.
+    // Cost: O(d), d = collected declarations.
+    fn into_declarations(self) -> Vec<InlinePackageDecl> {
+        let deferred = self.deferred_families;
+        self.out
+            .into_iter()
+            .filter(|decl| {
+                let name = match &decl.stmt {
+                    Stmt::SubDecl { name, .. } | Stmt::ProtoDecl { name, .. } => *name,
+                    _ => return true,
+                };
+                decl.package
+                    .as_ref()
+                    .is_none_or(|package| !deferred.contains(&(package.clone(), name)))
+            })
+            .collect()
+    }
+}
+
+/// Collects the `constant` names a package body declares at its own
+/// statement level (through statement sequences, not nested blocks).
+struct DirectConstantNames(std::collections::HashSet<String>);
+
+impl<'ast> Visit<'ast> for DirectConstantNames {
+    // Cost: O(1) per statement at that level.
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            Stmt::VarDecl {
+                name,
+                constant: Some(_),
+                ..
+            } => {
+                self.0
+                    .insert(name.trim_start_matches(['$', '\\']).to_string());
+            }
+            crate::ast::sequence!(_) => walk_stmt(self, stmt),
+            _ => {}
+        }
+    }
+}
+
+/// Whether a type spelling (`Thing:D`, `CArray[Thing]`) names one of
+/// `constants`.
+// Cost: O(|spelling|).
+fn type_spelling_names_constant(
+    spelling: &str,
+    constants: &std::collections::HashSet<String>,
+) -> bool {
+    spelling
+        .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-' || c == ':'))
+        .map(|word| crate::runtime::types::strip_type_smiley(word).0)
+        .any(|word| constants.contains(word))
+}
+
+/// Whether a parameter list or return type names one of `constants` in a type
+/// position.
+// Cost: O(p), p = parameters including nested signatures.
+fn signature_names_constant(
+    param_defs: &[crate::ast::ParamDef],
+    return_type: Option<&str>,
+    constants: &std::collections::HashSet<String>,
+) -> bool {
+    return_type.is_some_and(|rt| type_spelling_names_constant(rt, constants))
+        || param_defs.iter().any(|pd| {
+            pd.type_constraint
+                .as_deref()
+                .is_some_and(|tc| type_spelling_names_constant(tc, constants))
+                || pd
+                    .sub_signature
+                    .as_deref()
+                    .is_some_and(|sig| signature_names_constant(sig, None, constants))
+                || pd.code_signature.as_ref().is_some_and(|(sig, ret)| {
+                    signature_names_constant(sig, ret.as_deref(), constants)
+                })
+        })
 }
 
 impl InlinePackageSubCollector {
@@ -466,9 +551,13 @@ impl InlinePackageSubCollector {
             }
         };
         self.packages.push(package);
+        let mut constants = DirectConstantNames(std::collections::HashSet::new());
+        walk_stmts(&mut constants, body);
+        self.package_constants.push(constants.0);
         let saved = std::mem::replace(&mut self.exports_only, exports_only);
         walk_stmts(self, body);
         self.exports_only = saved;
+        self.package_constants.pop();
         self.packages.pop();
     }
 
@@ -496,6 +585,41 @@ impl InlinePackageSubCollector {
             return;
         }
         if self.nested && !is_our && !is_export {
+            return;
+        }
+        // A signature naming a `constant` of an enclosing package body
+        // (`my constant Thing = Inner::Thing; our sub g(Thing $x)`) means the
+        // type the constant names, which only the package body's in-sequence
+        // registration can resolve: the constant is not bound yet here, and a
+        // spelling kept from this pass would be resolved later in whatever
+        // scope asks (#21638). Leave such a declaration to the package body.
+        let (param_defs, return_type) = match stmt {
+            Stmt::SubDecl {
+                param_defs,
+                return_type,
+                ..
+            }
+            | Stmt::ProtoDecl {
+                param_defs,
+                return_type,
+                ..
+            } => (param_defs.as_slice(), return_type.as_deref()),
+            _ => (&[][..], None),
+        };
+        let name = match stmt {
+            Stmt::SubDecl { name, .. } | Stmt::ProtoDecl { name, .. } => Some(*name),
+            _ => None,
+        };
+        if self
+            .package_constants
+            .iter()
+            .any(|constants| signature_names_constant(param_defs, return_type, constants))
+        {
+            // The family's other candidates wait too, so the package body
+            // registers them in source order.
+            if let Some(name) = name {
+                self.deferred_families.insert((package.clone(), name));
+            }
             return;
         }
         self.out.push(InlinePackageDecl {
