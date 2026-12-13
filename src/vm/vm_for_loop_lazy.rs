@@ -59,6 +59,7 @@ impl Interpreter {
         let saved_topic_local = self.save_loop_topic_local(spec);
         let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
         let chunk_mode = LoopItemSink::of(spec);
+        let mp_syms = super::vm_for_loop_slot_bind::multi_param_syms(spec, code);
         let saved_topic_source = self.topic_state.topic_source_var.take();
         let saved_topic_readonly = self.readonly_kind_sym(topic_sym);
 
@@ -167,9 +168,12 @@ impl Interpreter {
                 _ => item,
             };
             self.topic_state.topic_source_var = None;
-            if param_name.is_none() {
-                self.set_loop_topic(topic_local, chunk_mode, item.clone());
-            }
+            let mut bind_error = if param_name.is_none() {
+                self.set_loop_item(&mp_syms, topic_local, chunk_mode, item.clone())
+                    .err()
+            } else {
+                None
+            };
             if topic_readonly_per_item {
                 if item.is_container_ref() {
                     self.unmark_readonly_sym(topic_sym);
@@ -192,7 +196,10 @@ impl Interpreter {
             }
             'body_redo: loop {
                 let run_start = nested_entry.take().unwrap_or(body_start);
-                let mut body_res = self.run_range(code, run_start, loop_end, compiled_fns);
+                let mut body_res = match bind_error.take() {
+                    Some(e) => Err(e),
+                    None => self.run_range(code, run_start, loop_end, compiled_fns),
+                };
                 // State mutations persist on every exit path (`next`/`redo`/
                 // `last`/exception), not just normal completion.
                 if !code.state_locals.is_empty() {
@@ -234,7 +241,12 @@ impl Interpreter {
                         Err(e) if e.is_redo() && Self::label_matches(&e.label, &spec.label) => {
                             self.stack.truncate(stack_base);
                             if param_name.is_none() {
-                                self.set_loop_topic(topic_local, chunk_mode, item.clone());
+                                self.set_loop_item(
+                                    &mp_syms,
+                                    topic_local,
+                                    chunk_mode,
+                                    item.clone(),
+                                )?;
                             }
                             if let Some(sym) = param_sym {
                                 self.env_mut().insert_sym_noting(sym, item.clone());
@@ -402,6 +414,7 @@ impl Interpreter {
         let saved_topic_local = self.save_loop_topic_local(spec);
         let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
         let chunk_mode = LoopItemSink::of(spec);
+        let mp_syms = super::vm_for_loop_slot_bind::multi_param_syms(spec, code);
         let saved_topic_source = self.topic_state.topic_source_var.take();
         let mut collected = if spec.collect { Some(Vec::new()) } else { None };
         // ADR-0052 Slice 1: unconditional base, truncated after every iteration.
@@ -455,9 +468,12 @@ impl Interpreter {
                 _ => item,
             };
             // Set up parameters
-            if param_name.is_none() {
-                self.set_loop_topic(topic_local, chunk_mode, item.clone());
-            }
+            let mut bind_error = if param_name.is_none() {
+                self.set_loop_item(&mp_syms, topic_local, chunk_mode, item.clone())
+                    .err()
+            } else {
+                None
+            };
             if let Some(ref name) = param_name {
                 self.env_mut().insert(name.clone(), item.clone());
                 if let Some(bare) = name.strip_prefix("&^") {
@@ -476,7 +492,10 @@ impl Interpreter {
             }
 
             'body_redo: loop {
-                let body_res = self.run_range(code, body_start, loop_end, compiled_fns);
+                let body_res = match bind_error.take() {
+                    Some(e) => Err(e),
+                    None => self.run_range(code, body_start, loop_end, compiled_fns),
+                };
                 // State mutations persist on every exit path (`next`/`redo`/
                 // `last`/exception), not just normal completion.
                 if !code.state_locals.is_empty() {
@@ -511,7 +530,7 @@ impl Interpreter {
                     Err(e) if e.is_redo() && Self::label_matches(&e.label, &spec.label) => {
                         self.stack.truncate(stack_base);
                         if param_name.is_none() {
-                            self.set_loop_topic(topic_local, chunk_mode, item.clone());
+                            self.set_loop_item(&mp_syms, topic_local, chunk_mode, item.clone())?;
                         }
                         if let Some(ref name) = param_name {
                             self.env_mut().insert(name.clone(), item.clone());
