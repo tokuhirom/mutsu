@@ -377,6 +377,7 @@ impl Registry {
             compound_binding_identities,
             class_stubs,
             stub_class_pending_does,
+            stub_class_pending_is,
             package_stubs,
             // Diagnostics already reported on the creating thread.
             reported_stub_errors: _,
@@ -535,6 +536,7 @@ impl Registry {
         copy(compound_binding_identities, &mut dst.compound_binding_identities, names);
         copy(class_stubs, &mut dst.class_stubs, names);
         copy(stub_class_pending_does, &mut dst.stub_class_pending_does, names);
+        copy(stub_class_pending_is, &mut dst.stub_class_pending_is, names);
         copy(package_stubs, &mut dst.package_stubs, names);
         copy(package_kinds, &mut dst.package_kinds, names);
         copy(hidden_defer_parents, &mut dst.hidden_defer_parents, names);

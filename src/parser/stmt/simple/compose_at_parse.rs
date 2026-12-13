@@ -56,9 +56,10 @@ const ROLE_CANDIDATE: &str = "\u{0}candidate";
 const ROLE_CANDIDATES: &str = "\u{0}candidates";
 /// The suffix once the unit declared a bare (non-parametric) candidate.
 const ROLE_PLAIN: &str = "\u{0}plain";
-/// The suffix once the unit declared a class stub that does a role (`class
-/// C does R { ... }`): its real declaration registers where it runs, after
-/// the stub has handed it those roles (#21790).
+/// The suffix once the unit declared a class stub that does a role or names
+/// a parent (`class C is P does R { ... }`): its real declaration registers
+/// where it runs, after the stub has handed it those roles and parents
+/// (#21790, #21975).
 const STUB_DOES: &str = "\u{0}stub-does";
 
 /// Note that the parse composed `decl`, a declaration named `full`, when it
@@ -405,12 +406,15 @@ pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> b
         }
     }
     if let Stmt::ClassDecl {
-        body, does_parents, ..
+        body,
+        parents,
+        does_parents,
+        ..
     } = decl
     {
         let stub_does = format!("{full}{STUB_DOES}");
         if is_stub_body(body) {
-            if !does_parents.is_empty() {
+            if !does_parents.is_empty() || !parents.is_empty() {
                 UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().insert(stub_does));
             }
         } else if UNIT_PACKAGE_DECLS.with(|decls| decls.borrow().contains(&stub_does)) {
