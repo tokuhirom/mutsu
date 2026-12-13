@@ -2600,7 +2600,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
         {
             view_expr(names, &pair)
         }
-        Expr::Literal(v) | Expr::LiteralSrc(v, _) => view_literal(names, v),
+        Expr::Literal(v) | Expr::LiteralSrc(v, _) => view_literal(names, v.value()),
         // A CORE term keyword the parser left shadowable (#9047) is the same
         // node as the plain keyword; lowering decides again whether it is.
         // `last` / `next` / `redo` in expression position (`COND or next`):
@@ -5425,7 +5425,7 @@ pub(super) fn postfix_node(op: &crate::token_kind::TokenKind) -> RakuAstNode {
 /// literal kept; without it only the exact constant value identifies the term,
 /// and the ASCII spelling is used.
 // Cost: O(1).
-fn math_constant_spelling(v: &Value, src: Option<&str>) -> Option<&'static str> {
+fn math_constant_spelling(v: &crate::ast::Literal, src: Option<&str>) -> Option<&'static str> {
     const NAMES: [&str; 6] = ["pi", "\u{3c0}", "tau", "\u{3c4}", "e", "\u{1D452}"];
     if let Some(src) = src {
         return NAMES.iter().copied().find(|n| *n == src);
@@ -6027,7 +6027,7 @@ fn colonpair_number_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, 
         class: RakuAstClass::ColonPairNumber,
         fields: vec![
             leaf_field(Some("key"), Value::str(key.to_string())),
-            node_field(Some("value"), view_literal(names, value)?),
+            node_field(Some("value"), view_literal(names, value.value())?),
         ],
     })
 }

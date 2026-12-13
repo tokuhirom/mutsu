@@ -1109,7 +1109,7 @@ fn value_replay(
     // A routine it gives is the object it made, which the RakuAST
     // conversion carries as it is.
     if let Expr::Literal(value) = &value {
-        crate::rakuast::begin_left::record(value);
+        crate::rakuast::begin_left::record(value.value());
     }
     if replay.is_empty() {
         return value;

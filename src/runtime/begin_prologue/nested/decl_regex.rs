@@ -195,7 +195,7 @@ impl Walker<'_> {
         };
         CodeRewriter::new(&edits).visit_regex_node_mut(&mut lifted.body);
         let mut value = Value::regex(new_pattern).with_regex_source_tree(lifted.clone());
-        if let Some(declared) = literal.regex_declared_source() {
+        if let Some(declared) = literal.value().regex_declared_source() {
             value = value.with_regex_declared_source(declared);
         }
         *literal = crate::ast::Literal::from(value);

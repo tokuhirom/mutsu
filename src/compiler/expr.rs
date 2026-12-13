@@ -181,7 +181,7 @@ impl Compiler {
                 ValueView::Bool(false) => {
                     self.code.emit(OpCode::LoadFalse);
                 }
-                _ => self.compile_literal_constant(v),
+                _ => self.compile_literal_constant(v.value()),
             },
             // Grouped (parenthesized) expression — transparent wrapper
             Expr::Grouped(inner) => {

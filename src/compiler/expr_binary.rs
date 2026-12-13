@@ -470,7 +470,7 @@ impl Compiler {
                 // the predicate (for example `Str.first: { ... }`).
                 match right {
                     Expr::Literal(value) if matches!(value.view(), ValueView::Regex(_)) => {
-                        self.compile_match_regex(value)
+                        self.compile_match_regex(value.value())
                     }
                     Expr::RegexLiteral { value, .. } | Expr::MatchRegex(value) => {
                         self.compile_match_regex(value)

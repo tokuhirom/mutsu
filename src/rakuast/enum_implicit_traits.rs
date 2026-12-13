@@ -77,7 +77,7 @@ fn numeric_value(value: &Expr) -> Option<bool> {
     match value.view() {
         ValueView::Str(_) => Some(false),
         ValueView::Int(_) | ValueView::Num(_) => Some(true),
-        _ if value.is_numeric() => Some(true),
+        _ if value.value().is_numeric() => Some(true),
         _ => None,
     }
 }

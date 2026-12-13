@@ -341,7 +341,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for HandleTerms {
             Expr::Whatever if self.depth == 1 => self.specs.push(HandleSpec::Wildcard),
             Expr::BareWord(name) => self.specs.push(HandleSpec::Name(name.clone())),
             Expr::Literal(value) => {
-                if let Some(name) = handle_method_name(value) {
+                if let Some(name) = handle_method_name(value.value()) {
                     self.specs.push(HandleSpec::Name(name));
                 } else {
                     self.valid = false;
@@ -355,11 +355,11 @@ impl<'ast> crate::ast_visit::Visit<'ast> for HandleTerms {
             } => {
                 let exposed = match left.as_ref() {
                     Expr::BareWord(name) => Some(name.clone()),
-                    Expr::Literal(value) => handle_method_name(value),
+                    Expr::Literal(value) => handle_method_name(value.value()),
                     _ => None,
                 };
                 let target = match right.as_ref() {
-                    Expr::Literal(value) => handle_method_name(value),
+                    Expr::Literal(value) => handle_method_name(value.value()),
                     _ => None,
                 };
                 if let (Some(exposed), Some(target)) = (exposed, target) {

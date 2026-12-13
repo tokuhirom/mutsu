@@ -184,7 +184,7 @@ impl Interpreter {
                 }
                 if let Some(crate::ast::Expr::Literal(value)) = &pd.default {
                     part.push_str(" = ");
-                    part.push_str(&crate::builtins::methods_0arg::raku_repr::raku_value(value));
+                    part.push_str(&crate::builtins::methods_0arg::raku_repr::raku_value(value.value()));
                 }
                 part
             })

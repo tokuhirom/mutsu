@@ -98,7 +98,7 @@ pub(crate) fn note_token_def_routine_reads(body: &[crate::ast::Stmt]) {
     }
     let reads = body.iter().any(|stmt| match stmt {
         Stmt::Expr(Expr::Literal(v)) | Stmt::Return(Expr::Literal(v)) => {
-            v.regex_declared_source()
+            v.value().regex_declared_source()
                 .is_some_and(|text| text.contains("&?ROUTINE"))
                 || match v.view() {
                     crate::value::ValueView::Regex(p) => p.contains("&?ROUTINE"),
@@ -135,11 +135,11 @@ pub(crate) fn resolve_rule_routine_reads(body: &mut [crate::ast::Stmt], package:
         let rewritten = match v.view() {
             crate::value::ValueView::Regex(p) if p.contains(NEEDLE) => Value::regex_closure(
                 Arc::new(p.replace(NEEDLE, &lookup)),
-                v.regex_closure_scope(),
-                v.regex_signature(),
+                v.value().regex_closure_scope(),
+                v.value().regex_signature(),
                 None,
-                v.regex_captured_topic(),
-                v.regex_declared_source_arc(),
+                v.value().regex_captured_topic(),
+                v.value().regex_declared_source_arc(),
             ),
             crate::value::ValueView::RegexWithAdverbs(a) if a.pattern.contains(NEEDLE) => {
                 let mut adv = a.clone();
