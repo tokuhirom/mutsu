@@ -1741,7 +1741,7 @@ impl Interpreter {
                         )
                         .or_else(|_| {
                             // Try non-mut dispatch for read-only methods
-                            self.vm_call_method_with_values(storage.clone(), method, vec![])
+                            self.try_compiled_method_or_interpret(storage.clone(), method, vec![])
                         })?;
                         // Read back the (potentially mutated) storage
                         if let Some(updated_storage) = self.env().get("__mutsu_array_tmp").cloned()

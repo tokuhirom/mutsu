@@ -110,22 +110,23 @@ impl Interpreter {
             self.exception_message_text(&value).unwrap_or_else(|| {
                 // A non-exception instance, or an exception without a message,
                 // may still supply its own .Str method.
-                self.vm_call_method_with_values(value.clone(), "Str", vec![])
+                self.try_compiled_method_or_interpret(value.clone(), "Str", vec![])
                     .map(|v| v.to_string_value())
                     .unwrap_or_else(|_| value.to_string_value())
             })
         } else if matches!(value.view(), ValueView::Mixin(..)) {
             // A mixed-in exception may override `.message`/`.Str`; dispatch through
             // the mixin so the override is honored, falling back to stringification.
-            self.vm_call_method_with_values(value.clone(), "message", vec![])
-                .or_else(|_| self.vm_call_method_with_values(value.clone(), "Str", vec![]))
+            self.try_compiled_method_or_interpret(value.clone(), "message", vec![])
+                .or_else(|_| self.try_compiled_method_or_interpret(value.clone(), "Str", vec![]))
                 .map(|v| v.to_string_value())
                 .unwrap_or_else(|_| value.to_string_value())
         } else if let ValueView::Array(items, _) = value.view() {
             // Multi-arg die: concatenate .Str of each element
             let mut parts = Vec::new();
             for item in items.iter() {
-                let s = loan_env!(self, call_method_with_values(item.clone(), "Str", vec![]))
+                let s = self
+                    .try_compiled_method_or_interpret(item.clone(), "Str", vec![])
                     .map(|v| v.to_string_value())
                     .unwrap_or_else(|_| item.to_string_value());
                 parts.push(s);

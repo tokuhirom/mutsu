@@ -197,7 +197,7 @@ impl Interpreter {
         is_object: bool,
     ) -> Result<Value, RuntimeError> {
         if is_object {
-            self.vm_call_method_with_values(endpoint.clone(), "Bridge", vec![])
+            self.try_compiled_method_or_interpret(endpoint.clone(), "Bridge", vec![])
         } else {
             Ok(endpoint.clone())
         }
