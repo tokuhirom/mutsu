@@ -9,6 +9,7 @@ mod modifier_tail;
 mod pub_shims;
 pub(super) mod simple;
 pub(crate) mod simple_expr_stmt;
+mod slang_statement_offer;
 mod statement_boundary;
 mod stmtlist;
 pub(crate) mod sub;
@@ -98,6 +99,7 @@ pub(super) fn reset_statement_memo() {
     STMT_MEMO.reset();
     STMT_ANON_STATES_TLS.with(|m| m.borrow_mut().clear());
     VAR_TRAIT_RUNS_TLS.with(|m| m.borrow_mut().clear());
+    slang_statement_offer::reset();
 }
 
 thread_local! {
@@ -514,6 +516,7 @@ pub(super) fn lowered_program(input: &str) -> PResult<'_, Vec<Stmt>> {
 pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state::SuspendedUnit) {
     unit.take(&STMT_MEMO_TLS, HashMap::default());
     unit.take(&STMT_ANON_STATES_TLS, HashMap::default());
+    slang_statement_offer::suspend_unit_state(unit);
     simple::suspend_unit_state(unit);
     sub_param::suspend_unit_state(unit);
     sub::suspend_unit_state(unit);
