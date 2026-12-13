@@ -1591,7 +1591,7 @@ impl Interpreter {
                 .with_array_mut(|items, _| {
                     let items = crate::value::gc_data_mut(items);
                     let r = self.assign_chain_into_slot(
-                        &mut items.live_mut()[i],
+                        items.elem_slot_raw(i).expect("element index in range"),
                         rest,
                         dims,
                         value,
@@ -2055,7 +2055,7 @@ impl Interpreter {
                     .with_array_mut(|items, _| {
                         let items = crate::value::gc_data_mut(items);
                         let r = self.multi_dim_assign_slice(
-                            &mut items.live_mut()[i],
+                            items.elem_slot_raw(i).expect("element index in range"),
                             rest,
                             values,
                             vi,
@@ -2142,7 +2142,7 @@ impl Interpreter {
                 .with_array_mut(|items, _| {
                     let items = crate::value::gc_data_mut(items);
                     let r = self.multi_dim_assign_scalar(
-                        &mut items.live_mut()[i],
+                        items.elem_slot_raw(i).expect("element index in range"),
                         rest,
                         value,
                         is_positional,

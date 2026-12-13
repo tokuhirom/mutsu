@@ -659,7 +659,7 @@ impl Interpreter {
                     // only `ArrayData::initialized` is.
                     items.resize(i + 1, Self::native_fill_for_constraint(None));
                 }
-                Value::assign_element_slot(&mut items.live_mut()[i], new_val.clone());
+                items.assign_elem_through_raw(i, new_val.clone());
                 // Materialize the "all present" range before recording `i`
                 // as present, so a skipped intermediate slot from the resize
                 // above is correctly left OUT and reads as a gap via
@@ -934,7 +934,7 @@ impl Interpreter {
                                 element_constraint_incdec.as_deref(),
                             ));
                             Self::autoviv_grow(data, i + 1, fill)?;
-                            Value::assign_element_slot(&mut data.live_mut()[i], new_val.clone());
+                            data.assign_elem_through_raw(i, new_val.clone());
                             // Materialize the "all present" range before
                             // recording `i` as present, so a skipped
                             // intermediate slot from the resize above is
@@ -1180,7 +1180,7 @@ impl Interpreter {
                         // gaps read as holes (`store_element`'s rule).
                         a.mark_initialized(i);
                         Self::autoviv_grow(a, i + 1, fill)?;
-                        Value::assign_element_slot(&mut a.live_mut()[i], new_val.clone());
+                        a.assign_elem_through_raw(i, new_val.clone());
                         Ok(true)
                     } else {
                         Ok(false)
