@@ -151,9 +151,18 @@ impl Interpreter {
         // compunit runs (a module's export called from a second module).
         let private_unit = self.unit_of_source(private.source_file.as_deref());
         let frame = self.routine_stack.last();
+        // A frame's lexical package counts only when it is the package of a
+        // `unit` compunit. A plain module file names its frames after the
+        // module (`module_source_packages`) though its routines live in
+        // GLOBAL, and a class named like the module registers its body's
+        // lexical subs under that same name: IConv's `class IConv { sub
+        // iconv(5 args) }` answered the file-scope `iconv` call (#21827).
+        let unit_package = frame.and_then(|f| f.lexical_package).filter(|package| {
+            self.module.world.unit_module_packages.read().get(&private_unit) == Some(package)
+        });
         let packages = [
             Some(self.current_package_sym()),
-            frame.and_then(|f| f.lexical_package),
+            unit_package,
             frame.map(|f| f.package),
         ];
         packages

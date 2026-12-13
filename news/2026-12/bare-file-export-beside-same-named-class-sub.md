@@ -7,6 +7,10 @@ exports are GLOBAL routines, but the importer looked first under
 `IConv::iconv`, which is where the class body's lexical sub is registered,
 so `iconv($buf, :from, :to)` died with an arity error.
 
+The same name clash reached the module's own routines: a plain module file
+names its frames after the module, so a file-scope call of `iconv` from an
+exported sub found the class body's `IConv::iconv` before the file-scope one.
+
 The import now keeps only the routines the module's own export alias family
-holds, so the class body's sub is never imported in place of the export.
-IConv's `t/03-iconv.t` passes.
+holds, and a frame's module name only selects routines when the file is a
+`unit` compunit of that package. IConv's `t/03-iconv.t` passes.
