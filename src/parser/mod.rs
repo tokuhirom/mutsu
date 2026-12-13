@@ -1677,9 +1677,14 @@ fn settle_unit(
     mut passes: unit_passes::UnitPasses,
     stmts: &mut [Stmt],
 ) -> Result<(), RuntimeError> {
-    if let Some(line) = passes.whenever_out_of_scope() {
+    if let Some(line) = passes.whenever_out_of_scope()
+        && !current_language_version_starts_with("6.c")
+    {
         // A `whenever` outside a `supply`/`react` block is a compile-time
-        // error in rakudo (X::Comp::WheneverOutOfScope).
+        // error in rakudo (X::Comp::WheneverOutOfScope) from 6.d on. Under
+        // 6.c it is found dynamically: a sub doing `whenever` works when
+        // called inside a supply/react and dies when it runs outside one
+        // (Bailador, HTTP::Server::Ogre).
         return Err(build_whenever_out_of_scope_error(line));
     }
     if let Some(error) = stmt::simple::take_exporthow_error() {

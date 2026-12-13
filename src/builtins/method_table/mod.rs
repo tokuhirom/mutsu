@@ -81,6 +81,7 @@ mod row;
 pub(crate) mod scalars;
 pub(crate) mod seq_prefix;
 pub(crate) mod seq_touch;
+pub(crate) mod seq_touch_call;
 mod seq_touch_late;
 mod table;
 mod table_const;
@@ -125,7 +126,7 @@ pub(crate) use io_concurrency::promise_channel::{
 pub(crate) use io_concurrency::supplier_scheduler;
 pub(crate) use io_concurrency::systemic::names as systemic_names;
 pub(crate) use mutating::autoviv::{
-    vivifies_undefined_receiver, writes_undefined_receiver_binding,
+    appends_elements, vivifies_undefined_receiver, writes_undefined_receiver_binding,
 };
 pub(crate) use mutating::subscript_bind::bind_key_in;
 pub(crate) use mutating::text::writes_receiver_value;

@@ -120,12 +120,11 @@ impl Interpreter {
                 {
                     return Err(err);
                 }
+                // A `Range` subclass has `Range.Numeric` (its element count),
+                // which the compiled resolver above already ran: its error is
+                // `+$range`'s error, not a reason to dispatch again.
+                Err(err) if is_range_instance => return Err(err),
                 Err(_) => {}
-            }
-            if is_range_instance {
-                let result = self.call_method_with_values(val, "Numeric", vec![])?;
-                self.stack.push(result);
-                return Ok(());
             }
         }
         // Reify a not-yet-read Seq source so numeric coercion counts its

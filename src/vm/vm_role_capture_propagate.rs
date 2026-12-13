@@ -23,10 +23,23 @@ impl Interpreter {
     /// role attribute's default capture (matched by name and sigil).
     // Cost: O(c * (r + m + a)), c = classes with composed roles, r = roles each
     // composed, m = methods and a = attributes of a class composing `role`.
-    pub(crate) fn give_role_captures_to_composed_classes(&mut self, role: &str) {
-        let (method_envs, attr_envs) = {
+    pub(crate) fn give_role_captures_to_composed_classes(&mut self, role: &str, role_id: u64) {
+        let (method_envs, attr_envs, family) = {
             let registry = self.registry();
-            let Some(role_def) = registry.roles.get(role) else {
+            // A parametric family's candidates share the name: the captures
+            // and bodies come from the candidate that `role_id` registered,
+            // and go only to the copies a class took from that candidate
+            // (#20911).
+            let candidates = registry.role_candidates.get(role);
+            let family = candidates.is_some_and(|candidates| candidates.len() > 1);
+            let candidate = candidates.and_then(|candidates| {
+                candidates
+                    .iter()
+                    .find(|candidate| candidate.role_def.role_id == role_id)
+                    .map(|candidate| &candidate.role_def)
+            });
+            let Some(role_def) = candidate.or_else(|| registry.roles.get(role).map(|def| &**def))
+            else {
                 return;
             };
             // Per method name, the role's own candidates' captures in
@@ -41,6 +54,7 @@ impl Interpreter {
                         .iter()
                         .filter(|def| def.role_origin.is_none())
                         .map(|def| RoleMethodRow {
+                            body: std::sync::Arc::clone(&def.body),
                             env: def.captured_env.clone(),
                             code: def.compiled_code.clone(),
                             fns: def.compiled_fns.clone(),
@@ -61,7 +75,7 @@ impl Interpreter {
                     Some((attr.name.clone(), attr.sigil, env))
                 })
                 .collect();
-            (method_envs, attr_envs)
+            (method_envs, attr_envs, family)
         };
         if method_envs.is_empty() && attr_envs.is_empty() {
             return;
@@ -97,9 +111,15 @@ impl Interpreter {
                     continue;
                 };
                 // The composed copies keep the role's candidate order.
+                // In a family, a copy is this candidate's when it shares the
+                // candidate method's body.
                 let composed = defs.iter_mut().filter(|def| {
                     def.role_origin.as_deref() == Some(role)
                         && def.original_role.as_deref().is_none_or(|r| r == role)
+                        && (!family
+                            || envs
+                                .iter()
+                                .any(|row| std::sync::Arc::ptr_eq(&row.body, &def.body)))
                 });
                 for (def, row) in composed.zip(envs) {
                     if let Some(env) = &row.env {
@@ -138,6 +158,7 @@ impl Interpreter {
 
 /// One of a role's own method candidates, as its composed copies receive it.
 struct RoleMethodRow {
+    body: std::sync::Arc<Vec<crate::ast::Stmt>>,
     env: Option<crate::env::Env>,
     code: Option<std::sync::Arc<crate::opcode::CompiledCode>>,
     fns: Option<std::sync::Arc<crate::opcode::CompiledFns>>,
