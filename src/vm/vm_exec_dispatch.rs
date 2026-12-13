@@ -3139,11 +3139,10 @@ impl Interpreter {
                 self.stack.push(Self::bind_index_marker(value, sources));
                 *ip += 1;
             }
-            // Cost: O(1); a sunk `$s<>;` adds the pull of the Seq's source.
+            // Cost: O(1).
             OpCode::DeitemizeZen => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 self.stack.push(Self::zen_slice_value(val));
-                self.sink_decontainerized_seq_statement(code, *ip)?;
                 *ip += 1;
             }
             // Cost: O(1) for a typed/contained aggregate; otherwise one `.list` method call.
@@ -4565,9 +4564,9 @@ impl Interpreter {
                         // against raku: `my %h; %h<f> = (1..3).map({die});
                         // say "alive"` prints "alive" and only `%h<f>.elems`
                         // afterwards throws. A local `$x = SEQ` gets the same
-                        // exemption through `SeqBody::mark_itemized`; an
-                        // ELEMENT store has no equivalent hook, so recognise
-                        // the source kind here instead.
+                        // exemption through its handle's `ItemSeq` view
+                        // (ADR-21448); this value is the assigned source, not
+                        // the stored element, so recognise its kind instead.
                         Some(ValueView::Seq(body))
                             if body.needs_touch() && !body.is_map_grep_source() =>
                         {
