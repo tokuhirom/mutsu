@@ -52,8 +52,14 @@ impl Interpreter {
     /// Whether a user-declared `perl` (a class's, a composed or mixed-in
     /// role's, an `augment`'s or a `.wrap` of a `perl`) answers a call to
     /// `perl` on `target`.
+    ///
+    /// None does while the user's `perl` candidates refused this very
+    /// receiver and the built-in runs in their place (`run_core_type_builtin`:
+    /// `multi method perl(::?CLASS:D:)` called on the type object reaches
+    /// `Mu.perl`, which is `self.raku`).
     pub(crate) fn user_perl_in_reach(&mut self, target: &Value) -> bool {
-        self.user_method_in_reach(target, wk::perl())
+        !self.native_base_bypass_hit(target, wk::perl())
+            && self.user_method_in_reach(target, wk::perl())
     }
 
     /// Whether a user-declared method `perl` or `raku` (a class's, a composed
