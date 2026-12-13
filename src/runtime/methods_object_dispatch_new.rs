@@ -31,6 +31,10 @@ fn is_normalized_datetime_subclass_ctor_args(args: &[Value]) -> bool {
 pub(crate) fn default_new_accepts_positionals(class_mro: &[Symbol]) -> bool {
     class_mro.iter().any(|n| {
         *n == crate::sym!("Array") || *n == crate::sym!("List") || *n == crate::sym!("Int") || *n == crate::sym!("Num") || *n == crate::sym!("Rat") || *n == crate::sym!("Hash") || *n == crate::sym!("Map")
+            // The QuantHash types take their elements positionally
+            // (`Mix.new(4, 4, 5)`), so a subclass's `new` that defers with
+            // `callwith 4` reaches that constructor (#21554, Clifford).
+            || crate::sym_in!(*n, "Set" | "Bag" | "Mix" | "SetHash" | "BagHash" | "MixHash")
             // A RakuAST node class takes its children positionally
             // (`Term::Declaration.new($declaration)`); its native constructor,
             // which builds the subclass's node (ADR-9761), checks them.
