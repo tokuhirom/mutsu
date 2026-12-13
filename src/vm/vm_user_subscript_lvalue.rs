@@ -75,6 +75,20 @@ impl Interpreter {
             return Ok(());
         }
         let index = self.stack[self.stack.len() - 1].clone();
+        // The same rule per store: the assignment form for this target and
+        // index must reach a candidate that takes the assigned value, not
+        // only some candidate of the name (a read-only candidate for another
+        // class is not called because an unrelated class has an assignment
+        // form).
+        let (assigned, _) =
+            Self::unwrap_bind_index_value(self.stack[self.stack.len() - 2].clone());
+        let assign_form_args = vec![target.clone(), index.clone(), assigned];
+        if !self
+            .resolve_function_with_types(op_name, &assign_form_args)?
+            .is_some_and(|def| Self::is_assign_form_candidate(&def))
+        {
+            return Ok(());
+        }
         // Whether a candidate delegates to the CORE routine is a property of
         // the candidate set and of the kinds of the target and the index, so
         // once a run for those found no delegation, the same kinds skip the
