@@ -446,6 +446,8 @@ impl Registry {
             composed_role_bodies,
             // Keyed by a declaration's id, which every fork shares.
             nested_shell_traits_applied: _,
+            // Keyed by the class's storage name; a fork reads the same shells.
+            nested_shell_attr_traits: _,
             class_role_param_bindings,
             // A cache of `Gc` handles owned by the creating thread.
             mixin_what_cache: _,

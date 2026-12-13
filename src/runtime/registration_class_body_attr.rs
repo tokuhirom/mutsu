@@ -622,12 +622,7 @@ impl Interpreter {
             .insert(cx.name.to_string(), cx.class_def.clone().into());
         self.registry_mut()
             .sync_accessor_entries(Symbol::intern(cx.name));
-        let core_effects = match self.apply_attribute_traits(
-            decl,
-            attr_name,
-            cx.name,
-            &mut cx.pending_attr_composes,
-        ) {
+        let core_effects = match self.apply_attribute_traits_once(cx, decl, attr_name) {
             Ok(effects) => effects,
             Err(err) => {
                 self.set_current_package(cx.saved_package.clone());

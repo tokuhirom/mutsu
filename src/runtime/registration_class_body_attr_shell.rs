@@ -1,0 +1,83 @@
+//! A nested class declaration's attribute traits run once, in its
+//! compile-time shell (#21944).
+//!
+//! A class declared inside code (`HoistedShell::Nested`, #10470) is composed
+//! at compile time by its shell, and registered again in place on every entry
+//! of the enclosing code. Rakudo runs the attribute traits once, as the `has`
+//! is compiled, before the class composes its roles at the closing brace. The
+//! shell therefore runs them, and the in-place registration reuses what they
+//! did instead of running them again.
+
+use super::attribute_core_traits::AttrCoreTraitEffects;
+use super::registration_class_body::ClassBodyCx;
+use super::*;
+
+impl Interpreter {
+    /// Run the traits of one class-body attribute, or reuse the run of the
+    /// declaration's compile-time shell.
+    ///
+    /// The shell of a nested declaration runs them when every one of them has
+    /// a handler in scope at compile time, and records the `compose` hooks
+    /// they queued in `Registry::nested_shell_attr_traits` instead of running
+    /// them. The in-place registration of that declaration then queues those
+    /// hooks for the class it builds and reads CORE's effects off the
+    /// attribute's stored meta-object, without dispatching any trait again. An attribute the
+    /// shell left alone (a handler declared later than the shell runs) has
+    /// its traits run in place, as before.
+    // Cost: O(t) handler lookups plus the handlers, t = the attribute's traits.
+    pub(super) fn apply_attribute_traits_once(
+        &mut self,
+        cx: &mut ClassBodyCx<'_>,
+        decl: &crate::opcode::CompiledAttrDecl,
+        attr_name: &str,
+    ) -> Result<AttrCoreTraitEffects, RuntimeError> {
+        if decl.unknown_traits.is_empty() {
+            return self.apply_attribute_traits(decl, attr_name, cx.name, &mut cx.pending_attr_composes);
+        }
+        let key = (cx.name.to_string(), attr_name.to_string());
+        if cx.traits_ran_in_shell
+            && !cx.is_hoisted_shell.is_shell()
+            && let Some(composes) = self.registry().nested_shell_attr_traits.get(&key).cloned()
+        {
+            cx.pending_attr_composes.extend(composes);
+            return Ok(self
+                .registry()
+                .class_attribute_trait_objects
+                .get(&key)
+                .map(|obj| AttrCoreTraitEffects::read(obj, decl.is_public))
+                .unwrap_or_default());
+        }
+        if cx.is_hoisted_shell != HoistedShell::Nested {
+            return self.apply_attribute_traits(decl, attr_name, cx.name, &mut cx.pending_attr_composes);
+        }
+        if !self.attribute_traits_have_handlers(decl) {
+            return Ok(AttrCoreTraitEffects::default());
+        }
+        let queued_before = cx.pending_attr_composes.len();
+        let effects =
+            self.apply_attribute_traits(decl, attr_name, cx.name, &mut cx.pending_attr_composes)?;
+        // The hooks run at the real declaration, as a class trait's HOW
+        // `compose` hook does: the in-place registration rebuilds the class's
+        // methods, so a method a hook adds in the shell would not survive.
+        let composes = cx.pending_attr_composes.split_off(queued_before);
+        self.registry_mut()
+            .nested_shell_attr_traits
+            .insert(key, composes);
+        Ok(effects)
+    }
+
+    /// Whether every trait of `decl` that dispatches to a `trait_mod:<...>`
+    /// handler has one in scope now. `does` and CORE's own `is box_target`
+    /// dispatch nothing.
+    // Cost: O(t) handler lookups, t = the attribute's traits.
+    fn attribute_traits_have_handlers(&mut self, decl: &crate::opcode::CompiledAttrDecl) -> bool {
+        decl.unknown_traits.iter().all(|(kind, trait_name, _)| {
+            if kind == "does" || (kind == "is" && trait_name == "box_target") {
+                return true;
+            }
+            let trait_mod_name = format!("trait_mod:<{kind}>");
+            !self.trait_handler_packages(&trait_mod_name).is_empty()
+                || self.imported_trait_dispatcher(&trait_mod_name).is_some()
+        })
+    }
+}
