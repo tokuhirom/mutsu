@@ -324,3 +324,15 @@ Two readers in `rakuast/modifier_lower.rs` read a plain sequence by its contents
   `SyntheticBlock` is gone: the hoisted statement is always a `VarDecl` or a `GroupDecl`.
 
 `synthetic-block-consumers` is 27.
+
+### 6.10 The compound declaration is `Stmt::DeclCompoundGroup`
+
+`my $x OP= EXPR` lowers to `Stmt::DeclCompoundGroup(Vec<Stmt>)`: the declaration, then the
+assignment of the compound value. It is built only by `ast::decl_compound_assign::expand`. A
+consumer needs to know which desugaring it is: the statement-modifier split
+(`rakuast::decl_modifier_split`) declares the variable whatever an `if`/`unless`/`with`/`without`
+says, and gates only the assignment, as it already did for `my $x = 1 if C` and the `.=`
+declaration. Before this, `my $y += 1 if 0` left `$y` declared only inside the `if`, so it read as
+`Nil` instead of `(Any)`. Under `for`, `my $y += $_ if $_ > 1 for 1..4` re-declared `$y` on every
+iteration, giving 4 instead of 9. The phaser flattening, the `for`-modifier hoist and the generic
+expression arm of `compile_block_stmt_value` name the variant beside the plain sequence.

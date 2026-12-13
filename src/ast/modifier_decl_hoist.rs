@@ -27,6 +27,7 @@ pub(crate) fn split(stmt: Stmt) -> (Option<Stmt>, Stmt) {
         | Stmt::DestructureGroup(stmts)
         | Stmt::MethodAssignGroup(stmts)
         | Stmt::LoopCondDeclGroup(stmts)
+        | Stmt::DeclCompoundGroup(stmts)
             if stmts.len() >= 2 && matches!(stmts.first(), Some(Stmt::VarDecl { .. })) =>
         {
             stmts
