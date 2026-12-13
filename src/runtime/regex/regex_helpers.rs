@@ -216,6 +216,15 @@ impl ReduceDispatchGuard {
             prev: REDUCE_DISPATCH.with(|flag| flag.replace(true)),
         }
     }
+
+    /// Suspends reduction-time dispatch for a region whose reductions are
+    /// only candidates (the eager all-ends call, `subrule_seed_ends`): the
+    /// node the match keeps is reduced by the post-parse action walk instead.
+    pub(crate) fn disarm() -> Self {
+        ReduceDispatchGuard {
+            prev: REDUCE_DISPATCH.with(|flag| flag.replace(false)),
+        }
+    }
 }
 
 impl Drop for ReduceDispatchGuard {

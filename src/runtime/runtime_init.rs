@@ -218,14 +218,10 @@ impl Interpreter {
             block_scope_depth: 0,
             regex_state: Default::default(),
             caches: Default::default(),
-            pending_eval_context_routine: None,
             threads: thread_sharing::ThreadSharing::root(),
             lexicals: lexical_state::LexicalState::new(),
             in_lvalue_assignment: false,
             rw_return_context: false,
-            trait_mod_writeback_key: None,
-            trait_mod_writeback_value: None,
-            trait_mod_attr_writeback_value: None,
             raku_cycle_guards: Default::default(),
 
             // Merged VM execution registers (CP-3 collapse) — same defaults the

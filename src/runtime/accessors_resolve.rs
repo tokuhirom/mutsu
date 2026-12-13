@@ -58,7 +58,7 @@ impl Interpreter {
         // sigilless parameters (`\type`) of the routine that created it from its
         // captured env; a closure nested in its body has to capture them by name
         // rather than compile the bare reference as a bareword.
-        if let Some(captured) = &def.captured_env {
+        if let Some(captured) = &def.capture_env() {
             let sigilless: Vec<String> = captured
                 .iter()
                 .filter_map(|(sym, _)| sym.with_str(|k| k.strip_prefix('\\').map(str::to_string)))

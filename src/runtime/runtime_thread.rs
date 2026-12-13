@@ -96,14 +96,10 @@ impl Interpreter {
             block_scope_depth: self.block_scope_depth,
             regex_state: self.regex_state.fork_for_thread(),
             caches: self.caches.fork_for_thread(),
-            pending_eval_context_routine: None,
             threads: self.threads.fork_for_thread(),
             lexicals: self.lexicals.fork_for_thread(),
             in_lvalue_assignment: false,
             rw_return_context: false,
-            trait_mod_writeback_key: None,
-            trait_mod_writeback_value: None,
-            trait_mod_attr_writeback_value: None,
             raku_cycle_guards: self.raku_cycle_guards.fork_for_thread(),
 
             // Merged VM execution registers (CP-3 collapse): a thread clone starts

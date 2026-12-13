@@ -174,7 +174,7 @@ impl Interpreter {
         cc: &CompiledCode,
         syms: impl IntoIterator<Item = &'a Symbol>,
     ) -> bool {
-        if method_def.captured_env.is_some()
+        if method_def.has_capture()
             || crate::opcode::non_eval_reflective_possible()
             || crate::opcode::caller_frame_read_possible()
         {

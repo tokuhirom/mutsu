@@ -511,6 +511,7 @@ fn split_compound_decl(stmt: Stmt) -> (Option<Stmt>, Stmt) {
         Stmt::SyntheticBlock(stmts) => (stmts, Stmt::SyntheticBlock),
         Stmt::BindGroup(stmts) => (stmts, Stmt::BindGroup),
         Stmt::DestructureGroup(stmts) => (stmts, Stmt::DestructureGroup),
+        Stmt::MethodAssignGroup(stmts) => (stmts, Stmt::MethodAssignGroup),
         // `my ($a, $b) for ...` declares the whole group once, outside the
         // loop; the body is left with nothing to run.
         group @ Stmt::GroupDecl(_) => return (Some(group), Stmt::SyntheticBlock(Vec::new())),
