@@ -61,6 +61,18 @@ pub(super) struct RoleCompositionOutcome {
     pub(super) punned_roles: Vec<String>,
     pub(super) hidden_punned_role_bases: HashSet<String>,
     pub(super) class_role_param_bindings: rustc_hash::FxHashMap<String, Value>,
+    /// Role bodies held back until the class body has run (see
+    /// [`RoleCompositionCx::defer_role_bodies`]).
+    pub(super) deferred_role_bodies: Vec<DeferredRoleBody>,
+}
+
+/// A composed role whose body runs after the composing class's body.
+pub(super) struct DeferredRoleBody {
+    pub(super) base_role_name: String,
+    pub(super) resolved_parent_name: String,
+    pub(super) role: RoleDef,
+    pub(super) role_param_values: ValueMap,
+    pub(super) role_arg_values: Vec<Value>,
 }
 
 /// Shared state of the role-composition phase, passed by `&mut` instead of
@@ -79,6 +91,15 @@ pub(super) struct RoleCompositionCx<'a> {
     /// compose: a `sub` it declares keeps its name from a role body's copy
     /// (see `register_role_body_subs_per_composer`).
     pub(super) class_body_plan: &'a [crate::opcode::ClassBodyOp],
+    /// Hold each composed role's body back in `out.deferred_role_bodies`
+    /// instead of running it now: a class declaration composes its header
+    /// roles before its body, but Rakudo runs a role's body when it
+    /// specializes the role at the class's closing brace, after the class
+    /// body's attribute traits (#21526).
+    pub(super) defer_role_bodies: bool,
+    /// The class body has run: its attribute traits have been applied, so
+    /// the role body needs no stand-in trait pass.
+    pub(super) class_body_ran: bool,
 }
 
 impl Interpreter {
@@ -719,61 +740,25 @@ impl Interpreter {
         // real declaration: its run is the one that counts, and the in-place
         // registration, repeated on every entry of the enclosing code, runs
         // the body no more.
-        if cx.is_hoisted_shell == super::registration_class::HoistedShell::Forward {
-            self.run_composed_role_deferred_body(
+        if cx.defer_role_bodies {
+            // The class body's attribute traits run first: Rakudo specializes
+            // the role at the class's closing brace (#21526).
+            cx.out.deferred_role_bodies.push(DeferredRoleBody {
+                base_role_name: base_role_name.to_string(),
+                resolved_parent_name: resolved_parent_name.to_string(),
+                role: role.clone(),
+                role_param_values: role_param_values.clone(),
+                role_arg_values: role_arg_values.clone(),
+            });
+        } else {
+            self.run_role_bodies_of_composition(
                 cx,
                 base_role_name,
+                resolved_parent_name,
                 &role,
                 &role_param_values,
                 &role_arg_values,
             )?;
-            self.run_composed_role_ancestor_bodies(base_role_name, cx.name, true)?;
-            self.run_sibling_candidate_body(base_role_name, &role, cx.name)?;
-        } else {
-            let compose_key = format!("class:{}:{resolved_parent_name}", cx.name);
-            if self
-                .registry_mut()
-                .composed_role_bodies
-                .insert(compose_key.clone())
-            {
-                // A body that dies (a guard rejecting this parameterisation,
-                // `role Guarded[::T] { die unless ... }`) must reject EVERY
-                // attempt at this same composition, not just the first: the
-                // key was inserted before running the body to guarantee it is
-                // consumed at most once on success, but a failed attempt has
-                // not actually composed anything, so its slot must be freed
-                // again on error rather than permanently masking the retry
-                // (`t/role-body-guard-parameterisation.t`'s `.new` on a
-                // rejected parameterisation caught this).
-                let run = (|| -> Result<(), RuntimeError> {
-                    self.run_composed_role_deferred_body(
-                        cx,
-                        base_role_name,
-                        &role,
-                        &role_param_values,
-                        &role_arg_values,
-                    )?;
-                    // Composing a role composes the roles it composes, so
-                    // their bodies run too — nearest first, which is the
-                    // order Rakudo runs them in for `role GP {...}; role P
-                    // does GP {...}; class K does P { }` (P, then GP). Their
-                    // methods already transit into the class below; only the
-                    // bodies were missing.
-                    self.run_composed_role_ancestor_bodies(base_role_name, cx.name, false)?;
-                    self.run_sibling_candidate_body(base_role_name, &role, cx.name)?;
-                    // A MOP-built role's body is a block, not deferred ops.
-                    self.run_role_body_block(
-                        base_role_name,
-                        Value::package(Symbol::intern(cx.name)),
-                    )
-                })();
-                if run.is_err() {
-                    self.registry_mut()
-                        .composed_role_bodies
-                        .remove(&compose_key);
-                }
-                run?;
-            }
         }
         {
             let owner = Symbol::intern(cx.name);
@@ -801,7 +786,11 @@ impl Interpreter {
         // module it loaded is still loaded) -- so a name that still does
         // not resolve is a genuine typo, not a type some `use`d module
         // just hadn't supplied yet.
-        self.revalidate_pending_role_param_type_checks(&role.pending_param_type_checks)?;
+        // A held-back body has not run its `use` yet: the check follows it
+        // (`run_deferred_role_bodies`).
+        if !cx.defer_role_bodies {
+            self.revalidate_pending_role_param_type_checks(&role.pending_param_type_checks)?;
+        }
         // A forward-reference shell composes before the declarations that
         // follow the first runtime statement (a trait handler's own `my role`
         // among them) have registered; the in-place declaration composes for
