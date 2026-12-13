@@ -5,7 +5,10 @@
 //! positional ones, once, whichever entry the call came through. The checks a
 //! row's handler used to repeat (or silently skip) live here.
 
-use super::{CallFrameCtx, Handler, Named, PackedRow, Receiver, ReceiverPlace, RowFlags, RowId, mutating, row};
+use super::{
+    CallFrameCtx, Handler, Named, PackedRow, Receiver, ReceiverPlace, RowFlags, RowId, mutating,
+    row,
+};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 use crate::value::{DispatchShape, RuntimeError, Value};

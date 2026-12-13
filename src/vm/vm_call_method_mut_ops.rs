@@ -821,16 +821,28 @@ impl Interpreter {
                 .and_then(|sources| sources.get(1))
                 .and_then(|source| source.as_deref())
                 .filter(|source| !source.contains('\0'));
-            let mut answer =
-                self.try_frame_row("callmethodmut", code, bind_source, method_sym, &target, &args);
+            let mut answer = self.try_frame_row(
+                "callmethodmut",
+                code,
+                bind_source,
+                method_sym,
+                &target,
+                &args,
+            );
             if answer.is_none()
                 && !matches!(target.view(), ValueView::Instance { class_name, .. }
                     if is_stash_class_name(class_name.as_str()))
                 && let Some(depth) = Self::caller_stash_depth(target_name)
             {
                 let stash = self.caller_stash_value(target_name, depth);
-                answer =
-                    self.try_frame_row("callmethodmut", code, bind_source, method_sym, &stash, &args);
+                answer = self.try_frame_row(
+                    "callmethodmut",
+                    code,
+                    bind_source,
+                    method_sym,
+                    &stash,
+                    &args,
+                );
             }
             if let Some(result) = answer {
                 self.stack.push(result?);
@@ -1291,7 +1303,6 @@ impl Interpreter {
                 suggestions,
             ));
         }
-
 
         // `Lock::Async.protect-or-queue-on-recursion` /
         // `.with-lock-hidden-from-recursion-check`: the recursion-aware

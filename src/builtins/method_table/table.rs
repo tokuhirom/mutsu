@@ -2,8 +2,8 @@
 //! every group's rows, resolved once per process along each shape's MRO.
 
 use super::table_const::{
-    ALL, ARITIES, ENTRY_IDS, ENTRY_KEYS, ENTRY_START, FRAME_NAMES, MRO_EARLY_NAMES, MUT_ARITIES, NAME_ROWS,
-    NAME_START, NAMES, SHAPES, TYPE_SHAPES,
+    ALL, ARITIES, ENTRY_IDS, ENTRY_KEYS, ENTRY_START, FRAME_NAMES, MRO_EARLY_NAMES, MUT_ARITIES,
+    NAME_ROWS, NAME_START, NAMES, SHAPES, TYPE_SHAPES,
 };
 use super::{MethodRow, PackedRow, RowFlags};
 use crate::symbol::Symbol;

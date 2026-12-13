@@ -24,8 +24,7 @@ impl Interpreter {
             return None;
         }
         let ctx = crate::builtins::method_table::CallFrameCtx { code, bind_source };
-        let result =
-            crate::builtins::method_table::invoke_frame(self, &ctx, method, target, args)?;
+        let result = crate::builtins::method_table::invoke_frame(self, &ctx, method, target, args)?;
         crate::vm::vm_stats::record_dispatch_entry_intercept(op, "frame-row");
         Some(result)
     }
