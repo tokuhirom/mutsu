@@ -3158,20 +3158,28 @@ impl Interpreter {
                             if let ValueView::Pair(key, inner_val) = arg.view()
                                 && key == inner_key.as_str()
                             {
+                                // Like the primary match, only an rw/raw
+                                // parameter aliases a supplied Scalar; any other
+                                // binds its value, so `vector => $seq` reaches
+                                // `:v(:@vector)` as the Seq, not an item of it.
+                                let mut inner_val = unwrap_varref_value(inner_val.clone());
+                                if !pd.binds_caller_container() {
+                                    inner_val = inner_val.into_deref();
+                                }
                                 // The alias's declared type applies whichever
                                 // of its names the caller used: `Int :l(:$level)`
                                 // rejects `level => "foo"` as it does `l => "foo"`.
                                 let inner_val = if enforce_named_constraints {
                                     self.check_and_coerce_param_type(
                                         &named_alias_type_check_param(pd),
-                                        inner_val.clone(),
+                                        inner_val,
                                         None,
                                         None,
                                         skip_constraint_recheck,
                                         false,
                                     )?
                                 } else {
-                                    inner_val.clone()
+                                    inner_val
                                 };
                                 // Rename param: bind only the leaf variable, not
                                 // the param's own name (see the primary-match

@@ -4413,10 +4413,24 @@ impl ForLoopResumeState {
         body_start: usize,
         loop_end: usize,
     ) -> bool {
-        self.code_id() == Some(code_id)
-            && self
-                .loop_ip()
-                .is_some_and(|lip| lip >= body_start && lip < loop_end)
+        self.nested_loop_site(code_id)
+            .is_some_and(|lip| lip >= body_start && lip < loop_end)
+    }
+
+    /// The ip of the loop op that re-enters this state, when that op lives in
+    /// code `code_id`: a positional loop's or `TryCatch` region's own op, or
+    /// a `CStyleLoop` marker's recorded `site`. An enclosing loop resumes its
+    /// current iteration at this op, so a `take` inside a `while`/`loop`
+    /// nested in a `for` body continues that inner loop instead of the `for`
+    /// advancing past it (#21698). A `SunkPipe` is not a nested loop.
+    pub(crate) fn nested_loop_site(&self, code_id: usize) -> Option<usize> {
+        match self {
+            ForLoopResumeState::SunkPipe { .. } => None,
+            _ => {
+                let (cid, ip) = self.resume_op_site();
+                (cid == code_id).then_some(ip)
+            }
+        }
     }
 }
 
