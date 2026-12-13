@@ -84,7 +84,17 @@ safe:
 ```
 
 The first `$x` is reflected but not captured, and the second is captured but
-not reflected, so neither is boxed at its declaration. The cost is one cell
+not reflected, so neither declaration on its own asks for the box. A boxing
+request is honoured per slot, though (`box_decl` checks
+`needs_cell_ref_capture_slots` at each `SetLocalDecl` of the slot), and the
+compiler gives same-named locals of sibling blocks one slot, as it does above
+(`--dump-bytecode` shows `slot: 0` for both). So when one sibling's `$x` is
+reflected and another's is captured, every declaration of that slot is
+boxed. ADR-0032's requests behave the same way. A cell reads and writes as the
+slot does, so this costs only an allocation. Telling the declarations apart
+would need a per-declaration request, which neither ADR has.
+
+The cost is one cell
 allocation moved earlier, for a variable that was going to get a cell anyway
 when the closure was created. A variable that no escaping closure captures
 keeps the per-frame cache and no cell, as ADR-0057's rejected-alternative
