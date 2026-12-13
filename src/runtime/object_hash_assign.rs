@@ -58,3 +58,34 @@ pub(crate) fn retag_assigned_object_hash(result: Value, source: &Value, key_type
     });
     crate::runtime::utils::into_object_hash(result, key_type)
 }
+
+
+impl Interpreter {
+    /// The value a `state %h` declaration's initializer stores: a fresh hash
+    /// copy of `init_val`. For an object-hash declaration (`key_type`, with
+    /// the declared `value_type`) it is built as `my %h{K} = ...` builds it:
+    /// the entries record their key objects, and tagging the container with
+    /// its key type re-keys them by `.WHICH` (#21590, Getopt::Long).
+    // Cost: O(n), n = the initializer's entries.
+    pub(crate) fn state_hash_initial(
+        &mut self,
+        init_val: Value,
+        key_type: Option<String>,
+        value_type: String,
+    ) -> Value {
+        let Some(key_type) = key_type else {
+            return self.coerce_object_to_hash(init_val).detach_shared_container();
+        };
+        let items = crate::runtime::utils::value_to_list(&init_val);
+        let plain = match crate::runtime::utils::build_hash_from_items(items) {
+            Ok(hash) => hash,
+            Err(_) => self.coerce_object_to_hash(init_val),
+        };
+        let info = ContainerTypeInfo {
+            value_type,
+            key_type: Some(key_type),
+            declared_type: None,
+        };
+        self.tag_container_metadata(plain, info).detach_shared_container()
+    }
+}
