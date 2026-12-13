@@ -82,7 +82,7 @@ impl Interpreter {
         // The accessor lane, under the same conditions as in
         // `exec_call_method_mut_op_impl`.
         if arity == 0
-            && !self.accessor_ref_pending
+            && !self.accessor_ref().get()
             && !crate::runtime::find_method_intercept::any_user_find_method()
             && let Some(val) = self.try_accessor_lane(name.sym)
         {
