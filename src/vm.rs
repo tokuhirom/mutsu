@@ -232,6 +232,7 @@ mod vm_call_method_mut_ops;
 mod vm_call_method_mut_prenative;
 mod vm_call_method_mut_push_lane;
 mod vm_call_method_ops;
+mod vm_frame_row;
 mod vm_call_method_plain_early_lane;
 mod vm_call_method_plain_lane;
 mod vm_call_named;

@@ -810,42 +810,32 @@ impl Interpreter {
             return Ok(());
         }
         crate::alloc_scope_end!(_sc_cmm_args);
-        if method == "package_at_key"
-            && args.len() == 1
-            && matches!(
-                target.view(),
-                ValueView::Instance { class_name, .. } if is_stash_class_name(class_name.as_str())
-            )
-        {
-            let result = self.stash_package_at_key(code, &target, &args[0].to_string_value())?;
-            self.stack.push(result);
-            return Ok(());
-        }
-        let stash_target = if matches!(method, "BIND-KEY" | "ASSIGN-KEY") && args.len() == 2 {
-            match target.view() {
-                ValueView::Instance { class_name, .. }
-                    if is_stash_class_name(class_name.as_str()) =>
-                {
-                    Some(target.clone())
-                }
-                _ => Self::caller_stash_depth(target_name)
-                    .map(|depth| self.caller_stash_value(target_name, depth)),
-            }
-        } else {
-            None
-        };
-        if let Some(stash_target) = stash_target {
-            let key = args[0].to_string_value();
+        // A frame-bound built-in (ADR-21132 D1): the row's frame path reads
+        // this frame (`Lock.protect` runs a block literal of it inline,
+        // `Stash.BIND-KEY` shares its source variable's container). A
+        // `CALLER::` receiver is the caller's stash (receiver
+        // classification, ADR-21132 D5), found by the receiver's spelling.
+        if crate::builtins::method_table::names_a_frame_row(method_sym) {
             let bind_source = arg_sources
                 .as_ref()
                 .and_then(|sources| sources.get(1))
                 .and_then(|source| source.as_deref())
-                .filter(|source| !source.contains('\0') && method == "BIND-KEY");
-            let result =
-                self.bind_stash_key(code, &stash_target, &key, args[1].clone(), bind_source)?;
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "stash-bind-key");
-            self.stack.push(result);
-            return Ok(());
+                .filter(|source| !source.contains('\0'));
+            let mut answer =
+                self.try_frame_row("callmethodmut", code, bind_source, method_sym, &target, &args);
+            if answer.is_none()
+                && !matches!(target.view(), ValueView::Instance { class_name, .. }
+                    if is_stash_class_name(class_name.as_str()))
+                && let Some(depth) = Self::caller_stash_depth(target_name)
+            {
+                let stash = self.caller_stash_value(target_name, depth);
+                answer =
+                    self.try_frame_row("callmethodmut", code, bind_source, method_sym, &stash, &args);
+            }
+            if let Some(result) = answer {
+                self.stack.push(result?);
+                return Ok(());
+            }
         }
         // `Pair.new($k, $v)` compiles its value argument tagged with `WrapVarRef`
         // (see `compile_expr_method_on_var`): when the receiver is the native
@@ -1035,13 +1025,6 @@ impl Interpreter {
             },
         )? {
             self.stack.push(answer);
-            return Ok(());
-        }
-        if method == "value"
-            && args.is_empty()
-            && let Some(weight) = self.quanthash_weight_pair_value(target.unwrap_varref())
-        {
-            self.stack.push(weight);
             return Ok(());
         }
         // Mutating a lazy `@`-array. raku rejects operations that touch the
@@ -1309,84 +1292,6 @@ impl Interpreter {
             ));
         }
 
-        // .WHO on pseudo-package Package values: build the stash in the Interpreter
-        // where we have access to locals (which the interpreter doesn't have).
-        if method == "WHO"
-            && args.is_empty()
-            && matches!(target.view(), ValueView::Package(name) if Self::is_pseudo_package_bare(name.as_str()))
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept(
-                "callmethodmut",
-                "who-pseudo-package",
-            );
-            if let ValueView::Package(pkg_name) = target.view() {
-                let stash = self.build_pseudo_stash(code, pkg_name.as_str());
-                self.stack.push(stash);
-            }
-            return Ok(());
-        }
-
-        // `Lock.protect` / `Lock::Async.protect` require a defined invocant and a
-        // single Callable block. The type object (`Lock.protect: …`) or a
-        // non-Callable arg (`.protect: %()`) matches no candidate and must throw
-        // X::Multi::NoMatch (roast .../multi-no-match.t).
-        if method == "protect" {
-            let is_lock_type_object = matches!(target.view(), ValueView::Package(name)
-                if crate::sym_in!(name, "Lock" | "Lock::Async" | "Lock::Soft"));
-            let is_lock_instance_bad_arg = matches!(target.view(),
-                ValueView::Instance { class_name, .. }
-                if crate::sym_in!(class_name, "Lock" | "Lock::Async" | "Lock::Soft"))
-                && (args.len() != 1
-                    || !matches!(args[0].view(), ValueView::Sub(..) | ValueView::WeakSub(..)));
-            if is_lock_type_object || is_lock_instance_bad_arg {
-                crate::vm::vm_stats::record_dispatch_entry_intercept(
-                    "callmethodmut",
-                    "lock-protect-nomatch",
-                );
-                return Err(
-                    crate::runtime::methods_signature_errors::builtin_method_no_match(
-                        &target, "protect", &args,
-                    ),
-                );
-            }
-        }
-        // Fast path for Lock::Async.protect — execute block inline in current Interpreter
-        if method == "protect"
-            && args.len() == 1
-            && let ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } = target.view()
-            && (class_name == crate::sym!("Lock::Async") || class_name == crate::sym!("Lock"))
-        {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "lock-protect");
-            let lock_id = match attributes.as_map().get("lock-id").map(Value::view) {
-                Some(ValueView::Int(id)) if id > 0 => id as u64,
-                _ => {
-                    return Err(RuntimeError::new(
-                        "Lock.protect called on Lock without lock-id",
-                    ));
-                }
-            };
-            let lock = crate::runtime::native_methods::lock_runtime_by_id(lock_id)
-                .ok_or_else(|| RuntimeError::new("Lock.protect could not find lock state"))?;
-            let me = crate::runtime::native_methods::current_thread_id();
-            crate::runtime::native_methods::acquire_lock(&lock, me)?;
-            // Entering the critical section: pull the latest value of any
-            // shared scalar a previous holder committed inside its own
-            // critical section (mirrors Semaphore.acquire).
-            self.enter_critical_section();
-            let code_val = args.into_iter().next().unwrap_or(Value::NIL);
-            let result = match self.try_exec_simple_shared_protect_block(code, &code_val)? {
-                Some(value) => Ok(value),
-                None => self.exec_protect_block_inline(code, &code_val),
-            };
-            self.leave_critical_section();
-            let _ = crate::runtime::native_methods::release_lock(&lock, me);
-            self.stack.push(result?);
-            return Ok(());
-        }
 
         // `Lock::Async.protect-or-queue-on-recursion` /
         // `.with-lock-hidden-from-recursion-check`: the recursion-aware

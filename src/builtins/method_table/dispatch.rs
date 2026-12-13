@@ -5,7 +5,7 @@
 //! positional ones, once, whichever entry the call came through. The checks a
 //! row's handler used to repeat (or silently skip) live here.
 
-use super::{Handler, Named, PackedRow, Receiver, ReceiverPlace, RowFlags, RowId, mutating, row};
+use super::{CallFrameCtx, Handler, Named, PackedRow, Receiver, ReceiverPlace, RowFlags, RowId, mutating, row};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 use crate::value::{DispatchShape, RuntimeError, Value};
@@ -63,7 +63,10 @@ fn call(
         Handler::Pure(f) => Some((f(target, positional), rerunnable)),
         Handler::Narrow(f) => f(target, positional).map(|r| (r, rerunnable)),
         Handler::Named(f) => f(target, positional, named).map(|r| (r, rerunnable)),
-        Handler::Interp(f) => f(interp?, target, positional, named).map(|r| (r, false)),
+        // A frame row's fallback: no entry that reaches `call` has a frame.
+        Handler::Interp(f) | Handler::Frame(_, f) => {
+            f(interp?, target, positional, named).map(|r| (r, false))
+        }
         Handler::InterpPureFirst(pure, f) => {
             let interp = interp?;
             match named
@@ -250,6 +253,69 @@ pub(crate) fn invoke_owner(
         .cloned()
         .partition(|arg| arg.is_string_pair_value());
     call(row, Some(interp), &target, &positional, Named::new(&named)).map(|(result, _)| result)
+}
+
+/// Answer a call from the VM's `CallMethod`/`CallMethodMut` op through the
+/// frame path of the [`Handler::Frame`] row the receiver's owners declare for
+/// `method` (ADR-21132 D1): the one entry that holds a frame. `None` when no
+/// frame row answers the call (no row has the name, which costs a memo read,
+/// the receiver has no owner with one, or the handler declines), and the op
+/// goes on to its ordinary dispatch, where the same row's fallback answers.
+///
+/// A named argument the row does not declare is dropped (ADR-0070), as
+/// [`invoke_owner`] drops it. The handler checks its own arguments and its
+/// receiver's definiteness, since the fallback has to do the same for every
+/// other entry.
+// Cost: O(1) when no frame row has the name; otherwise O(o) owner lookups,
+// plus O(a) to split a arguments, plus the handler's own cost.
+pub(crate) fn invoke_frame(
+    interp: &mut Interpreter,
+    ctx: &CallFrameCtx<'_>,
+    method: Symbol,
+    target: &Value,
+    args: &[Value],
+) -> Option<Result<Value, RuntimeError>> {
+    if !super::table::names_a_frame_row(method) {
+        return None;
+    }
+    let owners = frame_owners(target)?;
+    let named_count = args.iter().filter(|arg| arg.is_string_pair_value()).count();
+    let arity = args.len() - named_count;
+    let row = row(owners
+        .iter()
+        .find_map(|owner| super::owner_row(Symbol::intern(owner), method, arity))?);
+    let Handler::Frame(frame, _) = row.handler else {
+        return None;
+    };
+    if named_count == 0 {
+        let bound = row.bind_named(&[]);
+        return frame(interp, ctx, target, args, Named::new(&bound));
+    }
+    let (named, positional): (Vec<Value>, Vec<Value>) = args
+        .iter()
+        .cloned()
+        .partition(|arg| arg.is_string_pair_value());
+    let bound = row.bind_named(&named);
+    frame(interp, ctx, target, &positional, Named::new(&bound))
+}
+
+/// The owners whose [`Handler::Frame`] rows a receiver reaches, nearest
+/// first: an opaque shape's (`Lock`, `Lock::Async`, either's type object, a
+/// `Stash`), and `Mu` for a pseudo-package (`MY.WHO`).
+// Cost: O(1), a tag probe and one hash lookup.
+fn frame_owners(target: &Value) -> Option<&'static [&'static str]> {
+    if let crate::value::ValueView::Package(name) = target.view()
+        && Interpreter::is_pseudo_package_name(name.as_str())
+    {
+        return Some(&["Mu"]);
+    }
+    // A `PseudoStash` instance binds its symbols as a `Stash` does.
+    if let crate::value::ValueView::Instance { class_name, .. } = target.view()
+        && class_name == crate::sym!("PseudoStash")
+    {
+        return Some(&["Stash"]);
+    }
+    super::opaque_owners_of(target)
 }
 
 /// [`invoke_owner`] for a metaobject call (ADR-11276 slice 3G): `args` is the

@@ -418,8 +418,11 @@ impl Interpreter {
     }
 
     /// Build a pseudo-stash hash for a given pseudo-package name.
-    /// Used by .WHO dispatch on pseudo-package Package values.
-    pub(super) fn build_pseudo_stash(&mut self, code: &CompiledCode, name: &str) -> Value {
+    /// Used by .WHO dispatch on pseudo-package Package values: `code` is the
+    /// calling frame, whose slot locals `MY`/`LEXICAL` list, or `None` for a
+    /// call that has no frame (the `Mu.WHO` row's fallback, ADR-21132 D1),
+    /// which lists what the environment holds, as `EVAL` sees it.
+    pub(crate) fn build_pseudo_stash(&mut self, code: Option<&CompiledCode>, name: &str) -> Value {
         if name == "OUTER" {
             let mut entries: ValueMap = ValueMap::default();
             for (key, val) in self.env().iter() {
@@ -440,7 +443,7 @@ impl Interpreter {
         }
         // MY / LEXICAL: collect locals + env
         let mut entries: ValueMap = ValueMap::default();
-        for (i, var_name) in code.locals.iter().enumerate() {
+        for (i, var_name) in code.iter().flat_map(|code| code.locals.iter()).enumerate() {
             let val = self.locals[i].clone();
             let key = Self::add_sigil_prefix(var_name);
             entries.insert(key, val);

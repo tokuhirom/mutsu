@@ -36,7 +36,7 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn try_exec_simple_shared_protect_block(
+    pub(crate) fn try_exec_simple_shared_protect_block(
         &mut self,
         outer_code: &CompiledCode,
         code_val: &Value,
@@ -95,7 +95,7 @@ impl Interpreter {
 
     /// Execute a protect block inline in the current Interpreter, avoiding the overhead
     /// of creating a new Interpreter.
-    pub(super) fn exec_protect_block_inline(
+    pub(crate) fn exec_protect_block_inline(
         &mut self,
         outer_code: &CompiledCode,
         code_val: &Value,
