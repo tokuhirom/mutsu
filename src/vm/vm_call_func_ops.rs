@@ -489,13 +489,19 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let saved = std::mem::replace(&mut self.literal_native_args, literal_native_args);
-        let site = CallSite::with_static(StaticCallSite::of(code, static_arg_types));
+        let site = CallSite::of_op(
+            StaticCallSite::of(code, static_arg_types),
+            arg_sources_idx,
+            CallArgKinds {
+                named: true,
+                slip: false,
+            },
+        );
         let r = self.exec_call_func_named_op_inner(
             code,
             name_idx,
             arity,
             spec_idx,
-            arg_sources_idx,
             compiled_fns,
             &site,
         );
@@ -509,10 +515,10 @@ impl Interpreter {
         name_idx: u32,
         arity: u32,
         spec_idx: u32,
-        arg_sources_idx: Option<u32>,
         compiled_fns: &CompiledFns,
         site: &CallSite,
     ) -> Result<(), RuntimeError> {
+        let arg_sources_idx = site.arg_sources_idx;
         crate::vm::vm_stats::record_function_dispatch();
         self.sync_world_wraps();
         self.sync_world_tokens();
@@ -576,8 +582,7 @@ impl Interpreter {
                         cf,
                         &args,
                         compiled_fns,
-                        name_str,
-                        code.const_sym(name_idx),
+                        (name_str, code.const_sym(name_idx)),
                         Some(spec),
                         site,
                     );
@@ -598,19 +603,14 @@ impl Interpreter {
         // `_inner`, not the wrapper: this frame's mask is already published by
         // `exec_call_func_named_op`, and re-entering the wrapper would
         // overwrite it with a zero it was never given.
-        let call_has_slip = Self::stack_args_have_slip(code, arg_sources_idx);
-        self.exec_call_func_op_inner(
-            code,
-            name_idx,
-            arity,
-            arg_sources_idx,
-            CallArgKinds {
+        let site = CallSite {
+            arg_kinds: CallArgKinds {
                 named: true,
-                slip: call_has_slip,
+                slip: Self::stack_args_have_slip(code, arg_sources_idx),
             },
-            compiled_fns,
-            site,
-        )
+            ..site.clone()
+        };
+        self.exec_call_func_op_inner(code, name_idx, arity, compiled_fns, &site)
     }
 
     /// Publish the call site's literal-argument mask for the duration of the
@@ -632,17 +632,12 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let saved = std::mem::replace(&mut self.literal_native_args, literal_native_args);
-        let site = CallSite::with_static(StaticCallSite::of(code, static_arg_types));
-        let arg_kinds = Self::stack_arg_kinds(code, arg_sources_idx);
-        let r = self.exec_call_func_op_inner(
-            code,
-            name_idx,
-            arity,
+        let site = CallSite::of_op(
+            StaticCallSite::of(code, static_arg_types),
             arg_sources_idx,
-            arg_kinds,
-            compiled_fns,
-            &site,
+            Self::stack_arg_kinds(code, arg_sources_idx),
         );
+        let r = self.exec_call_func_op_inner(code, name_idx, arity, compiled_fns, &site);
         self.literal_native_args = saved;
         r
     }
@@ -742,11 +737,10 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
         arity: u32,
-        arg_sources_idx: Option<u32>,
-        arg_kinds: CallArgKinds,
         compiled_fns: &CompiledFns,
         site: &CallSite,
     ) -> Result<(), RuntimeError> {
+        let arg_kinds = site.arg_kinds;
         let CallArgKinds {
             named: call_has_named,
             slip: call_has_slip,
@@ -754,15 +748,8 @@ impl Interpreter {
         crate::vm::vm_stats::record_function_dispatch();
         self.sync_world_wraps();
         self.sync_world_tokens();
-        if let Some(done) = self.exec_call_func_preamble(
-            code,
-            name_idx,
-            arity,
-            arg_sources_idx,
-            call_has_named,
-            compiled_fns,
-            site,
-        ) {
+        if let Some(done) = self.exec_call_func_preamble(code, name_idx, arity, compiled_fns, site)
+        {
             return done;
         }
         // If this name is used as a `&`-sigil parameter anywhere, a lexical
@@ -1050,8 +1037,7 @@ impl Interpreter {
                                 cf,
                                 start,
                                 compiled_fns,
-                                name_str,
-                                code.const_sym(name_idx),
+                                (name_str, code.const_sym(name_idx)),
                                 Some(code),
                                 site,
                             );
@@ -1073,16 +1059,7 @@ impl Interpreter {
             }
         }
 
-        self.exec_call_func_op_general(
-            code,
-            name_idx,
-            arity,
-            arg_sources_idx,
-            arg_kinds,
-            skip_name_caches,
-            compiled_fns,
-            site,
-        )
+        self.exec_call_func_op_general(code, name_idx, arity, skip_name_caches, compiled_fns, site)
     }
 
     /// The cold checks `exec_call_func_op_inner` makes before its call caches:
@@ -1097,11 +1074,11 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
         arity: u32,
-        arg_sources_idx: Option<u32>,
-        call_has_named: bool,
         compiled_fns: &CompiledFns,
         site: &crate::runtime::call_site::CallSite,
     ) -> Option<Result<(), RuntimeError>> {
+        let arg_sources_idx = site.arg_sources_idx;
+        let call_has_named = site.arg_kinds.named;
         // ADR-0113: a frame-lexical routine is resolved at compile time and is
         // in no registry the name-keyed dispatch below could consult.
         if let Some(r) = code.lexical_routine(code.const_sym(name_idx)) {
@@ -1299,18 +1276,17 @@ impl Interpreter {
     /// Out of line so the frame a recursive call holds while its callee runs is
     /// the fast path's, not this path's (#9924).
     #[inline(never)]
-    #[allow(clippy::too_many_arguments)]
     fn exec_call_func_op_general(
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
         arity: u32,
-        arg_sources_idx: Option<u32>,
-        arg_kinds: CallArgKinds,
         skip_name_caches: bool,
         compiled_fns: &CompiledFns,
         site: &CallSite,
     ) -> Result<(), RuntimeError> {
+        let arg_sources_idx = site.arg_sources_idx;
+        let arg_kinds = site.arg_kinds;
         let CallArgKinds {
             named: call_has_named,
             slip: call_has_slip,
@@ -1319,15 +1295,8 @@ impl Interpreter {
         // ladder below (#18028).
         if !skip_name_caches
             && !call_has_slip
-            && let Some(result) = self.try_native_call_site(
-                code,
-                name_idx,
-                arity,
-                arg_kinds,
-                arg_sources_idx,
-                compiled_fns,
-                site,
-            )
+            && let Some(result) =
+                self.try_native_call_site(code, name_idx, arity, compiled_fns, site)
         {
             return result;
         }
@@ -1550,8 +1519,7 @@ impl Interpreter {
                                 &cf,
                                 &args,
                                 compiled_fns,
-                                name_str,
-                                name_sym,
+                                (name_str, name_sym),
                                 Some(code),
                                 site,
                             )
@@ -1777,15 +1745,9 @@ impl Interpreter {
         // Junction auto-threading for function call arguments:
         // If any positional arg is a Junction and the function parameter doesn't accept
         // Junction (i.e., not typed as Mu or Junction), auto-thread over the junction.
-        if let Some(autothread_result) = self.maybe_autothread_func_call(
-            code,
-            &name,
-            &args,
-            &arg_sources,
-            call_has_named,
-            compiled_fns,
-            site,
-        )? {
+        if let Some(autothread_result) =
+            self.maybe_autothread_func_call(code, &name, &args, &arg_sources, compiled_fns, site)?
+        {
             self.stack.push(autothread_result);
             // Slice F: the threaded eigenstate calls may have mutated captured-outer
             // variables (`sub j($x) { $count++ }`); write their accumulated final
@@ -2389,8 +2351,7 @@ impl Interpreter {
                         &cf,
                         args,
                         cf.compiled_fns.as_deref().unwrap_or(compiled_fns),
-                        self.current_package_sym(),
-                        name_sym,
+                        (self.current_package_sym(), name_sym),
                         Some(&data.env),
                         &CallSite::none(),
                     );
@@ -2680,8 +2641,7 @@ impl Interpreter {
                         cf,
                         &args,
                         compiled_fns,
-                        name,
-                        name_sym,
+                        (name, name_sym),
                         Some(code),
                         site,
                     );
@@ -2794,8 +2754,7 @@ impl Interpreter {
                         cf,
                         &args,
                         compiled_fns,
-                        name,
-                        name_sym,
+                        (name, name_sym),
                         Some(code),
                         site,
                     );

@@ -124,8 +124,7 @@ impl Interpreter {
                 cf,
                 &args,
                 compiled_fns,
-                name,
-                name_sym,
+                (name, name_sym),
                 Some(code),
                 site,
             )
@@ -134,8 +133,7 @@ impl Interpreter {
                 cf,
                 &args,
                 compiled_fns,
-                name,
-                name_sym,
+                (name, name_sym),
                 Some(code),
                 site,
             )

@@ -30,10 +30,10 @@ impl Interpreter {
         name: &str,
         args: &[Value],
         arg_sources: &Option<Vec<Option<String>>>,
-        call_has_named: bool,
         compiled_fns: &CompiledFns,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Option<Value>, RuntimeError> {
+        let call_has_named = site.arg_kinds.named;
         // Skip auto-threading for internal functions and junction constructors
         if name.starts_with("__mutsu_")
             || Self::core_candidate_takes_junction(name)
@@ -190,7 +190,6 @@ impl Interpreter {
                 name,
                 &threaded_args,
                 arg_sources,
-                call_has_named,
                 compiled_fns,
                 site,
             )? {

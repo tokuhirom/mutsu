@@ -489,9 +489,8 @@ impl Interpreter {
         let empty_fns = crate::opcode::CompiledFns::default();
         let fns = cf.compiled_fns.as_deref().unwrap_or(&empty_fns);
         Some(self.call_compiled_function_positional_light_verified(
-            &cf, args, fns, name, name_sym, None,
-            &crate::runtime::call_site::CallSite::none(),
-        ))
+            &cf, args, fns, (name, name_sym), None,
+            &crate::runtime::call_site::CallSite::none()))
     }
 
     /// Whether the innermost samewith context re-dispatches through a multi

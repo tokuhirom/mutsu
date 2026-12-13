@@ -69,8 +69,7 @@ impl Interpreter {
             &cf,
             args,
             fns,
-            name,
-            name_sym,
+            (name, name_sym),
             Some(code),
             site,
         );

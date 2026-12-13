@@ -19,8 +19,7 @@ impl Interpreter {
             cf,
             args,
             compiled_fns,
-            func_name,
-            func_name_sym,
+            (func_name, func_name_sym),
             None,
             site,
         )
@@ -37,8 +36,7 @@ impl Interpreter {
         cf: &Arc<CompiledFunction>,
         args: &[Value],
         compiled_fns: &CompiledFns,
-        func_name: &str,
-        func_name_sym: Symbol,
+        (func_name, func_name_sym): (&str, Symbol),
         named_spec: Option<&crate::opcode::NamedArgsSpec>,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
@@ -51,10 +49,9 @@ impl Interpreter {
                 cf,
                 args,
                 compiled_fns,
-                func_name,
-                func_name_sym,
+                (func_name, func_name_sym),
                 named_spec,
-                site,
+                site
             )
         );
         // GC safepoint (§9.2a `call`): the light-call boundary skips

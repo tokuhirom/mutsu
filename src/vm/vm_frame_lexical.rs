@@ -374,14 +374,20 @@ impl Interpreter {
             self.auto_fetch_proxy_args(args)?
         };
         self.set_pending_callsite_line(callsite_line);
+        let call_site = crate::runtime::call_site::CallSite {
+            arg_kinds: crate::vm::CallArgKinds {
+                named: call_has_named,
+                ..call_site.arg_kinds
+            },
+            ..call_site.clone()
+        };
         let result = self.call_frame_lexical_target(
             Some(code),
             &target,
             args,
             arg_sources,
-            call_has_named,
             compiled_fns,
-            call_site,
+            &call_site,
         );
         // Captured-outer and `is rw` writes the callee recorded reach the
         // caller's slots on either exit, as for any compiled call.
@@ -398,10 +404,10 @@ impl Interpreter {
         target: &FrameLexicalTarget,
         args: Vec<Value>,
         arg_sources: Option<Vec<Option<String>>>,
-        call_has_named: bool,
         compiled_fns: &CompiledFns,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
+        let call_has_named = site.arg_kinds.named;
         // The declaring activation a TRIR caller handed over is for the TRIR
         // door below alone: taken now, so no other code that runs first (a
         // wrap chain, an autothreaded call) can inherit it.
@@ -427,7 +433,6 @@ impl Interpreter {
             target,
             &args,
             &arg_sources,
-            call_has_named,
             compiled_fns,
             site,
         )? {
@@ -466,8 +471,7 @@ impl Interpreter {
                 cf,
                 &args,
                 compiled_fns,
-                name,
-                name_sym,
+                (name, name_sym),
                 code,
                 site,
             )?
@@ -504,7 +508,6 @@ impl Interpreter {
         target: &FrameLexicalTarget,
         args: &[Value],
         arg_sources: &Option<Vec<Option<String>>>,
-        call_has_named: bool,
         compiled_fns: &CompiledFns,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Option<Value>, RuntimeError> {
@@ -540,7 +543,6 @@ impl Interpreter {
                 target,
                 threaded,
                 arg_sources.clone(),
-                call_has_named,
                 compiled_fns,
                 site,
             )?);

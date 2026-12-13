@@ -765,8 +765,7 @@ impl Interpreter {
                 &cf,
                 &args,
                 fns,
-                &name,
-                def.name,
+                (&name, def.name),
                 None,
                 &crate::runtime::call_site::CallSite::none(),
             )

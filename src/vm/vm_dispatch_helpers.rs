@@ -1200,8 +1200,7 @@ impl Interpreter {
                     &cf,
                     &args,
                     fns,
-                    name_sym.as_str(),
-                    name_sym,
+                    (name_sym.as_str(), name_sym),
                     None,
                     &site.call,
                 );

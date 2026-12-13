@@ -307,7 +307,6 @@ impl Interpreter {
                     target,
                     args,
                     None,
-                    false,
                     compiled_fns,
                     &crate::runtime::call_site::CallSite::none(),
                 );

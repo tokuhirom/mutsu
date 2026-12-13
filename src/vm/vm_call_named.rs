@@ -14,8 +14,7 @@ impl Interpreter {
             cf,
             args,
             compiled_fns,
-            fn_package,
-            fn_name,
+            (fn_package, fn_name),
             None,
             site,
         )
@@ -32,8 +31,7 @@ impl Interpreter {
         cf: &Arc<CompiledFunction>,
         args: Vec<Value>,
         compiled_fns: &CompiledFns,
-        fn_package: Symbol,
-        fn_name: Symbol,
+        (fn_package, fn_name): (Symbol, Symbol),
         activation: Option<&crate::env::Env>,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {

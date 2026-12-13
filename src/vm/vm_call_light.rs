@@ -59,8 +59,8 @@ impl Interpreter {
         args_base: usize,
         expected: usize,
         actual: usize,
-        too_many: bool,
     ) -> RuntimeError {
+        let too_many = actual > expected;
         // Several call sites pattern-match on these exact messages (the general
         // binder in `binding_signature.rs` produces the same two).
         let err = RuntimeError::new(format!(
@@ -115,8 +115,7 @@ impl Interpreter {
         cf: &CompiledFunction,
         args: &[Value],
         compiled_fns: &CompiledFns,
-        func_name: &str,
-        func_name_sym: Symbol,
+        (func_name, func_name_sym): (&str, Symbol),
         caller_code: Option<&CompiledCode>,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
@@ -133,8 +132,7 @@ impl Interpreter {
             cf,
             args_base,
             compiled_fns,
-            func_name,
-            func_name_sym,
+            (func_name, func_name_sym),
             caller_code,
             site,
         )
@@ -155,19 +153,17 @@ impl Interpreter {
         cf: &CompiledFunction,
         args_base: usize,
         compiled_fns: &CompiledFns,
-        func_name: &str,
-        func_name_sym: Symbol,
+        (func_name, func_name_sym): (&str, Symbol),
         caller_code: Option<&CompiledCode>,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
-        self.call_compiled_function_positional_light_impl(
+        self.call_compiled_function_positional_light_impl::<false>(
             site,
             cf,
             args_base,
             compiled_fns,
             (func_name, func_name_sym),
             caller_code,
-            false,
         )
     }
 
@@ -182,8 +178,7 @@ impl Interpreter {
         cf: &CompiledFunction,
         args: &[Value],
         compiled_fns: &CompiledFns,
-        func_name: &str,
-        func_name_sym: Symbol,
+        (func_name, func_name_sym): (&str, Symbol),
         caller_code: Option<&CompiledCode>,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
@@ -193,19 +188,18 @@ impl Interpreter {
                 .filter(|v| !Self::is_callsite_line_marker(v))
                 .cloned(),
         );
-        self.call_compiled_function_positional_light_impl(
+        self.call_compiled_function_positional_light_impl::<true>(
             site,
             cf,
             args_base,
             compiled_fns,
             (func_name, func_name_sym),
             caller_code,
-            true,
         )
     }
 
     // Cost: O(p) binds plus the body, p = parameters.
-    fn call_compiled_function_positional_light_impl(
+    fn call_compiled_function_positional_light_impl<const CONSTRAINTS_VERIFIED: bool>(
         &mut self,
         site: &crate::runtime::call_site::CallSite,
         cf: &CompiledFunction,
@@ -222,21 +216,19 @@ impl Interpreter {
         // have already refused it via `positional_light_rw_args_admitted`
         // when `caller_code` is `None` (see `is_positional_light_call_eligible`).
         caller_code: Option<&CompiledCode>,
-        constraints_verified: bool,
     ) -> Result<Value, RuntimeError> {
         // ADR-0100: refuse the call while there is still stack left to raise
         // with, so deep recursion becomes a catchable exception instead of a
         // guard-page abort. Same boundary as this path's `Call` GC safepoint.
         crate::guard_native_stack!(
             self,
-            self.call_compiled_function_positional_light_impl(
+            self.call_compiled_function_positional_light_impl::<CONSTRAINTS_VERIFIED>(
                 site,
                 cf,
                 args_base,
                 compiled_fns,
                 (func_name, func_name_sym),
                 caller_code,
-                constraints_verified,
             )
         );
         // GC safepoint (§9.2a `call`): this fast path skips push_call_frame,
@@ -333,7 +325,6 @@ impl Interpreter {
                     args_base,
                     positional_count,
                     actual_count,
-                    too_many,
                 );
                 self.stack.truncate(args_base);
                 // A slot-only parameter that was not mirrored into `env` is not recorded
@@ -691,7 +682,7 @@ impl Interpreter {
             }
             // A keyed stage program already checked this parameter
             // (ADR-18580 D2); a native `int` still goes through for its coercion.
-            if constraints_verified
+            if CONSTRAINTS_VERIFIED
                 && !cf.param_defs[param_idx]
                     .type_constraint
                     .as_deref()
