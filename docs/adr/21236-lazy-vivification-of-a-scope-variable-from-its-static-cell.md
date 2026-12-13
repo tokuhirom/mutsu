@@ -96,7 +96,8 @@ What mutsu `main` does instead, from the same rows:
   replay handed it back (ADR-17558 §7.17). So ADR-20690's "the unit adopts the cells" does not hold
   for an `@`/`%` that a parse-time BEGIN's closure keeps.
 - A declaration with a built-in trait keeps the cell live after a read (F2's second `5`).
-- `state` aliases the cell (M).
+- `state` has no cell: its BEGIN stays in place and the closure captures the live state variable
+  (M; see "`state`" in §2).
 
 The rows that already match (B, D2, D3, G, I, K, L, N, O, Q, U, V) are kept as regression rows.
 
@@ -133,9 +134,16 @@ closure writes. For an `@`/`%` that a parse-time BEGIN's closure keeps, the repl
 cell to the parse-time container instead of copying its value into a second one (the D1 split
 above). This is ADR-20690's adoption step, made to hold for `@`/`%` too.
 
-**The marker condition.** `cell_access` decides before `decl_from_cell` rewrites the declaration,
-from the original `static_decl`: the declaration is a `VarDecl` that is not `state`, whose
-original `has_initializer` is false and whose `bind` is `None`. Then it asks for the lazy head:
+**The marker condition.** The `static_decl` that `cell_access` holds is not the declaration as
+written: `bind_decl` stored the static half that `phasers::split_var_decl` split off, and the
+initializer, if any, is the separate `assign` beside it (`BindingKind::Local { static_decl,
+assign, .. }`). A split-off half always has `has_initializer: false`, and a `:D` declaration with
+an initializer comes back as `has_initializer: false` with `begin_static_definite: true` (its
+static state is the nominal type object). So the condition is read from the binding, before
+`decl_from_cell` rewrites anything: **`assign.is_none() && !marks.begin_static_definite`** on the
+static half, and the static half's `bind` is `None`. `my $w = 1` (V) has an `assign`;
+`my Int:D $w = 1` (K) has both an `assign` and `begin_static_definite`; neither is lazy. `state`
+never reaches `cell_access` (below). When the condition holds, it asks for the lazy head:
 `decl_from_cell` sets a new `VarMarks::begin_static_lazy` flag (alongside `begin_static`) and
 leaves `expr` as the marker load, not `$cell`. The compiler keys the checked op on
 `begin_static_lazy`, never on `has_initializer`, which `decl_from_cell` overwrites. A grouped
@@ -144,8 +152,40 @@ marker.
 
 `begin_static_definite` (a `:D` declaration's head falls back to its initializer while the cell
 holds a type object) only exists on a declaration with an initializer, since a `:D` one without an
-initializer is a compile error. Lazy declarations never carry it, and its handling stays as is
-(row K).
+initializer is a compile error. The condition above excludes it, so lazy declarations never carry
+it, and its handling stays as is (row K).
+
+**User traits (T, T2).** `split_var_decl` returns `None` for a declaration with a user trait, so
+such a declaration reaches `bind_decl` only through `Walker::lift_var_traits`
+(`begin_prologue/nested/var_traits.rs`): it strips the user traits, binds the stripped declaration
+(which then splits like a plain one), sets `lifted_traits` and lifts the trait application as a
+BEGIN over the cell. The marker condition applies to that stripped declaration unchanged. The head
+`cell_access` builds for it is `seeded_decl(name, head)`: `SeedStash`, the declaration,
+`SeedRestore`, so that a value the scope's replayed ENTER queue stored through `Variable.var`
+survives the declaration. With the lazy head:
+
+- the declaration in the middle stores the marker instead of copying the cell;
+- `SeedStash` is unchanged (it reads no slot);
+- `SeedRestore` is a write to the variable when a value was seeded: it vivifies first (a fresh
+  container from the cell, with the cell's custom descriptor, ADR-20492 §5.4), then stores the
+  seeded value, so a seeded variable is touched at its declaration, as it is on rakudo by the ENTER
+  phaser's write; with nothing seeded it leaves the marker;
+- the scalar's `CloneDescriptor` step after the head moves into the vivify;
+- in a role body (`in_role_body`, no seeding) the head is the lazy declaration alone;
+- an `@`/`%` with only user traits takes the lazy clone, which is what `clone_decl_from_cell` does
+  today at entry (#21607).
+
+**`state` (M).** `bind_decl` gives a `state` declaration `BindingKind::Opaque`
+(`begin_prologue/nested.rs`, the `if !*is_state` guard), so it never gets a cell. On M the
+parse-time loader refuses the BEGIN ("it reaches the variable w, which is not the unit's"), the
+prologue lift cannot lift it past an `Opaque` binding, and the BEGIN stays in place in the loop
+body: it runs on the block's first entry and its closure captures the run-time frame's state
+variable itself. That is why M counts `1 2`. The fix gives `state` a cell too: `bind_decl` makes a
+`state` declaration a `Local` binding, so the BEGIN lifts and its closure captures the cell, and
+the head becomes `state $w = $cell`-style eager initialization, which the existing `state` once-
+per-clone rule runs when the block's closure is cloned (before the body, so before the closure
+call). The `state` head is never lazy. A `state` with an initializer keeps its initializer, run
+once per clone as today.
 
 **Which accesses are checked.** Every access to the slot in the declaring scope and every
 outer-slot access to it from a closure at any depth: reads, writes, binds (`:=` either side,
@@ -157,7 +197,8 @@ access (fact 3).
   compiles as today.
 - A declaration with an initializer keeps today's copying head: it touches the variable at the
   declaration (fact 5).
-- `state` keeps an eager copy at its block's clone, and no longer binds the cell (fact 6, row M).
+- `state` gets a cell and an eager copy at its block's clone, and its BEGIN no longer stays in
+  place (fact 6, row M).
 - The parse-time path and the prologue path share the head, so the change is one place for the
   head (`decl_from_cell`) and one compiler rule for the accesses.
 
@@ -211,7 +252,8 @@ needs, at a VM-wide cost. Options C and D leave measured cases wrong.
   ADR-20690 §2's entry rule and #10333's bind are superseded for these variables; ADR-20690 gains
   a note pointing here.
 - The cell an `@`/`%` vivifies from is the container the BEGIN-time closure writes.
-- `state` with a static cell copies at its block's clone and no longer aliases the cell.
+- `state` gets a static cell and copies it at its block's clone; the closure no longer reaches the
+  live state variable.
 - The vivify marker is a new slot state, confined to the compiled frame: anything that hands out a
   slot's value or container vivifies first.
 
@@ -227,9 +269,14 @@ needs, at a VM-wide cost. Options C and D leave measured cases wrong.
 3. **The head and the compiler rule.** `cell_access` picks the lazy head by the condition in §2;
    the compiler emits the check before each access of a `begin_static_lazy` variable, including a
    closure's outer-slot access at any depth. The scalar `CloneDescriptor` and the user-trait
-   seeding move into the vivify. `state` gets the eager copy. Main test
+   seeding's restore vivifies (§2, "User traits"). `state` gets a `Local` binding and the eager
+   copy. Add `begin_static_lazy` wherever the marks are tested for a plain declaration:
+   `VarMarks::is_plain` (`src/ast/var_marks.rs`), the `plain_marks` list in
+   `src/parser/stmt/simple/begin_at_parse.rs`, and the `begin_static*` checks in
+   `src/compiler/helpers_ast_utils.rs`, so a lazy declaration is never taken for a plain one. Main
+   test
    `t/control/begin-closure-lazy-static-vivify.t` with every row of §1 as an `is` check against the
-   rakudo column (D4 per the open question below).
+   rakudo column, except D4's later entries (§6).
 4. **Escape paths.** Each path that can see a raw slot vivifies first:
    - closure clone and capture (`&?BLOCK`, a closure taken before the first touch and called
      after): `t/control/begin-lazy-vivify-closure-clone.t`;
@@ -238,12 +285,13 @@ needs, at a VM-wide cost. Options C and D leave measured cases wrong.
    - `--dump` / debugger views of a frame show the marker as the unvivified value.
 
 **A leaked marker.** The marker holds its cell, so any path that meets it can vivify. A path that
-reads it raw instead is a bug: debug builds panic in the marker's `Value` view, so the test suite
-finds a missed path, and release builds read it as the declaration's default (its type object or
-`is default` value) with no crash.
+reaches it without the checked op is a bug: debug builds panic there, so the test suite finds a
+missed path, and release builds vivify in place (make the container from the cell, store it in the
+slot, go on), which gives the right answer instead of a stale default and never crashes.
 
-Close condition for #21236: every row of §1 matches `raku` (D4 as decided below), and
-`docs/rakudo-divergences.md` gains no entry for them.
+Close condition for #21236: every row of §1 matches `raku`, and `docs/rakudo-divergences.md`
+gains no entry for them, **except D4's later entries** if the maintainer keeps the clone (§6): then
+the implementing PR adds that one divergence entry, with D4 as its repro.
 
 ## 6. Open questions
 
@@ -252,5 +300,8 @@ Close condition for #21236: every row of §1 matches `raku` (D4 as decided below
   closure's push and the entry's push land in one Array). Option A as written clones on every
   entry and gives `[5] [5,1]` on the second. Matching rakudo needs a second rule (alias the cell
   once any entry has vivified it); keeping the clone is a rakudo divergence for
-  `docs/rakudo-divergences.md`. The scalar case (C2) has no such split. This needs the
-  maintainer's decision.
+  `docs/rakudo-divergences.md`. The scalar case (C2) has no such split.
+  **Recommended: keep the clone and record the divergence.** One rule for every entry is simpler
+  and keeps each entry's `@` its own container, which is what the first entry and every scalar
+  already do; the rakudo behaviour depends on whether an earlier entry vivified the slot, which no
+  roast file or documentation specifies. The maintainer decides.
