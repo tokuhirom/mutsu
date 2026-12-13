@@ -188,8 +188,23 @@ registry entry or tier.**
    not a `multi`, has one declaration in the block, and the block neither
    reads `&h` nor runs `EVAL`. Every other block routine keeps the registry
    form until step 2 lands, and so do types.
-2. **Remaining.** Types (`my class`/`my role`/`my grammar`, then
-   `my enum`/`my subset`/`my constant`), and routines that are not closed,
-   need the block tier and the unconditional capture of §2 steps 2 and 4,
-   with Red's whole-suite measurement.
+2. **Types hidden by name (§2 step 4's first half).** A mainline block
+   already runs in an env tier of its own (`OpCode::BlockScope`'s
+   `open_block_env_tier`), but that tier also carries the block's by-name
+   writes to outer variables, so a unit-level frame cannot skip it whole.
+   Instead the unit's existing hide set (`CompiledCode::unit_hidden_lexicals`,
+   #13604/#17630) gains the block's `my class`/`my role` spellings and their
+   type-only keys, also where the unit itself declares a package type of the
+   same spelling: the unit-level routine's lookup stops at its frame root and
+   the bareword falls through to the package type.
+   `Env::get_lexical_type_binding` honours the hide set. A unit-level
+   `my class K` shadowed by a block's `my class K` is not covered (hiding
+   would lose the unit's own lexical binding), nor is a role a unit-level
+   routine composes by name into a class it declares (`class :: does R`).
+   The type identity check that lets a block's `K` instance pass as the
+   unit's `K` is #21834.
+3. **Remaining.** `my enum`/`my subset`/`my constant`, the cases item 2
+   names, and routines that are not closed, need the block tier and the
+   unconditional capture of §2 steps 2 and 4, with Red's whole-suite
+   measurement.
 

@@ -59,6 +59,9 @@ impl Env {
                         .as_deref()
                         .and_then(|capture| capture.get(&key));
                 }
+                if current.static_hides(key) {
+                    return None;
+                }
                 return current
                     .outer_is_unit
                     .then_some(current.parent.as_deref())
