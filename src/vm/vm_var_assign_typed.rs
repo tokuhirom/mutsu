@@ -1292,7 +1292,7 @@ impl Interpreter {
             // `my \value` is bound to. The caller's variable is reached by
             // the post-merge re-apply instead.
             if skip_callee_locals && code.locals.contains(&current_alias) {
-                self.pending_rw_writeback_sources
+                self.coherence.pending_rw_writeback_sources
                     .push(current_alias.clone());
                 let next_key = crate::runtime::sigilless_alias_key(&current_alias);
                 alias_name = self.env().get_sym(next_key).and_then(|v| {
@@ -1312,7 +1312,7 @@ impl Interpreter {
             // caller variable; record it so the call-site drain writes the env
             // value through to the caller's local slot (without relying on the
             // reverse `sync_locals_from_env` pull).
-            self.pending_rw_writeback_sources
+            self.coherence.pending_rw_writeback_sources
                 .push(current_alias.clone());
             let next_key = crate::runtime::sigilless_alias_key(&current_alias);
             alias_name = self.env().get_sym(next_key).and_then(|v| {
@@ -1395,7 +1395,7 @@ impl Interpreter {
         // writes only `env` by name; record it so the call-site drain writes it
         // through to the caller frame's slot (mirrors the SetGlobal path).
         if name.starts_with('*') {
-            self.pending_rw_writeback_sources.push(name.to_string());
+            self.coherence.pending_rw_writeback_sources.push(name.to_string());
             // ...and carry it back to the frame that binds the dynamic across
             // every return, as `SetGlobal` does: a caller's `$*b is rw`
             // parameter, whose writeback otherwise copies its old value over

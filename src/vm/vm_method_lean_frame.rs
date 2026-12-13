@@ -616,7 +616,7 @@ impl Interpreter {
         self.dispatch.method_dispatch_pure = true;
         let frame = self.pop_call_frame();
         if can_skip_merge
-            || self.pending_runtime_name_writes.is_empty()
+            || self.coherence.pending_runtime_name_writes.is_empty()
             || self.env().ptr_eq(&frame.saved_env)
         {
             self.set_env(frame.saved_env);

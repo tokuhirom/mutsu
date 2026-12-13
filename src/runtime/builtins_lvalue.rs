@@ -705,7 +705,7 @@ impl Interpreter {
             if let Some(vname) = var_name {
                 // Single-store coherence: refresh the caller's local slot from the
                 // env write below (same as substr-rw / object subscript assign).
-                self.pending_rw_writeback_sources.push(vname.clone());
+                self.coherence.pending_rw_writeback_sources.push(vname.clone());
                 // Also record on the retain-on-miss list so the bound-Proxy form
                 // (`my $r := undefine(...); $r = v`) — whose STORE runs a frame
                 // below the slot owner — reaches the owner's slot too.
@@ -744,7 +744,7 @@ impl Interpreter {
             // record the target so the call-site `apply_pending_rw_writeback`
             // drains the env value into the slot precisely (no blanket pull).
             if let Some(ref tv) = target_var {
-                self.pending_rw_writeback_sources.push(tv.clone());
+                self.coherence.pending_rw_writeback_sources.push(tv.clone());
                 // Retain-on-miss too, for the bound-Proxy form (`my $r :=
                 // substr-rw($s, ...); $r = v`) whose STORE runs below the owner.
                 self.record_caller_var_writeback(tv);
@@ -781,7 +781,7 @@ impl Interpreter {
                 found
             });
             if let Some(ref tv) = target_var {
-                self.pending_rw_writeback_sources.push(tv.clone());
+                self.coherence.pending_rw_writeback_sources.push(tv.clone());
                 // Retain-on-miss too, for the bound-Proxy form.
                 self.record_caller_var_writeback(tv);
             }

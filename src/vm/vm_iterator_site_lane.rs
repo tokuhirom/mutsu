@@ -81,8 +81,8 @@ impl Interpreter {
             return None;
         };
         if self.accessor_ref_pending
-            || !self.pending_rw_writeback_sources.is_empty()
-            || !self.pending_local_updates.is_empty()
+            || !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
             || self.dispatch.native_base_bypass.is_some()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {

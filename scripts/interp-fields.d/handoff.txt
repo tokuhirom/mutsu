@@ -1,26 +1,19 @@
 # Existing Interpreter fields classified as handoff by ADR-10779 D2.
 accessor_ref_pending
 array_share_active
-carrier_writes
 container_element_proxy
 element_share_pending
 in_does_rhs
 in_lvalue_assignment
 literal_native_args
 local_bind_pairs
-pending_alias_bind_names
 pending_call_arg_source_slots
 pending_call_arg_sources
 pending_call_topic_bare
 pending_call_topic_source
-pending_caller_var_writeback
 pending_dispatch_error
 pending_eval_context_routine
-pending_local_updates
 pending_raw_invocant
-pending_runtime_name_writes
-pending_rw_writeback_slots
-pending_rw_writeback_sources
 pending_skip_constraint_recheck
 recorded_free_var_writes
 rw_return_context

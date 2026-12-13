@@ -1302,7 +1302,7 @@ impl Interpreter {
                     && fname != "%_"
                     && !params.iter().any(|p| p == fname)
                 {
-                    self.pending_rw_writeback_sources.push(fname.to_string());
+                    self.coherence.pending_rw_writeback_sources.push(fname.to_string());
                 }
             });
         }

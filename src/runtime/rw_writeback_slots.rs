@@ -1,4 +1,4 @@
-//! The rw-arg writeback slot table (`Interpreter::pending_rw_writeback_slots`).
+//! The rw-arg writeback slot table (`SlotCoherence::pending_rw_writeback_slots`).
 //!
 //! Each entry maps a writeback source name to the caller local slot baked at
 //! arg-binding time, together with the call-frame depth that owns the slot.
@@ -16,10 +16,6 @@ pub(crate) struct RwWritebackSlots {
 }
 
 impl RwWritebackSlots {
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
     /// Record `slot` for `name` owned by the frame at `owner_depth`, replacing
     /// that frame's earlier entry for the name.
     // Cost: O(d), d = pending entries for this name (nested frames, small).

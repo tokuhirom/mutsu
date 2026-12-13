@@ -523,7 +523,7 @@ impl Interpreter {
                 _ => true,
             };
             if rebound {
-                self.pending_rw_writeback_sources
+                self.coherence.pending_rw_writeback_sources
                     .push(Self::const_str(code, target_name_idx).to_string());
             }
         }

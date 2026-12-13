@@ -1463,7 +1463,7 @@ impl Interpreter {
                                 // directly; this nested matcher only updates the
                                 // shared env, so leave the same pending marker
                                 // used by call-boundary local reconciliation.
-                                vm.pending_local_updates
+                                vm.coherence.pending_local_updates
                                     .push(("/".to_string(), pred.clone()));
                             }
                             if vm.first_predicate_verdict(&pred, item)? {
@@ -1490,7 +1490,7 @@ impl Interpreter {
                                 matched_regex = Some(pred.clone());
                                 vm.env_mut()
                                     .insert_sym(crate::symbol::wk::match_var(), pred.clone());
-                                vm.pending_local_updates
+                                vm.coherence.pending_local_updates
                                     .push(("/".to_string(), pred.clone()));
                             }
                             if vm.first_predicate_verdict(&pred, item)? {
@@ -1589,7 +1589,7 @@ impl FirstMatcher for InterpFirstMatcher<'_> {
                     .env_mut()
                     .insert_sym(crate::symbol::wk::match_var(), pred.clone());
                 self.0
-                    .pending_local_updates
+                    .coherence.pending_local_updates
                     .push(("/".to_string(), pred.clone()));
                 writeback_current_match_locals(self.0);
             }

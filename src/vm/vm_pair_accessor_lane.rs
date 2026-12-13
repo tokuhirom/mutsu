@@ -79,8 +79,8 @@ impl Interpreter {
         if !crate::sym_in!(code.const_sym(name_idx), "key" | "value") {
             return None;
         }
-        if !self.pending_rw_writeback_sources.is_empty()
-            || !self.pending_local_updates.is_empty()
+        if !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
             || !Self::method_site_static_ok(code, ip)
         {
             return None;

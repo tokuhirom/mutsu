@@ -109,7 +109,7 @@ impl Interpreter {
         } else {
             self.auto_fetch_proxy(&left)?
         };
-        self.pending_local_updates.clear();
+        self.coherence.pending_local_updates.clear();
         let out = match self.direct_native_lhs_match(
             lhs_var,
             boxed_native,
@@ -125,9 +125,9 @@ impl Interpreter {
         self.stack.push(out);
         // The general op's epilogue for a match that is not a pure regex: a
         // custom `ACCEPTS` / HOW `type_check` may have written caller state.
-        if !code.match_name_local_slots().is_empty() || !self.pending_local_updates.is_empty() {
+        if !code.match_name_local_slots().is_empty() || !self.coherence.pending_local_updates.is_empty() {
             let written: std::collections::HashSet<String> = self
-                .pending_local_updates
+                .coherence.pending_local_updates
                 .iter()
                 .map(|(n, _)| n.clone())
                 .collect();
@@ -141,7 +141,7 @@ impl Interpreter {
                 self.record_caller_var_writeback(name);
             }
         }
-        self.pending_local_updates.clear();
+        self.coherence.pending_local_updates.clear();
         self.apply_pending_caller_var_writeback(code);
         *ip = rhs_end;
         Ok(true)

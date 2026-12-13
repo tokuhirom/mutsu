@@ -276,10 +276,10 @@ impl Interpreter {
                 )?
             };
         let pending: Vec<String> = self
-            .pending_rw_writeback_sources
+            .coherence.pending_rw_writeback_sources
             .drain(..)
             .chain(
-                self.pending_caller_var_writeback
+                self.coherence.pending_caller_var_writeback
                     .drain()
                     .map(|sym| sym.resolve()),
             )

@@ -162,7 +162,7 @@ impl Interpreter {
         // that, after the match, a non-empty `pending_local_updates` reliably means
         // *this* match's embedded `{ }` code blocks wrote a caller variable by name
         // (the engine records them there but nothing consumes the log otherwise).
-        self.pending_local_updates.clear();
+        self.coherence.pending_local_updates.clear();
         // Symbol-keyed topic access throughout this op. The by-name `Env` API
         // re-interns its literal on every call, and this op reads or writes
         // `$_` up to five times per `~~` -- which callgrind put at more than

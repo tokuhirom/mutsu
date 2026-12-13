@@ -1743,7 +1743,7 @@ impl Interpreter {
         if caller_code == 0 {
             return;
         }
-        if !self.pending_rw_writeback_sources.is_empty() {
+        if !self.coherence.pending_rw_writeback_sources.is_empty() {
             // SAFETY: `caller_code` is the address of the `CompiledCode` of the
             // bytecode frame that invoked this force. That frame is an ancestor
             // on the call stack (the op handler driving the force) and is alive
@@ -1780,8 +1780,8 @@ impl Interpreter {
         // SAFETY: see `reconcile_caller_after_lazy_force` — `caller_code` is the
         // live ancestor frame's `CompiledCode` address.
         let code = unsafe { &*(caller_code as *const CompiledCode) };
-        if !self.pending_rw_writeback_sources.is_empty() {
-            let sources = std::mem::take(&mut self.pending_rw_writeback_sources);
+        if !self.coherence.pending_rw_writeback_sources.is_empty() {
+            let sources = std::mem::take(&mut self.coherence.pending_rw_writeback_sources);
             #[cfg(debug_assertions)]
             self.debug_assert_no_name_drain_in_slot_frame(&sources);
             let mut retained = Vec::new();
@@ -1797,7 +1797,7 @@ impl Interpreter {
                     retained.push(source);
                 }
             }
-            self.pending_rw_writeback_sources = retained;
+            self.coherence.pending_rw_writeback_sources = retained;
         }
         self.apply_pending_caller_var_writeback(code);
     }

@@ -136,8 +136,8 @@ impl Interpreter {
         if !Self::method_site_static_ok(code, ip) {
             return None;
         }
-        if !self.pending_rw_writeback_sources.is_empty()
-            || !self.pending_local_updates.is_empty()
+        if !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;

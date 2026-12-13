@@ -121,7 +121,7 @@ impl Interpreter {
                 continue;
             }
             if let Some(value) = self.env.get(&name).cloned() {
-                self.pending_local_updates.push((name, value));
+                self.coherence.pending_local_updates.push((name, value));
             }
         }
         result.map(|_| ())

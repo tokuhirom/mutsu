@@ -34,3 +34,5 @@ trir_outer_cache
 upvalues
 # Per-call-frame rebind tracking (saved/restored with the VM call frame).
 rw_param_rebinds
+# ADR-21711 E3: SlotCoherence, the dual-store reconciliation log (src/runtime/slot_coherence.rs).
+coherence

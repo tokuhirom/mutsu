@@ -2152,7 +2152,7 @@ impl Interpreter {
                     // Record pending alias bind for the caller to create
                     // local_bind_pairs after the closure returns.
                     if !source_readonly {
-                        self.pending_alias_bind_names
+                        self.coherence.pending_alias_bind_names
                             .push((name.clone(), resolved_source));
                     }
                 }
@@ -2579,7 +2579,7 @@ impl Interpreter {
                 // logged by an earlier genuine write stays logged.
                 let carrier_logged_before = sg_is_vardecl
                     && self
-                        .carrier_writes
+                        .coherence.carrier_writes
                         .as_ref()
                         .is_some_and(|s| s.contains(name.as_str()));
                 // A module's top-level `constant` publishes a package symbol,
@@ -2662,7 +2662,7 @@ impl Interpreter {
                 }
                 if sg_is_vardecl
                     && !carrier_logged_before
-                    && let Some(set) = self.carrier_writes.as_mut()
+                    && let Some(set) = self.coherence.carrier_writes.as_mut()
                 {
                     set.remove(name.as_str());
                 }
@@ -2674,7 +2674,7 @@ impl Interpreter {
                 // to the caller frame's slot (no-op when the caller has no such
                 // slot, e.g. a built-in like `$*OUT` that lives only in `env`).
                 if name.starts_with('*') {
-                    self.pending_rw_writeback_sources.push(name.clone());
+                    self.coherence.pending_rw_writeback_sources.push(name.clone());
                 }
                 // Persist anonymous state variable (`$`) so it survives
                 // across closure calls (e.g. `$ ~= $_` in classify block).
