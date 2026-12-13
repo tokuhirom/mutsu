@@ -386,47 +386,116 @@ fn skip_char_class(chars: &mut std::str::CharIndices<'_>) -> Option<()> {
         // After ']', check for compound class or closing '>'.
         // Whitespace may separate the ']' from a compound continuation
         // (`+[`, `-[`) or the closing '>' — Raku permits `<[x] + [y]>`.
-        let saved = chars.clone();
-        let mut probe = chars.clone();
-        while matches!(probe.clone().next(), Some((_, c)) if c.is_whitespace()) {
-            probe.next();
-        }
-        match probe.next() {
-            Some((_, '>')) => {
-                *chars = probe;
-                break; // done
+        'between_items: loop {
+            let saved = chars.clone();
+            let mut probe = chars.clone();
+            while matches!(probe.clone().next(), Some((_, c)) if c.is_whitespace()) {
+                probe.next();
             }
-            Some((_, '+' | '-')) => {
-                // Whitespace may also separate the `+`/`-` from its `[`
-                // (`<[x] + [y]>`).
-                while matches!(probe.clone().next(), Some((_, c)) if c.is_whitespace()) {
-                    probe.next();
+            match probe.next() {
+                Some((_, '>')) => {
+                    *chars = probe;
+                    break; // done
                 }
-                if let Some((_, '[')) = probe.next() {
+                Some((_, '+' | '-')) => {
+                    // Whitespace may also separate the `+`/`-` from its `[`
+                    // (`<[x] + [y]>`).
+                    while matches!(probe.clone().next(), Some((_, c)) if c.is_whitespace()) {
+                        probe.next();
+                    }
+                    if let Some((_, '[')) = probe.clone().next() {
+                        probe.next();
+                        *chars = probe;
+                        continue 'char_class;
+                    }
+                    // A named item between groups (`<+[x] -digit +[/]>`,
+                    // `<+[\D] -punct +[./]>`, TXN::Parser): skip it and keep
+                    // scanning, so a later group's literal `/` is not the end of
+                    // the regex.
+                    if skip_named_class_item(&mut probe) {
+                        *chars = probe;
+                        continue 'between_items;
+                    }
+                    // Not a compound group; try consuming '>'
+                    *chars = saved;
+                    if let Some((_, '>')) = chars.next() {
+                        break;
+                    }
+                    break;
+                }
+                Some((_, '[')) => {
                     *chars = probe;
                     continue 'char_class;
                 }
-                // Not a compound group; try consuming '>'
-                *chars = saved;
-                if let Some((_, '>')) = chars.next() {
+                _ => {
+                    *chars = saved;
+                    if let Some((_, '>')) = chars.next() {
+                        break;
+                    }
                     break;
                 }
-                break;
-            }
-            Some((_, '[')) => {
-                *chars = probe;
-                continue 'char_class;
-            }
-            _ => {
-                *chars = saved;
-                if let Some((_, '>')) = chars.next() {
-                    break;
-                }
-                break;
             }
         }
+        break;
     }
     Some(())
+}
+
+/// Skip one named item of a combined character class (`digit`, `:L`,
+/// `:!Script<Latin>`, `:Block(｢Basic Latin｣)`) right after its `+`/`-`.
+/// Returns false, consuming nothing, when no name starts there.
+fn skip_named_class_item(chars: &mut std::str::CharIndices<'_>) -> bool {
+    let mut probe = chars.clone();
+    if let Some((_, ':')) = probe.clone().next() {
+        probe.next();
+        if let Some((_, '!')) = probe.clone().next() {
+            probe.next();
+        }
+    }
+    if !matches!(probe.clone().next(), Some((_, c)) if c.is_alphabetic() || c == '_') {
+        return false;
+    }
+    while let Some((_, c)) = probe.clone().next() {
+        match c {
+            c if c.is_alphanumeric() || c == '_' => {
+                probe.next();
+            }
+            // A kebab-case hyphen sits between two word characters; any other
+            // `-` is the next set operator.
+            '-' if {
+                let mut after = probe.clone();
+                after.next();
+                after
+                    .next()
+                    .is_some_and(|(_, n)| n.is_alphanumeric() || n == '_')
+            } =>
+            {
+                probe.next();
+            }
+            '(' | '<' => {
+                let close = if c == '(' { ')' } else { '>' };
+                probe.next();
+                let mut depth = 1u32;
+                loop {
+                    match probe.next() {
+                        Some((_, ch)) if ch == c => depth += 1,
+                        Some((_, ch)) if ch == close => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        Some(_) => {}
+                        None => return false,
+                    }
+                }
+                break;
+            }
+            _ => break,
+        }
+    }
+    *chars = probe;
+    true
 }
 
 /// Does `rest` (the text just after a `<`) open a character class?

@@ -70,29 +70,133 @@ impl Interpreter {
     pub(crate) fn nqp_container_test(&mut self, op: &str, args: &[Value]) -> bool {
         let operand = args.first().cloned().unwrap_or(Value::NIL);
         let name = args.get(1).map(|n| n.to_string_value());
-        let (is_container, mut kind) = classify_container(&operand);
-        // A native attribute's `.VAR` is its element container; its declared
-        // type says which native kind lives there.
-        if is_container
-            && kind.is_none()
-            && let Some(attr) = name.as_deref().and_then(|n| n.strip_prefix(['!', '.']))
-        {
-            kind = self.native_attribute_kind(attr);
+        let (is_container, kind) = classify_container(&operand);
+        self.nqp_container_test_answer(op, name.as_deref(), is_container, kind)
+    }
+
+    /// The container test over an attribute's raw slot value (the compiler's
+    /// first try for `nqp::iscont($!a)`, #18832): the answer the `.VAR` form
+    /// would give, without building the `.VAR` object, or `None` when the slot
+    /// holds something only the `.VAR` form classifies (a container, a Proxy,
+    /// an aggregate, ...) and the compiled `.VAR` fallback must run.
+    ///
+    /// It mirrors the attribute rows of the `var-reflect` ladder
+    /// (`call_method_mut_with_values`) for a plain value: an immutable
+    /// binding, a term of the name or a bound-decont binding has no container;
+    /// a cached `.VAR` object answers for itself; otherwise the descriptor
+    /// would be a `Scalar`, or the native reference its declared type names.
+    // Cost: O(1) expected: a few name-keyed env probes, no allocation.
+    pub(crate) fn nqp_attr_slot_container_test(
+        &mut self,
+        op: &str,
+        args: &[Value],
+    ) -> Option<bool> {
+        let [raw, name_value, ..] = args else {
+            return None;
+        };
+        let ValueView::Str(name_guard) = name_value.view() else {
+            return None;
+        };
+        let name: &str = name_guard.as_str();
+        match raw.view() {
+            ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Str(_)
+            | ValueView::Bool(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::Package(_)
+            | ValueView::Nil => {
+                // An augmented core type may declare its own `VAR`.
+                if self.native_lever_a_user_override_sym(raw, crate::sym!("VAR")) {
+                    return None;
+                }
+            }
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } => {
+                if attributes.as_map().contains_key("__mutsu_var_target")
+                    || self.has_user_method_of(class_name, crate::sym!("VAR"))
+                {
+                    return None;
+                }
+            }
+            _ => return None,
         }
+        // The ladder's sigilless-parameter and term rows never match: an
+        // attribute's local name starts with `!`, which no identifier does.
+        let (is_container, kind) = if self.scalar_name_has_no_container(name) {
+            (false, None)
+        } else {
+            let name_sym = crate::qualified::known_symbol(name);
+            let bound_decont = self
+                .env
+                .get_sym(name_sym)
+                .is_some_and(Self::binding_reads_bound_decont);
+            let cached = self
+                .env
+                .get_sym(crate::meta_ns::MetaNs::VarMeta.key(name_sym))
+                .cloned();
+            match cached {
+                // Whether the cached object or the bound value answers
+                // depends on the descriptor name it was cached under.
+                Some(_) if bound_decont => return None,
+                Some(existing) => classify_container(&existing),
+                None if bound_decont => (false, None),
+                None => {
+                    let class = self
+                        .var_type_constraint(name)
+                        .and_then(|tc| crate::native_types::native_lex_ref_class(&tc))
+                        .unwrap_or("Scalar");
+                    let kind = native_ref_kind(class);
+                    (class == "Scalar" || kind.is_some(), kind)
+                }
+            }
+        };
+        // A slot `:=`-bound to a plain value is left to the `.VAR` form: its
+        // readonly mark is not always visible from here (a `for` body).
+        if is_container && self.private_attr_is_bound(Some(name)) {
+            return None;
+        }
+        Some(self.nqp_container_test_answer(op, Some(name), is_container, kind))
+    }
+
+    /// The answer of container test `op` for an operand classified as
+    /// `is_container` (of native `kind`), named `name` when it is a variable.
+    // Cost: O(1); O(d) for an attribute, d = ancestors searched for its type.
+    fn nqp_container_test_answer(
+        &mut self,
+        op: &str,
+        name: Option<&str>,
+        is_container: bool,
+        mut kind: Option<char>,
+    ) -> bool {
+        // A native attribute's `.VAR` is its element container; its declared
+        // type says which native kind lives there. Only the kind tests read it.
+        let mut native_kind = |vm: &mut Self| {
+            if is_container
+                && kind.is_none()
+                && let Some(attr) = name.and_then(|n| n.strip_prefix(['!', '.']))
+            {
+                kind = vm.native_attribute_kind(attr);
+            }
+            kind
+        };
         match op {
             "iscont" => is_container,
             // A read-only binding (a plain parameter bound to the caller's
             // container) still has a container, but not a writable one.
             "isrwcont" => {
                 is_container
-                    && !self.private_attr_is_bound(name.as_deref())
-                    && name
-                        .as_deref()
-                        .is_none_or(|n| n.starts_with(['!', '.']) || !self.is_readonly(n))
+                    && !self.private_attr_is_bound(name)
+                    && name.is_none_or(|n| n.starts_with(['!', '.']) || !self.is_readonly(n))
             }
-            "iscont_i" => kind == Some('i'),
-            "iscont_n" => kind == Some('n'),
-            "iscont_s" => kind == Some('s'),
+            "iscont_i" => native_kind(self) == Some('i'),
+            "iscont_n" => native_kind(self) == Some('n'),
+            "iscont_s" => native_kind(self) == Some('s'),
             _ => false,
         }
     }

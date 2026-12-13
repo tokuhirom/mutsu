@@ -100,6 +100,46 @@ pub(crate) fn make(set: &[(&str, bool)]) -> Value {
     Value::make_instance(Symbol::intern(CLASS), attrs)
 }
 
+/// The flags a metaobject's `archetypes` answers, in this order.
+pub(crate) const HOW_FLAGS: [&str; 6] = [
+    "composable",
+    "nominal",
+    "nominalizable",
+    "generic",
+    "coercive",
+    "definite",
+];
+
+thread_local! {
+    /// One archetypes instance per [`HOW_FLAGS`] combination: rakudo's
+    /// metaobjects hand back one shared `Archetypes` object per kind, and
+    /// building a fresh one (attribute map, interned names) was ~9k
+    /// instructions per `.HOW.archetypes`, a call AttrX::Mooish makes per
+    /// attribute per object (#15688). Its attributes are plain ints and
+    /// nothing writes them, so sharing is unobservable but for `===`, which
+    /// matches rakudo.
+    static SHARED: std::cell::RefCell<[Option<Value>; 64]> =
+        const { std::cell::RefCell::new([const { None }; 64]) };
+}
+
+/// The shared archetypes instance whose [`HOW_FLAGS`] are `flags`.
+// Cost: O(1) after the first call per combination and thread.
+pub(crate) fn shared_how(flags: [bool; 6]) -> Value {
+    let key = flags
+        .iter()
+        .enumerate()
+        .fold(0usize, |acc, (i, on)| acc | (usize::from(*on) << i));
+    SHARED.with(|cache| {
+        if let Some(v) = &cache.borrow()[key] {
+            return v.clone();
+        }
+        let set: Vec<(&str, bool)> = HOW_FLAGS.iter().copied().zip(flags).collect();
+        let v = make(&set);
+        cache.borrow_mut()[key] = Some(v.clone());
+        v
+    })
+}
+
 /// `Metamodel::Archetypes.new(:nominal, ...)`: a flag is set by a true named
 /// argument, and is `0` otherwise.
 // Cost: O(f), f = flags.
