@@ -700,22 +700,18 @@ impl Interpreter {
         method: &str,
     ) -> Result<Value, RuntimeError> {
         let target = self.reify_or_consume_seq_target_inner(target, method, false)?;
-        // A long `List`'s `.flat` reifies each element as its pull reaches
-        // it (#15962), so it skips this O(n) walk.
-        if matches!(method, "raku" | "gist" | "Str" | "Stringy")
-            || (method == "flat" && !crate::builtins::method_table::flat_defers_long_list(&target))
-        {
+        // A renderer or `.flat` reads the elements' elements: a nested
+        // not-yet-run `.map`/`.grep` Seq is reified for reading first.
+        if crate::builtins::method_table::seq_touch_call::reads_nested(&target, method) {
             self.reify_nested_map_grep_for_read(&target)?;
         }
         Ok(target)
     }
 
     /// [`Self::reify_or_consume_seq_target`] (or its `authoritative` twin) for
-    /// a whole call. `Seq.ACCEPTS` against a list-like topic walks both sides,
-    /// so it consumes the receiver and a `Seq` topic like `.List`; against any
-    /// other topic it is an identity test and touches nothing (measured
-    /// against raku: `$s.ACCEPTS(5)` twice answers `False` twice, while
-    /// `$s.ACCEPTS((1,2,3))` leaves `$s` consumed).
+    /// a whole call: the method's call touch, if it has one, sees the
+    /// arguments first and names what the receiver is consumed as
+    /// (`method_table::seq_touch_call`, `Seq.ACCEPTS`).
     // Cost: O(1) unless the call consumes the Seq, then O(n), n = its length.
     pub(crate) fn consume_seq_for_call(
         &mut self,
@@ -724,20 +720,13 @@ impl Interpreter {
         args: &mut [Value],
         authoritative: bool,
     ) -> Result<Value, RuntimeError> {
-        let mut consume_as = method;
-        if method == "ACCEPTS"
-            && matches!(target.view(), ValueView::Seq(_))
-            && let [topic] = args
-            && matches!(
-                topic.view(),
-                ValueView::Seq(_) | ValueView::Array(..) | ValueView::LazyList(_)
-            )
+        // A call touch reads the arguments (`Seq.ACCEPTS` against a list-like
+        // topic consumes both sides as `.List`).
+        let consume_as = match crate::builtins::method_table::seq_touch_call::call_touch_of(method)
         {
-            if matches!(topic.view(), ValueView::Seq(_)) {
-                *topic = self.reify_or_consume_seq_target_inner(topic.clone(), "List", false)?;
-            }
-            consume_as = "List";
-        }
+            Some(touch) => touch(self, &target, args)?.unwrap_or(method),
+            None => method,
+        };
         if authoritative {
             self.reify_or_consume_seq_target_authoritative(target, consume_as)
         } else {
@@ -912,26 +901,6 @@ impl Interpreter {
         error_label.as_deref() == loop_label.as_deref() || error_label.is_none()
     }
 
-    /// Check if a method on LazyList requires forcing the list first.
-    /// Methods that coerce a lazy `Seq` to another lazy view and so must
-    /// preserve the laziness of a map/grep pipeline (return it unchanged)
-    /// instead of forcing it. `.eager`/`.elems`/`.sort`/… are NOT here — those
-    /// genuinely need the whole list and correctly raise X::Cannot::Lazy.
-    pub(crate) fn lazy_pipe_preserving_coercion(method: &str) -> bool {
-        matches!(
-            method,
-            "Seq" | "List" | "list" | "Array" | "cache" | "values" | "lazy"
-        )
-    }
-
-    /// Whether `method` forces the LazyList whole first: the lazy step's
-    /// reify table (`method_table::lazy_pull::reifies`, ADR-13891 §3), which
-    /// the VM's lanes share. On an infinite pipe/sequence the caller throws
-    /// X::Cannot::Lazy instead. `skip`, `rotor`, `batch`, `unique`,
-    /// `repeated`, `squish`, `flat` and `produce` over an infinite list never
-    /// get here: `lazy_stream` streams them first (#9159).
-    // Cost: O(n), n = names in the table; the force itself is O(p) for p
-    // elements the source produces.
     /// Whether a VM method lane reifies the lazy receiver `list` (`target`)
     /// before it dispatches `method` natively on the elements: the one
     /// decision both `CallMethod` and `CallMethodMut` read, so an expression
@@ -944,27 +913,32 @@ impl Interpreter {
     /// body); a laziness-preserving coercion (`.List`, `.Array`, `.cache`, …)
     /// keeps a pipe that must stay lazy unchanged, but an unmarked finite
     /// pipe (over a `gather` or a finite source) reifies, or `.List` would
-    /// answer its unpulled cache.
+    /// answer its unpulled cache. Which method is which is its role
+    /// (`method_table::lazy_role`); the forcing set is the lazy step's reify
+    /// table (`method_table::lazy_pull::reifies`, ADR-13891 §3). On an
+    /// infinite pipe/sequence the caller throws X::Cannot::Lazy instead.
+    /// `skip`, `rotor`, `batch`, `unique`, `repeated`, `squish`, `flat` and
+    /// `produce` over an infinite list never get here: `lazy_stream` streams
+    /// them first (#9159).
     // Cost: O(n), n = names in the reify table.
     pub(super) fn lazy_lane_reifies(
         list: &crate::value::LazyList,
         target: &Value,
         method: &str,
     ) -> bool {
+        use crate::builtins::method_table::lazy_role::{LazyRole, lazy_role};
+        let role = lazy_role(target, method);
         list.needs_vm_lazy_dispatch()
-            && Self::lazy_list_needs_forcing(method)
-            && !(method == "join" && crate::builtins::is_join_lazy(target))
-            && !(matches!(method, "map" | "grep") && list.map_grep_appends_stage())
+            // `sink` reifies in the lazy step, which also marks a sunk gather
+            // consumed (`reify_lazy_receiver`); this lane's force does not, so
+            // it leaves `sink` to the step.
+            && role != Some(LazyRole::Sink)
+            && crate::builtins::method_table::lazy_pull::reifies(method)
+            && !(role == Some(LazyRole::Join) && crate::builtins::is_join_lazy(target))
+            && !(role == Some(LazyRole::Stage) && list.map_grep_appends_stage())
             && !((list.lazy_pipe.is_some() || list.is_infinite_spec())
-                && Self::lazy_pipe_preserving_coercion(method)
+                && role == Some(LazyRole::Coercion)
                 && list.coercion_keeps_pipe_lazy())
-    }
-
-    pub(super) fn lazy_list_needs_forcing(method: &str) -> bool {
-        // `sink` reifies in the lazy step, which also marks a sunk gather
-        // consumed (`reify_lazy_receiver`); this lane's force does not, so
-        // it leaves `sink` to the step.
-        method != "sink" && crate::builtins::method_table::lazy_pull::reifies(method)
     }
 
     /// `.AT-POS($i)` / `.EXISTS-POS($i)` on a plain gather pull only the

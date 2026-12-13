@@ -967,15 +967,19 @@ impl Interpreter {
         // pure code (`@a.splice(1, 1, (7,8).map({...}))` flattens the Seq into
         // the array), so a still-deferred `.map` argument has to run first.
         self.reify_map_grep_seq_method_args(&target, method_sym, &args)?;
-        // `.of` of a reflected element cell (`($t,)[0].VAR.of`) is the type the
-        // cell was declared with, `Mu` for an unconstrained one (#15853).
-        if method == "of"
-            && args.is_empty()
-            && let ValueView::ContainerView(cell) = target.view()
+        // A reflected cell (`$x.VAR`) is a `Scalar`: its own methods (`.of`,
+        // `.name`) are `Scalar`'s rows, which answer before the cell is
+        // classified away below (receiver classification, ADR-21132 D5).
+        if let ValueView::ContainerView(_) = target.view()
+            && let Some(result) = crate::builtins::method_table::invoke_owner(
+                self,
+                &["Scalar"],
+                method,
+                &args,
+                || target.clone(),
+            )
         {
-            let of = crate::value::lookup_container_constraint(&cell)
-                .unwrap_or_else(|| "Mu".to_string());
-            self.stack.push(Value::package(Symbol::intern(&of)));
+            self.stack.push(result?);
             return Ok(());
         }
         // Mutating methods reached through `.VAR` must retain the underlying
@@ -1737,7 +1741,7 @@ impl Interpreter {
                         )
                         .or_else(|_| {
                             // Try non-mut dispatch for read-only methods
-                            self.vm_call_method_with_values(storage.clone(), method, vec![])
+                            self.try_compiled_method_or_interpret(storage.clone(), method, vec![])
                         })?;
                         // Read back the (potentially mutated) storage
                         if let Some(updated_storage) = self.env().get("__mutsu_array_tmp").cloned()

@@ -79,7 +79,9 @@ impl Interpreter {
         }
         // `List.sink` is a no-op: sinking a lazy `.list` must not force it, as
         // the bare statement does not (#10846). Only a Seq runs.
-        if method == "sink" && list.in_list_context() {
+        use crate::builtins::method_table::lazy_role::{LazyRole, lazy_role};
+        let role = lazy_role(target, method);
+        if role == Some(LazyRole::Sink) && list.in_list_context() {
             return Some(Ok(Value::NIL));
         }
         if !crate::builtins::method_table::lazy_pull::reifies(method)
@@ -88,9 +90,9 @@ impl Interpreter {
             // stage (`dispatch_map_method`/`dispatch_grep` via
             // `is_lazy_pipe_source`); a laziness-preserving coercion returns the
             // list unchanged. Neither reifies the (possibly infinite) sequence (L2b).
-            || (matches!(method, "map" | "grep") && list.map_grep_appends_stage())
+            || (role == Some(LazyRole::Stage) && list.map_grep_appends_stage())
             || ((list.lazy_pipe.is_some() || list.is_infinite_spec())
-                && Interpreter::lazy_pipe_preserving_coercion(method))
+                && role == Some(LazyRole::Coercion))
         {
             return None;
         }

@@ -1,6 +1,6 @@
 # ADR-10779: `Interpreter` subsystems and traits for upward calls
 
-- **Status**: Accepted (2026-10-03, by the maintainer)
+- **Status**: Accepted (2026-10-03, by the maintainer); D3 partly superseded by [ADR-21711](21711-remaining-handoff-fields-end-state.md)
 - **Issue**: [#10779](https://github.com/tokuhirom/mutsu/issues/10779)
 - **Input**: [docs/interpreter-state-map.md](../interpreter-state-map.md) (phase 2),
   `make check-layer-deps` (phase 1)

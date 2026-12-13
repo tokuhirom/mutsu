@@ -12,12 +12,24 @@
 use super::var_marks::{TermMark, VarMarks};
 use super::{Expr, Stmt};
 
-/// Whether `inner`, a `SyntheticBlock`'s statements, is the one-statement
-/// wrapper a sigilless declaration's expansion may come in (no scope of its
-/// own: the declaration belongs to the enclosing block).
+/// Whether `inner`, a [`Stmt::BindGroup`]'s statements, is the one-statement
+/// group a sigilless declaration that binds a container comes in (no scope
+/// of its own: the declaration belongs to the enclosing block).
 // Cost: O(1).
 pub(crate) fn is_single_statement_wrapper(inner: &[Stmt]) -> bool {
     inner.len() == 1
+}
+
+/// The sigilless term declaration `decl`, a `VarDecl` marked
+/// [`TermMark::Readonly`], that binds no container ([`Stmt::TermDeclGroup`]).
+/// The one producer of the variant.
+// Cost: O(1).
+pub(crate) fn term_decl_group(decl: Stmt) -> Stmt {
+    debug_assert!(
+        matches!(&decl, Stmt::VarDecl { marks, .. } if marks.term == TermMark::Readonly),
+        "a term declaration group holds a readonly term: {decl:?}"
+    );
+    Stmt::TermDeclGroup(vec![decl])
 }
 
 /// What a sigilless declaration says.
@@ -44,7 +56,7 @@ pub(crate) fn call_assign_expansion(
     is_state: bool,
     is_our: bool,
 ) -> Stmt {
-    Stmt::SyntheticBlock(vec![Stmt::VarDecl {
+    term_decl_group(Stmt::VarDecl {
         marks: VarMarks {
             term: TermMark::Readonly,
             ..Default::default()
@@ -63,5 +75,5 @@ pub(crate) fn call_assign_expansion(
         constant: None,
         bind: None,
         where_constraint: None,
-    }])
+    })
 }
