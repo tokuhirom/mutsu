@@ -261,7 +261,6 @@ impl SharedChannel {
                     failure: None,
                     closed_promise,
                     taps: Vec::new(),
-                    tap_turn: 0,
                     next_tap_id: 1,
                     wakers: Vec::new(),
                 }),
