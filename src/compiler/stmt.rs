@@ -3823,12 +3823,9 @@ impl Compiler {
                     }
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
                 }
-                let restore_outer_topic = body.first().is_some_and(|stmt| match stmt {
-                    Stmt::SyntheticBlock(stmts) | Stmt::BindGroup(stmts) => stmts.iter().any(|stmt| {
-                        matches!(stmt, Stmt::VarDecl { marks, .. } if marks.restore_pointy_given_topic)
-                    }),
-                    _ => false,
-                });
+                let restore_outer_topic = body
+                    .first()
+                    .is_some_and(crate::ast::var_marks::restores_pointy_given_topic);
                 let has_pointy_topic_binding =
                     pointy_param_name.is_some() || is_copy_topic || restore_outer_topic;
                 let pointy_param_idx =

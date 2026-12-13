@@ -222,12 +222,9 @@ impl Compiler {
                     }
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
                 }
-                let restore_outer_topic = body.first().is_some_and(|stmt| match stmt {
-                    Stmt::SyntheticBlock(stmts) | Stmt::BindGroup(stmts) => stmts.iter().any(|stmt| {
-                        matches!(stmt, Stmt::VarDecl { marks, .. } if marks.restore_pointy_given_topic)
-                    }),
-                    _ => false,
-                });
+                let restore_outer_topic = body
+                    .first()
+                    .is_some_and(crate::ast::var_marks::restores_pointy_given_topic);
                 // ADR-19613, as the statement `Given` arm. Only a bare
                 // variable topic is writable; anything else is read-only, and
                 // a bare `$_` argument in the body is passed as a value.

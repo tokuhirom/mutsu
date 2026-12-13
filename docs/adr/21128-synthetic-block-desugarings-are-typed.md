@@ -359,3 +359,27 @@ variant beside the plain sequence.
 Temporary checks panicked when any of these readers met a plain `SyntheticBlock` that it would
 have read before. They ran over every `t/` file and the whitelisted roast, and found nothing.
 `synthetic-block-consumers` is 24.
+
+### 6.12 Slice 11: the pointy-topic restore mark has a producer and a reader in `src/ast`
+
+A pointy `given`/`with` parameter's binding marks its declaration
+`restore_pointy_given_topic`, so that the compiler restores the enclosing `$_` right after it. The
+producer (`rakuast::pointy_bind`) wrapped a binding that is not a sequence, then matched
+`SyntheticBlock | BindGroup | TermDeclGroup` to find the declaration. The two compiler readers
+(the statement and the expression `given` arms) matched `SyntheticBlock | BindGroup` to look
+inside. This is a different list, so a marked `TermDeclGroup` went unread. Both halves now live in
+`ast::var_marks`, over `ast::sequence!`:
+
+- `with_restore_pointy_given_topic(binding)` wraps a non-sequence binding and marks its last
+  declaration;
+- `restores_pointy_given_topic(stmt)` reads the mark.
+
+The readers learn nothing from the sequence's shape; the mark carries the meaning.
+
+Not changed, and still reading a plain sequence's contents:
+
+- the phaser flattening's `MarkReadonly` guard. `pointy_bind` still builds
+  `SyntheticBlock([VarDecl, MarkReadonly(Alias)])` for a native-typed pointy parameter.
+- `decl_modifier_split::split_decl_for_topic_modifier`, which reads its own module's split output.
+
+`synthetic-block-consumers` is 20.
