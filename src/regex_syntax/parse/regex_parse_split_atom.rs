@@ -9,7 +9,7 @@ use super::regex_parser::RegexParser;
 
 impl RegexParser<'_> {
     /// Strip a quantifier from a bracket-delimited atom like `<value>*`.
-    pub(super) fn strip_bracket_quantifier(atom: &str) -> Option<(String, String)> {
+    pub(crate) fn strip_bracket_quantifier(atom: &str) -> Option<(String, String)> {
         let quant = atom.chars().last()?;
         if !matches!(quant, '?' | '+' | '*') {
             return None;
@@ -39,7 +39,7 @@ impl RegexParser<'_> {
     /// single `?`/`+`/`*`. Used by the separator (`%`/`%%`) LTM expansion so a
     /// bracket-group atom is quantified once per separated item (`[.]+ %% X` ->
     /// `[.] (X [.])*`), not double-quantified (`[.]+ (X [.]+)*`).
-    pub(super) fn strip_group_quantifier(atom: &str) -> Option<(String, String)> {
+    pub(crate) fn strip_group_quantifier(atom: &str) -> Option<(String, String)> {
         let quant = atom.chars().last()?;
         if !matches!(quant, '?' | '+' | '*') {
             return None;
@@ -93,7 +93,9 @@ impl RegexParser<'_> {
     /// pattern like `'u' <utf16_codepoint>+ % '\u'` expands to
     /// `'u'<utf16_codepoint>('\u'<utf16_codepoint>)*` rather than incorrectly
     /// repeating the prefix with every separator element.
-    pub(super) fn split_prefix_and_quantified_bracket(atom: &str) -> Option<(String, String, String)> {
+    pub(crate) fn split_prefix_and_quantified_bracket(
+        atom: &str,
+    ) -> Option<(String, String, String)> {
         let quant = atom.chars().last()?;
         if !matches!(quant, '?' | '+' | '*') {
             return None;
@@ -137,7 +139,7 @@ impl RegexParser<'_> {
         Some((prefix, bracket_atom, count_spec.to_string()))
     }
 
-    pub(super) fn split_simple_quantified_atom(atom: &str) -> Option<(String, String)> {
+    pub(crate) fn split_simple_quantified_atom(atom: &str) -> Option<(String, String)> {
         let quant = atom.chars().last()?;
         if !matches!(quant, '?' | '+' | '*') {
             return None;
@@ -167,7 +169,7 @@ impl RegexParser<'_> {
     /// Parse a quantifier range string like "3", "2..4", "2..*", "2..^5",
     /// "1^..4", "1^..^5", "^5", "1_0", handling exclusive markers (^) and
     /// underscore separators in numeric literals.
-    pub(super) fn parse_quantifier_range(count_str: &str) -> (usize, Option<usize>) {
+    pub(crate) fn parse_quantifier_range(count_str: &str) -> (usize, Option<usize>) {
         fn parse_num(s: &str) -> usize {
             let cleaned: String = s.chars().filter(|c| *c != '_').collect();
             cleaned.parse::<usize>().unwrap_or(0)
@@ -213,7 +215,7 @@ impl RegexParser<'_> {
     /// Extract a full separator atom from the start of `s`, including an optional
     /// `$<name>=` / `$name=` / `%<name>=` / `@<name>=` capture-alias prefix and a
     /// trailing quantifier. Returns the matched prefix (the part to consume).
-    pub(super) fn split_separator_atom(s: &str) -> String {
+    pub(crate) fn split_separator_atom(s: &str) -> String {
         let chars: Vec<char> = s.chars().collect();
         let mut prefix_len = 0usize;
         // Optional sigil-alias prefix: `$<name>=`, `$name=`, `%<name>=`, `@<name>=`.
@@ -255,7 +257,7 @@ impl RegexParser<'_> {
         format!("{prefix}{atom}")
     }
 
-    pub(super) fn split_first_atom(s: &str) -> (String, String) {
+    pub(crate) fn split_first_atom(s: &str) -> (String, String) {
         if s.is_empty() {
             return (String::new(), String::new());
         }
@@ -319,7 +321,9 @@ impl RegexParser<'_> {
                 let mut j = 2;
                 while j < chars.len() {
                     let kebab = chars[j] == '-'
-                        && chars.get(j + 1).is_some_and(|n| n.is_alphabetic() || *n == '_');
+                        && chars
+                            .get(j + 1)
+                            .is_some_and(|n| n.is_alphabetic() || *n == '_');
                     if chars[j].is_alphanumeric() || chars[j] == '_' || kebab {
                         j += 1;
                     } else {
@@ -352,7 +356,7 @@ impl RegexParser<'_> {
     /// match (e.g. Zef::Identity's `value` grammar rule). Whitespace inside
     /// `[...]` / `(...)` groups and at the top level stays insignificant and is
     /// stripped as before.
-    pub(super) fn compact_regex_whitespace(pattern: &str) -> String {
+    pub(crate) fn compact_regex_whitespace(pattern: &str) -> String {
         let mut out = String::with_capacity(pattern.len());
         let mut escaped = false;
         let mut quote: Option<char> = None;
@@ -402,7 +406,7 @@ impl RegexParser<'_> {
     /// (searching at bracket/quote depth 0). Used to hold the declaration aside
     /// during separator (`%`) expansion so a `%*var` in it is not mistaken for a
     /// separator.
-    pub(super) fn leading_regex_decl_end(trimmed: &str) -> Option<usize> {
+    pub(crate) fn leading_regex_decl_end(trimmed: &str) -> Option<usize> {
         let is_decl = ["my ", "our ", "constant ", "let ", "temp "]
             .iter()
             .any(|kw| trimmed.strip_prefix(':').is_some_and(|r| r.starts_with(kw)));

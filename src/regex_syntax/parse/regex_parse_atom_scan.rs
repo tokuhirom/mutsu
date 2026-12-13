@@ -10,7 +10,7 @@ impl RegexParser<'_> {
     /// Check whether an atom string contains a positional capture group `(...)`.
     /// Used to guard LTM string-expansion of `**N..M`, which duplicates the atom
     /// text and would otherwise renumber captures.
-    pub(super) fn atom_contains_capture(atom: &str) -> bool {
+    pub(crate) fn atom_contains_capture(atom: &str) -> bool {
         let mut escaped = false;
         let mut in_single = false;
         let mut in_double = false;
@@ -35,7 +35,7 @@ impl RegexParser<'_> {
     /// `**! { ... }`. The input has already had insignificant whitespace
     /// removed, so the check is deliberately small and only needs to avoid the
     /// LTM string rewrite; the structural parser remains authoritative.
-    pub(super) fn contains_block_quantifier(pattern: &str) -> bool {
+    pub(crate) fn contains_block_quantifier(pattern: &str) -> bool {
         let chars: Vec<char> = pattern.chars().collect();
         let mut i = 0;
         let mut escaped = false;
@@ -80,7 +80,7 @@ impl RegexParser<'_> {
     /// `<?...>`, `<!...>`, character class `<[...]>`/`<+...>`/`<-...>`, or
     /// modifier `<:...>`). Used alongside `atom_contains_capture` to guard
     /// LTM string-expansion of `**N..M`.
-    pub(super) fn atom_contains_named_capture(atom: &str) -> bool {
+    pub(crate) fn atom_contains_named_capture(atom: &str) -> bool {
         let bytes: Vec<char> = atom.chars().collect();
         let mut i = 0;
         let mut escaped = false;
@@ -129,7 +129,7 @@ impl RegexParser<'_> {
     /// it as if `'b' ** 1..3` alone were being repeated — corrupting the
     /// `\d ** 2` quantifier and dropping the two `.` atoms in the process
     /// (issue #8453).
-    pub(super) fn is_single_regex_atom(s: &str) -> bool {
+    pub(crate) fn is_single_regex_atom(s: &str) -> bool {
         if s.is_empty() {
             return false;
         }

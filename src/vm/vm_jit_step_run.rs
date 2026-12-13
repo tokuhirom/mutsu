@@ -50,6 +50,8 @@ pub(super) fn run_end(
         && batchable(&code.ops[j])
         && !starts_borrow_call(code, j)
         && !super::vm_push_s_lexfree::push_s_lexfree_shape(code, j)
+        // A `my $x := $y` statement keeps its own fused shim (#17874).
+        && !super::vm_jit_bind_decl_step::scalar_alias_bind_decl_at(code, j, end, &is_target)
     {
         j += 1;
     }

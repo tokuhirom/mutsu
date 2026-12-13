@@ -39,7 +39,6 @@
 //! again and goes on from there: the memo decides only which call does less
 //! work, never which routine answers.
 
-use super::vm_call_helpers::CallArgKinds;
 use super::*;
 use crate::runtime::dispatch_key;
 
@@ -53,10 +52,11 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
         arity: u32,
-        arg_kinds: CallArgKinds,
-        arg_sources_idx: Option<u32>,
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Option<Result<(), RuntimeError>> {
+        let arg_sources_idx = site.arg_sources_idx;
+        let arg_kinds = site.arg_kinds;
         let generation = self.registry_write_generation();
         let sites = code.constants.len();
         let route = code
@@ -139,6 +139,7 @@ impl Interpreter {
                     None,
                     compiled_fns,
                     None,
+                    site,
                 )
             }
         };

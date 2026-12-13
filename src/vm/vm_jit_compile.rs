@@ -368,6 +368,21 @@ fn build_in(
         if dump.on() {
             b.set_srcloc(cranelift_codegen::ir::SourceLoc::new(i as u32));
         }
+        if super::vm_jit_bind_decl_step::scalar_alias_bind_decl_at(code, i, end, |t| {
+            block_at.contains_key(&t)
+        }) {
+            // A whole `my $x := $y` statement, as one shim (#17874).
+            let opidx = b.ins().iconst(types::I32, i as i64);
+            let status = call_helper(
+                &mut b,
+                sigs.s_call,
+                super::vm_jit_bind_decl_step::scalar_alias_bind_decl as *const () as usize,
+                &[interp, codep, opidx, fnsp],
+            )?;
+            check_status(&mut b, status);
+            run_until = i + super::vm_jit_bind_decl_step::SCALAR_ALIAS_BIND_DECL_LEN;
+            continue;
+        }
         if batch_runs {
             let j = super::vm_jit_step_run::run_end(code, i, end, |t| block_at.contains_key(&t));
             if j >= i + 2 {

@@ -62,7 +62,7 @@ src/parser/primary/misc/hash.rs                                 1
 src/parser/primary/misc/lambda.rs                               2
 src/parser/primary/mod.rs                                       1
 src/parser/primary/number.rs                                   10
-src/parser/primary/regex/adverbs.rs                             4
+src/parser/primary/regex/adverbs.rs                             3
 src/parser/primary/regex/lit.rs                                 1
 src/parser/primary/regex/subst_source.rs                        1
 src/parser/primary/string/helpers.rs                            1
@@ -383,6 +383,8 @@ src/regex_named_lookup.rs                                       1
 src/regex_syntax/build.rs                                       1
 src/regex_syntax/host.rs                                        1
 src/regex_syntax/mod.rs                                         1
+src/regex_syntax/parse/mod.rs                                   1
+src/regex_syntax/parse/regex_parse.rs                           1
 src/regex_syntax/parse_state.rs                                 1
 src/regex_syntax/types.rs                                       5
 src/regex_syntax/value_keyed.rs                                 3

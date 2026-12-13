@@ -54,6 +54,9 @@ pub(crate) trait RegexParseHost {
     fn regex_routine_as_regex_value(&self, value: Value) -> Value;
     /// Whether `use MONKEY-SEE-NO-EVAL` is in effect.
     fn monkey_see_no_eval(&self) -> bool;
+    /// The error a `<$var>` assertion over an undefined `value` dies with
+    /// (no `INTERPOLATE_ASSERTION` candidate); `None` for a defined one.
+    fn interpolate_assertion_undefined_error(&self, value: &Value) -> Option<RuntimeError>;
     /// The error for an undeclared variable `pattern` names, if any.
     fn check_undeclared_vars_in_pattern(&self, pattern: &str) -> Option<RuntimeError>;
 }

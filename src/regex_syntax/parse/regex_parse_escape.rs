@@ -10,7 +10,7 @@
 /// in `radix`: the codepoints, or `None` when the body is empty or a part is
 /// not a number of that radix / not a codepoint.
 // Cost: O(k), k = length of the bracketed body.
-pub(super) fn bracketed_codepoints(
+pub(crate) fn bracketed_codepoints(
     chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
     radix: u32,
 ) -> Option<Vec<char>> {
@@ -42,7 +42,7 @@ pub(super) fn bracketed_codepoints(
 /// `"á" ~~ /:m \x[E1]/` matches): the group is a mark-exact level
 /// ([`mark_exact_level`], #18847).
 // Cost: O(1).
-pub(super) fn codepoint_escape_atom(
+pub(crate) fn codepoint_escape_atom(
     atom: super::RegexAtom,
     ignore_case: bool,
     ignore_mark: bool,
@@ -68,7 +68,7 @@ pub(super) fn codepoint_escape_atom(
 /// changed syntax fresh derived slots so it cannot reuse a compiled program
 /// from a pattern without the mark-exact level.
 // Cost: O(1).
-pub(super) fn mark_exact_level(mut pattern: super::RegexPattern) -> super::RegexPattern {
+pub(crate) fn mark_exact_level(mut pattern: super::RegexPattern) -> super::RegexPattern {
     pattern.exact_mark = true;
     pattern.derived = Default::default();
     pattern

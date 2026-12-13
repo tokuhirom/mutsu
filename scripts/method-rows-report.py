@@ -16,6 +16,7 @@ this report shows zero arms for their owners (ADR §10.3 rule 6).
     scripts/method-rows-report.py                 # arms + rows (runs the unit-test dump)
     scripts/method-rows-report.py --arms          # only the cascade arms (no build)
     scripts/method-rows-report.py --arms --list   # ... and every arm that names a built-in method
+    scripts/method-rows-report.py --arms --list-all   # ... plus the look-alike arms (argument keys, type names)
     scripts/method-rows-report.py --rows-from F   # reuse a saved dump instead of running cargo
     scripts/method-rows-report.py --dump-rows     # print the raw `ROW` lines and exit
     scripts/method-rows-report.py --inventory collections,"quant hashes"   # a slice's inventory
@@ -92,23 +93,65 @@ def method_names():
     return names
 
 
-def report_method_arms(list_them):
-    """The arms that name a built-in method: what the campaign still has to move."""
+MATCH_HEAD = re.compile(r"\bmatch\s+(.+?)\s*\{\s*$")
+MATCHES_HEAD = re.compile(r"\bmatches!\(\s*(.*)$")
+# A method-name scrutinee: `match method {`, `matches!(method_name, ...)`.
+METHOD_SCRUTINEE = re.compile(r"^&?\*?method(?:_name|_str)?\b")
+
+
+def scrutinee_of(lines, number):
+    """The expression the arm on line `number` is matched against: the nearest
+    enclosing `match EXPR {` or `matches!(EXPR, ...)` above it (less indented),
+    or None when there is none within 40 lines."""
+    indent = len(lines[number - 1]) - len(lines[number - 1].lstrip())
+    for j in range(number - 2, max(-1, number - 41), -1):
+        line = lines[j]
+        if not line.strip() or len(line) - len(line.lstrip()) >= indent:
+            continue
+        head = MATCH_HEAD.search(line)
+        if head:
+            return head.group(1)
+        head = MATCHES_HEAD.search(line)
+        if head:
+            rest = head.group(1).strip() or lines[j + 1].strip()
+            return rest.split(",")[0].strip()
+    return None
+
+
+def report_method_arms(list_them, list_all=False):
+    """The arms that name a built-in method: what the campaign still has to move.
+
+    An arm counts only when it is matched against a method name (`match method`,
+    `matches!(method, ...)`). An arm that shares a name with a method but tests a
+    named-argument key (`:ss`, `:squash`), a type name (`Set | SetHash`) or an
+    adverb is not a dispatch arm; `--list-all` shows those with their scrutinee."""
     known = method_names()
-    print("\n== Arms naming a built-in method (the rest are argument keys, type and encoding names) ==")
-    total = 0
+    print("\n== Arms naming a built-in method, matched against a method name ==")
+    total = skipped = 0
     for layer, patterns in LAYERS:
         files = sorted({f for p in patterns for f in glob.glob(os.path.join(ROOT, p), recursive=True)})
         count = 0
         for path in files:
+            lines = None
             for number, names in arms_in(path, with_lines=True):
-                if any(name in known for name in names):
+                if not any(name in known for name in names):
+                    continue
+                if lines is None:
+                    with open(path, encoding="utf-8") as handle:
+                        lines = handle.read().split("\n")
+                scrutinee = scrutinee_of(lines, number)
+                where = f"  {os.path.relpath(path, ROOT)}:{number}: {' | '.join(names)}"
+                if scrutinee and METHOD_SCRUTINEE.match(scrutinee):
                     count += 1
-                    if list_them:
-                        print(f"  {os.path.relpath(path, ROOT)}:{number}: {' | '.join(names)}")
+                    if list_them or list_all:
+                        print(where)
+                else:
+                    skipped += 1
+                    if list_all:
+                        print(f"{where}  (not a method name: matched against {scrutinee})")
         total += count
         print(f"{layer}: {count}")
-    print(f"total: {total}")
+    print(f"total: {total} ({skipped} arms sharing a method's name match something else)")
 
 
 def report_arms():
@@ -239,6 +282,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--arms", action="store_true", help="only the cascade arms (no build)")
     parser.add_argument("--list", action="store_true", help="with --arms: list the arms naming a built-in method")
+    parser.add_argument(
+        "--list-all",
+        action="store_true",
+        help="with --arms: also list the arms that share a method's name but match something else",
+    )
     parser.add_argument("--rows-from", metavar="FILE", help="read the row dump from FILE instead of running cargo")
     parser.add_argument("--dump-rows", action="store_true", help="print the raw row dump and exit")
     parser.add_argument("--inventory", metavar="OWNERS", help="a slice's inventory: the unregistered rows of these owners or groups")
@@ -250,7 +298,7 @@ def main():
         report_rows(args)
         return
     report_arms()
-    report_method_arms(args.list)
+    report_method_arms(args.list, args.list_all)
     if not args.arms:
         report_rows(args)
 

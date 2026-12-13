@@ -1,7 +1,7 @@
 use super::regex_parse::*;
 use super::regex_parse_charclass_alts::CharClassAltTally;
-use super::*;
 use super::regex_parser::RegexParser;
+use super::*;
 use unicode_normalization::UnicodeNormalization;
 
 thread_local! {
@@ -28,14 +28,14 @@ enum TokenClassFold {
 }
 
 impl RegexParser<'_> {
-    pub(super) fn parse_raku_char_class(&self, inner: &str, negated: bool) -> Option<CharClass> {
+    pub(crate) fn parse_raku_char_class(&self, inner: &str, negated: bool) -> Option<CharClass> {
         self.parse_raku_char_class_tallied(inner, negated, &mut CharClassAltTally::default())
     }
 
     /// [`RegexParser::parse_raku_char_class`], also recording in `tally` how
     /// many alternatives Rakudo would compile the enumeration into (see
     /// `regex_parse_charclass_alts`).
-    pub(super) fn parse_raku_char_class_tallied(
+    pub(crate) fn parse_raku_char_class_tallied(
         &self,
         inner: &str,
         negated: bool,
@@ -520,7 +520,7 @@ impl RegexParser<'_> {
     /// Parse bracket character class expressions like `[a..z]-[aeiou]` or `+[a..z]-[aeiou]-[y]`.
     /// These contain one or more `[...]` parts separated by `+` or `-` operators.
     /// Returns a simple `CharClass` for single parts, or `CompositeClass` for subtraction/union.
-    pub(super) fn parse_bracket_char_class(&self, input: &str) -> Option<RegexAtom> {
+    pub(crate) fn parse_bracket_char_class(&self, input: &str) -> Option<RegexAtom> {
         // Split input into parts: each part is (+/-) followed by [content]
         let mut positive_items: Vec<ClassItem> = Vec::new();
         let mut negative_items: Vec<ClassItem> = Vec::new();
@@ -612,7 +612,11 @@ impl RegexParser<'_> {
         }
 
         if let Some(prefix) = united {
-            return Some(Self::union_alternation(prefix, positive_items, negative_items));
+            return Some(Self::union_alternation(
+                prefix,
+                positive_items,
+                negative_items,
+            ));
         }
         if lead_negative && !positive_items.is_empty() && !lead_negative_items.is_empty() {
             return Some(Self::union_with_negated_lead(
@@ -874,7 +878,9 @@ impl RegexParser<'_> {
         crate::regex_syntax::plan_inputs::record(
             crate::regex_syntax::plan_inputs::PlanQuestion::TokenClassFold(
                 name.into(),
-                candidates.as_ref().map(|(_, c)| super::regex_plan_inputs::class_fold_digest(c)),
+                candidates
+                    .as_ref()
+                    .map(|(_, c)| super::regex_plan_replay::class_fold_digest(c)),
             ),
         );
         let (pkg, candidates) = candidates?;
@@ -973,7 +979,7 @@ impl RegexParser<'_> {
         }
     }
 
-    pub(super) fn is_builtin_char_class_name(name: &str) -> bool {
+    pub(crate) fn is_builtin_char_class_name(name: &str) -> bool {
         matches!(
             name,
             "alpha"
@@ -1041,7 +1047,7 @@ impl RegexParser<'_> {
 
     /// Parse combined character class like `+ xdigit - lower` or `+ :HexDigit - :Upper`.
     /// Also handles bracket classes: `+ [a..z] - [aeiou]`.
-    pub(super) fn parse_combined_class(
+    pub(crate) fn parse_combined_class(
         &self,
         input: &str,
         mode: RegexParseMode,
@@ -1233,7 +1239,11 @@ impl RegexParser<'_> {
         }
         if let Some(prefix) = united {
             if subrule_branches.is_empty() && inline_branches.is_empty() {
-                return Some(Self::union_alternation(prefix, positive_items, negative_items));
+                return Some(Self::union_alternation(
+                    prefix,
+                    positive_items,
+                    negative_items,
+                ));
             }
             // A grammar-token part after the fold: keep the folded prefix as
             // one more alternative of the subrule alternation below.
@@ -1362,27 +1372,29 @@ impl RegexParser<'_> {
         // Desugar an enumerated class carrying positive user-subrules into an
         // LTM alternation: `<-restricted +name-sep>` -> `[ <name-sep> | <-restricted> ]`.
         // The subrule branches are non-capturing (char classes never capture).
-        let make_pattern = |atom: RegexAtom| RegexPattern::from_syntax(RegexPatternSyntax {
-            tokens: vec![RegexToken {
-                atom,
-                quant: RegexQuant::One,
-                named_capture: None,
-                secondary_named_capture: None,
-                hash_capture: None,
-                force_list_capture: false,
-                ratchet: false,
-                frugal: false,
-                separator: None,
-                from_runtime_interpolation: false,
-                subrule_call_capture: false,
-                sym_literal_capture: false,
-            }],
-            anchor_start: false,
-            anchor_end: false,
-            ignore_case: false,
-            ignore_mark: false,
-            exact_mark: false,
-        });
+        let make_pattern = |atom: RegexAtom| {
+            RegexPattern::from_syntax(RegexPatternSyntax {
+                tokens: vec![RegexToken {
+                    atom,
+                    quant: RegexQuant::One,
+                    named_capture: None,
+                    secondary_named_capture: None,
+                    hash_capture: None,
+                    force_list_capture: false,
+                    ratchet: false,
+                    frugal: false,
+                    separator: None,
+                    from_runtime_interpolation: false,
+                    subrule_call_capture: false,
+                    sym_literal_capture: false,
+                }],
+                anchor_start: false,
+                anchor_end: false,
+                ignore_case: false,
+                ignore_mark: false,
+                exact_mark: false,
+            })
+        };
         // Prepend the subtraction guard (if any) to a branch pattern.
         let guard_pattern = |mut p: RegexPattern| {
             if let Some(guard) = &neg_guard {
@@ -1430,7 +1442,7 @@ impl RegexParser<'_> {
     /// [`Self::parse_combined_class`] although the expression ends in `]`
     /// (#20628).
     // Cost: O(n), n = bytes of `s`.
-    pub(super) fn bracket_class_parts_all_bracketed(s: &str) -> bool {
+    pub(crate) fn bracket_class_parts_all_bracketed(s: &str) -> bool {
         let mut remaining = s.trim();
         let mut first = true;
         while !remaining.is_empty() {
@@ -1450,12 +1462,13 @@ impl RegexParser<'_> {
             if bracket_end >= after_open.len() {
                 return true;
             }
-            remaining = Self::skip_charclass_whitespace_and_comments(&after_open[bracket_end + 1..]);
+            remaining =
+                Self::skip_charclass_whitespace_and_comments(&after_open[bracket_end + 1..]);
         }
         true
     }
 
-    pub(super) fn bracket_class_has_combination_tail(s: &str) -> bool {
+    pub(crate) fn bracket_class_has_combination_tail(s: &str) -> bool {
         let Some(after_open) = s.strip_prefix('[') else {
             return false;
         };
