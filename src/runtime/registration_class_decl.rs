@@ -260,6 +260,13 @@ impl Interpreter {
         // taken for an `is WC` pun and its stubs demand the class's own
         // methods (#21442).
         let does_parents: Vec<String> = does_parents.iter().map(resolve_header_parent).collect();
+        // A stub's `does` roles wait for the real declaration (#21790): a role
+        // may itself still be a stub there, and the real `class C { }`, which
+        // names no role, still does them. A role with pre-evaluated bracket
+        // arguments keeps composing at the stub.
+        let (parents, does_parents, parent_pre_args) =
+            self.carry_stub_class_does(name, is_stub_body, parents, does_parents, parent_pre_args);
+        let parent_pre_args = parent_pre_args.as_ref();
         // A declared class (not an `augment`) that shadows a built-in type's
         // name and names no parent class is an ordinary class: it inherits
         // from `Any`, not from the built-in's own parent, which the catalog
@@ -611,5 +618,93 @@ impl Interpreter {
             self.install_class_exporthow(name, &final_parents)?;
         }
         Ok(deferred_custom_traits)
+    }
+}
+
+/// A class's header parents, its `does` roles, and the bracket arguments
+/// aligned with the parents.
+type CarriedParents<'a> = (
+    Vec<String>,
+    Vec<String>,
+    std::borrow::Cow<'a, [Option<&'a [crate::opcode::DeclTraitArg]>]>,
+);
+
+impl Interpreter {
+    /// Hold a class stub's `does` roles until the real declaration, and give
+    /// them back to it (#21790). rakudo only adds a stub's roles to the type;
+    /// they compose with the real body.
+    // Cost: O(p * d), p = the parents, d = the `does` roles; no allocation
+    // for a class that is not and has not been a stub with roles.
+    fn carry_stub_class_does<'a>(
+        &mut self,
+        name: &str,
+        is_stub_body: bool,
+        parents: Vec<String>,
+        does_parents: Vec<String>,
+        parent_pre_args: &'a [Option<&'a [crate::opcode::DeclTraitArg]>],
+    ) -> CarriedParents<'a> {
+        use std::borrow::Cow;
+        let aligned = parent_pre_args.len() == parents.len();
+        if is_stub_body {
+            if does_parents.is_empty() {
+                return (parents, does_parents, Cow::Borrowed(parent_pre_args));
+            }
+            let deferred = |i: usize, p: &String| {
+                does_parents.contains(p) && !(aligned && parent_pre_args[i].is_some())
+            };
+            let held: Vec<String> = parents
+                .iter()
+                .enumerate()
+                .filter(|(i, p)| deferred(*i, p))
+                .map(|(_, p)| p.clone())
+                .collect();
+            if held.is_empty() {
+                return (parents, does_parents, Cow::Borrowed(parent_pre_args));
+            }
+            let pre_args: Vec<_> = if aligned {
+                parent_pre_args
+                    .iter()
+                    .zip(&parents)
+                    .enumerate()
+                    .filter(|(i, (_, p))| !deferred(*i, p))
+                    .map(|(_, (a, _))| *a)
+                    .collect()
+            } else {
+                parent_pre_args.to_vec()
+            };
+            let kept_parents: Vec<String> = parents
+                .iter()
+                .filter(|p| !held.contains(p))
+                .cloned()
+                .collect();
+            let kept_does: Vec<String> = does_parents
+                .iter()
+                .filter(|p| !held.contains(p))
+                .cloned()
+                .collect();
+            self.registry_mut()
+                .stub_class_pending_does
+                .insert(name.to_string(), held);
+            return (kept_parents, kept_does, Cow::Owned(pre_args));
+        }
+        // Kept, not taken: a hoisted shell and the real body both register.
+        let Some(pending) = self.registry().stub_class_pending_does.get(name).cloned() else {
+            return (parents, does_parents, Cow::Borrowed(parent_pre_args));
+        };
+        let (mut parents, mut does_parents) = (parents, does_parents);
+        let mut pre_args = parent_pre_args.to_vec();
+        for role in pending {
+            if does_parents.contains(&role) {
+                continue;
+            }
+            if !parents.contains(&role) {
+                parents.push(role.clone());
+                if aligned {
+                    pre_args.push(None);
+                }
+            }
+            does_parents.push(role);
+        }
+        (parents, does_parents, Cow::Owned(pre_args))
     }
 }

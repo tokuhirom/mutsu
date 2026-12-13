@@ -966,7 +966,7 @@ impl Interpreter {
         }
         // A recorded argument-less `.?name` miss (#17987). Only while no
         // accessor-ref marker is pending: this dispatch would consume it.
-        if !self.accessor_ref_pending
+        if !self.accessor_ref().get()
             && self.try_maybe_call_miss_lane(code, name.sym, arity, modifier_idx)
         {
             return Ok(());
@@ -1038,7 +1038,7 @@ impl Interpreter {
         let _region = crate::profile::enter(crate::profile::Region::MethodDispatch);
         // Consume (and unconditionally clear) the accessor-ref marker: it is
         // emitted immediately before this opcode and scoped to this one dispatch.
-        let want_ref = std::mem::take(&mut self.accessor_ref_pending);
+        let want_ref = self.accessor_ref().take();
         let decoded_sources = self.decode_arg_sources(code, arg_sources_idx);
         let method_raw = name.raw;
         let modifier = modifier_idx.map(|idx| Self::const_str(code, idx));
