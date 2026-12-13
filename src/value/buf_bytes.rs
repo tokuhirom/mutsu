@@ -42,6 +42,8 @@ impl BufBytes {
     /// everything past the live bytes up to the allocation's end. A pointer
     /// handed to C may then be read or written past `len` up to `cap` bytes
     /// without touching uninitialised memory (MoarVM's CArray slack).
+    // Cost: O(c), c = the allocation's capacity in bytes.
+    #[cfg(feature = "libffi")]
     pub(crate) fn reserve_zeroed_slack(&mut self, cap: usize) {
         let live = self.vec.len() - self.head;
         if self.capacity() < cap {
