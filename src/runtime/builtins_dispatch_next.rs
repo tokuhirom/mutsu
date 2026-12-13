@@ -558,7 +558,17 @@ impl Interpreter {
         let mro = self.class_mro(&name);
         mro.iter()
             .skip(1)
-            .any(|c| *c == crate::sym!("Range") || *c == crate::sym!("Pair") || *c == crate::sym!("Seq"))
+            .any(|c| {
+                *c == crate::sym!("Range")
+                    || *c == crate::sym!("Pair")
+                    || *c == crate::sym!("Seq")
+                    // A QuantHash's `new` takes its elements positionally
+                    // (Clifford's `class MultiVector is Mix` `callwith`s it).
+                    || matches!(
+                        c.as_str(),
+                        "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
+                    )
+            })
             || crate::runtime::methods_object_dispatch_new::default_new_accepts_positionals(
                 mro.get(1..).unwrap_or_default(),
             )
