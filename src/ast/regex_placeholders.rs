@@ -98,7 +98,9 @@ pub(crate) fn regex_source_placeholders(src: &str) -> RegexPlaceholders {
                     || !i
                         .checked_sub(1)
                         .and_then(|p| chars.get(p))
-                        .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | ')' | ']' | '}' | '>' | '.'));
+                        .is_some_and(|c| {
+                            c.is_alphanumeric() || matches!(c, '_' | ')' | ']' | '}' | '>' | '.')
+                        });
                 braces.push(is_block);
                 depth += 1;
                 block_depth += usize::from(is_block);
