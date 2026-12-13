@@ -316,6 +316,8 @@ pub(super) const METAMODEL_ROLE_PRELUDE: &[(&str, &str)] = &[
         r#"
 role GLOBAL::Metamodel::Naming {
     has $!name;
+    has $!shortname;
+    has $!locking;
     method name(Mu $obj) { $!name // '' }
     method set_name(Mu $obj, $new_name) { $!name = $new_name }
 }
@@ -365,20 +367,26 @@ role GLOBAL::Metamodel::Mixins {
 "#,
     ),
     // `MultipleInheritance`'s `hidden` flag (`add_parent`, `parents` and the rest
-    // are the native HOW's).
+    // are the native HOW's). The roles below declare rakudo's private
+    // attributes (measured: `class H does Metamodel::X {}; H.^attributes`), so
+    // a metaclass built from the roles that reads or binds them directly
+    // compiles (Inline::Perl5::ClassHOW binds `@!parents` and `@!hides`,
+    // #21795). rakudo's NQP `@!hides` is null until bound, so `hides` of a
+    // fresh HOW answers `Mu`.
     (
         "MultipleInheritance",
         r#"
 role GLOBAL::Metamodel::MultipleInheritance {
+    has @!parents;
+    has @!hides;
+    has %!hides_ids;
     has $!hidden;
-    has Mu $!hides;
     has @!excluded;
     method set_hidden(Mu $obj?) { $!hidden = 1 }
     method hidden(Mu $obj?) { $!hidden ?? 1 !! 0 }
-    method hides(Mu $obj?) { $!hides }
+    method hides(Mu $obj?) { @!hides ?? @!hides !! Mu }
     method hides_parent(Mu $obj, Mu $parent) {
-        return 0 unless $!hides.defined;
-        for @$!hides -> $h { return 1 if $h === $parent }
+        for @!hides -> $h { return 1 if $h === $parent }
         0
     }
     method exclude_parent(Mu $parent) { @!excluded.push($parent); Nil }
@@ -393,8 +401,28 @@ role GLOBAL::Metamodel::MultipleInheritance {
     // shadow.
     ("MROBasedMethodDispatch", "role GLOBAL::Metamodel::MROBasedMethodDispatch { }\n"),
     ("RoleContainer", "role GLOBAL::Metamodel::RoleContainer { }\n"),
-    ("AttributeContainer", "role GLOBAL::Metamodel::AttributeContainer { }\n"),
+    (
+        "AttributeContainer",
+        "role GLOBAL::Metamodel::AttributeContainer { has @!attributes; has %!attribute_lookup; has $!attr_rw_by_default; }\n",
+    ),
     ("MethodContainer", "role GLOBAL::Metamodel::MethodContainer { }\n"),
+    // The same for the MRO computation, the build plan, multi-method
+    // incorporation and REPR composition: the native HOW does them. A
+    // metaclass written from rakudo's roles names them all in its `does`
+    // list (Inline::Perl5::ClassHOW, #21795).
+    ("C3MRO", "role GLOBAL::Metamodel::C3MRO { has $!mro; }\n"),
+    (
+        "BUILDPLAN",
+        "role GLOBAL::Metamodel::BUILDPLAN { has @!BUILDALLPLAN; has @!BUILDPLAN; }\n",
+    ),
+    (
+        "MultiMethodContainer",
+        "role GLOBAL::Metamodel::MultiMethodContainer { has @!multi_methods_to_incorporate; has %!multi_candidate_names; }\n",
+    ),
+    (
+        "REPRComposeProtocol",
+        "role GLOBAL::Metamodel::REPRComposeProtocol { has $!composed_repr; }\n",
+    ),
 ];
 
 /// Builtin `X::Wrapper` role (Rakudo core since ~2023.10; see

@@ -30,6 +30,7 @@ pub mod doc_mode;
 pub(crate) mod env;
 pub(crate) mod env_capture_view;
 pub(crate) mod env_dyn_base;
+pub(crate) mod env_key_names;
 pub(crate) mod env_tier;
 pub mod error_render;
 pub(crate) mod exit_handover;
@@ -99,6 +100,7 @@ pub(crate) mod slang_replay;
 pub(crate) mod source_comments;
 pub(crate) mod source_excerpt;
 pub(crate) mod spec_gate;
+pub(crate) mod stack_budget;
 mod state_scope;
 pub(crate) mod static_code_info;
 pub(crate) mod static_str;
@@ -153,7 +155,7 @@ pub fn arm_stack_guard(stack_size: usize) {
 /// out the heap and thread stacks (ADR-0123 §5). A no-op without a limit.
 /// Call once at startup, before any interpreter thread is spawned.
 pub fn cap_malloc_arenas() {
-    runtime::stack_budget::cap_malloc_arenas();
+    stack_budget::cap_malloc_arenas();
 }
 
 /// Configure the Raku-level profiler from the command line (ADR-0106 D8).

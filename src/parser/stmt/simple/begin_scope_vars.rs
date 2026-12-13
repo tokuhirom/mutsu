@@ -268,7 +268,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for Declared<'_> {
 fn literal_term_constant(stmt: &Stmt) -> Option<&Value> {
     match stmt {
         Stmt::VarDecl {
-            constant: Some(crate::ast::ConstantSigil::Term),
+            constant: Some(crate::ast::ConstantSigil::Term | crate::ast::ConstantSigil::Code),
             expr: crate::ast::Expr::Literal(value),
             type_constraint: None,
             is_export: false,

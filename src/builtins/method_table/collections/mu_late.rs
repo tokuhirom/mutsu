@@ -134,6 +134,12 @@ fn does_type(i: &mut Interpreter, t: &Value, arg: &Value) -> bool {
     if let Some(does) = i.mixin_does(t, arg) {
         return does.truthy();
     }
+    // A curried role with VALUE arguments (`R['team']`) has no type name that
+    // carries them (`R[Str]`): ask the curried-role type check, which compares
+    // the arguments the receiver's class composed (#21979).
+    if matches!(arg.view(), ValueView::ParametricRole { .. }) && i.smart_match(t, arg) {
+        return true;
+    }
     let args = std::slice::from_ref(arg);
     let type_name = match args[0].view() {
         ValueView::Package(name) => name.resolve(),

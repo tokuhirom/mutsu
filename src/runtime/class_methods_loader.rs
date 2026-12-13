@@ -6,6 +6,11 @@
 use super::*;
 use crate::value::value_buf::with_buf_bytes;
 
+/// Marks a `CompUnit::Handle` over a unit `CompUnit::Loader.load-source` ran
+/// in this interpreter: its packages and routines are registered already, so
+/// a repository's `need` answering a `CompUnit` over it has loaded the module.
+pub(crate) const LOADED_SOURCE_HANDLE_ATTR: &str = "__mutsu_loaded_source";
+
 impl Interpreter {
     /// `Rakudo::Internals.REGISTER-DYNAMIC: '$*name', { ... }` installs a
     /// default for a process dynamic variable by running the initializer
@@ -67,8 +72,9 @@ impl Interpreter {
     }
 
     /// `CompUnit::Loader.load-source($buf)`: run the source in this
-    /// interpreter and answer a `CompUnit::Handle`.
-    // TODO: compile to bytecode -- this uses the interpreter's EVAL
+    /// interpreter, as an `EVAL` unit of its own, and answer a
+    /// `CompUnit::Handle` marked as a unit that has run here
+    /// ([`LOADED_SOURCE_HANDLE_ATTR`]).
     // Cost: the source's compile and run.
     pub(crate) fn compunit_load_source(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let code_str = match args.first() {
@@ -87,7 +93,17 @@ impl Interpreter {
             },
             None => String::new(),
         };
-        let _ = self.eval_eval_string(&code_str);
+        // A compunit of its own: compiled in GLOBAL, not in the package of the
+        // routine that called the loader (a repository's `need` method), and
+        // its routines outlive the scope of that call, as a loaded module's
+        // do (`isolated_eval_unit`).
+        let saved_standalone = std::mem::replace(&mut self.module.standalone_eval_unit, true);
+        let saved_package = self.current_package_sym();
+        self.set_current_package_sym(crate::symbol::Symbol::intern("GLOBAL"));
+        let result = self.eval_eval_string(&code_str);
+        self.set_current_package_sym(saved_package);
+        self.module.standalone_eval_unit = saved_standalone;
+        result?;
         let mut unit_hash = ValueMap::default();
         unit_hash.insert(
             "$?PACKAGE".to_string(),
@@ -95,6 +111,7 @@ impl Interpreter {
         );
         let mut handle_attrs = ValueMap::default();
         handle_attrs.insert("unit".to_string(), Value::hash(unit_hash));
+        handle_attrs.insert(LOADED_SOURCE_HANDLE_ATTR.to_string(), Value::TRUE);
         Ok(Value::make_instance(
             crate::symbol::Symbol::intern("CompUnit::Handle"),
             handle_attrs,

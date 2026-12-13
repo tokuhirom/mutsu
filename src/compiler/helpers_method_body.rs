@@ -442,7 +442,7 @@ impl Compiler {
     /// Whether any parameter of `param_defs`, at any sub-signature depth, has a
     /// default or a `where` constraint.
     // Cost: O(p), p = parameters at every depth.
-    fn has_decl_time_param_exprs(param_defs: &[crate::ast::ParamDef]) -> bool {
+    pub(crate) fn has_decl_time_param_exprs(param_defs: &[crate::ast::ParamDef]) -> bool {
         param_defs.iter().any(|pd| {
             pd.default.is_some()
                 || pd.where_constraint.is_some()

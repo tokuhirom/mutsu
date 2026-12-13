@@ -115,7 +115,7 @@ impl Interpreter {
         // its class. Candidate matching evaluates `where` constraints before
         // the method call installs its bytecode environment, so make the
         // captured lexical scope available here as well.
-        if let Some(captured) = &def.captured_env {
+        if let Some(captured) = &def.capture_env() {
             let authoritative = captured.contains_key_sym(crate::symbol::Symbol::intern(
                 "__mutsu_declared_method_capture",
             ));

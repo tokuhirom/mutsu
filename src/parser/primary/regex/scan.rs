@@ -276,6 +276,14 @@ fn skip_interp_block(chars: &mut std::str::CharIndices<'_>) -> Option<()> {
             prev_sig = Some(ch);
         }
         match ch {
+            // `q["]`, `qq{…}`: a quote whose text is literal (#21791).
+            'q' | 'Q'
+                if !before.is_some_and(crate::regex_code_nested::continues_name)
+                    && skip_q_construct(chars, ch, &mut seen) =>
+            {
+                prev_sig = seen.last().copied();
+                prev = prev_sig;
+            }
             '{' => brace_depth += 1,
             '}' => {
                 brace_depth -= 1;
@@ -321,6 +329,39 @@ fn skip_interp_block(chars: &mut std::str::CharIndices<'_>) -> Option<()> {
         }
     }
     None
+}
+
+/// Having read the `q`/`Q` at `first`, skip the rest of a quote with a
+/// bracketing delimiter (`q["]`, `qq:x{…}`) and return `true`; leave `chars`
+/// untouched and return `false` when no such quote starts here. The skipped
+/// characters are appended to `seen`. The same recognizer as
+/// [`crate::regex_code_nested::q_construct_end`].
+// Cost: O(n), n = quoted source length.
+fn skip_q_construct(
+    chars: &mut std::str::CharIndices<'_>,
+    first: char,
+    seen: &mut Vec<char>,
+) -> bool {
+    let rest = chars.as_str();
+    // The prefix (`q`, `qq`, `qw`, adverbs) is short: look at a bounded window
+    // first, so a plain `q` in a name costs O(1).
+    let probe: Vec<char> = std::iter::once(first)
+        .chain(rest.chars().take(32))
+        .collect();
+    let Some(prefix_end) = crate::regex_code_nested::q_construct_open(&probe, 0) else {
+        return false;
+    };
+    let src: Vec<char> = std::iter::once(first).chain(rest.chars()).collect();
+    let Some(end) = crate::regex_code_nested::q_construct_end(&src, 0) else {
+        return false;
+    };
+    debug_assert!(prefix_end < end);
+    for _ in 1..end {
+        if let Some((_, c)) = chars.next() {
+            seen.push(c);
+        }
+    }
+    true
 }
 
 /// Like `scan_to_delim` but for the *pattern* half of a substitution
@@ -504,6 +545,7 @@ fn starts_char_class(rest: &str) -> bool {
         || rest.starts_with("-[")
         || rest.starts_with("+[")
         || rest.starts_with("![")
+        || rest.starts_with("?[")
 }
 
 /// Skip a slash-delimited regex inside Main-slang code. Character classes

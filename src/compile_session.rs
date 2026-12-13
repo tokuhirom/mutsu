@@ -134,6 +134,17 @@ pub(crate) fn content_parse_session_id(unit_key: u64, occurrence: u32) -> u64 {
     content_session_id(unit_key ^ 0x7061_7273_655f_6964, occurrence)
 }
 
+/// The content-addressed session of a module's shared-body *capture* compile
+/// (`Interpreter::capture_module_compiled_fns`): salted like
+/// [`content_parse_session_id`], so its values never coincide with the
+/// mainline compile's. That compile runs first and fills the parameter chunk
+/// slots the mainline compile then reuses, so what it mints ends up in the
+/// cached compile and must mean the same in every process (#21821).
+// Cost: O(1).
+pub(crate) fn content_capture_session_id(unit_key: u64, occurrence: u32) -> u64 {
+    content_session_id(unit_key ^ 0x6361_7074_7572_6573, occurrence)
+}
+
 /// Whether the innermost open session is content-addressed: a value minted
 /// now ends up in a cacheable compile.
 // Cost: O(1).

@@ -491,7 +491,7 @@ impl Interpreter {
     /// one dispatches.
     ///
     /// Cost: O(d), d = `::` segments of the current package.
-    fn trait_handler_packages(&mut self, name: &str) -> Vec<String> {
+    pub(super) fn trait_handler_packages(&mut self, name: &str) -> Vec<String> {
         let base_keys = self.fn_keys_for_base(name);
         let current = self.current_package();
         let mut found: Vec<String> = Vec::new();

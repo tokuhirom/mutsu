@@ -103,7 +103,7 @@ static SLOT_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// A fresh slot name. Inside a module load that may be precompiled the number
 /// comes from the load's content-addressed session, so the name is the same
 /// in every process and the cached bytecode that refers to it stays valid.
-fn next_slot(prefix: &str) -> String {
+pub(super) fn next_slot(prefix: &str) -> String {
     let n = crate::anon_names::next_id(crate::anon_names::AnonKind::BeginSlot, &SLOT_COUNTER);
     format!("{prefix}{n}")
 }
@@ -563,6 +563,20 @@ impl Walker<'_> {
             BindingKind::Local { static_decl, .. }
                 if matches!(&**static_decl, Stmt::VarDecl { is_state: true, .. })
         );
+        // A scalar whose only trait is a literal `is default` binds its cell
+        // in the lifted body like a plain one: the cell is declared with the
+        // trait, so the container keeps its default, and a closure the body
+        // makes (or a parse-time `BEGIN`'s replay hands over) is the cell's
+        // (#21771). An `@`/`%` one does not split (`split_var_decl`).
+        let default_only = matches!(
+            &self.frames[frame].bindings[binding].kind,
+            BindingKind::Local { static_decl, lifted_traits: false, .. }
+                if matches!(&**static_decl, Stmt::VarDecl { custom_traits, .. }
+                    if custom_traits
+                        .iter()
+                        .filter(|(t, _)| !t.starts_with("__"))
+                        .all(|(t, arg)| crate::runtime::phasers::is_literal_default_trait(t, arg.as_ref())))
+        );
         let bind = !untyped && !has_trait && !is_state && matches!(sigil_of(&name), "@" | "%");
         // A scalar whose only traits are user traits the prologue applies
         // binds its cell as well: the handler's `Variable.var` is then the
@@ -582,7 +596,7 @@ impl Walker<'_> {
         let body_bind = !untyped
             && match sigil_of(&name) {
                 "@" | "%" => !has_trait,
-                "" => !has_trait || user_traits_only,
+                "" => !has_trait || user_traits_only || default_only,
                 _ => false,
             };
         let BindingKind::Local {
@@ -611,6 +625,15 @@ impl Walker<'_> {
                 // so each entry's container keeps the role (#21607).
                 let mut head = if aggregate_user_traits {
                     clone_decl_from_cell(static_decl, &cell_name)
+                } else if lazy && matches!(sigil_of(&name), "@" | "%") {
+                    // A lazy `@`/`%` starts each entry with a fresh container
+                    // of its type; its first touch may bind the cell
+                    // (ADR-21236 amendment 2).
+                    let mut fresh = (**static_decl).clone();
+                    if let Stmt::VarDecl { marks, .. } = &mut fresh {
+                        marks.begin_static = true;
+                    }
+                    fresh
                 } else {
                     decl_from_cell(static_decl, &cell_name, bind)
                 };
