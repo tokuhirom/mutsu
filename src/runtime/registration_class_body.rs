@@ -17,7 +17,8 @@ use crate::symbol::Symbol;
 /// (Attribute::Lazy's simpler mechanism: `$attr does Builder[$block]`, with
 /// no `.HOW` involved — `Attribute` has a native no-op `compose(Mu $package)`
 /// every attribute's own mixed-in override polymorphically replaces).
-pub(super) enum PendingAttrCompose {
+#[derive(Clone)]
+pub(crate) enum PendingAttrCompose {
     How(String),
     Attribute(String, String),
 }
@@ -70,6 +71,10 @@ pub(super) struct ClassBodyCx<'a> {
     /// only the body's per-entry statements run, and nothing is registered
     /// or written back to the class.
     pub(super) per_entry: bool,
+    /// The in-place registration of a nested declaration whose compile-time
+    /// shell already ran the attribute traits it could (#21944): see
+    /// `Registry::nested_shell_attr_traits`.
+    pub(super) traits_ran_in_shell: bool,
 }
 
 impl ClassBodyCx<'_> {
@@ -153,6 +158,7 @@ impl Interpreter {
         body_plan: &[crate::opcode::ClassBodyOp],
         is_hoisted_shell: super::registration_class::HoistedShell,
         per_entry: bool,
+        traits_ran_in_shell: bool,
     ) -> Result<ClassDef, RuntimeError> {
         let saved_package = self.current_package();
         let saved_env = self.env.clone();
@@ -210,6 +216,7 @@ impl Interpreter {
             pending_attr_composes: Vec::new(),
             type_aliases: body_type_aliases(body_plan),
             per_entry,
+            traits_ran_in_shell,
         };
         // Snapshotted BEFORE the hoist pre-pass below, so the per-op
         // `class_subs` tail-probe (search "Check if any new functions were

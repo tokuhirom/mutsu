@@ -285,6 +285,7 @@ impl Interpreter {
             modifiers.body_plan,
             modifiers.is_hoisted_shell,
             true,
+            modifiers.traits_ran_in_shell,
         )?;
         Ok(())
     }
