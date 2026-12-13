@@ -229,6 +229,14 @@ impl Interpreter {
         if cc.lexical_routine(cc.const_sym(name_idx)).is_some() {
             return None;
         }
+        // A deferred registration has no body to walk yet (ADR-21203): its
+        // callees cannot be told without registering it, which this `&self`
+        // analysis cannot do.
+        if self.routines().functions.has_pending_base(crate::symbol::Symbol::intern(
+            crate::runtime::dispatch_resolve::function_key_base_name(name),
+        )) {
+            return None;
+        }
         let candidates = self.resolve_all_multi_candidates(name);
         if !candidates.is_empty() {
             return candidates

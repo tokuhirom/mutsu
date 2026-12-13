@@ -67,6 +67,7 @@ impl Interpreter {
         if current.has_pending() && functions.would_carry_pending_from(&current) {
             crate::runtime::cow_table_mut(functions).carry_pending_from(&current);
         }
+        self.reinstate_materialized_aliases(functions, &current);
         if self.module.world.module_registered_functions.read().is_empty() {
             return;
         }
@@ -88,13 +89,30 @@ impl Interpreter {
             return;
         }
         let mut missing: Vec<(Symbol, std::sync::Arc<FunctionDef>)> = Vec::new();
+        // Base names the snapshot still has deferred but the scope being left
+        // registered (ADR-21203): the registration is module-owned and
+        // survives, so the snapshot's pending entries for it go.
+        let mut revived: Vec<Symbol> = Vec::new();
         // Built on first need only: a key is missing from `functions` just
         // after a scope that loaded a module exits, not on an ordinary one.
         let mut exported: Option<std::collections::HashSet<String>> = None;
         let registry = self.routines();
         for key in self.module.world.module_registered_functions.read().iter() {
-            if functions.contains_key_or_pending(*key) {
+            if functions.materialized_contains(*key) {
                 continue;
+            }
+            if functions.has_pending() {
+                let base = crate::runtime::function_table_pending::pending_base_of(*key);
+                if functions.has_pending_registration_base(base) {
+                    if registry.functions.has_pending_registration_base(base)
+                        || !registry.functions.materialized_contains(*key)
+                    {
+                        continue;
+                    }
+                    if !revived.contains(&base) {
+                        revived.push(base);
+                    }
+                }
             }
             // A `GLOBAL::` key is normally left out unless the EVAL rollback
             // asked for it, because it may be an alias installed for the
@@ -117,10 +135,47 @@ impl Interpreter {
             }
         }
         drop(registry);
-        if !missing.is_empty() {
-            crate::runtime::cow_table_mut(functions)
-                .map_mut()
-                .extend(missing);
+        if !missing.is_empty() || !revived.is_empty() {
+            let table = crate::runtime::cow_table_mut(functions);
+            for base in revived {
+                table.take_pending_base(base);
+            }
+            table.map_mut().extend(missing);
+        }
+    }
+
+    /// Keep the imports a pending alias installed while the scope being left
+    /// ran (ADR-21203 §2.4): they are the importing program's. The
+    /// snapshot's still-pending alias for such a base name goes, and the keys
+    /// the replay installed come back from `current`.
+    // Cost: O(1) when the snapshot has no pending alias; otherwise O(b + k),
+    // b = its aliased base names, k = the keys their replays installed.
+    fn reinstate_materialized_aliases(
+        &mut self,
+        functions: &mut std::sync::Arc<crate::runtime::function_table::FunctionTable>,
+        current: &crate::runtime::function_table::FunctionTable,
+    ) {
+        if !functions.has_pending() || self.module.materialized_alias_keys.is_empty() {
+            return;
+        }
+        let revived: Vec<Symbol> = self
+            .module
+            .materialized_alias_keys
+            .keys()
+            .copied()
+            .filter(|base| functions.has_pending_alias_base(*base) && !current.has_pending_alias_base(*base))
+            .collect();
+        if revived.is_empty() {
+            return;
+        }
+        let table = crate::runtime::cow_table_mut(functions);
+        for base in revived {
+            table.take_aliases_base(base);
+            for key in &self.module.materialized_alias_keys[&base] {
+                if let Some(def) = current.get_materialized(*key) {
+                    table.map_mut().insert(*key, def.clone());
+                }
+            }
         }
     }
 

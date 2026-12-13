@@ -982,6 +982,7 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
     // `unit module X;` must not make the importer's later statements stand in
     // `X` (#20130).
     let saved_unit_package = UNIT_PACKAGE.with(|p| p.borrow().clone());
+    let saved_unit_package_is_module = UNIT_PACKAGE_IS_MODULE.with(|m| *m.borrow());
     // Save the language version — parsing the module may change it via `use v6.*`
     let saved_language_version = current_language_version();
     // The EXPORTHOW::DECLARE keyword table is unit-scoped state the nested
@@ -1110,6 +1111,7 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
     });
     PACKAGE_DECLARED.with(|d| *d.borrow_mut() = saved_package_declared);
     UNIT_PACKAGE.with(|p| *p.borrow_mut() = saved_unit_package);
+    UNIT_PACKAGE_IS_MODULE.with(|m| *m.borrow_mut() = saved_unit_package_is_module);
     set_current_language_version(&saved_language_version);
     restore_declare_keywords(saved_declare_keywords);
     super::restore_slang_modes(saved_slang_modes);

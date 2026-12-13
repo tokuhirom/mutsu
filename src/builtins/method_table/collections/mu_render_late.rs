@@ -43,7 +43,8 @@ pub(super) static ROWS: &[MethodRow] = &[
         1,
         LATE.or(RowFlags::ANY_ARGS)
             .or(RowFlags::JUNCTION_ARGS)
-            .or(RowFlags::MIXIN_SELF),
+            .or(RowFlags::MIXIN_SELF)
+            .or(RowFlags::LAZY_OK),
         isa
     ),
     late!("Mu", "REPR", 0, LATE, repr),

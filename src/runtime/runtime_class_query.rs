@@ -545,14 +545,9 @@ impl Interpreter {
                 continue;
             }
             let sym = Symbol::intern(k);
-            let mut lanes = vec![Self::type_meta_key_for_sym(sym)];
-            if k.starts_with('%') {
-                lanes.push(Self::hash_key_meta_key_for_sym(sym));
-            }
-            for lane in lanes {
-                if !recorded.is_some_and(|types| types.contains_key(lane.as_str())) {
-                    stale.push(lane);
-                }
+            let lane = Self::type_meta_key_for_sym(sym);
+            if !recorded.is_some_and(|types| types.contains_key(lane.as_str())) {
+                stale.push(lane);
             }
         }
         stale

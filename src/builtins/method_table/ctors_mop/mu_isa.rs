@@ -19,7 +19,9 @@ pub(super) static ROWS: &[MethodRow] = &[MethodRow {
     // The argument is a type object, a name or any value whose type is meant.
     // It is `Mu \type`, so a Junction binds as a value (its type is
     // `Junction`) instead of autothreading the call (#21338).
-    flags: RowFlags::ANY_ARGS.or(RowFlags::JUNCTION_ARGS),
+    flags: RowFlags::ANY_ARGS
+        .or(RowFlags::JUNCTION_ARGS)
+        .or(RowFlags::LAZY_OK),
     named: &[],
 }];
 

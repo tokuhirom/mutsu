@@ -1,5 +1,4 @@
 use super::*;
-use crate::meta_ns::MetaNs;
 
 impl Interpreter {
     pub(super) fn mark_failure_handled_on_stack(stack: &mut [Value]) {
@@ -1592,17 +1591,23 @@ impl Interpreter {
                     self.mark_readonly_sym_with(name_sym, kind);
                     val = Self::readonly_value_binding(val, kind);
                 }
-                // Record/clear the `:=`-bound decont marker exactly as the
+                // Seat the `:=`-bound non-Scalar holder exactly as the
                 // SetLocal path does: an expression-position bind with no local
                 // slot (`(my $p := (1,2))` in the mainline) lands here, and
-                // without the marker `@a = $p` itemized it (#9262).
+                // without it `@a = $p` itemized it (#9262). The rebind arms
+                // below ask what was bound, not the holder seated for it.
+                let bound_a_container = val.is_container_ref();
                 if !is_internal_temp {
-                    self.update_bound_decont_marker(
-                        &name,
-                        name_sym,
-                        was_scalar_bind || is_bind_ctx,
-                        &val,
-                    );
+                    let binds = was_scalar_bind || is_bind_ctx;
+                    if binds && name.starts_with('!') {
+                        self.note_bound_private_attr(&name, &val);
+                    }
+                    if binds
+                        && Self::name_takes_bound_decont_holder(&name)
+                        && self.binds_without_scalar(&val)
+                    {
+                        val = Self::bound_decont_holder(val);
+                    }
                     // `$!attr := $var` seats the variable's own container, so
                     // the attribute stays a writable one (`nqp::isrwcont`)
                     // even though the stack carries only its value.
@@ -1712,6 +1717,16 @@ impl Interpreter {
                     )
                 };
                 if let Some(constraint) = scalar_constraint {
+                    // A native scalar holds no type object: a `Nil` or type
+                    // object stored from a closure fails the unbox, as the
+                    // SetLocal store does (#21396).
+                    if !is_bind_ctx
+                        && !is_rebind
+                        && !self.vardecl_context().get()
+                        && let Some(err) = self.native_store_unbox_refusal(&constraint, &val)
+                    {
+                        return Err(err);
+                    }
                     // A Nil ASSIGNED to a typed scalar resets it to its type
                     // object (`my Str $x = "a"; $x = Nil` leaves `$x === Str`),
                     // mirroring `exec_set_local_op`'s STORE-time reset. This
@@ -2230,7 +2245,7 @@ impl Interpreter {
                 // the same resolver `unit_scope_lexical_write` calls again,
                 // unconditionally, further down for the general `unit`
                 // compunit case.
-                if is_rebind && !val.is_container_ref() && {
+                if is_rebind && !bound_a_container && {
                     // A value rebound from a readonly binding (`$m := $p`,
                     // `$p` a parameter) keeps that binding's kind.
                     let source_kind = bind_source
@@ -2244,7 +2259,7 @@ impl Interpreter {
                 // A `:=` of a package-block / class-body `my` lexical reached
                 // by bare name from a routine replaces the store's container
                 // rather than writing through it (#12129).
-                if is_rebind && !val.is_container_ref() && {
+                if is_rebind && !bound_a_container && {
                     let source_kind = bind_source
                         .as_deref()
                         .and_then(|source| self.readonly_kind(source));
@@ -2253,11 +2268,43 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                // A `:=` of an outer lexical this code captured (not one of its
+                // own locals) whose binding cell it shares with the declaring
+                // frame: a method rebinding a class-body `my $b := 42` while the
+                // body is still running (#21494). Seating the new binding in
+                // the shared cell is what the declaring frame's later reads
+                // see; replacing the env entry would change only this code's
+                // copy of the binding.
+                if is_rebind
+                    && !bound_a_container
+                    && !code.locals.iter().any(|l| l.as_str() == name)
+                    && let Some(cell) = self.env().get(&name).and_then(|v| match v.view() {
+                        // A binding cell, or the cell a `:=` of an immutable
+                        // value seated: it carries the bind's readonly
+                        // decision. A writable decided cell is another
+                        // variable's own container (`my $D := $x`), which a
+                        // rebind of `$D` must leave alone.
+                        ValueView::ContainerRef(cell)
+                            if matches!(cell.binding_decision(), Some(Some(_))) =>
+                        {
+                            Some(cell.clone())
+                        }
+                        _ => Self::binding_cell_of(v),
+                    })
+                {
+                    let source_kind = bind_source
+                        .as_deref()
+                        .and_then(|source| self.readonly_kind(source));
+                    let scalar = !name.starts_with(['@', '%', '&']);
+                    Self::seat_in_binding_cell(val.clone(), cell, scalar, source_kind);
+                    *ip += 1;
+                    return Ok(());
+                }
                 // A `:=` of a block/mainline `my` lexical captured by an escaped
                 // `our` sub: reads resolve through the persisted binding cell
                 // (`escaping_our_read`), so seat the new binding in it (#12130).
                 if is_rebind
-                    && !val.is_container_ref()
+                    && !bound_a_container
                     && let Some(cell_val) = self.escaping_our_write_cell(code, &name)
                     && let Some(cell) = Self::binding_cell_of(&cell_val)
                 {
@@ -2281,7 +2328,7 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
-                if self.unit_scope_lexical_write(&name, Some(name_sym), &val) {
+                if self.unit_scope_lexical_checked_write(&name, name_sym, &val, is_rebind)? {
                     *ip += 1;
                     return Ok(());
                 }
@@ -3115,45 +3162,14 @@ impl Interpreter {
                 // unitemized. The tag travels with snapshots and cross-frame
                 // writes, so no second mutable cache can go stale. Other
                 // value kinds and names still use the env marker.
-                let is_bound_decont = (self.bound_decont_active().get() && {
-                    let slot_answer = (*slot)
-                        .filter(|slot| code.lean_bound_decont_slot(*slot as usize))
-                        .and_then(|slot| self.locals.get(slot as usize))
-                        .and_then(|holder| match holder.view() {
-                            ValueView::Array(_, kind) => Some(!kind.is_itemized()),
-                            ValueView::Hash(_) => Some(!holder.hash_is_itemized()),
-                            ValueView::ContainerRef(cell) => {
-                                let inner = cell.load();
-                                match inner.view() {
-                                    ValueView::Array(_, kind) => Some(
-                                        !holder.container_ref_is_itemized() && !kind.is_itemized(),
-                                    ),
-                                    ValueView::Hash(_) => Some(
-                                        !holder.container_ref_is_itemized()
-                                            && !inner.hash_is_itemized(),
-                                    ),
-                                    _ => None,
-                                }
-                            }
-                            _ => None,
-                        });
-                    if let Some(active) = slot_answer {
-                        active
-                    } else {
+                let is_bound_decont = self.itemize_var_reads_bound_decont(code, *name_idx, *slot)
+                    || {
+                        // A process-level dynamic bound with `PROCESS::<$X> := v`
+                        // has no container, from whichever frame it is read.
                         let var_name = code.constants[*name_idx as usize].as_str().unwrap_or("");
-                        let key = MetaNs::BoundDecont.key_for_str(var_name);
-                        matches!(
-                            self.env().get_sym(key).map(Value::view),
-                            Some(ValueView::Bool(true))
-                        )
-                    }
-                }) || {
-                    // A process-level dynamic bound with `PROCESS::<$X> := v`
-                    // has no container, from whichever frame it is read.
-                    let var_name = code.constants[*name_idx as usize].as_str().unwrap_or("");
-                    var_name.trim_start_matches('$').starts_with('*')
-                        && self.scalar_name_has_no_container(var_name)
-                };
+                        var_name.trim_start_matches('$').starts_with('*')
+                            && self.scalar_name_has_no_container(var_name)
+                    };
                 let result = if is_bound_decont {
                     val
                 } else {

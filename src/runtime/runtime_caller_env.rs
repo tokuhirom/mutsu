@@ -20,13 +20,55 @@ impl Interpreter {
     /// [`Self::push_caller_env`] for a call whose callee frame is already open:
     /// the calling frame is the one `caller_code` / `caller_base` name (the
     /// callee's `VmCallFrame`), not the executing top of the slot stack.
-    pub(crate) fn push_caller_env_of_frame(&mut self, caller_code: usize, caller_base: usize) {
-        let flushed = if crate::opcode::caller_frame_read_possible() {
-            self.flush_calling_frame_slots(caller_code, caller_base)
+    ///
+    /// `callee_reads_caller` is the callee's `uses_callframe`: whether it reads
+    /// its immediate caller's frame by name (`CALLER::`, `&CALLER::LEXICAL::`).
+    /// When it does not, this entry is only ever a deeper frame to a reader,
+    /// as a light call's is (`push_light_call_caller_frame`): unless some code
+    /// reads deeper frames' lexicals by name, the calling frame's slot-only
+    /// locals are not copied now, and `callframe(N)` copies them if it builds
+    /// this frame's `.my` (#7565).
+    // Cost: O(1) unless the copy runs; then O(k), k = the calling frame's
+    // slot-only locals.
+    pub(crate) fn push_caller_env_of_frame(
+        &mut self,
+        caller_code: usize,
+        caller_base: usize,
+        callee_reads_caller: bool,
+    ) {
+        let frame = (caller_code, caller_base);
+        let (flushed, deferred) = self.caller_frame_copy(frame, callee_reads_caller);
+        self.push_caller_env_entry(None, flushed, frame, deferred);
+    }
+
+    /// [`Self::push_caller_env_of_frame`] for the executing frame.
+    // Cost: as `push_caller_env_of_frame`.
+    pub(crate) fn push_caller_env_for_callee(&mut self, callee_reads_caller: bool) {
+        let frame = (self.current_code, self.locals.base());
+        let (flushed, deferred) = self.caller_frame_copy(frame, callee_reads_caller);
+        self.push_caller_env_entry(None, flushed, frame, deferred);
+    }
+
+    /// The calling frame's slot-only locals a caller-frame entry needs now,
+    /// and whether the copy was deferred to `callframe(N)` instead (see
+    /// [`Self::push_caller_env_of_frame`]).
+    // Cost: O(1), or O(k) when it copies.
+    fn caller_frame_copy(
+        &self,
+        frame: (usize, usize),
+        callee_reads_caller: bool,
+    ) -> (Vec<(crate::symbol::Symbol, Value)>, bool) {
+        if !crate::opcode::caller_frame_read_possible() {
+            return (Vec::new(), false);
+        }
+        if callee_reads_caller
+            || crate::opcode::deep_caller_read_possible()
+            || crate::opcode::non_eval_reflective_possible()
+        {
+            (self.flush_calling_frame_slots(frame.0, frame.1), false)
         } else {
-            Vec::new()
-        };
-        self.push_caller_env_entry(None, flushed, (caller_code, caller_base), false);
+            (Vec::new(), true)
+        }
     }
 
     pub(super) fn push_caller_env_entry(

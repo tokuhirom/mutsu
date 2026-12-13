@@ -202,6 +202,7 @@ fn container_ref_cell_identity_survives() {
         ContainerRefFlavor::Plain,
         ContainerRefFlavor::SharedItemized,
         ContainerRefFlavor::BoundItemized,
+        ContainerRefFlavor::BoundDecont,
     ] {
         match roundtrip(ValueRepr::ContainerRef(cell.clone(), flavor)) {
             ValueRepr::ContainerRef(back, back_flavor) => {

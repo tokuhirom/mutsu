@@ -4839,14 +4839,20 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         RakuAstClass::Sub if !node.fields.iter().any(|f| f.name == Some("name")) => {
             let (params, mut param_defs) = signature_positional_params(names, node)?;
             let mut flags = super::routine_traits::IsTraits::default();
-            let (return_type, custom_traits) = routine_return_type(names, node, Some(&mut flags))?;
-            if !flags.export_tags.is_empty() || flags.assoc.is_some() || flags.precedence.is_some()
-            {
+            let (return_type, mut custom_traits) =
+                routine_return_type(names, node, Some(&mut flags))?;
+            if !flags.export_tags.is_empty() {
                 // Only the `-->` spelling survives an anonymous sub's internal
                 // node (it keeps no `custom_traits`), so a `returns`/`of` trait
                 // would be silently dropped. Refuse instead.
                 return Err(unsupported(node));
             }
+            // `is equiv/tighter/looser` and `is assoc` record the routine's
+            // `.prec`, as the parser's anonymous sub does (#21405).
+            custom_traits.extend(crate::parser::anon_routine_prec_trait(
+                flags.assoc.as_deref(),
+                flags.precedence.as_ref(),
+            ));
             // A Sub's `body` is the Blockoid directly (not a Block wrapping one).
             let mut body = lower_routine_stmts(
                 names,

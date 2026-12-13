@@ -761,10 +761,29 @@ impl Interpreter {
                         method
                     )))
                 }),
-            _ => Err(RuntimeError::new(format!(
-                "No native method '{}' on '{}'",
-                method, class_name
-            ))),
+            // A class whose instances carry their state (`Proc::Async` and
+            // its user subclasses) answers through its rows' owner: a method
+            // object of it (`^find_method('start')`, the `nextcallee` after a
+            // subclass override) is called here (#21492).
+            _ => {
+                let target = Value::make_instance(Symbol::intern(class_name), attributes.clone());
+                crate::builtins::method_table::carried_state::owners_of(&target)
+                    .and_then(|owners| {
+                        crate::builtins::method_table::invoke_owner(
+                            self,
+                            owners,
+                            method,
+                            &args,
+                            || target.clone(),
+                        )
+                    })
+                    .unwrap_or_else(|| {
+                        Err(RuntimeError::new(format!(
+                            "No native method '{}' on '{}'",
+                            method, class_name
+                        )))
+                    })
+            }
         }
     }
 }

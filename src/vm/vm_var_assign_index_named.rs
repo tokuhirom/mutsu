@@ -1374,7 +1374,7 @@ impl Interpreter {
         };
         let val = if let Some(cell) = &bound_cell {
             self.element_store_through_cell(cell, val)?
-        } else if val.is_nil() && !bind_mode {
+        } else if crate::value::native_store_refuses(&val) && !bind_mode {
             let container = self
                 .place_get_sym(place, &var_name, var_sym)
                 .unwrap_or_else(|| {
@@ -1384,15 +1384,20 @@ impl Interpreter {
                         Value::hash(ValueMap::default())
                     }
                 });
-            self.assign_store_nil_default(decl, &var_name, &container)
+            let default = self
+                .assign_store_nil_default(decl, &var_name, &container)
                 .map_err(|native| {
-                    // A native element refuses the `Nil` (#21189).
+                    // A native element refuses a `Nil` (#21189) and a type
+                    // object (#21395).
                     let i = match idx.view() {
                         ValueView::Int(i) => i,
                         _ => crate::value::numeric_coerce::to_int(&idx),
                     };
-                    native.into_error(crate::value::NativeNilStoreOp::Element(i))
-                })?
+                    native
+                        .with_got(val.clone())
+                        .into_error(crate::value::NativeNilStoreOp::Element(i))
+                })?;
+            if val.is_nil() { default } else { val }
         } else {
             val
         };

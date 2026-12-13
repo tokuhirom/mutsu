@@ -164,8 +164,8 @@ pub(in crate::parser) use pragma_preseed::{
     set_eval_user_type_preseed, set_eval_user_value_term_preseed,
 };
 pub(in crate::parser) use pragma_preseed::{
-    in_package_body, note_package_declared, note_unit_package, package_declared, statement_package,
-    take_package_body_next,
+    in_package_body, in_unit_module_body, note_package_declared, note_unit_package,
+    package_declared, statement_package, take_package_body_next,
 };
 /// Crate-wide (not just `pub(in crate::parser)` like its siblings above): the
 /// compiler's `is_definite_return_spec` twin needs this parse-time enum-value
@@ -397,6 +397,10 @@ thread_local! {
     /// The package the unit's `unit module` / `unit class` declaration names
     /// (`pragma_preseed::note_unit_package`).
     static UNIT_PACKAGE: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// Whether that declaration is a `unit module` / `unit package`, whose
+    /// body is the unit's own top level, rather than a `unit class` / `role`
+    /// / `grammar`, whose body runs as the type's body (#21466).
+    static UNIT_PACKAGE_IS_MODULE: RefCell<bool> = const { RefCell::new(false) };
     /// Whether the unit being parsed has declared a package-like type (a
     /// `class`/`role`/`grammar`/`module`/`package` block) yet; a `unit`
     /// declarator after one is too late (`pragma_preseed::note_package_declared`).
@@ -747,6 +751,7 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
     unit.take(&SCOPES, vec![LexicalScope::default()]);
     unit.take(&PACKAGE_PATH, Vec::new());
     unit.take(&UNIT_PACKAGE, None);
+    unit.take(&UNIT_PACKAGE_IS_MODULE, false);
     unit.take(&PACKAGE_DECLARED, false);
     unit.take(&LIB_PATHS, lib_paths::ParserLibPaths::new());
     unit.take(&PRELOAD_MODULES, Vec::new());

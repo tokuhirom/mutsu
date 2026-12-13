@@ -27,12 +27,14 @@ pub(crate) fn is_standard_descriptor_class(class: Symbol) -> bool {
 
 /// The cell a Scalar `'$!descriptor'` access reaches through `obj`: a
 /// `ContainerRef` that does not merely hold an Array or Hash (whose own
-/// descriptor `nqp_descriptor` answers).
-// Cost: O(1).
+/// descriptor `nqp_descriptor` answers). A binding cell (#9237) stands for
+/// the container it holds (#21329).
+// Cost: O(1 + c), c = binding cells in front of the container.
 pub(super) fn scalar_descriptor_cell(obj: &Value) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
     let ValueView::ContainerRef(cell) = obj.view() else {
         return None;
     };
+    let cell = &Interpreter::value_cell_of(&cell);
     if !obj.container_ref_is_itemized()
         && matches!(cell.load().view(), ValueView::Array(..) | ValueView::Hash(_))
     {

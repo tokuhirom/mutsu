@@ -15,7 +15,6 @@
 //! `assign_method_lvalue_with_values`).
 
 use super::*;
-use crate::meta_ns::MetaNs;
 
 impl Interpreter {
     /// After `__mutsu_assign_method_lvalue` stored `value` (argument 3 of the
@@ -168,10 +167,9 @@ impl Interpreter {
         let source_is_scalar = !resolved_source.starts_with('@')
             && !resolved_source.starts_with('%')
             && !resolved_source.starts_with('&')
-            && self
-                .env()
-                .get_sym(MetaNs::BoundDecont.key_for_str(resolved_source))
-                .is_none();
+            && !prior_binding
+                .as_ref()
+                .is_some_and(Self::binding_reads_bound_decont);
         // Build (or reuse) the shared cell: reuse an existing cell carried by the
         // value or already held by the source variable, else wrap the snapshot.
         let cell = if source_is_scalar {

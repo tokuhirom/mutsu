@@ -82,7 +82,7 @@ impl Interpreter {
         }
         let return_spec = cf.return_type.clone();
 
-        loan_env!(self, push_caller_env_in_call_frame());
+        loan_env!(self, push_caller_env_in_call_frame(cf.code.uses_callframe));
 
         // The frame's code object for callframe().code / &?ROUTINE, recorded
         // lazily: the `Sub` (and the flatten of the caller env its full

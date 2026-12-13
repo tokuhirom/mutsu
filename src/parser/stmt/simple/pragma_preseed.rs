@@ -128,6 +128,7 @@ impl Drop for PackagePathGuard {
 pub(crate) fn reset_package_path() {
     PACKAGE_PATH.with(|p| p.borrow_mut().clear());
     UNIT_PACKAGE.with(|p| p.borrow_mut().take());
+    UNIT_PACKAGE_IS_MODULE.with(|m| *m.borrow_mut() = false);
     PACKAGE_DECLARED.with(|d| *d.borrow_mut() = false);
 }
 
@@ -165,8 +166,19 @@ pub(in crate::parser) fn package_declared() -> bool {
 /// declaration of the unit being parsed names: the rest of the unit is its
 /// body, though no package block encloses it.
 // Cost: O(|name|).
-pub(in crate::parser) fn note_unit_package(name: &str) {
+pub(in crate::parser) fn note_unit_package(name: &str, is_module: bool) {
     UNIT_PACKAGE.with(|p| *p.borrow_mut() = Some(strip_global_prefix(name).to_string()));
+    UNIT_PACKAGE_IS_MODULE.with(|m| *m.borrow_mut() = is_module);
+}
+
+/// Whether the parse position is in the body of the unit's `unit module` /
+/// `unit package` declaration and not inside a package block: the unit's own
+/// top level, whose variables live in the unit pad (#21466).
+// Cost: O(1).
+pub(in crate::parser) fn in_unit_module_body() -> bool {
+    !in_package_body()
+        && UNIT_PACKAGE.with(|p| p.borrow().is_some())
+        && UNIT_PACKAGE_IS_MODULE.with(|m| *m.borrow())
 }
 
 /// The package a statement at the parse position stands in: the enclosing

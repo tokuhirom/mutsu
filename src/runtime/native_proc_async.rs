@@ -153,6 +153,8 @@ pub(crate) enum ProcAsyncOp {
     Put,
     Say,
     Command,
+    /// `.path`: the program, the command's first element.
+    Path,
     Started,
     W,
     Pid,
@@ -180,6 +182,7 @@ impl ProcAsyncOp {
             ProcAsyncOp::Put => "put",
             ProcAsyncOp::Say => "say",
             ProcAsyncOp::Command => "command",
+            ProcAsyncOp::Path => "path",
             ProcAsyncOp::Started => "started",
             ProcAsyncOp::W => "w",
             ProcAsyncOp::Pid => "pid",
@@ -263,7 +266,11 @@ impl Interpreter {
                 let value = self.proc_async_resize_pty(&mut attrs, &args)?;
                 Ok((value, attrs))
             }
-            ProcAsyncOp::Command | ProcAsyncOp::Started | ProcAsyncOp::W | ProcAsyncOp::Pid => {
+            ProcAsyncOp::Command
+            | ProcAsyncOp::Path
+            | ProcAsyncOp::Started
+            | ProcAsyncOp::W
+            | ProcAsyncOp::Pid => {
                 let value = self.native_proc_async_read(&attrs, op)?;
                 Ok((value, attrs))
             }

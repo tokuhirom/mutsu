@@ -23,6 +23,33 @@ impl Compiler {
         matches!(remaining, "MY" | "LEXICAL")
     }
 
+    /// `CALLER::LEXICAL::` (and `CALLER::CALLER::LEXICAL::`, ...) written in a
+    /// `for` body, statement-modifier or block form: the body is a Raku block
+    /// whose caller is the scope that runs the loop, but mutsu compiles it
+    /// inline in the routine's own frame, so a frame-level `CALLER` would skip
+    /// that scope (#21524). Each `CALLER::` that only steps out of such a
+    /// body becomes a step within this frame: the spelling with those levels
+    /// dropped (`LEXICAL::` once they all are). `None` when nothing changes.
+    /// Only the `LEXICAL` forms are rewritten: `CALLER::<$x>` reaches dynamic
+    /// variables only, which a frame-local view would not check.
+    // Cost: O(n) at compile time, n = bytes of `name`.
+    pub(crate) fn block_relative_caller_stash(&self, name: &str) -> Option<String> {
+        if self.callframe_block_depth == 0 {
+            return None;
+        }
+        let mut rest = name.strip_suffix("LEXICAL::")?;
+        let mut callers = 0usize;
+        while let Some(r) = rest.strip_prefix("CALLER::") {
+            rest = r;
+            callers += 1;
+        }
+        if !rest.is_empty() || callers == 0 {
+            return None;
+        }
+        let inlined = callers.min(self.callframe_block_depth as usize);
+        Some(format!("{}LEXICAL::", "CALLER::".repeat(callers - inlined)))
+    }
+
     pub(crate) fn emit_lexical_stash(&mut self, name: &str) -> bool {
         let Some(stash_name) = name.strip_suffix("::") else {
             return false;

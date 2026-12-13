@@ -364,7 +364,10 @@ impl Interpreter {
                 | ValueView::Hash(..)
                 | ValueView::LazyList(..)
                 | ValueView::Package(..)
-        ) || range_as_list(target).is_some();
+        ) || range_as_list(target).is_some()
+            // A `Buf`/`Blob` is mapped over its elements (#21538).
+            || matches!(target.view(), ValueView::Instance { class_name, .. }
+                if crate::value::buf_class_names::is_buf_or_blob_class(&class_name.resolve()));
         if aggregate {
             mapped
         } else {
@@ -503,6 +506,13 @@ impl Interpreter {
         block: &Value,
         target: &Value,
     ) -> Result<Value, RuntimeError> {
+        // A `Buf`/`Blob` is mapped over its elements and rebuilt with its own
+        // type (rakudo: `Buf.new(1,2).deepmap(*+1)` is `Buf.new(2,3)`, #21538).
+        if let Some((class, elems)) = crate::value::value_buf::buf_hyper_operand(target) {
+            let mapped = self.deepmap_iterate_inner(block, &Value::seq(elems), false)?;
+            let items = crate::runtime::value_to_list(&mapped);
+            return Ok(crate::value::value_buf::buf_hyper_result(class, items));
+        }
         self.deepmap_iterate_inner(block, target, false)
     }
 
@@ -758,6 +768,17 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         if let Some(list) = range_as_list(target) {
             return self.nodemap_iterate(block, &list);
+        }
+        // A `Buf`/`Blob` is a list of its elements here, not one item (rakudo
+        // answers a `List`: `Buf.new(1,2).nodemap(*+1)` is `(2, 3)`, #21538).
+        if let Some((_, elems)) = crate::value::value_buf::buf_hyper_operand(target) {
+            return self.nodemap_iterate(
+                block,
+                &Value::array_with_kind(
+                    crate::gc::Gc::new(crate::value::ArrayData::new(elems)),
+                    crate::value::ArrayKind::List,
+                ),
+            );
         }
         if let Some(seq) = self.forced_lazy_receiver(target)? {
             return self.nodemap_iterate(block, &seq);

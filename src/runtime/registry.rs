@@ -755,6 +755,11 @@ pub(crate) struct Registry {
     /// compositions re-register the sub without re-running its traits and
     /// take it (#18097, `role_body_sub_traits.rs`).
     pub(crate) role_body_traited_subs: Sharded<(String, String), RoleBodyTraitedSub>,
+    /// A role body's untyped `my @x` / `my %h` declared without an
+    /// initializer: (role, variable name) -> the container the body's `sub`s
+    /// close over when the role is declared (the role body's static lexpad
+    /// in rakudo). See `role_body_static_aggregates.rs` (#21505).
+    pub(crate) role_body_static_aggregates: Sharded<(String, String), Value>,
 
     // ----- roles (PR-A slice 4) -----
     /// User/builtin role definitions: role name -> [`RoleDef`] (methods,
@@ -1317,16 +1322,22 @@ impl Registry {
     }
 
     /// Whether `(owner, name)` declares a public non-multi (`only`) method,
-    /// which overrides a proto inherited from further up the MRO.
-    // Cost: O(c), c = candidates in the row.
+    /// which overrides a proto inherited from further up the MRO. A role's
+    /// stub (`method m(|) { ... }`) composed into the class is a requirement,
+    /// not a method: the inherited proto is what satisfies it (Rakudo does
+    /// not compose the stub when the MRO already finds the name), so it does
+    /// not override (#21423, CSS::Module's `Gen::External` roles).
+    // Cost: O(c * s), c = candidates in the row, s = statements of a body.
     pub(crate) fn has_only_method_sym(&self, owner: Symbol, name: Symbol) -> bool {
         self.method_entries
             .get(&MethodEntryKey { owner, name })
             .is_some_and(|entry| {
-                entry
-                    .user_candidates
-                    .iter()
-                    .any(|m| !m.is_multi && !m.is_private)
+                entry.user_candidates.iter().any(|m| {
+                    !m.is_multi
+                        && !m.is_private
+                        && !(m.role_origin.is_some()
+                            && super::Interpreter::is_stub_routine_body(&m.body))
+                })
             })
     }
 

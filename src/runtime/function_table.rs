@@ -109,6 +109,9 @@ pub(crate) struct FunctionTable {
     /// ADR-19845/21203: registrations deferred until their base name is first
     /// looked up, by base name. `None` while nothing is pending.
     pub(super) pending: Option<std::sync::Arc<super::function_table_pending::PendingMap>>,
+    /// ADR-21203 §2.4: imports of deferred families recorded instead of
+    /// copied, by the importer-side base name. `None` while there are none.
+    pub(super) aliases: Option<std::sync::Arc<super::function_table_aliases::AliasMap>>,
 }
 
 impl Default for FunctionTable {
@@ -120,6 +123,7 @@ impl Default for FunctionTable {
             // let one's memos be served under the other's version.
             version: next_version(),
             pending: None,
+            aliases: None,
         }
     }
 }
@@ -426,6 +430,7 @@ impl FromIterator<(Symbol, std::sync::Arc<FunctionDef>)> for FunctionTable {
             map: std::sync::Arc::new(iter.into_iter().collect()),
             version: next_version(),
             pending: None,
+            aliases: None,
         }
     }
 }

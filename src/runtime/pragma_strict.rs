@@ -42,6 +42,18 @@ impl Interpreter {
         );
     }
 
+    /// Put `mark` in this scope as the `strict` pragma's mark (`None`
+    /// removes it), giving back the mark it replaces: a parse-time `BEGIN`
+    /// runs under the unit's `no strict` before that statement has run
+    /// (#21249).
+    // Cost: O(1) expected, one env insert or removal.
+    pub(crate) fn swap_strict_pragma_mark(&mut self, mark: Option<Value>) -> Option<Value> {
+        match mark {
+            Some(mark) => self.env_mut().insert_sym(pragma_key(), mark),
+            None => self.env_mut().remove_sym(pragma_key()),
+        }
+    }
+
     /// The package variable an undeclared `name` stands for under `no
     /// strict`, read on a miss of every other store. `None` when the scope is
     /// not under an explicit `no strict`, when `name` is not a plain

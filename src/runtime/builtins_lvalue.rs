@@ -554,7 +554,13 @@ impl Interpreter {
         let Some(fetcher) = self.store_proxy_lvalue(&proxy, value)? else {
             return Ok(Value::NIL);
         };
-        let fetched = self.call_sub_value(fetcher.clone(), vec![proxy]);
+        let invocant = match proxy.clone().into_proxy_parts() {
+            Some((fetcher, storer, subclass, _)) => {
+                Value::proxy_parts(fetcher, storer, subclass, true)
+            }
+            None => proxy,
+        };
+        let fetched = self.call_sub_value(fetcher.clone(), vec![invocant]);
         match fetched {
             Ok(value) => Ok(value),
             Err(err) if err.message.contains("Too many positionals") => {
@@ -577,7 +583,7 @@ impl Interpreter {
         proxy: &Value,
         value: Value,
     ) -> Result<Option<Value>, RuntimeError> {
-        let Some((fetcher, storer, _subclass, _decontainerized)) = proxy.clone().into_proxy_parts()
+        let Some((fetcher, storer, subclass, _decontainerized)) = proxy.clone().into_proxy_parts()
         else {
             return Err(RuntimeError::new(
                 "X::Assignment::RO: target is not assignable",
@@ -594,8 +600,10 @@ impl Interpreter {
                 .map(|(k, v)| (*k, v.clone()))
                 .collect(),
         );
-        let store_result =
-            self.call_sub_value(storer.clone(), vec![proxy.clone(), value.clone()]);
+        // STORE receives the Proxy object (decontainerized), as FETCH does: a
+        // method call on its raw `\SELF:` invocant must not FETCH (#21467).
+        let invocant = Value::proxy_parts(fetcher.clone(), storer.clone(), subclass, true);
+        let store_result = self.call_sub_value(storer.clone(), vec![invocant, value.clone()]);
         if let Err(err) = store_result {
             if err.message.contains("Too many positionals") {
                 self.call_sub_value(storer.clone(), vec![value])?;

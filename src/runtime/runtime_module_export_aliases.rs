@@ -112,7 +112,7 @@ impl Interpreter {
     /// earlier registration already aliased the family under every tag, and
     /// recording them again would change nothing.
     // Cost: O(t), t = tags.
-    fn export_tags_recorded(&self, package: &str, name: &str, tags: &[String]) -> bool {
+    pub(crate) fn export_tags_recorded(&self, package: &str, name: &str, tags: &[String]) -> bool {
         let module = &self.module;
         let unit_mod = self.declared_unit_module_here();
         let loading = module.module_load_stack.last();
@@ -189,6 +189,37 @@ impl Interpreter {
         );
     }
 
+    /// The family keys `install_export_aliases` would alias an export of
+    /// `name` from `package` under (`EXPORT::<tag>::name`,
+    /// `package::EXPORT::<tag>::name` and the loading module's spelling),
+    /// without a candidate suffix. A deferred registration lists them so a
+    /// key or stash question about those packages sees it (ADR-21203).
+    // Cost: O(t), t = tags.
+    pub(crate) fn export_alias_family_keys(
+        &self,
+        package: &str,
+        name: &str,
+        tags: &[String],
+    ) -> Vec<Symbol> {
+        let default_tags = ["DEFAULT".to_string()];
+        let tags = if tags.is_empty() { &default_tags[..] } else { tags };
+        let owner = self
+            .module
+            .module_load_stack
+            .last()
+            .map(String::as_str)
+            .filter(|owner| *owner != package);
+        export_alias_spellings(package, owner, tags)
+            .into_iter()
+            .map(|(qualifier, tag)| {
+                Symbol::intern(&match qualifier {
+                    Some(qualifier) => format!("{qualifier}::EXPORT::{tag}::{name}"),
+                    None => format!("EXPORT::{tag}::{name}"),
+                })
+            })
+            .collect()
+    }
+
     fn register_exported_sub_inner(
         &mut self,
         package: &str,
@@ -263,6 +294,16 @@ impl Interpreter {
         if recorded {
             return;
         }
+        self.record_export_metadata(package, name, tags);
+    }
+
+    /// Record `name` as exported under `tags` (already defaulted to
+    /// `DEFAULT`) in every export table `import_module` and the stash reads
+    /// consult, and declare the tags' `EXPORT` namespaces. A deferred
+    /// registration (ADR-21203 §2.5 slice 2) records this when its
+    /// declaration runs and installs the aliases when it materializes.
+    // Cost: O(t), t = tags.
+    pub(crate) fn record_export_metadata(&mut self, package: &str, name: &str, tags: &[String]) {
         // Mirror this export into the unit-module export table so that
         // `import_module` can validate tags for `unit module X` files whose
         // runtime package registration used "GLOBAL".

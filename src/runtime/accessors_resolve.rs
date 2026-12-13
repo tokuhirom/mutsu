@@ -591,7 +591,7 @@ impl Interpreter {
     /// `value`, a `Sub` built here from a declaration, as that declaration's
     /// routine: carrying the declaration's `RoutineCell`.
     // Cost: O(1) (one record clone).
-    fn with_routine_cell(value: Value, cell: &crate::value::RoutineCell) -> Value {
+    pub(crate) fn with_routine_cell(value: Value, cell: &crate::value::RoutineCell) -> Value {
         let ValueView::Sub(data) = value.view() else {
             return value;
         };

@@ -1091,6 +1091,9 @@ impl Interpreter {
                 // argument for an `is raw` parameter, a `|` spread) reaches
                 // only this gate.
                 let plan = self.method_call_plan_for_hit(&lane_key);
+                if let Some(plan) = &plan {
+                    self.note_late_gate_site_plan(&lane_key, &target, args.len(), want_ref, plan);
+                }
                 // Hand the key's buffer back: the next call's key reuses it.
                 let mut arg_keys = lane_key.2;
                 arg_keys.clear();
@@ -1509,7 +1512,7 @@ impl Interpreter {
         }
         // .hyper/.race with named arguments (batch, degree): validated and
         // remembered for `.configuration` (ADR-11276 §9.137).
-        if matches!(method, "hyper" | "race") && !args.is_empty() {
+        if !skip_native && matches!(method, "hyper" | "race") && !args.is_empty() {
             crate::vm::vm_stats::record_dispatch_entry_intercept(
                 "callmethodmut",
                 "hyper-race-config",
@@ -1715,7 +1718,7 @@ impl Interpreter {
                         if let Some(source) =
                             self.positional_subclass_iteration_source(&target, method)
                         {
-                            let r = self.call_method_with_values(source?, method, args);
+                            let r = self.try_compiled_method_or_interpret(source?, method, args);
                             crate::vm::vm_stats::record_dispatch_entry_outcome(
                                 "callmethodmut",
                                 "user",

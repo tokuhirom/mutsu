@@ -1745,7 +1745,7 @@ impl Interpreter {
         };
         // .hyper/.race with named arguments (batch, degree): validated and
         // remembered for `.configuration` (ADR-11276 §9.137).
-        if matches!(method, "hyper" | "race") && !args.is_empty() {
+        if !skip_native && matches!(method, "hyper" | "race") && !args.is_empty() {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "hyper-race-config");
             let result = self.hyperize_with_config(&target, method, &args)?;
             self.stack.push(result);

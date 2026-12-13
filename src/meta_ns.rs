@@ -111,9 +111,6 @@ pub(crate) enum MetaNs {
     SigillessReadonly,
     /// `__mutsu_type::<name>` — a lexical's declared type constraint.
     Type,
-    /// `__mutsu_hash_key_type::<name>` — an object hash's key type
-    /// (`my %h{Int}`).
-    HashKeyType,
     /// `__mutsu_state_key::<name>` — the shared cell a `state` variable
     /// resolves to.
     State,
@@ -134,9 +131,6 @@ pub(crate) enum MetaNs {
     /// `__mutsu_atomic_value::<id>` — the shared-store slot an atomic scalar's
     /// value lives in. Keyed by id, not by a variable name.
     AtomicValue,
-    /// `__mutsu_bound_decont::<name>` — a `$x := @a` scalar that must
-    /// decontainerize on read.
-    BoundDecont,
     /// `__mutsu_bound_attr::<name>` — an attribute cell of an instance whose
     /// `$!name` was bound (`:=`) to a non-container value, so it is no longer
     /// a writable container (`nqp::isrwcont`).
@@ -277,7 +271,6 @@ impl MetaNs {
         MetaNs::SigillessAlias,
         MetaNs::SigillessReadonly,
         MetaNs::Type,
-        MetaNs::HashKeyType,
         MetaNs::State,
         MetaNs::AtomicArr,
         MetaNs::AtomicHash,
@@ -285,7 +278,6 @@ impl MetaNs {
         MetaNs::ArrayShare,
         MetaNs::AtomicName,
         MetaNs::AtomicValue,
-        MetaNs::BoundDecont,
         MetaNs::BoundAttr,
         MetaNs::EvalUnit,
         MetaNs::PackageLexicalPin,
@@ -334,7 +326,6 @@ impl MetaNs {
             MetaNs::SigillessAlias => crate::symbol::SIGILLESS_ALIAS_KEY_PREFIX,
             MetaNs::SigillessReadonly => "__mutsu_sigilless_readonly::",
             MetaNs::Type => crate::symbol::TYPE_META_PREFIX,
-            MetaNs::HashKeyType => crate::symbol::HASH_KEY_META_PREFIX,
             MetaNs::State => "__mutsu_state_key::",
             MetaNs::AtomicArr => "__mutsu_atomic_arr::",
             MetaNs::AtomicHash => "__mutsu_atomic_hash::",
@@ -342,7 +333,6 @@ impl MetaNs {
             MetaNs::ArrayShare => "__mutsu_array_share::",
             MetaNs::AtomicName => "__mutsu_atomic_name::",
             MetaNs::AtomicValue => "__mutsu_atomic_value::",
-            MetaNs::BoundDecont => "__mutsu_bound_decont::",
             MetaNs::BoundAttr => "__mutsu_bound_attr::",
             MetaNs::EvalUnit => "__mutsu_eval_unit::",
             MetaNs::PackageLexicalPin => "__mutsu_package_lexical_pin::",
@@ -575,9 +565,9 @@ mod tests {
         assert_eq!(MetaNs::Type.key(name), MetaNs::Type.key(name));
         assert_ne!(
             MetaNs::Type.key(name),
-            MetaNs::HashKeyType.key(name),
+            MetaNs::State.key(name),
             "the memo is keyed by (namespace, name); a name-only key would \
-             hand `__mutsu_hash_key_type::` the `__mutsu_type::` entry"
+             hand `__mutsu_state_key::` the `__mutsu_type::` entry"
         );
     }
 
@@ -614,14 +604,12 @@ mod tests {
             (MetaNs::SigillessAlias, "__mutsu_sigilless_alias::@a"),
             (MetaNs::SigillessReadonly, "__mutsu_sigilless_readonly::@a"),
             (MetaNs::Type, "__mutsu_type::@a"),
-            (MetaNs::HashKeyType, "__mutsu_hash_key_type::@a"),
             (MetaNs::State, "__mutsu_state_key::@a"),
             (MetaNs::AtomicArr, "__mutsu_atomic_arr::@a"),
             (MetaNs::AtomicHash, "__mutsu_atomic_hash::@a"),
             (MetaNs::ArrayShare, "__mutsu_array_share::@a"),
             (MetaNs::AtomicName, "__mutsu_atomic_name::@a"),
             (MetaNs::AtomicValue, "__mutsu_atomic_value::@a"),
-            (MetaNs::BoundDecont, "__mutsu_bound_decont::@a"),
             (MetaNs::BoundAttr, "__mutsu_bound_attr::@a"),
             (MetaNs::EvalUnit, "__mutsu_eval_unit::@a"),
             (MetaNs::PackageLexicalPin, "__mutsu_package_lexical_pin::@a"),

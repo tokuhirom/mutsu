@@ -28,9 +28,10 @@ impl Interpreter {
         target_name: &str,
         val: Value,
     ) -> Result<Value, RuntimeError> {
+        // A type object is refused by a native element too (#21395).
         let has_nil = match val.view() {
-            ValueView::Slip(items) => items.iter().any(Value::is_nil),
-            _ => val.is_nil(),
+            ValueView::Slip(items) => items.iter().any(crate::value::native_store_refuses),
+            _ => crate::value::native_store_refuses(&val),
         };
         if !has_nil {
             return Ok(val);
@@ -43,7 +44,13 @@ impl Interpreter {
         // A native element refuses the `Nil` (#21189).
         let default = self
             .assign_store_nil_default(decl, target_name, &target)
-            .map_err(|native| native.into_error(crate::value::NativeNilStoreOp::Push))?;
+            .map_err(|native| {
+                let refused = match val.view() {
+                    ValueView::Slip(items) => native.with_first_refused(items.iter()),
+                    _ => native.with_got(val.clone()),
+                };
+                refused.into_error(crate::value::NativeNilStoreOp::Push)
+            })?;
         Ok(match val.view() {
             ValueView::Slip(items) => Value::slip(
                 items
@@ -57,7 +64,8 @@ impl Interpreter {
                     })
                     .collect(),
             ),
-            _ => default,
+            _ if val.is_nil() => default,
+            _ => val,
         })
     }
 

@@ -141,6 +141,7 @@ impl Interpreter {
         let mut compiler = crate::compiler::Compiler::new();
         compiler.set_current_package(self.current_package());
         compiler.is_mainline = true;
+        compiler.current_distribution = self.module.current_distribution.clone();
         let (code, compiled_fns) = compiler.compile(lowered);
         // Registered as the program's mainline registers it, so it is
         // indistinguishable from the unit's own install (its clone id lives off
@@ -227,6 +228,10 @@ impl Interpreter {
         // parse-time container handed to the unit's prologue.
         compiler.package_body_lexicals.extend(unit_lexicals.iter().cloned());
         compiler.is_mainline = true;
+        // `$?DISTRIBUTION` is the distribution of the unit being parsed, as
+        // in the unit's own compile: a module's `BEGIN` that runs at its
+        // parse reads its `META6.json` (ADR-21056).
+        compiler.current_distribution = self.module.current_distribution.clone();
         compiler.parse_time_begin_unit = begin_value;
         compiler.unit_tail_on_stack = begin_value;
         compiler.defer_unit_lexical_use_sets(stmts, false);
