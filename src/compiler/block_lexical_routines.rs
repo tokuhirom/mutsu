@@ -286,6 +286,24 @@ impl Compiler {
                     called_elsewhere
                         .extend(calls.into_iter().filter(|n| bodies.get(n) != Some(key)));
                 });
+                // A parameter's default, `where` or shape chunk runs from the
+                // binder, which no lexical routine table equips.
+                for pd in cf.param_defs.iter() {
+                    if let Some(chunks) = pd.code.get() {
+                        for chunk in chunks
+                            .where_chunk
+                            .iter()
+                            .chain(chunks.default_chunk.iter())
+                            .chain(chunks.shape_chunks.iter().flatten())
+                        {
+                            visit_code(&chunk.code, &mut |c| {
+                                let (calls, wrong) = scan_chunk(c, &names);
+                                bad.extend(calls);
+                                bad.extend(wrong);
+                            });
+                        }
+                    }
+                }
             }
         }
         // A frame-lexical routine reads the block's lexicals through the env
@@ -302,7 +320,11 @@ impl Compiler {
                 .and_then(|k| self.compiled_functions.get(k))
                 .is_some_and(|cf| {
                     let mut any = false;
-                    visit_code(&cf.code, &mut |c| any |= !c.free_var_syms.is_empty());
+                    // A body reading its call's capture (`nqp::usecapture`)
+                    // needs the full call paths that record it.
+                    visit_code(&cf.code, &mut |c| {
+                        any |= !c.free_var_syms.is_empty() || c.uses_capture
+                    });
                     any
                 });
             if free {
