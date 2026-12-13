@@ -194,6 +194,62 @@ impl Interpreter {
         loan_env!(self, var_type_constraint_value_for(name, name_sym))
     }
 
+    /// [`Self::register_container_cell_constraint_for_name`] for a cell an
+    /// escape point (an `is rw` argument, a List alias) boxed: when `value`
+    /// is the very container of `code`'s slot `slot_hint`, a slot the code
+    /// declares, its constraint is the slot's (ADR-21148 stage 1) -- the bake,
+    /// or none for a slot declared untyped -- not whatever the name finds.
+    /// Any other cell asks by name, as before.
+    // Cost: O(1) for a held, declared slot (baked or untyped); else the
+    // record probe, O(d), d = the frame's tiers.
+    pub(crate) fn register_slot_cell_constraint(
+        &mut self,
+        code: &CompiledCode,
+        slot_hint: Option<u32>,
+        value: &Value,
+        name: &str,
+    ) {
+        let held = slot_hint
+            .map(|s| s as usize)
+            .filter(|&idx| {
+                idx < self.locals.len()
+                    && code.declares_slot(idx)
+                    && !name.starts_with(['@', '%', '&'])
+                    && code.locals.get(idx).map(String::as_str) == Some(name)
+            })
+            .and_then(|idx| match (value.view(), self.locals[idx].view()) {
+                (
+                    crate::value::ValueView::ContainerRef(cell),
+                    crate::value::ValueView::ContainerRef(own),
+                ) if crate::gc::Gc::ptr_eq(&cell, &own) => Some((idx, cell)),
+                _ => None,
+            });
+        let Some((idx, cell)) = held else {
+            self.register_container_cell_constraint_for_name(value, name);
+            return;
+        };
+        // A package cell received its declaration's metadata when created.
+        if self
+            .our_package_scalar_cell(name)
+            .is_some_and(|(_, own)| crate::gc::Gc::ptr_eq(&own, &cell))
+        {
+            return;
+        }
+        let constraint = self
+            .slot_type_constraint_value(code, idx, name, None)
+            .and_then(|v| v.as_str().map(str::to_owned));
+        // Stage 1 keeps the record: the slot must say what the name says.
+        #[cfg(debug_assertions)]
+        {
+            let record = self.declared_scalar_type(name);
+            debug_assert!(
+                record == constraint,
+                "slot {idx} ({name}) constraint {constraint:?} differs from its record {record:?}",
+            );
+        }
+        self.seed_container_cell_constraint(&cell, name, constraint);
+    }
+
     /// The constraint text slot `idx`'s declarations baked into `code`
     /// ([`CompiledCode::local_constraint`], #14702), while the declaration
     /// site's run-time fact holds: the spelling still names the builtin type,
@@ -257,9 +313,11 @@ impl Interpreter {
             return VarRefDeclared::Resolved(None);
         }
         if slot != u32::MAX && code.declares_slot(slot as usize) {
-            return VarRefDeclared::Resolved(loan_env!(
-                self,
-                own_var_type_constraint_value_sym(name_sym)
+            return VarRefDeclared::Resolved(self.slot_type_constraint_value(
+                code,
+                slot as usize,
+                name_sym.as_str(),
+                Some(name_sym),
             ));
         }
         VarRefDeclared::Resolved(loan_env!(self, var_type_constraint_value_sym(name_sym)))

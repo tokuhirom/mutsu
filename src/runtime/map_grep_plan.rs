@@ -254,9 +254,13 @@ impl Interpreter {
         // `my $*CWD = $_` in a `.map`), and gets no free-var exemption:
         // dynamic reads compile to by-name lookups, so a declared-and-read
         // dynamic always registers as a free var.
+        // The same holds for the name's type record: an untyped `my $name`
+        // in the body removes the record of the enclosing `my P $name`, and a
+        // typed one replaces it, so the record is put back too (#21148).
         for &k in &code.my_declared_sym {
             if !code.free_var_syms.contains(&k) {
                 push(&mut temporaries, k);
+                push(&mut temporaries, Self::type_meta_key_for_sym(k));
             }
         }
         for &k in &code.dynamic_declared_sym {

@@ -33,7 +33,7 @@ impl Interpreter {
         }
         let slot_hint = val.varref_slot();
         let cell = self.capture_rw_arg_cell(code, &source_name, inner.clone(), slot_hint);
-        self.register_container_cell_constraint_for_name(&cell, &source_name);
+        self.register_slot_cell_constraint(code, slot_hint, &cell, &source_name);
         self.stack.push(cell);
     }
 
@@ -94,7 +94,7 @@ impl Interpreter {
                 continue;
             }
             let cell = self.capture_rw_arg_cell(code, &var, inner, slot_hint);
-            self.register_container_cell_constraint_for_name(&cell, &var);
+            self.register_slot_cell_constraint(code, slot_hint, &cell, &var);
             args[idx] = cell;
         }
     }
