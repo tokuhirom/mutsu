@@ -1,6 +1,6 @@
 # ADR-12875: Method-object and deferred calls replay the method call plan; a wrapped method only if still needed
 
-- **Status**: Proposed (2026-12-14)
+- **Status**: Accepted (maintainer approved, 2026-12-14 JST; proposed 2026-12-14)
 - **Issue**: [#12875](https://github.com/tokuhirom/mutsu/issues/12875) (Method::Protected's
   wrapped method is ~10x slower than an inline lock; `t/01-basic` 34 s locally vs 3 s on rakudo)
 - **Related**:
