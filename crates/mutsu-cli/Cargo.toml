@@ -74,4 +74,4 @@ libc = "0.2"
 # prefixed, so C libraries keep the platform malloc. A target-specific
 # dependency so that no wasm32 build tries to compile its C. The dependency
 # policy at the top of the root `Cargo.toml` applies here too.
-tikv-jemallocator = { version = "0.7", optional = true }
+tikv-jemallocator = { version = "0.8", optional = true }
