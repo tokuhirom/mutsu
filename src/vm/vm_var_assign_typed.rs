@@ -917,6 +917,19 @@ impl Interpreter {
                 result.push_str(&str_result.to_string_value());
                 continue;
             }
+            // A role-mixed type object (`"$t"` with `$t = Int but R`) warns
+            // naming its composed type and contributes "", as a bare type
+            // object does below (#20654).
+            if let Some(type_name) = self.mixed_type_object_str_warn_name(&v) {
+                let part_name = part_names.get(part_index).copied().flatten();
+                let resumed = self.warn_type_object_string_context_named(
+                    &type_name,
+                    part_name.as_ref().map(|name| name.as_str()),
+                    false,
+                )?;
+                result.push_str(&resumed.to_string_value());
+                continue;
+            }
             // A role-mixed value is not an `Instance` view, so the arm below
             // never saw it and `"$r"` rendered the base value instead of the
             // composition's `Str` (see `mixin_user_stringifier`).
