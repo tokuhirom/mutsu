@@ -12,6 +12,7 @@ mod mop_macro_refute;
 #[cfg(test)]
 #[path = "our_writeback_tests.rs"]
 mod our_writeback_tests;
+mod outer_package_install;
 mod package_keyed;
 pub(crate) mod postcircumfix_assign_form;
 mod published_outer_package;
