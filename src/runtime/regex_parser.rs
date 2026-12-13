@@ -20,6 +20,7 @@
 
 use super::Interpreter;
 use crate::regex_syntax::host::RegexParseHost;
+use crate::regex_syntax::plan_inputs::{self, PlanQuestion};
 
 /// See the module docs.
 #[derive(Clone, Copy)]
@@ -37,16 +38,45 @@ impl<'a> RegexParser<'a> {
     }
 
     /// The running interpreter, or `None` while validating at parse time.
+    ///
+    /// A read through this accessor is one no recorded question covers, so it
+    /// marks the parse in progress uncacheable (ADR-17640 §2.1). The recorded
+    /// questions below, and the two accessors after this one, read the host
+    /// without marking.
     // Cost: O(1).
     #[inline]
     pub(super) fn rt(&self) -> Option<&'a dyn RegexParseHost> {
+        if self.rt.is_some() {
+            plan_inputs::mark_uncacheable();
+        }
+        self.rt
+    }
+
+    /// The host, for a question that records its own answer (the token class
+    /// fold records the digest of the candidates it read).
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn rt_recorded(&self) -> Option<&'a dyn RegexParseHost> {
+        self.rt
+    }
+
+    /// The host, for the variable interpolation every `Match` parse runs
+    /// first. Interpolation that substitutes anything raises the ambient-read
+    /// flag itself, which makes the parse uncacheable; one that substitutes
+    /// nothing read no value.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn rt_for_interpolation(&self) -> Option<&'a dyn RegexParseHost> {
         self.rt
     }
 
     // ----- the runtime questions the structural parse asks ------------------
     //
     // Each answers as an empty runtime would when there is none: no grammar,
-    // no package, no variables.
+    // no package, no variables. Each token-registry question reports itself
+    // and its answer to the plan recorder (`regex_syntax::plan_inputs`).
+    // `package_sym` is not recorded: the parser uses it only to key its
+    // sub-pattern memo, and the package is not a question (ADR-17640 §2.1).
 
     /// The current package's symbol; `GLOBAL` without a runtime.
     // Cost: O(1).
@@ -61,32 +91,38 @@ impl<'a> RegexParser<'a> {
     /// own token/rule/regex `name`.
     // Cost: O(|name|) expected, a token-table probe.
     pub(super) fn grammar_defines_token(&self, name: &str) -> bool {
-        self.rt.is_some_and(|rt| {
+        let answer = self.rt.is_some_and(|rt| {
             !rt.current_package().is_empty() && rt.defines_token(name)
-        })
+        });
+        plan_inputs::record(PlanQuestion::DefinesToken(name.into(), answer));
+        answer
     }
 
     /// [`Self::grammar_defines_token`], also counting a `proto` token of that
     /// name in the current package.
     // Cost: O(|name|) expected, two table probes.
     pub(super) fn grammar_defines_token_or_proto(&self, name: &str) -> bool {
-        self.rt.is_some_and(|rt| {
+        let answer = self.rt.is_some_and(|rt| {
             let pkg = rt.current_package();
             !pkg.is_empty()
                 && (rt.defines_token(name)
                     || rt.has_proto_token_in_pkg(name, crate::symbol::Symbol::intern(&pkg)))
-        })
+        });
+        plan_inputs::record(PlanQuestion::DefinesTokenOrProto(name.into(), answer));
+        answer
     }
 
     /// Whether a token `name` of a package other than `GLOBAL` replaces the
     /// built-in character class of that name.
     // Cost: O(|name|) expected, a token-table probe.
     pub(super) fn grammar_overrides_builtin(&self, name: &str) -> bool {
-        self.rt.is_some_and(|rt| {
+        let answer = self.rt.is_some_and(|rt| {
             !crate::qualified::is_global_package(crate::symbol::Symbol::intern(
                 &rt.current_package(),
             )) && rt.defines_token(name)
-        })
+        });
+        plan_inputs::record(PlanQuestion::OverridesBuiltin(name.into(), answer));
+        answer
     }
 }
 

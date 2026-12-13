@@ -205,20 +205,6 @@ struct SeqState {
     /// set this — only an actual [`SeqBody::reify`] call does, so a body
     /// nobody has read yet still steals on its first `take`.
     retained: bool,
-    /// A plain `$scalar = SEQ` (or `my $scalar = SEQ`) assignment itemized
-    /// this body into a Scalar container (`SeqBody::mark_itemized`'s call
-    /// site, `vm_var_assign_set_local.rs`). Raku's `sink` never forces an
-    /// itemized value — sinking a bare `$s;` after `my $s = (gather die)[];`
-    /// only warns "Useless use of $s in sink context" and does NOT run the
-    /// `gather`'s body (measured against raku); only a genuinely un-itemized
-    /// Seq (returned bare, with no assignment, e.g. `sub f { gather { ... }
-    /// } }; f();`) is forced by `sink`. Once a body is itemized this way the
-    /// exemption travels with it through any later read/return — including
-    /// back out through a routine or closure call whose OWN result is then
-    /// sunk by ITS caller (`sub call-it(&c) { c() }; call-it({ my $s = ... })
-    /// ;` — `c()`'s discarded return must not force the `$s` the closure
-    /// itemized), because it is the same shared `Arc<SeqBody>` throughout.
-    itemized: bool,
     /// The thread running a non-consuming pull of this body right now, if
     /// any; other threads wait for it ([`generations::lock_state`], #11242).
     puller: Option<std::thread::ThreadId>,
@@ -276,6 +262,14 @@ pub(crate) enum SeqView {
     /// `Scalar` wrapper because rakudo's single-argument rule still flattens
     /// a `$`-held `Seq` into a `+@` slurpy, which a wrapper would hide.
     ItemSeq,
+}
+
+impl SeqView {
+    /// Whether the handle is `$`-held (ADR-21448 D1).
+    // Cost: O(1).
+    pub(crate) fn is_item(self) -> bool {
+        matches!(self, SeqView::ItemSeq | SeqView::ItemList)
+    }
 }
 
 /// The shared reification/consumption machinery a `Seq`, `HyperSeq`, or
@@ -401,7 +395,6 @@ impl SeqBody {
                     hyper_iterator_claimed: false,
                     single_use_claimed: false,
                     retained: false,
-                    itemized: false,
                     puller: None,
                 }),
                 pulled: std::sync::Condvar::new(),
@@ -455,7 +448,6 @@ impl SeqBody {
                     hyper_iterator_claimed: false,
                     single_use_claimed: false,
                     retained: false,
-                    itemized: false,
                     puller: None,
                 }),
                 pulled: std::sync::Condvar::new(),
@@ -957,11 +949,11 @@ impl SeqBody {
     }
 
     /// The `.sink` METHOD, as opposed to a statement's implicit sink. The
-    /// only difference is that it consumes an `itemized` body too: measured
+    /// only difference is that it consumes a `$`-held handle too: measured
     /// against raku, `my $s = (1,2,3).Seq; $s.sink; $s.List` throws
     /// `X::Seq::Consumed`, while the bare mention `$s;` on the next line only
     /// warns "Useless use of $s in sink context" and leaves it readable. The
-    /// `itemized` exemption is about *sink context*, not about `.sink`.
+    /// item-view exemption is about *sink context*, not about `.sink`.
     pub(crate) fn sink_explicit(
         &self,
         pull: impl FnOnce(&SeqSource, &mut PullOut) -> Result<(), RuntimeError>,
@@ -974,12 +966,20 @@ impl SeqBody {
         pull: impl FnOnce(&SeqSource, &mut PullOut) -> Result<(), RuntimeError>,
         honor_itemized: bool,
     ) -> Result<(), RuntimeError> {
+        // A `$`-held handle (`ItemSeq`/`ItemList`) is a `Scalar` to the
+        // statement sink, which leaves it alone: `$s;` after
+        // `my $s = (gather die)[]` does not run the gather (measured against
+        // raku). The container status is this handle's, not the shared
+        // core's, so another, bare handle of the same sequence (`$s.Seq`,
+        // `$s<>`, a decontainerizing accessor) is sunk (ADR-21448 D1).
+        if honor_itemized && matches!(self.view, SeqView::ItemSeq | SeqView::ItemList) {
+            return Ok(());
+        }
         self.settle_pure_source();
         let source = {
             let mut state = self.lock_state();
             match &state.source {
                 SeqSource::Taken => return Ok(()),
-                _ if honor_itemized && state.itemized => return Ok(()),
                 SeqSource::Reified if state.cache_requested || state.retained => {
                     return Ok(());
                 }
@@ -1004,18 +1004,6 @@ impl SeqBody {
     /// `cache_requested`'s doc comment).
     pub(crate) fn mark_cache_requested(&self) {
         self.lock_state().cache_requested = true;
-    }
-
-    /// A plain scalar assignment (`$s = SEQ` / `my $s = SEQ`) itemized this
-    /// body — see `itemized`'s doc comment for why that permanently exempts
-    /// it from `sink`'s forcing.
-    pub(crate) fn mark_itemized(&self) {
-        self.lock_state().itemized = true;
-    }
-
-    /// Whether [`Self::mark_itemized`] ran on this body.
-    pub(crate) fn is_itemized(&self) -> bool {
-        self.lock_state().itemized
     }
 
     /// Whether `.cache` was requested, or the body is already reified — the
