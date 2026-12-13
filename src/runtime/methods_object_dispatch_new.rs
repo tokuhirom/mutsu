@@ -2100,28 +2100,28 @@ impl Interpreter {
                 // `CREATE` does: an `is repr('CStruct')` `self` there already
                 // has its native body, so a native call can take it (#20178).
                 self.install_cstruct_storage(&inv);
-                self.push_build_write_frame(&inv);
-                let build_result = if ctor_plan.new_skips_phases {
-                    Ok(Ok(()))
-                } else {
-                    self.run_build_phase(*class_name, &inv, &args)
+                // Each class's initializers BUILD left untouched are applied
+                // right after that class's BUILD step (raku's `BUILDALL`
+                // order; see runtime/attr_build_interleave.rs).
+                let deferred = super::attr_build_interleave::DeferredDefaults {
+                    class_key,
+                    list: &deferred_defaults,
+                    plan: None,
                 };
-                let build_writes = self.pop_build_write_frame();
-                match build_result? {
-                    Ok(()) => {}
-                    Err(failure) => return Ok(failure),
-                }
-                // Now that BUILD has had its say, apply the initializers it left
-                // untouched (raku's order; see runtime/attr_build_defaults.rs).
-                if !deferred_defaults.is_empty() {
-                    self.apply_post_build_attr_defaults(
-                        class_key,
+                let build_result = if ctor_plan.new_skips_phases {
+                    self.apply_deferred_defaults_without_build(*class_name, &inv, deferred)
+                        .map(Ok)
+                } else {
+                    self.run_build_phase_with_defaults(
                         *class_name,
                         &inv,
-                        &deferred_defaults,
-                        &build_writes,
-                        None,
-                    )?;
+                        &args,
+                        super::ctor_phase_plan::BUILD_PHASE_FAILS,
+                        deferred,
+                    )
+                };
+                if let Err(failure) = build_result? {
+                    return Ok(failure);
                 }
                 // Check required attributes after all BUILDs have run
                 if has_build_phase {

@@ -570,6 +570,9 @@ impl Interpreter {
         } else {
             Vec::new()
         });
+        let build_levels = std::sync::Arc::new(
+            self.build_levels(cn_resolved, &class_attrs, &build_steps),
+        );
         let tweak_steps = std::sync::Arc::new(if registered && has_tweak {
             self.build_construction_phase_steps(cn_resolved, "TWEAK")
         } else {
@@ -759,6 +762,7 @@ impl Interpreter {
             attr_buildable,
             attr_binds,
             build_steps,
+            build_levels,
             tweak_steps,
             probe_skeleton,
             user_buildall,

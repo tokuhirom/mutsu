@@ -1161,6 +1161,10 @@ pub(crate) struct NativeCtorPlan {
     /// re-derived on every single construction. Empty when `has_build` /
     /// `has_tweak` is false.
     pub(crate) build_steps: Arc<Vec<ConstructionPhaseStep>>,
+    /// Which MRO level each BUILD step and each attribute belongs to, so a
+    /// class's deferred initializers run before the next class's BUILD
+    /// (`attr_build_interleave`). Empty when `build_steps` is.
+    pub(crate) build_levels: Arc<crate::runtime::attr_build_interleave::BuildLevels>,
     pub(crate) tweak_steps: Arc<Vec<ConstructionPhaseStep>>,
     /// Attribute-name skeleton (declared attr names -> Nil) usable as the
     /// phase-dispatch probe map when the live cell carries no sigilless-alias
@@ -1284,6 +1288,9 @@ pub(crate) enum ConstructionPhaseStep {
     Role {
         role_name: String,
         defs: Vec<MethodDef>,
+        /// The MRO class the role is composed into: the step belongs to that
+        /// class's level of `BUILDALL` (`attr_build_interleave`).
+        class_sym: crate::symbol::Symbol,
     },
     /// The class's own candidate at this MRO level, dispatched with
     /// `mro_class` as the receiver. `pinned` carries the single simple

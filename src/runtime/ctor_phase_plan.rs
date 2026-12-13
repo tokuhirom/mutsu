@@ -9,11 +9,17 @@ use crate::value::AttrMap;
 /// role-step `fail` as an error but wrapped a class-step `fail` in an inline
 /// X::AdHoc `Failure` (without the pending-failure registration); the bless
 /// BUILD phase propagated everything.
-pub(super) enum PhaseFail {
+pub(crate) enum PhaseFail {
     Propagate,
     TweakFailure,
     BuildFailure,
 }
+
+/// The `.new` BUILD phase's `(role, class)` fail modes. Historical asymmetry
+/// preserved: a role-submethod `fail` propagates as an error, a class-step
+/// `fail` becomes the `Failure` `.new` returns.
+pub(crate) const BUILD_PHASE_FAILS: (PhaseFail, PhaseFail) =
+    (PhaseFail::Propagate, PhaseFail::BuildFailure);
 
 impl Interpreter {
     /// Build the pre-derived step list for one construction phase (`BUILD` or
@@ -95,6 +101,7 @@ impl Interpreter {
                     && let Some(ConstructionPhaseStep::Role {
                         role_name: prev_role,
                         defs,
+                        ..
                     }) = steps.last_mut()
                     && *prev_role == role_name
                     && defs.first().is_some_and(|d| d.is_multi)
@@ -105,6 +112,7 @@ impl Interpreter {
                 steps.push(ConstructionPhaseStep::Role {
                     role_name,
                     defs: vec![method_def],
+                    class_sym: Symbol::intern(mro_class),
                 });
             }
             // The class's own candidate at this level (own submethod, or a
@@ -233,14 +241,14 @@ impl Interpreter {
     /// so the per-construction whole-cell `to_map()` value clone is skipped.
     /// With alias metadata present, the live map is re-materialized before
     /// every step, exactly as the former `refresh_probe` loops did.
-    pub(super) fn run_construction_phase_steps(
+    pub(crate) fn run_construction_phase_steps(
         &mut self,
         class_name: Symbol,
         inv: &Value,
         args: &[Value],
         method_name: &'static str,
-        role_fail: PhaseFail,
-        class_fail: PhaseFail,
+        (role_fail, class_fail): (PhaseFail, PhaseFail),
+        mut before_step: Option<&mut dyn FnMut(&mut Interpreter) -> Result<(), RuntimeError>>,
     ) -> Result<Result<(), Value>, RuntimeError> {
         crate::alloc_scope!("phase-steps");
         let Some(cell) = Self::self_instance_attrs(inv) else {
@@ -273,12 +281,15 @@ impl Interpreter {
         let pargs = crate::vm::vm_phase_step_lean::PhaseStepArgs::new(args, live_has_alias);
         for step in steps.iter() {
             crate::alloc_scope!("phase-steps:step");
+            if let Some(hook) = before_step.as_mut() {
+                hook(self)?;
+            }
             if live_has_alias {
                 probe_owned = Some(cell.to_map());
             }
             let probe: &AttrMap = probe_owned.as_ref().unwrap_or(&plan.probe_skeleton);
             let (outcome, fail_mode) = match step {
-                ConstructionPhaseStep::Role { role_name, defs } => {
+                ConstructionPhaseStep::Role { role_name, defs, .. } => {
                     let role_sym = Symbol::intern(role_name);
                     let outcome = match &defs[..] {
                         [def] => self.run_resolved_method_celled(

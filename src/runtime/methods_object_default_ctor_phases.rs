@@ -74,31 +74,24 @@ impl Interpreter {
             // them. A `fail` inside BUILD yields a `Failure` instance to return.
             // The write frame records which attributes BUILD assigned, so the
             // deferred initializers skip them (attr_build_defaults).
-            if !deferred.is_empty() {
-                self.push_build_write_frame(&inv);
-            }
-            let build_result = self.run_build_phase(class_name, &inv, args);
-            let build_writes = if deferred.is_empty() {
-                Default::default()
-            } else {
-                self.pop_build_write_frame()
-            };
-            match build_result {
+            // Each class's deferred initializers run right after that
+            // class's BUILD step, skipping what BUILD set (raku's `BUILDALL`
+            // order; attr_build_interleave). A `fail` inside BUILD yields a
+            // `Failure` instance to return.
+            match self.run_build_phase_with_defaults(
+                class_name,
+                &inv,
+                args,
+                super::ctor_phase_plan::BUILD_PHASE_FAILS,
+                super::attr_build_interleave::DeferredDefaults {
+                    class_key: cn_resolved,
+                    list: deferred,
+                    plan: Some(plan),
+                },
+            ) {
                 Ok(Ok(())) => {}
                 Ok(Err(failure)) => return Some(Ok(failure)),
                 Err(e) => return Some(Err(e)),
-            }
-            if !deferred.is_empty()
-                && let Err(e) = self.apply_post_build_attr_defaults(
-                    cn_resolved,
-                    class_name,
-                    &inv,
-                    deferred,
-                    &build_writes,
-                    Some(plan),
-                )
-            {
-                return Some(Err(e));
             }
             let attrs = Self::self_instance_attrs(&inv)
                 .map(|c| c.to_map())

@@ -1048,22 +1048,26 @@ impl Interpreter {
         // skipped when the plan says no class or composed role declares one.
         if plan.has_build {
             crate::alloc_scope!("bless:build-phase");
-            self.push_build_write_frame(&inv);
-            let build_result = self.run_bless_build_phase(class_name, &inv, &args);
-            let build_writes = self.pop_build_write_frame();
-            build_result?;
-            // Now that BUILD has had its say, apply the initializers it left
-            // untouched (raku's order; see runtime/attr_build_defaults.rs).
-            if !deferred_defaults.is_empty() {
-                self.apply_post_build_attr_defaults(
-                    cn_resolved,
-                    class_name,
-                    &inv,
-                    &deferred_defaults,
-                    &build_writes,
-                    Some(&plan),
-                )?;
-            }
+            // Each class's initializers BUILD left untouched are applied
+            // right after that class's BUILD step (raku's `BUILDALL` order;
+            // see runtime/attr_build_interleave.rs). A `fail` inside BUILD
+            // propagates as an error here -- the historical `bless` behavior.
+            self.run_build_phase_with_defaults(
+                class_name,
+                &inv,
+                &args,
+                (
+                    super::ctor_phase_plan::PhaseFail::Propagate,
+                    super::ctor_phase_plan::PhaseFail::Propagate,
+                ),
+                super::attr_build_interleave::DeferredDefaults {
+                    class_key: cn_resolved,
+                    list: &deferred_defaults,
+                    plan: Some(&plan),
+                },
+            )
+            // Both fail modes Propagate: the runner never returns `Ok(Err(..))`.
+            .map(|_| ())?;
         }
         // `bless` passes its named arguments through to BUILD and TWEAK (as
         // `BUILDALL` does), so a `submethod BUILD(:$!attr!)` with a required named
@@ -1230,30 +1234,6 @@ impl Interpreter {
             && !self.native_ctor_plan(class_name).has_custom_bless
     }
 
-    /// The BUILD phase of `bless`: invoke every BUILD submethod (own and
-    /// role-composed) across the MRO in base-first order against `inv`'s shared
-    /// attribute cell (every step sees — and mutates — the same live object).
-    /// Extracted from `dispatch_bless` so the `plan.has_build` gate can skip it
-    /// wholesale. (Unlike `run_build_phase`, a `fail` inside BUILD propagates as
-    /// an error here — the historical `bless` behavior.)
-    fn run_bless_build_phase(
-        &mut self,
-        class_name: Symbol,
-        inv: &Value,
-        args: &[Value],
-    ) -> Result<(), RuntimeError> {
-        // Both fail modes Propagate -> the runner never returns `Ok(Err(..))`.
-        self.run_construction_phase_steps(
-            class_name,
-            inv,
-            args,
-            "BUILD",
-            super::ctor_phase_plan::PhaseFail::Propagate,
-            super::ctor_phase_plan::PhaseFail::Propagate,
-        )
-        .map(|_| ())
-    }
-
     /// Run the TWEAK phase of construction: invoke every TWEAK submethod (own and
     /// role-composed) across the MRO in base-first order against `inv`'s shared
     /// attribute cell (every step sees — and mutates — the same live object).
@@ -1278,36 +1258,8 @@ impl Interpreter {
             inv,
             tweak_args,
             "TWEAK",
-            super::ctor_phase_plan::PhaseFail::TweakFailure,
-            super::ctor_phase_plan::PhaseFail::TweakFailure,
-        )
-    }
-
-    /// Run the BUILD phase of construction: invoke every BUILD submethod (own and
-    /// role-composed) across the MRO in base-first order against `inv`'s shared
-    /// attribute cell, passing the constructor's named args. Mirrors the BUILD
-    /// loop in the full `.new` path, including its `fail` semantics: a `fail`
-    /// inside BUILD does not propagate as an error but yields a `Failure`
-    /// instance to return from `.new`. The result is therefore `Ok(Ok(()))` on
-    /// success, `Ok(Err(failure))` when a BUILD failed (the caller returns that
-    /// `Failure` value), or `Err(e)` for a real error. Extracted so the native
-    /// default constructor can reuse it (Track A ③ ctor).
-    #[allow(clippy::type_complexity)]
-    pub(crate) fn run_build_phase(
-        &mut self,
-        class_name: Symbol,
-        inv: &Value,
-        build_args: &[Value],
-    ) -> Result<Result<(), Value>, RuntimeError> {
-        // Historical asymmetry preserved: a role-submethod `fail` propagates as
-        // an error, a class-step `fail` becomes the returned `Failure`.
-        self.run_construction_phase_steps(
-            class_name,
-            inv,
-            build_args,
-            "BUILD",
-            super::ctor_phase_plan::PhaseFail::Propagate,
-            super::ctor_phase_plan::PhaseFail::BuildFailure,
+            (super::ctor_phase_plan::PhaseFail::TweakFailure, super::ctor_phase_plan::PhaseFail::TweakFailure),
+            None,
         )
     }
 

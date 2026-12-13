@@ -16,6 +16,7 @@ mod accessors_state;
 mod any_cool_method_gate;
 mod io_path_subclass;
 mod attr_build_defaults;
+mod attr_build_interleave;
 mod attr_env_keys;
 mod builtins;
 mod runtime_element_var_meta;

@@ -155,12 +155,12 @@ impl Interpreter {
     /// Apply the deferred initializers to `inv` now that its BUILD phase has
     /// run, skipping every attribute BUILD set. `written` comes from
     /// [`Self::pop_build_write_frame`].
-    pub(crate) fn apply_post_build_attr_defaults(
+    pub(crate) fn apply_post_build_attr_defaults<'d>(
         &mut self,
         class_key: &str,
         class_name: Symbol,
         inv: &Value,
-        deferred: &[DeferredAttrDefault],
+        deferred: impl IntoIterator<Item = &'d DeferredAttrDefault>,
         written: &HashSet<Symbol>,
         plan: Option<&crate::runtime::NativeCtorPlan>,
     ) -> Result<(), RuntimeError> {
