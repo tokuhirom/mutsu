@@ -258,6 +258,27 @@ impl Interpreter {
         true
     }
 
+    /// The code object a by-name call of `def`, a wrapped routine, runs its
+    /// chain through. A chain that is a bound `$!do` body alone (upstream
+    /// NativeCall's rebind) never reaches the declared body, so the object
+    /// built for the first call is kept on the routine's cell for every later
+    /// one, rather than rebuilt with its closure env re-captured on each
+    /// (#21074's Trie-creation-native). Any other chain may `callsame` into
+    /// the declared body, which runs in the object's captured env, so that
+    /// object is built afresh for each call.
+    // Cost: O(1) once kept; one code object construction otherwise.
+    pub(crate) fn wrapped_routine_call_target(&self, def: &FunctionDef) -> Value {
+        let cell = &def.routine_cell;
+        if let Some(kept) = cell.do_call_target() {
+            return kept;
+        }
+        let code = self.sub_value_from_function_def(def.clone());
+        cell.keep_do_call_target(&code, |chain| {
+            matches!(chain, [(handle, _)] if *handle == DO_BODY_HANDLE)
+        });
+        code
+    }
+
     /// `nqp::bindattr($code, Code, '$!do', $body)`: every later call of
     /// `target` runs `body` with the call's arguments. It replaces any body
     /// bound earlier, and keeps the wrappers already `.wrap`ped around it.

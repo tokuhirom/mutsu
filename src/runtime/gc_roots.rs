@@ -220,6 +220,9 @@ impl Interpreter {
                 for (_, v) in cell.wrappers().unwrap_or_default() {
                     visitor.visit_value(&v);
                 }
+                if let Some(kept) = cell.do_call_target() {
+                    visitor.visit_value(&kept);
+                }
             }
             for kept in wraps.handle_routines.values() {
                 visitor.visit_value(kept);
@@ -249,6 +252,9 @@ impl Interpreter {
             for cell in cells {
                 for (_, v) in cell.wrappers().unwrap_or_default() {
                     visitor.visit_value(&v);
+                }
+                if let Some(kept) = cell.do_call_target() {
+                    visitor.visit_value(&kept);
                 }
             }
         }
