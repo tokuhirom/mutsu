@@ -256,6 +256,9 @@ impl Interpreter {
         // taken for an `is WC` pun and its stubs demand the class's own
         // methods (#21442).
         let does_parents: Vec<String> = does_parents.iter().map(resolve_header_parent).collect();
+        let (parents, does_parents, stub_merged_pre_args) =
+            self.carry_stub_class_traits(name, is_stub_body, parents, does_parents, parent_pre_args);
+        let parent_pre_args = stub_merged_pre_args.as_deref().unwrap_or(parent_pre_args);
         // A declared class (not an `augment`) that shadows a built-in type's
         // name and names no parent class is an ordinary class: it inherits
         // from `Any`, not from the built-in's own parent, which the catalog
@@ -607,5 +610,95 @@ impl Interpreter {
             self.install_class_exporthow(name, &final_parents)?;
         }
         Ok(deferred_custom_traits)
+    }
+}
+
+impl Interpreter {
+    /// The `is`/`does` names a class stub declared reach the declaration
+    /// that completes it (#21790): `class C does R { ... }` followed by
+    /// `class C { }` composes `R`, as in rakudo, which applies the stub's
+    /// traits to the type object and composes them with the full body.
+    ///
+    /// A stub records its names. A stub does not compose a role that is
+    /// itself still a stub (`role R { ... }` before `class C does R { ... }`):
+    /// that waits for the completing declaration. The completing declaration
+    /// takes the stub's names that it does not repeat, in front of its own,
+    /// with no bracket arguments of their own (`parent_pre_args` is padded
+    /// when it is aligned with `parents`).
+    // Cost: O(p * q), p / q = parent names of the stub / of the declaration.
+    #[allow(clippy::type_complexity)]
+    fn carry_stub_class_traits<'a>(
+        &mut self,
+        name: &str,
+        is_stub_body: bool,
+        parents: Vec<String>,
+        does_parents: Vec<String>,
+        parent_pre_args: &[Option<&'a [crate::opcode::DeclTraitArg]>],
+    ) -> (Vec<String>, Vec<String>, Option<Vec<Option<&'a [crate::opcode::DeclTraitArg]>>>) {
+        if is_stub_body {
+            if parents.is_empty() && does_parents.is_empty() {
+                return (parents, does_parents, None);
+            }
+            self.types
+                .stub_class_traits
+                .insert(name.to_string(), (parents.clone(), does_parents.clone()));
+            let is_stub_role = |interp: &Self, p: &String| {
+                let base = p.split_once('[').map_or(p.as_str(), |(b, _)| b);
+                interp
+                    .registry()
+                    .roles
+                    .get(base)
+                    .is_some_and(|role| role.is_stub_role)
+            };
+            if !parents.iter().any(|p| is_stub_role(self, p)) {
+                return (parents, does_parents, None);
+            }
+            let keep: Vec<bool> = parents.iter().map(|p| !is_stub_role(self, p)).collect();
+            let pre_args = (parent_pre_args.len() == keep.len()).then(|| {
+                parent_pre_args
+                    .iter()
+                    .zip(&keep)
+                    .filter(|(_, k)| **k)
+                    .map(|(a, _)| *a)
+                    .collect()
+            });
+            let does_parents = does_parents
+                .into_iter()
+                .filter(|p| !is_stub_role(self, p))
+                .collect();
+            let parents = parents
+                .into_iter()
+                .zip(keep)
+                .filter(|(_, k)| *k)
+                .map(|(p, _)| p)
+                .collect();
+            return (parents, does_parents, pre_args.or(Some(Vec::new())));
+        }
+        let Some((stub_parents, stub_does)) = self.types.stub_class_traits.remove(name) else {
+            return (parents, does_parents, None);
+        };
+        if !self.registry().class_stubs.contains(name) {
+            return (parents, does_parents, None);
+        }
+        let carried: Vec<String> = stub_parents
+            .into_iter()
+            .filter(|p| !parents.contains(p))
+            .collect();
+        if carried.is_empty() {
+            return (parents, does_parents, None);
+        }
+        let pre_args = (parent_pre_args.len() == parents.len()).then(|| {
+            std::iter::repeat_n(None, carried.len())
+                .chain(parent_pre_args.iter().copied())
+                .collect()
+        });
+        let mut merged_does: Vec<String> = stub_does
+            .into_iter()
+            .filter(|p| carried.contains(p) && !does_parents.contains(p))
+            .collect();
+        merged_does.extend(does_parents);
+        let mut merged_parents = carried;
+        merged_parents.extend(parents);
+        (merged_parents, merged_does, pre_args)
     }
 }
