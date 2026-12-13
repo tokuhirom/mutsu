@@ -182,19 +182,41 @@ impl Interpreter {
                 return None;
             }
             crate::runtime::builtins_system_async::rearm_signal_supply(&(attributes).as_map());
-            let supply_id = self.resolve_supply_channel_id_for_react(&(attributes).as_map());
+            // `map`/`grep` stages over a stream the drive loop reads itself
+            // (`Supply.interval(...).map(...)`) run as stages of the stream's
+            // own subscription, as at the react's top level (#21808).
+            let staged = Self::wrap_proc_derived_stages(
+                &attributes.as_map(),
+                callback.clone(),
+                items
+                    .get(2)
+                    .and_then(Self::react_value_array_items)
+                    .unwrap_or_default(),
+            );
+            let root_attrs = staged
+                .as_ref()
+                .map(|(root, _, _)| root.clone())
+                .unwrap_or_else(|| (*attributes.as_map()).clone());
+            let supply_id = self.resolve_supply_channel_id_for_react(&root_attrs);
             let is_lines = matches!(
                 attributes.as_map().get("is_lines").map(Value::view),
                 Some(ValueView::Bool(true))
             );
-            let head_limit = Self::extract_supply_head_limit(&(attributes).as_map());
+            let head_limit = Self::extract_supply_head_limit(&(attributes).as_map())
+                .or_else(|| Self::extract_supply_head_limit(&root_attrs));
             if let Some(sid) = supply_id
                 && let Some(rx) = take_supply_channel(sid)
             {
-                let last_cbs = items
-                    .get(2)
-                    .and_then(Self::react_value_array_items)
-                    .unwrap_or_default();
+                let (callback, staged_lasts) = match staged {
+                    Some((_, cb, lasts)) => (cb, Some(lasts)),
+                    None => (callback, None),
+                };
+                let last_cbs = staged_lasts.unwrap_or_else(|| {
+                    items
+                        .get(2)
+                        .and_then(Self::react_value_array_items)
+                        .unwrap_or_default()
+                });
                 let quit_cbs = items
                     .get(3)
                     .and_then(Self::react_value_array_items)
