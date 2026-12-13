@@ -1013,11 +1013,9 @@ impl Compiler {
                 // up made its parent unknown).
                 let is_type_decl =
                     |s: &Stmt| matches!(s, Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. });
-                let has_intervening_decls =
-                    stmts[stub_idx + 1..real_idx].iter().any(|s| {
-                        is_type_decl(s)
-                            || matches!(s, Stmt::SyntheticBlock(inner) if inner.iter().any(is_type_decl))
-                    });
+                let has_intervening_decls = stmts[stub_idx + 1..real_idx]
+                    .iter()
+                    .any(|s| crate::ast::package_header::declaration(s).is_some_and(is_type_decl));
                 if !has_intervening_decls {
                     needs_move.push((name.clone(), *stub_idx, real_idx));
                 }

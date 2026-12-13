@@ -10,7 +10,8 @@ use std::hash::{Hash, Hasher};
 /// stored the same way ([`Stmt::WillGroup`], [`Stmt::BindGroup`],
 /// [`Stmt::ReadonlyBindGroup`], [`Stmt::DestructureGroup`],
 /// [`Stmt::GroupDecl`], [`Stmt::TermDeclGroup`], [`Stmt::MethodAssignGroup`],
-/// [`Stmt::LoopCondDeclGroup`], [`Stmt::AttributeDeclGroup`], [`Stmt::DeclCompoundGroup`]),
+/// [`Stmt::LoopCondDeclGroup`], [`Stmt::AttributeDeclGroup`], [`Stmt::DeclCompoundGroup`],
+/// [`Stmt::PackageHeaderGroup`]),
 /// binding the statements. Code that only flattens or walks a sequence matches
 /// with this, so a desugaring that gets a typed variant (ADR-21128) is seen by every such site at once; code
 /// that needs to know *which* desugaring a block is matches its variant.
@@ -27,6 +28,7 @@ macro_rules! sequence {
             | $crate::ast::Stmt::LoopCondDeclGroup($stmts)
             | $crate::ast::Stmt::AttributeDeclGroup($stmts)
             | $crate::ast::Stmt::DeclCompoundGroup($stmts)
+            | $crate::ast::Stmt::PackageHeaderGroup($stmts)
     };
 }
 pub(crate) use sequence;
@@ -3044,6 +3046,12 @@ pub(crate) enum Stmt {
     /// the assignment of the compound value to it. Declared in the enclosing
     /// scope. Built only by [`decl_compound_assign::expand`] (ADR-21128).
     DeclCompoundGroup(Vec<Stmt>),
+    /// A package-like declaration with a header, `class C:ver<1> is export
+    /// { }`, lowered: the `__MUTSU_SET_META__` setters of its adverbs, the
+    /// declaration, then its `__MUTSU_EXPORT_TYPE__` registration. Built only
+    /// by [`package_header::wrap`]; read by [`package_header::declaration`]
+    /// and [`package_header::unwrap`] (ADR-21128).
+    PackageHeaderGroup(Vec<Stmt>),
     /// Opens the region of a loop iteration whose early exit runs the loop's
     /// exit phasers; closed by the matching [`Stmt::LoopExitGuardEnd`] later in
     /// the same statement list. Emitted only by `expand_loop_phasers`.
