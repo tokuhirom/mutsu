@@ -313,7 +313,22 @@ impl Compiler {
             visit_code(&cf.code, &mut |c| {
                 stateful |= !c.state_locals.is_empty() || c.has_once;
             });
-            if stateful {
+            // A block's (a pointy or bare closure body's) routine is called
+            // with the env of the frame it is called from, not a capture of
+            // the block's activation, and a routine body's per-activation
+            // free-variable aliases (`bind_lexsub_free_aliases`) are not
+            // built for a block. So a block's routine with free variables, or
+            // one reading its call's capture, keeps the registry path and its
+            // per-activation capture (#17875), as for a mainline block
+            // (`block_lexical_routines.rs`).
+            let reads_outer = self.in_closure_body && !self.is_routine && {
+                let mut any = false;
+                visit_code(&cf.code, &mut |c| {
+                    any |= !c.free_var_syms.is_empty() || c.uses_capture;
+                });
+                any
+            };
+            if stateful || reads_outer {
                 names.remove(&name);
                 continue;
             }
@@ -323,6 +338,46 @@ impl Compiler {
                 fingerprint: cf.fingerprint,
             };
             refs.insert(name, (r, key));
+        }
+        // A block's frame-lexical routine calling a sibling that keeps the
+        // registry path would miss it once the block has exited (an escaped
+        // `&g` calling `h`), where the sibling's own activation capture finds
+        // it: such a caller keeps the registry path too, to a fixpoint.
+        if self.in_closure_body && !self.is_routine {
+            let declared: HashSet<Symbol> = body
+                .iter()
+                .filter_map(|s| match s {
+                    Stmt::SubDecl { name, .. } => Some(*name),
+                    _ => None,
+                })
+                .collect();
+            loop {
+                let fallen: HashSet<Symbol> = declared
+                    .iter()
+                    .copied()
+                    .filter(|n| !names.contains(n))
+                    .collect();
+                if fallen.is_empty() {
+                    break;
+                }
+                let before = names.len();
+                names.retain(|name| {
+                    let Some(cf) = refs
+                        .get(name)
+                        .and_then(|(_, key)| self.compiled_functions.get(key))
+                    else {
+                        return false;
+                    };
+                    let mut calls = false;
+                    visit_code(&cf.code, &mut |c| {
+                        calls |= !scan_chunk(c, &fallen).0.is_empty()
+                    });
+                    !calls
+                });
+                if names.len() == before {
+                    break;
+                }
+            }
         }
         if names.is_empty() {
             return;

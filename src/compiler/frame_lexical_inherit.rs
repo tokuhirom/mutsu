@@ -45,7 +45,38 @@ pub(crate) fn inherit_frame_lexical_routines(
     fns: &mut crate::opcode::CompiledFns,
     origin: &CompiledCode,
 ) {
-    let mut refs: Vec<FrameLexicalRef> = Vec::new();
+    // The routines the origin closure itself declares as frame lexicals
+    // (#17875): the recompiled body declares the same routines, compiled to
+    // the same bodies (same body fingerprints; the package part of the key
+    // may differ, as the recompile runs outside the declaring package), so
+    // it declares them the same way. A plan whose body differs keeps the
+    // registry path.
+    let fingerprints = |keys: &[Symbol]| -> Vec<String> {
+        keys.iter()
+            .map(|k| k.with_str(|s| s.rsplit_once("::").map_or(s, |(_, tail)| tail).to_string()))
+            .collect()
+    };
+    for plan in &mut target.sub_decl_plans {
+        if plan.compiled_routine_keys.is_empty() {
+            continue;
+        }
+        let want = fingerprints(&plan.compiled_routine_keys);
+        if let Some(own) = origin.sub_decl_plans.iter().find(|o| {
+            o.name == plan.name
+                && o.frame_lexical.is_some()
+                && fingerprints(&o.compiled_routine_keys) == want
+        }) {
+            plan.frame_lexical = own.frame_lexical;
+            plan.frame_lexical_value = own.frame_lexical_value;
+        }
+    }
+    // The recompiled body's own routines call those siblings too.
+    let mut refs: Vec<FrameLexicalRef> = target
+        .sub_decl_plans
+        .iter()
+        .filter_map(|plan| plan.frame_lexical)
+        .collect();
+    refs.dedup();
     visit_code(origin, &mut |c| {
         for r in &c.lexical_routines {
             if !refs.contains(r) {
