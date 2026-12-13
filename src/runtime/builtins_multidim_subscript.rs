@@ -652,6 +652,10 @@ impl Interpreter {
         if matches!(indices.first().map(Value::view), Some(ValueView::Whatever))
             || matches!(indices.first().map(Value::view), Some(ValueView::Num(f)) if f.is_infinite() && f > 0.0)
         {
+            // A whatever (or `Inf`) subscript is a slice of every element, so
+            // it yields a list even when there is only one (`%h{*}:k` of a
+            // one-key hash is `("baz",)`, #22064).
+            force_list = true;
             indices = match assoc_keys.take() {
                 // An Associative instance names its elements in the order its
                 // own `keys` method returns, not in the snapshot's.
