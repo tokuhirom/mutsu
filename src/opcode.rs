@@ -14916,6 +14916,23 @@ impl CompiledCode {
         self.sub_decl_plans[*plan_idx as usize].fingerprint
     }
 
+    /// Record on the source-order plan `decl_idx` the fingerprints of its
+    /// hoisted twin `twin_idx` (see [`crate::ast::DeclPass::hoisted_twin`]).
+    // Cost: O(1).
+    pub(crate) fn set_sub_decl_hoisted_twin(&mut self, decl_idx: u32, twin_idx: u32) {
+        let (Some(CompiledDeclPlanRef::Sub(plan_idx)), Some(CompiledDeclPlanRef::Sub(twin_plan))) = (
+            self.decl_plans.get(decl_idx as usize),
+            self.decl_plans.get(twin_idx as usize),
+        ) else {
+            panic!("declaration plan is not a sub");
+        };
+        let twin = &self.sub_decl_plans[*twin_plan as usize];
+        let (fingerprint, body) = (twin.fingerprint, twin.routine_metadata.body_fingerprint);
+        let pass = &mut self.sub_decl_plans[*plan_idx as usize].pass;
+        pass.hoisted_twin = fingerprint;
+        pass.hoisted_twin_body = Some(body);
+    }
+
     pub(crate) fn set_sub_decl_compiled_routine_keys(&mut self, decl_idx: u32, keys: Vec<Symbol>) {
         let Some(CompiledDeclPlanRef::Sub(plan_idx)) = self.decl_plans.get(decl_idx as usize)
         else {
@@ -15948,6 +15965,58 @@ impl FastParamCheck {
     }
 }
 
+/// A routine's resolved return type, cached for one registry write
+/// generation and one declaring package (ADR-21102 §2.2): the spelling it was
+/// resolved from, what `resolve_return_spec_in` made of it, and the type half
+/// of the instance type-check memo's key for it (§2.3), `None` when the memo
+/// refuses the spec.
+#[derive(Debug, Clone)]
+pub(crate) struct ReturnSpecEntry {
+    pub(crate) generation: u64,
+    pub(crate) def_package: Symbol,
+    pub(crate) spec: Arc<str>,
+    pub(crate) resolved: Arc<str>,
+    pub(crate) memo_type: Option<(Symbol, bool)>,
+}
+
+/// The one-entry cache of [`ReturnSpecEntry`] a routine keeps. It follows the
+/// method-site memo's synchronization (`MethodSiteCaches`): one lock per
+/// entry, tagged with the interpreter's registry write generation, which
+/// starts in a range of its own per interpreter. A cloned routine starts cold.
+#[derive(Debug, Default)]
+pub(crate) struct ReturnSpecCache(std::sync::Mutex<Option<ReturnSpecEntry>>);
+
+impl Clone for ReturnSpecCache {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl ReturnSpecCache {
+    /// The entry for `spec` declared in `def_package`, when it was filled in
+    /// `generation`.
+    // Cost: O(|spec|) for the spelling compare, one uncontended lock.
+    pub(crate) fn get(
+        &self,
+        generation: u64,
+        def_package: Symbol,
+        spec: &str,
+    ) -> Option<ReturnSpecEntry> {
+        let guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .as_ref()
+            .filter(|e| {
+                e.generation == generation && e.def_package == def_package && &*e.spec == spec
+            })
+            .cloned()
+    }
+
+    // Cost: one uncontended lock.
+    pub(crate) fn set(&self, entry: ReturnSpecEntry) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(entry);
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct CompiledFunction {
     pub(crate) code: Arc<CompiledCode>,
@@ -15957,6 +16026,13 @@ pub(crate) struct CompiledFunction {
     pub(crate) params: Arc<Vec<String>>,
     pub(crate) param_defs: Arc<Vec<ParamDef>>,
     pub(crate) return_type: Option<String>,
+    /// Whether the return type can name nothing an activation binds: no type
+    /// capture, sigilless or other local, or constant of any scope around the
+    /// declaration, and not compiled inside an `EVAL` (ADR-21102 §2.1).
+    /// `false` when in doubt; only then is the resolved spec cached.
+    pub(crate) return_spec_capture_free: bool,
+    /// The resolved return type of the last call (ADR-21102 §2.2).
+    pub(crate) return_spec_cache: ReturnSpecCache,
     pub(crate) fingerprint: u64,
     /// Whether this routine's frame is omitted from backtraces.
     pub(crate) is_hidden_from_backtrace: bool,
@@ -15976,6 +16052,11 @@ pub(crate) struct CompiledFunction {
     /// declaration's body is still in hand; a compiled routine keeps no body
     /// AST to re-derive it from.
     pub(crate) uses_return_rw: bool,
+    /// A routine compiled under `use v6.c`: its non-`rw` return hands a
+    /// `Proxy` back unFETCHed, as rakudo's `nqp::p6decontrv_6c` does (a
+    /// `Scalar` is still decontainerized). See
+    /// [`CompiledFunction::fetches_returned_proxy`].
+    pub(crate) keeps_returned_proxy: bool,
     /// True when at least one positional `param_defs` entry carries exactly
     /// the `rw` trait (ADR-0109). Gates the positional-light call path's
     /// per-call alias-capture pre-pass (`capture_var_cell` promotion of a
@@ -16204,6 +16285,15 @@ impl CompiledFunction {
     /// [`Interpreter::routine_is_rw_capable`]: crate::runtime::Interpreter::routine_is_rw_capable
     pub(crate) fn returns_container(&self) -> bool {
         self.is_raw || self.is_rw || self.uses_return_rw
+    }
+
+    /// Whether the caller FETCHes a `Proxy` this routine returns: an ordinary
+    /// routine does, one that [returns a container](Self::returns_container)
+    /// does not, and neither does a 6.c routine
+    /// ([`Self::keeps_returned_proxy`], Proxy::Watched, #21684).
+    // Cost: O(1).
+    pub(crate) fn fetches_returned_proxy(&self) -> bool {
+        !self.returns_container() && !self.keeps_returned_proxy
     }
 
     /// Whether the body declares an `is export` routine nested in it that
@@ -16801,6 +16891,8 @@ mod compiled_fns_identity {
             params: Default::default(),
             param_defs: Default::default(),
             return_type: None,
+            return_spec_capture_free: false,
+            return_spec_cache: Default::default(),
             fingerprint: 1,
             is_hidden_from_backtrace: false,
             empty_sig: false,
@@ -16808,6 +16900,7 @@ mod compiled_fns_identity {
             is_cached: false,
             is_raw: false,
             uses_return_rw: false,
+            keeps_returned_proxy: false,
             has_rw_positional_param: false,
             has_sigilless_positional_param: false,
             has_copy_positional_param: false,
