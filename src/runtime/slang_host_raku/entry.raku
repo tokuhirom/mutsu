@@ -4,7 +4,7 @@ our $Mutsu::Slang::Host::A;
 our $Mutsu::Slang::Host::Roles;
 # `$*ORIGIN-SOURCE` of a statement override: the unit the statement is in.
 class Mutsu::Slang::Host::OriginSource { has $.original-file }
-sub mutsu-slang-host-run(Str $rule, Str $source, @groles, @aroles, :$node, :$block, Int :$pos = 0, Int :$to, :$file, :$compose-only, Mu :$package) {
+sub mutsu-slang-host-run(Str $rule, Str $source, @groles, @aroles, :$node, :$block, Int :$pos = 0, Int :$to, :$file, :$compose-only, Mu :$package, :$parse-scope) {
     # The composed grammar is a type object, which is never `.defined`: key the
     # cache on the roles it was composed from, so it is built once per slang
     # registration rather than once per production. Only the compose-only call
@@ -47,6 +47,15 @@ sub mutsu-slang-host-run(Str $rule, Str $source, @groles, @aroles, :$node, :$blo
         my $core = Match.new(:orig($source), :from($pos), :to($to // $source.chars), :hash(%hash));
         $core.make($node);
         my $*ORIGIN-SOURCE = Mutsu::Slang::Host::OriginSource.new(:original-file($file // ''));
+        # A statement the parser offers as it commits it: `$*R` answers the
+        # parser's open scopes, and a lexical the action merges is declared in
+        # the innermost one (ADR-21813 §2.2, §2.3).
+        if $parse-scope {
+            my $*R = Mutsu::Slang::Host::Resolver.new(:known, :$package, :global(GLOBAL), :parse-scope);
+            my $*CU = Mutsu::Slang::Host::CompUnit.new;
+            $Mutsu::Slang::Host::A."$rule"($core);
+            return ($core.to, $core.ast);
+        }
         $Mutsu::Slang::Host::A."$rule"($core);
         return ($core.to, $core.ast);
     }

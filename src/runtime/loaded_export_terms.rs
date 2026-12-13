@@ -172,6 +172,29 @@ impl Interpreter {
         self.declared_op_prec(data.package, data.name, Some(&data.routine_cell))
     }
 
+    /// The value the unit's parse-time imports bind to `name` (`&describe`):
+    /// what a top-level `use` imported at parse time, the latest import of the
+    /// name winning, else what a `sub EXPORT` hook returned for a parse-time
+    /// load (its import runs with the unit).
+    // Cost: O(i + r + k), i = the parse-time imports, r = the recorded hook
+    // maps, k = their keys.
+    pub(crate) fn parse_time_import_value(&self, name: &str) -> Option<Value> {
+        if let Some((_, value)) = self
+            .module
+            .parse_time_import_overlay
+            .iter()
+            .rev()
+            .find(|(key, _)| key.resolve() == name)
+        {
+            return Some(value.clone());
+        }
+        self.module
+            .parse_time_hook_fact_maps
+            .values()
+            .flatten()
+            .find_map(|map| Self::hook_map_value(map, name))
+    }
+
     /// The value a hook's returned map binds under `key`, walking the shapes
     /// [`Self::raw_hook_map_keys`] walks.
     // Cost: O(m), m = the maps nested in `map`.

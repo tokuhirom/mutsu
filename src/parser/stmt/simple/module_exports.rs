@@ -90,6 +90,12 @@ struct ModuleScanResult {
     /// module must execute it at parse time so its slang registration can
     /// switch parser modes for the rest of the importing unit.
     uses_slangify: bool,
+    /// Whether the module's own source calls `$*LANG.define_slang`: a module
+    /// whose `sub EXPORT` calls into it (BDD::Behave's `engage-let-slang`)
+    /// activates a slang for its importer. Defaulted for an on-disk scan cache
+    /// written before the field existed.
+    #[serde(default)]
+    defines_slang: bool,
     /// Whether the module computes its export set with a run-time `sub EXPORT`
     /// hook. Such a hook can install ANY name into the importer's scope, the
     /// CORE term keywords `True`/`False`/`Nil`/`Empty`/`Any` included, and
@@ -755,6 +761,16 @@ pub(crate) fn scanned_module_value_terms(path: &std::path::Path) -> Option<Vec<S
     Some(names)
 }
 
+/// The scan of `module`, from the caches or a fresh scan; `None` while that
+/// module's own scan is in progress (a `use` cycle) or when it is not found.
+// Cost: O(1) on a cache hit; the module's scan otherwise.
+fn peek_module_scan(module: &str) -> Option<Rc<ModuleScanResult>> {
+    if LOADING_MODULES.with(|m| m.borrow().contains(module)) {
+        return None;
+    }
+    find_and_scan_module(module)
+}
+
 /// Resolve a module name to its source file and scan it, memoized per file
 /// path in this process and — since GH-8095 — on disk across processes. Either
 /// cache hit performs no parse: the callers replay the stored registrations
@@ -1287,13 +1303,27 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
         });
     // L10N distributions do not `use Slangify` themselves; their generated
     // EXPORT hook calls `$*LANG.define_slang(...)` (see `decl_scan`).
+    // A `sub EXPORT` may define the slang through a routine of a module it
+    // `use`s whose own source calls `define_slang` (BDD::Behave's EXPORT calls
+    // `engage-let-slang` of BDD::Behave::Slang): the hook runs for the
+    // importer, so the importer's `use` activates what it registers.
+    let hook_defines_slang = || {
+        declares_export_hook
+            && stmts.iter().any(|s| {
+                matches!(s, Stmt::Use { module, .. }
+                    if module != "Slangify"
+                        && peek_module_scan(module).is_some_and(|scan| scan.defines_slang))
+            })
+    };
     let uses_slangify = decls.defines_slang
         || decls.binds_lexical_exporthow
         || stmts.iter().any(|s| {
             matches!(s, Stmt::Use { module, .. }
             if module == "Slangify" || module.starts_with("Slangify:"))
-        });
+        })
+        || hook_defines_slang();
     ModuleScanResult {
+        defines_slang: decls.defines_slang,
         exports: result,
         type_names,
         enum_type_names,

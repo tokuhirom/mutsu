@@ -67,6 +67,31 @@ pub(crate) fn is_user_declared_sub(name: &str) -> bool {
     })
 }
 
+/// Whether the open parser scopes declare the lexical `name`, as a slang
+/// action's `$*R.resolve-lexical` asks at parse time (ADR-21813 §2.2): a
+/// routine `&name`, a sigilless term or a variable. With `current_only`, only
+/// the innermost scope is asked.
+// Cost: O(s), s = open scopes (or O(1) with `current_only`).
+pub(crate) fn parse_scope_declares(name: &str, current_only: bool) -> bool {
+    SCOPES.with(|s| {
+        let scopes = s.borrow();
+        let declares = |scope: &LexicalScope| match name.strip_prefix('&') {
+            Some(routine) => {
+                scope.user_subs.contains(routine)
+                    || scope.imported_functions.contains(routine)
+                    || matches!(scope.term_symbols.get(routine), Some(TermBinding::Callable(_)))
+            }
+            None if name.starts_with(['$', '@', '%']) => scope.declared_vars.contains_key(name),
+            None => scope.term_symbols.contains_key(name),
+        };
+        if current_only {
+            scopes.last().is_some_and(declares)
+        } else {
+            scopes.iter().rev().any(declares)
+        }
+    })
+}
+
 /// The `infix:<…>` routines the open parser scopes declare, innermost last:
 /// the operators the code around a declaration composed at parse time
 /// applies (#20165).
