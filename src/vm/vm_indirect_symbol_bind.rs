@@ -55,7 +55,7 @@ impl Interpreter {
         // uses, which shares the source variable's container.
         let stash = Self::make_stash_instance(&target.package, ValueMap::default());
         let key = format!("{}{}", target.sigil, target.bare);
-        let bound = self.bind_stash_key(code, &stash, &key, value, source.as_deref())?;
+        let bound = self.bind_stash_key(Some(code), &stash, &key, value, source.as_deref())?;
         self.stack.push(bound);
         Ok(())
     }

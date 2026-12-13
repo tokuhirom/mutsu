@@ -1593,7 +1593,7 @@ impl Interpreter {
                     _ => None,
                 };
                 let bound = self.bind_stash_key(
-                    code,
+                    Some(code),
                     &inst,
                     &key_val.to_string_value(),
                     val.clone(),
@@ -6941,7 +6941,7 @@ impl Interpreter {
                 Some(name) if was_bind && !name.contains('\0') => Some(name),
                 _ => None,
             };
-            let bound = self.bind_stash_key(code, &stash, &key, val, source)?;
+            let bound = self.bind_stash_key(Some(code), &stash, &key, val, source)?;
             self.stack.push(bound);
             return Ok(());
         }

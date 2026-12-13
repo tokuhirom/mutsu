@@ -33,30 +33,40 @@ fn is_async(attributes: &AttrMap) -> bool {
 }
 
 impl Interpreter {
-    /// `Lock.protect(&code)`: run `code` holding the lock.
+    /// `Lock.protect(&code)`: run `code` holding the lock, through `run`.
+    ///
+    /// The one body of both paths of the `protect` row (ADR-21132 D1): the
+    /// frame path passes a `run` that executes a block literal of the calling
+    /// frame inline, the fallback one that calls the block as the closure it
+    /// is. Rakudo's `protect` is a multi on a defined invocant taking one
+    /// `&code`, so a type object invocant or any other argument list is
+    /// `X::Multi::NoMatch` (roast .../multi-no-match.t), from either path.
     // Cost: O(1) plus the wait for the lock and the block's own cost.
-    pub(crate) fn lock_protect(
+    pub(crate) fn lock_protect_with(
         &mut self,
-        attributes: &AttrMap,
+        target: &Value,
         args: &[Value],
+        run: impl FnOnce(&mut Self, &Value) -> Result<Value, RuntimeError>,
     ) -> Result<Value, RuntimeError> {
-        // `.protect` requires a single Callable block; a non-Callable
-        // (e.g. `.protect: %()`) matches no candidate and must throw
-        // X::Multi::NoMatch (roast .../multi-no-match.t).
+        let ValueView::Instance { attributes, .. } = target.view() else {
+            return Err(crate::runtime::methods_signature_errors::builtin_method_no_match(
+                target, "protect", args,
+            ));
+        };
         if args.len() != 1 || !matches!(args[0].view(), ValueView::Sub(..) | ValueView::WeakSub(..))
         {
-            return Err(crate::runtime::methods_signature_errors::builtin_type_no_match(
-                "Lock", true, "protect", args,
+            return Err(crate::runtime::methods_signature_errors::builtin_method_no_match(
+                target, "protect", args,
             ));
         }
-        let (_, lock) = lock_of(attributes, "protect")?;
+        let (_, lock) = lock_of(&attributes.to_map(), "protect")?;
         let me = current_thread_id();
         acquire_lock(&lock, me)?;
         // Entering the critical section: pull the latest value of any
         // shared scalar a previous holder committed inside its own
         // critical section (mirrors Semaphore.acquire).
         self.enter_critical_section();
-        let result = self.call_protect_block(&args[0]);
+        let result = run(self, &args[0]);
         self.leave_critical_section();
         let _ = release_lock(&lock, me);
         result

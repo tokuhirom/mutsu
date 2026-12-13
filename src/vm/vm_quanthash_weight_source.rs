@@ -15,9 +15,12 @@ use super::*;
 impl Interpreter {
     /// Read the current weight behind a carrier Pair. Its stored value remains
     /// suitable for ordinary data consumers, while `.value` must be live for a
-    /// following compound assignment.
+    /// following compound assignment. The `Pair.value` row answers it, from
+    /// every entry: the Pair carries the weight's container (ADR-19693's
+    /// descriptor), so nothing reads the QuantHash's variable by name
+    /// (ADR-21132 D1).
     // Cost: O(1) expected (one weight-map probe).
-    pub(super) fn quanthash_weight_pair_value(&self, pair: &Value) -> Option<Value> {
+    pub(crate) fn quanthash_weight_pair_value(pair: &Value) -> Option<Value> {
         let source = pair.quanthash_weight_source()?;
         let key = match pair.view() {
             ValueView::Pair(key, _) => Value::str(key.clone()),

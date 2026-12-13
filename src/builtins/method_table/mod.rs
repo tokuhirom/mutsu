@@ -140,8 +140,9 @@ pub(crate) use ctors_mop::{ENUM_HOW_OWNERS, MOP_OWNERS, is_constructor_name, mop
 pub(crate) use dispatch::try_dispatch;
 pub(crate) use dispatch::{
     admits, answer, answer_as, answer_shapeless, cool_text_for_shapeless, invoke, invoke_base,
-    invoke_in, invoke_mixin_self, invoke_mro, invoke_mro_late, invoke_mro_syms, invoke_mut,
-    invoke_on_inert_scalar, invoke_owner, invoke_owner_raw, shapeless_row, try_dispatch_in,
+    invoke_frame, invoke_in, invoke_mixin_self, invoke_mro, invoke_mro_late, invoke_mro_syms,
+    invoke_mut, invoke_on_inert_scalar, invoke_owner, invoke_owner_raw, shapeless_row,
+    try_dispatch_in,
 };
 pub(crate) use implicit_named::{strip_undeclared_nameds, strip_undeclared_nameds_sym};
 pub(crate) use mutating::owners_of as mut_owners_of;
@@ -149,10 +150,9 @@ pub(crate) use mutating::type_object_owners as mut_type_object_owners;
 pub(crate) use owner_pure::invoke_owner_pure;
 pub(crate) use packed_row::PackedRow;
 pub(crate) use place::ReceiverPlace;
-pub(crate) use row::{Handler, MethodRow, Named, NamedFn, NarrowFn, RowFlags};
+pub(crate) use row::{CallFrameCtx, Handler, MethodRow, Named, NamedFn, NarrowFn, RowFlags};
 #[cfg(test)]
 use table::all_rows;
-pub(crate) use table::names_a_mut_row;
 use table::names_any_row;
 pub(crate) use table::{
     Receiver, RowId, base_row, max_row_arity, names_a_row, owner_declares, owner_declares_late,
@@ -162,6 +162,7 @@ pub(crate) use table::{
 };
 pub(crate) use table::{class_method_named, class_method_owner};
 pub(crate) use table::{invoke_preemptive_any_row, preemptive_any_row, preemptive_mu_row};
+pub(crate) use table::{names_a_frame_row, names_a_mut_row};
 pub(crate) use unadmitted::invoke_unadmitted;
 
 /// The owners an instance or the type object of an opaque shape (`DispatchShape::is_opaque`: a

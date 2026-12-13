@@ -2,8 +2,8 @@
 //! every group's rows, resolved once per process along each shape's MRO.
 
 use super::table_const::{
-    ALL, ARITIES, ENTRY_IDS, ENTRY_KEYS, ENTRY_START, MRO_EARLY_NAMES, MUT_ARITIES, NAME_ROWS,
-    NAME_START, NAMES, SHAPES, TYPE_SHAPES,
+    ALL, ARITIES, ENTRY_IDS, ENTRY_KEYS, ENTRY_START, FRAME_NAMES, MRO_EARLY_NAMES, MUT_ARITIES,
+    NAME_ROWS, NAME_START, NAMES, SHAPES, TYPE_SHAPES,
 };
 use super::{MethodRow, PackedRow, RowFlags};
 use crate::symbol::Symbol;
@@ -190,6 +190,15 @@ pub(crate) fn walks_mro_early(method: Symbol) -> bool {
 #[inline]
 pub(crate) fn names_a_mut_row(method: Symbol, arity: usize) -> bool {
     name_index(method).is_some_and(|name| MUT_ARITIES[name] & (1 << arity.min(7)) != 0)
+}
+
+/// Whether some [`Handler::Frame`](super::Handler::Frame) row is named
+/// `method`: the test every [`invoke_frame`](super::invoke_frame) call makes
+/// first.
+// Cost: O(1), a memo read.
+#[inline]
+pub(crate) fn names_a_frame_row(method: Symbol) -> bool {
+    name_index(method).is_some_and(|name| FRAME_NAMES[name])
 }
 
 /// Whether a receiver of `receiver` may have a row for `method`: the second
