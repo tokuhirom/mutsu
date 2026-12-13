@@ -301,6 +301,15 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         let as_str = Self::match_wants_str(&args);
+        // A `Systemic` object is matched as its name (`$*KERNEL.match(/l/)`).
+        let target = match target.view() {
+            ValueView::Instance { class_name, .. }
+                if Self::is_systemic_class(&class_name.resolve()) =>
+            {
+                self.call_method_with_values(target.clone(), "Str", vec![])?
+            }
+            _ => target,
+        };
         let result = self.with_regex_closure_scope(args.first().cloned(), |me| {
             me.dispatch_match_method(target, &args)
         })?;
