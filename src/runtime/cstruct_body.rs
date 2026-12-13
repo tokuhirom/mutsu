@@ -539,14 +539,14 @@ pub(crate) fn is_owned_body_pointer(v: &Value) -> bool {
 fn owner_body_address(v: &Value) -> Option<usize> {
     let attributes = match v.view() {
         ValueView::Instance { attributes, .. } => attributes,
-        ValueView::Mixin(inner, _) => return owner_body_address(&inner),
+        ValueView::Mixin(inner, _) => return owner_body_address(inner),
         ValueView::Scalar(inner) => return owner_body_address(inner),
         _ => return None,
     };
     if !owns_body(&attributes) {
         return None;
     }
-    match attributes.as_map().get(&address_key()).map(Value::view) {
+    match attributes.as_map().get(address_key()).map(Value::view) {
         Some(ValueView::Int(i)) => Some(i as usize),
         _ => None,
     }

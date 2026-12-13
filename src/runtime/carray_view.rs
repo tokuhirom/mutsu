@@ -125,7 +125,7 @@ pub(crate) fn cast_source(cast: &Value) -> Option<Value> {
             ValueView::Instance { attributes, .. } => attributes,
             _ => return None,
         },
-        ValueView::Scalar(inner) => return cast_source(&inner),
+        ValueView::Scalar(inner) => return cast_source(inner),
         _ => return None,
     };
     attributes.as_map().get(CAST_SOURCE_ATTR).cloned()
