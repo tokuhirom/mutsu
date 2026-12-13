@@ -198,4 +198,21 @@ impl Compiler {
         }
         (depth > 0 && !rest.is_empty() && !rest.contains("::")).then_some((rest, depth))
     }
+
+    /// Record a `my subset` declared in a mainline block (not the unit's top
+    /// scope, not a closure or routine body), so a unit-level routine called
+    /// from the block keeps resolving the spelling to the unit's type
+    /// (ADR-20766 §7, #21848).
+    ///
+    /// Cost: O(b), b = subsets recorded in the active scopes (a short list).
+    pub(super) fn note_block_lexical_subset(&mut self, name: Symbol) {
+        let at_unit_top = self.local_scopes.len().checked_sub(1) == Some(self.unit_root_scope);
+        if self.in_lexical_scope || at_unit_top {
+            return;
+        }
+        let level = self.local_scopes.len();
+        if !self.block_lexical_subset_decls.contains(&(level, name)) {
+            self.block_lexical_subset_decls.push((level, name));
+        }
+    }
 }

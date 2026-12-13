@@ -5596,6 +5596,7 @@ impl Compiler {
                 // (an inlined `.map` callback) takes the binding back on exit
                 // (#18217), as for a `my enum`.
                 self.code.my_declared_sym.insert(*name);
+                self.note_block_lexical_subset(*name);
                 self.emit_register_subset(stmt.clone())
             }
             Stmt::SubsetDecl { .. } => self.emit_register_subset(stmt.clone()),
