@@ -29,10 +29,14 @@ PROVE_JOBS ?= 4
 # PARALLEL test threads do not cross-talk; serialized, the tests run under the
 # configuration that ships, matching CI's `Unit tests` step (ADR-10738).
 #
-# `cargo test -p mutsu-lsp`: the language server is a separate workspace member
-# (ADR-0065 D7), so the root `cargo test` -- which builds `default-members`, the
-# `mutsu` library and the `mutsu-cli` binaries -- does not reach it. CI runs it as its own step; run it
-# here too so `make test` still means the same thing locally.
+# `-p mutsu -p mutsu-cli -p mutsu-lsp`: the language server is a separate
+# workspace member (ADR-0065 D7), so the root `cargo test` -- which builds
+# `default-members`, the `mutsu` library and the `mutsu-cli` binaries -- does not
+# reach it. It is named in the SAME invocation rather than a second
+# `cargo test -p mutsu-lsp`, because features unify per invocation and the
+# root's dev-dependency `regex` changes `regex-syntax`'s features: a separate
+# run compiled the whole interpreter a second time. CI's `Unit tests` step does
+# the same.
 #
 # `prove -r -e scripts/run-t-test.sh`: routes t/ through the same per-file
 # timeout + flaky-quarantine wrapper the roast suite uses
@@ -55,7 +59,7 @@ PROVE_JOBS ?= 4
 # (`named_call_intern_budget`, found by the first `scripts/dev gate` run).
 test: checks
 	@mkdir -p tmp
-	(cargo build --release && RUST_MIN_STACK=8388608 MUTSU_GC=on cargo test -- --test-threads=1 && RUST_MIN_STACK=8388608 cargo test -p mutsu-lsp && MUTSU_BIN='$(CARGO_TARGET_DIR)/release/mutsu' MUTSU_T_TIMEOUT=60 prove -r -e 'scripts/run-t-test.sh' t/) 2>&1 | tee tmp/make-test.log
+	(cargo build --release && RUST_MIN_STACK=8388608 MUTSU_GC=on cargo test -p mutsu -p mutsu-cli -p mutsu-lsp -- --test-threads=1 && MUTSU_BIN='$(CARGO_TARGET_DIR)/release/mutsu' MUTSU_T_TIMEOUT=60 prove -r -e 'scripts/run-t-test.sh' t/) 2>&1 | tee tmp/make-test.log
 
 # The static guards: no build, seconds in total. `make test` depends on them,
 # and `scripts/dev gate` runs them as its first stage (`checks`), ahead of

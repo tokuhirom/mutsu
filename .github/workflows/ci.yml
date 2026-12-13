@@ -474,10 +474,24 @@ jobs:
         # `--all-targets`, not a bare `cargo clippy`: without it the lint only
         # sees the library, so every `#[cfg(test)]` module in `src/`, the
         # `tests/` integration targets and the `mzef` bin are linted by nobody
-        # (the mutsu-lsp step below has always passed `--all-targets` for
+        # (the mutsu-lsp lint had always passed `--all-targets` for
         # exactly this reason). Nine warnings had accumulated in test code
         # under that blind spot by 2026-09-06.
-        run: cargo clippy --all-targets -- -D warnings
+        #
+        # `-p mutsu -p mutsu-cli -p mutsu-lsp` in ONE invocation, not a root
+        # run plus a separate `-p mutsu-lsp` one: features unify per
+        # invocation, and the root's dev-dependency `regex` turns on
+        # `regex-syntax` features that `-p mutsu-lsp` alone does not. A
+        # different `regex-syntax` is a different build of the whole
+        # interpreter, so the separate server step used to check and then
+        # compile mutsu a second time -- about 5 of this job's 13 minutes on
+        # every PR. The first two packages are exactly the root's
+        # `default-members`, so what is linted is unchanged. The server lives
+        # in this repository so a parser change that breaks it fails here
+        # (ADR-0065 D7); `--all-targets` lints its tests too, whose positional
+        # assertions are the only thing standing between a wrong range and a
+        # consumer that will never report one (D5).
+        run: cargo clippy --all-targets -p mutsu -p mutsu-cli -p mutsu-lsp -- -D warnings
 
       - name: Unit tests
         # `--test-threads=1`: the collector's `COLLECTING` flag is
@@ -495,22 +509,15 @@ jobs:
         # ships. This used to happen only in the gc-stress job, which left the
         # PR gate (ADR-10738); the default stays OFF for an ad-hoc parallel
         # `cargo test`.
-        run: cargo test -- --test-threads=1
+        #
+        # The language server's tests run in the same invocation, for the
+        # reason given on the Clippy step: on their own they rebuilt the
+        # interpreter. They are a few dozen parser-only tests, so running them
+        # serialized and under MUTSU_GC=on costs well under a second.
+        run: cargo test -p mutsu -p mutsu-cli -p mutsu-lsp -- --test-threads=1
         env:
           RUST_MIN_STACK: 8388608
           MUTSU_GC: "on"
-
-      - name: Language server crate (ADR-0065)
-        # The server lives in this repository precisely so a parser change that
-        # breaks it fails here rather than silently in a separate repo
-        # (ADR-0065 D7). `cargo build`/`cargo test` at the root build only the
-        # library and the binaries (`default-members` in the root Cargo.toml:
-        # `mutsu` and `mutsu-cli`), so the server needs its own step. `--all-targets` lints its tests too: the
-        # positional assertions are the only thing standing between a wrong
-        # range and a consumer that will never report one (D5).
-        run: |
-          cargo clippy -p mutsu-lsp --all-targets -- -D warnings
-          cargo test -p mutsu-lsp
 
 
   # ── `test`, second half: build the release binary, then run the suites ──
