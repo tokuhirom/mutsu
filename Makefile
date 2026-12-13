@@ -1,4 +1,4 @@
-.PHONY: test lint doc roast checks check-roast-whitelist check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-pipefail check-bench-det check-pgo-corpus check-prims check-exec-route check-dev check-next-issue check-interp-construction check-slow-path check-ast-walkers check-layer-deps check-interp-fields check-frame-fixtures check-name-scans check-adr check-runner-pins check-rakudo-pin check-integration-tests check-frontend-debt adr-index
+.PHONY: test lint roast checks check-roast-whitelist check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-pipefail check-bench-det check-pgo-corpus check-prims check-exec-route check-dev check-next-issue check-interp-construction check-slow-path check-ast-walkers check-layer-deps check-interp-fields check-frame-fixtures check-name-scans check-adr check-runner-pins check-rakudo-pin check-integration-tests check-frontend-debt adr-index
 
 # Recipes run under bash with `pipefail`, because the two suite recipes pipe
 # into `tee` and POSIX sh reports only the *last* command's status -- `tee`'s,
@@ -72,10 +72,8 @@ checks: check-pipefail check-value-wall check-flaky-list check-t-layout check-ma
 # (the `test` job) misses both the Cranelift-less feature set the Miri job and
 # the release fallback use, the library with no features an embedder gets,
 # and the wasm32 lib the npm package is built from
-# (the `lint-configs` job), and the opt-in `alloc-stats` measurement build
-# (linted on `main` only in CI). rustdoc is `make doc`: nobody reads the
-# rendered docs, so a broken intra-doc link is not a gate (maintainer
-# decision, 2026-12-14) and CI no longer runs it. The wasm32 pass runs only
+# (the `lint-configs` job), the opt-in `alloc-stats` measurement build, plus rustdoc, whose intra-doc link resolution and
+# Markdown parse no other configuration performs. The wasm32 pass runs only
 # when the target is installed (`rustup target add wasm32-unknown-unknown`):
 # it recompiles the whole dependency tree for another triple, which is the
 # slowest step on a small box, and CI's `lint-configs` job always runs it.
@@ -90,9 +88,6 @@ lint:
 	fi
 	cargo clippy -p mutsu --lib -- -D warnings
 	cargo clippy --features alloc-stats --all-targets -- -D warnings
-
-# rustdoc over private items, with warnings as errors. Not part of `lint` or CI.
-doc:
 	RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items
 
 check-value-wall:

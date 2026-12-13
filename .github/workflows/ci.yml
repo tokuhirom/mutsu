@@ -1074,13 +1074,27 @@ jobs:
         # stops linking, and code behind the feature gate is compiled nowhere
         # else. Both had rotted unseen by 2026-09-27.
         #
-        # Not on pull requests: it is a measurement-only build that no shipped
-        # binary and no other job uses, so a break costs only the next perf
-        # investigation, and the hourly run on `main` names it within the
-        # hour. On every PR it was a fourth full check of the crate, about a
-        # fifth of this job (maintainer decision, 2026-12-14).
+        # Not on pull requests, like the rustdoc step below: a measurement-only
+        # build that no shipped binary and no other job uses, so a break costs
+        # only the next perf investigation, and the hourly run on `main` names
+        # it within the hour. On every PR it was a full extra check of the
+        # crate (maintainer decision, 2026-12-14).
         if: github.event_name != 'pull_request'
         run: cargo clippy --features alloc-stats --all-targets -- -D warnings
+
+      - name: Rustdoc (intra-doc links)
+        # A fourth configuration nothing else compiles: rustdoc resolves every
+        # `[`item`]` link and parses the prose as Markdown, so a stale link or
+        # Raku angle-bracket syntax written outside backticks (`%h<k>`,
+        # `Array[Type]`) only ever shows up here. `--document-private-items`
+        # because almost every item in this crate is `pub(crate)`.
+        #
+        # Not on pull requests: nobody reads the rendered docs yet, so a broken
+        # link should not hold a merge, but they will matter once the crate is
+        # split, so the hourly run on `main` keeps them from rotting
+        # (maintainer decision, 2026-12-14). `make lint` still runs it.
+        if: github.event_name != 'pull_request'
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items
 
   # ADR-0013 §4 phase 4: the acceptance gate for the GC's aliased-write
   # soundness. What ADR-0013 shipped is an *argument* about borrow provenance —

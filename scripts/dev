@@ -81,8 +81,8 @@ FORMAT_COMMAND = ["cargo", "fmt", "--all"]
 BLOCKING_STAGES = ("branch", "checks", "lint", "clippy")
 
 # The quick profile, for the ~4-core remote container (ADR-0126, amendment 2026-10-02). The
-# full gate compiles the crate about six times (five lint configurations,
-# release, debug tests) and runs the whole TAP and roast suites on
+# full gate compiles the crate about seven times (four lint configurations,
+# rustdoc, release, debug tests) and runs the whole TAP and roast suites on
 # the release binary; on that box it takes longer than the CI run that repeats
 # it. The quick profile compiles twice -- the default clippy pass and the
 # debug test build -- and runs only the t/ and roast files the change touches
