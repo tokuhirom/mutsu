@@ -213,7 +213,7 @@ pub(crate) fn interpreter_version() -> String {
     // 102: `Stmt` gained `LoopCondDeclGroup` (ADR-21128 slice 8).
     // 103: `CompiledSubDeclPlan` gained `mainline_block` (ADR-20766).
     // 104: `Stmt` gained `AttributeDeclGroup` (ADR-21128 slice 9).
-    // 105: `Stmt` gained `DeclCompoundGroup` (#TBD).
+    // 105: `Stmt` gained `DeclCompoundGroup` (ADR-21128 §6.10).
     const CACHE_FORMAT_VERSION: u32 = 105;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
