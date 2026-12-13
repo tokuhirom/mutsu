@@ -7,19 +7,19 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **98.7%** (1334/1352) |
-| file parity | 99.4% (5244/5278) |
-| assertion parity | 99.9% |
-| accepted divergences (out of the KPI, ADR-0130) | 13 file(s) |
+| **dist parity** (published headline) | **99.3%** (1335/1345) |
+| file parity | 99.7% (5069/5083) |
+| assertion parity | 100.0% |
+| accepted divergences (out of the KPI, ADR-0130) | 12 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 15 |
 
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
-| `blocked_load` | 5 |
-| `green` | 1334 |
-| `no_baseline` | 329 |
-| `partial` | 17 |
+| `blocked_load` | 10 |
+| `green` | 1335 |
+| `no_baseline` | 331 |
+| `partial` | 9 |
 | `red` | 1 |
 | out of scope (`exclude.txt`, any status) | 15 |
 
@@ -29,23 +29,23 @@ Distributions measured at the same version in the ledger commit this
 rollup replaces that got a worse status, or a baseline file that
 lost parity (a file rakudo now fails is not counted).
 
-- `Jupyter::Chatbook` 0.3.9: green → partial (1 file lost parity: `t/05-autocomplete.rakutest`)
-- `LibTmux` 0.0.2-alpha.1: green → partial (1 file lost parity: `t/unit/commands.rakutest`)
-- `MCP::Server` 0.7.2: green → partial (1 file lost parity: `t/17-modern-interface.rakutest`)
-- `MUGS::Core` 0.1.4: green → partial (1 file lost parity: `t/05-implementation-registry.rakutest`)
-- `Math::DistanceFunctions` 0.1.4: green → partial (1 file lost parity: `t/02-distance-functions.rakutest`)
-- `Math::NIntegrate` 0.0.14: green → partial (1 file lost parity: `t/08-strategy-integration.rakutest`)
-- `Math::Sequences` 0.1.2: green → partial (1 file lost parity: `t/OEIS.rakutest`)
-- `Red` 0.2.17: green → partial (1 file lost parity: `t/012-roles.rakutest`)
-- `Template::Jinja2` 0.3.1: green → partial (1 file lost parity: `t/18-reference-final.rakutest`)
-- `Timezone::Simple` 0.0.1: green → partial (1 file lost parity: `t/01-basic.rakutest`)
-- `Timezones::ZoneInfo` 0.5.0: green → partial (2 files lost parity: `t/01-accuracy.t`, `t/99-former-bugs.rakutest`)
+- `App::Ariza` 0.3.1: green → blocked_load
+- `App::Moneymoor` 0.4.2: green → blocked_load
+- `AttrX::Mooish` 1.0.10: green → partial (2 files lost parity: `t/020-role.custom.rakutest`, `t/020-role.rakutest`)
+- `EBNF::Grammar` 0.1.6: green → partial (2 files lost parity: `t/02-relaxed-ebnf-interpretation.t`, `t/05-grammar-graph.t`)
+- `HTTP::UserAgent::Strict` 0.9.2: green → blocked_load
+- `Operator::feq` 0.1.2: green → red (1 file lost parity: `t/basic.t`)
+- `Red` 0.2.17: partial → blocked_load
+- `Red::Driver::DuckDB` 0.0.6: green → blocked_load
+- `Trait::Env` 1.2: green → partial (1 file lost parity: `t/09-basic-variable.rakutest`)
+- `WebDriver2` 0.2.1: green → blocked_load
+- `fez` 100.0.2: green → partial (2 files lost parity: `t/00-use.t`, `t/02-checkbuild.t`)
 
 ## Distributions
 
 | distribution | version | status | baseline files passed |
 |---|---|---|---|
-| `_` | 0.0.2 | partial | 2/9 |
+| `_` | 0.0.2 | partial | 8/9 |
 | `Abbreviations` | 2.2.3 | green | 9/9 |
 | `ABC` | 0.6.13 | green | 10/10 |
 | `AccessorFacade` | 0.1.2 | green | 4/4 |
@@ -103,7 +103,7 @@ lost parity (a file rakudo now fails is not counted).
 | `apotd` | 1.0.0 | no_baseline | — |
 | `App::AizuOnlineJudge` | 1.001001 | no_baseline | — |
 | `App::APOTD` | 1.0.9 | green | 1/1 |
-| `App::Ariza` | 0.3.1 | green | 2/2 |
+| `App::Ariza` | 0.3.1 | blocked_load | — |
 | `App::Backup` | 0.2.8 | green | 1/1 |
 | `App::Browser` | 0.0.4 | green | 1/1 |
 | `App::ByWord` | 0.0.5 | green | 2/2 |
@@ -126,7 +126,7 @@ lost parity (a file rakudo now fails is not counted).
 | `App::MoarVM::Debug` | 0.4 | green | 1/1 |
 | `App::MoarVM::HeapAnalyzer::Model` | 0.2 | blocked_load | — |
 | `App::ModuleSnap` | 0.0.14 | green | 3/3 |
-| `App::Moneymoor` | 0.4.2 | green | 30/30 |
+| `App::Moneymoor` | 0.4.2 | blocked_load | — |
 | `App::Nopaste` | 1.001001 | no_baseline | — |
 | `App::pack.raku` | 0.1.54 | green | 1/1 |
 | `App::pixel::pick` | 0.1.0 | no_baseline | — |
@@ -188,10 +188,10 @@ lost parity (a file rakudo now fails is not counted).
 | `Astro::Sunrise` | 0.0.4 | green | 2/2 |
 | `Astro::Utils` | 0.0.3 | green | 2/2 |
 | `Async::Command` | 0.2.1 | no_baseline | — |
-| `Async::Workers` | 0.3.1 | no_baseline | — |
+| `Async::Workers` | 0.3.1 | blocked_load | — |
 | `Attribute::Lazy` | 0.0.7 | green | 3/3 |
 | `Attribute::Predicate` | 0.0.6 | green | 1/1 |
-| `AttrX::Mooish` | 1.0.10 | green | 34/34 |
+| `AttrX::Mooish` | 1.0.10 | partial | 32/34 |
 | `Audio::Convert::Samplerate` | 0.0.11 | green | 3/3 |
 | `Audio::Encode::LameMP3` | 0.0.15 | green | 2/2 |
 | `Audio::Fingerprint::Chromaprint` | 0.0.5 | green | 3/3 |
@@ -212,7 +212,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Backtrace::Files` | 0.0.4 | green | 3/3 |
 | `Badger` | 1.2.0 | green | 4/4 |
 | `Base64::Native` | 0.0.11 | no_baseline | — |
-| `BDD::Behave` | 0.9.6 | partial | 151/156 |
+| `BDD::Behave` | 0.9.6 | partial | 154/156 |
 | `BDD::Behave::Playwright` | 0.9.2 | green | 3/3 |
 | `Bench` | 0.2.1 | green | 2/2 |
 | `Benchmark` | 2.1 | green | 2/2 |
@@ -224,7 +224,7 @@ lost parity (a file rakudo now fails is not counted).
 | `bird` | 0.1.11 | green | 1/1 |
 | `Bitcoin` | 0.7.1 | green | 1/1 |
 | `Bitcoin::Core::Secp256k1` | 0.0.29 | no_baseline | — |
-| `Bits` | 0.0.9 | red | 0/1 |
+| `Bits` | 0.0.9 | green | 1/1 |
 | `Blogin` | 0.9.1 | no_baseline | — |
 | `Brazilian::FederalDocuments` | 0.1.1 | green | 3/3 |
 | `BSON` | 0.13.4 | no_baseline | — |
@@ -235,7 +235,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Business::CreditCard` | 0.2 | green | 2/2 |
 | `BusyIndicator` | 0.6.2 | green | 1/1 |
 | `C::Parser` | 0.3.3 | green | 9/9 |
-| `Cache::Async` | 0.3.4 | green | 6/6 |
+| `Cache::Async` | 0.3.4 | green | 8/8 |
 | `caelum` | 0.1.1 | no_baseline | — |
 | `Calendar` | 0.0.4 | no_baseline | — |
 | `CBOR::Simple` | 0.1.4 | green | 7/7 |
@@ -283,7 +283,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Compress::Zlib` | 2.0.0 | green | 4/4 |
 | `Compress::Zlib::Raw` | 2.0.0 | green | 2/2 |
 | `CompUnit::Util` | 0.7.0 | green | 8/8 |
-| `Concurrent::BoundedChannel` | 0.4.1 | green | 1/1 |
+| `Concurrent::BoundedChannel` | 0.4.1 | no_baseline | — |
 | `Concurrent::Iterator` | 1.1 | green | 3/3 |
 | `Concurrent::PChannel` | 0.0.4 | no_baseline | — |
 | `Concurrent::PriorityQueue` | 0.0.2 | green | 2/2 |
@@ -400,7 +400,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Date::Calendar::MayaAztec` | 0.1.0 | green | 4/4 |
 | `Date::Calendar::Persian` | 0.1.0 | green | 3/3 |
 | `Date::Calendar::Strftime` | 0.1.1 | green | 4/4 |
-| `Date::Calendars` | 0.1.0 | partial | 2/3 |
+| `Date::Calendars` | 0.1.0 | green | 3/3 |
 | `Date::Christian::Advent` | 0.0.2 | green | 1/1 |
 | `Date::Discordian` | 0.0.3 | green | 1/1 |
 | `Date::Easter` | 0.0.5 | green | 2/2 |
@@ -499,7 +499,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Duck::CSV` | 0.0.2 | green | 1/1 |
 | `Duckie` | 0.0.17 | green | 1/1 |
 | `Duckula` | 2.7.1 | green | 4/4 |
-| `EBNF::Grammar` | 0.1.6 | green | 5/5 |
+| `EBNF::Grammar` | 0.1.6 | partial | 3/5 |
 | `EC` | 0.6.6 | green | 4/4 |
 | `ECMA262Regex` | 1.2 | green | 3/3 |
 | `Ecosystem` | 0.0.34 | no_baseline | — |
@@ -543,7 +543,7 @@ lost parity (a file rakudo now fails is not counted).
 | `FDF` | 0.0.4 | no_baseline | — |
 | `FeiShuBot` | 0.0.1 | no_baseline | — |
 | `FEN::Grammar` | 0.0.7 | green | 4/4 |
-| `fez` | 100.0.2 | green | 4/4 |
+| `fez` | 100.0.2 | partial | 2/4 |
 | `FFmpegProgressBar` | 0.0.12 | no_baseline | — |
 | `FHIR` | 0.0.1 | no_baseline | — |
 | `File-Path-Copy` | 0.1.18 | green | 1/1 |
@@ -567,7 +567,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Filetype::Magic` | 0.0.5 | no_baseline | — |
 | `FINALIZER` | 0.0.10 | green | 3/3 |
 | `FiniteFields` | 0.3.2 | green | 1/1 |
-| `FireFly` | 1.16.2 | partial | 2/3 |
+| `FireFly` | 1.16.2 | green | 3/3 |
 | `FixedInt` | 0.0.5 | green | 1/1 |
 | `flow` | 0.0.6 | green | 4/4 |
 | `Font::AFM` | 1.24.10 | green | 4/4 |
@@ -692,7 +692,7 @@ lost parity (a file rakudo now fails is not counted).
 | `head-skip-tail` | 0.0.1 | green | 1/1 |
 | `Heap` | 0.0.1 | green | 2/2 |
 | `HexDump::Tiny` | 0.6 | green | 1/1 |
-| `Hey` | 1.0.0-beta.9 | green | 1/1 |
+| `Hey` | 1.0.0-beta.9 | no_baseline | — |
 | `hide-methods` | 0.0.8 | green | 1/1 |
 | `Highlight::Terminal` | 0.0.2 | green | 1/1 |
 | `highlighter` | 0.0.23 | green | 5/5 |
@@ -721,7 +721,7 @@ lost parity (a file rakudo now fails is not counted).
 | `HTTP::Roles` | 0.2.3 | green | 1/1 |
 | `HTTP::Server::Async` | 0.2 | green | 8/8 |
 | `HTTP::Server::Async::Plugins::Router::Simple` | 0.1.2 | green | 1/1 |
-| `HTTP::Server::Logger` | 0.1.4 | green | 2/2 |
+| `HTTP::Server::Logger` | 0.1.4 | green | 1/1 |
 | `HTTP::Server::Middleware::JSON` | 0.0.3 | green | 1/1 |
 | `HTTP::Server::Router` | 0.1.7 | no_baseline | — |
 | `HTTP::Server::Router::YAML` | 0.0.1 | no_baseline | — |
@@ -729,7 +729,7 @@ lost parity (a file rakudo now fails is not counted).
 | `HTTP::Tiny` | 0.2.6 | green | 7/7 |
 | `HTTP::Tinyish` | 0.4.2 | green | 1/1 |
 | `HTTP::UserAgent` | 1.2.0 | green | 23/23 |
-| `HTTP::UserAgent::Strict` | 0.9.2 | green | 24/24 |
+| `HTTP::UserAgent::Strict` | 0.9.2 | blocked_load | — |
 | `HuggingFace::API` | 0.2.4 | no_baseline | — |
 | `Humming-Bird` | 4.1.0 | green | 16/16 |
 | `Humming-Bird::Core` | 2.0.0 | no_baseline | — |
@@ -896,7 +896,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Linux::Cpuinfo` | 0.1.2 | green | 5/5 |
 | `Linux::Fuser` | 0.0.16 | green | 2/2 |
 | `Linux::Joystick` | 0.0.3 | green | 1/1 |
-| `Linux::NFTables` | 0.0.3 | green | 3/3 |
+| `Linux::NFTables` | 0.0.3 | green | 4/4 |
 | `List::Agnostic` | 0.0.7 | green | 1/1 |
 | `List::Allmax` | 0.0.1 | no_baseline | — |
 | `List::AllUtils` | 0.0.6 | green | 2/2 |
@@ -970,7 +970,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Math::Combinatorics` | 0.0.8 | green | 1/1 |
 | `Math::Constants` | 0.2.2 | green | 1/1 |
 | `Math::ConvergenceMethods` | 0.6.0 | green | 5/5 |
-| `Math::DistanceFunctions` | 0.1.4 | partial | 1/2 |
+| `Math::DistanceFunctions` | 0.1.4 | green | 2/2 |
 | `Math::DistanceFunctions::Edit` | 0.1.3 | no_baseline | — |
 | `Math::DistanceFunctions::Native` | 0.1.2 | no_baseline | — |
 | `Math::Factorial` | 0.0.1 | green | 2/2 |
@@ -1007,7 +1007,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Math::Libgsl::Wavelet` | 0.0.3 | green | 1/1 |
 | `Math::Matrix` | 0.4.2 | green | 11/11 |
 | `Math::Nearest` | 0.0.7 | green | 5/5 |
-| `Math::NIntegrate` | 0.0.14 | partial | 26/27 |
+| `Math::NIntegrate` | 0.0.14 | green | 27/27 |
 | `Math::NumberTheory` | 0.1.4 | green | 19/19 |
 | `Math::Optimization` | 0.0.3 | green | 1/1 |
 | `Math::PascalTriangle` | 0.1.0 | green | 2/2 |
@@ -1019,7 +1019,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Math::Regressionizer` | 0.0.4 | green | 1/1 |
 | `Math::Root` | 0.0.4 | green | 3/3 |
 | `Math::SalvoCombatModeling` | 0.0.1 | green | 1/1 |
-| `Math::Sequences` | 0.1.2 | partial | 8/9 |
+| `Math::Sequences` | 0.1.2 | green | 9/9 |
 | `Math::SparseMatrix` | 0.0.17 | green | 20/20 |
 | `Math::SparseMatrix::Native` | 0.0.10 | no_baseline | — |
 | `Math::SpecialFunctions` | 0.1.1 | green | 4/4 |
@@ -1032,7 +1032,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Mathematica::Serializer` | 0.2.1 | green | 3/3 |
 | `MCP` | 0.33.6 | green | 10/10 |
 | `MCP::Client` | 0.6.2 | green | 25/25 |
-| `MCP::Server` | 0.7.2 | partial | 23/24 |
+| `MCP::Server` | 0.7.2 | green | 23/23 |
 | `MCP::Server::Tool::Ask` | 0.1.5 | green | 5/5 |
 | `MCP::Server::Tool::FileSystem` | 0.3.6 | no_baseline | — |
 | `MCP::Server::Tool::Shell` | 0.4.5 | green | 13/13 |
@@ -1085,12 +1085,12 @@ lost parity (a file rakudo now fails is not counted).
 | `MQ::Posix` | 0.0.5 | green | 5/5 |
 | `MQTT::Client` | 0.2 | green | 1/1 |
 | `MUGS` | 0.1.4 | no_baseline | — |
-| `MUGS::Core` | 0.1.4 | partial | 2/3 |
+| `MUGS::Core` | 0.1.4 | green | 3/3 |
 | `MUGS::Games` | 0.1.4 | green | 1/1 |
 | `MUGS::UI::CLI` | 0.1.4 | no_baseline | — |
-| `MUGS::UI::TUI` | 0.1.4 | blocked_load | — |
+| `MUGS::UI::TUI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::WebSimple` | 0.1.4 | no_baseline | — |
-| `Mux` | 0.0.4 | green | 2/2 |
+| `Mux` | 0.0.4 | no_baseline | — |
 | `mv2d` | 0.1.333 | green | 1/1 |
 | `MVC::Keayl` | 0.9.4 | green | 35/35 |
 | `MVC::Keayl::Admin` | 0.9.3 | green | 3/3 |
@@ -1104,7 +1104,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Needle::Compile` | 0.0.13 | green | 4/4 |
 | `Net::BGP` | 0.9.0 | green | 22/22 |
 | `Net::DNS` | 1.4 | green | 6/6 |
-| `Net::Ethereum` | 0.0.186 | partial | 13/14 |
+| `Net::Ethereum` | 0.0.186 | green | 14/14 |
 | `Net::Gemini` | 0.0.5 | green | 1/1 |
 | `Net::Google::Sheets` | 0.0.4 | no_baseline | — |
 | `Net::IMAP` | 1.0.3 | no_baseline | — |
@@ -1138,7 +1138,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Number::Denominate` | 2.002002 | green | 5/5 |
 | `Number::More` | 0.2.12 | green | 11/11 |
 | `NYI` | 0.0.2 | green | 1/1 |
-| `Object::Delayed` | 0.0.13 | green | 4/4 |
+| `Object::Delayed` | 0.0.13 | green | 3/3 |
 | `Object::Permission` | 0.0.7 | green | 6/6 |
 | `Object::Permission::Group` | 0.0.7 | green | 3/3 |
 | `Object::Trampoline` | 0.0.12 | green | 3/3 |
@@ -1154,7 +1154,7 @@ lost parity (a file rakudo now fails is not counted).
 | `OpenRouter::API` | 0.2.1 | green | 7/7 |
 | `OpenSSL` | 0.2.10 | no_baseline | — |
 | `OpenSSL::Socket` | 0.1.0 | no_baseline | — |
-| `Operator::feq` | 0.1.2 | green | 1/1 |
+| `Operator::feq` | 0.1.2 | red | 0/1 |
 | `OrderedHash` | 0.0.4 | green | 2/2 |
 | `orion` | 0.2.3 | no_baseline | — |
 | `ORM::ActiveRecord` | 0.9.5 | green | 15/15 |
@@ -1205,7 +1205,7 @@ lost parity (a file rakudo now fails is not counted).
 | `P5unlink` | 0.0.1 | green | 1/1 |
 | `Pakku` | chou.5 | green | 4/4 |
 | `Parameterizable` | 0.0.4 | green | 2/2 |
-| `ParaSeq` | 0.2.7 | green | 45/45 |
+| `ParaSeq` | 0.2.7 | green | 47/47 |
 | `Parse::Paths` | 0.1.3 | green | 1/1 |
 | `Pastebin::Gist` | 1.004002 | no_baseline | — |
 | `Pastebin::Shadowcat` | 2.001003 | no_baseline | — |
@@ -1224,7 +1224,7 @@ lost parity (a file rakudo now fails is not counted).
 | `PDF::Document` | 0.0.10 | no_baseline | — |
 | `PDF::Extract` | 0.0.4 | no_baseline | — |
 | `PDF::Font::Loader` | 0.8.15 | green | 4/4 |
-| `PDF::Font::Loader::CSS` | 0.0.1 | no_baseline | — |
+| `PDF::Font::Loader::CSS` | 0.0.1 | green | 1/1 |
 | `PDF::Font::Loader::HarfBuzz` | 0.0.2 | no_baseline | — |
 | `PDF::Grammar` | 0.3.6 | green | 10/10 |
 | `PDF::ISO_32000` | 0.0.13 | green | 2/2 |
@@ -1296,7 +1296,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Pythonic::Str` | 1.001001 | green | 2/2 |
 | `Qt::QtWidgets` | 0.0.7 | green | 2/2 |
 | `QueryOS` | 0.1.2 | green | 2/2 |
-| `Qwiratry` | 0.11.0 | partial | 120/126 |
+| `Qwiratry` | 0.11.0 | green | 126/126 |
 | `Qwiratry--Location--HTTP` | 0.0.2 | no_baseline | — |
 | `Qwiratry::Format::JSON` | 0.0.2 | green | 4/4 |
 | `Qwiratry::Format::XML` | 0.0.1 | green | 1/1 |
@@ -1343,8 +1343,8 @@ lost parity (a file rakudo now fails is not counted).
 | `ReadWriteLock` | 0.3.3 | green | 2/2 |
 | `RealDentalCosts::API` | 0.1.0 | no_baseline | — |
 | `Recipe::Parser` | 0.0.1 | green | 19/19 |
-| `Red` | 0.2.17 | partial | 136/137 |
-| `Red::Driver::DuckDB` | 0.0.6 | green | 1/1 |
+| `Red` | 0.2.17 | blocked_load | — |
+| `Red::Driver::DuckDB` | 0.0.6 | blocked_load | — |
 | `Red::Driver::MySQL` | 0.0.5 | green | 9/9 |
 | `Red::Driver::Pg` | 0.0.3 | green | 4/4 |
 | `RedFactory` | 0.0.3 | green | 3/3 |
@@ -1525,7 +1525,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Terminal::Tests` | 0.0.18 | green | 1/1 |
 | `Terminal::UI` | 0.1.14 | green | 10/10 |
 | `Terminal::WCWidth` | 0.1.5 | green | 1/1 |
-| `Terminal::Widgets` | 0.3.2 | blocked_load | — |
+| `Terminal::Widgets` | 0.3.2 | green | 1/1 |
 | `Terminal::Width` | 1.001002 | green | 1/1 |
 | `Test::Assertion` | 0.0.6 | green | 1/1 |
 | `Test::Async` | 0.1.17 | green | 1/1 |
@@ -1597,9 +1597,9 @@ lost parity (a file rakudo now fails is not counted).
 | `Timer` | 0.0.3 | green | 2/2 |
 | `Timer::Stopwatch` | 0.1.0 | green | 1/1 |
 | `TimeUnit` | 1.3.1 | green | 1/1 |
-| `Timezone::Simple` | 0.0.1 | partial | 1/2 |
+| `Timezone::Simple` | 0.0.1 | green | 2/2 |
 | `Timezones::US` | 0.0.7 | green | 2/2 |
-| `Timezones::ZoneInfo` | 0.5.0 | partial | 5/7 |
+| `Timezones::ZoneInfo` | 0.5.0 | green | 7/7 |
 | `Tinky` | 0.1.5 | green | 8/8 |
 | `Tinky::Declare` | 0.0.2 | green | 6/6 |
 | `Tinky::JSON` | 0.0.8 | green | 5/5 |
@@ -1615,7 +1615,7 @@ lost parity (a file rakudo now fails is not counted).
 | `TooLoo` | 2.0.2 | no_baseline | — |
 | `TOP` | 0.0.7 | blocked_load | — |
 | `Touch` | 0.7.0 | green | 3/3 |
-| `Trait::Env` | 1.2 | green | 12/12 |
+| `Trait::Env` | 1.2 | partial | 11/12 |
 | `Trait::IO` | 1.001001 | green | 2/2 |
 | `Trap` | 0.0.5 | green | 2/2 |
 | `Tree::Binary` | 0.0.8 | green | 3/3 |
@@ -1689,7 +1689,7 @@ lost parity (a file rakudo now fails is not counted).
 | `Web::Scraper` | 0.1.4 | green | 2/2 |
 | `Web::Template` | 3.0 | green | 1/1 |
 | `WebDriver` | 0.2 | no_baseline | — |
-| `WebDriver2` | 0.2.1 | green | 1/1 |
+| `WebDriver2` | 0.2.1 | blocked_load | — |
 | `Webraku` | 0.0.2 | green | 4/4 |
 | `WebService::AWS::Auth::V4` | 0.0.5 | no_baseline | — |
 | `WebService::CareJobs` | 1.0.0 | green | 1/1 |

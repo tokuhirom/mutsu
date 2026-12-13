@@ -28,30 +28,29 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 1.16,
+        "secs": 1.17,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "partial",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "2-Norm over array",
-        "nok": 1,
-        "ok": 13,
+        "nok": 0,
+        "ok": 14,
         "plan": 14,
-        "secs": 0.26,
+        "secs": 0.18,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       },
       "path": "t/02-distance-functions.rakutest",
       "raku": {
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 1.06,
+        "secs": 0.89,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -65,7 +64,7 @@
         "nok": 0,
         "ok": 1,
         "plan": null,
-        "secs": 0.98,
+        "secs": 1.04,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -78,10 +77,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "bfc67e85",
+    "mutsu_commit": "7f23878b",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -92,13 +91,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/M/AT/MATH_DISTANCEFUNCTIONS/9db530d0cbc701312811958eca213881513cb2f2.tar.gz"
   },
-  "status": "partial",
+  "status": "green",
   "totals": {
     "baseline_assertions": 27,
     "baseline_files": 2,
-    "mutsu_assertions": 26,
-    "parity_files": 1,
-    "regressed_files": 1
+    "mutsu_assertions": 27,
+    "parity_files": 2,
+    "regressed_files": 0
   },
   "version": "0.1.4"
 }

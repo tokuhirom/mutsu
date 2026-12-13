@@ -68,7 +68,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 36.58,
+        "secs": 21.28,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -80,7 +80,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.11,
+        "secs": 0.15,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -90,7 +90,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 1.45,
+        "secs": 1.67,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -102,7 +102,7 @@
         "nok": 0,
         "ok": 112,
         "plan": 112,
-        "secs": 0.22,
+        "secs": 0.24,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -112,7 +112,7 @@
         "nok": 0,
         "ok": 112,
         "plan": 112,
-        "secs": 2.25,
+        "secs": 2.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -122,11 +122,11 @@
       "cmp": "no_baseline",
       "path": "t/03-file.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/A8C486B6A59FF6F8D64E951A304BAACA0C486081746C6465556D7E7E37C53152' with mode '0o700': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/8707D96341A8EC25CFE172B02682CFA734FD73A5275F1D142A613A8D7CFCE37A' with mode '0o700': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 7,
         "plan": 119,
-        "secs": 8.11,
+        "secs": 8.1,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -136,34 +136,33 @@
       "cmp": "no_baseline",
       "path": "t/04-config.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/B15336018E2EB61A95F7EF10C1012CB63698680D8002E08CFBFDE6EE3D5BB388' with mode '0o700': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/A7236E5FB9A644BE373D1E264137B3B838F50EA7478FC15278FB5BA2C32DD387' with mode '0o700': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 2,
         "plan": 37,
-        "secs": 2.18,
+        "secs": 2.28,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "partial",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "bar-c only exists in UI-1",
-        "nok": 2,
-        "ok": 32,
+        "nok": 0,
+        "ok": 34,
         "plan": 34,
-        "secs": 0.06,
+        "secs": 0.07,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       },
       "path": "t/05-implementation-registry.rakutest",
       "raku": {
         "nok": 0,
         "ok": 34,
         "plan": 34,
-        "secs": 1.27,
+        "secs": 1.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -177,7 +176,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 14.04,
+        "secs": 14.42,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -232,10 +231,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "bfc67e85",
+    "mutsu_commit": "7f23878b",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -246,13 +245,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/M/UG/MUGS_CORE/1f9758f1cd7b0d548b8b3e882f6ce9e1a330ad3d.tar.gz"
   },
-  "status": "partial",
+  "status": "green",
   "totals": {
     "baseline_assertions": 165,
     "baseline_files": 3,
-    "mutsu_assertions": 163,
-    "parity_files": 2,
-    "regressed_files": 1
+    "mutsu_assertions": 165,
+    "parity_files": 3,
+    "regressed_files": 0
   },
   "version": "0.1.4"
 }
