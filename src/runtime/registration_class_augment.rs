@@ -327,6 +327,7 @@ impl Interpreter {
                         is_submethod: decl.is_submethod,
                         is_hidden_from_backtrace: decl.is_hidden_from_backtrace,
                         captured_env: None,
+                        capture_cell: None,
                         source_file: self.current_source_file(),
                         role_param_bindings: None,
                         nested_capture_index: None,

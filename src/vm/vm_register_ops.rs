@@ -6,7 +6,7 @@ use crate::value::ValueMap;
 /// Take the next unclaimed capture env recorded for `key`. Each compiled body
 /// can back several `MethodDef`s (multi candidates), so the envs are consumed
 /// one at a time in the order they were built.
-fn captures_pop(
+pub(super) fn captures_pop(
     captures: &std::collections::HashMap<usize, std::cell::RefCell<Vec<Env>>>,
     key: usize,
 ) -> Option<Env> {
@@ -622,8 +622,16 @@ impl Interpreter {
         if captures.is_empty() {
             return false;
         }
+        let owner = crate::symbol::Symbol::intern(class);
+        // ADR-17639 D1: a kept class's methods hold their capture in a site
+        // cell, which every cached clone of the definition shares. A re-entry
+        // writes the cells and rewrites no `MethodDef`, so no method cache is
+        // flushed.
+        if self.write_declared_capture_cells(owner, &captures) {
+            return false;
+        }
         self.registry_mut().map_user_methods_in_place(
-            crate::symbol::Symbol::intern(class),
+            owner,
             |def| {
                 let Some(method_code) = &def.compiled_code else {
                     return;
@@ -643,6 +651,13 @@ impl Interpreter {
                 }
                 let key = std::sync::Arc::as_ptr(method_code) as usize;
                 if let Some(env) = captures_pop(&captures, key) {
+                    // A method hoisted out of a nested block also takes that
+                    // block's capture into `captured_env` later
+                    // (`exec_capture_nested_method_env_op`), so it keeps the
+                    // rewrite path rather than a cell.
+                    def.capture_cell = def.nested_capture_index.is_none().then(|| {
+                        std::sync::Arc::new(crate::runtime::SiteCaptureCell::new(env.clone()))
+                    });
                     def.captured_env = Some(env);
                 }
             },
