@@ -139,9 +139,14 @@ impl Value {
     /// [`Self::hllize_for_binding`]).
     #[inline]
     pub(crate) fn needs_hllize_for_binding(&self) -> bool {
-        self.is_vm_collection()
-            || self.is_boot_scalar_box()
-            || self.boot_scalar_type_object().is_some()
+        let answer = self.0.needs_hllize_for_binding();
+        debug_assert_eq!(
+            answer,
+            self.is_vm_collection()
+                || self.is_boot_scalar_box()
+                || self.boot_scalar_type_object().is_some()
+        );
+        answer
     }
 
     /// This value as an operator operand: a raw BOOT scalar box is its

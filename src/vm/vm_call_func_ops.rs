@@ -865,14 +865,15 @@ impl Interpreter {
                         let stack_args = &self.stack[self.stack.len() - arity_usize..];
                         let mut has_junction = false;
                         let mut cl: Option<i64> = None;
+                        // Both are tag probes first: an argument decodes
+                        // its view only when it is a Pair (#20099).
                         for v in stack_args {
-                            let view = v.view();
-                            if matches!(view, ValueView::Junction { .. }) {
+                            if v.is_junction_value() {
                                 has_junction = true;
                                 break;
                             }
-                            if cl.is_none() {
-                                cl = Self::callsite_line_of_view(&view);
+                            if cl.is_none() && v.is_any_pair_value() {
+                                cl = Self::callsite_line_of_view(&v.view());
                             }
                         }
                         // ADR-19288: a closed-int-arithmetic routine runs as
