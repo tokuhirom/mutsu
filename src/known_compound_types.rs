@@ -57,6 +57,7 @@ pub(crate) fn is_known_compound_type(name: &str) -> bool {
             | "IO::Path::Unix"
             | "IO::Path::Win32"
             | "IO::Pipe"
+            | "IO::Socket"
             | "IO::Socket::INET"
             | "IO::Socket::Async"
             | "IO::Spec"

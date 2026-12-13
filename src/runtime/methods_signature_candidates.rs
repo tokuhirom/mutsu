@@ -27,6 +27,14 @@ impl Interpreter {
     /// `Code::Coverable`'s `EXPORT`). Without the suffix every such check
     /// fails and the module silently exports nothing (ecosystem `Code::Coverage`).
     pub(super) fn format_routine_file(&self, file: String, source_file: Option<Symbol>) -> String {
+        // Code compiled by an `EVAL` is its own compunit: rakudo spells its
+        // file bare (`EVAL_0`, or the `:filename` given), even when the EVAL
+        // runs inside a module (#21836).
+        if let Some(src) = source_file
+            && crate::runtime::eval_unit_parent(self.unit_of_source_sym(Some(src))).is_some()
+        {
+            return file;
+        }
         match self.lexical_package_for_frame(source_file) {
             Some(package) => format!("{file} ({})", package.resolve()),
             None => file,

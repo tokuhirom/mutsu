@@ -560,7 +560,10 @@ impl Interpreter {
         );
         attrs.insert("precomp-ext".to_string(), Value::str_from("mutsu"));
         attrs.insert("precomp-target".to_string(), Value::str_from("mutsu"));
-        attrs.insert("prefix".to_string(), Value::str_from("mutsu"));
+        attrs.insert(
+            "prefix".to_string(),
+            Value::str(super::io_sysinfo_vm_config::install_prefix()),
+        );
         // properties: a non-empty hash so the value is truthy.
         let mut props = ValueMap::default();
         props.insert("name".to_string(), Value::str_from("mutsu"));

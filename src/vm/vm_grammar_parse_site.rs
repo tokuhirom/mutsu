@@ -50,7 +50,7 @@ impl Interpreter {
         if modifier_idx.is_some()
             || quoted
             || crate::runtime::GrammarParse::of(method).is_none_or(|op| op.reads_file())
-            || self.accessor_ref_pending
+            || self.accessor_ref().get()
         {
             return None;
         }

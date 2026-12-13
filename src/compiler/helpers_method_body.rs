@@ -313,6 +313,8 @@ impl Compiler {
             params: method_params.into(),
             param_defs: effective_param_defs.into(),
             return_type: return_type.cloned(),
+            return_spec_capture_free: false,
+            return_spec_cache: Default::default(),
             fingerprint,
             // A method always carries the synthetic prefix params, so this
             // is never a genuine empty signature.

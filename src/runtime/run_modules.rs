@@ -1093,6 +1093,11 @@ impl Interpreter {
                 RuntimeError::new(format!("Failed to read module {}: {}", module, err))
             })?,
         };
+        // ADR-17640 §2.2: a cacheable load reuses the rule plans stored with
+        // this source, or stores them once its mainline has run.
+        let rule_plans = module_unit
+            .as_ref()
+            .and_then(|_| self.begin_rule_plans(&source_path, &source_text));
         // `$*CU` while this module compiles (`unit_source_text`).
         let _unit_text = crate::unit_source_text::UnitSourceTextGuard::enter(&source_text);
         crate::unit_source_text::mark_module_unit();
@@ -1584,6 +1589,11 @@ impl Interpreter {
                 }
                 err
             });
+            if result.is_ok()
+                && let Some(session) = rule_plans
+            {
+                self.finish_rule_plans(session);
+            }
             self.exit_readonly_frame(readonly_mark);
             self.module.import_target_package = saved_import_target;
             // The importer's tables come back, but the module's named docs are

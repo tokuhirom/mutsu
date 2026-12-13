@@ -1361,35 +1361,15 @@ impl Interpreter {
                     // `Arc<SeqBody>`), so the in-place reify above already
                     // updated it — no rebuild needed.
                 }
-            } else if !name.starts_with('&') {
-                // A `$`-sigil local is stored under its BARE name (the locals
-                // table holds `"s"` for `my $s`, while `@`/`%` keep their
-                // sigil), so this arm must be "not `@`/`%`/`&`" — testing
-                // `starts_with('$')` here made it unreachable, and the
-                // LazyList twin below has always used the right test. That
-                // was invisible while `map` produced a `LazyList`; ADR-0058
-                // step 2 made it produce a `Seq`, and this arm went dead.
-                //
-                // A plain `$s = SEQ` (or `my $s = SEQ`) assignment itemizes
-                // the Seq into a Scalar container (raku container
-                // semantics): from this point on a later "discarded in sink
-                // context" read of this same value — even a bare `$s;`, or
-                // this value flowing back out through a routine/closure
-                // return whose caller discards it — must NOT force it
-                // (`$s;` after `my $s = (gather die)[];` only warns "Useless
-                // use of $s in sink context", it does not run the gather;
-                // measured against raku). See `SeqBody::mark_itemized`.
-                body.mark_itemized();
             }
         }
         // The `gather`/`take` coroutine machinery still represents a lazy
         // sequence as `ValueView::LazyList` (docs/adr/0034's `Seq`/`SeqBody`
         // split has not yet subsumed it) rather than `ValueView::Seq`, so it
-        // needs the identical itemization exemption via its own value-level
-        // `itemized` flag (LazyList has no shared mutable core to flip in
-        // place the way `SeqBody::mark_itemized` does — the flag travels by
+        // needs its own value-level `itemized` flag, the counterpart of a
+        // `Seq` handle's `ItemSeq` view (ADR-21448): the flag travels by
         // replacing the stored value with a tagged clone, same pattern as
-        // `.cache`'s `with_cached_no_sink`).
+        // `.cache`'s `with_cached_no_sink`.
         if !is_bind
             && !is_rebind
             && let ValueView::LazyList(list) = raw_popped.view()
@@ -4371,6 +4351,13 @@ impl Interpreter {
         // pre-interned symbol spares the clear a re-hash of the name (#7736).
         // A typed declaration's own registration is the next op and overwrites
         // the entry anyway (see `OpCode::SetVarDynamic::type_follows`).
+        // The record this declaration replaces, kept for the loop-exit
+        // restore of a shadowed variable below (#21717). No typed `name`
+        // anywhere means there is none to keep.
+        let shadowed_record = Self::env_type_constraint_seen_for(name_sym).then(|| {
+            let key = Self::type_meta_key_for_sym(name_sym);
+            (key, self.env().get_sym(key).cloned())
+        });
         if !type_follows {
             self.vm_set_var_type_constraint_for(name, Some(name_sym), None);
         }
@@ -4476,11 +4463,19 @@ impl Interpreter {
                     crate::vm::vm_method_dispatch::cheaply_unchanged(slot, &prev)
                 })
             });
-            if (has_coherent_slot || shadows_by_name)
-                && let Some(saved) = self.topic_state.loop_local_saved_env.last_mut()
-                && !saved.contains_key(&name_sym)
-            {
-                saved.insert(name_sym, Some(prev));
+            if has_coherent_slot || shadows_by_name {
+                // The shadowed variable's type record goes back with it: this
+                // declaration rewrites (`my Int $x`) or removes (an untyped
+                // `my $x`) `__mutsu_type::x` for the body only (#21717).
+                let record = shadowed_record;
+                if let Some(saved) = self.topic_state.loop_local_saved_env.last_mut()
+                    && !saved.contains_key(&name_sym)
+                {
+                    saved.insert(name_sym, Some(prev));
+                    if let Some((key, value)) = record {
+                        saved.entry(key).or_insert(value);
+                    }
+                }
             }
         }
         // Pre-initialize the variable in the env with a default value so that

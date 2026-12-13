@@ -146,7 +146,7 @@ impl Interpreter {
         // An accessor-ref request asks an accessor for its container; an
         // inert scalar's row has none to give (`vm_scalar_row_front`), so
         // only another receiver keeps the full path for it.
-        if self.accessor_ref_pending && !Self::is_inert_scalar_receiver(&self.stack[base]) {
+        if self.accessor_ref().get() && !Self::is_inert_scalar_receiver(&self.stack[base]) {
             return None;
         }
         // A wrapped built-in method runs its wrapper, not the row (#12506).
@@ -329,7 +329,7 @@ impl Interpreter {
         self.pending_call_arg_source_slots.clear();
         // An inert scalar receiver answered under an accessor-ref request
         // consumes it, as the full path does.
-        self.accessor_ref_pending = false;
+        self.accessor_ref().set(false);
         self.caches.ctor_lane_candidate = None;
         self.dispatch.method_dispatch_pure = true;
         if crate::vm::vm_stats::enabled() {

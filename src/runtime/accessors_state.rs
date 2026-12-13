@@ -1778,18 +1778,26 @@ impl Interpreter {
         method_def: &super::MethodDef,
         chain: &[(u64, Value)],
     ) -> Result<(), RuntimeError> {
-        let (mro_tail, lazy_tail) = match self.plan_deferral_tail(
+        // The candidates after the wrapped one are the frame an unwrapped call
+        // of it would build: its user MRO tail and, past that, the native
+        // base candidate (`DeferralEntry::Native`) -- `Mu.new` for a user
+        // `method new`, the default rendering for a `gist`, ... A wrapped
+        // `method new { callsame }` reached nothing without it (OO::Monitors
+        // wraps every method of a `monitor`: Curlie's `new`).
+        let winner = super::method_dispatch_lazy::MethodDispatchWinner {
+            owner: owner_class,
+            fingerprint: self.method_def_fingerprint(method_def),
+            rw_params: method_def.rw_scalar_positionals(),
+        };
+        let unwrapped = self.build_method_dispatch_frame(
             receiver_class,
             method_name,
-            args,
-            method_def,
-            &invocant,
-            false,
-        )? {
-            super::method_dispatch_lazy_tail::DeferralTail::Empty => (Vec::new(), None),
-            super::method_dispatch_lazy_tail::DeferralTail::Lazy(lazy) => (Vec::new(), Some(lazy)),
-            super::method_dispatch_lazy_tail::DeferralTail::Eager(tail) => (tail, None),
-        };
+            args.to_vec(),
+            invocant.clone(),
+            0,
+            Some(winner),
+        )?;
+        let (mro_tail, lazy_tail) = (unwrapped.remaining, unwrapped.lazy_tail);
         let rw_params =
             super::builtins_dispatch_next::rw_scalar_positional_params(&method_def.param_defs);
         let dispatch_token = self.next_dispatch_token();

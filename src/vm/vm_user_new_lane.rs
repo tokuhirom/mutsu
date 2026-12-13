@@ -196,7 +196,7 @@ impl Interpreter {
         if self.caches.user_new_lane.is_empty()
             || method_sym != crate::symbol::wk::new_method()
             || !plain
-            || self.accessor_ref_pending
+            || self.accessor_ref().get()
             || crate::runtime::find_method_intercept::any_user_find_method()
             || self.registry().method_name_ever_wrapped("new")
         {

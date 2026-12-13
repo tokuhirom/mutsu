@@ -124,7 +124,6 @@ impl Interpreter {
             resume_ip: None,
             #[cfg(feature = "jit")]
             jit_error: None,
-            accessor_ref_pending: false,
             mark_ctx: Box::default(),
             array_share_active: false,
             local_bind_pairs: Vec::new(),
