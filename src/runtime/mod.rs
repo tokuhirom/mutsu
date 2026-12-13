@@ -2189,9 +2189,6 @@ pub struct Interpreter {
     /// last, corrupting the cache a later re-registration of the class reuses
     /// (#8806).
     pub(crate) trait_mod_attr_writeback_value: Option<Value>,
-    /// Stack of caller environments for $CALLER:: / $DYNAMIC:: resolution.
-    /// Each entry is a snapshot of the env at the point a sub/function was called.
-    caller_env_stack: Vec<Env>,
     /// Recursion guards for `.raku`/`.gist` renders of self-referencing
     /// structures (the `guards` subsystem, ADR-10779).
     pub(crate) raku_cycle_guards: raku_cycle_guards::RakuCycleGuards,

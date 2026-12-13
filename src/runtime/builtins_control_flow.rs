@@ -336,8 +336,7 @@ impl Interpreter {
             Some(ValueView::Package(name)) if name == crate::sym!("Any") => {}
             Some(ValueView::Package(name)) if name == crate::sym!("Sub") => {
                 let caller_callable_id = self
-                    .caller_env_stack
-                    .last()
+                    .last_caller_env()
                     .and_then(|env| env.callable_id())
                     .filter(|i| *i > 0)
                     .map(|i| i as u64);
