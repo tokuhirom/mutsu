@@ -114,6 +114,7 @@ impl Walker<'_> {
                 }
             }
         }
+        lazy_vivify::detach_assignments(&mut out, &frame.lazy);
         lazy_vivify::insert_refreshes(&mut out, &frame.lazy);
         head.extend(frame.entry);
         head.append(&mut out);
