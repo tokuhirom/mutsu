@@ -13,5 +13,5 @@ its bare name too, the spelling an `atomicint` attribute could be registered und
 
 `$o.m($_)` in a loop, with one `my atomicint` declared elsewhere in the file (callgrind, profiling
 build, warm, slope 1,000 → 3,000 iterations): 12.9k → 5.8k Ir per iteration. The same loop without
-the atomic is unchanged (5.35k → 5.36k). `t/oo/method/slot-frame-atomic-elsewhere.t` pins the
+the atomic is unchanged (5.35k → 5.36k). `t/concurrency/thread-lock/slot-frame-atomic-elsewhere.t` pins the
 answers, including an `atomicint` attribute and a parameter spelled like the atomic (#19693 item 3).
