@@ -86,6 +86,7 @@ impl Compiler {
         // The unit's own top level is not a block; nor is a frame already
         // marked.
         if level <= self.unit_root_scope + 1
+            || self.decl_transparent_levels.last() == Some(&level)
             || self.block_lex_marks.last().is_some_and(|m| m.level >= level)
         {
             return;
@@ -178,8 +179,11 @@ impl Compiler {
                 continue;
             };
             let mut stateful = cf.is_cached;
+            // A flip-flop keeps per-clone state too.
             visit_code(&cf.code, &mut |c| {
-                stateful |= !c.state_locals.is_empty() || c.has_once;
+                stateful |= !c.state_locals.is_empty()
+                    || c.has_once
+                    || c.ops.iter().any(|op| matches!(op, OpCode::FlipFlopExpr { .. }));
             });
             if stateful {
                 names.remove(&name);
@@ -250,10 +254,14 @@ impl Compiler {
         // A closure in the block reads the routine as the `&name` upvalue
         // `block_lexsubs.rs` binds per activation (its `lexsub_refs`), which
         // `bind_lexsub_upvalues` builds from the frame-lexical definition.
+        // A plain call from another chunk -- a closure, or a sibling routine
+        // -- goes straight to the routine's body instead.
+        let mut called_elsewhere: Vec<Symbol> = Vec::new();
         for nested in &self.code.closure_compiled_codes[mark.closure_start..] {
             visit_code(nested, &mut |c| {
-                let (_, wrong) = scan_chunk(c, &names);
+                let (calls, wrong) = scan_chunk(c, &names);
                 bad.extend(wrong.into_iter().filter(|n| !c.lexsub_refs.contains(n)));
+                called_elsewhere.extend(calls);
             });
         }
         for key in &added {
@@ -262,9 +270,32 @@ impl Compiler {
                     let (calls, wrong) = scan_chunk(c, &names);
                     bad.extend(wrong.into_iter().filter(|n| !c.lexsub_refs.contains(n)));
                     if !owned.contains(key) {
-                        bad.extend(calls);
+                        bad.extend(calls.iter().copied());
                     }
+                    called_elsewhere
+                        .extend(calls.into_iter().filter(|n| bodies.get(n) != Some(key)));
                 });
+            }
+        }
+        // A frame-lexical routine reads the block's lexicals through the env
+        // of the frame it is called from, not through a capture of the
+        // activation that declared it, and none of the declaration-site
+        // boxing a registered routine's free variables get applies to it
+        // (giving it a capture is ADR-20766 §2 step 4, a later slice). So a
+        // routine with free variables keeps the registry path and its
+        // per-activation captures.
+        let _ = called_elsewhere;
+        for name in &names {
+            let free = bodies
+                .get(name)
+                .and_then(|k| self.compiled_functions.get(k))
+                .is_some_and(|cf| {
+                    let mut any = false;
+                    visit_code(&cf.code, &mut |c| any |= !c.free_var_syms.is_empty());
+                    any
+                });
+            if free {
+                bad.push(*name);
             }
         }
         names.retain(|n| !bad.contains(n));

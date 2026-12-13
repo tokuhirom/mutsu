@@ -1367,6 +1367,9 @@ pub(crate) struct Compiler {
     /// Mainline blocks whose routines may be block-lexical frame lexicals,
     /// innermost last (ADR-20766, `block_lexical_routines.rs`).
     block_lex_marks: Vec<block_lexical_routines::BlockLexMark>,
+    /// The `local_scopes` levels of the scopes pushed for a desugar that owns
+    /// no declarations (`push_dynamic_scope_lexical`'s `owns_decls`).
+    decl_transparent_levels: Vec<usize>,
     /// Sub declaration plans (by decl index) whose static view
     /// (`CompiledSubDeclPlan::static_view_slots`) is baked when the scope at
     /// the given depth closes (ADR-12529 amendment A1 (b)).
@@ -2441,6 +2444,7 @@ impl Compiler {
             inherited_scope_routine_decls: Vec::new(),
             block_lexsub_decls: Vec::new(),
             block_lex_marks: Vec::new(),
+            decl_transparent_levels: Vec::new(),
             static_view_pending: Vec::new(),
             enclosing_lexsubs: Vec::new(),
             block_lexical_type_decls: Vec::new(),
@@ -3124,6 +3128,15 @@ impl Compiler {
                 crate::env::is_user_variable_key(name)
                     && !name.starts_with("__")
                     && !top.is_some_and(|frame| frame.contains_key(*name))
+                    // A lexical type the top level declares too is the
+                    // routine's own outer type (its registry name carries
+                    // the declaration id); an `our` one is found through
+                    // its package once the block's binding is hidden.
+                    && !top.is_some_and(|frame| {
+                        frame
+                            .declared_type(name)
+                            .is_some_and(|registered| registered.contains('\u{0}'))
+                    })
             })
             .collect();
         names.sort();
@@ -4038,6 +4051,17 @@ impl Compiler {
         // A nested block of the unit (the popped frame sat above its root).
         if !self.in_lexical_scope && depth > self.unit_root_scope {
             self.unit_block_lexicals.extend(frame.keys().cloned());
+            // ADR-20766: the block's lexical types (`my class`/`my role`)
+            // are block-only names too, under the bare spelling and the
+            // type-only key, so a unit-level routine does not resolve its
+            // free type name to them.
+            for &(level, name) in &self.block_lexical_type_decls {
+                if level == depth + 1 {
+                    self.unit_block_lexicals.insert(name.resolve());
+                    self.unit_block_lexicals
+                        .insert(crate::term_names::lexical_type_key_sym(name).resolve());
+                }
+            }
         }
         self.import_scope_levels.retain(|&level| level <= depth);
         self.scope_routine_decls

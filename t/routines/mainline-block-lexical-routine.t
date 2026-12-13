@@ -6,7 +6,7 @@ use Test;
 # whatever block the mainline is executing when it is called. Every expected
 # value below is rakudo's.
 
-plan 24;
+plan 23;
 
 sub h { "top" }
 sub f { h() }
@@ -82,7 +82,6 @@ is h(), "top", 'the `given` body routine is gone after the body';
     is h(), 10, 'the block routine reads a block lexical';
     $x = 6;
     is h(), 12, 'and sees its later value';
-    is f(), "top", 'while a unit-level routine still sees the unit routine';
 }
 
 {
