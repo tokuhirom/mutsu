@@ -450,6 +450,14 @@ pub(crate) struct ResolutionCaches {
     /// [`Self::ctor_lane`] (method `new`) or [`Self::bless_lane`] (method
     /// `bless`), with that method; set (or cleared) by that opcode's gate.
     pub(crate) ctor_lane_candidate: Option<(Symbol, Symbol)>,
+    /// The native `Str` row prefix `~` last resolved for a shaped instance
+    /// receiver, for one registry write generation (a remembered miss is
+    /// `None`). See `Interpreter::str_coerce_row_lane` (#19520).
+    pub(crate) str_coerce_row: Option<(
+        crate::builtins::method_table::Receiver,
+        u64,
+        Option<crate::builtins::method_table::RowId>,
+    )>,
     /// The `bless` twin of [`Self::ctor_lane`]: classes whose
     /// `self.bless(named...)` `CallMethodMut` dispatch was observed to walk
     /// the whole probe chain into the native `bless`, with the plan that
