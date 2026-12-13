@@ -1086,7 +1086,7 @@ impl Interpreter {
             sigil,
             &map,
         )
-        .and_then(|key| map.get(&key).cloned())
+        .and_then(|key| map.get(key).cloned())
         .and_then(|current| self.container_type_metadata(&current));
         let owner = self
             .method_class_stack_top_sym()
