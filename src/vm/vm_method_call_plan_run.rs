@@ -216,8 +216,8 @@ impl Interpreter {
             // frames below (`vm_method_attr_defaults`).
             if let Some(cell) = attrs_cell {
                 self.register_method_attr_var_defaults(
-                    owner.as_str(),
-                    class_sym.as_str(),
+                    owner,
+                    class_sym,
                     plan.attr_defaults,
                     cell,
                 );

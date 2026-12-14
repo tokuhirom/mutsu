@@ -1009,7 +1009,6 @@ impl Interpreter {
         args: Vec<Value>,
         can_skip_merge: Option<bool>,
     ) -> Result<Value, RuntimeError> {
-        let method: &str = method_sym.as_str();
         let cn: &str = class_sym.as_str();
         // A `Proxy` subclass instance (`class AP is Proxy { has $!x }`) is
         // `self` itself, while its attributes live in the cell the Proxy
@@ -1021,9 +1020,9 @@ impl Interpreter {
         {
             let attrs_cell = attrs_cell.clone();
             return self.dispatch_compiled_method_with_attrs_cell(
-                cn,
-                owner_class.as_str(),
-                method,
+                class_sym,
+                owner_class,
+                method_sym,
                 method_def,
                 cc,
                 target,
@@ -1161,9 +1160,9 @@ impl Interpreter {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn dispatch_compiled_method_with_attrs_cell(
         &mut self,
-        cn: &str,
-        owner_class: &str,
-        method: &str,
+        class_sym: crate::symbol::Symbol,
+        owner_class: crate::symbol::Symbol,
+        method_sym: crate::symbol::Symbol,
         method_def: &std::sync::Arc<crate::runtime::MethodDef>,
         cc: &std::sync::Arc<CompiledCode>,
         target: Value,
@@ -1174,19 +1173,19 @@ impl Interpreter {
         let fns_ref = method_def.compiled_fns.as_deref().unwrap_or(&empty_fns);
         let pushed_dispatch = loan_env!(
             self,
-            push_method_dispatch_frame(
-                cn,
-                method,
+            push_method_dispatch_frame_sym(
+                class_sym,
+                method_sym,
                 &args,
                 target.clone(),
-                Some((crate::symbol::Symbol::intern(owner_class), method_def))
+                Some((owner_class, method_def))
             )
         )?;
         let invocant = Some(target);
         let result = self.call_compiled_method(
-            cn,
-            crate::symbol::Symbol::intern(owner_class),
-            crate::symbol::Symbol::intern(method),
+            class_sym.as_str(),
+            owner_class,
+            method_sym,
             method_def,
             cc,
             CallAttrs::Cell(attrs_cell),

@@ -56,9 +56,23 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        let method_sym = crate::symbol::Symbol::intern(method);
+        self.try_dispatch_compiled_method_direct_as_sym(class_sym, target, method_sym, args)
+    }
+
+    /// [`Self::try_dispatch_compiled_method_direct_as`] for a caller holding
+    /// the method's interned name.
+    // Cost: as `try_dispatch_compiled_method_direct_as`, minus the interning.
+    pub(crate) fn try_dispatch_compiled_method_direct_as_sym(
+        &mut self,
+        class_sym: crate::symbol::Symbol,
+        target: &Value,
+        method_sym: crate::symbol::Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
         self.refresh_method_caches_for_generation();
         let cn = class_sym.as_str();
-        let method_sym = crate::symbol::Symbol::intern(method);
+        let method = method_sym.as_str();
         let (owner_class, method_def) =
             match self.resolve_method_cached(cn, method, class_sym, method_sym, args, target) {
                 Ok(resolved) => resolved?,
@@ -197,9 +211,9 @@ impl Interpreter {
             .clone()
             .expect("compiled_code set above");
         Some(self.dispatch_compiled_method_with_attrs_cell(
-            cn,
-            owner_class.as_str(),
-            method,
+            class_sym,
+            owner_class,
+            method_sym,
             &method_def,
             &cc,
             target.clone(),
