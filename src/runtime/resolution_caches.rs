@@ -73,6 +73,10 @@ pub(crate) enum MemoCheck {
     /// `Accepts` for a built-in scalar receiver, keyed by its built-in type
     /// (#17876).
     ScalarAccepts,
+    /// A `ScalarAccepts` answer the `~~` type lane may give before the
+    /// smartmatch protocol runs: the type is not a class or role the program
+    /// registered, so no user `ACCEPTS` answers first (#17876).
+    ScalarSmartmatch,
     /// `Matches` (a parameter, return or assignment type check) for a plain
     /// built-in `List`, `Array` or `Hash`, keyed by its built-in kind
     /// (`builtin_container_kind`): an `@items` parameter asks `Positional`

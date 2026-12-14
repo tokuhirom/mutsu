@@ -19,6 +19,7 @@
 
 use crate::symbol::Symbol;
 use crate::value::Value;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// The packages a bare name was resolved relative to (the running method's
@@ -39,6 +40,7 @@ pub(crate) struct BarewordSiteCaches(
     OnceLock<Box<[Word]>>,
     OnceLock<bool>,
     OnceLock<Box<[Mutex<Option<u64>>]>>,
+    OnceLock<Box<[AtomicU64]>>,
 );
 
 impl Clone for BarewordSiteCaches {
@@ -131,4 +133,55 @@ impl BarewordSiteCaches {
             *w = Some((generation, value, context));
         }
     }
+
+    /// Whether constant `idx`, read under the import-set chain `chain`, was
+    /// seen under the lexical-import tables' generation `generation` to be
+    /// bound by none of the chain's sets (`LexImportCall` falls through to
+    /// the `GetBareWord`). The word packs the generation and the chain
+    /// index, so one atomic load answers.
+    // Cost: O(1), one atomic load.
+    #[inline]
+    pub(crate) fn lexical_import_miss(&self, idx: usize, chain: u32, generation: u64) -> bool {
+        let Some(key) = lexical_import_miss_key(chain, generation) else {
+            return false;
+        };
+        self.3
+            .get()
+            .and_then(|misses| misses.get(idx))
+            .is_some_and(|word| word.load(Ordering::Relaxed) == key)
+    }
+
+    /// Remember that constant `idx` under chain `chain` was bound by none of
+    /// its sets under the tables' generation `generation`.
+    // Cost: O(1), one atomic store; the first call allocates O(sites).
+    pub(crate) fn remember_lexical_import_miss(
+        &self,
+        sites: usize,
+        idx: usize,
+        chain: u32,
+        generation: u64,
+    ) {
+        let Some(key) = lexical_import_miss_key(chain, generation) else {
+            return;
+        };
+        let misses = self
+            .3
+            .get_or_init(|| (0..sites).map(|_| AtomicU64::new(0)).collect());
+        if let Some(word) = misses.get(idx) {
+            word.store(key, Ordering::Relaxed);
+        }
+    }
+}
+
+/// The packed word of a lexical-import miss: the generation in the high 40
+/// bits and the chain index in the low 24, plus one so that no key is 0 (an
+/// empty word). `None` when either does not fit: such a site is not
+/// memoized.
+// Cost: O(1).
+fn lexical_import_miss_key(chain: u32, generation: u64) -> Option<u64> {
+    const CHAIN_BITS: u32 = 24;
+    if chain >= (1 << CHAIN_BITS) || generation >= (1 << (64 - CHAIN_BITS)) - 1 {
+        return None;
+    }
+    Some(((generation + 1) << CHAIN_BITS) | u64::from(chain))
 }
