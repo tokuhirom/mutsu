@@ -92,6 +92,7 @@ mod runtime_var_bind_meta;
 pub(crate) mod runtime_var_default;
 pub(crate) mod runtime_var_meta;
 pub(crate) use runtime_var_meta::hash_key_type_of;
+mod var_reflection_identity;
 mod seq_helpers;
 mod sequence;
 mod sequence_chain;

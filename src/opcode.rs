@@ -8269,6 +8269,11 @@ pub(crate) struct CompiledCode {
     /// the read has become a `GetUpvalue`. A compile-time scratch list:
     /// consumed by `compute_upvalues` and never encoded.
     pub(crate) upvalue_index_candidates: Vec<(u32, u32)>,
+    /// Slots of this code's own plain `$` locals that a `.VAR` here
+    /// reflects. A compile-time scratch list: `compute_free_vars` boxes the
+    /// ones a closure cell-ifies at their declaration instead (ADR-21433 D1),
+    /// and it is never encoded.
+    pub(crate) var_reflected_slots: Vec<u32>,
     /// True when this chunk or one of its nested closures has
     /// `lexical_routines`. A closure created from such a chunk registers its
     /// body with the interpreter, so a runtime recompile of that body (the
@@ -9639,6 +9644,7 @@ impl CompiledCode {
             lexsub_refs: Vec::new(),
             code_var_upvalue_reads: Vec::new(),
             upvalue_index_candidates: Vec::new(),
+            var_reflected_slots: Vec::new(),
             lexical_subtree: false,
             closures_name_inner_routines: false,
             nested_routine_free_reads: Vec::new(),
@@ -13294,6 +13300,9 @@ impl CompiledCode {
         let mut captured_mutated: std::collections::HashSet<Symbol> =
             std::collections::HashSet::new();
         let mut needs_cell: std::collections::HashSet<Symbol> = std::collections::HashSet::new();
+        // The slots behind `needs_cell`'s names, as each closure resolved them
+        // (ADR-21433 D1 intersects them with `var_reflected_slots`).
+        let mut needs_cell_slots: std::collections::HashSet<u32> = std::collections::HashSet::new();
         // Free vars that must be cells in an ancestor (escape bubbling up through
         // this frame's NON-escaping closures — see `needs_cell_free_vars`).
         let mut needs_cell_free: std::collections::HashSet<Symbol> =
@@ -13373,6 +13382,9 @@ impl CompiledCode {
                     let sigilless = sym.with_str(|s| s.starts_with('\\'));
                     if declared_at_emit && (escapes || self_captured || !sigilless) {
                         needs_cell.insert(*sym);
+                        if let Some(Some(slot)) = nested.free_var_parent_slots.get(fv_i) {
+                            needs_cell_slots.insert(*slot);
+                        }
                     }
                 }
                 // An escaping closure that hands a captured scalar to a call: the
@@ -13584,6 +13596,17 @@ impl CompiledCode {
         self.free_var_call_arg_syms = sorted_by_name(free_call_arg_syms);
         self.captured_mutated_locals = sorted_by_name(captured_mutated);
         self.needs_cell_locals = sorted_by_name(needs_cell);
+        // ADR-21433 D1: a slot a `.VAR` here reflects and a closure cell-ifies
+        // anyway is boxed at its declaration, so its `.VAR` identity is the
+        // cell's from the first statement on. Slot-addressed: a same-named
+        // local of a sibling block is a different declaration.
+        for slot in std::mem::take(&mut self.var_reflected_slots) {
+            if needs_cell_slots.contains(&slot)
+                && !self.needs_cell_ref_capture_slots.contains(&slot)
+            {
+                self.needs_cell_ref_capture_slots.push(slot);
+            }
+        }
         self.needs_cell_regex = sorted_by_name(needs_cell_regex);
         // A self-capturing declaration only matters when the local actually gets a
         // cell — otherwise there is no cell for the declaration to preserve.

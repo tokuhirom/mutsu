@@ -269,6 +269,14 @@ impl Compiler {
             && matches!(target, Expr::Var(_))
         {
             self.register_container_ref_capture_if_free(&target_name);
+            // ADR-21433 D1: the own slot this `.VAR` reflects, so the slot is
+            // boxed at its declaration when a closure cell-ifies it anyway.
+            if Self::is_plain_lexical_name(&target_name)
+                && let Some(&slot) = self.local_map.get(target_name.as_str())
+                && !self.code.var_reflected_slots.contains(&slot)
+            {
+                self.code.var_reflected_slots.push(slot);
+            }
         }
         self.compile_expr(target);
         let arity = args.len() as u32;
