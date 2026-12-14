@@ -997,10 +997,7 @@ impl Interpreter {
                 // (`<->`) keeps the Proxy so writes go through STORE, and so does
                 // the implicit topic: `$_` is an rw alias of the element
                 // (`$_ = "x" for @proxies` calls each STORE).
-                let item = if !spec.is_rw
-                    && !binds_implicit_topic
-                    && item.is_proxy_value()
-                {
+                let item = if !spec.is_rw && !binds_implicit_topic && item.is_proxy_value() {
                     loan_env!(self, auto_fetch_proxy(&item))?
                 } else {
                     item
@@ -1122,9 +1119,7 @@ impl Interpreter {
                 // A `Proxy` element is left alone (ADR-0045 §5 Q6): it mediates its
                 // own STORE, and a cell bound *around* one would take a plain write
                 // instead of calling it (`t/proxy-list-transparency.t`).
-                let promoted = if element_alias.is_active()
-                    && !item.is_proxy_value()
-                {
+                let promoted = if element_alias.is_active() && !item.is_proxy_value() {
                     self.for_element_alias(&element_alias, idx)
                 } else {
                     None
@@ -1163,9 +1158,7 @@ impl Interpreter {
                     };
                 let aliased =
                     promoted.is_some() || (item_carries_cell && !item_is_quanthash_weight);
-                let bare_buffer_item = source_value_buffer
-                    && !aliased
-                    && !item.is_proxy_value();
+                let bare_buffer_item = source_value_buffer && !aliased && !item.is_proxy_value();
                 // The per-item sibling of the compile-time `source_items_are_bare`
                 // rejection above: an `is rw` parameter cannot bind an item that
                 // has no container behind it, and raku fails the bind rather than
