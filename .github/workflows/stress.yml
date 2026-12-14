@@ -121,7 +121,12 @@ jobs:
   # their sum and its red check say nothing about which one failed.
   gc-stress-tap:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # 45, not 30: the t/ suite grew past 13k files and the debug-binary TAP
+    # step alone reached 19-27 min (2026-12-11..13), so with the unit tests
+    # and the build in front of it the job was cancelled at 30 with every
+    # file it reached green (#21347). The job is nightly and off the PR
+    # gate, so the headroom costs runner time only on the nights it is used.
+    timeout-minutes: 45
     env:
       MUTSU_GC: "on"
       MUTSU_GC_EVERY_CANDIDATE: "1024"
@@ -419,7 +424,12 @@ jobs:
   # the two are independent, and a red check should name which one failed.
   jit-stress-tap:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # 45, not 30: the t/ suite grew past 13k files and the debug-binary TAP
+    # step alone reached 19-27 min (2026-12-11..13), so with the build in
+    # front of it the job was cancelled at 30 with every
+    # file it reached green (#21347). The job is nightly and off the PR
+    # gate, so the headroom costs runner time only on the nights it is used.
+    timeout-minutes: 45
     env:
       MUTSU_JIT: "on"
       MUTSU_JIT_THRESHOLD: "2"
