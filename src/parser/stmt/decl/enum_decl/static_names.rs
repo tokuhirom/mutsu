@@ -153,6 +153,9 @@ impl<'ast> Visit<'ast> for StaticNameVisitor {
                     ..
                 }
                 | Expr::MetaOp { .. }
+                | Expr::ArrayLiteral(_)
+                | Expr::ArrayVar(_)
+                | Expr::BareWord(_)
         );
         if !supported || self.depth >= STATIC_ENUM_DEPTH_LIMIT {
             return;
@@ -190,6 +193,23 @@ impl<'ast> Visit<'ast> for StaticNameVisitor {
                 .take(left)
                 .zip(self.take(right))
                 .and_then(|(left, right)| cross_names(left, right, op == "R~")),
+            // A word list: every element must be static.
+            Expr::ArrayLiteral(items) => {
+                let mut names = Vec::new();
+                let mut all = true;
+                for item in items {
+                    match self.take(item) {
+                        Some(item_names) if all => names.extend(item_names),
+                        _ => all = false,
+                    }
+                }
+                (all && names.len() <= STATIC_ENUM_NAME_LIMIT).then_some(names)
+            }
+            // A constant bound to a static word list (#22121).
+            Expr::ArrayVar(name) => {
+                super::super::super::simple::lookup_static_list_constant(&format!("@{name}"))
+            }
+            Expr::BareWord(name) => super::super::super::simple::lookup_static_list_constant(name),
             _ => None,
         };
         if let Some(names) = names {
