@@ -41,6 +41,9 @@ impl Compiler {
             let key = format!("&{name}");
             if self.amp_binding_in_active_scope(&name)
                 || self.prebound_amp_params.contains(&key)
+                // A method body's only view of the enclosing `my &infix:<op>`
+                // (it inherits no scope chain, #22172).
+                || (self.lexically_in_method && self.code.outer_code_var_names.contains(&key))
                 || (self.local_scopes.is_empty() && self.local_map.contains_key(&key))
             {
                 return Some(name);
