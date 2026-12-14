@@ -99,11 +99,15 @@ pub(crate) fn lean_frame_eligible_with(
         && !cc.declares_inner_routines()
         && !def.has_capture()
         // A literal definite return (`--> Nil`) names a value, so its
-        // finalize reads no capture or owner scope (#18267).
-        && def
-            .return_type
-            .as_deref()
-            .is_none_or(|spec| matches!(spec, "Nil" | "True" | "False" | "Empty"))
+        // finalize reads no capture or owner scope (#18267). Nor does a
+        // builtin value type nothing in the owner's scope renames (`--> Str`):
+        // its check is `type_matches_value` on the type's own name, as for a
+        // lean parameter.
+        && def.return_type.as_deref().is_none_or(|spec| {
+            matches!(spec, "Nil" | "True" | "False" | "Empty")
+                || (lean_type_ok(spec)
+                    && interp.resolve_method_type_name(owner_name, spec) == spec)
+        })
         // A method composed from a role (`original_role` / `role_origin`, a
         // mixin's included) is admitted: the one role fact its frame needs
         // is the composing role, `?ROLE`, which the frame seeds from
