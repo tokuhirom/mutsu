@@ -25,9 +25,10 @@
 
 use super::*;
 
-/// The method symbol a site's entry is keyed on: the bare name, or for a
-/// private call (the `!` modifier) the `!`-prefixed name. Every other
-/// modifier (`.^m`, `.?m`, `.+m`, `.*m`) takes no entry.
+/// The method symbol a site's entry is keyed on: the bare name (also for an
+/// optional call, the `?` modifier), or for a private call (the `!`
+/// modifier) the `!`-prefixed name. Every other modifier (`.^m`, `.+m`,
+/// `.*m`) takes no entry.
 // Cost: O(1): one constant read and, for a private call, one memo probe.
 pub(super) fn site_method_sym(
     code: &CompiledCode,
@@ -40,6 +41,10 @@ pub(super) fn site_method_sym(
         Some(idx) if code.const_sym(idx) == crate::sym!("!") => {
             Some(Interpreter::modified_method_sym(Some("!"), name))
         }
+        // `.?name` dispatches `name` itself; only a miss differs, and an
+        // entry is recorded from a call that found the method
+        // ([`Interpreter::try_method_site_ic`] still maps a miss to `Nil`).
+        Some(idx) if code.const_sym(idx) == crate::sym!("?") => Some(name),
         Some(_) => None,
     }
 }
