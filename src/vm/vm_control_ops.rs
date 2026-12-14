@@ -571,6 +571,24 @@ impl Interpreter {
             .then_some(op_ip)
     }
 
+    /// Pop a loop condition's value and test it (ADR-8819 D2). The
+    /// condition is a boolean context like `if`'s: a user `Bool` method
+    /// decides it (`while self`), and a Failure tested there is handled. A
+    /// plain `True` / `False`, which every comparison op leaves, is neither,
+    /// so it is answered by its word alone.
+    // Cost: O(1) for a plain Bool; otherwise as `eval_truthy`.
+    #[inline]
+    pub(super) fn pop_loop_condition(&mut self) -> bool {
+        let word = self.stack.last().map(Value::nanbox_bits);
+        if word == Some(Value::TRUE.nanbox_bits()) || word == Some(Value::FALSE.nanbox_bits()) {
+            self.stack.pop();
+            return word == Some(Value::TRUE.nanbox_bits());
+        }
+        Self::mark_failure_handled_on_stack(&mut self.stack);
+        let cond_val = self.stack.pop().unwrap();
+        self.eval_truthy(&cond_val)
+    }
+
     pub(super) fn exec_while_loop_op(
         &mut self,
         code: &CompiledCode,
@@ -769,12 +787,7 @@ impl Interpreter {
                     self.pop_loop_local_scope(code);
                     return Err(e);
                 }
-                // The loop condition is a boolean context like `if`'s: a user
-                // `Bool` method decides it (`while self`), and a Failure tested
-                // there is handled.
-                Self::mark_failure_handled_on_stack(&mut self.stack);
-                let cond_val = self.stack.pop().unwrap();
-                if !self.eval_truthy(&cond_val) {
+                if !self.pop_loop_condition() {
                     break;
                 }
             }

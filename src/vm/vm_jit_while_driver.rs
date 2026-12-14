@@ -10,7 +10,7 @@
 //! compiled together, with the loop around them.
 //!
 //! - After the condition, [`while_test`] pops and tests its value, as the
-//!   interpreter loop does (`mark_failure_handled_on_stack`, `eval_truthy`).
+//!   interpreter loop does (`pop_loop_condition`).
 //! - At the back-edge, [`while_advance`] ends the iteration (the stack base,
 //!   pending DESTROYs) and decides whether the next one may run natively.
 //! - Anything else that leaves the native code -- a control signal, an
@@ -76,14 +76,13 @@ pub(super) unsafe extern "C" fn while_test(
     let (vm, st) = unsafe { (&mut *interp, &mut *state) };
     panic_boundary(|| {
         vm.topic_state.loop_cond_active = false;
-        Interpreter::mark_failure_handled_on_stack(&mut vm.stack);
-        let Some(cond) = vm.stack.pop() else {
+        if vm.stack.is_empty() {
             return park_err(
                 vm,
                 RuntimeError::new("internal: while condition left no value"),
             );
-        };
-        if !vm.eval_truthy(&cond) {
+        }
+        if !vm.pop_loop_condition() {
             return LOOP_DONE;
         }
         st.in_body = 1;
