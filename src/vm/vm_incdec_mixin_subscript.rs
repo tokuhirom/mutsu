@@ -27,6 +27,8 @@ impl Interpreter {
             .gate_local_slot_value_at(code, slot, name)
             .or_else(|| self.get_env_with_main_alias_sym(name, name_sym))?
             .deref_container();
+        // A composed aggregate's roles supply the read (#21224).
+        let target = Self::aggregate_current_view(&target).unwrap_or(target);
         let read = if is_positional { "AT-POS" } else { "AT-KEY" };
         (matches!(target.view(), ValueView::Mixin(..)) && self.mixin_composes_method(&target, read))
             .then_some(target)

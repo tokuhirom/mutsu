@@ -153,6 +153,11 @@ impl Interpreter {
         if self.wrap_chains_may_reach(&self.stack[base]) {
             return None;
         }
+        // An aggregate `does` composed roles onto answers through its roles
+        // first, which the full call path's receiver view serves (#21224).
+        if Self::aggregate_current_view(&self.stack[base]).is_some() {
+            return None;
+        }
         let shaped = match Receiver::of(&self.stack[base]) {
             Some(receiver) => Some(receiver),
             // A grammar cursor answers as a `Match` when its grammar leaves

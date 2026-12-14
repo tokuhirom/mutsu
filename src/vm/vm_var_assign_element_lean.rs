@@ -50,8 +50,13 @@ impl LeanStoreNode {
             ValueView::Array(
                 items,
                 crate::value::ArrayKind::Array | crate::value::ArrayKind::ItemArray,
-            ) => Some(Self::Array(items.clone())),
-            ValueView::Hash(hash) => Some(Self::Hash(hash.clone())),
+                // A node `does` composed roles onto serves its roles' overrides
+                // (`AT-KEY`, `STORE`, `push`), which only the general paths reach
+                // (#21224).
+            ) if !items.composition.is_composed() => Some(Self::Array(items.clone())),
+            ValueView::Hash(hash) if !hash.composition.is_composed() => {
+                Some(Self::Hash(hash.clone()))
+            }
             _ => None,
         }
     }

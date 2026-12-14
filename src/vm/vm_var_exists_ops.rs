@@ -33,6 +33,11 @@ impl Interpreter {
                 let proxy = self.stack[n - 2].clone();
                 self.stack[n - 2] = self.auto_fetch_proxy(&proxy)?;
             }
+            // A composed aggregate answers through its roles' `EXISTS-KEY` /
+            // `EXISTS-POS`, whichever holder it is reached through (#21224).
+            if let Some(view) = Self::aggregate_current_view(&self.stack[n - 2]) {
+                self.stack[n - 2] = view;
+            }
             // A lazy-tailed array reifies the indices asked about
             // (ADR-19760).
             let (target, index) = (self.stack[n - 2].clone(), self.stack[n - 1].clone());

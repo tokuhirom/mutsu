@@ -421,7 +421,10 @@ impl Interpreter {
             Some(value) if value.is_proxy_value() => self.auto_fetch_proxy(&value).ok(),
             other => other,
         }
-        .map(|value| value.descalarize().clone());
+        .map(|value| value.descalarize().clone())
+        // A composed aggregate deletes through its roles' `DELETE-KEY` /
+        // `DELETE-POS` (#21224).
+        .map(|value| Self::aggregate_current_view(&value).unwrap_or(value));
         if let Some(target) = object_target
             && matches!(
                 target.view(),
