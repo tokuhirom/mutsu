@@ -104,6 +104,57 @@ pub(super) unsafe extern "C" fn kernel_upvalue_read_int(
     }
 }
 
+/// `GetLexFree { slot }` of a scalar whose slot's binding holds a plain
+/// `Int`: the value the op's filled-slot read answers. The op's guards
+/// (`lex_free_slot_served`) were checked at kernel entry: each changes only
+/// when code runs, and a kernel runs none. The binding is fixed for the call,
+/// so what is left per iteration is the cell read, which sees another
+/// thread's write as the op's read does. Any other content declines, and the
+/// generic op answers.
+///
+/// # Safety
+/// As [`kernel_upvalue_read_int`].
+// Cost: O(1), one cell read.
+pub(super) unsafe extern "C" fn kernel_lex_free_read_int(
+    interp: *mut Interpreter,
+    _code: *const CompiledCode,
+    slot: u32,
+    _key: i64,
+    out: *mut i64,
+) -> u32 {
+    // SAFETY: see the function's safety contract.
+    let vm = unsafe { &*interp };
+    let Some(binding) = vm.locals.get(slot as usize) else {
+        return KERNEL_ELEM_DECLINE;
+    };
+    let n = match binding.view() {
+        // A read-only parameter the alias holds as a plain value.
+        ValueView::Int(n) => n,
+        ValueView::ContainerRef(cell) => {
+            // `deref_clone`'s read without the clone: the published word once
+            // a second mutator thread exists (a payload-free `Int` is
+            // published), else the slot under its mutex. An `Int` reads the
+            // same itemized or not.
+            if let Some(published) = cell.published_value() {
+                match published.view() {
+                    ValueView::Int(n) => n,
+                    _ => return KERNEL_ELEM_DECLINE,
+                }
+            } else {
+                let guard = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                match guard.view() {
+                    ValueView::Int(n) => n,
+                    _ => return KERNEL_ELEM_DECLINE,
+                }
+            }
+        }
+        _ => return KERNEL_ELEM_DECLINE,
+    };
+    // SAFETY: `out` is writable (contract).
+    unsafe { *out = n };
+    KERNEL_ELEM_OK
+}
+
 /// `IndexUpvalue { index }` (`slot` = the upvalue index) with the `Int`
 /// subscript `key`, for an element that is a plain `Int`: the captured cell's
 /// published snapshot when it has one (as the op reads it), else a plain

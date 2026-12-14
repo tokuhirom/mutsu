@@ -246,6 +246,14 @@ impl Interpreter {
         if info.upvalue_index_reads && !super::vm_kernel_upvalue::upvalue_index_entry_ok(self) {
             return Ok(LoopOutcome::Declined);
         }
+        // A free-variable read whose slot is still empty (the loop is the
+        // call's first reader) takes its binding now, as the op's first read
+        // would; one that stays empty makes its helper decline.
+        for &site_ip in info.lex_free_sites.iter() {
+            if !self.lex_free_prefill(code, site_ip as usize)? {
+                return Ok(LoopOutcome::Declined);
+            }
+        }
         // Each `.Num` site must reach the built-in method: the method lane
         // answers it (no augment, wrap or user `find_method`), with a Num.
         for &(site_ip, kind) in info.num_sites.iter() {
@@ -447,6 +455,7 @@ impl Interpreter {
                     str_keys: typed.str_keys,
                     elem_read_slots: elem_reads.iter().map(|r| r.0).collect(),
                     upvalue_index_reads: typed.upvalue_index_reads,
+                    lex_free_sites: typed.lex_free_sites.clone().into_boxed_slice(),
                 }))
             });
         if compiled.is_some() {
