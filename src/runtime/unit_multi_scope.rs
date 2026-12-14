@@ -50,6 +50,16 @@ impl OwnFamilies {
             .iter()
             .any(|(key, _)| crate::qualified::last_segment(*key).with_str(|s| s == name))
     }
+
+    /// The module's own candidates of the family `name` (`infix:<->`).
+    // Cost: O(f), f = the module's own candidates.
+    pub(crate) fn family_defs(&self, name: &str) -> Vec<Arc<FunctionDef>> {
+        self.functions
+            .iter()
+            .filter(|(key, _)| function_key_base_sym(*key).with_str(|base| base == name))
+            .map(|(_, def)| def.clone())
+            .collect()
+    }
 }
 
 /// What [`Interpreter::reinstate_own_families`] added, to take out again.
