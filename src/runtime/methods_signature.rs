@@ -160,14 +160,12 @@ impl Interpreter {
                     map.insert(k.clone(), v.clone());
                     Value::hash(map)
                 }
-                // A general-key Pair (`"A" => "b"` builds ValuePair, not the
-                // interned-Str-key Pair variant) coerces the same way, with the
-                // hash-key stringification `build_hash_from_items` uses.
-                ValueView::ValuePair(k, v) => {
-                    let mut map = ValueMap::default();
-                    map.insert(Value::hash_key_encode(k), v.clone());
-                    Value::hash(map)
-                }
+                // A general-key Pair (`500 => "x"` builds ValuePair, not the
+                // interned-Str-key Pair variant) coerces like `my %h = 500 => "x"`:
+                // the shared list-to-hash rule keeps the original key object,
+                // so an object-hash attribute (`has %.h{Int}`) still sees an
+                // `Int` key instead of the string "500".
+                ValueView::ValuePair(..) => crate::runtime::utils::coerce_to_hash(val.clone()),
                 // A list coerces to a Hash exactly like `my %h = list`: Pairs
                 // flatten, bare elements pair up `key => value`, and an *empty*
                 // list yields an empty Hash (previously a no-pair / empty list
@@ -275,7 +273,7 @@ impl Interpreter {
             if pd.named
                 && let Some(value) = assumed_named_binding(pd, assumed_named)
             {
-                pd.default = Some(crate::ast::Expr::Literal(value));
+                pd.default = Some(crate::ast::Expr::Literal(crate::ast::Literal::from(value)));
                 pd.required = false;
                 pd.optional_marker = false;
                 // The compiled chunks describe the replaced expressions.

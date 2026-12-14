@@ -143,6 +143,10 @@ pub(crate) const BUILTIN_INHERITABLE_TYPES: &[&str] = &[
     "CompUnit::DependencySpecification",
     "CompUnit::Repository::FileSystem",
     "CompUnit::Repository::Installation",
+    // A user distribution class subclasses these (CompUnit::Repository::Lib's
+    // `class Distribution::Lib is Distribution::Path`, #21914).
+    "Distribution::Hash",
+    "Distribution::Path",
     "CX::Return",
     "CX::Warn",
     "ComplexStr",
@@ -256,6 +260,13 @@ impl Interpreter {
         // taken for an `is WC` pun and its stubs demand the class's own
         // methods (#21442).
         let does_parents: Vec<String> = does_parents.iter().map(resolve_header_parent).collect();
+        // A stub's `does` roles wait for the real declaration (#21790): a role
+        // may itself still be a stub there, and the real `class C { }`, which
+        // names no role, still does them. A role with pre-evaluated bracket
+        // arguments keeps composing at the stub.
+        let (parents, does_parents, parent_pre_args) =
+            self.carry_stub_class_does(name, is_stub_body, parents, does_parents, parent_pre_args);
+        let parent_pre_args = parent_pre_args.as_ref();
         // A declared class (not an `augment`) that shadows a built-in type's
         // name and names no parent class is an ordinary class: it inherits
         // from `Any`, not from the built-in's own parent, which the catalog
@@ -531,6 +542,7 @@ impl Interpreter {
             body_plan,
             is_hoisted_shell,
             false,
+            traits_ran_in_shell,
         )?;
         // `also is Parent` applies at its position in the BODY, so its parent
         // is resolved here -- after the body has had its chance to introduce
@@ -607,5 +619,133 @@ impl Interpreter {
             self.install_class_exporthow(name, &final_parents)?;
         }
         Ok(deferred_custom_traits)
+    }
+}
+
+/// A class's header parents, its `does` roles, and the bracket arguments
+/// aligned with the parents.
+type CarriedParents<'a> = (
+    Vec<String>,
+    Vec<String>,
+    std::borrow::Cow<'a, [Option<&'a [crate::opcode::DeclTraitArg]>]>,
+);
+
+impl Interpreter {
+    /// Hold a class stub's `does` roles until the real declaration, and give
+    /// them back to it (#21790). rakudo only adds a stub's roles to the type;
+    /// they compose with the real body. The stub's `is` parents are given to
+    /// the real declaration as well (#21975).
+    // Cost: O(p * d), p = the parents, d = the `does` roles; no allocation
+    // for a class that is not and has not been a stub with roles.
+    fn carry_stub_class_does<'a>(
+        &mut self,
+        name: &str,
+        is_stub_body: bool,
+        parents: Vec<String>,
+        does_parents: Vec<String>,
+        parent_pre_args: &'a [Option<&'a [crate::opcode::DeclTraitArg]>],
+    ) -> CarriedParents<'a> {
+        use std::borrow::Cow;
+        let aligned = parent_pre_args.len() == parents.len();
+        if is_stub_body {
+            // The stub's `is` parents stay on the stub and are given to the
+            // real declaration too (#21975). One with bracket arguments is
+            // left to the stub alone.
+            let is_parents: Vec<String> = parents
+                .iter()
+                .enumerate()
+                .filter(|(i, p)| {
+                    !does_parents.contains(p) && !(aligned && parent_pre_args[*i].is_some())
+                })
+                .map(|(_, p)| p.clone())
+                .collect();
+            if !is_parents.is_empty() {
+                self.registry_mut()
+                    .stub_class_pending_is
+                    .insert(name.to_string(), is_parents);
+            }
+            if does_parents.is_empty() {
+                return (parents, does_parents, Cow::Borrowed(parent_pre_args));
+            }
+            let deferred = |i: usize, p: &String| {
+                does_parents.contains(p) && !(aligned && parent_pre_args[i].is_some())
+            };
+            let held: Vec<String> = parents
+                .iter()
+                .enumerate()
+                .filter(|(i, p)| deferred(*i, p))
+                .map(|(_, p)| p.clone())
+                .collect();
+            if held.is_empty() {
+                return (parents, does_parents, Cow::Borrowed(parent_pre_args));
+            }
+            let pre_args: Vec<_> = if aligned {
+                parent_pre_args
+                    .iter()
+                    .zip(&parents)
+                    .enumerate()
+                    .filter(|(i, (_, p))| !deferred(*i, p))
+                    .map(|(_, (a, _))| *a)
+                    .collect()
+            } else {
+                parent_pre_args.to_vec()
+            };
+            let kept_parents: Vec<String> = parents
+                .iter()
+                .filter(|p| !held.contains(p))
+                .cloned()
+                .collect();
+            let kept_does: Vec<String> = does_parents
+                .iter()
+                .filter(|p| !held.contains(p))
+                .cloned()
+                .collect();
+            self.registry_mut()
+                .stub_class_pending_does
+                .insert(name.to_string(), held);
+            return (kept_parents, kept_does, Cow::Owned(pre_args));
+        }
+        // Kept, not taken: a hoisted shell and the real body both register.
+        let pending = self.registry().stub_class_pending_does.get(name).cloned();
+        let pending_is = self.registry().stub_class_pending_is.get(name).cloned();
+        if pending.is_none() && pending_is.is_none() {
+            return (parents, does_parents, Cow::Borrowed(parent_pre_args));
+        }
+        let (mut parents, mut does_parents) = (parents, does_parents);
+        let mut pre_args = parent_pre_args.to_vec();
+        // rakudo's MRO puts the stub's parents before the real declaration's
+        // own (`class D is P { ... }; class D is Q { }` is `D P Q`).
+        // A stub parent the real declaration already inherits through one of
+        // its own (a grammar stub's default `Grammar`) is not added again.
+        let stub_parents: Vec<String> = pending_is
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| {
+                let sym = Symbol::intern(p);
+                !parents.contains(p)
+                    && !parents
+                        .iter()
+                        .any(|own| self.class_mro(own).iter().skip(1).any(|a| *a == sym))
+            })
+            .collect();
+        if !stub_parents.is_empty() {
+            if aligned {
+                pre_args.splice(0..0, std::iter::repeat_n(None, stub_parents.len()));
+            }
+            parents.splice(0..0, stub_parents);
+        }
+        for role in pending.unwrap_or_default() {
+            if does_parents.contains(&role) {
+                continue;
+            }
+            if !parents.contains(&role) {
+                parents.push(role.clone());
+                if aligned {
+                    pre_args.push(None);
+                }
+            }
+            does_parents.push(role);
+        }
+        (parents, does_parents, Cow::Owned(pre_args))
     }
 }

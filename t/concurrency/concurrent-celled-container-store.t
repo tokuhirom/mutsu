@@ -67,13 +67,18 @@ plan 6;
     my @seen;
     sub chan-len() { @seen.elems }
     my $chan = Channel.new;
+    my atomicint $done = 0;
     $chan.Supply.tap: {
         @seen[$_]   = "Fizz" if $_ %% 3;
         @seen[$_]  ~= "Buzz" if $_ %% 5;
         @seen[$_] //= $_;
+        $done⚛++;
     }
     await do for 1..20 { start { sleep rand / 10; $chan.send($_) } }
     $chan.close;
+    # The tap receives the sends on the scheduler (ADR-21863), as in rakudo:
+    # wait for the last of them before reading.
+    for ^50 { last if $done == 20; sleep 0.1 }
     is chan-len(), 21, 'three writers behind a Channel.Supply tap all land';
     is @seen[1..20].join(' '),
         "1 2 Fizz 4 Buzz Fizz 7 8 Fizz Buzz 11 Fizz 13 14 FizzBuzz 16 17 Fizz 19 Buzz",

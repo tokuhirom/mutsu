@@ -37,7 +37,7 @@ pub(crate) fn parse_colonpair_paren_value(input: &str) -> Option<(&str, String)>
 // Cost: O(n) besides a compile-time run, n = size of `expr`.
 fn colonpair_value_text(expr: Expr) -> Option<String> {
     match &expr {
-        Expr::Literal(value) => return literal_text(value),
+        Expr::Literal(value) => return literal_text(value.value()),
         Expr::BareWord(name) => {
             if let Some(value) = crate::parser::stmt::simple::lookup_compile_time_constant(name) {
                 return Some(value);
@@ -57,7 +57,7 @@ fn colonpair_value_text(expr: Expr) -> Option<String> {
     use crate::parser::stmt::simple::{UnitBeginValue, run_unit_begin_value};
     if let UnitBeginValue::Ran(Expr::Literal(value)) =
         run_unit_begin_value(&[Stmt::Expr(expr.clone())], true)
-        && let Some(text) = literal_text(&value)
+        && let Some(text) = literal_text(value.value())
     {
         return Some(text);
     }

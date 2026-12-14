@@ -170,6 +170,7 @@ pub(super) fn make_delegation_method(attr_var_name: &str, target_method: &str) -
         is_submethod: false,
         is_hidden_from_backtrace: false,
         captured_env: None,
+        capture_cell: None,
         source_file: None,
         role_param_bindings: None,
         nested_capture_index: None,
@@ -343,9 +344,8 @@ pub(crate) enum HoistedShell {
     /// The real, source-position declaration.
     No,
     /// A unit-level forward-reference shell (`hoist_type_decl_shells`). It
-    /// runs composed role bodies outside the composition memo, because the
-    /// real declaration runs later in the same scope and its run is the one
-    /// that counts.
+    /// runs no composed role body: the real declaration runs later in the
+    /// same scope and its run is the only one (#21526).
     Forward,
     /// A shell of a declaration nested in code (`Stmt::NestedTypeShells`,
     /// #10470). It is the compile-time composition Rakudo performs: it runs
@@ -504,6 +504,7 @@ pub(super) fn substitute_type_params_in_method(
         // `sub f { my $v = 8; role P[::T] { method go { $v } };
         // class H does P[Int] {}; H.new }` read `Nil`.
         captured_env: method.captured_env.clone(),
+        capture_cell: method.capture_cell.clone(),
         source_file: method.source_file.clone(),
         role_param_bindings: method.role_param_bindings.clone(),
         nested_capture_index: method.nested_capture_index,
@@ -724,18 +725,44 @@ impl Interpreter {
     /// values into ordinary method-name specs. A scalar value is one method
     /// name; a list-like value contributes one name per element.
     pub(crate) fn expand_handle_specs(&mut self, specs: &[HandleSpec]) -> Vec<HandleSpec> {
+        self.expand_handle_specs_with(specs, &[])
+    }
+
+    /// [`Self::expand_handle_specs`] for an attribute whose expression entries
+    /// were compiled in the declaring scope: `exprs` holds one chunk per
+    /// `HandleSpec::Expr`, in order, so a constant the expression names is
+    /// visible (#21992). An entry without a chunk is evaluated from its AST.
+    // Cost: O(s) plus the cost of each expression entry.
+    pub(crate) fn expand_handle_specs_with(
+        &mut self,
+        specs: &[HandleSpec],
+        exprs: &[crate::opcode::DeclTraitArg],
+    ) -> Vec<HandleSpec> {
         let mut expanded = Vec::new();
+        let mut exprs = exprs.iter();
         for spec in specs {
             match spec {
                 HandleSpec::Expr(expr) => {
-                    if let Ok(value) =
-                        self.eval_block_value(&[crate::ast::Stmt::Expr((**expr).clone())])
+                    let value = match exprs.next() {
+                        Some(arg) => self.eval_decl_trait_arg(arg),
+                        None => self.eval_block_value(&[crate::ast::Stmt::Expr((**expr).clone())]),
+                    };
+                    if let Ok(value) = value
                     {
-                        expanded.extend(
-                            crate::runtime::utils::value_to_list(&value)
-                                .into_iter()
-                                .map(|item| HandleSpec::Name(item.to_string_value())),
-                        );
+                        // Each item reads as a `handles` thunk's value does: a
+                        // name, a pair that renames (`handles«:exposed<target>»`),
+                        // a type or a regex.
+                        for item in crate::runtime::utils::value_to_list(&value) {
+                            if crate::runtime::attribute_handles_trait::handle_specs_from_value(
+                                &item,
+                                1,
+                                &mut expanded,
+                            )
+                            .is_err()
+                            {
+                                expanded.push(HandleSpec::Name(item.to_string_value()));
+                            }
+                        }
                     }
                 }
                 other => expanded.push(other.clone()),

@@ -12,6 +12,7 @@ impl Compiler {
             is_default,
             unknown_traits,
             is_built,
+            handles,
             ..
         } = stmt
         else {
@@ -45,6 +46,17 @@ impl Compiler {
                     })
                     .collect(),
             ),
+            handle_exprs: Some(
+                handles
+                    .iter()
+                    .filter_map(|spec| match spec {
+                        crate::ast::HandleSpec::Expr(expr) => {
+                            Some(self.compile_decl_trait_arg(expr))
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+            ),
         }
     }
 
@@ -56,7 +68,7 @@ impl Compiler {
         expr: &crate::ast::Expr,
     ) -> crate::opcode::DeclTraitArg {
         if let crate::ast::Expr::Literal(value) = expr {
-            return crate::opcode::DeclTraitArg::Literal(value.clone());
+            return crate::opcode::DeclTraitArg::Literal(crate::value::Value::from(value.clone()));
         }
         let mut compiler = self.new_decl_chunk_compiler();
         compiler.rw_tail = true;

@@ -164,7 +164,8 @@ impl Compiler {
             return false;
         }
         let regex = match right.as_ref() {
-            Expr::MatchRegex(v) | Expr::Literal(v) => v,
+            Expr::MatchRegex(v) => v,
+            Expr::Literal(v) => v.value(),
             Expr::RegexLiteral { value, .. } => value,
             Expr::MatchRegexTree { value, .. } => value,
             // `:x` is evaluated where the match runs, so its presence is in
@@ -345,7 +346,7 @@ impl Compiler {
                 ) =>
             {
                 self.compile_expr(&Expr::MatchRegex(match cond {
-                    Expr::Literal(v) => v.clone(),
+                    Expr::Literal(v) => crate::value::Value::from(v.clone()),
                     _ => unreachable!(),
                 }));
             }
@@ -669,7 +670,7 @@ impl Compiler {
         // runtime, so the `$idx ~~ Iterable` half folds to `False` and only
         // the element-itemization check remains live.
         let index_is_iterable = if Self::for_index_is_definite_single(index) {
-            Expr::Literal(Value::truth(false))
+            Expr::Literal(crate::ast::Literal::truth(false))
         } else {
             Expr::Binary {
                 op: crate::token_kind::TokenKind::SmartMatch,
@@ -749,7 +750,7 @@ impl Compiler {
     fn for_index_is_definite_single(index: &Expr) -> bool {
         match index {
             Expr::Literal(v) | Expr::LiteralSrc(v, _) => {
-                !v.is_range() && v.as_list_items().is_none()
+                !v.value().is_range() && v.value().as_list_items().is_none()
             }
             _ => false,
         }
@@ -1185,7 +1186,7 @@ impl Compiler {
                 let mut feed = feed.clone();
                 {
                     let slot = crate::parser::feed_leftmost_operand_mut(&mut feed);
-                    let source = std::mem::replace(slot, Expr::Literal(Value::NIL));
+                    let source = std::mem::replace(slot, Expr::Literal(crate::ast::Literal::NIL));
                     *slot = Expr::AssignExpr {
                         // A sigil-less target is spelled by its term key
                         // (ADR-12441).
@@ -2027,7 +2028,11 @@ impl Compiler {
                             .filter(|tc| tc.starts_with("Callable[") && !tc.ends_with(":D"))
                     })
                     .flatten()
-                    .map(|tc| Expr::Literal(Value::package(crate::symbol::Symbol::intern(tc))));
+                    .map(|tc| {
+                        Expr::Literal(crate::ast::Literal::from(Value::package(
+                            crate::symbol::Symbol::intern(tc),
+                        )))
+                    });
                     let rhs_expr = if let Some(default) = parametric_callable_default.as_ref() {
                         default
                     } else if has_default_trait
@@ -3818,12 +3823,9 @@ impl Compiler {
                     }
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
                 }
-                let restore_outer_topic = body.first().is_some_and(|stmt| match stmt {
-                    Stmt::SyntheticBlock(stmts) | Stmt::BindGroup(stmts) => stmts.iter().any(|stmt| {
-                        matches!(stmt, Stmt::VarDecl { marks, .. } if marks.restore_pointy_given_topic)
-                    }),
-                    _ => false,
-                });
+                let restore_outer_topic = body
+                    .first()
+                    .is_some_and(crate::ast::var_marks::restores_pointy_given_topic);
                 let has_pointy_topic_binding =
                     pointy_param_name.is_some() || is_copy_topic || restore_outer_topic;
                 let pointy_param_idx =
@@ -3940,6 +3942,12 @@ impl Compiler {
                         })];
                         &scoped_body
                     } else {
+                        // ADR-20766: the body's own routines may be frame
+                        // lexicals of this block. It hoists nothing, so its
+                        // routines are noted here.
+                        if !*is_statement_modifier {
+                            self.begin_block_lexical_routines(body);
+                        }
                         body
                     };
                     for (i, s) in body.iter().enumerate() {
@@ -4104,7 +4112,7 @@ impl Compiler {
                 if *is_our || *is_my {
                     let warn_call = Expr::Call {
                         name: Symbol::intern("warn"),
-                        args: vec![Expr::Literal(Value::str(
+                        args: vec![Expr::Literal(crate::ast::Literal::str(
                             "Useless generation of accessor method in mainline".to_string(),
                         ))],
                         listop: false,
@@ -4586,7 +4594,9 @@ impl Compiler {
                             Stmt::Expr(expr) => self.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 self.compile_stmt(inner);
-                                self.compile_expr(&Expr::Literal(Value::TRUE));
+                                self.compile_expr(&Expr::Literal(crate::ast::Literal::from(
+                                    Value::TRUE,
+                                )));
                             }
                         }
                     } else {
@@ -4612,7 +4622,9 @@ impl Compiler {
                             Stmt::Expr(expr) => self.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 self.compile_stmt(inner);
-                                self.compile_expr(&Expr::Literal(Value::TRUE));
+                                self.compile_expr(&Expr::Literal(crate::ast::Literal::from(
+                                    Value::TRUE,
+                                )));
                             }
                         }
                     } else {
@@ -4864,13 +4876,21 @@ impl Compiler {
                 // its own, which never sees the compiled bodies. Hand them over,
                 // so a `multi` candidate installed by the hoisted registration
                 // carries the plan's bytecode too.
-                if let Some(fp) = self.code.sub_decl_plan_fingerprint(idx)
+                // Paired by the declaration as written (`sub_decl_site_key`),
+                // not by the plans' fingerprints, which differ when this
+                // compile resolved a type alias the hoist pass could not see.
+                if let Some(key) = Self::sub_decl_site_key(stmt)
                     && let Some(pos) = self
                         .hoisted_sub_plans
                         .iter()
-                        .position(|(n, f, _)| *n == *name && *f == fp)
+                        .position(|(n, k, _)| *n == *name && *k == key)
                 {
                     let (_, _, hoisted_idx) = self.hoisted_sub_plans.remove(pos);
+                    if self.code.sub_decl_plan_fingerprint(hoisted_idx)
+                        != self.code.sub_decl_plan_fingerprint(idx)
+                    {
+                        self.code.set_sub_decl_hoisted_twin(idx, hoisted_idx);
+                    }
                     env_sync_plans.push(hoisted_idx);
                     self.code.set_sub_decl_compiled_routine_keys(
                         hoisted_idx,
@@ -5040,6 +5060,11 @@ impl Compiler {
                 // ADR-19656: a token's `&name` is not a sub body either.
                 if let Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } = stmt {
                     self.trir_forward_declare(*name, None);
+                }
+                // A block's `my token` is that block's `&name` binding for the
+                // closures created after it, as a block's `sub` is (#21762).
+                if self.decl_scope_depth > 0 {
+                    self.note_block_lexsubs(std::slice::from_ref(stmt));
                 }
                 let mut captures = self.token_decl_regex_captures(body);
                 let qq_thunks = self.compile_token_decl_qq_thunks(params, body);
@@ -5490,11 +5515,24 @@ impl Compiler {
                 }
                 self.record_scope_type_decl(stmt);
                 let stmt = self.qualify_decl_name(stmt);
-                let idx = self.add_class_decl_plan(&stmt, Default::default());
+                // ADR-17639 D2: a routine's class body with a simple per-entry
+                // part runs that part as statements of the routine.
+                let inline = self.split_inline_class_body(&stmt);
+                let stmt = match &inline {
+                    Some(split) => {
+                        self.declare_inline_class_body_lexicals(&split.per_entry);
+                        &split.decl
+                    }
+                    None => &stmt,
+                };
+                let idx = self.add_class_decl_plan(stmt, Default::default());
                 self.code.emit(OpCode::RegisterDecl(idx));
                 // #10999: bound this frame's env-sync set by what the class
                 // registration actually reads by name, instead of every local.
                 self.note_class_decl_env_sync(idx);
+                if let Some(split) = &inline {
+                    self.compile_inline_class_body(&split.decl, &split.per_entry);
+                }
             }
             Stmt::AugmentClass { name, body, .. } => {
                 let site_id = self.augment_site_id(&name.resolve(), body);
@@ -5555,6 +5593,7 @@ impl Compiler {
                 // (an inlined `.map` callback) takes the binding back on exit
                 // (#18217), as for a `my enum`.
                 self.code.my_declared_sym.insert(*name);
+                self.note_block_lexical_subset(*name);
                 self.emit_register_subset(stmt.clone())
             }
             Stmt::SubsetDecl { .. } => self.emit_register_subset(stmt.clone()),
@@ -5641,7 +5680,7 @@ impl Compiler {
                 // This makes LetSave capture the undefined state, so on scope exit
                 // the variable is restored to undefined (and its default value applies).
                 if *undefine_first {
-                    self.compile_expr(&Expr::Literal(Value::NIL));
+                    self.compile_expr(&Expr::Literal(crate::ast::Literal::NIL));
                     self.emit_set_named_var(name);
                 }
                 // Emit LetSave: saves current value of the variable
@@ -5810,7 +5849,7 @@ impl Compiler {
                 // For genuinely valueless statements (loops, say, etc.),
                 // compile normally. Any completed statement counts as success.
                 self.compile_stmt(stmt);
-                self.compile_expr(&Expr::Literal(Value::TRUE));
+                self.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
             }
         }
     }
@@ -5855,7 +5894,9 @@ impl Compiler {
                             Stmt::Expr(expr) => compiler.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 compiler.compile_stmt(inner);
-                                compiler.compile_expr(&Expr::Literal(Value::TRUE));
+                                compiler.compile_expr(&Expr::Literal(crate::ast::Literal::from(
+                                    Value::TRUE,
+                                )));
                             }
                         }
                     } else {
@@ -5893,7 +5934,9 @@ impl Compiler {
                             Stmt::Expr(expr) => compiler.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 compiler.compile_stmt(inner);
-                                compiler.compile_expr(&Expr::Literal(Value::TRUE));
+                                compiler.compile_expr(&Expr::Literal(crate::ast::Literal::from(
+                                    Value::TRUE,
+                                )));
                             }
                         }
                     } else {

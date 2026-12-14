@@ -96,7 +96,7 @@ fn declare(name: &str, value: &crate::value::Value) -> Stmt {
     Stmt::VarDecl {
         name: name.to_string(),
         anonymous: false,
-        expr: crate::ast::Expr::Literal(value.clone()),
+        expr: crate::ast::Expr::Literal(crate::ast::Literal::from(value.clone())),
         type_constraint: None,
         is_state: false,
         is_our: false,

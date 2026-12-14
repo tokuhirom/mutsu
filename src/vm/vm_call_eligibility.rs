@@ -17,10 +17,19 @@ impl Interpreter {
     /// call site does not even pay a call.
     #[inline]
     pub(super) fn enter_routine_package(&mut self, cf: &CompiledFunction) -> RoutinePackageSave {
+        // ADR-20766: a unit-level routine sees the unit's routines, not a
+        // mainline block's (`runtime/block_routine_shadow.rs`).
+        let view = self.enter_routine_view(&cf.code);
         if crate::qualified::is_global_package(cf.package_sym()) {
-            return RoutinePackageSave::default();
+            return RoutinePackageSave {
+                view,
+                ..RoutinePackageSave::default()
+            };
         }
-        self.enter_routine_package_outlined(cf)
+        RoutinePackageSave {
+            view,
+            ..self.enter_routine_package_outlined(cf)
+        }
     }
 
     /// The saved package is carried as a `Symbol`, not a `String`: reading the
@@ -74,6 +83,7 @@ impl Interpreter {
         RoutinePackageSave {
             package: Some(saved),
             statics,
+            view: Default::default(),
         }
     }
 
@@ -86,6 +96,7 @@ impl Interpreter {
     /// has to know whether the entry switched anything.
     #[inline]
     pub(super) fn leave_routine_package(&mut self, saved: RoutinePackageSave) {
+        self.leave_routine_view(saved.view);
         if let Some(shadowed) = saved.statics {
             self.restore_class_body_statics(shadowed.into_vec().into_iter());
         }
@@ -1092,6 +1103,7 @@ type ShadowedBinding = (Symbol, Option<Value>);
 pub(super) struct RoutinePackageSave {
     package: Option<Symbol>,
     statics: Option<Box<[ShadowedBinding]>>,
+    view: crate::runtime::block_routine_shadow::RoutineViewSave,
 }
 
 /// What the caller of a positional light bind has already checked against the

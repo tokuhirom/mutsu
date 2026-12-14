@@ -7,4 +7,3 @@
 #   scripts/check-layer-deps.py --update
 
 src/parser/primary/container/allomorph.rs   1
-src/parser/primary/regex/adverbs.rs         1

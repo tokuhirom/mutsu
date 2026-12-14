@@ -151,7 +151,7 @@ impl Interpreter {
         args: &[Value],
         param_defs: &[ParamDef],
     ) -> Result<bool, RuntimeError> {
-        self.args_match_param_types_inner(args, param_defs, false, None)
+        self.args_match_param_types_inner(args, param_defs, None, None)
     }
 
     /// As [`Self::args_match_param_types`] for a single (`only`) routine,
@@ -165,7 +165,7 @@ impl Interpreter {
         def: &FunctionDef,
     ) -> Result<bool, RuntimeError> {
         self.with_candidate_scope(def, |this| {
-            this.args_match_param_types_inner(args, &def.param_defs, false, Some(def.package))
+            this.args_match_param_types_inner(args, &def.param_defs, None, Some(def.package))
         })
     }
 
@@ -186,6 +186,7 @@ impl Interpreter {
         &mut self,
         args: &[Value],
         def: &FunctionDef,
+        site: &CallSite,
     ) -> Result<bool, RuntimeError> {
         if self.candidate_shape_excludes(args, &def.param_defs) {
             return Ok(false);
@@ -200,7 +201,7 @@ impl Interpreter {
         // the winner is known still must not reach an outer `CATCH`.
         self.with_catch_marker(|this| {
             this.with_candidate_scope(def, |this| {
-                this.args_match_param_types_inner(args, &def.param_defs, true, Some(package))
+                this.args_match_param_types_inner(args, &def.param_defs, Some(site), Some(package))
             })
         })
     }
@@ -456,11 +457,11 @@ impl Interpreter {
         &mut self,
         args: &[Value],
         param_defs: &[ParamDef],
-        multi_dispatch: bool,
+        multi_site: Option<&CallSite>,
         candidate_package: Option<Symbol>,
     ) -> Result<bool, RuntimeError> {
         if let Some(verdict) =
-            self.args_match_simple_positional(args, param_defs, multi_dispatch, candidate_package)?
+            self.args_match_simple_positional(args, param_defs, multi_site, candidate_package)?
         {
             return Ok(verdict);
         }
@@ -954,13 +955,15 @@ impl Interpreter {
                         if !accepts {
                             return Ok(false);
                         }
-                    } else if (multi_dispatch
-                        && arg_was_supplied
-                        && !self.native_dispatch_arg_matches(
-                            &resolved_constraint,
-                            args,
-                            arg_idx,
-                        ))
+                    } else if (arg_was_supplied
+                        && multi_site.is_some_and(|site| {
+                            !self.native_dispatch_arg_matches(
+                                &resolved_constraint,
+                                args,
+                                arg_idx,
+                                site,
+                            )
+                        }))
                         || !self.param_constraint_accepts(&resolved_constraint, &dispatch_arg)?
                     {
                         return Ok(false);
@@ -1563,12 +1566,13 @@ impl Interpreter {
         constraint: &str,
         args: &[Value],
         arg_idx: Option<usize>,
+        site: &CallSite,
     ) -> bool {
         let base = Self::constraint_base_name(constraint);
         if crate::runtime::native_types::native_family(base).is_none() {
             return true;
         }
-        if self.native_source_arg(args, arg_idx) {
+        if self.native_source_arg(args, arg_idx, site) {
             return true;
         }
         // rakudo 2026.09 dispatches a two-argument call that holds a native
@@ -1576,14 +1580,14 @@ impl Interpreter {
         // `int` parameter: `multi f(int, int); f 42, my int $y` works, while
         // `f 42, 7` and a three-argument call with one native do not.
         args.len() == 2
-            && arg_idx.is_some_and(|idx| idx < 2 && self.native_source_arg(args, Some(1 - idx)))
+            && arg_idx.is_some_and(|idx| idx < 2 && self.native_source_arg(args, Some(1 - idx), site))
     }
 
     /// Whether the argument at `arg_idx` is a native source: a container with
     /// a native cell, a variable declared `int` / `num` / `str`, or an
     /// anonymous native declaration the call site marked.
     // Cost: O(1) plus the source variable's constraint lookup.
-    fn native_source_arg(&self, args: &[Value], arg_idx: Option<usize>) -> bool {
+    fn native_source_arg(&self, args: &[Value], arg_idx: Option<usize>, site: &CallSite) -> bool {
         // A container argument whose cell is native (a `my byte` variable's
         // cell reached through a List item, ADR-15309) is a native source just
         // as a `VarRef` to that variable is.
@@ -1632,7 +1636,7 @@ impl Interpreter {
         // literal is in the high half and is a boxed value (rakudo 2026.09,
         // #13065): `multi n(byte $a)` does not accept `n(1)` ("will never
         // work"), and beside a boxed candidate the boxed one wins.
-        arg_idx.is_some_and(|idx| idx < 16 && self.literal_native_args & (1 << idx) != 0)
+        arg_idx.is_some_and(|idx| idx < 16 && site.literal_native_args & (1 << idx) != 0)
     }
 
     /// [`Self::resolved_type_capture_name`] for a parameter's constraint, except

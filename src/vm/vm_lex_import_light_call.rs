@@ -63,11 +63,11 @@ impl Interpreter {
             &cf,
             start,
             fns.as_deref().unwrap_or(compiled_fns),
-            name,
-            code.const_sym(name_idx),
+            (name, code.const_sym(name_idx)),
             Some(code),
+            &crate::runtime::call_site::CallSite::none(),
         )?;
-        let result = self.maybe_fetch_rw_proxy(result, !cf.returns_container())?;
+        let result = self.maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy())?;
         self.stack.push(result);
         Ok(true)
     }

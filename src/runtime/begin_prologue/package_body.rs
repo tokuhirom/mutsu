@@ -210,7 +210,7 @@ fn has_runtime_part(stmt: &Stmt) -> bool {
         stmt if let Some(members) = crate::ast::signature_decl::declared_one_by_one(stmt) => {
             members.iter().any(has_runtime_part)
         }
-        Stmt::SyntheticBlock(inner) => inner.iter().any(|s| {
+        crate::ast::sequence!(inner) => inner.iter().any(|s| {
             matches!(s, Stmt::ClassDecl { .. } | Stmt::Package { .. }) && has_runtime_part(s)
         }),
         _ => is_runtime_stmt(stmt),

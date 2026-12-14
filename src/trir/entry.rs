@@ -158,6 +158,11 @@ impl Interpreter {
         if crate::vm::vm_poll::profiler_armed() {
             return None;
         }
+        // A `callframe(N).my` reader needs every frame's lexicals by name,
+        // which a TRIR frame keeps in registers (#21699).
+        if crate::opcode::callframe_possible() {
+            return None;
+        }
         let spills = chunk.params.iter().filter(|p| p.is_rw).count() as u16;
         let mut frame = self.trir.push_frame(chunk.n_native + spills, chunk.n_obj);
         // `Some(inherited)` for a frame-lexical routine: in its TRIR caller's
@@ -561,9 +566,7 @@ impl Interpreter {
         // routine: user declarations first. `call_function` matches builtin
         // names before it ever consults the registry, so a `sub copy(...)`
         // whose bind declined here used to run the core `copy` (#9288).
-        let saved = std::mem::replace(&mut self.literal_native_args, 0);
-        let saved_static = std::mem::replace(
-            &mut self.static_call_args,
+        let call_site = crate::runtime::call_site::CallSite::with_static(
             crate::runtime::StaticCallSite::from_trir(
                 site.static_arg_types,
                 &site.static_var_types,
@@ -571,10 +574,7 @@ impl Interpreter {
         );
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
         self.test_pending_callsite_line = callsite_line;
-        let result = self.vm_call_function_fallback(&name, &args);
-        self.literal_native_args = saved;
-        self.static_call_args = saved_static;
-        result
+        self.vm_call_function_fallback(&name, &args, &call_site)
     }
 
     /// The arguments the untyped call site a `CallTrir` replaced would have

@@ -151,7 +151,7 @@ impl Interpreter {
         // only this call's sources. Clear any leftover from a sibling whose call
         // site did not drain; nested calls in the body self-drain via their own
         // call-site ops before this frame records its own sources.
-        self.pending_rw_writeback_sources.clear();
+        self.coherence.pending_rw_writeback_sources.clear();
         // RAII (`MarkContextGuard`,
         // `todo/deep/mark-context-flags-leak-across-live-call-boundary.md`):
         // isolate the "mark context" one-shot flag family (bind_context et
@@ -350,7 +350,7 @@ impl Interpreter {
         // A method can carry its defining lexical environment either from an
         // `.^add_method` closure literal or from a class declared in a routine.
         // Install these true lexical captures before parameter binding.
-        if let Some(captured) = &method_def.captured_env {
+        if let Some(captured) = &method_def.capture_env() {
             let dynamic_add_method = captured
                 .get("__mutsu_declared_method_capture")
                 .is_some_and(|value| value.as_int() == Some(2));
@@ -1093,7 +1093,7 @@ impl Interpreter {
             // cells (ADR-12529, #18274 slice 3): what is left to carry is a
             // runtime-named write (`CALLER::LEXICAL::<$x> = v`) and a nested
             // method capture's plain value.
-            let carried = if self.pending_runtime_name_writes.is_empty() {
+            let carried = if self.coherence.pending_runtime_name_writes.is_empty() {
                 Vec::new()
             } else {
                 // Callee-frame key predicate for the runtime-name carry: the method's params and locals,
@@ -1199,7 +1199,8 @@ impl Interpreter {
             // caller's local slot, dropping the dependency on the reverse
             // `sync_locals_from_env` pull. See `apply_pending_rw_writeback`.
             if !rw_writeback.is_empty() {
-                self.pending_rw_writeback_sources
+                self.coherence
+                    .pending_rw_writeback_sources
                     .extend(rw_writeback.iter().map(|(source, _)| source.clone()));
             }
 
@@ -2374,7 +2375,7 @@ impl Interpreter {
         // A method can carry its defining lexical environment either from an
         // `.^add_method` closure literal or from a class declared in a routine.
         // The fast path populates free-variable locals from this overlay.
-        if let Some(captured) = &method_def.captured_env {
+        if let Some(captured) = &method_def.capture_env() {
             let dynamic_add_method = captured
                 .get("__mutsu_declared_method_capture")
                 .is_some_and(|value| value.as_int() == Some(2));
@@ -2738,7 +2739,7 @@ impl Interpreter {
                 self.set_env(frame.saved_env);
             } else {
                 let current_env = self.take_env();
-                let carried = if self.pending_runtime_name_writes.is_empty() {
+                let carried = if self.coherence.pending_runtime_name_writes.is_empty() {
                     Vec::new()
                 } else {
                     // Callee-frame key predicate for the carry (keys that should

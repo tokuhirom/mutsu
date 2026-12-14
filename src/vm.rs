@@ -140,6 +140,7 @@ mod vm_call_dispatch;
 mod vm_call_dispatcher_builtin;
 mod vm_call_eligibility;
 pub(crate) use vm_call_eligibility::LightBindTrust;
+pub(crate) use vm_call_helpers::CallArgKinds;
 mod vm_call_exec_ops;
 mod vm_call_fast;
 mod vm_call_func_ops;
@@ -266,10 +267,13 @@ pub(crate) mod vm_named_param_bind;
 mod vm_nqp_istype_site;
 mod vm_operator_values;
 pub(crate) mod vm_phase_step_lean;
+mod vm_protocol_verdicts;
 mod vm_pseudo_method_lane;
 mod vm_push_s_lexfree;
 mod vm_receiver_classify;
+mod vm_render_guards;
 mod vm_role_default_pun;
+mod vm_row_skip;
 mod vm_scalar_index_bind;
 mod vm_scalar_row_front;
 mod vm_seq_count_only;
@@ -374,6 +378,8 @@ pub(crate) mod vm_jit;
 #[cfg(feature = "jit")]
 mod vm_jit_bareword_step;
 #[cfg(feature = "jit")]
+mod vm_jit_bind_decl_step;
+#[cfg(feature = "jit")]
 mod vm_jit_call_count;
 #[cfg(feature = "jit")]
 mod vm_jit_compile;
@@ -419,6 +425,8 @@ mod vm_jit_tier_b_metaop;
 mod vm_jit_tier_b_stack;
 #[cfg(feature = "jit")]
 mod vm_jit_verify;
+#[cfg(feature = "jit")]
+mod vm_jit_while_driver;
 pub(crate) mod vm_kernel;
 #[cfg(feature = "jit")]
 mod vm_kernel_admit;
@@ -514,6 +522,7 @@ mod vm_method_kernel_run;
 mod vm_method_kernel_value;
 pub(crate) mod vm_method_lean_frame;
 mod vm_method_named_slurpy;
+mod vm_method_object_plan;
 mod vm_method_return_spec;
 mod vm_method_role_bindings;
 pub(crate) mod vm_method_site_ic;
@@ -594,6 +603,7 @@ mod vm_attribute_meta_lane;
 mod vm_attribute_meta_row;
 mod vm_bind_decl_lane;
 mod vm_bound_decont;
+mod vm_capture_cells;
 mod vm_chained_slice_bind;
 mod vm_code_var_infix_lane;
 mod vm_decl_array_lane;

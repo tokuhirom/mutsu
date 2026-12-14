@@ -76,10 +76,10 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
     /// The statement the parser returns next is the replay a parse-time
     /// `BEGIN` left for the prologue, which is no prologue effect of its own.
-    static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(super) static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// A `BEGIN` nested in the top-level statement being parsed ran at parse
     /// time, leaving its replay inside the statement (ADR-20166).
-    static NESTED_REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(super) static NESTED_REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// A `DOC BEGIN` is parsed as a phaser before its `DOC` wrapper is built;
     /// it must not run through the ordinary parse-time loader.
     static DOC_PHASER_PARSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -433,7 +433,7 @@ pub(super) fn note_unit_var(stmt: &Stmt) {
         UNIT_VARS.with(|vars| {
             let mut vars = vars.borrow_mut();
             vars.retain(|(var, _)| var != name);
-            vars.push((name.clone(), Some(value.clone())));
+            vars.push((name.clone(), Some(value.clone().into_value())));
         });
         return;
     }
@@ -545,7 +545,7 @@ pub(super) fn defaulted_scalar_decl(
     if name.starts_with(['@', '%']) {
         return None;
     }
-    Some((name, ty, default.clone()))
+    Some((name, ty, default.clone().into_value()))
 }
 
 /// The static container of a scalar [`defaulted_scalar_decl`] describes: it
@@ -1104,12 +1104,12 @@ fn value_replay(
             Some(Stmt::Expr(value)) => value,
             _ => unreachable!("matched a literal statement"),
         },
-        _ => Expr::Literal(crate::value::Value::NIL),
+        _ => Expr::Literal(crate::ast::Literal::NIL),
     };
     // A routine it gives is the object it made, which the RakuAST
     // conversion carries as it is.
     if let Expr::Literal(value) = &value {
-        crate::rakuast::begin_left::record(value);
+        crate::rakuast::begin_left::record(value.value());
     }
     if replay.is_empty() {
         return value;
@@ -1322,14 +1322,16 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool
                 })
                 .map(|(name, value)| Stmt::Assign {
                     name: name.clone(),
-                    expr: crate::ast::Expr::Literal(value.clone()),
+                    expr: crate::ast::Expr::Literal(crate::ast::Literal::from(value.clone())),
                     op: crate::ast::AssignOp::Bind,
                     target_is_sigilless: false,
                 })
                 .collect();
             // A nested one that ends its block is the block's value.
             if let Some(value) = value {
-                replay.push(Stmt::Expr(crate::ast::Expr::Literal(value)));
+                replay.push(Stmt::Expr(crate::ast::Expr::Literal(
+                    crate::ast::Literal::from(value),
+                )));
             }
             if (!replay.is_empty() || replay_unsafe) && !as_value {
                 if nested {

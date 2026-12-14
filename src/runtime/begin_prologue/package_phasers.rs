@@ -385,7 +385,7 @@ fn slot_decl(slot: &str) -> Stmt {
     Stmt::VarDecl { marks: Default::default(),
         anonymous: false,
         name: slot.to_string(),
-        expr: Expr::Literal(crate::value::Value::NIL),
+        expr: Expr::Literal(crate::ast::Literal::NIL),
         type_constraint: None,
         is_state: false,
         is_our: false,

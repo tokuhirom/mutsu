@@ -181,7 +181,7 @@ impl Compiler {
                 ValueView::Bool(false) => {
                     self.code.emit(OpCode::LoadFalse);
                 }
-                _ => self.compile_literal_constant(v),
+                _ => self.compile_literal_constant(v.value()),
             },
             // Grouped (parenthesized) expression — transparent wrapper
             Expr::Grouped(inner) => {
@@ -946,7 +946,7 @@ impl Compiler {
                     && let [Expr::Literal(v)] = args.as_slice()
                     && v.as_str().is_some() =>
             {
-                let name_idx = self.code.add_constant(v.clone());
+                let name_idx = self.code.add_constant(crate::value::Value::from(v.clone()));
                 self.code.emit(OpCode::VarHasContainer(name_idx));
             }
             Expr::Call { name, args, .. } => {
@@ -1172,6 +1172,23 @@ impl Compiler {
                     quoted: false,
                     arg_sources_idx: None,
                 });
+            }
+            // `S.AT-KEY(k)` on a sigilless binding: the receiver is read
+            // through its raw slot so a missing element's deferred token
+            // survives (`compile_expr_method_generic`, #21875). `AT-KEY`
+            // writes nothing back to the binding.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted,
+                ..
+            } if *name == crate::sym!("AT-KEY")
+                && args.len() == 1
+                && matches!(target.as_ref(), Expr::BareWord(bare) if self.sigilless_locals.contains(bare.as_str())) =>
+            {
+                self.compile_expr_method_generic(target, name, args, &None, *quoted);
             }
             Expr::MethodCall {
                 target,

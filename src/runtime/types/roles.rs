@@ -737,7 +737,28 @@ impl Interpreter {
         }
     }
 
+    // Cost: O(r), r = the cost of composing the role (its candidate
+    // resolution runs once per mixin, not once per composition step).
     pub(crate) fn compose_role_on_value(
+        &mut self,
+        left: Value,
+        role_name: &str,
+        role_args: &[Value],
+        is_parameterisation: bool,
+    ) -> Result<Value, RuntimeError> {
+        if !is_parameterisation || role_args.is_empty() {
+            return self.compose_role_on_value_in_scope(left, role_name, role_args, false);
+        }
+        // The mixin, its pun class and the pun's parent composition each
+        // resolve `role_name[role_args]`: scope one resolution to this mixin
+        // (`TypeState::role_mixin_resolutions`).
+        let outer = self.types.role_mixin_resolutions.replace(Vec::new());
+        let result = self.compose_role_on_value_in_scope(left, role_name, role_args, true);
+        self.types.role_mixin_resolutions = outer;
+        result
+    }
+
+    fn compose_role_on_value_in_scope(
         &mut self,
         left: Value,
         role_name: &str,
@@ -817,7 +838,20 @@ impl Interpreter {
                     .get(role_name)
                     .is_some_and(|params| !params.is_empty())
             {
-                self.ensure_parametric_role_pun_class(role_name, role_args)?;
+                // The pun is composed here only so the role body runs with its
+                // parameters bound. A method the role requires (`method
+                // signature {...}`) is the VALUE's to provide, which
+                // `validate_runtime_role_requirements` checks below against
+                // the value (`&f but Fuzzed[:returns(Int)]`: a Sub has
+                // `signature`). The pun class, a class doing only the role,
+                // never has it, so its own requirement failure is not this
+                // mixin's: rakudo raises it only when the pun is used
+                // (`P[Int].new`). Test::Fuzz's `Fuzzed[...]` role.
+                if let Err(err) = self.ensure_parametric_role_pun_class(role_name, role_args)
+                    && !err.is_role_stub_unimplemented()
+                {
+                    return Err(err);
+                }
             } else {
                 // The memo key must include the value's base type, not just
                 // the role: Rakudo's memoized composed type is `Int+{R}` vs
@@ -870,10 +904,9 @@ impl Interpreter {
                             role_name,
                             &ops,
                             decl_file.as_deref(),
-                            false,
                         )
                         .and_then(|()| {
-                            self.run_composed_role_ancestor_bodies(role_name, role_name, false)
+                            self.run_composed_role_ancestor_bodies(role_name, role_name)
                         });
                     self.end_scoped_fixtures(class_scope);
                     body_result?;

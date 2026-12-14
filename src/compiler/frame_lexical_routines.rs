@@ -67,6 +67,72 @@ pub(super) fn scan_chunk(
 ) -> (Vec<Symbol>, Vec<Symbol>) {
     let mut called = Vec::new();
     let mut bad = Vec::new();
+    scan_ops(code, 0..code.ops.len(), names, &mut called, &mut bad);
+    // A body stashed as AST and compiled at run time (a `gather` body) would
+    // compile its calls without this chunk's table.
+    // A closure literal's pool slot is exempt when every op that creates it
+    // carries its compiled chunk: that chunk is what runs, and it is visited
+    // (and equipped) as one of `closure_compiled_codes`.
+    if !code.stmt_pool.is_empty() {
+        let (compiled_slots, ast_slots) = closure_pool_slots(code, 0..code.ops.len());
+        for (idx, stmt) in code.stmt_pool.iter().enumerate() {
+            let idx = idx as u32;
+            if compiled_slots.contains(&idx) && !ast_slots.contains(&idx) {
+                continue;
+            }
+            for sym in names {
+                if stmt_names(stmt, sym.as_str()) {
+                    bad.push(*sym);
+                }
+            }
+        }
+    }
+    (called, bad)
+}
+
+/// The `stmt_pool` slots the ops in `range` create closures from with their
+/// compiled chunk, and the ones they create from the AST alone.
+// Cost: O(r), r = ops in `range`.
+pub(super) fn closure_pool_slots(
+    code: &CompiledCode,
+    range: std::ops::Range<usize>,
+) -> (HashSet<u32>, HashSet<u32>) {
+    let mut compiled_slots: HashSet<u32> = HashSet::new();
+    let mut ast_slots: HashSet<u32> = HashSet::new();
+    for op in &code.ops[range] {
+        if let OpCode::MakeAnonSub(idx, cc, _)
+        | OpCode::MakeAnonSubParams(idx, cc, _, _, _)
+        | OpCode::MakeLambda(idx, cc, _)
+        | OpCode::MakeBlockClosure(idx, cc) = op
+        {
+            if cc.is_some() {
+                compiled_slots.insert(*idx);
+            } else {
+                ast_slots.insert(*idx);
+            }
+        }
+        if let OpCode::WheneverScope {
+            body_idx, phasers, ..
+        } = op
+        {
+            compiled_slots.insert(*body_idx);
+            compiled_slots.extend(phasers.iter().map(|phaser| phaser.body_idx));
+        }
+    }
+    (compiled_slots, ast_slots)
+}
+
+/// [`scan_chunk`]'s bytecode half over the ops in `range`: the candidate
+/// names those ops call by bare name or read as a bare `&name` go to
+/// `called`, the ones they reference otherwise to `bad`.
+// Cost: O(r), r = ops in `range`.
+pub(super) fn scan_ops(
+    code: &CompiledCode,
+    range: std::ops::Range<usize>,
+    names: &HashSet<Symbol>,
+    called: &mut Vec<Symbol>,
+    bad: &mut Vec<Symbol>,
+) {
     let const_sym = |idx: u32| -> Option<Symbol> {
         match code.constants.get(idx as usize).map(Value::view) {
             Some(ValueView::Str(s)) => {
@@ -78,7 +144,7 @@ pub(super) fn scan_chunk(
             _ => None,
         }
     };
-    for op in &code.ops {
+    for op in &code.ops[range] {
         // A statically linked call carries its callee in its site, not in a
         // name constant. Its cold fallback reaches a frame lexical through
         // this chunk's lexical table, so it counts as a bare call.
@@ -136,54 +202,13 @@ pub(super) fn scan_chunk(
             bad.push(sym);
         }
     }
-    // A body stashed as AST and compiled at run time (a `gather` body) would
-    // compile its calls without this chunk's table.
-    // A closure literal's pool slot is exempt when every op that creates it
-    // carries its compiled chunk: that chunk is what runs, and it is visited
-    // (and equipped) as one of `closure_compiled_codes`.
-    if !code.stmt_pool.is_empty() {
-        let mut compiled_slots: HashSet<u32> = HashSet::new();
-        let mut ast_slots: HashSet<u32> = HashSet::new();
-        for op in &code.ops {
-            if let OpCode::MakeAnonSub(idx, cc, _)
-            | OpCode::MakeAnonSubParams(idx, cc, _, _, _)
-            | OpCode::MakeLambda(idx, cc, _)
-            | OpCode::MakeBlockClosure(idx, cc) = op
-            {
-                if cc.is_some() {
-                    compiled_slots.insert(*idx);
-                } else {
-                    ast_slots.insert(*idx);
-                }
-            }
-            if let OpCode::WheneverScope {
-                body_idx, phasers, ..
-            } = op
-            {
-                compiled_slots.insert(*body_idx);
-                compiled_slots.extend(phasers.iter().map(|phaser| phaser.body_idx));
-            }
-        }
-        for (idx, stmt) in code.stmt_pool.iter().enumerate() {
-            let idx = idx as u32;
-            if compiled_slots.contains(&idx) && !ast_slots.contains(&idx) {
-                continue;
-            }
-            for sym in names {
-                if stmt_names(stmt, sym.as_str()) {
-                    bad.push(*sym);
-                }
-            }
-        }
-    }
-    (called, bad)
 }
 
 impl Compiler {
     /// The `my sub` declarations directly in `body` that are shaped for the
     /// frame-lexical treatment on their own (no traits, no multi, a plain
     /// name that no builtin answers to, not the body's value).
-    fn frame_lexical_candidates(&self, body: &[Stmt]) -> Vec<Symbol> {
+    pub(super) fn frame_lexical_candidates(&self, body: &[Stmt]) -> Vec<Symbol> {
         let last_decl = match crate::ast::last_value_stmt(body, crate::ast::TailSkip::Markers) {
             Some(Stmt::SubDecl { name, .. }) => Some(*name),
             _ => None,
@@ -288,7 +313,22 @@ impl Compiler {
             visit_code(&cf.code, &mut |c| {
                 stateful |= !c.state_locals.is_empty() || c.has_once;
             });
-            if stateful {
+            // A block's (a pointy or bare closure body's) routine is called
+            // with the env of the frame it is called from, not a capture of
+            // the block's activation, and a routine body's per-activation
+            // free-variable aliases (`bind_lexsub_free_aliases`) are not
+            // built for a block. So a block's routine with free variables, or
+            // one reading its call's capture, keeps the registry path and its
+            // per-activation capture (#17875), as for a mainline block
+            // (`block_lexical_routines.rs`).
+            let reads_outer = self.in_closure_body && !self.is_routine && {
+                let mut any = false;
+                visit_code(&cf.code, &mut |c| {
+                    any |= !c.free_var_syms.is_empty() || c.uses_capture;
+                });
+                any
+            };
+            if stateful || reads_outer {
                 names.remove(&name);
                 continue;
             }
@@ -298,6 +338,46 @@ impl Compiler {
                 fingerprint: cf.fingerprint,
             };
             refs.insert(name, (r, key));
+        }
+        // A block's frame-lexical routine calling a sibling that keeps the
+        // registry path would miss it once the block has exited (an escaped
+        // `&g` calling `h`), where the sibling's own activation capture finds
+        // it: such a caller keeps the registry path too, to a fixpoint.
+        if self.in_closure_body && !self.is_routine {
+            let declared: HashSet<Symbol> = body
+                .iter()
+                .filter_map(|s| match s {
+                    Stmt::SubDecl { name, .. } => Some(*name),
+                    _ => None,
+                })
+                .collect();
+            loop {
+                let fallen: HashSet<Symbol> = declared
+                    .iter()
+                    .copied()
+                    .filter(|n| !names.contains(n))
+                    .collect();
+                if fallen.is_empty() {
+                    break;
+                }
+                let before = names.len();
+                names.retain(|name| {
+                    let Some(cf) = refs
+                        .get(name)
+                        .and_then(|(_, key)| self.compiled_functions.get(key))
+                    else {
+                        return false;
+                    };
+                    let mut calls = false;
+                    visit_code(&cf.code, &mut |c| {
+                        calls |= !scan_chunk(c, &fallen).0.is_empty()
+                    });
+                    !calls
+                });
+                if names.len() == before {
+                    break;
+                }
+            }
         }
         if names.is_empty() {
             return;

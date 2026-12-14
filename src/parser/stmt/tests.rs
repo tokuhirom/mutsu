@@ -137,6 +137,32 @@ fn parse_my_grouped_decl_with_type_smiley() {
 }
 
 #[test]
+fn parse_loop_condition_declaration_is_its_typed_group() {
+    // ADR-21128 slice 8: the hoisted declaration and the loop that re-reads it.
+    for src in ["until my $done { $done = True }", "while my @a { }"] {
+        let parsed = program(src);
+        assert!(
+            matches!(
+                &parsed,
+                Ok((rest, stmts)) if rest.is_empty()
+                    && matches!(
+                        stmts.as_slice(),
+                        [Stmt::LoopCondDeclGroup(parts)]
+                            if matches!(parts.as_slice(), [Stmt::VarDecl { .. }, Stmt::While { .. }])
+                    )
+            ),
+            "{src}: {parsed:?}"
+        );
+    }
+    // `while my $x = f() { }` re-runs its initializer each iteration: not hoisted.
+    let parsed = program("while my $x = 1 { last }");
+    assert!(
+        matches!(&parsed, Ok((_, stmts)) if matches!(stmts.as_slice(), [Stmt::While { .. }])),
+        "{parsed:?}"
+    );
+}
+
+#[test]
 fn parse_my_invalid_type_smiley_reports_specific_exception() {
     let err = program("my Int:foo $a;").unwrap_err();
     assert!(err.message().contains("Invalid type smiley"));

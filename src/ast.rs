@@ -9,8 +9,11 @@ use std::hash::{Hash, Hasher};
 /// enclosing scope: a plain [`Stmt::SyntheticBlock`] or a typed desugaring
 /// stored the same way ([`Stmt::WillGroup`], [`Stmt::BindGroup`],
 /// [`Stmt::ReadonlyBindGroup`], [`Stmt::DestructureGroup`],
-/// [`Stmt::GroupDecl`], [`Stmt::TermDeclGroup`]), binding the statements. Code that only flattens or walks a sequence matches with this, so a desugaring that
-/// gets a typed variant (ADR-21128) is seen by every such site at once; code
+/// [`Stmt::GroupDecl`], [`Stmt::TermDeclGroup`], [`Stmt::MethodAssignGroup`],
+/// [`Stmt::LoopCondDeclGroup`], [`Stmt::AttributeDeclGroup`], [`Stmt::DeclCompoundGroup`],
+/// [`Stmt::PackageHeaderGroup`]),
+/// binding the statements. Code that only flattens or walks a sequence matches
+/// with this, so a desugaring that gets a typed variant (ADR-21128) is seen by every such site at once; code
 /// that needs to know *which* desugaring a block is matches its variant.
 macro_rules! sequence {
     ($stmts:pat) => {
@@ -21,6 +24,11 @@ macro_rules! sequence {
             | $crate::ast::Stmt::DestructureGroup($stmts)
             | $crate::ast::Stmt::GroupDecl($stmts)
             | $crate::ast::Stmt::TermDeclGroup($stmts)
+            | $crate::ast::Stmt::MethodAssignGroup($stmts)
+            | $crate::ast::Stmt::LoopCondDeclGroup($stmts)
+            | $crate::ast::Stmt::AttributeDeclGroup($stmts)
+            | $crate::ast::Stmt::DeclCompoundGroup($stmts)
+            | $crate::ast::Stmt::PackageHeaderGroup($stmts)
     };
 }
 pub(crate) use sequence;
@@ -561,7 +569,7 @@ pub(crate) fn is_param_placeholder_name(name: &str) -> bool {
 /// including one nested in a destructuring sub-signature (`sub f([$self, $x])`).
 ///
 /// Such a parameter is stored under the reserved
-/// [`crate::env::LEX_SELF`] key ([`ParamDef::storage_name`], ADR-0061).
+/// [`crate::env_key_names::LEX_SELF`] key ([`ParamDef::storage_name`], ADR-0061).
 pub(crate) fn signature_declares_self_lexical(param_defs: &[ParamDef]) -> bool {
     param_defs.iter().any(|pd| {
         pd.declares_self_lexical()
@@ -585,11 +593,11 @@ pub(crate) fn param_names_declare_self_lexical(params: &[String]) -> bool {
 
 /// Build the read expression for a `$`-sigiled scalar whose bare (sigil-less)
 /// name is `name`, applying the reserved-`$self` rename: `self` is a *term*, so
-/// a `$`-sigiled `self` is a user lexical and takes [`crate::env::LEX_SELF`]
+/// a `$`-sigiled `self` is a user lexical and takes [`crate::env_key_names::LEX_SELF`]
 /// rather than the invocant's key (ADR-0061).
 pub(crate) fn scalar_var_expr(name: String) -> Expr {
     if name == "self" {
-        Expr::Var(crate::env::LEX_SELF.to_string())
+        Expr::Var(crate::env_key_names::LEX_SELF.to_string())
     } else {
         Expr::Var(name)
     }
@@ -804,7 +812,7 @@ impl ParamDef {
             std::borrow::Cow::Owned(crate::term_names::term_key(&self.name))
         } else if self.declares_self_lexical() {
             // `$self` is a user lexical, never the `self` term (ADR-0061).
-            std::borrow::Cow::Borrowed(crate::env::LEX_SELF)
+            std::borrow::Cow::Borrowed(crate::env_key_names::LEX_SELF)
         } else {
             std::borrow::Cow::Borrowed(&self.name)
         }
@@ -1499,6 +1507,18 @@ pub(crate) struct DeclPass {
     /// The declarator a `my method` / `my submethod` declaration lowered to a
     /// routine plan was written with (`Sub` for every ordinary routine).
     pub(crate) declarator: RoutineDeclarator,
+    /// The site fingerprint the hoist pass registered this same declaration
+    /// under, set on the source-order plan when the two differ: the source
+    /// order resolves a `constant` type alias the hoist pass could not see
+    /// yet, which changes the parameter types the fingerprint hashes. The
+    /// source-order registration then still knows the `&name` the hoisted run
+    /// installed is its own, not a redeclaration (#21926).
+    pub(crate) hoisted_twin: Option<u64>,
+    /// The structural body fingerprint of that hoisted twin
+    /// (`CompiledRoutineMetadata::body_fingerprint`), which hashes the
+    /// unresolved parameter types too: it identifies the twin a `multi`
+    /// candidate's source-order registration retires.
+    pub(crate) hoisted_twin_body: Option<u64>,
 }
 
 /// The source spelling of an [`Expr::Hash`] literal.
@@ -1682,7 +1702,7 @@ pub(crate) enum Expr {
     TopicDotAssign(Box<Expr>),
     /// The current pointy `given`/`with` topic used by its synthetic binding.
     GivenPointyTopic,
-    Literal(Value),
+    Literal(Literal),
     /// A CORE term keyword (`True`, `False`, `Nil`, `Empty`, `Any`) parsed in a
     /// compunit that `use`d a module whose exports are computed by a run-time
     /// `sub EXPORT` hook, so the keyword's binding may be shadowed by whatever
@@ -1730,7 +1750,7 @@ pub(crate) enum Expr {
     /// transparent — identical to `Literal(value)` — but the sink-context
     /// warning analysis uses `source` so the "Useless use of ..." message
     /// preserves the format the user actually wrote.
-    LiteralSrc(Value, Box<str>),
+    LiteralSrc(Literal, Box<str>),
     /// Marks a parenthesized expression so the compiler can distinguish
     /// `(1|2)|3` (grouped) from `1|2|3` (list-associative chain).
     /// The compiler treats this as transparent — it simply compiles the
@@ -3003,6 +3023,35 @@ pub(crate) enum Stmt {
     /// container is a [`Stmt::BindGroup`]. Built only by
     /// [`sigilless_decl::term_decl_group`] (ADR-21128).
     TermDeclGroup(Vec<Stmt>),
+    /// A written `.=` declaration, `my T $x .= m(...)` / `my $x .= m(...)`,
+    /// lowered: the one declaration `my T $x = T.m(...)`, or the untyped
+    /// `my $x; $x = $x.m(...)`, then the postfix chain if any. Declared in
+    /// the enclosing scope. Built only by [`method_assign_decl::expand`]
+    /// (ADR-21128).
+    MethodAssignGroup(Vec<Stmt>),
+    /// A `while`/`until` loop whose condition is a bare declaration with no
+    /// initializer, `until my $done { ... }`, lowered: the hoisted `VarDecl`,
+    /// then the `While` that re-reads the variable as its condition. Declared
+    /// in the enclosing scope, so the variable persists across iterations.
+    /// Built only by [`loop_cond_decl::expand`] (ADR-21128).
+    LoopCondDeclGroup(Vec<Stmt>),
+    /// Attribute declarations written as one statement, lowered flat: the
+    /// `HasDecl`s of `has ($.a, $.b)` / `has Int $.a: has Str $.b`, or one
+    /// `HasDecl` and its compound initializer (`has $!g //= 5`). Built only
+    /// by [`attribute_list::expand`] and [`attribute_list::compound`]
+    /// (ADR-21128).
+    AttributeDeclGroup(Vec<Stmt>),
+    /// A variable declaration whose initializer is a compound assignment,
+    /// `my $x *= 5`, lowered: the declaration (with its default value), then
+    /// the assignment of the compound value to it. Declared in the enclosing
+    /// scope. Built only by [`decl_compound_assign::expand`] (ADR-21128).
+    DeclCompoundGroup(Vec<Stmt>),
+    /// A package-like declaration with a header, `class C:ver<1> is export
+    /// { }`, lowered: the `__MUTSU_SET_META__` setters of its adverbs, the
+    /// declaration, then its `__MUTSU_EXPORT_TYPE__` registration. Built only
+    /// by [`package_header::wrap`]; read by [`package_header::declaration`]
+    /// and [`package_header::unwrap`] (ADR-21128).
+    PackageHeaderGroup(Vec<Stmt>),
     /// Opens the region of a loop iteration whose early exit runs the loop's
     /// exit phasers; closed by the matching [`Stmt::LoopExitGuardEnd`] later in
     /// the same statement list. Emitted only by `expand_loop_phasers`.
@@ -3867,7 +3916,7 @@ impl Stmt {
                 ..
             } = &mut decl
             {
-                *expr = Expr::Literal(value.clone());
+                *expr = Expr::Literal(crate::ast::Literal::from(value.clone()));
                 // It holds what the `BEGIN` left, even without an initializer
                 // of its own (`BEGIN my @log`).
                 *has_initializer = true;
@@ -3900,7 +3949,7 @@ impl Stmt {
                                 }
                                 _ => value.clone(),
                             };
-                            Expr::Literal(value)
+                            Expr::Literal(crate::ast::Literal::from(value))
                         })
                 })
                 .collect::<Option<Vec<_>>>()
@@ -3933,11 +3982,12 @@ impl Stmt {
         }
         let writes = left.iter().map(|(name, value)| Stmt::Assign {
             name: name.clone(),
-            expr: Expr::Literal(value.clone()),
+            expr: Expr::Literal(crate::ast::Literal::from(value.clone())),
             op: AssignOp::Assign,
             target_is_sigilless: false,
         });
-        let given = value.map(|value| Stmt::Expr(Expr::Literal(value.clone())));
+        let given =
+            value.map(|value| Stmt::Expr(Expr::Literal(crate::ast::Literal::from(value.clone()))));
         Stmt::Phaser {
             spans: None,
             kind: PhaserKind::Begin,
@@ -4010,8 +4060,11 @@ pub(crate) enum AssignOp {
 }
 
 pub(crate) mod anon_state;
+pub(crate) mod literal;
+pub(crate) use literal::Literal;
 pub(crate) mod atomic_op;
 pub(crate) mod attr_trait;
+pub(crate) mod attribute_list;
 pub(crate) mod attribute_modifier;
 pub(crate) mod bind_decl;
 mod body_local_names;
@@ -4030,6 +4083,7 @@ pub(crate) mod left_sigil;
 pub(crate) mod loop_cond_decl;
 mod lvalue;
 pub(crate) mod method_assign_decl;
+pub(crate) mod modifier_decl_hoist;
 pub(crate) mod package_header;
 pub(crate) mod parsed;
 mod placeholder_kind;
@@ -4473,7 +4527,7 @@ mod env_only_decl_tests {
             marks: Default::default(),
             name: name.to_string(),
             anonymous: false,
-            expr: Expr::Literal(crate::value::Value::NIL),
+            expr: Expr::Literal(crate::ast::Literal::NIL),
             type_constraint: None,
             is_state: false,
             is_our: false,
@@ -4509,7 +4563,7 @@ mod env_only_decl_tests {
         };
         // Wrapped in a gather-shaped Block([While { body: [...] }]).
         let body = vec![Stmt::Block(vec![Stmt::While {
-            cond: Expr::Literal(crate::value::Value::NIL),
+            cond: Expr::Literal(crate::ast::Literal::NIL),
             body: vec![inner_if],
             label: None,
             is_statement_modifier: false,

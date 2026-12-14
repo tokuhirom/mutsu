@@ -32,7 +32,9 @@ pub(crate) fn lower(node: Modified) -> Result<Stmt, RuntimeError> {
     // same: it is installed, and runs, whatever the modifier says (#18148).
     if let Stmt::SubDecl { .. } | Stmt::Phaser { .. } = stmt {
         let value = lower(Modified {
-            stmt: Box::new(Stmt::Expr(Expr::Literal(Value::NIL))),
+            stmt: Box::new(Stmt::Expr(Expr::Literal(crate::ast::Literal::from(
+                Value::NIL,
+            )))),
             condition,
             loop_,
             body: crate::ast::SrcSpan::NONE,
@@ -62,17 +64,11 @@ pub(crate) fn lower(node: Modified) -> Result<Stmt, RuntimeError> {
     Ok(stmt)
 }
 
-/// Whether `stmt` is an attribute declaration, alone or followed by the
-/// assignment of its compound initializer.
+/// Whether `stmt` is an attribute declaration: one alone, a list of them, or
+/// one followed by the assignment of its compound initializer.
 // Cost: O(1).
 fn is_attribute_declaration(stmt: &Stmt) -> bool {
-    match stmt {
-        Stmt::HasDecl { .. } => true,
-        Stmt::SyntheticBlock(parts) => {
-            crate::ast::decl_compound_assign::is_attribute_initializer_group(parts)
-        }
-        _ => false,
-    }
+    matches!(stmt, Stmt::HasDecl { .. } | Stmt::AttributeDeclGroup(_))
 }
 
 /// `S if C`, `S unless C`, `S when M`, `S with T`, `S without T`.
@@ -292,7 +288,7 @@ fn rewrite_placeholder_block(stmt: Stmt, value: &Expr) -> Stmt {
             expr: if idx == 0 {
                 value.clone()
             } else {
-                Expr::Literal(Value::NIL)
+                Expr::Literal(crate::ast::Literal::NIL)
             },
             type_constraint: None,
             is_state: false,
@@ -325,7 +321,7 @@ type ForParamShape = (
 /// `S for L`: a loop over `L` whose body is `S`.
 // Cost: O(n), n = size of `stmt`.
 fn for_modifier(iterable: Expr, stmt: Stmt) -> Stmt {
-    let (hoisted_decl, stmt) = split_compound_decl(stmt);
+    let (hoisted_decl, stmt) = crate::ast::modifier_decl_hoist::split(stmt);
     let no_signature =
         || -> ForParamShape { (None, Box::new(None), Vec::new(), Vec::new(), false, false) };
     let ((param, param_def, params, params_def, rw_block, explicit_zero_params), body) = match stmt
@@ -396,15 +392,7 @@ fn for_modifier(iterable: Expr, stmt: Stmt) -> Stmt {
         is_statement_modifier: true,
         uses_block_magic: false,
     };
-    match hoisted_decl {
-        // A recorded compound declaration hoists its record with it.
-        Some(Stmt::SyntheticBlock(mut hoisted)) => {
-            hoisted.push(loop_stmt);
-            Stmt::SyntheticBlock(hoisted)
-        }
-        Some(declaration) => Stmt::SyntheticBlock(vec![declaration, loop_stmt]),
-        None => loop_stmt,
-    }
+    crate::ast::modifier_decl_hoist::around_loop(hoisted_decl, loop_stmt)
 }
 
 /// A pointy block `-> $x { ... }` used as the modified statement.
@@ -497,45 +485,4 @@ fn closure_signature_as_for_params(
         }
         _ => (None, Box::new(None), params, param_defs, is_rw, false),
     }
-}
-
-/// `my $x OP= EXPR for LIST`: the declaration belongs outside the loop while
-/// the assignment runs once per item; otherwise the loop body would redeclare
-/// and reset the variable on every iteration (`my $product *= $_ for @values`).
-// Cost: O(s), s = statements of a synthetic block.
-fn split_compound_decl(stmt: Stmt) -> (Option<Stmt>, Stmt) {
-    // A bind group (`my @a := @b for ...`) splits the same way: its bound
-    // declaration is hoisted, its re-read stays in the loop.
-    type Rebuild = fn(Vec<Stmt>) -> Stmt;
-    let (mut stmts, rebuild): (Vec<Stmt>, Rebuild) = match stmt {
-        Stmt::SyntheticBlock(stmts) => (stmts, Stmt::SyntheticBlock),
-        Stmt::BindGroup(stmts) => (stmts, Stmt::BindGroup),
-        Stmt::DestructureGroup(stmts) => (stmts, Stmt::DestructureGroup),
-        // `my ($a, $b) for ...` declares the whole group once, outside the
-        // loop; the body is left with nothing to run.
-        group @ Stmt::GroupDecl(_) => return (Some(group), Stmt::SyntheticBlock(Vec::new())),
-        other => return (None, other),
-    };
-    if stmts.len() < 2 || !matches!(stmts.first(), Some(Stmt::VarDecl { .. })) {
-        return (None, rebuild(stmts));
-    }
-    let declaration = stmts.remove(0);
-    // `my $x = 1, $y for ...`: the trailing items' value list is headed by the
-    // declared scalar (see `consume_scalar_decl_trailing_comma`). Hoisted out
-    // of the loop body, that head would read as a user-written `$x` sunk per
-    // iteration, so leave only the trailing items in the body.
-    if let Stmt::VarDecl { name, .. } = &declaration {
-        stmts = stmts
-            .into_iter()
-            .flat_map(|s| match s {
-                Stmt::Expr(Expr::ArrayLiteral(items))
-                    if matches!(items.first(), Some(Expr::Var(head)) if head == name) =>
-                {
-                    items.into_iter().skip(1).map(Stmt::Expr).collect()
-                }
-                other => vec![other],
-            })
-            .collect();
-    }
-    (Some(declaration), Stmt::SyntheticBlock(stmts))
 }

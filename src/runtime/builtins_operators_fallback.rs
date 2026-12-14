@@ -53,6 +53,7 @@ impl Interpreter {
         name: &str,
         args: &[Value],
         mut prefailed: Option<RuntimeError>,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         // The re-entrant (EVAL / embedded-block) twin of the VM-side increment
         // dispatch in `exec_call_func_op`: rank the native `++`/`--` candidate
@@ -73,8 +74,8 @@ impl Interpreter {
             .strip_prefix("prefix:<")
             .and_then(|s| s.strip_suffix('>'))
         {
-            if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed)? {
-                return self.call_routine_def(&def, args.to_vec());
+            if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed, site)? {
+                return self.call_routine_def_at(&def, args.to_vec(), site);
             }
             if let Some(callable) = self.env.get(&format!("&{}", name)).cloned() {
                 return self.call_sub_value(callable, args.to_vec());
@@ -174,8 +175,8 @@ impl Interpreter {
             .strip_prefix("postfix:<")
             .and_then(|s| s.strip_suffix('>'))
         {
-            if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed)? {
-                return self.call_routine_def(&def, args.to_vec());
+            if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed, site)? {
+                return self.call_routine_def_at(&def, args.to_vec(), site);
             }
             if let Some(callable) = self.env.get(&format!("&{}", name)).cloned() {
                 return self.call_sub_value(callable, args.to_vec());
@@ -457,7 +458,7 @@ impl Interpreter {
             || Self::is_core_code_ref_function(name))
             && prefailed.is_none()
             && self
-                .resolve_function_with_alias(name, args)
+                .resolve_function_with_alias(name, args, site)
                 .is_ok_and(|def| def.is_some()))
             || self.user_only_sub_hides_builtin(name, args);
         if !user_shadows_builtin {
@@ -598,7 +599,7 @@ impl Interpreter {
             {
                 return result;
             }
-            return self.call_proto_function(&proto_name, &proto_def, args);
+            return self.call_proto_function(&proto_name, &proto_def, args, site);
         }
         // Check wrap chain for named function calls
         if let Some(sub_val) = self.wrapped_sub_for_call(name)
@@ -606,7 +607,7 @@ impl Interpreter {
         {
             return self.call_sub_value(sub_val, args.to_vec());
         }
-        if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed)? {
+        if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed, site)? {
             // Collect remaining candidates for callsame/nextcallee/callwith.
             // Use all multi candidates (not just matching ones) because callwith()
             // can re-dispatch with different arguments.
@@ -683,7 +684,7 @@ impl Interpreter {
                         .param_defs
                         .iter()
                         .any(|pd| self.param_runs_constraint_predicate(pd));
-                let result = self.call_routine_def(&def, args.to_vec());
+                let result = self.call_routine_def_at(&def, args.to_vec(), site);
                 // Not consumed (no general bind ran): it must not reach an
                 // unrelated later bind.
                 self.pending_skip_constraint_recheck = false;
@@ -755,6 +756,7 @@ impl Interpreter {
                         self.pop_samewith_context();
                         return Err(self.enhance_binding_error_at_site(
                             e,
+                            site,
                             def.package,
                             &def.name.resolve(),
                             &def.param_defs,
@@ -762,9 +764,6 @@ impl Interpreter {
                         ));
                     }
                 };
-            // The binding is done: the call site's `static_arg_types` must not
-            // reach a call the body makes through a route that publishes none.
-            self.static_call_args = crate::runtime::StaticCallSite::default();
             let sub_val = Value::make_sub_for_routine(
                 def.package,
                 def.name,
@@ -1209,10 +1208,13 @@ impl Interpreter {
             // knows; the interpreter-level builtins (`die`, `fail`, `note`,
             // `say`, ...) live in `call_function`'s arms, which raise this
             // same NoMatch for a name they do not serve. (An ambiguity among
-            // the user candidates was already raised above.)
-            if Self::is_builtin_function(name) {
+            // the user candidates was already raised above.) The arms answer
+            // names beyond `BUILTIN_FUNCTION_NAMES` too (`await`, `sleep`):
+            // Future's `multi await(Future $f) is export` left
+            // `await $promise` with only its own candidate.
+            if Self::is_builtin_routine_name(name) {
                 self.reify_map_grep_seq_args(args)?;
-                return self.call_function_arms(name, args.to_vec(), false);
+                return self.call_function_arms(name, args.to_vec(), None);
             }
             return Err(self.multi_no_match_error(name, args));
         }

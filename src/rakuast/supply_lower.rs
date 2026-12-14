@@ -282,17 +282,13 @@ fn hoist_close_registrations(stmts: Vec<Stmt>) -> Vec<Stmt> {
     out
 }
 
-/// `until my $done { ... }` parses to a non-lexical `[VarDecl, While]` pair
-/// (the variable lives in the enclosing block). Hoisting a CLOSE registration
+/// `until my $done { ... }` lowers to a non-lexical
+/// [`Stmt::LoopCondDeclGroup`] (the variable lives in the enclosing block). Hoisting a CLOSE registration
 /// must be able to land *between* the two -- after the declaration it reads but
 /// before the loop that may never end -- so split the pair into two statements.
 fn split_loop_decl(stmt: Stmt) -> Vec<Stmt> {
     match stmt {
-        Stmt::SyntheticBlock(inner)
-            if matches!(inner.as_slice(), [Stmt::VarDecl { .. }, Stmt::While { .. }]) =>
-        {
-            inner
-        }
+        Stmt::LoopCondDeclGroup(inner) => inner,
         other => vec![other],
     }
 }

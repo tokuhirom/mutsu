@@ -57,6 +57,14 @@ use use_if::{if_condition_check, next_if_condition_slot};
 /// BEGIN-time effect, the prologue is empty and `stmts` is
 /// untouched.
 pub(crate) fn take_unit_prologue(stmts: &mut Vec<Stmt>, is_eval: bool) -> Vec<Stmt> {
+    take_unit_prologue_as(stmts, is_eval, false)
+}
+
+/// [`take_unit_prologue`], for a module unit when `module` is set: a module
+/// with a CHECK phaser declares all its types in the prologue, since a CHECK
+/// runs at the end of the module's compilation, when every type it declares
+/// exists (#21909).
+fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> Vec<Stmt> {
     // A class declared in term position is a BEGIN-time declaration too.
     expr_type_decls::lift_expr_type_decls(stmts);
     // So is the parameterization of a class with its own `^parameterize`.
@@ -123,10 +131,14 @@ pub(crate) fn take_unit_prologue(stmts: &mut Vec<Stmt>, is_eval: bool) -> Vec<St
         .rposition(|(before, after)| !before.is_empty() || !after.is_empty());
     let last_shell = type_shells.iter().rposition(Option::is_some);
     let last_composed = composed_early.iter().rposition(|early| *early);
+    let last_type_for_check = (module && unit_has_check(stmts, &moved_phasers))
+        .then(|| stmts.iter().rposition(is_type_declaration))
+        .flatten();
     let Some(last) = last_effect
         .max(last_lifted)
         .max(last_shell)
         .max(last_composed)
+        .max(last_type_for_check)
     else {
         // No prologue: the moved phasers still precede their declarations, and
         // the cells and slots they read are declared ahead of them.
@@ -306,12 +318,72 @@ pub(crate) fn lift_nested_exports(stmts: &mut Vec<Stmt>) {
     nested_exports::lift_nested_exports(stmts);
 }
 
+/// Whether a unit runs a CHECK phaser: one of its top-level statements, or
+/// one moved out of its code (a method's CHECK that reads the method's
+/// lexicals, a package body's).
+// Cost: O(n), n = size of the top-level statements and the moved phasers.
+fn unit_has_check(stmts: &[Stmt], moved_phasers: &[Vec<Stmt>]) -> bool {
+    struct FindCheck(bool);
+    impl<'ast> crate::ast_visit::Visit<'ast> for FindCheck {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            if matches!(stmt, Stmt::Phaser { kind: PhaserKind::Check, .. }) {
+                self.0 = true;
+            } else if !self.0 {
+                crate::ast_visit::walk_stmt(self, stmt);
+            }
+        }
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            if matches!(expr, Expr::PhaserExpr { kind: PhaserKind::Check, .. }) {
+                self.0 = true;
+            } else if !self.0 {
+                crate::ast_visit::walk_expr(self, expr);
+            }
+        }
+    }
+    let top = stmts.iter().any(|stmt| {
+        matches!(stmt, Stmt::Phaser { kind: PhaserKind::Check, .. })
+    });
+    top || {
+        let mut find = FindCheck(false);
+        for stmt in moved_phasers.iter().flatten() {
+            crate::ast_visit::Visit::visit_stmt(&mut find, stmt);
+        }
+        find.0
+    }
+}
+
+/// Whether `stmt` is a declaration that declares a type (a class, role, enum
+/// or subset), alone or with its export marker.
+// Cost: O(n), n = size of `stmt`.
+fn is_type_declaration(stmt: &Stmt) -> bool {
+    struct FindType(bool);
+    impl<'ast> crate::ast_visit::Visit<'ast> for FindType {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            if matches!(
+                stmt,
+                Stmt::ClassDecl { .. }
+                    | Stmt::RoleDecl { .. }
+                    | Stmt::EnumDecl { .. }
+                    | Stmt::SubsetDecl { .. }
+            ) {
+                self.0 = true;
+            } else if !self.0 && is_begin_time_stmt(stmt) {
+                crate::ast_visit::walk_stmt(self, stmt);
+            }
+        }
+        fn visit_expr(&mut self, _expr: &'ast Expr) {}
+    }
+    let mut find = FindType(false);
+    crate::ast_visit::Visit::visit_stmt(&mut find, stmt);
+    find.0
+}
+
 /// Put a compilation unit's BEGIN prologue at its head. This is the whole of
 /// the reordering a module's top level gets; the mainline and EVAL get it as
 /// part of `phasers::reorder_phasers`. Returns the prologue's length.
 pub(crate) fn order_unit(stmts: &mut Vec<Stmt>) -> usize {
     lift_nested_exports(stmts);
-    let mut prologue = take_unit_prologue(stmts, false);
+    let mut prologue = take_unit_prologue_as(stmts, false, true);
     let prologue_len = prologue.len();
     if prologue_len > 0 {
         prologue.append(stmts);
@@ -456,9 +528,9 @@ fn partition_stmt(stmt: Stmt, prologue: &mut Vec<Stmt>, rest: &mut Vec<Stmt>) {
 // Cost: O(1).
 fn static_bind_decl(name: &str, type_constraint: Option<String>, is_dynamic: bool) -> Stmt {
     let expr = match name.as_bytes().first() {
-        Some(b'@') => Expr::Literal(crate::value::Value::real_array(Vec::new())),
-        Some(b'%') => Expr::Literal(crate::value::Value::hash(crate::value::ValueMap::default())),
-        _ => Expr::Literal(crate::value::Value::NIL),
+        Some(b'@') => Expr::Literal(crate::ast::Literal::from(crate::value::Value::real_array(Vec::new()))),
+        Some(b'%') => Expr::Literal(crate::ast::Literal::from(crate::value::Value::hash(crate::value::ValueMap::default()))),
+        _ => Expr::Literal(crate::ast::Literal::NIL),
     };
     Stmt::VarDecl { marks: crate::ast::var_marks::VarMarks {
             static_bind_half: true,
@@ -809,22 +881,12 @@ fn is_begin_time_stmt(stmt: &Stmt) -> bool {
         | Stmt::EnumDecl { .. }
         | Stmt::SubsetDecl { .. }
         | Stmt::AugmentClass { .. } => true,
-        // An exported type declaration (`class C is export { }`) arrives as the
-        // declaration followed by its `__MUTSU_EXPORT_TYPE__` marker; the pair is
-        // one declaration. A versioned/authored one (`class C:ver<1>`) is
-        // preceded by its `__MUTSU_SET_META__` call, so a BEGIN block sees the
-        // class just as it does an unversioned one.
-        Stmt::SyntheticBlock(inner) => {
-            !inner.is_empty()
-                && inner.iter().all(|s| {
-                    is_begin_time_stmt(s)
-                        || matches!(s, Stmt::Expr(Expr::Call { name, .. })
-                        if matches!(
-                            name.resolve().as_str(),
-                            "__MUTSU_EXPORT_TYPE__" | "__MUTSU_SET_META__"
-                        ))
-                })
-                && inner.iter().any(is_begin_time_stmt)
+        // A package-like declaration with a header (`class C is export { }`,
+        // `class C:ver<1> { }`) is the declaration wrapped in its meta setters
+        // and export registration, so a BEGIN block sees the class just as it
+        // does a bare one.
+        Stmt::PackageHeaderGroup(_) => {
+            crate::ast::package_header::declaration(stmt).is_some_and(is_begin_time_stmt)
         }
         _ => false,
     }

@@ -100,7 +100,9 @@ impl Compiler {
     /// container-capture registration.
     // Cost: O(1).
     pub(super) fn named_value_wrap(&mut self, name: &str) -> (u32, u32) {
-        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        let name_idx = self
+            .code
+            .add_constant(Value::str(self.slot_spelling(name).into_owned()));
         let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
         self.register_container_ref_capture_if_free(name);
         (name_idx, slot)
@@ -135,7 +137,7 @@ impl Compiler {
                 ),
             ) if Self::is_plain_lexical_name(name) => Some((*name_idx, *slot)),
             (Expr::Literal(v), Some([OpCode::LoadConst(_), OpCode::ContainerizePair]))
-                if !v.is_any_pair_value() =>
+                if !v.value().is_any_pair_value() =>
             {
                 None
             }

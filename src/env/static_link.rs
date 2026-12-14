@@ -128,30 +128,6 @@ pub(super) fn lexically_scoped(key: Symbol) -> bool {
     key.is_lexically_scoped()
 }
 
-/// [`lexically_scoped`] on the name's string, which decides it: the symbol
-/// flag word memoizes the answer ([`crate::symbol::flags::LEXICALLY_SCOPED`]).
-// Cost: O(|name|).
-pub(crate) fn lexically_scoped_name(s: &str) -> bool {
-    let upper_ident = |name: &str| {
-        name.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
-            && name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    };
-    crate::env::is_plain_user_lexical(s)
-        || crate::env::is_attr_twigil_env_key(s)
-        || s.strip_prefix(crate::symbol::TYPE_META_PREFIX)
-            .is_some_and(crate::env::is_plain_user_lexical)
-        || upper_ident(s)
-        || s.starts_with(crate::meta_ns::MetaNs::ModuleMerge.prefix())
-        // A sigil-less term (`my constant SECRET`, `my \Thing`) is a lexical
-        // like any other; the lowercase spelling is a plain user lexical
-        // already, the uppercase-initial one is not.
-        || s.strip_prefix(crate::term_names::TERM_PREFIX).is_some_and(upper_ident)
-        // An enum key read by its bare spelling (`my enum Col <Red>`).
-        || s.starts_with(crate::meta_ns::ENUM_BARE_PREFIX)
-}
-
 /// Whether a frame running a loaded module's routine
 /// ([`Env::mark_outer_is_foreign_unit`]) stops a lookup of `key` that missed
 /// it: a [`lexically_scoped`] name, or a sigilless term (`\x`, an imported

@@ -105,6 +105,22 @@ pub(crate) fn sub_is_call_carrier(data: &SubData) -> bool {
         || data.env.contains_key_sym(wk::assuming_callee_marker())
 }
 
+/// Whether a map/grep callback is a routine (`sub`), whose `return` ends that
+/// call with the returned value. The inline fast path runs the body as a bare
+/// block, so such a callback has to take the real call path. A WhateverCode
+/// cannot contain `return`, and a placeholder block (`{ $^x.value }`) is a
+/// Block even though its compile flags `is_routine`. A body-less routine Sub
+/// (plan-derived, ADR-0019 C6e-3) carries only bytecode, which only the call
+/// path dispatches.
+// Cost: O(b), b = statements of the body (the placeholder scan).
+pub(crate) fn callback_is_routine(data: &SubData) -> bool {
+    (!data.is_bare_block
+        && data.compiled_code.as_ref().is_some_and(|cc| cc.is_routine)
+        && !sub_is_whatever_code(data)
+        && crate::ast::collect_placeholders_shallow(&data.body).is_empty())
+        || (data.body.is_empty() && data.compiled_routine.is_some())
+}
+
 /// Whether `data` is tagged as a WhateverCode (`__mutsu_callable_type`).
 // Cost: O(1).
 pub(crate) fn sub_is_whatever_code(data: &SubData) -> bool {
@@ -261,14 +277,14 @@ fn call_arg_to_expr(arg: &crate::ast::CallArg) -> crate::ast::Expr {
             name,
             value: Some(e), ..
         } => Expr::Binary {
-            left: Box::new(Expr::Literal(Value::str(name.clone()))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::str(name.clone()))),
             op: TokenKind::FatArrow,
             right: Box::new(e.clone()), form: Default::default(),
         },
         CallArg::Named { name, value: None, .. } => Expr::Binary {
-            left: Box::new(Expr::Literal(Value::str(name.clone()))),
+            left: Box::new(Expr::Literal(crate::ast::Literal::str(name.clone()))),
             op: TokenKind::FatArrow,
-            right: Box::new(Expr::Literal(Value::TRUE)), form: Default::default(),
+            right: Box::new(Expr::Literal(crate::ast::Literal::TRUE)), form: Default::default(),
         },
         CallArg::Slip(e) => Expr::Unary {
             op: TokenKind::Pipe,
@@ -607,7 +623,7 @@ impl Interpreter {
         let mut gather_body = body.to_vec();
         if needs_lazy_tail {
             gather_body.push(crate::ast::Stmt::Expr(crate::ast::Expr::Literal(
-                crate::value::Value::NIL,
+                crate::ast::Literal::NIL,
             )));
         }
         let mut compiler = crate::compiler::Compiler::new();
@@ -1463,7 +1479,7 @@ impl Interpreter {
                                 // directly; this nested matcher only updates the
                                 // shared env, so leave the same pending marker
                                 // used by call-boundary local reconciliation.
-                                vm.pending_local_updates
+                                vm.coherence.pending_local_updates
                                     .push(("/".to_string(), pred.clone()));
                             }
                             if vm.first_predicate_verdict(&pred, item)? {
@@ -1490,7 +1506,7 @@ impl Interpreter {
                                 matched_regex = Some(pred.clone());
                                 vm.env_mut()
                                     .insert_sym(crate::symbol::wk::match_var(), pred.clone());
-                                vm.pending_local_updates
+                                vm.coherence.pending_local_updates
                                     .push(("/".to_string(), pred.clone()));
                             }
                             if vm.first_predicate_verdict(&pred, item)? {
@@ -1589,7 +1605,7 @@ impl FirstMatcher for InterpFirstMatcher<'_> {
                     .env_mut()
                     .insert_sym(crate::symbol::wk::match_var(), pred.clone());
                 self.0
-                    .pending_local_updates
+                    .coherence.pending_local_updates
                     .push(("/".to_string(), pred.clone()));
                 writeback_current_match_locals(self.0);
             }

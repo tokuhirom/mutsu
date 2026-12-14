@@ -88,7 +88,7 @@ pub(crate) fn folded_invocant<'a>(
             bind: Some(crate::ast::bind_decl::BindKind::Scalar),
             ..
         }) if is_self(expr) && custom_traits.is_empty() => {
-            let name = if name == crate::env::LEX_SELF {
+            let name = if name == crate::env_key_names::LEX_SELF {
                 "self".to_string()
             } else {
                 name.clone()
@@ -274,7 +274,7 @@ pub(crate) fn bind_invocant_aliases(expr: Expr, aliases: &[(String, bool)]) -> E
                 // `$self` binds the reserved lexical key, not the invocant's
                 // own (ADR-0061); every other alias keeps its sigil-less name.
                 name: if name == "self" {
-                    crate::env::LEX_SELF.to_string()
+                    crate::env_key_names::LEX_SELF.to_string()
                 } else {
                     name.clone()
                 },

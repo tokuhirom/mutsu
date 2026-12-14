@@ -44,5 +44,8 @@ plan 4;
     $c.Supply.tap: -> $v { @seen.push($v) };
     $c.send(1);
     $c.send(2);
+    # The tap receives later sends on the scheduler (ADR-21863), as in
+    # rakudo: wait for them rather than expect them inside `send`.
+    for ^50 { last if @seen == 2; sleep 0.1 }
     is-deeply @seen, [1, 2], 'plain Channel.send to Channel.Supply unchanged';
 }

@@ -275,6 +275,11 @@ pub(crate) struct MethodDef {
     /// candidate matching overlay these bindings so body reads and declaration-
     /// time parameter expressions resolve lexically.
     pub(crate) captured_env: Option<crate::env::Env>,
+    /// For a method of a lexical class declared in a routine, the cell its
+    /// capture lives in once the class is kept across entries (ADR-17639 D1).
+    /// When present it supersedes `captured_env`; read the capture through
+    /// [`MethodDef::capture_env`].
+    pub(crate) capture_cell: Option<std::sync::Arc<super::SiteCaptureCell>>,
     /// Source file the method body was declared in (None = main script or a
     /// synthetic/native method with no real source). Flows into the pushed
     /// `RoutineFrame::def_file` at call time (`push_method_routine_with_location`),
@@ -362,6 +367,12 @@ pub(crate) struct ProtoDispatchFrame {
     /// A `{*}`-only proto run with no body of its own: `current_code` at the
     /// dispatch is the caller's code, not a proto body's.
     pub(crate) bodyless: bool,
+    /// The proto call's literal-argument mask
+    /// ([`CallSite::literal_native_args`](crate::runtime::CallSite)), which
+    /// `{*}` re-dispatch ranks the candidates with: the `{*}` term is a call
+    /// of its own with no arguments, so it cannot hand the proto call's mask
+    /// on (ADR-21711 E1).
+    pub(crate) literal_native_args: u32,
 }
 
 /// The deferral chain of a `multi_dispatch_stack` frame: the candidates
@@ -482,7 +493,7 @@ pub(crate) enum DeferralEntry {
         // Boxed: MethodDef is ~300 bytes, which would otherwise make every
         // DeferralEntry (including the small Wrapper(Value) variant) pay that
         // size (clippy::large_enum_variant).
-        def: Box<MethodDef>,
+        def: std::sync::Arc<MethodDef>,
         /// Whether this entry's own method-level wrap chain (if any) has
         /// already been spliced into `remaining` as `Wrapper` prefix entries
         /// — `true` for the winner's own entry (built at frame-construction
@@ -688,5 +699,38 @@ impl crate::value::signature::SubsetBases for crate::runtime::Interpreter {
     // Cost: O(a) plus the parameterization method, a = type arguments.
     fn resolve_parameterized_type(&mut self, constraint: &str) -> Option<Value> {
         self.meta_parameterized_type(constraint)
+    }
+}
+
+/// The winner a method-wrap entry site hands to
+/// `Interpreter::enter_method_wrap_chain`: the resolver's shared `Arc` when
+/// the site has one, so the wrap-prefixed deferral frame holds that same def
+/// (no deep clone, and its memoized `frame_plan` stays warm, ADR-12875 D2),
+/// else a borrow that is cloned only when a chain is actually entered.
+#[derive(Clone, Copy)]
+pub(crate) enum MethodDefRef<'a> {
+    Shared(&'a std::sync::Arc<MethodDef>),
+    Borrowed(&'a MethodDef),
+}
+
+impl MethodDefRef<'_> {
+    /// The def as an `Arc` for a deferral entry.
+    // Cost: O(1) for `Shared`; a `MethodDef` clone for `Borrowed`.
+    pub(crate) fn to_arc(self) -> std::sync::Arc<MethodDef> {
+        match self {
+            MethodDefRef::Shared(def) => std::sync::Arc::clone(def),
+            MethodDefRef::Borrowed(def) => std::sync::Arc::new(def.clone()),
+        }
+    }
+}
+
+impl std::ops::Deref for MethodDefRef<'_> {
+    type Target = MethodDef;
+    // Cost: O(1).
+    fn deref(&self) -> &MethodDef {
+        match self {
+            MethodDefRef::Shared(def) => def,
+            MethodDefRef::Borrowed(def) => def,
+        }
     }
 }

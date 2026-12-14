@@ -251,7 +251,7 @@ impl Interpreter {
             && self.local_bind_pairs.is_empty()
             && self.frame_authoritative.is_empty()
             && self.frame_owned.is_empty()
-            && self.pending_caller_var_writeback.is_empty()
+            && self.coherence.pending_caller_var_writeback.is_empty()
             && self.rw_param_rebinds.is_empty()
         {
             return None;
@@ -262,7 +262,7 @@ impl Interpreter {
             saved_frame_authoritative: std::mem::take(&mut self.frame_authoritative),
             saved_frame_owned: std::mem::take(&mut self.frame_owned),
             saved_pending_caller_var_writeback: std::mem::take(
-                &mut self.pending_caller_var_writeback,
+                &mut self.coherence.pending_caller_var_writeback,
             ),
             saved_rw_param_rebinds: std::mem::take(&mut self.rw_param_rebinds),
         }))
@@ -308,11 +308,11 @@ impl Interpreter {
         self.frame_owned = saved_frame_owned;
         self.rw_param_rebinds = saved_rw_param_rebinds;
         let inner = std::mem::replace(
-            &mut self.pending_caller_var_writeback,
+            &mut self.coherence.pending_caller_var_writeback,
             saved_pending_caller_var_writeback,
         );
         if !inner.is_empty() {
-            self.pending_caller_var_writeback.extend(inner);
+            self.coherence.pending_caller_var_writeback.extend(inner);
         }
     }
 
@@ -2138,7 +2138,7 @@ impl Interpreter {
     /// placeholder probe, and one Symbol-keyed insert -- which is what a
     /// `my $x = ...` in a hot loop should cost.
     pub(super) fn set_env_plain_lexical(&mut self, name: &str, sym: Option<Symbol>, value: Value) {
-        if let Some(set) = self.carrier_writes.as_mut() {
+        if let Some(set) = self.coherence.carrier_writes.as_mut() {
             set.insert(name.to_string());
         }
         if crate::env::placeholder_var_possible() {
@@ -2278,7 +2278,7 @@ impl Interpreter {
         // writeback can reconcile exactly these names into the caller's slots
         // (replacing the blanket `env_dirty` pull). Logging a superset is safe —
         // the writeback filters by the caller's compiled-local slots.
-        if let Some(set) = self.carrier_writes.as_mut() {
+        if let Some(set) = self.coherence.carrier_writes.as_mut() {
             set.insert(name.to_string());
         }
         if name.starts_with("__ANON_STATE#") {
@@ -2368,7 +2368,7 @@ impl Interpreter {
     /// carrier, #3227/#3231) would silently lose the write. Call this right after
     /// the direct insert, for each caller-visible name written.
     pub(crate) fn note_caller_env_write(&mut self, name: &str) {
-        if let Some(set) = self.carrier_writes.as_mut() {
+        if let Some(set) = self.coherence.carrier_writes.as_mut() {
             set.insert(name.to_string());
         }
     }
@@ -2377,7 +2377,8 @@ impl Interpreter {
     /// previously-active log (if a carrier was already running, e.g. nested
     /// EVAL) so the caller can restore + merge on `end_carrier`. See Slice B.
     pub(crate) fn begin_carrier(&mut self) -> Option<std::collections::HashSet<String>> {
-        self.carrier_writes
+        self.coherence
+            .carrier_writes
             .replace(std::collections::HashSet::new())
     }
 
@@ -2392,8 +2393,8 @@ impl Interpreter {
         &mut self,
         saved: Option<std::collections::HashSet<String>>,
     ) -> std::collections::HashSet<String> {
-        let written = self.carrier_writes.take().unwrap_or_default();
-        self.carrier_writes = saved.map(|mut s| {
+        let written = self.coherence.carrier_writes.take().unwrap_or_default();
+        self.coherence.carrier_writes = saved.map(|mut s| {
             s.extend(written.iter().cloned());
             s
         });
@@ -2615,7 +2616,16 @@ impl Interpreter {
             {
                 continue;
             }
-            self.set_env_with_main_alias(name, self.locals[i].clone());
+            // A variable this code declares itself is its own binding, never
+            // the compunit's same-named file-scope variable: a `my class` body
+            // run inside a routine (`my class A { my $y = 4 }`) must not store
+            // its `$y` into the file-scope `$y` the routine reads (#22043), as
+            // a routine's own declaration does not (#19887).
+            if code.declares_slot(i) {
+                self.set_env_routine_own(name, self.locals[i].clone());
+            } else {
+                self.set_env_with_main_alias(name, self.locals[i].clone());
+            }
         }
     }
 
@@ -2850,7 +2860,7 @@ impl Interpreter {
     /// overhead (1.3% of `bench-fib`'s self time).
     #[inline]
     pub(super) fn apply_pending_rw_writeback(&mut self, code: &CompiledCode) {
-        if !self.pending_rw_writeback_sources.is_empty() {
+        if !self.coherence.pending_rw_writeback_sources.is_empty() {
             self.apply_pending_rw_writeback_slow(code);
         }
         // Runs unconditionally: the rw drain above may PUSH into the caller-var
@@ -2862,7 +2872,7 @@ impl Interpreter {
     #[inline(never)]
     fn apply_pending_rw_writeback_slow(&mut self, code: &CompiledCode) {
         {
-            let sources = std::mem::take(&mut self.pending_rw_writeback_sources);
+            let sources = std::mem::take(&mut self.coherence.pending_rw_writeback_sources);
             #[cfg(debug_assertions)]
             self.debug_assert_no_name_drain_in_slot_frame(&sources);
             // The sources this drain already wrote into one of THIS frame's
@@ -2895,6 +2905,7 @@ impl Interpreter {
                 // still-pending slot when a NESTED call drains first (`f($a)` whose
                 // body calls `g($b)` — g's drain must not lose f's `a` slot).
                 let baked_raw = self
+                    .coherence
                     .pending_rw_writeback_slots
                     .get(&source, self.call_frames.len())
                     .map(|(slot, owner_depth)| (slot as usize, owner_depth));
@@ -2924,7 +2935,8 @@ impl Interpreter {
                 };
                 if let Some(slot) = slot {
                     if baked_raw.is_some() {
-                        self.pending_rw_writeback_slots
+                        self.coherence
+                            .pending_rw_writeback_slots
                             .remove(&source, self.call_frames.len());
                     }
                     // A caller's rw parameter may already be the shared cell
@@ -2970,7 +2982,8 @@ impl Interpreter {
                     // binding. Retained, it stayed in the list for the life of the
                     // frame chain and every later call drained it again (#17331).
                     if !source.starts_with("__mutsu_bind_index_ref_") {
-                        self.pending_caller_var_writeback
+                        self.coherence
+                            .pending_caller_var_writeback
                             .insert(Symbol::intern(&source));
                     }
                 }
@@ -2989,7 +3002,8 @@ impl Interpreter {
         current: &crate::env::Env,
         is_local: &dyn Fn(&str) -> bool,
     ) -> Vec<(String, Value)> {
-        self.pending_runtime_name_writes
+        self.coherence
+            .pending_runtime_name_writes
             .iter()
             .filter(|name| !is_local(name))
             .filter_map(|name| {
@@ -3026,10 +3040,10 @@ impl Interpreter {
         restored_env: &mut crate::env::Env,
         callee_private: &dyn Fn(&str) -> bool,
     ) {
-        if self.pending_runtime_name_writes.is_empty() {
+        if self.coherence.pending_runtime_name_writes.is_empty() {
             return;
         }
-        for name in &self.pending_runtime_name_writes {
+        for name in &self.coherence.pending_runtime_name_writes {
             if callee_private(name) {
                 continue;
             }
@@ -3050,7 +3064,7 @@ impl Interpreter {
     /// [`Self::apply_pending_rw_writeback`] for why.
     #[inline]
     pub(super) fn apply_pending_caller_var_writeback(&mut self, code: &CompiledCode) {
-        if self.pending_caller_var_writeback.is_empty() {
+        if self.coherence.pending_caller_var_writeback.is_empty() {
             return;
         }
         self.apply_pending_caller_var_writeback_slow(code);
@@ -3109,10 +3123,11 @@ impl Interpreter {
         // `code.locals` can in principle outrun the frame's live slot region; only
         // slots that exist are writable, and a name past the end stays pending.
         let live = self.locals.len().min(code.locals.len());
-        if self.pending_caller_var_writeback.len() < live {
+        if self.coherence.pending_caller_var_writeback.len() < live {
             // The first slot bearing the name, if it is live: the same slot a
             // scan of `code.locals[..live]` finds first.
             let mut slots: Vec<usize> = self
+                .coherence
                 .pending_caller_var_writeback
                 .iter()
                 .filter_map(|&pending| {
@@ -3143,6 +3158,7 @@ impl Interpreter {
         // step in one: a source is applied at most once, at the first slot
         // bearing its name.
         let baked_owner = self
+            .coherence
             .pending_rw_writeback_slots
             .get(name.as_str(), self.call_frames.len())
             .map(|(slot, owner_depth)| (slot as usize, owner_depth));
@@ -3155,11 +3171,12 @@ impl Interpreter {
         let Some(sym) = code.local_sym(slot) else {
             return;
         };
-        if !self.pending_caller_var_writeback.remove(&sym) {
+        if !self.coherence.pending_caller_var_writeback.remove(&sym) {
             return;
         }
         if baked_owner.is_some() {
-            self.pending_rw_writeback_slots
+            self.coherence
+                .pending_rw_writeback_slots
                 .remove(name.as_str(), self.call_frames.len());
         }
         if !matches!(self.locals[slot].view(), ValueView::HashEntryRef { .. })
@@ -3171,8 +3188,10 @@ impl Interpreter {
         // slot has absorbed the value there is nothing left to carry across
         // further frame exits, and leaving the entry behind would keep
         // replaying a stale value upward.
-        if !self.pending_runtime_name_writes.is_empty() {
-            self.pending_runtime_name_writes.retain(|n| n != name);
+        if !self.coherence.pending_runtime_name_writes.is_empty() {
+            self.coherence
+                .pending_runtime_name_writes
+                .retain(|n| n != name);
         }
     }
 
@@ -3185,7 +3204,7 @@ impl Interpreter {
     /// so the slot stays coherent, and record the miss for a caller-var writeback
     /// when the owning slot lives further up the stack. No-op unless a block wrote.
     pub(super) fn drain_pending_local_updates_after_call(&mut self, code: &CompiledCode) {
-        if self.pending_local_updates.is_empty() {
+        if self.coherence.pending_local_updates.is_empty() {
             return;
         }
         // Only reconcile plain user variable names; internal/magic keys the block
@@ -3198,6 +3217,7 @@ impl Interpreter {
                     .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b':')
         };
         let written: std::collections::HashSet<String> = self
+            .coherence
             .pending_local_updates
             .iter()
             .map(|(n, _)| n.clone())
@@ -3212,7 +3232,7 @@ impl Interpreter {
             }
             self.record_caller_var_writeback(name);
         }
-        self.pending_local_updates.clear();
+        self.coherence.pending_local_updates.clear();
     }
 
     /// Slice F (multi-frame coherence): drain after a *cached fast-call* dispatch

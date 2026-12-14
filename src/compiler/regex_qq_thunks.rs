@@ -166,7 +166,7 @@ impl Compiler {
     pub(super) fn token_decl_qq_thunk_bodies(body: &[Stmt]) -> Vec<String> {
         body.iter()
             .find_map(|stmt| match stmt {
-                Stmt::Expr(Expr::Literal(v)) => Some(Self::regex_qq_thunk_bodies(v)),
+                Stmt::Expr(Expr::Literal(v)) => Some(Self::regex_qq_thunk_bodies(v.value())),
                 _ => None,
             })
             .unwrap_or_default()

@@ -224,7 +224,14 @@ impl Interpreter {
             // block's storage name either (`pop_lexical_class_scope`).
             self.save_lexical_type_binding_for_scope_exit(name);
             self.unsuppress_name(name);
-            self.register_lexical_class(name.to_string());
+            if shadows_package_subset {
+                // The spelling still names the package subset once the scope
+                // exits, so it must not be suppressed then: only the env
+                // binding goes (#21848).
+                self.register_lexical_binding_only(name);
+            } else {
+                self.register_lexical_class(name.to_string());
+            }
             // A `my subset` is reached through its storage name, which the
             // declaring scope binds its spelling to just below. It files the
             // bare key unless a package subset holds it: overwriting an outer

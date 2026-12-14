@@ -544,7 +544,7 @@ impl Interpreter {
             .locals
             .get(idx)
             .is_some_and(Value::is_bound_decont_holder)
-            || !self.pending_alias_bind_names.is_empty()
+            || !self.coherence.pending_alias_bind_names.is_empty()
             || self.slot_is_bind_pair_source(idx)
             || self.slot_has_sigilless_readonly_marker(code, idx)
             || code
@@ -894,6 +894,11 @@ impl Interpreter {
         if self.exec_set_local_bind_decl_fast(code, idx) {
             return Ok(());
         }
+        // And `my $x := $y` between two such slots (see
+        // `exec_set_local_bind_decl_var_fast`).
+        if self.exec_set_local_bind_decl_var_fast(code, idx) {
+            return Ok(());
+        }
         // A re-assignment to a tied container (`my %h is Foo; %h = ...`, Foo
         // `does Associative`/`Positional`) routes through the class's `STORE`,
         // preserving the tied instance, instead of overwriting the slot with a
@@ -906,35 +911,27 @@ impl Interpreter {
         {
             return Ok(());
         }
-        // Named-sub declaration boxing decision: a scalar local that a
-        // directly-nested *named sub* writes (`needs_cell_named_sub`) becomes a
-        // shared `ContainerRef` cell so the named sub's by-name env writes and the
-        // owner's slot reads alias one cell, carrying cross-call accumulation
-        // (`via(); via()`) through the cell instead of the `env_dirty` blanket
-        // reconcile (see docs/captured-outer-cell-sharing.md).
-        //
-        // Boxing and the blanket reconcile are MUTUALLY EXCLUSIVE coherence
-        // mechanisms — exactly one is active. Gating boxing on
-        // `blanket_reconcile_disabled()` keeps the DEFAULT (shipping) build
-        // byte-identical to before (reconcile carries coherence, no boxing), while
-        // the `MUTSU_NO_BLANKET_RECONCILE` build activates boxing. This is what lets
-        // the slice land safely: with the reconcile on, cell-sharing would
-        // propagate a captured-outer write that the reconcile happens to drop
-        // through some carriers (e.g. `lives-ok { ... }`), and that extra
-        // propagation surfaces unrelated latent bugs (a missing `&foo = &foo`
-        // self-reference type-check, etc.). Those are fixed as the surface is
-        // migrated; until then boxing is exercised only under the toggle, where the
-        // pins prove it carries the named-sub accumulation surface.
+        // Declaration-site boxing: a scalar local that some nested code needs
+        // as a shared `ContainerRef` cell from its declaration on becomes one
+        // here, so the owner's slot reads and the nested code's accesses alias
+        // one cell (docs/captured-outer-cell-sharing.md). The requests:
+        // - `needs_cell_named_sub`: a directly-nested named sub writes it, and
+        //   its by-name env writes carry cross-call accumulation (`via(); via()`)
+        //   through the cell;
+        // - `needs_cell_ref_capture_slots`: a `WrapVarRef` or a free `.VAR` in
+        //   nested code captures its container (ADR-0032 D2, ADR-0057 D1), or a
+        //   `.VAR` here reflects a slot a closure cell-ifies (ADR-21433 D1);
+        // - `needs_cell_captured_containers` and dynamic declarations.
         //
         // `vardecl_context` is consumed inside the inner handler, so snapshot it
-        // here. Gated on a non-empty `needs_cell_named_sub`, so ordinary code (e.g.
-        // `fib`) pays nothing. Such a captured local is `needs_env_sync`
-        // (non-simple), so the boxing must wrap BOTH the fast and slow inner paths
-        // — hence it lives here, not inside one branch. Deliberately keyed on
-        // `needs_cell_named_sub`, NOT the closure-driven `needs_cell_locals`:
-        // closures are boxed precisely at their creation op, so reusing that set
-        // here would over-box unrelated same-named locals (same-named `my` locals
-        // share one slot) and break e.g. `let`-restore in a sibling block.
+        // here. Gated on a non-empty request set, so ordinary code (e.g. `fib`)
+        // pays nothing. Such a captured local is `needs_env_sync` (non-simple),
+        // so the boxing must wrap BOTH the fast and slow inner paths — hence it
+        // lives here, not inside one branch. Deliberately NOT keyed on the
+        // closure-driven `needs_cell_locals`: closures are boxed at their
+        // creation op, and since same-named `my` locals of sibling blocks share
+        // one slot, boxing that whole set here would over-box unrelated locals
+        // and break e.g. `let`-restore in a sibling block.
         let box_decl = self.vardecl_context().get()
             && (!code.needs_cell_named_sub.is_empty()
                 || !code.needs_cell_ref_capture_slots.is_empty()
@@ -952,6 +949,11 @@ impl Interpreter {
         // itself explicitly right after this store. `vardecl_context` is
         // consumed inside the inner handler, so snapshot it here.
         let is_vardecl = self.vardecl_context().get();
+        // A `:=` declaration seats the SOURCE's container in the slot; boxing
+        // must not name that container after this alias (rakudo first-name-wins
+        // keeps the source's name, ADR-21433).
+        let decl_is_bind =
+            is_vardecl && (self.bind_context().get() || self.scalar_bind_context().get());
         // A `:=` declaration decides its own readonly state inside the inner
         // handler (an immutable bind marks it, a container bind aliases a
         // binding decided elsewhere), so only a plain `=` declaration is a
@@ -1033,6 +1035,11 @@ impl Interpreter {
                     code.needs_cell_named_sub.contains(sym)
                         || code.dynamic_declared_sym.contains(sym)
                 }) || code.needs_cell_ref_capture_slots.contains(&idx))
+                && !(decl_is_bind
+                    && self
+                        .locals
+                        .get(idx as usize)
+                        .is_some_and(Value::is_container_ref))
             {
                 self.box_decl_local_cell(code, idx as usize);
                 if decl_is_plain_store {
@@ -4148,7 +4155,8 @@ impl Interpreter {
                 // variable; record it so the call-site drain writes the env
                 // value through to the caller's local slot (without relying on
                 // the reverse pull).
-                self.pending_rw_writeback_sources
+                self.coherence
+                    .pending_rw_writeback_sources
                     .push(current_alias.clone());
             }
             let next_key = runtime::sigilless_alias_key(&current_alias);

@@ -441,7 +441,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
                     rest,
                     Expr::Call {
                         name: Symbol::intern("die"),
-                        args: vec![Expr::Literal(Value::str(
+                        args: vec![Expr::Literal(crate::ast::Literal::str(
                             "Precedence issue with ! and :exists, perhaps you meant :!exists?"
                                 .to_string(),
                         ))],
@@ -659,7 +659,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
             .or_else(|_| prefix_expr(rest));
         if let Ok((rest, expr)) = parsed_operand {
             let mut node = Expr::Binary {
-                left: Box::new(Expr::Literal(Value::int(0))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::int(0))),
                 op: TokenKind::DotDotCaret,
                 right: Box::new(expr.clone()),
                 form: crate::ast::BinaryForm::CaretPrefix,
@@ -1101,7 +1101,7 @@ fn postfix_expr_loop_from<'a>(
         {
             let target = Expr::Index {
                 target: Box::new(Expr::Var("/".to_string())),
-                index: Box::new(Expr::Literal(Value::str(name.clone()))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::str(name.clone()))),
                 is_positional: false,
                 spelling: Default::default(),
             };
@@ -1123,7 +1123,7 @@ fn postfix_expr_loop_from<'a>(
         {
             let target = Expr::Index {
                 target: Box::new(Expr::Var("/".to_string())),
-                index: Box::new(Expr::Literal(Value::int(position))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::int(position))),
                 is_positional: true,
                 spelling: Default::default(),
             };
@@ -1145,7 +1145,7 @@ fn postfix_expr_loop_from<'a>(
             expr = Expr::Binary {
                 left: Box::new(expr),
                 op: crate::token_kind::TokenKind::StarStar,
-                right: Box::new(Expr::Literal(Value::int(exp))),
+                right: Box::new(Expr::Literal(crate::ast::Literal::int(exp))),
                 form: Default::default(),
             };
             continue;
@@ -2103,7 +2103,7 @@ fn postfix_expr_loop_from<'a>(
                     // *whatever* slice (`@a[*]` → "whatever slice").
                     expr = Expr::Index {
                         target: Box::new(expr),
-                        index: Box::new(Expr::Literal(Value::WHATEVER)),
+                        index: Box::new(Expr::Literal(crate::ast::Literal::WHATEVER)),
                         is_positional: true,
                         spelling: Default::default(),
                     };
@@ -2245,13 +2245,19 @@ fn postfix_expr_loop_from<'a>(
             // `<...>` words (see the `.<...>` postfix above). A nested-angle
             // key (`%h<a<b>>`) is a single literal Str key as before.
             let index_expr = if nested_angle {
-                Expr::Literal(Value::str(content.to_string()))
+                Expr::Literal(crate::ast::Literal::str(content.to_string()))
             } else if keys.len() == 1 {
-                Expr::Literal(crate::parser::angle_word_value(keys[0]))
+                Expr::Literal(crate::ast::Literal::from(crate::parser::angle_word_value(
+                    keys[0],
+                )))
             } else {
                 Expr::ArrayLiteral(
                     keys.into_iter()
-                        .map(|k| Expr::Literal(crate::parser::angle_word_value(k)))
+                        .map(|k| {
+                            Expr::Literal(crate::ast::Literal::from(
+                                crate::parser::angle_word_value(k),
+                            ))
+                        })
                         .collect(),
                 )
             };
@@ -2474,7 +2480,7 @@ fn postfix_expr_loop_from<'a>(
                     // Keep as Index with Whatever so adverb processing works
                     expr = Expr::Index {
                         target: Box::new(expr),
-                        index: Box::new(Expr::Literal(Value::WHATEVER)),
+                        index: Box::new(Expr::Literal(crate::ast::Literal::WHATEVER)),
                         is_positional: false,
                         spelling: Default::default(),
                     };
@@ -2573,7 +2579,7 @@ fn postfix_expr_loop_from<'a>(
                     Expr::HyperOp {
                         op: "**".to_string(),
                         left: Box::new(expr),
-                        right: Box::new(Expr::Literal(Value::int(exp))),
+                        right: Box::new(Expr::Literal(crate::ast::Literal::int(exp))),
                         dwim_left: false,
                         dwim_right: true,
                     },
@@ -2804,11 +2810,17 @@ fn postfix_expr_loop_from<'a>(
                         // val()-allomorphic keys, matching the plain `<...>`
                         // subscript above.
                         let args = if keys.len() == 1 {
-                            vec![Expr::Literal(crate::parser::angle_word_value(keys[0]))]
+                            vec![Expr::Literal(crate::ast::Literal::from(
+                                crate::parser::angle_word_value(keys[0]),
+                            ))]
                         } else {
                             vec![Expr::ArrayLiteral(
                                 keys.into_iter()
-                                    .map(|k| Expr::Literal(crate::parser::angle_word_value(k)))
+                                    .map(|k| {
+                                        Expr::Literal(crate::ast::Literal::from(
+                                            crate::parser::angle_word_value(k),
+                                        ))
+                                    })
                                     .collect(),
                             )]
                         };
@@ -3307,7 +3319,7 @@ fn postfix_expr_loop_from<'a>(
                 Expr::Binary {
                     left: Box::new(expr),
                     op: crate::token_kind::TokenKind::StarStar,
-                    right: Box::new(Expr::Literal(Value::int(exp))),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::int(exp))),
                     form: Default::default(),
                 },
                 || crate::ast::spelled::Spelling::SuperscriptPower,

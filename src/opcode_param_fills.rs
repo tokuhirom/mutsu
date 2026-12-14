@@ -125,7 +125,9 @@ impl CompiledFunction {
     /// here: each call must get a fresh container.
     pub(crate) fn constant_default_value(default: &Expr) -> Option<Value> {
         match default {
-            Expr::Literal(v) if Self::is_immutable_scalar_literal(v) => Some(v.clone()),
+            Expr::Literal(v) if Self::is_immutable_scalar_literal(v.value()) => {
+                Some(crate::value::Value::from(v.clone()))
+            }
             Expr::Whatever | Expr::WhateverArg => Some(Value::WHATEVER),
             Expr::CaptureLiteral(items, _) if items.is_empty() => Some(Value::capture(
                 Vec::new(),
@@ -238,7 +240,7 @@ mod param_fill_tests {
     fn only_constant_shapes_get_a_fill() {
         // A literal default: the constant itself.
         let mut pd = param("$y");
-        pd.default = Some(Expr::Literal(Value::int(5)));
+        pd.default = Some(Expr::Literal(crate::ast::Literal::int(5)));
         assert_eq!(
             CompiledFunction::const_fill_for_param(&pd),
             Some(Value::int(5))
@@ -251,15 +253,15 @@ mod param_fill_tests {
 
         // `Nil` and a type object are constants too.
         let mut pd = param("$y");
-        pd.default = Some(Expr::Literal(Value::NIL));
+        pd.default = Some(Expr::Literal(crate::ast::Literal::NIL));
         assert_eq!(
             CompiledFunction::const_fill_for_param(&pd),
             Some(Value::NIL)
         );
         let mut pd = param("$y");
-        pd.default = Some(Expr::Literal(Value::package(
+        pd.default = Some(Expr::Literal(crate::ast::Literal::from(Value::package(
             crate::symbol::Symbol::intern("Any"),
-        )));
+        ))));
         assert!(CompiledFunction::const_fill_for_param(&pd).is_some());
 
         // `*` and an empty capture literal are constants as well.
@@ -293,18 +295,22 @@ mod param_fill_tests {
 
         // A container literal must be a FRESH container per call.
         let mut pd = param("$y");
-        pd.default = Some(Expr::Literal(Value::array(vec![Value::int(1)])));
+        pd.default = Some(Expr::Literal(crate::ast::Literal::from(Value::array(
+            vec![Value::int(1)],
+        ))));
         assert!(CompiledFunction::const_fill_for_param(&pd).is_none());
 
         // A `where` is enforced against the bound value by the general binder.
         let mut pd = param("$y");
-        pd.default = Some(Expr::Literal(Value::int(5)));
-        pd.where_constraint = Some(Box::new(Expr::Literal(Value::TRUE)));
+        pd.default = Some(Expr::Literal(crate::ast::Literal::int(5)));
+        pd.where_constraint = Some(Box::new(Expr::Literal(crate::ast::Literal::from(
+            Value::TRUE,
+        ))));
         assert!(CompiledFunction::const_fill_for_param(&pd).is_none());
 
         // A trait (`is copy`, `is rw`) changes what binding means.
         let mut pd = param("$y");
-        pd.default = Some(Expr::Literal(Value::int(5)));
+        pd.default = Some(Expr::Literal(crate::ast::Literal::int(5)));
         pd.traits = vec!["copy".to_string()];
         assert!(CompiledFunction::const_fill_for_param(&pd).is_none());
 
@@ -317,13 +323,13 @@ mod param_fill_tests {
         // routine on the general binder, which reports the mismatch.
         let mut pd = param("$y");
         pd.type_constraint = Some("Int".to_string());
-        pd.default = Some(Expr::Literal(Value::str("no".to_string())));
+        pd.default = Some(Expr::Literal(crate::ast::Literal::str("no".to_string())));
         assert!(CompiledFunction::const_fill_for_param(&pd).is_none());
 
         // ...and one that does satisfy it is admitted.
         let mut pd = param("$y");
         pd.type_constraint = Some("Int".to_string());
-        pd.default = Some(Expr::Literal(Value::int(5)));
+        pd.default = Some(Expr::Literal(crate::ast::Literal::int(5)));
         assert!(CompiledFunction::const_fill_for_param(&pd).is_some());
     }
 
@@ -341,7 +347,7 @@ mod param_fill_tests {
 
         let opt = |name: &str| {
             let mut pd = param(name);
-            pd.default = Some(Expr::Literal(Value::int(1)));
+            pd.default = Some(Expr::Literal(crate::ast::Literal::int(1)));
             pd
         };
         let nonconst = |name: &str| {

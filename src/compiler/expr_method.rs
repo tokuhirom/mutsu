@@ -269,6 +269,14 @@ impl Compiler {
             && matches!(target, Expr::Var(_))
         {
             self.register_container_ref_capture_if_free(&target_name);
+            // ADR-21433 D1: the own slot this `.VAR` reflects, so the slot is
+            // boxed at its declaration when a closure cell-ifies it anyway.
+            if Self::is_plain_lexical_name(&target_name)
+                && let Some(&slot) = self.local_map.get(target_name.as_str())
+                && !self.code.var_reflected_slots.contains(&slot)
+            {
+                self.code.var_reflected_slots.push(slot);
+            }
         }
         self.compile_expr(target);
         let arity = args.len() as u32;
@@ -840,9 +848,9 @@ impl Compiler {
         {
             let mut call_args = sub_args.clone();
             call_args.push(Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str_from("delete"))),
+                left: Box::new(Expr::Literal(crate::ast::Literal::str_from("delete"))),
                 op: crate::token_kind::TokenKind::FatArrow,
-                right: Box::new(Expr::Literal(Value::TRUE)),
+                right: Box::new(Expr::Literal(crate::ast::Literal::TRUE)),
                 form: Default::default(),
             });
             self.compile_expr(&Expr::Call {
@@ -886,12 +894,12 @@ impl Compiler {
             let call_args = vec![
                 (**idx_target).clone(),
                 (**idx_index).clone(),
-                Expr::Literal(Value::str(mode_str)),
-                Expr::Literal(Value::str(var_name)),
+                Expr::Literal(crate::ast::Literal::str(mode_str)),
+                Expr::Literal(crate::ast::Literal::str(var_name)),
                 Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::str_from("delete"))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str_from("delete"))),
                     op: crate::token_kind::TokenKind::FatArrow,
-                    right: Box::new(Expr::Literal(Value::TRUE)),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::TRUE)),
                     form: Default::default(),
                 },
             ];
@@ -966,6 +974,21 @@ impl Compiler {
                 self.code.emit(OpCode::Index {
                     is_positional: *is_positional,
                 });
+            }
+            // `S.AT-KEY(k)` on a sigilless binding (`\SELF`) holding a
+            // missing element's deferred token: the token itself is the
+            // receiver, so `AT-KEY` extends its path (`deferred_token_at_key`)
+            // instead of reading `Any` (Rakudo::Slippy::Semilist's recursive
+            // `SELF.AT-KEY(idx)` descent, #21875).
+            Expr::BareWord(bare)
+                if *name == crate::sym!("AT-KEY")
+                    && args.len() == 1
+                    && modifier.is_none()
+                    && self.sigilless_locals.contains(bare.as_str()) =>
+            {
+                if !self.emit_bind_chain_raw_target(target) {
+                    self.compile_expr(target);
+                }
             }
             _ => self.compile_expr(target),
         }
@@ -1240,7 +1263,7 @@ impl Compiler {
             let mutate = Expr::HyperOp {
                 op: op.to_string(),
                 left: Box::new(target.clone()),
-                right: Box::new(Expr::Literal(Value::int(1))),
+                right: Box::new(Expr::Literal(crate::ast::Literal::int(1))),
                 dwim_left: false,
                 dwim_right: true,
             };

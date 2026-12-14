@@ -432,6 +432,17 @@ impl RuntimeError {
     }
 
     /// Create a typed exception with just a message attribute.
+    /// Whether this is the "Method 'm' must be implemented by C because it
+    /// is required by roles: R." composition error (`X::Comp::AdHoc`, as
+    /// `resolve_class_stub_requirements` raises it for a role's stub method
+    /// that the composed class does not implement).
+    // Cost: O(m), m = message length.
+    pub(crate) fn is_role_stub_unimplemented(&self) -> bool {
+        self.message.starts_with("Method '")
+            && self.message.contains("' must be implemented by ")
+            && self.message.contains(" because it is required by roles: ")
+    }
+
     pub(crate) fn typed_msg(class_name: &str, message: impl Into<String>) -> Self {
         let message = message.into();
         let mut attrs = HashMap::new();

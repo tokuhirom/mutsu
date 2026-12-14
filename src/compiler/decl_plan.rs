@@ -37,6 +37,15 @@ impl Compiler {
         // literal folding in the unit's method bodies too (#9944).
         chunk_compiler.fold_ctx = std::sync::Arc::clone(&self.fold_ctx);
         chunk_compiler.fold_root = false;
+        // A constant visible at the declaration is known to its chunks, as it
+        // is to a sub body (`inherit_fold_ctx`): a hoisted registration runs
+        // a chunk before the mainline has stored the constant (#21992).
+        chunk_compiler.outer_constant_values = self
+            .outer_constant_values
+            .iter()
+            .chain(self.constant_values.iter())
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         chunk_compiler.is_routine = self.is_routine;
         chunk_compiler.lexically_in_routine = self.lexically_in_routine;
         chunk_compiler.in_closure_body = self.in_closure_body;
@@ -188,7 +197,9 @@ impl Compiler {
     /// already the value registration will use.
     pub(super) fn compile_decl_trait_arg(&self, expr: &Expr) -> crate::opcode::DeclTraitArg {
         match expr {
-            Expr::Literal(value) => crate::opcode::DeclTraitArg::Literal(value.clone()),
+            Expr::Literal(value) => {
+                crate::opcode::DeclTraitArg::Literal(crate::value::Value::from(value.clone()))
+            }
             _ => crate::opcode::DeclTraitArg::Compiled(self.compile_decl_expr_inner(expr, true)),
         }
     }
@@ -286,6 +297,14 @@ impl Compiler {
             && let Some(plan) = self.code.sub_decl_plans.last_mut()
         {
             plan.block_operator_set = Some(set);
+        }
+        // ADR-20766: a routine of a mainline block (`runtime/block_routine_shadow.rs`).
+        if self.is_mainline
+            && !self.in_lexical_scope
+            && self.hoist_level() > self.unit_root_scope + 1
+            && let Some(plan) = self.code.sub_decl_plans.last_mut()
+        {
+            plan.mainline_block = true;
         }
         idx
     }
@@ -415,7 +434,7 @@ impl Compiler {
         let body_plan =
             self.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes);
         self.class_body_our_code_vars = saved_our_code_vars;
-        self.code.add_class_decl_plan(
+        let plan_idx = self.code.add_class_decl_plan(
             stmt,
             name_expr.is_none() && self.decl_name_is_prequalified(),
             name_chunk,
@@ -427,7 +446,11 @@ impl Compiler {
             method_outer_lexical_slots,
             body_plan,
             pass,
-        )
+        );
+        if let Some(plan) = self.code.class_decl_plans.last_mut() {
+            plan.in_nested_scope = self.decl_scope_depth > 0;
+        }
+        plan_idx
     }
 
     /// Lower a class body into its ordered, typed op mirror (ADR-0019

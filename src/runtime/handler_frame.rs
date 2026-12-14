@@ -197,7 +197,7 @@ impl Interpreter {
                 // (`apply_pending_rw_writeback`) every call site runs: drop-on-miss
                 // for the same frame, plus retain-on-miss so a deeper raise site
                 // carries it up to the installing frame.
-                self.pending_rw_writeback_sources.push(name.clone());
+                self.coherence.pending_rw_writeback_sources.push(name.clone());
                 self.record_caller_var_writeback(name);
                 // The value must also survive each frame exit between the raise
                 // site and the installing frame (a callee whose argument is an
@@ -445,7 +445,7 @@ impl Interpreter {
     /// there (see [`Self::suspend_carrier_for_handler`]).
     // Cost: O(1).
     fn write_throw_env(&mut self, k: crate::symbol::Symbol, v: Value) {
-        if self.carrier_writes.is_some() {
+        if self.coherence.carrier_writes.is_some() {
             k.with_str(|name| self.note_caller_env_write(name));
         }
         self.env_mut().insert_sym(k, v);
@@ -462,7 +462,7 @@ impl Interpreter {
         &mut self,
         own_env: bool,
     ) -> Option<Option<std::collections::HashSet<String>>> {
-        own_env.then(|| self.carrier_writes.take())
+        own_env.then(|| self.coherence.carrier_writes.take())
     }
 
     // Cost: O(1).
@@ -471,7 +471,7 @@ impl Interpreter {
         saved: Option<Option<std::collections::HashSet<String>>>,
     ) {
         if let Some(log) = saved {
-            self.carrier_writes = log;
+            self.coherence.carrier_writes = log;
         }
     }
 }

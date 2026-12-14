@@ -43,7 +43,9 @@ impl Compiler {
         if self.code.ops.len() == start + 1
             && let OpCode::GetLocal(slot) = self.code.ops[start]
         {
-            let const_idx = self.code.add_constant(literal.clone());
+            let const_idx = self
+                .code
+                .add_constant(crate::value::Value::from(literal.clone()));
             let fused = OpCode::StrEqLocalConst {
                 slot,
                 const_idx,

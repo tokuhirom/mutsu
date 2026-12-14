@@ -92,6 +92,7 @@ mod runtime_var_bind_meta;
 pub(crate) mod runtime_var_default;
 pub(crate) mod runtime_var_meta;
 pub(crate) use runtime_var_meta::hash_key_type_of;
+mod var_reflection_identity;
 mod seq_helpers;
 mod sequence;
 mod sequence_chain;
@@ -116,11 +117,13 @@ mod sprintf_validate;
 mod str_ast;
 mod str_ast_check;
 mod package_meta_object;
-/// Address-space budget for user-code thread stacks (ADR-0123).
-pub(crate) mod stack_budget;
+/// Address-space budget for user-code thread stacks (ADR-0123); it lives below
+/// the runtime, next to `native_stack` (ADR-21905 slice 2).
+pub(crate) use crate::stack_budget;
 pub(crate) mod user_thread_limit;
 pub(crate) mod thread_sharing;
 pub(crate) mod topic_state;
 pub(crate) mod eval_state;
+pub(crate) mod trait_capture;
 pub(crate) mod type_state;
 mod type_state_memos;

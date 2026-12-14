@@ -797,9 +797,7 @@ impl Interpreter {
             return Ok(());
         }
         Self::metarole_render_failure(method, &target)?;
-        if method == "raku"
-            && crate::builtins::methods_0arg::raku_repr::raku_scalar_itemized(&target)
-        {
+        if super::vm_render_guards::renders_itemized_raku(method, &target) {
             let rendered = self
                 .raku_repr_with_dispatch(&target)
                 .unwrap_or_else(|| crate::builtins::methods_0arg::raku_repr::raku_value(&target));
@@ -854,9 +852,7 @@ impl Interpreter {
         // shadowing user class, a rebound name) unwraps to the plain value —
         // identical to an untagged compile.
         let mut args = if has_varref {
-            let native_pair_new = method == "new"
-                && matches!(target.view(), ValueView::Package(cn) if cn == crate::sym!("Pair"))
-                && !self.has_user_method("Pair", "new");
+            let native_pair_new = self.constructs_native_pair(method, &target);
             args.into_iter()
                 .map(|a| match a.view() {
                     ValueView::VarRef { name, value, .. } => {
@@ -998,6 +994,15 @@ impl Interpreter {
         let target = if Self::renders_receiver_elements(method) && Self::holds_nested_proxy(&target)
         {
             loan_env!(self, resolve_proxies_in_value(&target))?
+        } else {
+            target
+        };
+        // A Junction argument's autothreading is decided by the receiver's
+        // candidates: a Proxy receiver is FETCHed first, as on `CallMethod`.
+        let target = if args.iter().any(Value::is_junction_value)
+            && Self::proxy_receiver_fetches(&target, method)
+        {
+            self.auto_fetch_proxy(&target)?
         } else {
             target
         };
@@ -1264,30 +1269,14 @@ impl Interpreter {
         // a closure built from it captures up to its frame root
         // (`layered_capture`), and the callee chains its own frame over it
         // (#12882).
-        // Detect calls on undeclared type names: when a BareWord resolved to a Str
-        // (because the name wasn't a known type/class), and .new() is called on it,
-        // this means the user tried to instantiate a nonexistent class.
-        if method == "new"
-            && let ValueView::Str(s) = target.view()
-            && **s == target_name
-            && target_name
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_uppercase())
-            && !self.has_type(target_name)
-            && !Self::is_builtin_type(target_name)
-            && !self.has_class(target_name)
-        {
+        // `.new` on a bareword that named no type (it resolved to a `Str`):
+        // the program tried to instantiate a nonexistent class.
+        if let Some(err) = self.undeclared_type_new_error(method, &target, target_name) {
             crate::vm::vm_stats::record_dispatch_entry_intercept(
                 "callmethodmut",
                 "undeclared-type-new",
             );
-            let suggestions = self.suggest_type_names(target_name);
-            return Err(RuntimeError::undeclared_type_symbols(
-                target_name,
-                format!("Undeclared name:\n    {} used at line 1", target_name),
-                suggestions,
-            ));
+            return Err(err);
         }
 
         // A binding more than one thread can reach: `Array`'s rows write to its
@@ -1305,71 +1294,11 @@ impl Interpreter {
             }
         }
 
-        // A declaration of the program that takes the call from the built-in
-        // row goes to the interpreter's resolution: the one shadow query
-        // (ADR-11276 §2.3), as the `CallMethod` twin asks it. A quoted
-        // pseudo-method skips the native answer only when the class declares
-        // a method of that name: `$x."WHICH"()` on an `Int` is `Int|5`
-        // (#13055). A quoted `VAR` always skips.
-        let mut skip_native = (quoted && vm_receiver_classify::reflects_container(method))
-            || self.user_shadows_builtin(&target, method_sym, &args, quoted)?;
-        // A callback that binds `$_` rw writes back into the named array
-        // (`@a.map({ $_++ })`): the interpreter's rw-writeback dispatch must
-        // see the call, not the `Any` rows (ADR-11276 §9.60).
-        if !skip_native
-            && matches!(method, "map" | "grep" | "first")
-            && (target_name.starts_with('@') || target_name.starts_with('%'))
-        {
-            skip_native = true;
-        }
-        // A `role R is Hash` pun (a Mixin around its storage instance) whose
-        // role declares `method keys`/`elems`/...: the role's method wins over
-        // the native Hash one.
-        if !skip_native
-            && let inner = Self::hash_pun_inner(&target).unwrap_or_else(|| target.clone())
-            && let ValueView::Instance { class_name, .. } = inner.view()
-            && self
-                .registry()
-                .role_associative_base(class_name.as_str())
-                .is_some()
-            && self.has_user_method_including_role(class_name.as_str(), method)
-        {
-            skip_native = true;
-        }
-        if !skip_native
-            && method == "keys"
-            && target_name.starts_with('%')
-            && loan_env!(self, var_hash_key_constraint(target_name)).is_some()
-        {
-            skip_native = true;
-        }
-        if !skip_native
-            && crate::builtins::method_table::carried_state_owners_of(&target).is_some_and(
-                |owners| {
-                    // `Proc::Async`'s rows answer through the interpreter's owner
-                    // lookup (ADR-11276 §9.128); the cascades must not.
-                    owners.iter().any(|owner| {
-                        crate::builtins::method_table::owner_declares(owner, Symbol::intern(method))
-                    })
-                },
-            )
-        {
-            skip_native = true;
-        }
-        // `skip_pseudo_method_native` exists for exactly one purpose: a *quoted*
-        // MOP pseudo-method call (`$obj."WHAT"()`) must dispatch a user-defined
-        // method of that name instead of the reflection macro
-        // (`dispatch_method_by_name_1` consumes it). It is NOT a general
-        // "this receiver skips native dispatch" signal, so it must be gated the
-        // same way its `CallMethod` twin gates it (`vm_call_method_ops.rs`).
-        // Setting it for every `skip_native` leaked the flag into the *first*
-        // nested dispatch of the same method name: `my $r = any("5","6");
-        // $r.raku` set it to `"raku"` (junction receiver), so the junction
-        // renderer's first `"5".raku` bypassed the native repr and fell to the
-        // stringifying catch-all, printing `any(5, "6")`.
-        if quoted && skip_native && vm_receiver_classify::is_pseudo_method(method) {
-            self.dispatch.skip_pseudo_method_native = Some(method.to_string());
-        }
+        // Whether a call-site fact takes the call from the built-in rows: a
+        // shadowing declaration, a rw callback on a named array, a hash pun's
+        // role method, a typed-key hash, a carried-state owner (ADR-21132 D5).
+        let skip_native =
+            self.mut_call_skips_rows(target_name, &target, method_sym, &args, quoted)?;
         // .hyper/.race with named arguments (batch, degree): validated and
         // remembered for `.configuration` (ADR-11276 §9.137).
         if !skip_native && matches!(method, "hyper" | "race") && !args.is_empty() {
@@ -1619,7 +1548,9 @@ impl Interpreter {
                         // `BIND-POS` binds the element to the caller's variable
                         // (`self.BIND-POS($pos, $lval)`), so its row needs the
                         // call's argument sources, which a detached place has none of.
-                        let bound = if method == "BIND-POS" && modifier.is_none() {
+                        let bound = if crate::builtins::method_table::binds_argument_source(method)
+                            && modifier.is_none()
+                        {
                             let mut place = crate::builtins::method_table::ReceiverPlace::var_in(
                                 "", &storage, code,
                             )

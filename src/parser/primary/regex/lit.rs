@@ -75,7 +75,7 @@ fn static_regex_expr(value: Value, source: &str, origin: &str, declaration: bool
             value: value.with_regex_source_tree(tree.clone()),
             tree,
         },
-        None => Expr::Literal(value),
+        None => Expr::Literal(crate::ast::Literal::from(value)),
     }
 }
 
@@ -291,7 +291,9 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
                 return Ok((
                     rest,
-                    Expr::Literal(build_regex_with_adverbs(pattern, &adverbs)),
+                    Expr::Literal(crate::ast::Literal::from(build_regex_with_adverbs(
+                        pattern, &adverbs,
+                    ))),
                 ));
             }
             // Plain-Regex path: still fold in the compile-time inline modifiers
@@ -1046,7 +1048,10 @@ pub(in crate::parser::primary) fn version_lit(input: &str) -> PResult<'_, Expr> 
     {
         return Err(PError::expected("version number"));
     }
-    Ok((rest, Expr::Literal(Value::version_from_str(version))))
+    Ok((
+        rest,
+        Expr::Literal(crate::ast::Literal::from(Value::version_from_str(version))),
+    ))
 }
 
 /// Parse a topicalized method call: .say, .uc, .defined, etc.
@@ -1074,7 +1079,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
             Expr::Binary {
                 left: Box::new(Expr::Var("_".to_string())),
                 op: TokenKind::StarStar,
-                right: Box::new(Expr::Literal(Value::int(exp))),
+                right: Box::new(Expr::Literal(crate::ast::Literal::int(exp))),
                 form: Default::default(),
             },
         ));
@@ -1240,11 +1245,11 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
             {
                 let rest = &r2[end + 1..];
                 let index_expr = if keys.len() == 1 {
-                    Expr::Literal(Value::str(keys[0].to_string()))
+                    Expr::Literal(crate::ast::Literal::str(keys[0].to_string()))
                 } else {
                     Expr::ArrayLiteral(
                         keys.into_iter()
-                            .map(|k| Expr::Literal(Value::str(k.to_string())))
+                            .map(|k| Expr::Literal(crate::ast::Literal::str(k.to_string())))
                             .collect(),
                     )
                 };
@@ -1567,6 +1572,41 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
     // `$obj.method: ...`, including its trailing-comma and statement-modifier
     // rules (`.label: :for($id), $text, unless $hide;`, HTML::Component).
     let (r2, _) = ws(rest)?;
+    // `.fill :preserve` -- whitespace, then a colonpair: an adverb on the
+    // call (`.fill(:preserve)`), as on `$_.fill :preserve`, not the colon
+    // argument list (which read `preserve` as a bareword argument, Cairo).
+    if r2.len() < rest.len()
+        && r2.starts_with(':')
+        && !r2.starts_with("::")
+        && let Ok((after, first)) = crate::parser::primary::misc::colonpair_expr(r2)
+    {
+        let mut args = vec![first];
+        let mut r_inner = after;
+        loop {
+            let (r3, _) = ws(r_inner)?;
+            if r3.len() < r_inner.len()
+                && r3.starts_with(':')
+                && !r3.starts_with("::")
+                && let Ok((r4, arg)) = crate::parser::primary::misc::colonpair_expr(r3)
+            {
+                args.push(arg);
+                r_inner = r4;
+                continue;
+            }
+            break;
+        }
+        return Ok((
+            r_inner,
+            Expr::MethodCall {
+                target: Box::new(Expr::Var("_".to_string())),
+                name,
+                args,
+                modifier,
+                quoted: false,
+                sugar: true,
+            },
+        ));
+    }
     if r2.starts_with(':') && !r2.starts_with("::") {
         let (r_inner, args) =
             crate::parser::stmt::assign::parse_colon_args_with(r2, parse_colon_method_arg)?;

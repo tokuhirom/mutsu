@@ -129,11 +129,59 @@ impl Interpreter {
         for saved in saved_errors.into_iter().rev() {
             self.env_mut().end_phaser_error_var(saved);
         }
+        let saved_programs: Vec<Option<(Value, Value)>> = self
+            .control
+            .check_phaser_program_values
+            .drain(entry_regions.min(self.control.check_phaser_program_values.len())..)
+            .collect();
+        for saved in saved_programs.into_iter().rev() {
+            self.leave_compile_time_program(saved);
+        }
         if let Some(&mark) = self.control.check_phaser_catch_marks.get(entry_regions) {
             self.control.catch_handlers.truncate(mark);
             self.control
                 .check_phaser_catch_marks
                 .truncate(entry_regions);
+        }
+    }
+
+    /// A BEGIN/CHECK region (a phaser body, a `constant` initializer) of a
+    /// module unit runs at the module's compile time, and in rakudo a module
+    /// compiles in its precompilation process, whose `$*PROGRAM` is the
+    /// module's own file, whoever imports it (#21922). Bind both names to that
+    /// file and answer what they held, for [`Self::leave_compile_time_program`].
+    /// `None` outside a module unit. The mainline still runs under the
+    /// importer's names, as in rakudo.
+    // Cost: O(1) outside a module; one `IO::Path` construction in one.
+    pub(crate) fn enter_compile_time_program(&mut self) -> Option<(Value, Value)> {
+        if !crate::unit_source_text::active_unit_is_module() {
+            return None;
+        }
+        let file = crate::unit_source_file::current()?;
+        let file = file.resolve();
+        let path = std::path::absolute(&file)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| file.to_string());
+        let saved = (
+            self.env().get("*PROGRAM").cloned().unwrap_or(Value::NIL),
+            self.env()
+                .get("*PROGRAM-NAME")
+                .cloned()
+                .unwrap_or(Value::NIL),
+        );
+        let io_path = self.make_io_path_instance(&path);
+        self.env_mut().insert("*PROGRAM".to_string(), io_path);
+        self.env_mut()
+            .insert("*PROGRAM-NAME".to_string(), Value::str(path));
+        Some(saved)
+    }
+
+    /// Put back what [`Self::enter_compile_time_program`] replaced.
+    // Cost: O(1).
+    pub(crate) fn leave_compile_time_program(&mut self, saved: Option<(Value, Value)>) {
+        if let Some((program, name)) = saved {
+            self.env_mut().insert("*PROGRAM".to_string(), program);
+            self.env_mut().insert("*PROGRAM-NAME".to_string(), name);
         }
     }
 
@@ -580,7 +628,8 @@ impl Interpreter {
         // mistaken for that loop's own per-iteration binding.
         let saved_active_loop_param_names = self.topic_state.active_loop_param_names.push_frame();
         let saved_outer_scope_locals = std::mem::take(&mut self.outer_scope_locals);
-        let saved_pending_alias_bind_names = std::mem::take(&mut self.pending_alias_bind_names);
+        let saved_pending_alias_bind_names =
+            std::mem::take(&mut self.coherence.pending_alias_bind_names);
         let saved_in_smartmatch_rhs = self.topic_state.in_smartmatch_rhs;
         let saved_transliterate = self.topic_state.transliterate_in_smartmatch;
         let saved_substitution = self.topic_state.substitution_in_smartmatch;
@@ -687,7 +736,7 @@ impl Interpreter {
             .active_loop_param_names
             .pop_frame(saved_active_loop_param_names);
         self.outer_scope_locals = saved_outer_scope_locals;
-        self.pending_alias_bind_names = saved_pending_alias_bind_names;
+        self.coherence.pending_alias_bind_names = saved_pending_alias_bind_names;
         self.topic_state.in_smartmatch_rhs = saved_in_smartmatch_rhs;
         self.topic_state.transliterate_in_smartmatch = saved_transliterate;
         self.topic_state.substitution_in_smartmatch = saved_substitution;

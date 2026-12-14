@@ -25,6 +25,7 @@ pub(crate) fn register_loaded_unit_facts(module: &str, import_tags: Option<&[Str
         return;
     };
     apply_loaded_exports(facts.exports);
+    record_loaded_vars(module, &facts.table_vars, &facts.hook_vars);
     // The types the loaded unit made visible (ADR-17558 plan A.3).
     for name in &facts.types {
         super::register_imported_type(name);
@@ -38,6 +39,50 @@ pub(crate) fn register_loaded_unit_facts(module: &str, import_tags: Option<&[Str
             "SUPERSEDE" => super::register_scoped_supersede_keyword(module, keyword),
             _ => {}
         }
+    }
+}
+
+/// Add to the scan's record of the variables and constants `module` exports
+/// (`exported_vars`) what its loaded unit lists that the scan missed: its
+/// export table's entries `table` (export key, tags), a stash export or a
+/// constant under a computed name, and the literal keys `hook` of the map
+/// its `sub EXPORT` returned for this `use` (ADR-17558 §7.28). A module
+/// whose export set the scan could not know (`None`) gets the loaded list
+/// when it lists anything.
+/// The scan's own entries stay: they know the package a variable is declared
+/// in, and the values of an exported enum, which the table does not list.
+// Cost: O((t + h) * s), t = table entries, h = hook keys, s = scanned entries.
+fn record_loaded_vars(module: &str, table: &[(String, Vec<String>)], hook: &[String]) {
+    use super::exported_vars::{self, ExportedVar};
+    let mut vars: Vec<ExportedVar> = exported_vars::scanned_exported_vars(module)
+        .map(|vars| vars.to_vec())
+        .unwrap_or_default();
+    let before = vars.len();
+    let mut keys: std::collections::HashSet<String> =
+        vars.iter().map(ExportedVar::export_key).collect();
+    for (key, tags) in table {
+        if !keys.insert(key.clone()) {
+            continue;
+        }
+        let (name, term) = match crate::term_names::term_spelling(key) {
+            Some(spelled) => (spelled.to_string(), true),
+            None => (key.clone(), false),
+        };
+        vars.push(ExportedVar {
+            name,
+            package: module.to_string(),
+            tags: tags.clone(),
+            term,
+            hook: false,
+        });
+    }
+    for var in exported_vars::hook_vars(module, hook).iter() {
+        if keys.insert(var.export_key()) {
+            vars.push(var.clone());
+        }
+    }
+    if vars.len() != before {
+        exported_vars::record(module, Some(vars.into()));
     }
 }
 

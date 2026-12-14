@@ -109,7 +109,7 @@ impl Compiler {
                 let lookup = Expr::MethodCall {
                     target: Box::new(Expr::Var("?CLASS".to_string())),
                     name: crate::symbol::Symbol::intern("lookup"),
-                    args: vec![Expr::Literal(Value::str(name.resolve()))],
+                    args: vec![Expr::Literal(crate::ast::Literal::str(name.resolve()))],
                     modifier: Some('^'),
                     quoted: false,
                     sugar: false,
@@ -222,12 +222,9 @@ impl Compiler {
                     }
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
                 }
-                let restore_outer_topic = body.first().is_some_and(|stmt| match stmt {
-                    Stmt::SyntheticBlock(stmts) | Stmt::BindGroup(stmts) => stmts.iter().any(|stmt| {
-                        matches!(stmt, Stmt::VarDecl { marks, .. } if marks.restore_pointy_given_topic)
-                    }),
-                    _ => false,
-                });
+                let restore_outer_topic = body
+                    .first()
+                    .is_some_and(crate::ast::var_marks::restores_pointy_given_topic);
                 // ADR-19613, as the statement `Given` arm. Only a bare
                 // variable topic is writable; anything else is read-only, and
                 // a bare `$_` argument in the body is passed as a value.
@@ -1461,7 +1458,13 @@ impl Compiler {
                 self.compile_expr(&Expr::ArrayLiteral(values));
             }
             // The other sequences: the typed bind groups took their arms above.
-            Stmt::SyntheticBlock(inner) | Stmt::WillGroup(inner) => {
+            Stmt::SyntheticBlock(inner)
+            | Stmt::WillGroup(inner)
+            | Stmt::MethodAssignGroup(inner)
+            | Stmt::LoopCondDeclGroup(inner)
+            | Stmt::AttributeDeclGroup(inner)
+            | Stmt::DeclCompoundGroup(inner)
+            | Stmt::PackageHeaderGroup(inner) => {
                 // Synthesized by a compile site, not written as braces, so it
                 // opens no scope a save could resolve at.
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);

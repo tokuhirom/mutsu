@@ -76,7 +76,7 @@ pub(crate) fn implicit_decl(name: String) -> Stmt {
         marks: Default::default(),
         anonymous: true,
         name,
-        expr: Expr::Literal(initial),
+        expr: Expr::Literal(crate::ast::Literal::from(initial)),
         type_constraint: None,
         is_state: true,
         is_our: false,

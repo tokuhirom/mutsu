@@ -26,6 +26,7 @@ impl Encode for CompiledCode {
             handler_snapshot: _,
             // A compile-time scratch list, consumed by `compute_upvalues`.
             upvalue_index_candidates: _,
+            var_reflected_slots: _,
             stmt_pool,
             sub_decl_plans,
             class_decl_plans,
@@ -121,6 +122,7 @@ impl Encode for CompiledCode {
             free_var_call_arg_syms,
             named_sub_captures,
             lexical_routines,
+            block_lexical_routines,
             amp_shadowed_calls,
             routine_shadowed_calls,
             lexsub_refs,
@@ -152,6 +154,7 @@ impl Encode for CompiledCode {
             captures_own_declaration,
             outer_code_var_names,
             eval_scope_names,
+            eval_routine_scoped_names,
             unscoped_amp_reads,
             bound_amp_reads,
             needs_cell_free_vars,
@@ -323,6 +326,7 @@ impl Encode for CompiledCode {
         free_var_call_arg_syms.encode(encoder)?;
         named_sub_captures.encode(encoder)?;
         lexical_routines.encode(encoder)?;
+        block_lexical_routines.encode(encoder)?;
         amp_shadowed_calls.encode(encoder)?;
         routine_shadowed_calls.encode(encoder)?;
         lexsub_refs.encode(encoder)?;
@@ -354,6 +358,7 @@ impl Encode for CompiledCode {
         captures_own_declaration.encode(encoder)?;
         encode_string_set(outer_code_var_names, encoder)?;
         encode_string_set(eval_scope_names, encoder)?;
+        eval_routine_scoped_names.encode(encoder)?;
         unscoped_amp_reads.encode(encoder)?;
         bound_amp_reads.encode(encoder)?;
         needs_cell_free_vars.encode(encoder)?;
@@ -502,11 +507,13 @@ impl Decode<DecodeCtx> for CompiledCode {
             free_var_call_arg_syms: Decode::decode(decoder)?,
             named_sub_captures: Decode::decode(decoder)?,
             lexical_routines: Decode::decode(decoder)?,
+            block_lexical_routines: Decode::decode(decoder)?,
             amp_shadowed_calls: Decode::decode(decoder)?,
             routine_shadowed_calls: Decode::decode(decoder)?,
             lexsub_refs: Decode::decode(decoder)?,
             code_var_upvalue_reads: Decode::decode(decoder)?,
             upvalue_index_candidates: Vec::new(),
+            var_reflected_slots: Vec::new(),
             lexical_subtree: Decode::decode(decoder)?,
             closures_name_inner_routines: Decode::decode(decoder)?,
             nested_routine_free_reads: Decode::decode(decoder)?,
@@ -534,6 +541,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             captures_own_declaration: Decode::decode(decoder)?,
             outer_code_var_names: decode_set(decoder)?,
             eval_scope_names: decode_set(decoder)?,
+            eval_routine_scoped_names: Decode::decode(decoder)?,
             unscoped_amp_reads: Decode::decode(decoder)?,
             bound_amp_reads: Decode::decode(decoder)?,
             needs_cell_free_vars: Decode::decode(decoder)?,

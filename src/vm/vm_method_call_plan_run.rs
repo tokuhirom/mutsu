@@ -18,6 +18,38 @@ impl Interpreter {
         plan: &MethodCallPlan,
         args: Vec<Value>,
     ) -> Result<(), RuntimeError> {
+        match self.replay_method_call_plan(
+            Some((code, target_name)),
+            target,
+            method_sym,
+            plan,
+            args,
+        ) {
+            PlanReplay::Done(result) => {
+                self.stack.push(result?);
+                Ok(())
+            }
+            PlanReplay::Declined(target, args) => {
+                self.run_plain_method_lane(code, target_name, target, method_sym, args)
+            }
+        }
+    }
+
+    /// The body of [`Self::run_method_call_plan`] without a call site:
+    /// `site` is the calling chunk and the receiver's variable name when the
+    /// call has one (a raw-invocant arrival is armed only then). A per-call
+    /// check the replay cannot serve hands the call back untouched
+    /// ([`PlanReplay::Declined`]), for the caller's own full path. Shared by
+    /// the plain lane and a Method-object call (ADR-12875 D5).
+    // Cost: O(1) beyond the method body and its binding.
+    pub(crate) fn replay_method_call_plan(
+        &mut self,
+        site: Option<(&CompiledCode, &str)>,
+        target: Value,
+        method_sym: Symbol,
+        plan: &MethodCallPlan,
+        args: Vec<Value>,
+    ) -> PlanReplay {
         // An instance, or a planned class's type object (no attribute cell).
         let (class_sym, attrs_cell, target_id) = match target.view() {
             ValueView::Instance {
@@ -36,7 +68,7 @@ impl Interpreter {
             .is_some_and(|cell| CallAttrs::Cell(cell).has_alias_meta())
             || (plan.private && !self.can_fast_dispatch_private_method_vm(plan.owner.as_str()))
         {
-            return self.run_plain_method_lane(code, target_name, target, method_sym, args);
+            return PlanReplay::Declined(target, args);
         }
         // The per-call half of the gate for a container parameter: an
         // argument this replay cannot bind on the fast binder (a source the
@@ -50,7 +82,7 @@ impl Interpreter {
         let mut args = args;
         if plan.container_params {
             if !self.method_container_args_light(def, cc, &args) {
-                return self.run_plain_method_lane(code, target_name, target, method_sym, args);
+                return PlanReplay::Declined(target, args);
             }
             // While the caller's frame is still current, as the tail does.
             self.promote_method_container_args(def, &mut args);
@@ -59,7 +91,7 @@ impl Interpreter {
         // container parameters above; promoted below, once the deferral
         // frame has recorded the arguments as they arrived.
         if plan.named_slurpy && !self.method_named_slurpy_args_light(def, &args) {
-            return self.run_plain_method_lane(code, target_name, target, method_sym, args);
+            return PlanReplay::Declined(target, args);
         }
         // A method kernel answers a closed-arithmetic slot body without a
         // frame; a bail leaves everything as it was for the frame below.
@@ -71,13 +103,14 @@ impl Interpreter {
         {
             self.discard_pending_call_arg_sources();
             self.pending_skip_constraint_recheck = false;
-            self.pending_rw_writeback_sources.clear();
-            self.stack.push(value);
-            return Ok(());
+            self.coherence.pending_rw_writeback_sources.clear();
+            return PlanReplay::Done(Ok(value));
         }
         self.dispatch.method_dispatch_pure = false;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "user");
-        let armed = self.arm_raw_invocant_arrival(code, target_name, &target, method_sym, &args);
+        let armed = site.is_some_and(|(code, target_name)| {
+            self.arm_raw_invocant_arrival(code, target_name, &target, method_sym, &args)
+        });
         let owner = plan.owner;
         let pushed_dispatch = loan_env!(
             self,
@@ -93,7 +126,7 @@ impl Interpreter {
             Ok(pushed) => pushed,
             Err(e) => {
                 self.disarm_raw_invocant_arrival(armed);
-                return Err(e);
+                return PlanReplay::Done(Err(e));
             }
         };
         // While the caller's frame is still current (`vm_method_named_slurpy`).
@@ -104,7 +137,7 @@ impl Interpreter {
         // `call_compiled_method_in_unit`'s entry, which clears the rw
         // writeback list this call's site drains.
         self.pending_skip_constraint_recheck = false;
-        self.pending_rw_writeback_sources.clear();
+        self.coherence.pending_rw_writeback_sources.clear();
         let empty_fns = CompiledFns::default();
         let fns_ref = def.compiled_fns.as_deref().unwrap_or(&empty_fns);
         let method_result = if plan.lean && self.lean_args_ok(def, &args) {
@@ -168,7 +201,15 @@ impl Interpreter {
         {
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "notfound");
         }
-        self.stack.push(result?);
-        Ok(())
+        PlanReplay::Done(result)
     }
+}
+
+/// What [`Interpreter::replay_method_call_plan`] did with a call.
+pub(crate) enum PlanReplay {
+    /// The plan ran the call; its result.
+    Done(Result<Value, RuntimeError>),
+    /// A per-call check declined: the receiver and arguments, unchanged, for
+    /// the caller's full path.
+    Declined(Value, Vec<Value>),
 }

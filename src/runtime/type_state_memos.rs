@@ -24,3 +24,9 @@ pub(crate) struct PredictiveSeqIter {
     pub(crate) life: crate::value::seq_body::SeqLife,
     pub(crate) iterator: Value,
 }
+
+/// The candidate resolutions made while one parametric role is mixed into a
+/// value (see `TypeState::role_mixin_resolutions`): base role name, the
+/// argument values (compared by identity) and what they resolved to.
+pub(crate) type RoleMixinResolutions =
+    Vec<(String, Vec<Value>, super::registration_class::ResolvedRoleCandidate)>;

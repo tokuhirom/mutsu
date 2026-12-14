@@ -21,10 +21,12 @@
 //!   or a parameterization (a parameterized role's pun class, a registered
 //!   class of its own, is admitted), and is not a subset (whose `where` reads
 //!   the value) or an enum;
-//! - at this point of the program the name is not re-bound: no type capture
-//!   or package alias resolves it (`try_resolved_type_capture_name`), and
-//!   the name is bound in scope to nothing but that very type object
-//!   (`type_name_binding`; a constant or term of the name shadows it).
+//! - where an answer is first computed and stored, the name is not re-bound:
+//!   no type capture or package alias resolves it
+//!   (`try_resolved_type_capture_name`), and the name is bound in scope to
+//!   nothing but that very type object (`type_name_binding`; a constant or
+//!   term of the name shadows it). A later hit asks no scope lookup: the
+//!   caller holds the type object, evaluated where the program wrote it.
 //!
 //! A built-in scalar (`Str`, `Int`, `Bool`, ...) checked against a nominal
 //! type is remembered the same way, keyed by its built-in type: a plain scalar
@@ -40,71 +42,50 @@ use super::super::*;
 
 pub(crate) use crate::runtime::resolution_caches::MemoCheck;
 
-/// How a type check's caller named the type.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TypeOperand {
-    /// A name written where a type goes, resolved in the current scope.
-    Name,
-    /// A type object the caller already holds.
-    Object,
-}
-
 impl Interpreter {
-    /// Whether `left` matches the type object named `type_name`
-    /// (`left ~~ type_name`). See [`Self::type_object_accepts_uncached`] for
+    /// Whether `left` matches the type object `type_name` (`left ~~ T`,
+    /// `nqp::istype($x, T)`). See [`Self::type_object_accepts_uncached`] for
     /// the rules; this front answers a repeat check of a user-class instance
     /// or a built-in scalar against a nominal type from the memo described in
     /// the module docs.
-    // Cost: O(1) expected on a memo hit (two hash probes and a scope lookup
-    // of the name); a miss is the O(d) check, d = MRO length.
-    pub(crate) fn type_object_accepts(&mut self, left: &Value, type_name: Symbol) -> bool {
-        self.type_object_accepts_as(left, type_name, TypeOperand::Name)
-    }
-
-    /// [`Self::type_object_accepts`] for a caller that holds the type OBJECT
-    /// (`nqp::istype($x, Failure)`, whose operand was resolved when it was
-    /// evaluated), not a name written where a type goes. A memo hit then
-    /// needs no scope lookup of the name: a constant or term that shadows it
-    /// here would have been the operand instead of the type object.
-    // Cost: O(1) expected on a memo hit (two hash probes); a miss is the full
-    // check, as for [`Self::type_object_accepts`].
+    ///
+    /// The caller holds the type OBJECT: its operand was evaluated where it
+    /// was written, so a constant or term that shadows the name there would
+    /// have been the operand instead, and a lexical type is named by its
+    /// storage key. A memo hit therefore needs no scope lookup of the name
+    /// (a smartmatch asked one per hit, ~2k instructions, until #21074).
+    // Cost: O(1) expected on a memo hit (two hash probes); a miss is the
+    // O(d) check, d = MRO length.
     pub(crate) fn type_object_accepts_resolved(&mut self, left: &Value, type_name: Symbol) -> bool {
-        self.type_object_accepts_as(left, type_name, TypeOperand::Object)
-    }
-
-    fn type_object_accepts_as(
-        &mut self,
-        left: &Value,
-        type_name: Symbol,
-        operand: TypeOperand,
-    ) -> bool {
         if let Some(kind) =
             Self::builtin_scalar_kind(left).or_else(|| Self::builtin_container_kind(left))
         {
-            return self.scalar_type_object_accepts(left, kind, type_name, operand);
+            return self.scalar_type_object_accepts(left, kind, type_name);
         }
-        let Some(class) = self.instance_nominal_memo_key(left, type_name, false) else {
+        let Some(class) = self.memo_receiver_key(left) else {
             return self.type_object_accepts_uncached(left, type_name);
         };
-        self.memoized_instance_type_check((class, type_name, MemoCheck::Accepts), |vm| {
+        let key = (class, type_name, MemoCheck::Accepts);
+        if let Some(hit) = self.remembered_type_check(&key) {
+            return hit;
+        }
+        if !self.nominal_memo_type_admitted(type_name, false) {
+            return self.type_object_accepts_uncached(left, type_name);
+        }
+        self.memoized_instance_type_check(key, |vm| {
             vm.type_object_accepts_uncached(left, type_name)
         })
     }
 
-    /// [`Self::type_object_accepts`] for a built-in scalar of type `kind`
-    /// (#17876). A key in the memo was admitted under the current registry
-    /// generation, and admission reads only the registry and the static core
-    /// tables, so a hit re-asks only the scope-dependent half: whether the
-    /// name still means its own type here.
-    // Cost: O(1) expected on a hit (one memo probe, one capture lookup and one
-    // scope lookup of the name); a miss is the full check.
-    fn scalar_type_object_accepts(
-        &mut self,
-        left: &Value,
-        kind: Symbol,
-        type_name: Symbol,
-        operand: TypeOperand,
-    ) -> bool {
+    /// [`Self::type_object_accepts_resolved`] for a built-in scalar of type
+    /// `kind` (#17876). A key in the memo was admitted under the current
+    /// registry generation, and admission reads only the registry and the
+    /// static core tables. A miss also requires the name to mean its own
+    /// type where the answer is computed, as the instance memo's admission
+    /// does.
+    // Cost: O(1) expected on a hit (one memo probe); a miss is the full check
+    // plus one capture lookup and one scope lookup of the name.
+    fn scalar_type_object_accepts(&mut self, left: &Value, kind: Symbol, type_name: Symbol) -> bool {
         let ty = type_name.as_str();
         let base = ty.strip_suffix(":D").unwrap_or(ty);
         if !Self::scalar_memo_name_shape(base) {
@@ -113,19 +94,10 @@ impl Interpreter {
         // A user class may be named like a built-in (`class Str`), so a
         // scalar's answer lives under its own check kind.
         let key = (kind, type_name, MemoCheck::ScalarAccepts);
-        let admitted = match self.remembered_type_check(&key) {
-            Some(hit) => {
-                // Only a hit skips the scope lookup for a type object: what a
-                // miss stores is shared with by-name callers, so admission
-                // still requires the name to mean its own type here.
-                if operand == TypeOperand::Object || self.type_name_names_itself(base) {
-                    return hit;
-                }
-                false
-            }
-            None => self.scalar_memo_type_admissible(base) && self.type_name_names_itself(base),
-        };
-        if !admitted {
+        if let Some(hit) = self.remembered_type_check(&key) {
+            return hit;
+        }
+        if !(self.scalar_memo_type_admissible(base) && self.type_name_names_itself(base)) {
             return self.type_object_accepts_uncached(left, type_name);
         }
         self.memoized_instance_type_check(key, |vm| {
@@ -147,7 +119,8 @@ impl Interpreter {
     /// return or assignment type check), or `None` when the answer may depend
     /// on more than the instance's class and the type. A `:D` smiley is
     /// admitted: an instance is always definite.
-    // Cost: as [`Self::instance_nominal_memo_key`], plus one intern.
+    // Cost: O(1) expected: the receiver key, one intern, one admission-table
+    // probe and one scope lookup of the name.
     pub(crate) fn type_matches_memo_key(
         &mut self,
         value: &Value,
@@ -270,28 +243,12 @@ impl Interpreter {
         answer
     }
 
-    /// The instance's class when `left` checked against the nominal type
-    /// `ty` can be memoized (see the module docs), else `None`. With
-    /// `allow_definite`, a `:D` smiley is admitted.
-    // Cost: O(1) expected: the receiver key, one admission-table probe and
-    // one scope lookup of the name.
-    fn instance_nominal_memo_key(
-        &mut self,
-        left: &Value,
-        ty: Symbol,
-        allow_definite: bool,
-    ) -> Option<Symbol> {
-        let class_name = self.memo_receiver_key(left)?;
-        self.nominal_memo_type_admitted(ty, allow_definite)
-            .then_some(class_name)
-    }
-
     /// Whether the type spelled `ty` may key the memo here: its
     /// registry-and-core-tables half from the admission table
     /// (`nominal_memo_admission.rs`), then whether the name means its own
     /// type in the running scope.
     // Cost: O(1) expected: one admission-table probe and one scope lookup.
-    fn nominal_memo_type_admitted(&mut self, ty: Symbol, allow_definite: bool) -> bool {
+    pub(super) fn nominal_memo_type_admitted(&mut self, ty: Symbol, allow_definite: bool) -> bool {
         use super::nominal_memo_admission::NominalAdmission;
         let (admission, base_sym) = self.nominal_type_admission(ty, allow_definite);
         if admission == NominalAdmission::Refused {
@@ -441,74 +398,6 @@ impl Interpreter {
     // Cost: O(1).
     pub(crate) fn builtin_scalar_kind(left: &Value) -> Option<Symbol> {
         left.builtin_scalar_type()
-    }
-
-    /// The built-in type of a plain `List`, `Array` or `Hash` receiver, whose
-    /// nominal type checks the scalar memo may answer exactly as it answers a
-    /// plain scalar's, else `None`. Such a container's class and roles are
-    /// fixed by its built-in type: what it holds plays no part in a nominal
-    /// check. JSON::Fast's `jsonify` asks ~14 `nqp::istype` of every value,
-    /// and each one on a Hash or Array took the full check (~19k
-    /// instructions).
-    ///
-    /// An itemized container (`$[...]`, a Hash or Array held in a hash or
-    /// array element, which is what `jsonify` mostly sees) keys apart from
-    /// a bare one: it also answers `Scalar`. Anything that carries a type of
-    /// its own is left out: a shaped, lazy or native array, an nqp
-    /// typed list, a typed or defaulted element or key, a declared type (a
-    /// `Map`, an `is`-declared container), an object hash, a bound slice or
-    /// row view.
-    ///
-    /// A container's descriptor name (`.VAR.name`, which a `my %doc`
-    /// declaration stamps as `"%doc"`) is only reflected by `.VAR.name` and
-    /// error messages; no type check reads it, so a named container keys
-    /// like an unnamed one. `to-json(%doc)` hands `jsonify` the declared
-    /// hash itself, and refusing it cost ~19k instructions per check.
-    // Cost: O(1).
-    pub(crate) fn builtin_container_kind(left: &Value) -> Option<Symbol> {
-        // A raw collection or an `IterationBuffer` view decodes as a list but
-        // is no `List`: it smartmatches its own type only (ADR-12700).
-        if left.is_iteration_buffer_view() || left.is_vm_collection() {
-            return None;
-        }
-        match left.view() {
-            ValueView::Array(data, kind) => {
-                use crate::value::ArrayKind;
-                let plain = matches!(
-                    kind,
-                    ArrayKind::List | ArrayKind::Array | ArrayKind::ItemList | ArrayKind::ItemArray
-                ) && data.value_type.is_none()
-                    && data.key_type.is_none()
-                    && data.declared_type.is_none()
-                    && data.default.is_none()
-                    && data.shape.is_none()
-                    && data.native_storage_address().is_none()
-                    && matches!(data.nqp_elem, crate::value::NqpElemKind::Object)
-                    && !data.bound_slice
-                    && !data.row_view;
-                // An itemized container is also a `Scalar` to a type check,
-                // so it keys apart from the bare one.
-                plain.then(|| match kind {
-                    ArrayKind::Array => crate::sym!("Array"),
-                    ArrayKind::ItemArray => crate::sym!("\u{0}item:Array"),
-                    ArrayKind::ItemList => crate::sym!("\u{0}item:List"),
-                    _ => crate::sym!("List"),
-                })
-            }
-            ValueView::Hash(data) => (data.value_type.is_none()
-                && data.key_type.is_none()
-                && data.declared_type.is_none()
-                && data.original_keys.is_none()
-                && data.default.is_none())
-            .then(|| {
-                if left.hash_is_itemized() {
-                    crate::sym!("\u{0}item:Hash")
-                } else {
-                    crate::sym!("Hash")
-                }
-            }),
-            _ => None,
-        }
     }
 
     /// Whether the spelling `base` (a type name with any `:D` removed) can

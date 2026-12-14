@@ -45,7 +45,9 @@ impl Interpreter {
                 "__mutsu_push_through_accessor expects instance, attr_name, method, and values",
             ));
         }
-        let target = args[0].clone();
+        // A target that is itself a method call's result (`@k.tail` of
+        // `push @k.tail.types, $x`) can arrive in its element container.
+        let target = args[0].deref_container();
         let attr_name = args[1].to_string_value();
         let method = args[2].to_string_value();
         let push_args: Vec<Value> = args[3..].to_vec();
@@ -650,6 +652,10 @@ impl Interpreter {
         if matches!(indices.first().map(Value::view), Some(ValueView::Whatever))
             || matches!(indices.first().map(Value::view), Some(ValueView::Num(f)) if f.is_infinite() && f > 0.0)
         {
+            // A whatever (or `Inf`) subscript is a slice of every element, so
+            // it yields a list even when there is only one (`%h{*}:k` of a
+            // one-key hash is `("baz",)`, #22064).
+            force_list = true;
             indices = match assoc_keys.take() {
                 // An Associative instance names its elements in the order its
                 // own `keys` method returns, not in the snapshot's.

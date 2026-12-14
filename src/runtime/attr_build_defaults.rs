@@ -110,6 +110,51 @@ impl DeferredAttrDefault {
 }
 
 impl Interpreter {
+    /// Whether an `is required` attribute is still uninitialized once the
+    /// BUILD phase is over: its slot holds nothing or the unset seed (the
+    /// `Any` type object of an untyped attribute) AND BUILD neither bound nor
+    /// assigned it. A BUILD bind counts even when what it bound is undefined
+    /// (`submethod BUILD(:$!api)` called without `:api`), as rakudo's
+    /// `nqp::attrinited` says (API::Discord's `Message`). `build_writes` is
+    /// the BUILD phase's write frame ([`Self::pop_build_write_frame`]).
+    ///
+    /// A `:D`-typed attribute cannot hold the undefined value such a bind
+    /// leaves: rakudo rejects the bind itself (`X::TypeCheck::Assignment`),
+    /// and mutsu still reports it as the missing required value.
+    // TODO: raise the type check at the BUILD bind of an undefined value
+    // into a `:D` attribute, as rakudo does, instead of the required error.
+    // Cost: O(m), m = the class's MRO length (the `:D` probe).
+    pub(crate) fn required_attr_unset_after_build(
+        &self,
+        class_name: &str,
+        attrs: &crate::value::AttrMap,
+        attr_name: &str,
+        key: Symbol,
+        build_writes: &HashSet<Symbol>,
+    ) -> bool {
+        let unset_value = match attrs.get(key.as_str()).map(Value::view) {
+            None | Some(ValueView::Nil) => true,
+            Some(ValueView::Package(n)) => n == crate::sym!("Any"),
+            _ => false,
+        };
+        if !unset_value {
+            return false;
+        }
+        if !build_writes.contains(&key) {
+            return true;
+        }
+        let registry = self.registry();
+        self.class_mro(class_name)
+            .iter()
+            .find_map(|c| {
+                registry
+                    .classes
+                    .get(c.as_str())
+                    .and_then(|def| def.attribute_smileys.get(attr_name))
+            })
+            .is_some_and(|smiley| smiley == "D")
+    }
+
     /// Start recording attribute writes against `inv`'s shared cell for the
     /// duration of its BUILD phase. Paired with [`Self::pop_build_write_frame`].
     pub(crate) fn push_build_write_frame(&self, inv: &Value) {

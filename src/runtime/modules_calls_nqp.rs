@@ -1,5 +1,6 @@
 mod call_helpers;
 mod calls;
+pub(crate) mod call_site;
 mod calls_static_refute;
 mod static_refute_check;
 mod class;
@@ -99,6 +100,8 @@ pub(crate) mod cstruct_layout;
 pub(crate) mod decl_gate;
 pub(crate) mod class_attributes;
 mod decl_types;
+mod site_capture_cell;
+pub(crate) use self::site_capture_cell::SiteCaptureCell;
 pub(crate) mod deferred_body_imports;
 pub(crate) mod enum_bare_names;
 mod method_def_syms;

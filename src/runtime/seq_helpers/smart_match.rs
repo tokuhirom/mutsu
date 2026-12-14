@@ -1348,6 +1348,38 @@ impl Interpreter {
                 };
                 lhs_keys.len() == rhs_set.len() && lhs_keys.iter().all(|k| rhs_set.contains(k))
             }
+            // `Setty`/`Baggy`/`Mixy.ACCEPTS(\other)` coerces the topic with
+            // `.Set`/`.Bag`/`.Mix` and compares the results (#21933): a Hash
+            // contributes its truthy keys (`.Bag`/`.Mix` its weights), a Pair
+            // likewise, and a list its elements. The list ~~ Set case is the
+            // arm above.
+            (
+                ValueView::Hash(_)
+                | ValueView::Pair(..)
+                | ValueView::ValuePair(..)
+                | ValueView::Array(..)
+                | ValueView::Seq(_)
+                | ValueView::Slip(_),
+                ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..),
+            ) => {
+                use crate::builtins::quanthash_coerce::{to_bag, to_mix, to_set};
+                let coerced = match right.view() {
+                    ValueView::Set(..) => to_set(left.clone(), "Set"),
+                    ValueView::Bag(..) => to_bag(left.clone(), "Bag"),
+                    _ => to_mix(left.clone(), "Mix"),
+                };
+                match coerced {
+                    Ok(coerced)
+                        if matches!(
+                            coerced.view(),
+                            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+                        ) =>
+                    {
+                        self.smart_match_into(&coerced, right, err)
+                    }
+                    _ => false,
+                }
+            }
             // Array ~~ Hash: check if any element exists as a key in the hash
             (ValueView::Array(items, ..), ValueView::Hash(map)) => items.iter().any(|item| {
                 let key = item.to_string_value();
@@ -1720,7 +1752,9 @@ impl Interpreter {
                 }
                 matched
             }
-            (_, ValueView::Package(type_name)) => self.type_object_accepts(left, type_name),
+            (_, ValueView::Package(type_name)) => {
+                self.type_object_accepts_resolved(left, type_name)
+            }
             // Backward-compatibility: enum type objects may still arrive as Str values.
             (_, ValueView::Str(type_name))
                 if self.registry().enum_types.contains_key(type_name.as_str()) =>

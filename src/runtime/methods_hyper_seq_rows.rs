@@ -184,7 +184,10 @@ impl Interpreter {
                 ll.with_hyper_kind(kind, Some((batch, degree))),
             )));
         }
-        let body = crate::value::SeqBody::reified(crate::runtime::utils::value_to_list(target));
+        // The invocant of a method call is its value: `$r.hyper(:4degree)`
+        // over `my $r = ^3` batches the range's elements, not one item.
+        let source = target.deref_container().deitemize_for_sigil_bind();
+        let body = crate::value::SeqBody::reified(crate::runtime::utils::value_to_list(&source));
         body.set_hyper_config(batch, degree);
         Ok(if method == "hyper" {
             Value::hyper_seq_body(body)

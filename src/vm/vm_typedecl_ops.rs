@@ -231,6 +231,7 @@ impl Interpreter {
             repr,
             is_native,
             is_grammar,
+            in_nested_scope: _,
             export_tags,
             declarator,
             source_compound_name,
@@ -390,6 +391,16 @@ impl Interpreter {
             // "packages were stubbed but not defined" at program exit.
             let storage_name = match self.lexical_class_pending_stub(&qualified_name) {
                 Some(pending_storage) => pending_storage,
+                // A `my class F { }` completes a package-scoped stub
+                // `class F { ... }` of the same package: rakudo finds the stub
+                // in the lexical scope (an `our` class is installed there
+                // too) and the definition is that type (Build::Graph, #21778).
+                None if *is_lexical
+                    && !*is_stub
+                    && self.registry().class_stubs.contains(&qualified_name) =>
+                {
+                    qualified_name.clone()
+                }
                 None if *is_lexical && *decl_id != 0 => {
                     let mangled = format!("{qualified_name}\u{0}{decl_id}");
                     self.record_lexical_class_pending(qualified_name.clone(), mangled.clone());
@@ -1940,8 +1951,32 @@ impl Interpreter {
                 .map(|r| r.deferred_custom_traits)
                 .unwrap_or_default();
 
-            // Dispatch custom `is` traits via trait_mod:<is> if defined
-            let has_trait_mod = self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
+            // Dispatch custom `is` traits via trait_mod:<is> if defined, once
+            // per declaration, as rakudo runs them once, at compile time:
+            // - a hoisted forward registration runs before the unit's
+            //   lexicals exist and is registered again in place, so it runs
+            //   none (#22071);
+            // - a nested `our` declaration's shell is its compile-time
+            //   declaration and runs them (#22078), as for a class (#12708);
+            // - the in-place registration, repeated on every entry of the
+            //   enclosing code, runs them only if neither the shell nor an
+            //   earlier entry did (#22078). A `my role` has no shell, so its
+            //   first entry runs them; what they record about the role in
+            //   side tables persists, but the role's re-registration on a
+            //   later entry rebuilds its definition from the declaration.
+            let traits_already_ran = *decl_id != 0
+                && self
+                    .registry()
+                    .nested_shell_traits_applied
+                    .contains(decl_id);
+            let has_trait_mod = (!pass.hoisted || pass.hoisted_nested)
+                && !traits_already_ran
+                && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
+            if (!pass.hoisted || pass.hoisted_nested) && *decl_id != 0 {
+                self.registry_mut()
+                    .nested_shell_traits_applied
+                    .insert(*decl_id);
+            }
             if has_trait_mod && (!custom_traits.is_empty() || !role_deferred.is_empty()) {
                 let type_obj = Value::package(Symbol::intern(&qualified_name));
                 for (trait_name, trait_arg) in custom_traits {
@@ -2036,8 +2071,15 @@ impl Interpreter {
                 // role at the end of its declaration; its `callsame` reaches the
                 // native role compose (#18081). A hoisted forward-reference shell is
                 // registered again in place, which composes it.
+                // The parse composed it already (#20911), running that
+                // `compose` then; the unit's registration does not run it again.
+                let parse_composed = self
+                    .dispatch
+                    .parse_composed_role_decls
+                    .contains_key(decl_id);
                 if has_user_compose
                     && !is_hoisted_shell
+                    && !parse_composed
                     && let Some((how, candidate)) = composed_by
                 {
                     let type_obj = Value::package(Symbol::intern(&candidate));

@@ -4,7 +4,6 @@
 use crate::ast::{Expr, SignatureDecl, Stmt};
 use crate::symbol::Symbol;
 use crate::value::RuntimeError;
-use crate::value::Value;
 
 /// Split a declaration under `if` / `unless` into its unconditional
 /// declaration and gated initializer (`rakuast::modifier_lower`).
@@ -104,6 +103,28 @@ fn is_declaration(stmt: &Stmt) -> bool {
         || written_signature_declaration(stmt).is_some()
         || written_method_assign_declaration(stmt).is_some()
         || lowered_method_assign_declaration(stmt).is_some()
+        || lowered_compound_declaration(stmt).is_some()
+}
+
+/// A compound declaration as its lowering left it (`ast::decl_compound_assign::
+/// expand`): `my $x += 1` is `my $x; $x = $x + 1`. Under `if`, the declaration
+/// still happens and only the assignment is gated, as for `my $x = 1 if C`.
+// Cost: O(1).
+fn lowered_compound_declaration(stmt: &Stmt) -> Option<&[Stmt]> {
+    let Stmt::DeclCompoundGroup(parts) = stmt else {
+        return None;
+    };
+    match parts.as_slice() {
+        [
+            Stmt::VarDecl {
+                is_state: false,
+                constant: None,
+                ..
+            },
+            Stmt::Assign { .. },
+        ] => Some(parts),
+        _ => None,
+    }
 }
 
 /// A `.=` declaration as its lowering left it (`ast::method_assign_decl::
@@ -112,7 +133,7 @@ fn is_declaration(stmt: &Stmt) -> bool {
 // Cost: O(1).
 fn lowered_method_assign_declaration(stmt: &Stmt) -> Option<&[Stmt]> {
     // `my \x .= new` is a typed `.=` too.
-    let (Stmt::SyntheticBlock(parts) | Stmt::TermDeclGroup(parts)) = stmt else {
+    let (Stmt::MethodAssignGroup(parts) | Stmt::TermDeclGroup(parts)) = stmt else {
         return None;
     };
     match parts.as_slice() {
@@ -175,9 +196,10 @@ fn written_method_assign_declaration(
     }
 }
 
-/// [`split_method_assign_decl`] over the lowered statements.
+/// [`split_method_assign_decl`] over the lowered statements of a `.=` or a
+/// compound declaration: the declaration, then the gated assignment.
 // Cost: O(n), n = size of the call.
-fn split_lowered_method_assign(
+fn split_lowered_decl_assign(
     parts: &[Stmt],
     effective_cond: &Expr,
     is_unless: bool,
@@ -261,12 +283,10 @@ fn try_split_decl_modifier(
     if let Some(form) = written_method_assign_declaration(stmt) {
         return Ok(split_method_assign_decl(form, effective_cond, is_unless));
     }
-    if let Some(parts) = lowered_method_assign_declaration(stmt) {
-        return Ok(split_lowered_method_assign(
-            parts,
-            effective_cond,
-            is_unless,
-        ));
+    if let Some(parts) =
+        lowered_method_assign_declaration(stmt).or_else(|| lowered_compound_declaration(stmt))
+    {
+        return Ok(split_lowered_decl_assign(parts, effective_cond, is_unless));
     }
     Ok(split_simple_declaration(stmt, effective_cond, is_unless))
 }
@@ -370,7 +390,7 @@ fn split_decl_for_topic_modifier(
     if matches!(stmt, Stmt::VarDecl { constant, .. } if constant.is_some()) {
         return Ok(None);
     }
-    let always = Expr::Literal(Value::TRUE);
+    let always = Expr::Literal(crate::ast::Literal::TRUE);
     Ok(match try_split_decl_modifier(stmt, &always, false)? {
         None => None,
         Some(Stmt::SyntheticBlock(mut parts)) if parts.len() == 2 => {

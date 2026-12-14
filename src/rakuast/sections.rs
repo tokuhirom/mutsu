@@ -29,7 +29,9 @@ fn build_array_sections(sections: Vec<Vec<Expr>>) -> Expr {
         .into_iter()
         .map(|section| {
             if section.is_empty() {
-                vec![Expr::Literal(Value::package(crate::symbol::wk::any()))]
+                vec![Expr::Literal(crate::ast::Literal::from(Value::package(
+                    crate::symbol::wk::any(),
+                )))]
             } else {
                 section
             }

@@ -691,6 +691,13 @@ impl Interpreter {
         if Self::is_builtin_function(name) {
             return self.call_function(name, args.to_vec());
         }
+        // A core routine the builtin arms answer beyond that list (`await`,
+        // `sleep`); the arms raise X::Multi::NoMatch for a name they do not
+        // serve.
+        if Self::is_builtin_routine_name(name) {
+            self.reify_map_grep_seq_args(args)?;
+            return self.call_function_arms(name, args.to_vec(), None);
+        }
         Err(self.multi_no_match_error(name, args))
     }
 

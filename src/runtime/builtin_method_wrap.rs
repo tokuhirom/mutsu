@@ -70,10 +70,12 @@ impl Interpreter {
             ValueView::Package(name) => name.resolve(),
             _ => crate::runtime::utils::value_type_name(target).to_string(),
         };
-        let chain = self.builtin_method_wrap_chain(&class_name, &method_sym.resolve())?;
         // User methods and generated accessors are wrapped at their own
         // dispatch sites. A user class can still inherit a native method
         // such as Mu.clone, whose wrap chain belongs to the native owner.
+        // Asked before the chain probe: a wrapped user method's own chain is
+        // also what that probe finds first, and cloning it only to drop it
+        // cost every call of a wrapped method two chain walks (#12875).
         let user_class = self.has_class(&class_name)
             && crate::builtin_types::catalog::builtin_type_info(&class_name).is_none();
         if (user_class
@@ -84,6 +86,7 @@ impl Interpreter {
         {
             return None;
         }
+        let chain = self.builtin_method_wrap_chain(&class_name, &method_sym.resolve())?;
         Some((class_name, chain))
     }
 

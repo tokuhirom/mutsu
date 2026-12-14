@@ -191,9 +191,9 @@ impl Interpreter {
             return Expr::Unary {
                 op: TokenKind::Bang,
                 expr: Box::new(Expr::Binary {
-                    left: Box::new(Expr::Literal(left)),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::from(left))),
                     op: TokenKind::SetElem,
-                    right: Box::new(Expr::Literal(right)), form: Default::default(),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::from(right))), form: Default::default(),
                 }), word: false,
             };
         }
@@ -201,9 +201,9 @@ impl Interpreter {
             return Expr::Unary {
                 op: TokenKind::Bang,
                 expr: Box::new(Expr::Binary {
-                    left: Box::new(Expr::Literal(left)),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::from(left))),
                     op: TokenKind::SetCont,
-                    right: Box::new(Expr::Literal(right)), form: Default::default(),
+                    right: Box::new(Expr::Literal(crate::ast::Literal::from(right))), form: Default::default(),
                 }), word: false,
             };
         }
@@ -248,9 +248,9 @@ impl Interpreter {
             };
         }
         Expr::Binary {
-            left: Box::new(Expr::Literal(left)),
+            left: Box::new(Expr::Literal(crate::ast::Literal::from(left))),
             op: Self::infix_token(op),
-            right: Box::new(Expr::Literal(right)), form: Default::default(),
+            right: Box::new(Expr::Literal(crate::ast::Literal::from(right))), form: Default::default(),
         }
     }
 

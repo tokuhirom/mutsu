@@ -1885,7 +1885,7 @@ impl Interpreter {
         supplier_attrs.insert("supplier_id".to_string(), Value::int(supplier_id as i64));
         let supplier = Value::make_instance(Symbol::intern("Supplier"), supplier_attrs);
         let body = vec![crate::ast::Stmt::Expr(crate::ast::Expr::MethodCall {
-            target: Box::new(crate::ast::Expr::Literal(supplier)),
+            target: Box::new(crate::ast::Expr::Literal(crate::ast::Literal::from(supplier))),
             name: Symbol::intern("__mutsu_interval_tick"),
             args: Vec::new(),
             modifier: None,
@@ -1940,7 +1940,7 @@ impl Interpreter {
     /// Substituted for the real callback at registration time; invoking it
     /// just forwards into the pump channel and returns, so the emitting
     /// thread is never blocked on the real callback's body.
-    fn build_scheduled_pump_shim(pump_id: u64, kind: &str) -> Value {
+    pub(in crate::runtime) fn build_scheduled_pump_shim(pump_id: u64, kind: &str) -> Value {
         let mut attrs = HashMap::new();
         attrs.insert("pump_id".to_string(), Value::int(pump_id as i64));
         let instance = Value::make_instance(Symbol::intern("__ScheduledTapPump"), attrs);
@@ -1954,7 +1954,7 @@ impl Interpreter {
     /// hands the scheduler a thunk for its own `.cue` to run whenever it
     /// likes — delivery timing and ordering are then the scheduler's
     /// contract, exactly like `Supply.interval`'s scheduler wiring.
-    fn build_scheduled_cue_shim(scheduler: Value, real_cb: Value, kind: &str) -> Value {
+    pub(in crate::runtime) fn build_scheduled_cue_shim(scheduler: Value, real_cb: Value, kind: &str) -> Value {
         let mut attrs = HashMap::new();
         attrs.insert("scheduler".to_string(), scheduler);
         attrs.insert("real_cb".to_string(), real_cb);

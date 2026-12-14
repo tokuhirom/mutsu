@@ -388,6 +388,17 @@ impl Interpreter {
         } else {
             self.method_call_plan_for(method_sym, owner, def, target, args)
         };
+        self.store_method_call_plan(key, plan);
+    }
+
+    /// Record `plan` (or that there is none) for `key` under the current
+    /// registry generation.
+    // Cost: O(a) to hash the key, a = argument type keys.
+    pub(super) fn store_method_call_plan(
+        &mut self,
+        key: crate::runtime::PlainMethodLaneKey,
+        plan: Option<std::sync::Arc<MethodCallPlan>>,
+    ) {
         let generation = self.registry_write_generation();
         if self.caches.method_call_plans_generation != generation {
             self.caches.method_call_plans_generation = generation;

@@ -424,7 +424,7 @@ impl Interpreter {
             // it into the local slot — otherwise a mutation through a Pair value
             // (`$p = ($a => $a); $p.value[0] = x`) updates `env` `$a` but leaves
             // the locals `$a` stale without the reverse pull.
-            self.pending_rw_writeback_sources
+            self.coherence.pending_rw_writeback_sources
                 .push(key.resolve().to_string());
             self.env.insert_sym(key, replacement.clone());
         }
@@ -464,7 +464,7 @@ impl Interpreter {
         }
         for key in keys {
             // Slice F (env<->locals coherence): see the array counterpart above.
-            self.pending_rw_writeback_sources
+            self.coherence.pending_rw_writeback_sources
                 .push(key.resolve().to_string());
             self.env.insert_sym(key, replacement.clone());
         }

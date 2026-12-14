@@ -56,6 +56,13 @@ impl Interpreter {
         // An `EVAL` unit's setup enumerates the routine table (operator names,
         // redeclaration keys): register what is deferred first (ADR-21203).
         self.materialize_all_pending();
+        // A `load-source` unit (`standalone_eval_unit`); a nested `EVAL` its
+        // code runs is an ordinary one.
+        let standalone = std::mem::take(&mut self.module.standalone_eval_unit);
+        let saved_standalone_depth = std::mem::replace(
+            &mut self.module.standalone_eval_unit_depth,
+            standalone.then_some(self.routine_stack.len()),
+        );
         // The sets lexically around the `EVAL` call, taken before the unit's
         // own frames exist; the unit's by-name lookups read them.
         let eval_chain = self.eval_lexical_import_chain();
@@ -261,6 +268,25 @@ impl Interpreter {
         // snippet: a later EVAL starts in the caller's package again (#12135).
         self.set_current_package(saved_package);
         self.module.eval_unit_functions_base = saved_functions_base;
+        // A `load-source` unit's routines belong to the unit, which stays
+        // loaded like a module: recorded as module routines, the restore
+        // below puts them back.
+        self.module.standalone_eval_unit_depth = saved_standalone_depth;
+        if standalone {
+            let unit_funcs: Vec<Symbol> = self
+                .routines()
+                .functions
+                .keys_materialized()
+                .filter(|key| !eval_function_keys.contains(key))
+                .filter(|key| crate::qualified::is_qualified_str(key.as_str()))
+                .copied()
+                .collect();
+            crate::runtime::cow_table_mut(
+                &mut self.module.world.module_registered_functions.write_guard(),
+            )
+            .extend(unit_funcs);
+            self.record_module_registered_protos(&routine_snapshot.1);
+        }
         self.restore_routine_registry_eval(routine_snapshot);
         self.restore_hidden_local_subsets(hidden_local_subsets);
         let eval_main_keys: Vec<Symbol> = self

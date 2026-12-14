@@ -215,7 +215,7 @@ impl Compiler {
                     _ => {
                         self.compile_expr(&Expr::Call {
                             name: crate::symbol::Symbol::intern("die"),
-                            args: vec![Expr::Literal(Value::str_from(
+                            args: vec![Expr::Literal(crate::ast::Literal::str_from(
                                 "First child of a 'bind' op must be a variable",
                             ))],
                             listop: false,
@@ -706,7 +706,8 @@ impl Compiler {
         for (i, arg) in args.iter().enumerate() {
             if ((op == "push_s" && i == 1) || (op == "bindpos_s" && i == 2))
                 && let Expr::Literal(value) = arg
-                && let Some(native) = crate::runtime::nqp_ops_text::nqp_string_literal(value)
+                && let Some(native) =
+                    crate::runtime::nqp_ops_text::nqp_string_literal(value.value())
             {
                 let idx = self.code.add_constant(native);
                 self.code.emit(OpCode::LoadConst(idx));

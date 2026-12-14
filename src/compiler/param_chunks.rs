@@ -201,6 +201,9 @@ impl Compiler {
         // A `where &ok` reads the enclosing `&ok` as a free variable, which
         // the owning closure then captures (`force_param_chunk_captures`).
         self.inherit_outer_code_var_names(&mut chunk_compiler);
+        // A bare `h()` reaches a `my &h` visible at the declaration exactly as
+        // it would in the routine's body: as the `&h(...)` call (#22041).
+        chunk_compiler.param_chunk_visible_amps = self.visible_amp_call_targets();
         chunk_compiler.enclosing_package = Some(package.package.clone());
         chunk_compiler.set_current_package(package.scope.clone());
         chunk_compiler.is_routine = true;
@@ -218,6 +221,19 @@ impl Compiler {
             fns: std::sync::Arc::new(fns),
             reads_attributes: true,
         }
+    }
+
+    /// The `&name` bindings a bare `name(...)` call written here reaches
+    /// ([`Compiler::amp_binding_state`] answers `Visible`), keyed `&name`.
+    // Cost: O(n * (s + r)), n = visible `&` names, as `amp_binding_state`.
+    fn visible_amp_call_targets(&self) -> std::collections::HashSet<String> {
+        self.visible_code_var_names()
+            .into_iter()
+            .filter(|key| {
+                key.strip_prefix('&')
+                    .is_some_and(|name| self.amp_binding_state(name) == super::AmpBinding::Visible)
+            })
+            .collect()
     }
 
     /// Make `child` -- the compiler of the routine or closure that owns

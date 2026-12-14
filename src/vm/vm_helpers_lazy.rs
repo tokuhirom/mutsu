@@ -502,6 +502,9 @@ impl Interpreter {
     /// on a later read (#9158). A no-op for every other value.
     // Cost: one callback call per source element up to the `needed`-th
     // element produced.
+    // Inlined guard: every boolification asks, and anything but a Seq answers
+    // with one tag probe instead of a call.
+    #[inline]
     pub(crate) fn reify_map_grep_prefix(
         &mut self,
         value: &Value,
@@ -510,6 +513,15 @@ impl Interpreter {
         if !value.is_seq_value() {
             return Ok(());
         }
+        self.reify_map_grep_prefix_seq(value, needed)
+    }
+
+    #[inline(never)]
+    fn reify_map_grep_prefix_seq(
+        &mut self,
+        value: &Value,
+        needed: usize,
+    ) -> Result<(), RuntimeError> {
         if let ValueView::Seq(body) = value.view()
             && body.is_gather_source()
         {
@@ -825,6 +837,17 @@ impl Interpreter {
             && crate::builtins::method_table::lazy_stream::stream_of(&target, method).is_some()
         {
             return Ok(target);
+        }
+        // On a gather that has not run to its end, which may never end
+        // (`gather { take $_ for 1..* }`), they stage over the gather's
+        // stream (`gather_stream`), as `.map` does: the call spends the
+        // `Seq`, and the stage pulls the gather one element at a time
+        // (#22017). A stage that declines its arguments forces the stream,
+        // which reads the same elements.
+        if body.is_gather_source()
+            && crate::builtins::method_table::lazy_stream::stream_of(&target, method).is_some()
+        {
+            return Ok(self.gather_stream(target));
         }
         // `.pairs` / `.antipairs` / `.rotor` / ... on a `Seq.new($iterator)`
         // nothing has pulled are lazy stages over it as well (#16132): the
@@ -1438,10 +1461,13 @@ impl Interpreter {
         let gather_scope = self.enter_gather_defining_unit(list);
         let mut ip = 0;
         let mut run_result = Ok(());
+        // A gather handles an unlabeled `last` that leaves its body (#22015).
+        let gather_last_guard = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
         let polls = crate::vm::vm_poll::DispatchPolls::enter(&cc);
         while ip < cc.ops.len() {
             match self.exec_one_backedge_polled(&cc, &mut ip, run_fns, polls) {
                 Ok(()) => {}
+                Err(e) if e.is_last() && e.label.is_none() => break,
                 Err(e) if e.is_warn() => {
                     if !self.warning_suppressed() {
                         self.write_warn_to_stderr(&e.message);
@@ -1462,6 +1488,7 @@ impl Interpreter {
             }
         }
 
+        drop(gather_last_guard);
         self.leave_gather_defining_unit(gather_scope);
         // Collect gather items
         let items = self.pop_gather_items().unwrap_or_default();
@@ -1727,7 +1754,7 @@ impl Interpreter {
         if caller_code == 0 {
             return;
         }
-        if !self.pending_rw_writeback_sources.is_empty() {
+        if !self.coherence.pending_rw_writeback_sources.is_empty() {
             // SAFETY: `caller_code` is the address of the `CompiledCode` of the
             // bytecode frame that invoked this force. That frame is an ancestor
             // on the call stack (the op handler driving the force) and is alive
@@ -1764,8 +1791,8 @@ impl Interpreter {
         // SAFETY: see `reconcile_caller_after_lazy_force` — `caller_code` is the
         // live ancestor frame's `CompiledCode` address.
         let code = unsafe { &*(caller_code as *const CompiledCode) };
-        if !self.pending_rw_writeback_sources.is_empty() {
-            let sources = std::mem::take(&mut self.pending_rw_writeback_sources);
+        if !self.coherence.pending_rw_writeback_sources.is_empty() {
+            let sources = std::mem::take(&mut self.coherence.pending_rw_writeback_sources);
             #[cfg(debug_assertions)]
             self.debug_assert_no_name_drain_in_slot_frame(&sources);
             let mut retained = Vec::new();
@@ -1781,7 +1808,7 @@ impl Interpreter {
                     retained.push(source);
                 }
             }
-            self.pending_rw_writeback_sources = retained;
+            self.coherence.pending_rw_writeback_sources = retained;
         }
         self.apply_pending_caller_var_writeback(code);
     }

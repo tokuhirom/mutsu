@@ -16,7 +16,7 @@
 
 use super::*;
 use crate::symbol::Symbol;
-use crate::vm::vm_call_method_ops::{
+use crate::vm::vm_protocol_verdicts::{
     NilPredispatchVerdict, nil_dispatch_absorbs, nil_predispatch_verdict,
 };
 
@@ -276,10 +276,12 @@ impl Interpreter {
                 )?
             };
         let pending: Vec<String> = self
+            .coherence
             .pending_rw_writeback_sources
             .drain(..)
             .chain(
-                self.pending_caller_var_writeback
+                self.coherence
+                    .pending_caller_var_writeback
                     .drain()
                     .map(|sym| sym.resolve()),
             )

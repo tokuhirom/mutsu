@@ -31,6 +31,7 @@ impl Encode for TrChunk {
             copy_masks,
             lexical_routines,
             closures,
+            method_sites: _,
         } = self;
         ops.encode(encoder)?;
         constants.encode(encoder)?;
@@ -85,6 +86,7 @@ impl Decode<DecodeCtx> for TrChunk {
                 cell
             },
             closures: Decode::decode(decoder)?,
+            method_sites: Default::default(),
         })
     }
 }

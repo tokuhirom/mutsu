@@ -109,6 +109,7 @@ impl Interpreter {
         args: &[Value],
         stage: &[PlanEntry],
         allow_general: bool,
+        site: &CallSite,
     ) -> Option<StageProgram> {
         let has_named = args
             .iter()
@@ -139,7 +140,7 @@ impl Interpreter {
             if simple {
                 let (nominal_ok, checks) =
                     self.with_candidate_package(Some(def.package), |this| {
-                        this.split_candidate_checks(args, &def.param_defs)
+                        this.split_candidate_checks(args, &def.param_defs, site)
                     })?;
                 steps.push(ProgramStep {
                     key: entry.key,
@@ -150,7 +151,7 @@ impl Interpreter {
             } else if allow_general && self.verdict_is_key_decided(def) {
                 // A `where` that dies needs the general scan's ranking to
                 // decide whether it escapes.
-                let Ok(nominal_ok) = self.args_match_multi_candidate_in_scope(args, def) else {
+                let Ok(nominal_ok) = self.args_match_multi_candidate_in_scope(args, def, site) else {
                     return None;
                 };
                 has_general_steps = true;
@@ -250,6 +251,7 @@ impl Interpreter {
         &mut self,
         args: &[Value],
         param_defs: &[ParamDef],
+        site: &CallSite,
     ) -> Option<(bool, Vec<ValueCheck>)> {
         let mut nominal_ok = true;
         let mut checks = Vec::new();
@@ -283,7 +285,7 @@ impl Interpreter {
                                 constraint: tc.to_string(),
                             }),
                         }
-                    } else if !self.native_dispatch_arg_matches(tc, args, Some(idx))
+                    } else if !self.native_dispatch_arg_matches(tc, args, Some(idx), site)
                         // A check that threw is the general walk's to raise.
                         || !self.param_constraint_accepts(tc, &arg).ok()?
                     {

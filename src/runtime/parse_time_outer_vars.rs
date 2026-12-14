@@ -53,8 +53,8 @@ impl Interpreter {
                 expr: Expr::Call {
                     name: Symbol::intern("__mutsu_outer_var"),
                     args: vec![
-                        Expr::Literal(Value::str(file.resolve().to_string())),
-                        Expr::Literal(Value::int(i64::from(*from))),
+                        Expr::Literal(crate::ast::Literal::str(file.resolve().to_string())),
+                        Expr::Literal(crate::ast::Literal::int(i64::from(*from))),
                     ],
                     listop: false,
                 },

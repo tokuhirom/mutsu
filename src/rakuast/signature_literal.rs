@@ -88,7 +88,7 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, R
     let (Expr::Literal(value) | Expr::LiteralSrc(value, _)) = expr else {
         return Err(unsupported("nonconstant signature literal postconstraint"));
     };
-    let type_name = super::literal_parameter::value_type(value)
+    let type_name = super::literal_parameter::value_type(value.value())
         .ok_or_else(|| unsupported("signature literal postconstraint value"))?;
     Ok(node(
         C::Parameter,
@@ -103,7 +103,7 @@ pub(super) fn view_node(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, R
             ),
             leaf_field(Some("optional"), Value::truth(false)),
             node_field(Some("where"), constraint()),
-            leaf_field(Some("value"), value.clone()),
+            leaf_field(Some("value"), value.clone().into_value()),
         ],
     ))
 }
@@ -142,7 +142,7 @@ pub(super) fn lower(names: &NameScope, param: &RakuAstNode) -> Result<SignatureV
         return Err(super::lower::unsupported(param));
     }
     let mut var = SignatureVar::plain("$__literal_match");
-    var.literal_value = Some(Expr::Literal(value.clone()));
+    var.literal_value = Some(Expr::Literal(crate::ast::Literal::from(value.clone())));
     if let Ok(ty) = named_child(param, "type") {
         var.per_var_type_constraint = Some(super::type_lower::type_constraint(names, param, ty)?);
     }

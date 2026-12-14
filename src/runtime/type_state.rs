@@ -4,7 +4,9 @@
 //! defaults, lexical and package-scoped type names, reblessing).
 
 use super::*;
-pub(crate) use super::type_state_memos::{ClassDoesRoleMemo, NominalBindMemo, PredictiveSeqIter};
+pub(crate) use super::type_state_memos::{
+    ClassDoesRoleMemo, NominalBindMemo, PredictiveSeqIter, RoleMixinResolutions,
+};
 
 pub(crate) struct TypeState {
     pub(crate) method_class_stack: Vec<MethodClassFrame>,
@@ -334,6 +336,16 @@ pub(crate) struct TypeState {
     /// type check answers by itself (`subset Int of Any where ...`): that
     /// check then must not short-cut past the subset's `where` (#19013).
     pub(crate) core_scalar_name_subset: bool,
+    /// What a user `trait_mod:<is>` handler mixed in while it ran
+    /// (ADR-21711 E4); see [`TraitWritebackCapture`](crate::runtime::trait_capture::TraitWritebackCapture).
+    pub(crate) trait_capture: crate::runtime::trait_capture::TraitWritebackCapture,
+    /// While `compose_role_on_value` mixes in a parametric role: the role
+    /// candidates already resolved for its arguments. The mixin, its pun class
+    /// and the pun's parent composition each resolve the same `R[args]`, and
+    /// each resolution trial-binds every candidate's signature (`where`
+    /// clauses included); one mixin resolves it once (#18003). `None` outside
+    /// a mixin.
+    pub(crate) role_mixin_resolutions: Option<RoleMixinResolutions>,
 }
 
 impl TypeState {
@@ -342,6 +354,8 @@ impl TypeState {
             open_role_group: None,
             user_declared_classes: Default::default(),
             core_scalar_name_subset: false,
+            trait_capture: Default::default(),
+            role_mixin_resolutions: None,
             method_class_stack: Vec::new(),
             constructing_class: None,
             last_registered_class_key: None,
@@ -408,6 +422,8 @@ impl TypeState {
     pub(crate) fn fork_for_thread(&self) -> Self {
         Self {
             core_scalar_name_subset: self.core_scalar_name_subset,
+            trait_capture: Default::default(),
+            role_mixin_resolutions: None,
             open_role_group: None,
             method_class_stack: Vec::new(),
             constructing_class: None,

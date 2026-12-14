@@ -7,7 +7,6 @@ use crate::ast::Expr;
 use crate::parser::{contains_whatever, contains_xx_with_bare_whatever};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 
 /// The `zip(...)` call a chain of three or more `Z` operands runs as,
 /// remembering that it was written as the chain (`Spelling::ZipChain`).
@@ -327,7 +326,12 @@ pub(crate) fn normalize_sequence_waypoints(expr: Expr) -> Expr {
         let mut all = vec![Expr::Binary {
             left: left.clone(),
             op: crate::token_kind::TokenKind::DotDotDot,
-            right: Box::new(items.first().cloned().unwrap_or(Expr::Literal(Value::NIL))),
+            right: Box::new(
+                items
+                    .first()
+                    .cloned()
+                    .unwrap_or(Expr::Literal(crate::ast::Literal::NIL)),
+            ),
             form: Default::default(),
         }];
         all.extend(items.iter().skip(1).cloned());
@@ -406,7 +410,7 @@ pub(crate) fn normalize_chained_zip_meta(expr: Expr) -> Expr {
                 args.push(normalize_chained_zip_meta(*right));
                 if !op.is_empty() {
                     args.push(Expr::Binary {
-                        left: Box::new(Expr::Literal(Value::str_from("with"))),
+                        left: Box::new(Expr::Literal(crate::ast::Literal::str_from("with"))),
                         op: TokenKind::FatArrow,
                         right: Box::new(Expr::CodeVar(format!("infix:<{}>", op))),
                         form: Default::default(),
@@ -451,7 +455,7 @@ pub(crate) fn normalize_chained_zip_meta(expr: Expr) -> Expr {
                 // not, which is what made `(1, 2 Z <a b> Z <c d>)` fail.)
                 if !op.is_empty() {
                     args.push(Expr::Binary {
-                        left: Box::new(Expr::Literal(Value::str_from("with"))),
+                        left: Box::new(Expr::Literal(crate::ast::Literal::str_from("with"))),
                         op: TokenKind::FatArrow,
                         right: Box::new(Expr::CodeVar(format!("infix:<{}>", op))),
                         form: Default::default(),
@@ -535,7 +539,7 @@ fn lift_meta_ops_in_paren_list(items: Vec<Expr>) -> Vec<Expr> {
             // spelling of the very same shape always worked.
             if !op.is_empty() {
                 args.push(Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::str_from("with"))),
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str_from("with"))),
                     op: TokenKind::FatArrow,
                     right: Box::new(Expr::CodeVar(format!("infix:<{}>", op))),
                     form: Default::default(),

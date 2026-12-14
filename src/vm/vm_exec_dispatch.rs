@@ -2153,7 +2153,8 @@ impl Interpreter {
                     // Record pending alias bind for the caller to create
                     // local_bind_pairs after the closure returns.
                     if !source_readonly {
-                        self.pending_alias_bind_names
+                        self.coherence
+                            .pending_alias_bind_names
                             .push((name.clone(), resolved_source));
                     }
                 }
@@ -2580,6 +2581,7 @@ impl Interpreter {
                 // logged by an earlier genuine write stays logged.
                 let carrier_logged_before = sg_is_vardecl
                     && self
+                        .coherence
                         .carrier_writes
                         .as_ref()
                         .is_some_and(|s| s.contains(name.as_str()));
@@ -2663,7 +2665,7 @@ impl Interpreter {
                 }
                 if sg_is_vardecl
                     && !carrier_logged_before
-                    && let Some(set) = self.carrier_writes.as_mut()
+                    && let Some(set) = self.coherence.carrier_writes.as_mut()
                 {
                     set.remove(name.as_str());
                 }
@@ -2675,7 +2677,9 @@ impl Interpreter {
                 // to the caller frame's slot (no-op when the caller has no such
                 // slot, e.g. a built-in like `$*OUT` that lives only in `env`).
                 if name.starts_with('*') {
-                    self.pending_rw_writeback_sources.push(name.clone());
+                    self.coherence
+                        .pending_rw_writeback_sources
+                        .push(name.clone());
                 }
                 // Persist anonymous state variable (`$`) so it survives
                 // across closure calls (e.g. `$ ~= $_` in classify block).
@@ -6617,6 +6621,8 @@ impl Interpreter {
                 self.sync_source_line(code, *ip);
                 let saved_error = self.env_mut().begin_phaser_error_var();
                 self.control.check_phaser_error_values.push(saved_error);
+                let saved_program = self.enter_compile_time_program();
+                self.control.check_phaser_program_values.push(saved_program);
                 self.control.check_phaser_depth += 1;
                 self.control
                     .check_phaser_kinds
@@ -6635,6 +6641,9 @@ impl Interpreter {
             OpCode::CheckPhaserEnd => {
                 if let Some(saved) = self.control.check_phaser_error_values.pop() {
                     self.env_mut().end_phaser_error_var(saved);
+                }
+                if let Some(saved) = self.control.check_phaser_program_values.pop() {
+                    self.leave_compile_time_program(saved);
                 }
                 self.control.check_phaser_depth = self.control.check_phaser_depth.saturating_sub(1);
                 self.control.check_phaser_kinds.pop();

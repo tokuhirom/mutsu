@@ -34,13 +34,13 @@ impl Interpreter {
         &mut self,
         args: &[Value],
         param_defs: &[ParamDef],
-        multi_dispatch: bool,
+        multi_site: Option<&CallSite>,
         candidate_package: Option<Symbol>,
     ) -> Result<Option<bool>, RuntimeError> {
         self.args_match_simple_positional_with(
             args,
             param_defs,
-            multi_dispatch,
+            multi_site,
             candidate_package,
             false,
         )
@@ -57,7 +57,7 @@ impl Interpreter {
         &mut self,
         args: &[Value],
         param_defs: &[ParamDef],
-        multi_dispatch: bool,
+        multi_site: Option<&CallSite>,
         candidate_package: Option<Symbol>,
         allow_type_only: bool,
     ) -> Result<Option<bool>, RuntimeError> {
@@ -96,8 +96,8 @@ impl Interpreter {
             }
             match pd.type_constraint.as_deref() {
                 Some(tc) => {
-                    if multi_dispatch
-                        && !self.native_dispatch_arg_matches(tc, args, Some(idx))
+                    if let Some(site) = multi_site
+                        && !self.native_dispatch_arg_matches(tc, args, Some(idx), site)
                     {
                         return Ok(Some(false));
                     }
@@ -200,7 +200,7 @@ impl Interpreter {
         if !plain {
             return Ok(None);
         }
-        self.args_match_simple_positional_with(args, params, false, None, true)
+        self.args_match_simple_positional_with(args, params, None, None, true)
     }
 
     pub(crate) fn is_simple_positional_param(pd: &ParamDef) -> bool {

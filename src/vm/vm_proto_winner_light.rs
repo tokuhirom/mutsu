@@ -31,6 +31,7 @@ impl Interpreter {
         name_sym: Symbol,
         args: &[Value],
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Option<Result<Value, RuntimeError>> {
         let name = name_sym.as_str();
         // The general entry runs a dispatchee and the deprecation report; a
@@ -57,7 +58,7 @@ impl Interpreter {
         }
         let pushed_dispatch = loan_env!(
             self,
-            push_multi_dispatch_frame_with_winner_sym(name, name_sym, args, Some(def))
+            push_multi_dispatch_frame_with_winner_sym(name, name_sym, args, Some(def), site)
         );
         self.push_samewith_context(name, None, None);
         // The winner's own nested-sub table, as `compile_and_call_function_def`
@@ -68,16 +69,19 @@ impl Interpreter {
             &cf,
             args,
             fns,
-            name,
-            name_sym,
+            (name, name_sym),
             Some(code),
+            site,
         );
         self.pop_samewith_context();
         if pushed_dispatch {
             self.pop_multi_dispatch();
         }
         Some(result.and_then(|value| {
-            loan_env!(self, maybe_fetch_rw_proxy(value, !cf.returns_container()))
+            loan_env!(
+                self,
+                maybe_fetch_rw_proxy(value, cf.fetches_returned_proxy())
+            )
         }))
     }
 }

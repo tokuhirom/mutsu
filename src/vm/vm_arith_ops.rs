@@ -207,8 +207,22 @@ impl Interpreter {
     /// callback case backwards: `Test.rakumod`'s `lives-ok { $a + $b }`
     /// invokes a block that was compiled in the *main script*, so the script's
     /// own `sub infix:<+>` must still apply inside it.
+    //
+    // Inlined: every arithmetic and comparison op asks, and with no
+    // user-declared operator anywhere both tables are empty. The probes run
+    // out of line only once one of them has an entry.
     #[inline]
     pub(crate) fn user_infix_override(&self, canon: &str) -> bool {
+        if self.dispatch.lexical_operator_scopes.is_empty()
+            && self.dispatch.user_declared_infix_ops.is_empty()
+        {
+            return false;
+        }
+        self.user_infix_override_probe(canon)
+    }
+
+    #[inline(never)]
+    fn user_infix_override_probe(&self, canon: &str) -> bool {
         // Candidates a block-scoped `use` imported, for the op running here
         // (ADR-8751 stage 2).
         if self.lexical_operator_in_scope(canon) {

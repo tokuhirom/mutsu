@@ -302,6 +302,9 @@ impl Interpreter {
                 if let Some(result) = self.try_wrapped_token_end(chars, pos, pkg, "ws") {
                     return result;
                 }
+                if let Some(result) = self.user_sigspace_ws_end(chars, pos, pkg) {
+                    return result;
+                }
                 return super::regex_helpers::ws_rule_end(chars, pos);
             }
             RegexAtom::CodeAssertion { .. } => {
@@ -507,7 +510,10 @@ impl Interpreter {
             {
                 return None;
             }
-            if !spec.silent
+            // A `<&name>` call reads a code value, whose own failure (a binding
+            // type error) reports itself; only a method-style call is a lookup
+            // that dies here when nothing answers it (#21750).
+            if !(spec.silent && spec.token_lookup)
                 && !spec.lookup_name.is_empty()
                 && !self.has_proto_token_in_pkg(&spec.lookup_name, pkg)
                 && spec

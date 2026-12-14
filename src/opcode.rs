@@ -72,6 +72,18 @@ static NON_EVAL_REFLECTIVE_SEEN: AtomicBool = AtomicBool::new(false);
 /// [`NON_EVAL_REFLECTIVE_SEEN`].
 static CALLER_FRAME_READ_SEEN: AtomicBool = AtomicBool::new(false);
 
+/// Process-global latch: some compiled code calls `callframe` and names a
+/// `my` method (#21699). A TRIR frame keeps its lexicals in registers, so
+/// `callframe(N).my` cannot read them. While this is set every TRIR door
+/// declines and routines run as bytecode.
+static CALLFRAME_SEEN: AtomicBool = AtomicBool::new(false);
+
+/// See [`CALLFRAME_SEEN`].
+#[inline]
+pub(crate) fn callframe_possible() -> bool {
+    CALLFRAME_SEEN.load(Ordering::Relaxed)
+}
+
 /// See [`CALLER_FRAME_READ_SEEN`].
 #[inline]
 pub(crate) fn caller_frame_read_possible() -> bool {
@@ -155,7 +167,11 @@ pub(crate) fn replay_compile_latches(
     caller_frame_read: bool,
     deep_caller_read: bool,
     dispatcher: bool,
+    callframe: bool,
 ) {
+    if callframe {
+        CALLFRAME_SEEN.store(true, Ordering::Relaxed);
+    }
     if reflective {
         REFLECTIVE_NAME_ACCESS_SEEN.store(true, Ordering::Relaxed);
     }
@@ -5867,7 +5883,7 @@ impl DeclTraitArg {
         match self {
             DeclTraitArg::Literal(value) => Some(value),
             DeclTraitArg::Ast(expr) => match &**expr {
-                Expr::Literal(value) => Some(value),
+                Expr::Literal(value) => Some(value.value()),
                 _ => None,
             },
             DeclTraitArg::Compiled(_) => None,
@@ -5881,7 +5897,7 @@ impl DeclTraitArg {
     /// still-AST-walking paths produces one.
     pub(crate) fn as_expr(&self) -> Expr {
         match self {
-            DeclTraitArg::Literal(value) => Expr::Literal(value.clone()),
+            DeclTraitArg::Literal(value) => Expr::Literal(crate::ast::Literal::from(value.clone())),
             DeclTraitArg::Ast(expr) => (**expr).clone(),
             DeclTraitArg::Compiled(_) => {
                 unreachable!("DeclTraitArg::as_expr called on a Compiled chunk")
@@ -6006,6 +6022,11 @@ pub(crate) struct CompiledSubDeclPlan {
     /// top level, #17771): the registration binds it there and leaves the
     /// unit's operator gate alone (`runtime::block_operator_sets`).
     pub(crate) block_operator_set: Option<Symbol>,
+    /// Declared in a block of its unit's mainline (not at the unit's top
+    /// level, not in a routine or closure): a registration over a unit-level
+    /// routine of the same key is one a unit-level routine does not see
+    /// (ADR-20766, `runtime/block_routine_shadow.rs`).
+    pub(crate) mainline_block: bool,
     /// A frame-lexical routine the body also reads as a code object
     /// (`&name`). Each execution of the declaration then mints the callable
     /// identity a registration would have, so every `&name` read in one
@@ -6520,6 +6541,11 @@ pub(crate) struct CompiledClassDeclPlan {
     /// back to the default `Grammar` parent, which the parser adds only when
     /// no `is` clause is written (#21410).
     pub(crate) is_grammar: bool,
+    /// Declared in a block nested inside its code (`{ my class C { } }`),
+    /// not in the code's own top scope: a by-name lookup of a lexical type
+    /// before its declaration is reached considers only top-scope ones
+    /// (`Interpreter::running_code_lexical_type`, #22010).
+    pub(crate) in_nested_scope: bool,
     /// The export tags of an `is export` class published without an export statement
     /// (`ast::Stmt::ClassDecl::export_tags`).
     pub(crate) export_tags: Option<Vec<String>>,
@@ -7489,6 +7515,10 @@ const LOCAL_READ_PLAIN_AGGREGATE: u8 = 2;
 const LOCAL_READ_PLAIN_USER_ARRAY: u8 = 3;
 /// The `%` twin of [`LOCAL_READ_PLAIN_USER_ARRAY`].
 const LOCAL_READ_PLAIN_USER_HASH: u8 = 4;
+/// A plain scalar that is also a sigilless parameter sharing its name with a
+/// captured outer lexical (forced free var): `local_read_plain`, but not
+/// `local_read_front_plain`, since `GetLocal` reads such a slot deitemized.
+const LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW: u8 = 5;
 
 #[derive(Debug, Clone)]
 pub(crate) struct CompiledCode {
@@ -8216,6 +8246,14 @@ pub(crate) struct CompiledCode {
     /// Empty for almost every chunk, so the call handlers' probe is one
     /// `is_empty` test.
     pub(crate) lexical_routines: Vec<FrameLexicalRef>,
+    /// Frame-lexical routines a mainline block declares (ADR-20766): each
+    /// `(name constant, routine)` pair is one block's binding of the name.
+    /// Unlike [`Self::lexical_routines`], whose entry covers the whole chunk,
+    /// this one covers only the call sites inside the declaring block: the
+    /// compiler gave those sites a name constant of their own
+    /// (`compiler::block_lexical_routines`), so a call of the same name
+    /// elsewhere in the chunk keeps resolving by name.
+    pub(crate) block_lexical_routines: Vec<(u32, FrameLexicalRef)>,
     /// Bare call names (`f(...)`) this chunk compiled as a call on the code
     /// variable `&f` because a `my &f` binding (or `&f` parameter) in scope
     /// shadows any routine of that name. A runtime path that compiles this
@@ -8247,6 +8285,11 @@ pub(crate) struct CompiledCode {
     /// the read has become a `GetUpvalue`. A compile-time scratch list:
     /// consumed by `compute_upvalues` and never encoded.
     pub(crate) upvalue_index_candidates: Vec<(u32, u32)>,
+    /// Slots of this code's own plain `$` locals that a `.VAR` here
+    /// reflects. A compile-time scratch list: `compute_free_vars` boxes the
+    /// ones a closure cell-ifies at their declaration instead (ADR-21433 D1),
+    /// and it is never encoded.
+    pub(crate) var_reflected_slots: Vec<u32>,
     /// True when this chunk or one of its nested closures has
     /// `lexical_routines`. A closure created from such a chunk registers its
     /// body with the interpreter, so a runtime recompile of that body (the
@@ -8562,6 +8605,12 @@ pub(crate) struct CompiledCode {
     /// consults it; the run-time env only knows names already declared.
     /// Empty unless the chunk calls `EVAL`.
     pub(crate) eval_scope_names: std::collections::HashSet<String>,
+    /// The lexicals that the routines around this chunk's `EVAL` calls declare
+    /// (their parameters and `my`s, and what routines further out declare).
+    /// The `EVAL`'d unit reads them as `routine_scoped_free`: a method's
+    /// parameter shadows a same-named class-body `my` there too (#21673).
+    /// Empty unless the chunk calls `EVAL` inside a routine.
+    pub(crate) eval_routine_scoped_names: Vec<Symbol>,
     /// `&name` reads (`GetCodeVar`, `CallOnCodeVar`) whose read site the
     /// compiler proved has NO `&name` lexical binding in scope -- no `my &name`,
     /// `&name` parameter or role `&name` type parameter in any scope it can
@@ -8959,9 +9008,13 @@ pub(crate) struct LocalSlotIndex {
 /// A plain user variable name (as opposed to an internal `__mutsu_*` key, a
 /// special like `$_`/`$!`/`$/`, or a twigil'd dynamic/attribute): the only kind
 /// whose in-block mutation a scope-isolating block (`"{ ... }"`) lets through.
+///
+/// The BEGIN prologue's lazy-vivification flag of a scope variable
+/// (`__begin_vivified_N`, ADR-21236) counts as one: it is the variable's own
+/// lexical state, and a first touch inside an interpolation sets it (#21916).
 pub(crate) fn is_plain_user_var_name(name: &str) -> bool {
     if name.starts_with("__") {
-        return false;
+        return name.starts_with("__begin_vivified_");
     }
     let body = name.strip_prefix(['$', '@', '%', '&']).unwrap_or(name);
     if body.starts_with(['*', '!', '.', '?']) || body == "_" {
@@ -9197,6 +9250,28 @@ impl CompiledCode {
             .iter()
             .find(|r| r.name == name)
             .copied()
+    }
+
+    /// The frame-lexical routine a bare call naming constant `name_idx`
+    /// denotes: a mainline block's own routine when the site is inside that
+    /// block (ADR-20766), else the chunk-wide one of
+    /// [`Self::lexical_routine`].
+    // Cost: O(b + l), b = block-scoped entries, l = chunk-wide entries (both
+    // short lists, empty for almost every chunk).
+    #[inline]
+    pub(crate) fn lexical_routine_at(&self, name_idx: u32) -> Option<FrameLexicalRef> {
+        if !self.block_lexical_routines.is_empty()
+            && let Some((_, r)) = self
+                .block_lexical_routines
+                .iter()
+                .find(|(idx, _)| *idx == name_idx)
+        {
+            return Some(*r);
+        }
+        if self.lexical_routines.is_empty() {
+            return None;
+        }
+        self.lexical_routine(self.const_sym(name_idx))
     }
 
     pub(crate) fn remap_sub_decl_compiled_routine_keys(
@@ -9579,11 +9654,13 @@ impl CompiledCode {
             free_var_call_arg_syms: Vec::new(),
             named_sub_captures: Vec::new(),
             lexical_routines: Vec::new(),
+            block_lexical_routines: Vec::new(),
             amp_shadowed_calls: Vec::new(),
             routine_shadowed_calls: Vec::new(),
             lexsub_refs: Vec::new(),
             code_var_upvalue_reads: Vec::new(),
             upvalue_index_candidates: Vec::new(),
+            var_reflected_slots: Vec::new(),
             lexical_subtree: false,
             closures_name_inner_routines: false,
             nested_routine_free_reads: Vec::new(),
@@ -9611,6 +9688,7 @@ impl CompiledCode {
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
             eval_scope_names: std::collections::HashSet::new(),
+            eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
             bound_amp_reads: Vec::new(),
             needs_cell_free_vars: Vec::new(),
@@ -9725,6 +9803,19 @@ impl CompiledCode {
     /// runs on the single most frequent opcode in the VM, and the byte tests
     /// plus the attribute-key probe are a pure function of the chunk.
     pub(crate) fn local_read_plain(&self, idx: usize) -> bool {
+        matches!(
+            self.local_read_class(idx),
+            LOCAL_READ_PLAIN_SCALAR | LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW
+        )
+    }
+
+    /// [`Self::local_read_plain`], and also none of the arms `GetLocal`
+    /// runs *before* its scalar fast path applies by the slot alone: not a
+    /// slot frame's attribute read (an attribute slot is never plain) and not
+    /// a sigilless parameter shadowing a forced free var. The rest of that
+    /// fast path's conditions are runtime facts the caller checks (#20170).
+    // Cost: O(1) (memoized per chunk with `local_read_plain`).
+    pub(crate) fn local_read_front_plain(&self, idx: usize) -> bool {
         self.local_read_class(idx) == LOCAL_READ_PLAIN_SCALAR
     }
 
@@ -9784,6 +9875,13 @@ impl CompiledCode {
                             }
                         }
                         Some(b'@') | Some(b'%') => LOCAL_READ_PLAIN_AGGREGATE,
+                        _ if self.local_sym(i).is_some_and(|sym| {
+                            self.forced_free_var_syms.contains(&sym)
+                                && self.param_locals.contains(&sym)
+                        }) =>
+                        {
+                            LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW
+                        }
                         _ => LOCAL_READ_PLAIN_SCALAR,
                     }
                 })
@@ -11815,6 +11913,27 @@ impl CompiledCode {
         if deep_caller_read {
             DEEP_CALLER_READ_SEEN.store(true, Ordering::Relaxed);
         }
+        // `callframe(N)` reads the frame N levels out, so every call must
+        // record the frame it is made from, the light calls included, and a
+        // `.my` reader needs bytecode frames (#21699). Recording defers copying
+        // the frame's slot-only locals until a reader asks
+        // (`CallFrameEntry::flush_deferred`).
+        if self.calls_callframe() {
+            if !caller_read {
+                CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
+            }
+            // Only `.my` needs a bytecode frame: a TRIR frame's routine-stack
+            // entry answers `.code`, `.file` and `.line`. (`Test` reads
+            // `.line` and `.file` of every frame on a failure, and must not
+            // keep every test program off TRIR.)
+            if self
+                .constants
+                .iter()
+                .any(|c| matches!(c.view(), ValueView::Str(s) if s.as_str() == "my"))
+            {
+                CALLFRAME_SEEN.store(true, Ordering::Relaxed);
+            }
+        }
         if caller_read {
             CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
             // Reached through `push_caller_env`, never the light paths.
@@ -12014,6 +12133,18 @@ impl CompiledCode {
         self.closure_compiled_codes
             .iter()
             .any(|c| c.needs_reflective_capture)
+    }
+
+    /// Whether this chunk calls `callframe` by name.
+    // Cost: O(n), n = ops in the chunk.
+    fn calls_callframe(&self) -> bool {
+        self.ops.iter().any(|op| match op {
+            OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => matches!(
+                self.constants.get(*name_idx as usize).map(Value::view),
+                Some(ValueView::Str(name)) if name.as_str() == "callframe"
+            ),
+            _ => false,
+        })
     }
 
     /// The constant-pool index naming the variable an op reads/writes by name,
@@ -13218,6 +13349,9 @@ impl CompiledCode {
         let mut captured_mutated: std::collections::HashSet<Symbol> =
             std::collections::HashSet::new();
         let mut needs_cell: std::collections::HashSet<Symbol> = std::collections::HashSet::new();
+        // The slots behind `needs_cell`'s names, as each closure resolved them
+        // (ADR-21433 D1 intersects them with `var_reflected_slots`).
+        let mut needs_cell_slots: std::collections::HashSet<u32> = std::collections::HashSet::new();
         // Free vars that must be cells in an ancestor (escape bubbling up through
         // this frame's NON-escaping closures — see `needs_cell_free_vars`).
         let mut needs_cell_free: std::collections::HashSet<Symbol> =
@@ -13297,6 +13431,9 @@ impl CompiledCode {
                     let sigilless = sym.with_str(|s| s.starts_with('\\'));
                     if declared_at_emit && (escapes || self_captured || !sigilless) {
                         needs_cell.insert(*sym);
+                        if let Some(Some(slot)) = nested.free_var_parent_slots.get(fv_i) {
+                            needs_cell_slots.insert(*slot);
+                        }
                     }
                 }
                 // An escaping closure that hands a captured scalar to a call: the
@@ -13508,6 +13645,17 @@ impl CompiledCode {
         self.free_var_call_arg_syms = sorted_by_name(free_call_arg_syms);
         self.captured_mutated_locals = sorted_by_name(captured_mutated);
         self.needs_cell_locals = sorted_by_name(needs_cell);
+        // ADR-21433 D1: a slot a `.VAR` here reflects and a closure cell-ifies
+        // anyway is boxed at its declaration, so its `.VAR` identity is the
+        // cell's from the first statement on. Slot-addressed: a same-named
+        // local of a sibling block is a different declaration.
+        for slot in std::mem::take(&mut self.var_reflected_slots) {
+            if needs_cell_slots.contains(&slot)
+                && !self.needs_cell_ref_capture_slots.contains(&slot)
+            {
+                self.needs_cell_ref_capture_slots.push(slot);
+            }
+        }
         self.needs_cell_regex = sorted_by_name(needs_cell_regex);
         // A self-capturing declaration only matters when the local actually gets a
         // cell — otherwise there is no cell for the declaration to preserve.
@@ -14700,6 +14848,18 @@ impl CompiledCode {
         idx
     }
 
+    /// Append `value` as a constant of its own, never shared with an equal
+    /// one: a mainline block's call sites of its frame-lexical routine are
+    /// told from the chunk's other sites of the same name by their constant
+    /// index (ADR-20766, [`Self::block_lexical_routines`]).
+    // Cost: O(1).
+    pub(crate) fn add_unshared_constant(&mut self, value: Value) -> u32 {
+        let idx = self.constants.len() as u32;
+        self.push_const_sym(&value);
+        self.constants.push(value);
+        idx
+    }
+
     /// Extend `const_syms` for a constant about to be appended, so the table
     /// stays index-aligned with `constants`.
     ///
@@ -14824,6 +14984,7 @@ impl CompiledCode {
             frame_lexical: None,
             frame_lexical_value: false,
             block_operator_set: None,
+            mainline_block: false,
             free_var_decl_slots: Vec::new(),
             hoist_seed_slots: Vec::new(),
             static_view_slots: Vec::new(),
@@ -14914,6 +15075,23 @@ impl CompiledCode {
             return None;
         };
         self.sub_decl_plans[*plan_idx as usize].fingerprint
+    }
+
+    /// Record on the source-order plan `decl_idx` the fingerprints of its
+    /// hoisted twin `twin_idx` (see [`crate::ast::DeclPass::hoisted_twin`]).
+    // Cost: O(1).
+    pub(crate) fn set_sub_decl_hoisted_twin(&mut self, decl_idx: u32, twin_idx: u32) {
+        let (Some(CompiledDeclPlanRef::Sub(plan_idx)), Some(CompiledDeclPlanRef::Sub(twin_plan))) = (
+            self.decl_plans.get(decl_idx as usize),
+            self.decl_plans.get(twin_idx as usize),
+        ) else {
+            panic!("declaration plan is not a sub");
+        };
+        let twin = &self.sub_decl_plans[*twin_plan as usize];
+        let (fingerprint, body) = (twin.fingerprint, twin.routine_metadata.body_fingerprint);
+        let pass = &mut self.sub_decl_plans[*plan_idx as usize].pass;
+        pass.hoisted_twin = fingerprint;
+        pass.hoisted_twin_body = Some(body);
     }
 
     pub(crate) fn set_sub_decl_compiled_routine_keys(&mut self, decl_idx: u32, keys: Vec<Symbol>) {
@@ -15068,6 +15246,7 @@ impl CompiledCode {
             repr: repr.clone(),
             is_native: *is_native,
             is_grammar: *is_grammar,
+            in_nested_scope: false,
             export_tags: export_tags.clone(),
             declarator: marks.declarator.clone(),
             parent_spellings: marks.parent_spellings.clone(),
@@ -16035,6 +16214,11 @@ pub(crate) struct CompiledFunction {
     /// declaration's body is still in hand; a compiled routine keeps no body
     /// AST to re-derive it from.
     pub(crate) uses_return_rw: bool,
+    /// A routine compiled under `use v6.c`: its non-`rw` return hands a
+    /// `Proxy` back unFETCHed, as rakudo's `nqp::p6decontrv_6c` does (a
+    /// `Scalar` is still decontainerized). See
+    /// [`CompiledFunction::fetches_returned_proxy`].
+    pub(crate) keeps_returned_proxy: bool,
     /// True when at least one positional `param_defs` entry carries exactly
     /// the `rw` trait (ADR-0109). Gates the positional-light call path's
     /// per-call alias-capture pre-pass (`capture_var_cell` promotion of a
@@ -16263,6 +16447,15 @@ impl CompiledFunction {
     /// [`Interpreter::routine_is_rw_capable`]: crate::runtime::Interpreter::routine_is_rw_capable
     pub(crate) fn returns_container(&self) -> bool {
         self.is_raw || self.is_rw || self.uses_return_rw
+    }
+
+    /// Whether the caller FETCHes a `Proxy` this routine returns: an ordinary
+    /// routine does, one that [returns a container](Self::returns_container)
+    /// does not, and neither does a 6.c routine
+    /// ([`Self::keeps_returned_proxy`], Proxy::Watched, #21684).
+    // Cost: O(1).
+    pub(crate) fn fetches_returned_proxy(&self) -> bool {
+        !self.returns_container() && !self.keeps_returned_proxy
     }
 
     /// Whether the body declares an `is export` routine nested in it that
@@ -16869,6 +17062,7 @@ mod compiled_fns_identity {
             is_cached: false,
             is_raw: false,
             uses_return_rw: false,
+            keeps_returned_proxy: false,
             has_rw_positional_param: false,
             has_sigilless_positional_param: false,
             has_copy_positional_param: false,

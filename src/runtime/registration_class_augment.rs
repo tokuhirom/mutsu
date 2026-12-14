@@ -327,6 +327,7 @@ impl Interpreter {
                         is_submethod: decl.is_submethod,
                         is_hidden_from_backtrace: decl.is_hidden_from_backtrace,
                         captured_env: None,
+                        capture_cell: None,
                         source_file: self.current_source_file(),
                         role_param_bindings: None,
                         nested_capture_index: None,
@@ -1486,9 +1487,8 @@ impl Interpreter {
             role_name,
             &role_def.deferred_body,
             decl_file.as_deref(),
-            false,
         )?;
-        self.run_composed_role_ancestor_bodies(role_name, role_name, false)?;
+        self.run_composed_role_ancestor_bodies(role_name, role_name)?;
         self.persist_role_body_lexicals(role_name, &declared);
         self.restore_role_body_constant_bindings(saved_constants);
         Ok(())
@@ -1527,13 +1527,10 @@ impl Interpreter {
 
     /// Composing a role composes the roles it composes, so their bodies run
     /// too — nearest first, the order Rakudo runs them in.
-    ///
-    /// `forward_shell`: see [`Self::run_role_body_for_composition`].
     pub(crate) fn run_composed_role_ancestor_bodies(
         &mut self,
         role_name: &str,
         regex_owner: &str,
-        forward_shell: bool,
     ) -> Result<(), RuntimeError> {
         for ancestor in self.role_ancestor_names(role_name) {
             // An ancestor can be reached through more than one directly
@@ -1544,14 +1541,8 @@ impl Interpreter {
             // rule`/`token`/`regex` in the shared ancestor is registered once
             // per path and the second registration is mistaken for a genuine
             // redeclaration.
-            //
-            // A hoisted forward shell's run is throwaway, as for the direct
-            // role (`compose_role_into_class`): it must not use up the key, or
-            // the real declaration skips the ancestor's body and its writes to
-            // the mainline's lexicals are lost (#20001).
             let compose_key = format!("class:{regex_owner}:{ancestor}");
-            if !forward_shell
-                && !self
+            if !self
                 .registry_mut()
                 .composed_role_bodies
                 .insert(compose_key.clone())
@@ -1571,7 +1562,6 @@ impl Interpreter {
                 regex_owner,
                 &ops,
                 decl_file.as_deref(),
-                forward_shell,
             ) {
                 // A failed role composition must remain retryable. The direct
                 // role path removes its memo key on the same kind of failure.
@@ -1636,7 +1626,6 @@ impl Interpreter {
             owner,
             &sibling.role_def.deferred_body,
             decl_file.as_deref(),
-            false,
         ) {
             self.registry_mut().composed_role_bodies.remove(&compose_key);
             return Err(error);
@@ -1695,18 +1684,12 @@ impl Interpreter {
     /// composing package is not known until composition — the same
     /// ADR-0009 carve-out D6/D9 apply elsewhere) and falls back to
     /// `run_block_raw` on its `raw` statement.
-    ///
-    /// `forward_shell` is true for a unit-level forward-reference class shell
-    /// (`HoistedShell::Forward`): it runs before the role's own declaration
-    /// has initialised a body `my constant`, so the shell leaves one alone
-    /// unless it was recorded already (#16255).
     pub(crate) fn run_role_body_for_composition(
         &mut self,
         type_owner: &str,
         regex_owner: &str,
         ops: &[crate::opcode::DeferredBodyOp],
         decl_file: Option<&str>,
-        forward_shell: bool,
     ) -> Result<(), RuntimeError> {
         if ops.is_empty() {
             return Ok(());
@@ -1718,7 +1701,6 @@ impl Interpreter {
                 regex_owner,
                 ops,
                 decl_file,
-                forward_shell,
             )
         })
     }
@@ -1730,7 +1712,6 @@ impl Interpreter {
         regex_owner: &str,
         ops: &[crate::opcode::DeferredBodyOp],
         decl_file: Option<&str>,
-        forward_shell: bool,
     ) -> Result<(), RuntimeError> {
         let saved_pkg = self.current_package().to_string();
         // The body belongs to the ROLE's compunit, not to whoever is composing
@@ -1767,7 +1748,7 @@ impl Interpreter {
                 _ => None,
             };
             if let Some(name) = constant_name
-                && (self.reuse_role_evaluated_constant(type_owner, name) || forward_shell)
+                && self.reuse_role_evaluated_constant(type_owner, name)
             {
                 continue;
             }

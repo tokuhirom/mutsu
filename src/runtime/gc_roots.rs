@@ -105,7 +105,7 @@ impl Interpreter {
             }
         }
         visit_opt(visitor, &self.eval.last_value);
-        for (_, v) in &self.pending_local_updates {
+        for (_, v) in &self.coherence.pending_local_updates {
             visitor.visit_value(v);
         }
         visit_slice(visitor, &self.enter_result_stack);
@@ -119,15 +119,22 @@ impl Interpreter {
         // Walk the whole nested-resume chain: any level may be a List holding
         // Values (see ForLoopResumeState::inner_state).
         visit_slice(visitor, &self.async_state.gather_resume_body_stack);
+        if let Some(collected) = &self.async_state.gather_resume_collected {
+            visit_slice(visitor, collected);
+        }
         visit_opt(visitor, &self.async_state.gather_take_return);
         let mut cur = self.async_state.gather_for_loop_resume.as_ref();
         while let Some(state) = cur {
             match state {
                 ForLoopResumeState::List {
-                    items, body_stack, ..
+                    items,
+                    body_stack,
+                    collected,
+                    ..
                 } => {
                     visit_slice(visitor, items);
                     visit_slice(visitor, body_stack);
+                    visit_slice(visitor, collected);
                 }
                 ForLoopResumeState::IntRange { body_stack, .. }
                 | ForLoopResumeState::TryCatch { body_stack, .. } => {
@@ -305,8 +312,8 @@ impl Interpreter {
         for inner in self.module.world.exported_sub_values.read().values() {
             visit_map_values(visitor, inner);
         }
-        visit_opt(visitor, &self.trait_mod_writeback_value);
-        visit_opt(visitor, &self.trait_mod_attr_writeback_value);
+        visit_opt(visitor, &self.types.trait_capture.value);
+        visit_opt(visitor, &self.types.trait_capture.attr_value);
         for value in self.our_table().values() {
             visitor.visit_value(value);
         }

@@ -87,11 +87,21 @@ pub(super) fn compile_range_driver(
     let mut targets = super::vm_jit_range_scan::scan_range(code, start, end)?;
     // Every iteration after the first enters the body at its first op.
     targets.insert(start);
-    let addr = build(code, start, end, &targets, arms, Some(()))?;
+    let addr = build(code, start, end, &targets, arms, Some(Driver::IntRange))?;
     // SAFETY: `addr` is finalized code for the four-parameter signature
     // `build_in` declares with a driver, which matches `JitLoopFn`; the
     // module (and thus the code memory) lives for the process lifetime.
     Some(unsafe { std::mem::transmute::<*const u8, super::vm_jit_loop_driver::JitLoopFn>(addr) })
+}
+
+/// The loop a driver body is compiled with.
+#[derive(Clone, Copy)]
+pub(super) enum Driver {
+    /// An int-range `for` ([`compile_range_driver`]).
+    IntRange,
+    /// A condition loop whose body starts at `cond_end`
+    /// (`vm_jit_while_driver::compile_while_driver`).
+    While { cond_end: usize },
 }
 
 /// The op after the `CallMethodMut` of the borrowable call shape whose
@@ -177,13 +187,13 @@ fn make_sigs(module: &JITModule, b: &mut FunctionBuilder, ptr: Type) -> Sigs {
 
 /// `driver`: `Some` compiles the range as a loop driver body
 /// ([`compile_range_driver`]), with the loop state as a fourth parameter.
-fn build(
+pub(super) fn build(
     code: &CompiledCode,
     start: usize,
     end: usize,
     targets: &std::collections::HashSet<usize>,
     arms: &SiteArms,
-    driver: Option<()>,
+    driver: Option<Driver>,
 ) -> Option<*const u8> {
     build_tier(
         code,
@@ -203,7 +213,7 @@ fn build_tier(
     end: usize,
     targets: &std::collections::HashSet<usize>,
     arms: &SiteArms,
-    driver: Option<()>,
+    driver: Option<Driver>,
     tier: super::vm_jit_engine::Tier,
 ) -> Option<*const u8> {
     with_tier(tier, |engine| {
@@ -218,7 +228,7 @@ fn build_in(
     (start, end): (usize, usize),
     targets: &std::collections::HashSet<usize>,
     arms: &SiteArms,
-    driver: Option<()>,
+    driver: Option<Driver>,
 ) -> Option<*const u8> {
     // `MUTSU_JIT_DUMP` (#7737): when on, every emitted instruction is tagged
     // with its source opcode index so the dump can report a per-opcode byte
@@ -248,7 +258,13 @@ fn build_in(
     let interp = b.block_params(entry)[0];
     let codep = b.block_params(entry)[1];
     let fnsp = b.block_params(entry)[2];
-    let statep = driver.map(|()| b.block_params(entry)[3]);
+    let statep = driver.map(|_| b.block_params(entry)[3]);
+    // A condition loop's body block: the block at `cond_end` holds the test,
+    // since every jump to the end of the condition must reach it.
+    let while_body = match driver {
+        Some(Driver::While { cond_end }) => Some((cond_end, b.create_block())),
+        _ => None,
+    };
     let poll_with_code = crate::vm::vm_poll::profiler_armed();
 
     // Tier B inline emitter (ADR-0004 J4): available when the stack layout
@@ -353,6 +369,21 @@ fn build_in(
             // jump: unreachable, skip.
             continue;
         }
+        if let (Some((cond_end, body)), Some(statep)) = (while_body, statep)
+            && i == cond_end
+        {
+            let status = call_helper(
+                &mut b,
+                sigs.s1_ptr,
+                super::vm_jit_while_driver::while_test as *const () as usize,
+                &[interp, statep],
+            )?;
+            let exit = b.create_block();
+            b.ins().brif(status, exit, &[], body, &[]);
+            b.switch_to_block(exit);
+            b.ins().return_(&[status]);
+            b.switch_to_block(body);
+        }
         // A native line hook is needed at chunk entry, every jump target, and
         // every sequential line transition.  The runtime counter still
         // compares its last location, so a same-line branch target does not
@@ -367,6 +398,19 @@ fn build_in(
         }
         if dump.on() {
             b.set_srcloc(cranelift_codegen::ir::SourceLoc::new(i as u32));
+        }
+        if let Some((shim, len)) =
+            super::vm_jit_bind_decl_step::fused_bind_decl_at(code, i, end, |t| {
+                block_at.contains_key(&t)
+            })
+        {
+            // A whole `my $x := $y` / `my $x := %h<k>` statement, as one
+            // shim (#17874).
+            let opidx = b.ins().iconst(types::I32, i as i64);
+            let status = call_helper(&mut b, sigs.s_call, shim, &[interp, codep, opidx, fnsp])?;
+            check_status(&mut b, status);
+            run_until = i + len;
+            continue;
         }
         if batch_runs {
             let j = super::vm_jit_step_run::run_end(code, i, end, |t| block_at.contains_key(&t));
@@ -1099,27 +1143,40 @@ fn build_in(
             b.ins().jump(latch, &[]);
         }
         b.switch_to_block(latch);
-        let status = call_helper(
-            &mut b,
-            sigs.s1_ptr,
-            super::vm_jit_loop_driver::advance as *const () as usize,
-            &[interp, statep],
-        )?;
+        let advance = if while_body.is_some() {
+            super::vm_jit_while_driver::while_advance as *const () as usize
+        } else {
+            super::vm_jit_loop_driver::advance as *const () as usize
+        };
+        let status = call_helper(&mut b, sigs.s1_ptr, advance, &[interp, statep])?;
         let exit = b.create_block();
         let next = b.create_block();
         b.ins().brif(status, exit, &[], next, &[]);
         b.switch_to_block(exit);
-        let done = b.ins().icmp_imm_u(
-            IntCC::Equal,
-            status,
-            super::vm_jit_loop_driver::LOOP_DONE as i64,
-        );
-        let zero = b.ins().iconst(types::I32, 0);
-        let ret = b.ins().select(done, zero, status);
-        b.ins().return_(&[ret]);
-        b.switch_to_block(next);
-        emit_safepoint(&mut b, safepoint_fn, start as u32);
-        b.ins().jump(block_at[&start], &[]);
+        // A condition loop's driver hands every status back as it is: its
+        // caller tells `LOOP_DONE` from a yield and an error.
+        if while_body.is_some() {
+            b.ins().return_(&[status]);
+            b.switch_to_block(next);
+            // The back-edge's own site is the body's last op, as for the
+            // interpreter's back-edge poll: an armed profiler records that
+            // line here and the condition's line at the head block's hook,
+            // so the condition line is counted once per iteration.
+            emit_safepoint(&mut b, safepoint_fn, (end - 1) as u32);
+            b.ins().jump(block_at[&start], &[]);
+        } else {
+            let done = b.ins().icmp_imm_u(
+                IntCC::Equal,
+                status,
+                super::vm_jit_loop_driver::LOOP_DONE as i64,
+            );
+            let zero = b.ins().iconst(types::I32, 0);
+            let ret = b.ins().select(done, zero, status);
+            b.ins().return_(&[ret]);
+            b.switch_to_block(next);
+            emit_safepoint(&mut b, safepoint_fn, start as u32);
+            b.ins().jump(block_at[&start], &[]);
+        }
     } else {
         // Fall off the end of the chunk: OK status (result is on the stack).
         if open {

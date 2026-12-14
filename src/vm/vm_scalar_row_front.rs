@@ -54,8 +54,8 @@ impl Interpreter {
         ) {
             return None;
         }
-        if !self.pending_rw_writeback_sources.is_empty()
-            || !self.pending_local_updates.is_empty()
+        if !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
             || crate::runtime::find_method_intercept::any_user_find_method()
             || !Self::method_site_static_ok(code, ip)
             || self.wrap_chains_may_reach(receiver)
@@ -78,6 +78,70 @@ impl Interpreter {
         };
         self.finish_scalar_row_front(code, value);
         Some(Ok(()))
+    }
+
+    /// The answer to a 0-argument TRIR method call (`TrOp::MethodGen`) on an
+    /// inert scalar receiver, from the method-table row the site remembers
+    /// (#18209): the same row, guards and call as this front's, with the
+    /// memo filled the way the VM's method-site lane fills its own
+    /// (`resolve_method_site_lane`) instead of by a VM site. `None` leaves the
+    /// call to TRIR's own lanes and the general dispatch, unchanged.
+    ///
+    /// `memo` is the chunk's `method_sites`, `sites` its method-site count and
+    /// `idx` this site's index.
+    // Cost: O(1) plus the row's handler; a memo miss adds one table lookup and
+    // the memoized augment probe.
+    pub(crate) fn trir_scalar_row_lane(
+        &mut self,
+        memo: &crate::value::MethodSiteCaches,
+        sites: usize,
+        idx: usize,
+        target: &Value,
+        method_sym: crate::symbol::Symbol,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !Self::is_inert_scalar_receiver(target)
+            || !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
+            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.wrap_chains_may_reach(target)
+        {
+            return None;
+        }
+        let receiver = Receiver::of(target)?;
+        let generation = self.registry_write_generation();
+        let row = match memo.cached(sites, idx, generation) {
+            Some(payload) if payload_matches(payload, receiver, 0) => payload_row(payload)?,
+            _ => {
+                let method = method_sym.as_str();
+                let row = if Self::scalar_early_lane_skips(method)
+                    || Self::dispatch_branches_before_native_probe(method)
+                    || self.native_lever_a_user_override_sym(target, method_sym)
+                {
+                    None
+                } else {
+                    method_table::resolve(receiver, method_sym, 0)
+                };
+                if self.dispatch.native_base_bypass.is_none() {
+                    memo.remember(
+                        sites,
+                        idx,
+                        generation,
+                        super::vm_method_site_lane::pack(receiver, 0, row),
+                    );
+                }
+                row?
+            }
+        };
+        match method_table::invoke_on_inert_scalar(row, target, &[])? {
+            Ok(value) => {
+                crate::vm::vm_stats::record_method_dispatch();
+                self.dispatch.method_dispatch_pure = true;
+                Some(Ok(value))
+            }
+            // A warning settles, and an error reports, on the general path;
+            // the row is pure, so running it again there changes nothing.
+            Err(_) => None,
+        }
     }
 
     /// Whether `receiver` is an inert scalar: a plain `Str`, `Int`, `Num`,

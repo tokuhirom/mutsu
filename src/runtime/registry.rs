@@ -533,6 +533,15 @@ pub(crate) struct Registry {
     pub(crate) compound_binding_identities: Sharded<Symbol, Symbol>,
     /// Forward-declared class stubs (`class Foo { ... }` declared later).
     pub(crate) class_stubs: CowTable<HashSet<String>>,
+    /// The `does` roles a class stub (`class C does R { ... }`) names. They
+    /// compose when the real declaration arrives, as in rakudo, where the
+    /// stub only adds them to the type: a role that is itself still a stub
+    /// at that point is filled in by then (#21790).
+    pub(crate) stub_class_pending_does: Sharded<String, Vec<String>>,
+    /// The `is` parents a class stub (`class C is P { ... }`) names. rakudo
+    /// adds them to the type, so the real declaration inherits from them
+    /// before its own parents, even when it names none (#21975).
+    pub(crate) stub_class_pending_is: Sharded<String, Vec<String>>,
     /// Forward-declared package stubs.
     pub(crate) package_stubs: CowTable<HashSet<String>>,
     /// Names already reported by `check_unresolved_stubs_excluding` as an
@@ -790,9 +799,18 @@ pub(crate) struct Registry {
     /// own composition.
     pub(crate) composed_role_bodies: CowTable<HashSet<String>>,
     /// `decl_id`s of nested class declarations whose compile-time shell has
-    /// already dispatched the declaration's `trait_mod:<is>` traits (#12708);
-    /// the in-place registration of the same declaration must not repeat them.
+    /// already dispatched the declaration's `trait_mod:<is>` traits (#12708),
+    /// and of role declarations whose shell or an earlier in-place
+    /// registration has (#22078); the in-place registration of the same
+    /// declaration must not repeat them.
     pub(crate) nested_shell_traits_applied: CowTable<HashSet<u64>>,
+    /// `(class, attribute)` pairs whose traits a nested declaration's
+    /// compile-time shell ran (#21944), with what those traits left for the
+    /// class: the `compose` hooks they queued and the methods they added. The
+    /// in-place registration, repeated on every entry of the enclosing code,
+    /// runs the traits no more and gives the class it rebuilds the same.
+    pub(crate) nested_shell_attr_traits:
+        CowTable<HashMap<(String, String), super::registration_class_body_attr_shell::ShellAttrTraits>>,
     /// Bound role type parameters per class: class -> (param name -> value).
     pub(crate) class_role_param_bindings: Sharded<String, HashMap<String, Value>>,
     /// Anonymous type-object identity cache for a role-mixed value's `.WHAT`
@@ -2370,6 +2388,7 @@ mod tests {
             is_submethod: false,
             is_hidden_from_backtrace: false,
             captured_env: None,
+            capture_cell: None,
             source_file: None,
             role_param_bindings: None,
             nested_capture_index: None,

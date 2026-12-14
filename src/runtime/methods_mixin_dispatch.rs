@@ -737,7 +737,7 @@ impl Interpreter {
                     role_name,
                     Symbol::intern(role_name),
                     lookup_name,
-                    &def,
+                    crate::runtime::MethodDefRef::Borrowed(&def),
                     target,
                     &args,
                 )
@@ -902,7 +902,7 @@ impl Interpreter {
                 // not declaration order: the most specific of the class's multis
                 // is the next candidate (`callsame` out of a mixed-in role's
                 // method, Red's `ScopedDriver.map-exception`).
-                let ranked: Vec<(Symbol, MethodDef)> = match self
+                let ranked: Vec<(Symbol, std::sync::Arc<MethodDef>)> = match self
                     .matched_deferral_candidates(bc, lookup_name, &args, target, None)
                 {
                     Ok(ranked) => ranked,

@@ -247,7 +247,9 @@ impl Compiler {
 
     fn const_operand_mode(&self, expr: &Expr, begin_time: bool) -> Option<Value> {
         match expr {
-            Expr::Literal(v) | Expr::LiteralSrc(v, _) => const_scalar(v).then(|| v.clone()),
+            Expr::Literal(v) | Expr::LiteralSrc(v, _) => {
+                const_scalar(v.value()).then(|| v.value().clone())
+            }
             Expr::RegexLiteral { value, .. } => const_scalar(value).then(|| value.clone()),
             Expr::Grouped(inner) => self.const_operand_mode(inner, begin_time),
             Expr::Unary { op, expr, .. } => self.fold_unary_mode(op, expr, begin_time),
@@ -501,7 +503,7 @@ mod tests {
     use super::*;
 
     fn int(n: i64) -> Expr {
-        Expr::Literal(Value::int(n))
+        Expr::Literal(crate::ast::Literal::int(n))
     }
 
     fn bin(l: Expr, op: TokenKind, r: Expr) -> Expr {

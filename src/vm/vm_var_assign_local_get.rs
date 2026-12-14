@@ -235,6 +235,47 @@ impl Interpreter {
         self.exec_get_local_op_inner(code, idx, true)
     }
 
+    /// The contract of `GetLocal`'s scalar fast path, restated as debug-build
+    /// assertions for every site that takes it (the op's arm and the front
+    /// read in `exec_get_local_at`).
+    // Cost: O(1) in release (empty); debug only.
+    #[inline(always)]
+    pub(super) fn debug_assert_get_local_fast_path(&self, code: &CompiledCode, idx: usize) {
+        let _ = (code, idx);
+        // The latch is one counter shared by three sources, so a NEW spoiler
+        // mechanism added without bumping it would silently break this path
+        // instead of failing. These restate its contract for those sources,
+        // and the env/slot invariant that replaced the cell/`Proxy` sources
+        // (ADR-0097 §15), so a missing bump or a new divergence surfaces as
+        // a debug-build assertion in the `debug-tap` suite run rather than
+        // as a wrong answer in release.
+        debug_assert!(
+            code.locals
+                .get(idx)
+                .is_none_or(|name| !Self::atomic_name_possible(name)),
+            "GetLocal fast path taken for a name registered as atomic"
+        );
+        debug_assert!(
+            !self.threads.sigilless_attrs_active,
+            "GetLocal fast path taken with a sigilless attribute alias live"
+        );
+        debug_assert!(
+            code.locals
+                .get(idx)
+                .is_none_or(|name| self.resolve_binding(name).is_none()),
+            "GetLocal fast path taken with a $CALLER:: binding alias live"
+        );
+        // ADR-0097 §15: a cell or `Proxy` no longer spoils the latch, so
+        // the fast path relies on the env/slot invariant instead — no
+        // overlay container this slot does not already hold.
+        debug_assert!(
+            self.local_cell_adoption_target(code, idx).is_none(),
+            "GetLocal fast path taken while the env overlay holds a container \
+             slot {idx} ({:?}) does not (ADR-0097 §15 env/slot invariant)",
+            code.locals.get(idx)
+        );
+    }
+
     fn exec_get_local_op_inner(
         &mut self,
         code: &CompiledCode,
@@ -316,38 +357,7 @@ impl Interpreter {
             && let Some(val) = self.locals.get(idx)
             && (val.is_plain_local_read() || val.is_container_ref())
         {
-            // The latch is one counter shared by three sources, so a NEW spoiler
-            // mechanism added without bumping it would silently break this path
-            // instead of failing. These restate its contract for those sources,
-            // and the env/slot invariant that replaced the cell/`Proxy` sources
-            // (ADR-0097 §15), so a missing bump or a new divergence surfaces as
-            // a debug-build assertion in the `debug-tap` suite run rather than
-            // as a wrong answer in release.
-            debug_assert!(
-                code.locals
-                    .get(idx)
-                    .is_none_or(|name| !Self::atomic_name_possible(name)),
-                "GetLocal fast path taken for a name registered as atomic"
-            );
-            debug_assert!(
-                !self.threads.sigilless_attrs_active,
-                "GetLocal fast path taken with a sigilless attribute alias live"
-            );
-            debug_assert!(
-                code.locals
-                    .get(idx)
-                    .is_none_or(|name| self.resolve_binding(name).is_none()),
-                "GetLocal fast path taken with a $CALLER:: binding alias live"
-            );
-            // ADR-0097 §15: a cell or `Proxy` no longer spoils the latch, so
-            // the fast path relies on the env/slot invariant instead — no
-            // overlay container this slot does not already hold.
-            debug_assert!(
-                self.local_cell_adoption_target(code, idx).is_none(),
-                "GetLocal fast path taken while the env overlay holds a container \
-                 slot {idx} ({:?}) does not (ADR-0097 §15 env/slot invariant)",
-                code.locals.get(idx)
-            );
+            self.debug_assert_get_local_fast_path(code, idx);
             // A bound or captured scalar's cell: every probe between here and
             // the tail is decided against by the same three conditions (none
             // looks at a plain-named local's cell), so read it the way the

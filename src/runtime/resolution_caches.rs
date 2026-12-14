@@ -11,7 +11,8 @@ pub(crate) type PrivateResolveKey = (Symbol, Symbol, Vec<Symbol>);
 pub(crate) type PrivateResolved = Option<(Symbol, Arc<MethodDef>)>;
 
 /// A `(class, method)` deferral expansion shared between callers.
-pub(crate) type SharedDeferralExpansion = std::sync::Arc<Vec<(Symbol, super::MethodDef)>>;
+pub(crate) type SharedDeferralExpansion =
+    std::sync::Arc<Vec<(Symbol, std::sync::Arc<super::MethodDef>)>>;
 
 /// `multi_light_cache`'s entry: a type-deterministic multi call's winning
 /// candidate and the compiled body the positional light path runs for it
@@ -62,7 +63,7 @@ pub(crate) enum NominalAdmission {
 /// name with any admitted `:D` removed.
 pub(crate) type NominalAdmissionEntry = (NominalAdmission, Symbol);
 
-/// Which check a memo entry answers: `~~` (`type_object_accepts`) or a
+/// Which check a memo entry answers: `~~` (`type_object_accepts_resolved`) or a
 /// declared-type check (`type_matches_value`), which differ on the edges
 /// (smileys, enums, `Any`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -72,6 +73,11 @@ pub(crate) enum MemoCheck {
     /// `Accepts` for a built-in scalar receiver, keyed by its built-in type
     /// (#17876).
     ScalarAccepts,
+    /// `Matches` (a parameter, return or assignment type check) for a plain
+    /// built-in `List`, `Array` or `Hash`, keyed by its built-in kind
+    /// (`builtin_container_kind`): an `@items` parameter asks `Positional`
+    /// and `PositionalBindFailover` of every Array it binds.
+    ContainerMatches,
     /// Whether an instance of a user class matches the core `Any` (its MRO
     /// reaches `Any`, i.e. it is not declared `is Mu`), keyed by its class
     /// (#12875).
@@ -728,7 +734,7 @@ pub(crate) struct ResolutionCaches {
     /// role walk of `dispatch_mixin_method_call`.
     /// `$obj ~~ T` and declared-type checks for an instance of a user class
     /// against a nominal user type, by `(class, type, check)`, valid for the registry write generation in
-    /// the first field (`Interpreter::type_object_accepts`, #17331).
+    /// the first field (`Interpreter::type_object_accepts_resolved`, #17331).
     pub(crate) instance_type_accepts: (
         u64,
         rustc_hash::FxHashMap<(Symbol, Symbol, MemoCheck), bool>,

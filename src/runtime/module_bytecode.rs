@@ -150,6 +150,12 @@ pub(crate) struct MainlineParts<'a> {
 }
 
 impl ModuleCodeSlot {
+    /// [`compile_session::content_capture_session_id`] of this load.
+    // Cost: O(1).
+    pub(crate) fn capture_session_id(&self) -> u64 {
+        compile_session::content_capture_session_id(self.unit.unit_key, self.unit.occurrence)
+    }
+
     /// A slot for the load's unit, or `None` when the bytecode cache is off
     /// or the unit may not use it.
     // Cost: O(n) on a miss (the AST is encoded for the entry), O(g) on a
@@ -387,6 +393,7 @@ impl Interpreter {
                     latches.caller_frame_read,
                     latches.deep_caller_read,
                     latches.dispatcher,
+                    latches.callframe,
                 );
                 if verify_enabled() {
                     let _session = compile_session::enter_session(session);
@@ -426,6 +433,7 @@ impl Interpreter {
                         caller_frame_read: crate::opcode::caller_frame_read_possible(),
                         deep_caller_read: crate::opcode::deep_caller_read_possible(),
                         dispatcher: crate::opcode::dispatcher_possible(),
+                        callframe: crate::opcode::callframe_possible(),
                     };
                     let saved = crate::precomp::bytecode::save_code_entry(
                         &unit.source_path,

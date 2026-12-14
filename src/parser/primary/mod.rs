@@ -1640,7 +1640,7 @@ mod tests {
             panic!("expected a literal, got {expr:?}");
         };
         assert!(matches!(lit.view(), ValueView::Regex(_)));
-        let sig = lit.regex_signature().expect("signature is carried");
+        let sig = lit.value().regex_signature().expect("signature is carried");
         assert_eq!(sig.len(), 1);
         assert_eq!(sig[0].name, "x");
     }

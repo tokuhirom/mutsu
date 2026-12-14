@@ -338,7 +338,15 @@ impl Interpreter {
         // best_raw is HIGHEST FIRST; build_named_candidates_from_inner returns in
         // the same order (one-to-one), so result is HIGHEST FIRST.
         // Caller expects LOWEST FIRST, so reverse.
-        let mut result = self.build_named_candidates_from_inner(best_raw, pos, spec, None);
+        // Every end is only a candidate here: the caller backtracks through
+        // them and keeps at most one. Reducing them all would run the rule's
+        // action once per end (rakudo runs it for the end the match takes),
+        // and an action that reads the rule's captures would make the call
+        // quadratic (#21970). The kept node is reduced by the action walk.
+        let mut result = {
+            let _defer = super::regex_helpers::ReduceDispatchGuard::disarm();
+            self.build_named_candidates_from_inner(best_raw, pos, spec, None)
+        };
         result.reverse();
         result
     }

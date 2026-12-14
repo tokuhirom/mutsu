@@ -28,8 +28,8 @@ pub(crate) struct RegexPlaceholders {
 // Cost: O(1).
 pub(crate) fn regex_literal_source(expr: &Expr) -> Option<String> {
     match expr {
-        Expr::Literal(value)
-        | Expr::MatchRegex(value)
+        Expr::Literal(value) => regex_value_source(value.value()),
+        Expr::MatchRegex(value)
         | Expr::RegexLiteral { value, .. }
         | Expr::MatchRegexTree { value, .. }
         | Expr::MatchRegexDynamicAdverbs { value, .. } => regex_value_source(value),
@@ -49,11 +49,20 @@ fn regex_value_source(value: &Value) -> Option<String> {
 /// Scan a regex source for placeholder variables. Backslash escapes,
 /// single-quoted literals, character classes (`<[...]>`) and `#` comments
 /// are skipped; braces open a code block (nesting counted).
+///
+/// Only a placeholder written directly in a code block counts as one of that
+/// block's: inside the code, a further `{ ... }` is a block of its own (a
+/// closure argument such as `.map({ $^w })`), which takes the placeholder
+/// as its parameter (#21789). A `{` right after a term inside the code
+/// (`%h{$^k}`, `.{...}`) is a subscript, not a new block.
 // Cost: O(n), n = length of `src`.
 pub(crate) fn regex_source_placeholders(src: &str) -> RegexPlaceholders {
     let chars: Vec<char> = src.chars().collect();
     let mut out = RegexPlaceholders::default();
+    // One entry per open brace: `true` for a block, `false` for a subscript.
+    let mut braces: Vec<bool> = Vec::new();
     let mut depth = 0usize;
+    let mut block_depth = 0usize;
     let mut i = 0;
     while i < chars.len() {
         match chars[i] {
@@ -85,10 +94,22 @@ pub(crate) fn regex_source_placeholders(src: &str) -> RegexPlaceholders {
                 i = skip_subrule_args(&chars, subrule_arg_list_start(&chars, i).unwrap_or(i));
             }
             '{' => {
+                let is_block = depth == 0
+                    || !i
+                        .checked_sub(1)
+                        .and_then(|p| chars.get(p))
+                        .is_some_and(|c| {
+                            c.is_alphanumeric() || matches!(c, '_' | ')' | ']' | '}' | '>' | '.')
+                        });
+                braces.push(is_block);
                 depth += 1;
+                block_depth += usize::from(is_block);
                 i += 1;
             }
             '}' => {
+                if braces.pop() == Some(true) {
+                    block_depth -= 1;
+                }
                 depth = depth.saturating_sub(1);
                 i += 1;
             }
@@ -112,12 +133,15 @@ pub(crate) fn regex_source_placeholders(src: &str) -> RegexPlaceholders {
                     '$' => format!("^{name}"),
                     s => format!("{s}^{name}"),
                 };
-                let list = if depth == 0 {
-                    &mut out.interpolated
-                } else {
-                    &mut out.in_code_block
+                let list = match block_depth {
+                    0 => Some(&mut out.interpolated),
+                    1 => Some(&mut out.in_code_block),
+                    // A block nested in the code block takes it itself.
+                    _ => None,
                 };
-                if !list.contains(&key) {
+                if let Some(list) = list
+                    && !list.contains(&key)
+                {
                     list.push(key);
                 }
                 i = j;
@@ -329,6 +353,19 @@ mod tests {
         );
         assert_eq!(scan("<.ws: { $^d }> b"), (vec![], vec![]));
         assert_eq!(scan("<?{ $^e }>"), (vec![], vec!["^e".to_string()]));
+    }
+
+    #[test]
+    fn a_block_nested_in_a_code_block_takes_its_own_placeholders() {
+        assert_eq!(scan("<?{ (1,2).map({ $^x }) }>"), (vec![], vec![]));
+        assert_eq!(scan("{ for @a { say $^y } }"), (vec![], vec![]));
+        // A subscript is not a block: the placeholder is still the code
+        // block's own.
+        assert_eq!(scan("<?{ %h{$^k} }>"), (vec![], vec!["^k".to_string()]));
+        assert_eq!(
+            scan("{ .map({ $^w }) } { $^v }"),
+            (vec![], vec!["^v".to_string()])
+        );
     }
 
     #[test]

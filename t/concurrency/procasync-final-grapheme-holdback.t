@@ -26,7 +26,7 @@ sub chunks-of($proc, $supply) {
 # 1. The canonical boundary case: two writes separated in time, so each lands in
 #    its own read(). rakudo: ("ab", "cde", "f").
 {
-    my $proc = Proc::Async.new('sh', '-c', 'printf "abc"; sleep 1; printf "def"');
+    my $proc = Proc::Async.new('sh', '-c', 'printf "abc"; sleep 0.5; printf "def"');
     is chunks-of($proc, $proc.stdout), ("ab", "cde", "f"),
         'stdout holds each chunk\'s final grapheme back and flushes it at end of stream';
 }
@@ -39,7 +39,7 @@ sub chunks-of($proc, $supply) {
 #     blocks reading, so a held-back newline means `.lines` never fires and the
 #     kill never happens).
 {
-    my $proc = Proc::Async.new('sh', '-c', 'printf "Started\n"; sleep 1; printf "more"');
+    my $proc = Proc::Async.new('sh', '-c', 'printf "Started\n"; sleep 0.5; printf "more"');
     my @chunks = chunks-of($proc, $proc.stdout);
     is @chunks[0], "Started\n", 'a chunk ending in a newline is delivered whole';
 
@@ -55,7 +55,7 @@ sub chunks-of($proc, $supply) {
 
     # CR is the exception: the next read may start with the LF that joins it
     # into one grapheme, so it stays held.
-    my $p3 = Proc::Async.new('sh', '-c', 'printf "a\r"; sleep 1; printf "b"');
+    my $p3 = Proc::Async.new('sh', '-c', 'printf "a\r"; sleep 0.5; printf "b"');
     is chunks-of($p3, $p3.stdout).List.raku, ("a", "\r", "b").raku,
         'a trailing CR is still held back, since LF may follow';
 }
@@ -72,7 +72,7 @@ sub chunks-of($proc, $supply) {
 # 3. The merged `.Supply` shares the readers' decoders, so it holds back the same
 #    way rather than re-assembling whole reads.
 {
-    my $proc = Proc::Async.new('sh', '-c', 'printf "abc"; sleep 1; printf "def"');
+    my $proc = Proc::Async.new('sh', '-c', 'printf "abc"; sleep 0.5; printf "def"');
     is chunks-of($proc, $proc.Supply), ("ab", "cde", "f"),
         'the merged Supply inherits the holdback';
 }
@@ -81,7 +81,7 @@ sub chunks-of($proc, $supply) {
 #    still join the base character it follows. Emitting "ae" eagerly would have
 #    cut this grapheme in half.
 {
-    my $proc = Proc::Async.new('sh', '-c', 'printf "ae"; sleep 1; printf "\314\201z"');
+    my $proc = Proc::Async.new('sh', '-c', 'printf "ae"; sleep 0.5; printf "\314\201z"');
     my @chunks = chunks-of($proc, $proc.stdout);
     is @chunks, ("a", "\x[e9]", "z"),
         'a combining mark from a later read still composes with its base';
@@ -92,7 +92,7 @@ sub chunks-of($proc, $supply) {
 #    split across two chunks — which is what keeps mutsu's stdout CRLF rewrite
 #    correct when the pair straddles a read boundary.
 {
-    my $proc = Proc::Async.new('sh', '-c', 'printf "a\r"; sleep 1; printf "\nb"');
+    my $proc = Proc::Async.new('sh', '-c', 'printf "a\r"; sleep 0.5; printf "\nb"');
     my $got = '';
     react {
         whenever $proc.stdout { $got ~= $_ }
@@ -104,7 +104,7 @@ sub chunks-of($proc, $supply) {
 # 6. A stream that goes bad discards what it was holding instead of flushing it:
 #    the "-" never reaches the tap. (rakudo: got="ok")
 {
-    my $proc = Proc::Async.new('sh', '-c', 'printf "ok-"; sleep 1; printf "\377\377"');
+    my $proc = Proc::Async.new('sh', '-c', 'printf "ok-"; sleep 0.5; printf "\377\377"');
     my ($got, $quit) = ('', '');
     react {
         whenever $proc.stdout { $got ~= $_; QUIT { $quit = 'quit'; done } }

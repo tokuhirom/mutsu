@@ -19,7 +19,7 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        self.call_function_fallback_with(name, args, None)
+        self.call_function_fallback_with(name, args, None, &crate::runtime::call_site::CallSite::none())
     }
 
     /// `resolve_function_with_alias`, unless this call's resolution already
@@ -30,10 +30,11 @@ impl Interpreter {
         name: &str,
         args: &[Value],
         prefailed: &mut Option<RuntimeError>,
+        site: &crate::runtime::call_site::CallSite,
     ) -> Resolved {
         match prefailed.take() {
             Some(e) => Err(e),
-            None => self.resolve_function_with_alias(name, args),
+            None => self.resolve_function_with_alias(name, args, site),
         }
     }
 }

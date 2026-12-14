@@ -563,7 +563,7 @@ impl Interpreter {
         // `compile_block_value_opts`'s ambient classification untouched.
         let saved_context_routine = context_arg.as_ref().map(|ctx| {
             let state = self.classify_eval_context_routine(ctx);
-            self.pending_eval_context_routine.replace(state)
+            self.eval.context_routine.replace(state)
         });
         let check_only = Self::named_value(args, "check").is_some_and(|v| v.truthy());
         // Each EVAL is its own compilation unit with its own name: the explicit
@@ -801,7 +801,7 @@ impl Interpreter {
             }
         }
         if let Some(saved) = saved_context_routine {
-            self.pending_eval_context_routine = saved;
+            self.eval.context_routine = saved;
         }
         if let Some(saved) = saved_package {
             self.set_current_package(saved);

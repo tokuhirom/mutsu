@@ -2107,7 +2107,7 @@ pub(super) fn split_sigil(name: &str) -> (&str, &str) {
         Some(b'@') => ("@", &name[1..]),
         Some(b'%') => ("%", &name[1..]),
         Some(b'&') => ("&", &name[1..]),
-        _ if name == crate::env::LEX_SELF => ("$", "self"),
+        _ if name == crate::env_key_names::LEX_SELF => ("$", "self"),
         _ => ("$", name.strip_prefix("__ANON_OPTIONAL__").unwrap_or(name)),
     }
 }
@@ -2470,7 +2470,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
                     class: RakuAstClass::TermName,
                     fields: vec![
                         node_field(None, name_from_identifier(name)),
-                        leaf_field(Some("label-value"), value.clone()),
+                        leaf_field(Some("label-value"), value.clone().into_value()),
                     ],
                 })
             }
@@ -2600,7 +2600,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, RuntimeEr
         {
             view_expr(names, &pair)
         }
-        Expr::Literal(v) | Expr::LiteralSrc(v, _) => view_literal(names, v),
+        Expr::Literal(v) | Expr::LiteralSrc(v, _) => view_literal(names, v.value()),
         // A CORE term keyword the parser left shadowable (#9047) is the same
         // node as the plain keyword; lowering decides again whether it is.
         // `last` / `next` / `redo` in expression position (`COND or next`):
@@ -3956,7 +3956,7 @@ pub(super) fn interp_segment(names: &NameScope, expr: &Expr) -> Result<RakuAstNo
             Ok(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::StrLiteral,
-                fields: vec![leaf_field(None, v.clone())],
+                fields: vec![leaf_field(None, v.clone().into_value())],
             })
         }
         // An interpolated code block (`"a{ $x }b"`) is a segment like any other,
@@ -5425,7 +5425,7 @@ pub(super) fn postfix_node(op: &crate::token_kind::TokenKind) -> RakuAstNode {
 /// literal kept; without it only the exact constant value identifies the term,
 /// and the ASCII spelling is used.
 // Cost: O(1).
-fn math_constant_spelling(v: &Value, src: Option<&str>) -> Option<&'static str> {
+fn math_constant_spelling(v: &crate::ast::Literal, src: Option<&str>) -> Option<&'static str> {
     const NAMES: [&str; 6] = ["pi", "\u{3c0}", "tau", "\u{3c4}", "e", "\u{1D452}"];
     if let Some(src) = src {
         return NAMES.iter().copied().find(|n| *n == src);
@@ -6027,7 +6027,7 @@ fn colonpair_number_expr(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, 
         class: RakuAstClass::ColonPairNumber,
         fields: vec![
             leaf_field(Some("key"), Value::str(key.to_string())),
-            node_field(Some("value"), view_literal(names, value)?),
+            node_field(Some("value"), view_literal(names, value.value())?),
         ],
     })
 }
@@ -6217,9 +6217,9 @@ pub(crate) fn call_args_as_exprs(args: &[crate::ast::CallArg]) -> Result<Vec<Exp
         .map(|arg| match arg {
             CallArg::Positional(expr) => Ok(expr.clone()),
             CallArg::Named { name, value, form } => Ok(Expr::Binary {
-                left: Box::new(Expr::Literal(Value::str(name.clone()))),
+                left: Box::new(Expr::Literal(Value::str(name.clone()).into())),
                 op: crate::token_kind::TokenKind::FatArrow,
-                right: Box::new(value.clone().unwrap_or(Expr::Literal(Value::TRUE))),
+                right: Box::new(value.clone().unwrap_or(Expr::Literal(Value::TRUE.into()))),
                 form: *form,
             }),
             // `foo |@a`: the slip is the tight prefix `|` over the term.

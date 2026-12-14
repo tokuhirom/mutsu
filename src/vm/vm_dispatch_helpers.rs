@@ -1023,14 +1023,19 @@ impl Interpreter {
                         &name,
                         args.clone(),
                         compiled_fns.unwrap_or(&CompiledFns::default()),
+                        &crate::runtime::call_site::CallSite::none(),
                     )
                 {
                     return result;
                 }
                 let mut proto_failed: Option<RuntimeError> = None;
                 if own_proto
-                    && let Some(def) =
-                        self.vm_resolve_trivial_proto_candidate(&name, &args, &mut proto_failed)
+                    && let Some(def) = self.vm_resolve_trivial_proto_candidate(
+                        &name,
+                        &args,
+                        &mut proto_failed,
+                        &crate::runtime::CallSite::none(),
+                    )
                 {
                     let empty_fns = CompiledFns::default();
                     return self.compile_and_call_function_def(
@@ -1199,9 +1204,9 @@ impl Interpreter {
                     &cf,
                     &args,
                     fns,
-                    name_sym.as_str(),
-                    name_sym,
+                    (name_sym.as_str(), name_sym),
                     None,
+                    &crate::runtime::call_site::CallSite::none(),
                 );
             }
             // A value call is never compile-time-diagnosable: keep a binding

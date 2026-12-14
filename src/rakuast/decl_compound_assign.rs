@@ -84,9 +84,7 @@ pub(crate) fn lower_parsed(decl: Stmt, op: String, source: Expr) -> Result<Stmt,
     } = &decl
     {
         let assign = attribute_compound_assign(&name.resolve(), *is_public, compound, source);
-        // One flat block: the class-body attribute discovery flattens only
-        // one level.
-        return Ok(Stmt::SyntheticBlock(vec![decl, assign]));
+        return Ok(crate::ast::attribute_list::compound(decl, assign));
     }
     let Stmt::VarDecl { name, .. } = &decl else {
         return Err(RuntimeError::new("a compound declaration of this target"));

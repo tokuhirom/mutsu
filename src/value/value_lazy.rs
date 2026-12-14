@@ -338,6 +338,29 @@ impl LazyList {
         }
     }
 
+    /// Whether this list draws its elements from a gather that has not run
+    /// to its end: the gather itself, or a single-source pipe stage above
+    /// one. Such a list may never end (`gather { take $_ for 1..* }`), so a
+    /// streaming method stages over it instead of forcing it (#22017).
+    /// Multi-operand adaptors (zip, cross, concat, ...) answer `false`.
+    // Cost: O(p), p = pipe stages walked, one lock read each.
+    pub(crate) fn draws_on_open_gather(&self) -> bool {
+        let Some(spec) = self.lazy_pipe.as_ref() else {
+            return (self.coroutine.is_some() || self.is_from_gather()) && !self.gather_finished();
+        };
+        let spec = spec.lock().unwrap_or_else(|e| e.into_inner());
+        if spec.adaptor.is_some() {
+            return false;
+        }
+        let source = spec.source.clone();
+        drop(spec);
+        match source.view() {
+            ValueView::LazyList(ll) => ll.draws_on_open_gather(),
+            ValueView::Seq(body) => body.is_gather_source(),
+            _ => false,
+        }
+    }
+
     /// A `PullOperand::Segments` element: a plain element counts once, a
     /// slipped lazy child is finite only if its own source is.
     fn value_source_is_finite_item(item: &Value) -> bool {

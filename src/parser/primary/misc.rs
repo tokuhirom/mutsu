@@ -27,7 +27,7 @@ pub(in crate::parser) use lambda::arrow_lambda;
 pub(super) use lambda::capture_literal;
 pub(super) use reduction::reduction_op;
 
-pub(in crate::parser) use anon_decl::anon_role_expr;
+pub(in crate::parser) use anon_decl::{anon_role_expr, anon_role_expr_scoped};
 pub(crate) use anon_package::package_term;
 pub(crate) use colonpair::signature_literal_expr;
 pub(in crate::parser) use colonpair::{colonpair_expr, wrap_colonpair_sink_source};

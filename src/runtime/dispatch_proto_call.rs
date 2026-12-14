@@ -26,8 +26,15 @@ impl Interpreter {
             args,
             method_ctx,
             bodyless,
+            literal_native_args,
             ..
         } = frame;
+        // `{*}` re-dispatches the proto call with that call's literal
+        // arguments (ADR-21711 E1).
+        let site = CallSite {
+            literal_native_args,
+            ..CallSite::none()
+        };
         // `proto method` body: `{*}` redispatches to the matching multi *method*
         // candidate on the invocant.
         //
@@ -272,7 +279,7 @@ impl Interpreter {
         if had_rw_sources {
             self.set_pending_call_arg_sources(rw_sources);
         }
-        let resolved = self.resolve_proto_candidate_with_types(&proto_name, &args);
+        let resolved = self.resolve_proto_candidate_with_types(&proto_name, &args, &site);
         if had_rw_sources && !matches!(resolved, Ok(Some(_))) {
             self.set_pending_call_arg_sources(None);
         }
@@ -312,7 +319,7 @@ impl Interpreter {
         // remaining candidates when called inside a proto-dispatched multi sub.
         // Get candidates in dispatch order (same sorting as resolve_function_with_types)
         // and take all candidates after the first (current) match.
-        let remaining = self.resolve_remaining_proto_candidates(&proto_name, &args, &def);
+        let remaining = self.resolve_remaining_proto_candidates(&proto_name, &args, &def, &site);
         let pushed_dispatch = !remaining.is_empty();
         if pushed_dispatch {
             // Already winner-excluded by `resolve_remaining_proto_candidates`,
@@ -356,6 +363,7 @@ impl Interpreter {
         name: &str,
         args: &[Value],
         current_def: &FunctionDef,
+        site: &CallSite,
     ) -> Vec<Arc<FunctionDef>> {
         let arity = args.iter().filter(|v| !v.is_string_pair_value()).count();
         let search_pkgs = self.bare_name_packages();
@@ -409,7 +417,7 @@ impl Interpreter {
             // their `where` only when the chain gets there, so one that dies
             // here does not fail the call that already has its winner.
             if !self
-                .args_match_multi_candidate_in_scope(args, cand)
+                .args_match_multi_candidate_in_scope(args, cand, site)
                 .unwrap_or(false)
             {
                 continue; // doesn't match
@@ -429,12 +437,13 @@ impl Interpreter {
         &mut self,
         name: &str,
         arg_values: &[Value],
+        site: &CallSite,
     ) -> Resolved {
         if crate::qualified::is_qualified_str(name) {
             let candidates = self.qualified_multi_candidates(name);
-            return self.choose_best_matching_candidate(name, arg_values, candidates);
+            return self.choose_best_matching_candidate(name, arg_values, candidates, site);
         }
-        self.resolve_proto_winner_memoized(name, arg_values)
+        self.resolve_proto_winner_memoized(name, arg_values, site)
     }
 
     /// [`Self::resolve_function_with_types`] for a proto family, remembered
@@ -445,14 +454,19 @@ impl Interpreter {
     /// resolve fresh, as do errors; a compunit-scoped family is keyed by the
     /// units that decide it.
     // Cost: O(a) on a hit, a = arguments (the type keys); a resolution on a miss.
-    fn resolve_proto_winner_memoized(&mut self, name: &str, arg_values: &[Value]) -> Resolved {
+    fn resolve_proto_winner_memoized(
+        &mut self,
+        name: &str,
+        arg_values: &[Value],
+        site: &CallSite,
+    ) -> Resolved {
         let name_sym = Symbol::intern(name);
-        let Some(arg_keys) = self.multi_arg_type_keys_with_named(arg_values) else {
-            return self.resolve_function_with_types(name, arg_values);
+        let Some(arg_keys) = self.multi_arg_type_keys_with_named_at(arg_values, site) else {
+            return self.resolve_function_with_types_at(name, arg_values, site);
         };
         let pkg_sym = self.current_package_sym();
         if !self.func_multi_dispatch_type_cacheable(pkg_sym, name_sym, name) {
-            return self.resolve_function_with_types_keyed(name, arg_values, Some(&arg_keys));
+            return self.resolve_function_with_types_keyed(name, arg_values, Some(&arg_keys), site);
         }
         // A compunit-scoped family's winner depends on the executing unit
         // (#11004): the units that decide it join the key, as they do the
@@ -484,7 +498,7 @@ impl Interpreter {
         if let Some(hit) = self.caches.proto_winner_memo.get(&key) {
             return Ok(Some(hit.clone()));
         }
-        let resolved = self.resolve_function_with_types_keyed(name, arg_values, Some(&key.4))?;
+        let resolved = self.resolve_function_with_types_keyed(name, arg_values, Some(&key.4), site)?;
         // A resolution that itself registered something is not remembered.
         if let Some(def) = &resolved
             && (self.caches.fn_resolve_gen, self.routines().proto_generation()) == generation

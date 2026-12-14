@@ -474,10 +474,24 @@ jobs:
         # `--all-targets`, not a bare `cargo clippy`: without it the lint only
         # sees the library, so every `#[cfg(test)]` module in `src/`, the
         # `tests/` integration targets and the `mzef` bin are linted by nobody
-        # (the mutsu-lsp step below has always passed `--all-targets` for
+        # (the mutsu-lsp lint had always passed `--all-targets` for
         # exactly this reason). Nine warnings had accumulated in test code
         # under that blind spot by 2026-09-06.
-        run: cargo clippy --all-targets -- -D warnings
+        #
+        # `-p mutsu -p mutsu-cli -p mutsu-lsp` in ONE invocation, not a root
+        # run plus a separate `-p mutsu-lsp` one: features unify per
+        # invocation, and the root's dev-dependency `regex` turns on
+        # `regex-syntax` features that `-p mutsu-lsp` alone does not. A
+        # different `regex-syntax` is a different build of the whole
+        # interpreter, so the separate server step used to check and then
+        # compile mutsu a second time -- about 5 of this job's 13 minutes on
+        # every PR. The first two packages are exactly the root's
+        # `default-members`, so what is linted is unchanged. The server lives
+        # in this repository so a parser change that breaks it fails here
+        # (ADR-0065 D7); `--all-targets` lints its tests too, whose positional
+        # assertions are the only thing standing between a wrong range and a
+        # consumer that will never report one (D5).
+        run: cargo clippy --all-targets -p mutsu -p mutsu-cli -p mutsu-lsp -- -D warnings
 
       - name: Unit tests
         # `--test-threads=1`: the collector's `COLLECTING` flag is
@@ -495,22 +509,43 @@ jobs:
         # ships. This used to happen only in the gc-stress job, which left the
         # PR gate (ADR-10738); the default stays OFF for an ad-hoc parallel
         # `cargo test`.
-        run: cargo test -- --test-threads=1
+        #
+        # The language server's tests run in the same invocation, for the
+        # reason given on the Clippy step: on their own they rebuilt the
+        # interpreter. They are a few dozen parser-only tests, so running them
+        # serialized and under MUTSU_GC=on costs well under a second.
+        #
+        # The serialization is for what shares one PROCESS: the `#[cfg(test)]`
+        # unit tests (`--lib`), and the integration-test modules that run an
+        # interpreter in-process (they read process-global intern / allocation
+        # counters, so a neighbour's work shows up in their budget --
+        # named_call_intern_budget failed exactly that way when run in
+        # parallel). Those modules are the ones that name `mutsu::`; keep
+        # IN_PROCESS in step with `grep -l '\bmutsu::' tests/*.rs`. Every
+        # other integration test spawns its own `mutsu` child and runs on all
+        # cores: ~374 tests, 234s serial vs ~85s at 4 threads on a 4-core box.
+        # All four invocations name the same packages, so features unify the
+        # same way and nothing is compiled twice.
+        run: |
+          P="-p mutsu -p mutsu-cli -p mutsu-lsp"
+          IN_PROCESS="attribute_source_file_alloc_budget closure_call_intern_budget
+            dynamic_method_intern_budget gc_parallel_interpreters
+            grammar_parse_alloc_budget long_lived_parse named_call_intern_budget
+            regex_match_intern_budget routine_package_switch_budget
+            source_file_sym_fallback_alloc_budget static_operator_intern_budget"
+          actual=$(grep -l '\bmutsu::' tests/*.rs | xargs -n1 basename | sed 's/\.rs$//' | sort)
+          if [ "$actual" != "$(printf '%s\n' $IN_PROCESS | sort)" ]; then
+            echo "::error::IN_PROCESS is out of date; the in-process test modules are:"; echo "$actual"; exit 1
+          fi
+          skip=""; only=""
+          for m in $IN_PROCESS; do skip="$skip --skip ${m}::"; only="$only ${m}::"; done
+          cargo test $P --lib -- --test-threads=1
+          cargo test $P --bins --test '*' -- $skip
+          cargo test $P --test '*' -- --test-threads=1 $only
+          cargo test $P --doc
         env:
           RUST_MIN_STACK: 8388608
           MUTSU_GC: "on"
-
-      - name: Language server crate (ADR-0065)
-        # The server lives in this repository precisely so a parser change that
-        # breaks it fails here rather than silently in a separate repo
-        # (ADR-0065 D7). `cargo build`/`cargo test` at the root build only the
-        # library and the binaries (`default-members` in the root Cargo.toml:
-        # `mutsu` and `mutsu-cli`), so the server needs its own step. `--all-targets` lints its tests too: the
-        # positional assertions are the only thing standing between a wrong
-        # range and a consumer that will never report one (D5).
-        run: |
-          cargo clippy -p mutsu-lsp --all-targets -- -D warnings
-          cargo test -p mutsu-lsp
 
 
   # ── `test`, second half: build the release binary, then run the suites ──
@@ -658,9 +693,17 @@ jobs:
         # with it only because the flat t/ ordering happened to run
         # something that created the directory first. Nesting t/ reshuffled
         # the order and six IO/lazy-seq files started dying at `spurt`.
+        #
+        # `-j8` on the 4-core runner, not `-j4`: the suite's wall time is
+        # dominated by files that WAIT rather than compute. Of 13,112 files
+        # (2026-12-13), the slowest 100 are 27% of the summed per-file time
+        # and are almost all supply/timer/promise tests sleeping on a clock,
+        # so at -j4 a core idles behind each of them. Measured on a 4-core box
+        # with a release binary: 214s at -j4, 152s at -j8, same results, the
+        # slowest file 10.6s against the 45s budget. The roast step keeps -j4.
         run: |
           mkdir -p tmp
-          prove -r -j4 --merge -e 'scripts/run-t-test.sh' t/
+          prove -r -j8 --merge -e 'scripts/run-t-test.sh' t/
         env:
           MUTSU_BIN: target/release/mutsu
           MUTSU_T_TIMEOUT: "45"
@@ -675,13 +718,17 @@ jobs:
         # gone. The
         # list only grows (`scripts/rakuast-frontend.sh eval-update`); a listed
         # file that fails is a regression, fixed in the same PR.
+        #
+        # JOBS=8 for the reason on the TAP step: the same t/ files, the same
+        # sleeping timer tests. Measured on a 4-core box: 214s at 4, 170s at
+        # 8, both PASS over all 11,588 listed files.
         run: |
           mkdir -p tmp
           scripts/rakuast-frontend.sh eval-check
         env:
           MUTSU_BIN: target/release/mutsu
           MUTSU_T_TIMEOUT: "45"
-          JOBS: "4"
+          JOBS: "8"
 
       - name: RakuAST .AST text ratchet
         # RakuAST C1 (#15759): the `.AST` text of a pinned sample of roast
@@ -1054,6 +1101,13 @@ jobs:
         # `#[global_allocator]` in the library, so a test that defines its own
         # stops linking, and code behind the feature gate is compiled nowhere
         # else. Both had rotted unseen by 2026-09-27.
+        #
+        # Not on pull requests, like the rustdoc step below: a measurement-only
+        # build that no shipped binary and no other job uses, so a break costs
+        # only the next perf investigation, and the hourly run on `main` names
+        # it within the hour. On every PR it was a full extra check of the
+        # crate (maintainer decision, 2026-12-14).
+        if: github.event_name != 'pull_request'
         run: cargo clippy --features alloc-stats --all-targets -- -D warnings
 
       - name: Rustdoc (intra-doc links)
@@ -1062,6 +1116,12 @@ jobs:
         # Raku angle-bracket syntax written outside backticks (`%h<k>`,
         # `Array[Type]`) only ever shows up here. `--document-private-items`
         # because almost every item in this crate is `pub(crate)`.
+        #
+        # Not on pull requests: nobody reads the rendered docs yet, so a broken
+        # link should not hold a merge, but they will matter once the crate is
+        # split, so the hourly run on `main` keeps them from rotting
+        # (maintainer decision, 2026-12-14). `make lint` still runs it.
+        if: github.event_name != 'pull_request'
         run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items
 
   # ADR-0013 §4 phase 4: the acceptance gate for the GC's aliased-write
@@ -1300,7 +1360,7 @@ jobs:
           scripts/build-npm-package.sh
           mv pkg site/pkg
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 

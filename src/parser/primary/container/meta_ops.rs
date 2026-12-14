@@ -84,7 +84,9 @@ pub(crate) fn try_parse_sequence_in_paren<'a>(
                 Expr::MethodCall {
                     target: Box::new(seq),
                     name: crate::symbol::Symbol::intern("skip"),
-                    args: vec![Expr::Literal(crate::value::Value::int(1))],
+                    args: vec![Expr::Literal(crate::ast::Literal::from(
+                        crate::value::Value::int(1),
+                    ))],
                     modifier: None,
                     quoted: false,
                     sugar: false,
@@ -260,7 +262,9 @@ fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResult<'_, Expr>
             Expr::MethodCall {
                 target: Box::new(seq),
                 name: crate::symbol::Symbol::intern("skip"),
-                args: vec![Expr::Literal(crate::value::Value::int(1))],
+                args: vec![Expr::Literal(crate::ast::Literal::from(
+                    crate::value::Value::int(1),
+                ))],
                 modifier: None,
                 quoted: false,
                 sugar: false,

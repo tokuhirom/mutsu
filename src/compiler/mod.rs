@@ -1084,6 +1084,7 @@ mod declaration_plan_tests {
 mod adverb_interp;
 mod amp_scope;
 mod attr_aggregate_slot;
+mod class_body_inline;
 mod deferred_slip;
 mod expr_incdec_method;
 mod fatalize;
@@ -1103,6 +1104,7 @@ mod atomic_target;
 pub(crate) mod begin_use;
 mod bind_ternary;
 mod block_imported_vars;
+mod block_lexical_routines;
 mod block_lexical_types;
 mod block_lexsubs;
 mod block_operator_sets;
@@ -1363,6 +1365,15 @@ pub(crate) struct Compiler {
     /// for the closures nested in it, as `(local_scopes depth, name)`; see
     /// `block_lexsubs.rs` (ADR-12529 phase 2).
     block_lexsub_decls: Vec<(usize, Symbol)>,
+    /// Mainline blocks whose routines may be block-lexical frame lexicals,
+    /// innermost last (ADR-20766, `block_lexical_routines.rs`).
+    block_lex_marks: Vec<block_lexical_routines::BlockLexMark>,
+    /// The `local_scopes` levels of the scopes pushed for a desugar that owns
+    /// no declarations (`push_dynamic_scope_lexical`'s `owns_decls`).
+    decl_transparent_levels: Vec<usize>,
+    /// The spellings of the lexical types (`my class`/`my role`) the unit's
+    /// mainline blocks declare (ADR-20766, `record_unit_hidden_lexicals`).
+    unit_block_lexical_types: std::collections::HashSet<String>,
     /// Sub declaration plans (by decl index) whose static view
     /// (`CompiledSubDeclPlan::static_view_slots`) is baked when the scope at
     /// the given depth closes (ADR-12529 amendment A1 (b)).
@@ -1375,6 +1386,10 @@ pub(crate) struct Compiler {
     /// this compilation declares, as `(local_scopes depth, name)`; see
     /// `block_lexical_types.rs` (#17711).
     block_lexical_type_decls: Vec<(usize, Symbol)>,
+    /// The `my subset`s each active mainline block scope declares, as
+    /// `(local_scopes depth, name)`: block-only type names a unit-level
+    /// routine must not resolve to (ADR-20766, `record_unit_hidden_lexicals`).
+    block_lexical_subset_decls: Vec<(usize, Symbol)>,
     /// The block-declared lexical types of the enclosing compilations that a
     /// bare name in this closure body reads through the captured type-only
     /// binding (`block_lexical_types.rs`). Empty outside closure bodies.
@@ -1412,6 +1427,13 @@ pub(crate) struct Compiler {
     /// it learns its target name too late to be answered any other way. Empty for a
     /// compilation unit's own compiler. See [`lex_scope::LexScopeChain`].
     enclosing_scopes: Vec<std::rc::Rc<lex_scope::ScopeFrame>>,
+    /// The `&name` bindings a bare `name(...)` call reaches at the site that
+    /// declares the routine owning a precompiled signature chunk
+    /// ([`Compiler::compile_param_chunk`]). The chunk is compiled with no
+    /// scope frames of its own, so without this a default `= h()` under a
+    /// `my &h` compiled as a registry call and reached the unit's `sub h`
+    /// whenever the by-name view of `&h` was stale (#22041).
+    param_chunk_visible_amps: std::collections::HashSet<String>,
     /// Names the compilation unit writes through `OUTER::` (`$OUTER::x = 1`,
     /// `$OUTER::x := $y`, `$OUTER::x++`, any mention of `@OUTER::a` /
     /// `%OUTER::h`), each with whether one of those
@@ -2445,9 +2467,13 @@ impl Compiler {
             scope_routine_decls: Vec::new(),
             inherited_scope_routine_decls: Vec::new(),
             block_lexsub_decls: Vec::new(),
+            block_lex_marks: Vec::new(),
+            decl_transparent_levels: Vec::new(),
+            unit_block_lexical_types: Default::default(),
             static_view_pending: Vec::new(),
             enclosing_lexsubs: Vec::new(),
             block_lexical_type_decls: Vec::new(),
+            block_lexical_subset_decls: Vec::new(),
             enclosing_lexical_types: Vec::new(),
             top_level_is_block_body: false,
             pending_scope_frame: None,
@@ -2457,6 +2483,7 @@ impl Compiler {
             static_half_amp: std::collections::HashSet::new(),
             prologue_ended: false,
             enclosing_scopes: Vec::new(),
+            param_chunk_visible_amps: std::collections::HashSet::new(),
             outer_write_names: Default::default(),
             role_param_scope: None,
             in_role_body: false,
@@ -3124,13 +3151,36 @@ impl Compiler {
             return;
         }
         let top = self.local_scopes.get(self.unit_root_scope);
+        let block_types = &self.unit_block_lexical_types;
+        // The type-only key (`term_names::lexical_type_key`) of such a type
+        // is hidden with it: a hidden bare name otherwise answers from it.
+        let block_type_keys: std::collections::HashSet<String> = block_types
+            .iter()
+            .filter(|name| {
+                !top.is_some_and(|frame| {
+                    frame
+                        .declared_type(name)
+                        .is_some_and(|registered| registered.contains('\u{0}'))
+                })
+            })
+            .map(|name| crate::term_names::lexical_type_key(name))
+            .collect();
         let mut names: Vec<&String> = self
             .unit_block_lexicals
             .iter()
             .filter(|name| {
-                crate::env::is_user_variable_key(name)
+                (crate::env::is_user_variable_key(name) || block_type_keys.contains(name.as_str()))
                     && !name.starts_with("__")
-                    && !top.is_some_and(|frame| frame.contains_key(*name))
+                    && !top.is_some_and(|frame| {
+                        frame.contains_key(*name)
+                            // ADR-20766: a block's lexical type that shadows
+                            // a package type the top level declares is still
+                            // hidden; the routine then finds the package's.
+                            && !(block_types.contains(name.as_str())
+                                && frame
+                                    .declared_type(name)
+                                    .is_some_and(|registered| !registered.contains('\u{0}')))
+                    })
             })
             .collect();
         names.sort();
@@ -3160,11 +3210,18 @@ impl Compiler {
             let Some(cf) = self.compiled_functions.get(&key) else {
                 continue;
             };
-            let named: rustc_hash::FxHashSet<crate::symbol::Symbol> = hidden
+            let mut named: rustc_hash::FxHashSet<crate::symbol::Symbol> = hidden
                 .iter()
                 .copied()
                 .filter(|sym| routine_may_name(cf, *sym))
                 .collect();
+            // A hidden block type's type-only key goes with its spelling.
+            let type_keys: Vec<crate::symbol::Symbol> = named
+                .iter()
+                .map(|sym| crate::term_names::lexical_type_key_sym(*sym))
+                .filter(|key| hidden.contains(key))
+                .collect();
+            named.extend(type_keys);
             if named.is_empty() {
                 continue;
             }
@@ -3318,6 +3375,9 @@ impl Compiler {
                 .any(|frame| frame.contains_key(&key));
         let sym = Symbol::intern(name);
         if !bound {
+            if self.param_chunk_visible_amps.contains(&key) {
+                return AmpBinding::Visible;
+            }
             // An `EVAL`'s caller's `&name` (`seed_eval_caller_code_vars`) is
             // not a scope frame here, but the unit's own `sub name` shadows it
             // all the same (#13855).
@@ -3570,15 +3630,7 @@ impl Compiler {
         // `my`; see `CompiledCode::routine_scoped_free`. A unit's mainline
         // compiled under a loader routine's frame is no such routine (#18017).
         sub.routine_scoped_names
-            .extend(self.routine_scoped_names.iter().cloned());
-        if (self.is_routine || self.lexically_in_routine) && !self.is_mainline {
-            sub.routine_scoped_names
-                .extend(self.local_map.keys().cloned());
-            for frame in self.local_scopes.iter() {
-                sub.routine_scoped_names
-                    .extend(frame.all_declared_names().cloned());
-            }
-        }
+            .extend(self.routine_scoped_names_here().cloned());
         sub.class_body_static_code_vars
             .extend(self.class_body_static_code_vars.iter().cloned());
         sub.class_body_our_code_vars
@@ -3633,6 +3685,24 @@ impl Compiler {
             .extend(self.use_declared_names.iter().cloned());
         sub.lexical_types_in_scope
             .extend(self.lexical_types_in_scope.iter().cloned());
+    }
+
+    /// The names the routines around code nested here declare: what the
+    /// routines further out declare, and, when this code is itself a routine
+    /// (or inside one), its own locals and the scopes open around the site.
+    // Cost: O(n), n = the names returned.
+    pub(crate) fn routine_scoped_names_here(&self) -> impl Iterator<Item = &String> {
+        let own = (self.is_routine || self.lexically_in_routine) && !self.is_mainline;
+        let own_scopes = own.then(|| {
+            self.local_map.keys().chain(
+                self.local_scopes
+                    .iter()
+                    .flat_map(|frame| frame.all_declared_names()),
+            )
+        });
+        self.routine_scoped_names
+            .iter()
+            .chain(own_scopes.into_iter().flatten())
     }
 
     /// Fill `CompiledCode::routine_scoped_free`: the free variables of the
@@ -4130,15 +4200,39 @@ impl Compiler {
         };
         let frame = std::rc::Rc::unwrap_or_clone(frame);
         let depth = self.local_scopes.len();
+        self.finish_block_lexical_routines(depth + 1);
         // A nested block of the unit (the popped frame sat above its root).
         if !self.in_lexical_scope && depth > self.unit_root_scope {
             self.unit_block_lexicals.extend(frame.keys().cloned());
+            // ADR-20766: the block's lexical types (`my class`/`my role`)
+            // are block-only names too, under the bare spelling and the
+            // type-only key, so a unit-level routine does not resolve its
+            // free type name to them.
+            for &(level, name) in &self.block_lexical_type_decls {
+                if level == depth + 1 {
+                    self.unit_block_lexicals.insert(name.resolve());
+                    self.unit_block_lexicals
+                        .insert(crate::term_names::lexical_type_key_sym(name).resolve());
+                    self.unit_block_lexical_types.insert(name.resolve());
+                }
+            }
+            // So are the block's `my subset`s.
+            for &(level, name) in &self.block_lexical_subset_decls {
+                if level == depth + 1 {
+                    self.unit_block_lexicals.insert(name.resolve());
+                    self.unit_block_lexicals
+                        .insert(crate::term_names::lexical_type_key_sym(name).resolve());
+                    self.unit_block_lexical_types.insert(name.resolve());
+                }
+            }
         }
         self.import_scope_levels.retain(|&level| level <= depth);
         self.scope_routine_decls
             .retain(|&(level, _)| level <= depth);
         self.block_lexsub_decls.retain(|&(level, _)| level <= depth);
         self.block_lexical_type_decls
+            .retain(|&(level, _)| level <= depth);
+        self.block_lexical_subset_decls
             .retain(|&(level, _)| level <= depth);
         if !shadow_slots_active() {
             // DEFAULT build: behavior-preserving no-op (frame already dropped).
@@ -4445,6 +4539,44 @@ impl Compiler {
         )
     }
 
+    /// The argument source `name` (`var` or `key=var`) with its variable
+    /// spelled as [`Self::slot_spelling`] spells it.
+    // Cost: O(1) -- one `local_map` probe.
+    fn hidden_slot_source_name(&self, name: String) -> String {
+        let (key, var) = match name.split_once('=') {
+            Some((k, v)) => (Some(k), v),
+            None => (None, name.as_str()),
+        };
+        let spelled = self.slot_spelling(var);
+        if spelled == var {
+            return name;
+        }
+        match key {
+            Some(k) => format!("{k}={spelled}"),
+            None => spelled.into_owned(),
+        }
+    }
+
+    /// The name by-name readers find the variable `name` under. A
+    /// multi-parameter `for` loop binds its parameters to fresh hidden
+    /// `__mutsu_for_mparam_N` slots, while a `WrapVarRef` tag or an argument
+    /// source named the declared spelling. A reader that resolved that
+    /// spelling by name found another slot of the chunk -- a later loop's
+    /// `$name`, or a later `my $name` -- and bound its unset value:
+    /// `for %h.kv -> $name, $v { C.new(:value($name)) }` built `C` with
+    /// `Any` (Alma).
+    // Cost: O(1) -- one `local_map` probe.
+    pub(super) fn slot_spelling<'n>(&self, name: &'n str) -> std::borrow::Cow<'n, str> {
+        if let Some(&slot) = self.local_map.get(name)
+            && let Some(hidden) = self.code.locals.get(slot as usize)
+            && hidden != name
+            && hidden.starts_with("__mutsu_for_mparam_")
+        {
+            return std::borrow::Cow::Owned(hidden.clone());
+        }
+        std::borrow::Cow::Borrowed(name)
+    }
+
     fn positional_arg_source_name(&self, expr: &Expr) -> Option<String> {
         let expr = Self::peel_assign_parens(expr);
         match expr {
@@ -4647,7 +4779,7 @@ impl Compiler {
         // rank native in a unit that declares an operator (which turns folding
         // off entirely).
         match arg {
-            Expr::Literal(v) if is_native_scalar(v) => return true,
+            Expr::Literal(v) if is_native_scalar(v.value()) => return true,
             Expr::Unary {
                 op: TokenKind::Minus,
                 expr,
@@ -4750,6 +4882,7 @@ impl Compiler {
             let source = if !self.is_readonly_param_operand(arg)
                 && let Some(name) = self.positional_arg_source_name(arg)
             {
+                let name = self.hidden_slot_source_name(name);
                 // §1.4/§1.5: bake the caller's local slot for a plain source var
                 // as `Pair(name, Int(slot))`, so the rw-arg writeback can target
                 // the LIVE (inner shadow) slot instead of the by-name `position`
@@ -4948,7 +5081,7 @@ impl Compiler {
                     )
                 };
                 let msg = Expr::Binary {
-                    left: Box::new(Expr::Literal(Value::str(format!(
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(format!(
                         "Too few positionals passed; {}",
                         expected
                     )))),
@@ -4960,7 +5093,9 @@ impl Compiler {
                     cond: Expr::Binary {
                         left: Box::new(chunk_elems()),
                         op: crate::token_kind::TokenKind::Lt,
-                        right: Box::new(Expr::Literal(Value::int(required_arity as i64))),
+                        right: Box::new(Expr::Literal(crate::ast::Literal::int(
+                            required_arity as i64,
+                        ))),
                         form: Default::default(),
                     },
                     then_branch: vec![Stmt::Die(msg)],
@@ -4999,7 +5134,9 @@ impl Compiler {
                         target: Box::new(Expr::MethodCall {
                             target: Box::new(chunk_var()),
                             name: Symbol::intern("skip"),
-                            args: vec![Expr::Literal(Value::int(positional_slot as i64))],
+                            args: vec![Expr::Literal(crate::ast::Literal::int(
+                                positional_slot as i64,
+                            ))],
                             modifier: None,
                             quoted: false,
                             sugar: false,
@@ -5024,7 +5161,7 @@ impl Compiler {
             // present but undefined element is still bound, matching Raku.
             let element_expr = Expr::Index {
                 target: Box::new(chunk_var()),
-                index: Box::new(Expr::Literal(Value::int(slot as i64))),
+                index: Box::new(Expr::Literal(crate::ast::Literal::int(slot as i64))),
                 is_positional: false,
                 spelling: Default::default(),
             };
@@ -5033,9 +5170,9 @@ impl Compiler {
             // short, like an unpassed optional in a routine call.
             let missing_expr = match params_def.get(i) {
                 Some(d) if d.default.is_some() => Some(d.default.clone().unwrap()),
-                Some(d) if d.optional_marker => Some(Expr::Literal(
+                Some(d) if d.optional_marker => Some(Expr::Literal(crate::ast::Literal::from(
                     crate::runtime::Interpreter::missing_optional_param_value(d),
-                )),
+                ))),
                 _ => None,
             };
             let has_fallback = missing_expr.is_some();
@@ -5044,7 +5181,7 @@ impl Compiler {
                     cond: Box::new(Expr::Binary {
                         left: Box::new(chunk_elems()),
                         op: crate::token_kind::TokenKind::Gt,
-                        right: Box::new(Expr::Literal(Value::int(slot as i64))),
+                        right: Box::new(Expr::Literal(crate::ast::Literal::int(slot as i64))),
                         form: Default::default(),
                     }),
                     then_expr: Box::new(element_expr),
@@ -6231,9 +6368,13 @@ impl Compiler {
     /// before the statement itself) can already assign it, and the later
     /// declaration statement must not reset what the phaser stored
     /// (`{ my $f; ENTER { $f = 1 }; say $f }` prints 1).
-    pub(super) fn is_bare_enter_hoistable_decl(stmt: &Stmt) -> bool {
-        matches!(
-            stmt,
+    ///
+    /// So is a `&name` constant whose value the parse fixed (`Expr::Literal`),
+    /// which a slang's `statement` action merges into the scope: rakudo binds
+    /// it before the block runs, so its `ENTER` phaser can call it (ADR-21813
+    /// §2.3). Declaring it first runs nothing.
+    pub(super) fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
+        match stmt {
             Stmt::VarDecl {
                 has_initializer: false,
                 is_state: false,
@@ -6243,8 +6384,21 @@ impl Compiler {
                 where_constraint: None,
                 custom_traits,
                 ..
-            } if custom_traits.is_empty()
-        )
+            } => custom_traits.is_empty(),
+            Stmt::VarDecl {
+                constant: Some(crate::ast::ConstantSigil::Code),
+                expr: Expr::Literal(_),
+                type_constraint: None,
+                is_state: false,
+                is_our: false,
+                is_export: false,
+                bind: None,
+                where_constraint: None,
+                custom_traits,
+                ..
+            } => custom_traits.is_empty(),
+            _ => false,
+        }
     }
 
     pub(super) fn compile_phaser_block_scope(&mut self, stmts: &[Stmt], mode: PhaserBlockResult) {
@@ -6288,7 +6442,7 @@ impl Compiler {
         );
         // The block's plain declarations come into existence before its ENTER
         // phasers run (the phasers may assign them); see
-        // `is_bare_enter_hoistable_decl`.
+        // `is_enter_hoistable_decl`.
         let has_enter = stmts.iter().any(|s| {
             matches!(
                 s,
@@ -6299,10 +6453,7 @@ impl Compiler {
             )
         });
         if has_enter {
-            for s in stmts
-                .iter()
-                .filter(|s| Self::is_bare_enter_hoistable_decl(s))
-            {
+            for s in stmts.iter().filter(|s| Self::is_enter_hoistable_decl(s)) {
                 self.compile_stmt(s);
             }
         }
@@ -6326,7 +6477,7 @@ impl Compiler {
                     // Compile so the body's final statement leaves its value on the
                     // stack, then move it onto the ENTER-result stack.
                     if body.is_empty() {
-                        self.compile_expr(&Expr::Literal(Value::NIL));
+                        self.compile_expr(&Expr::Literal(crate::ast::Literal::NIL));
                     } else {
                         for (j, inner) in body.iter().enumerate() {
                             if j == body.len() - 1 {
@@ -6336,7 +6487,9 @@ impl Compiler {
                                     }
                                     _ => {
                                         self.compile_stmt(inner);
-                                        self.compile_expr(&Expr::Literal(Value::TRUE));
+                                        self.compile_expr(&Expr::Literal(
+                                            crate::ast::Literal::TRUE,
+                                        ));
                                     }
                                 }
                             } else {
@@ -6356,7 +6509,7 @@ impl Compiler {
         let mut raw_tail = false;
         let body_stmts: Vec<&Stmt> = stmts
             .iter()
-            .filter(|s| !(has_enter && Self::is_bare_enter_hoistable_decl(s)))
+            .filter(|s| !(has_enter && Self::is_enter_hoistable_decl(s)))
             .filter(|s| {
                 !matches!(
                     s,
