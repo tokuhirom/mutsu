@@ -423,6 +423,18 @@ impl Em<'_, '_> {
                         stack.push((r, K::Num));
                     }
                 }
+                // `int` arithmetic: wrapping, so no overflow guard (#8819).
+                OpCode::NativeIntArithmetic { op: nop, .. } => {
+                    let (y, _) = stack.pop()?;
+                    let (x, _) = stack.pop()?;
+                    let r = match nop {
+                        crate::opcode::CompoundBaseOp::Add => self.b.ins().iadd(x, y),
+                        crate::opcode::CompoundBaseOp::Sub => self.b.ins().isub(x, y),
+                        crate::opcode::CompoundBaseOp::Mul => self.b.ins().imul(x, y),
+                        _ => return None,
+                    };
+                    stack.push((r, K::Int));
+                }
                 OpCode::IntDiv | OpCode::IntMod | OpCode::Mod => {
                     // Floored, as `Integer::div_floor`/`mod_floor` and Tier B's
                     // `emit_int_divmod`; a zero divisor and `MIN div -1` bail.
