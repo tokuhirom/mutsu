@@ -3676,7 +3676,13 @@ impl Interpreter {
                             // specifies. Element-indexed sources (`f(@a[0])`)
                             // keep the exit copy-back: their storage is an array
                             // slot, not an env entry a cell can replace.
-                            let param_is_plain_scalar = (pd.name != "_" || pd.traits.iter().any(|t| t == "rw"))
+                            // A `$_` parameter qualifies only with an explicit
+                            // `is rw` / `is raw` (the single-`*` WhateverCode's
+                            // placeholder is `$_ is raw`, #19693); an implicit
+                            // topic parameter is not an alias.
+                            let raw_topic_param =
+                                pd.name == "_" && !pd.traits.iter().any(|t| t == "rw");
+                            let param_is_plain_scalar = (pd.name != "_" || pd.traits.iter().any(|t| t == "rw" || t == "raw"))
                                 && pd
                                     .name
                                     .as_bytes()
@@ -3796,7 +3802,12 @@ impl Interpreter {
                                     let root = self.resolve_sigilless_alias_source_name(&source_name);
                                     self.coherence.pending_rw_writeback_slots.remove(&source_name, owner_depth);
                                     self.coherence.pending_rw_writeback_slots.remove(&root, owner_depth);
-                                } else if !source_names_other_param {
+                                } else if !source_names_other_param && !raw_topic_param {
+                                    // A raw `$_` binds only a promoted caller
+                                    // slot; otherwise it keeps the by-name
+                                    // route, since a fresh cell under the
+                                    // caller's name would land in an env tier
+                                    // the caller's slot does not mirror.
                                     rw_shared_cell_key = Some(source_name.clone());
                                 }
                             }
