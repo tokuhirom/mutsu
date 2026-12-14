@@ -43,6 +43,16 @@ impl Interpreter {
         // of a `Symbol::intern` per use (this op interned it twice).
         let name_sym = code.const_sym(name_idx);
         let raw_constraint: &str = Self::const_str(code, tc_idx);
+        if scoped
+            && !hoisted
+            && let Some((slot, seed)) =
+                self.baked_native_decl_seed(code, *ip, name_idx, tc_idx, raw_constraint)
+        {
+            Self::mark_env_type_constraint_seen_for(name_sym);
+            self.locals[slot] = seed;
+            *ip += 1;
+            return Ok(());
+        }
         let type_key = Interpreter::type_meta_key_for_sym(name_sym);
         // A slot whose constraint is baked into the code writes no
         // name-keyed record: its readers answer from the bake, and every
