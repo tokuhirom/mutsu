@@ -104,6 +104,23 @@ pub(crate) fn is_plain_user_lexical(name: &str) -> bool {
     }
 }
 
+/// True for a plain code lexical's env key: `&` followed by an ASCII
+/// identifier (`&c`, `&build-it`, `&Foo`). Excludes everything that carries an
+/// alias in the env besides its own key: a twigil (`&*dyn`, `&!x`, `&.x`,
+/// `&?ROUTINE`), a package qualifier (`&Foo::bar`) and an operator or term
+/// category (`&infix:<+>`, `&term:<x>`). A non-ASCII identifier answers
+/// `false`, which only means the caller takes its general path.
+// Cost: O(n), n = the name's length.
+pub(crate) fn is_plain_code_lexical_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix('&') else {
+        return false;
+    };
+    let b = rest.as_bytes();
+    b.first().is_some_and(|c| c.is_ascii_alphabetic())
+        && b.iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'\''))
+}
+
 /// User lexical names that a selected EVAL context may carry. An uppercase
 /// initial can name a scalar, array, hash or code lexical as well as a type;
 /// all of them belong to the selected static scope. Qualified names are
