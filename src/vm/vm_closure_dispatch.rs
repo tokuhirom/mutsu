@@ -2037,52 +2037,35 @@ impl Interpreter {
             }
         }
 
-        // Clean up variables that were declared locally in this closure but
-        // not captured from an outer scope.
+        // The closure's own locals need no clean-up from the caller's env. A
+        // local is removed only when no tier of `restored_env` holds it
+        // (`contains_key_sym_through_callers` is false): a visible name is the
+        // caller's own binding, which removing would delete (#8540). A name no
+        // tier holds has nothing to remove, so the removal is a no-op, and the
+        // per-local probes cost ~2k instructions per local on every closure
+        // call (a NativeCall `$!do` call paid ~20k). Debug builds still run
+        // the probes and assert the removal changes nothing, so a tier the
+        // probe misses would surface in the test suite.
+        #[cfg(debug_assertions)]
         for (idx, local_name) in cc.locals.iter().enumerate() {
-            // `cc.local_sym(idx)` serves the name's Symbol from the chunk's
-            // pre-interned table, so this membership test costs a u32 hash
-            // instead of re-interning every local's *string* on every call —
-            // that intern was one of the hot path's largest `Symbol::intern`
-            // contributors (#7571). The captured-env probe and the removal use
-            // that same Symbol for the same reason (#8302); a chunk with no
-            // pre-interned table (`local_sym` = `None`) keeps the by-name form.
             if local_name.is_empty() || local_name.starts_with("__mutsu_") {
                 continue;
             }
-            match cc.local_sym(idx) {
-                Some(sym) => {
-                    // A name already visible through `restored_env`'s own chain
-                    // at this point is never this closure's own local leaking
-                    // out — the writeback loop above already excludes exactly
-                    // that case (`local_names.contains(k) &&
-                    // !captured_names.contains_key(k)`), so anything visible
-                    // here got there from the caller's OWN pre-call state (or a
-                    // genuine captured/propagated write). That is common when
-                    // this call runs under an unscoped/flat env (e.g. the
-                    // native `.map`/`.grep` "rw" loop's `run_reuse`, which
-                    // executes a block's body directly against the ambient
-                    // env with no scoped overlay of its own): a reentrant call
-                    // into the very same closure template (recursion) then
-                    // shares the exact same env tier as its caller, and a
-                    // by-name removal here would delete the CALLER's distinct,
-                    // same-named binding instead of merely this frame's own
-                    // (issue #8540).
-                    if !data.env.contains_key_sym(sym)
-                        && !param_names.contains(&sym)
-                        && !restored_env.contains_key_sym_through_callers(sym)
-                    {
-                        restored_env.remove_sym(sym);
-                    }
-                }
-                None => {
-                    if !data.env.contains_key(local_name)
-                        && !restored_env.get_through_callers(local_name).is_some()
-                    {
-                        restored_env.remove(local_name);
-                    }
-                }
-            }
+            let removed = match cc.local_sym(idx) {
+                Some(sym) => (!data.env.contains_key_sym(sym)
+                    && !param_names.contains(&sym)
+                    && !restored_env.contains_key_sym_through_callers(sym))
+                .then(|| restored_env.remove_sym(sym))
+                .flatten(),
+                None => (!data.env.contains_key(local_name)
+                    && restored_env.get_through_callers(local_name).is_none())
+                .then(|| restored_env.remove(local_name))
+                .flatten(),
+            };
+            debug_assert!(
+                removed.is_none(),
+                "closure local `{local_name}` was visible to remove although no caller tier held it"
+            );
         }
 
         // Freeze any END phaser registered during this call against the frame
