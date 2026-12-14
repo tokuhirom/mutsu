@@ -22,17 +22,31 @@ impl Interpreter {
     /// constant, which [`Self::light_finish_return`] answers itself.
     // Cost: O(1) when it answers `None`; else one cache probe
     // (`resolve_routine_return_spec`).
-    #[inline]
+    #[inline(always)]
     pub(super) fn light_cached_return_spec(
         &mut self,
         cf: &CompiledFunction,
         live: bool,
     ) -> Option<CachedReturnSpec> {
-        if !live || cf.return_definite_const.is_some() {
+        // The guard stays inline: it runs on every light call, and a routine
+        // with no return type or a core one the tag check classified at
+        // registration (`return_fast_type`, `sub fib(Int $n --> Int)`)
+        // answers here.
+        if !live || cf.return_type.is_none() || cf.return_fast_type.is_some() {
             return None;
         }
+        self.light_cached_return_spec_probe(cf)
+    }
+
+    /// The out-of-line rest of [`Self::light_cached_return_spec`].
+    // Cost: O(|spec|) for the fast-name test, then one cache probe.
+    #[inline(never)]
+    fn light_cached_return_spec_probe(
+        &mut self,
+        cf: &CompiledFunction,
+    ) -> Option<CachedReturnSpec> {
         let rt = cf.return_type.as_deref()?;
-        if Self::is_fast_return_type_name(rt) {
+        if cf.return_definite_const.is_some() || Self::is_fast_return_type_name(rt) {
             return None;
         }
         debug_assert!(
