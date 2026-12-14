@@ -167,7 +167,11 @@ impl Interpreter {
                 match Self::lazy_zip_pipe(&columns, Self::meta_row_combine(op_sym, true)) {
                     Some(pipe) => pipe,
                     None => {
-                        let rows = self.zip_rows_bounded(&columns)?;
+                        let rows = if op.is_empty() || op == "," {
+                            self.zip_rows_with_element_containers(&columns)?
+                        } else {
+                            self.zip_rows_bounded(&columns)?
+                        };
                         self.reify_zipped_tailed_arrays(&tailed, rows.len())?;
                         let [left, _] = columns;
                         let mut results = Vec::with_capacity(rows.len());
