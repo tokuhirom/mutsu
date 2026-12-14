@@ -861,6 +861,30 @@ impl Compiler {
             return;
         }
 
+        // `MY::<$x>` (and its `OUTER::`/`LEXICAL::` forms) with a literal key:
+        // the pad description lists only that key's entry when the frame
+        // declares it, so the read stops building every lexical in scope
+        // (#9171). A key the pad does not declare keeps the whole stash.
+        if let Expr::PseudoStash(stash) = target
+            && Self::is_lexical_stash_name(stash)
+            && self.block_relative_caller_stash(stash).is_none()
+            && !use_autovivify
+            && !is_positional
+            && let Expr::Literal(lit) = index
+            && let ValueView::Str(key) = lit.view()
+        {
+            self.lexical_stash_key_filter = Some(key.to_string());
+            self.compile_expr(target);
+            self.lexical_stash_key_filter = None;
+            self.compile_subscript_index(index);
+            self.code.emit(OpCode::Index {
+                is_positional: false,
+            });
+            self.bind_terminal = saved_terminal;
+            self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
+            return;
+        }
+
         // Special case: %*ENV<key> compiles to GetEnvIndex
         if let Expr::HashVar(name) = target {
             if name == "*ENV" {

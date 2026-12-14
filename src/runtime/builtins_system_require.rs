@@ -89,7 +89,7 @@ impl Interpreter {
         &mut self,
         file: &str,
         path: &std::path::Path,
-    ) -> Result<(Vec<crate::ast::Stmt>, crate::precomp::ParseEffects), RuntimeError> {
+    ) -> Result<(Vec<crate::ast::Stmt>, crate::precomp::ParseEffects, bool), RuntimeError> {
         let code = std::fs::read_to_string(path)
             .map_err(|e| RuntimeError::new(format!("Failed to read module {}: {}", file, e)))?;
         let preprocessed = Self::maybe_preprocess_roast_directives(&code);
@@ -102,7 +102,25 @@ impl Interpreter {
         // Like a module's, the required file's own `use`s load in its prologue
         // (see `parse_module_source_in`).
         let saved_module_unit = crate::parser::set_parser_module_unit(true);
-        let result = parse_dispatch::parse_compilation_unit_of(&preprocessed);
+        // Its `use`s load as the parser reaches them, with the file as their
+        // importing compunit, as a module's own compile does
+        // (`parse_module_source_in`, ADR-17558): a slang such a `use`
+        // activates applies to the rest of the file (#22188).
+        // The parse's unit is the file: a slang action reads the statement
+        // it is offered from this source (`unit_source_text`).
+        let unit_text = crate::unit_source_text::UnitSourceTextGuard::enter(&preprocessed);
+        crate::unit_source_text::mark_module_unit();
+        let unit_parse = crate::unit_source_text::UnitParseGuard::enter_module(&preprocessed);
+        let own_unit = self.unit_of_source(Some(&path.to_string_lossy()));
+        self.module
+            .module_loading_unit_stack
+            .push((own_unit, self.routine_stack_len()));
+        let (result, parse_effects) = crate::compile_time_loader::with_parse_effects(|| {
+            self.parse_module_with_loader(|| parse_dispatch::parse_compilation_unit_of(&preprocessed))
+        });
+        self.module.module_loading_unit_stack.pop();
+        drop(unit_parse);
+        drop(unit_text);
         crate::parser::set_parser_module_unit(saved_module_unit);
         crate::parser::set_parser_source_file(saved_source_file);
         crate::parser::clear_parser_lib_paths();
@@ -128,7 +146,7 @@ impl Interpreter {
         // `unit class`/`unit role`/`unit grammar` bodies are already merged at
         // parse time (see `parser::stmt::stmtlist` unit-capture), so the parsed
         // statements need no post-parse surgery.
-        Ok((stmts, effects))
+        Ok((stmts, effects, parse_effects))
     }
 
     fn require_load_from_file(
@@ -167,8 +185,13 @@ impl Interpreter {
                 );
                 unit.stmts
             } else {
-                let (parsed, effects) = self.parse_require_source(file, &path)?;
-                crate::precomp::save_cached_unit(&path, &parsed, &effects);
+                let (parsed, effects, parse_effects) = self.parse_require_source(file, &path)?;
+                // A parse with an effect a cache hit would skip (a slang
+                // action that merged a lexical) is not cached (ADR-19959
+                // §2.6, ADR-21813 §2.5).
+                if !parse_effects {
+                    crate::precomp::save_cached_unit(&path, &parsed, &effects);
+                }
                 parsed
             }
         } else {

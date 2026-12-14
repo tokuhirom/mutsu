@@ -937,6 +937,9 @@ pub(crate) enum LexicalStashRoutines {
     /// own: the routines that block imported, read from its run-time import
     /// scope, which sits `skip` import scopes below the innermost one.
     OwnImports { skip: u32 },
+    /// A keyed read (`MY::<$x>`) whose spec holds the key's own entry: that
+    /// entry is the whole answer, so nothing else is added (#9171).
+    Keyed,
 }
 
 /// The slot an [`OpCode::GetLexicalStash`] spec entry carries for a routine

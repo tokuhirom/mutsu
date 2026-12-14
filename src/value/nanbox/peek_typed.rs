@@ -258,6 +258,14 @@ impl NanBox {
         )
     }
 
+    /// Whether this word is a big `Int` (`ValueView::BigInt`) — a pure tag
+    /// probe.
+    // Cost: O(1).
+    #[inline]
+    pub(in crate::value) fn is_big_int(&self) -> bool {
+        word_is_kind(self.0.get(), Kind::BigInt)
+    }
+
     /// Whether this word is a `Promise` — a pure tag probe.
     // Cost: O(1).
     #[inline]

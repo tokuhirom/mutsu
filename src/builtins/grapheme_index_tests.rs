@@ -20,7 +20,7 @@ fn check_against_units(s: &str) {
     assert_eq!(idx.byte_at(s, units.len()), s.len());
     assert_eq!(idx.grapheme_at_boundary(s, s.len()), Some(units.len()));
     for start in 0..=units.len() {
-        for count in [0, 1, 2, STRIDE, STRIDE + 3, usize::MAX] {
+        for count in [0, 1, 2, 32, 35, usize::MAX] {
             let end = start.saturating_add(count).min(units.len());
             let want = units[start..end].concat();
             let (b0, b1) = idx.byte_range(s, start, count);
@@ -83,4 +83,21 @@ fn flat_ascii_word_scan_matches_bytewise_definition() {
     }
     assert!(is_flat_ascii("a\rb\nc"));
     assert!(!is_flat_ascii("a\r\nb"));
+}
+
+#[test]
+fn wide_offsets_answer_as_narrow_ones() {
+    let offs = [0u32, 1, 3, 4, 8, 9];
+    let narrow = Offsets::Narrow(offs.iter().copied().collect());
+    let wide = Offsets::Wide(offs.iter().map(|&o| o as usize).collect());
+    for g in 0..offs.len() {
+        assert_eq!(narrow.get(g), wide.get(g));
+    }
+    for byte in 0..12 {
+        assert_eq!(
+            narrow.count_at_or_before(byte),
+            wide.count_at_or_before(byte),
+            "byte {byte}"
+        );
+    }
 }
