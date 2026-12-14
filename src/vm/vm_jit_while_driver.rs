@@ -194,7 +194,13 @@ impl WhileDriver {
         let st = self.state.get_or_insert_with(|| {
             super::vm_jit_loop_driver::driver_state(code, cond_start | (1 << 30), end)
         });
-        match while_driver_entry(interp, code, st, (cond_start, cond_end, end), self.step_start) {
+        match while_driver_entry(
+            interp,
+            code,
+            st,
+            (cond_start, cond_end, end),
+            self.step_start,
+        ) {
             WhileEntry::Ready(f) => Some(f),
             WhileEntry::Cold => None,
             WhileEntry::Never => {

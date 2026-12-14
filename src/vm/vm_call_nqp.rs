@@ -213,11 +213,9 @@ impl Interpreter {
         else {
             return false;
         };
-        let Some(value) = crate::runtime::nqp_ops_unicode::uniprop_int_direct(
-            Some(id) == bool_id,
-            cp,
-            code,
-        ) else {
+        let Some(value) =
+            crate::runtime::nqp_ops_unicode::uniprop_int_direct(Some(id) == bool_id, cp, code)
+        else {
             return false;
         };
         loan_env!(self, set_pending_callsite_line(None));
