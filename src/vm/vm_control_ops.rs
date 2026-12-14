@@ -738,55 +738,18 @@ impl Interpreter {
             let mut driven_cond: Option<Result<(), RuntimeError>> = None;
             let mut driven_body: Option<Result<(), RuntimeError>> = None;
             #[cfg(feature = "jit")]
-            if !resume_in_body
-                && body_entry.is_none()
-                && let Some(f) = driver.entry(self, code, (cond_start, body_start, loop_end))
-            {
-                use super::vm_jit_while_driver::WhileRun;
-                // `iterations` counts the current one. A pending kernel retry
-                // at iteration 256 must still happen: stop the run there.
-                let budget = if kernel_tried || iterations > 256 {
-                    u32::MAX
-                } else {
-                    257 - iterations
-                };
-                let mut done = 0u32;
-                let run = self.run_while_driver(
-                    code,
-                    f,
-                    (cond_start, stack_base, budget, body_defer),
-                    &mut done,
-                    compiled_fns,
-                );
-                match run {
-                    WhileRun::Done => break 'while_loop,
-                    WhileRun::Yield => {
-                        iterations = iterations.saturating_add(done.saturating_sub(1));
-                        if self.is_halted() {
-                            break 'while_loop;
-                        }
-                        continue 'while_loop;
-                    }
-                    WhileRun::CondErr(e) => {
-                        iterations = iterations.saturating_add(done);
-                        driven_cond = Some(self.finish_native_range(
-                            code,
-                            cond_start,
-                            body_start,
-                            compiled_fns,
-                            Err(e),
-                        ));
-                    }
-                    WhileRun::BodyErr(e) => {
-                        iterations = iterations.saturating_add(done);
-                        driven_body = Some(self.finish_native_range(
-                            code,
-                            body_start,
-                            loop_end,
-                            compiled_fns,
-                            Err(e),
-                        ));
-                    }
+            if !resume_in_body && body_entry.is_none() {
+                use super::vm_jit_while_driver::Driven;
+                let ranges = (cond_start, body_start, loop_end);
+                let tally = (&mut iterations, kernel_tried);
+                let frame = (stack_base, body_defer);
+                match self.drive_while(&mut driver, code, ranges, frame, tally, compiled_fns) {
+                    Driven::Interpreted => {}
+                    Driven::Done => break 'while_loop,
+                    Driven::Yield if self.is_halted() => break 'while_loop,
+                    Driven::Yield => continue 'while_loop,
+                    Driven::Cond(r) => driven_cond = Some(r),
+                    Driven::Body(r) => driven_body = Some(r),
                 }
             }
             if std::mem::take(&mut resume_in_body) || driven_body.is_some() {

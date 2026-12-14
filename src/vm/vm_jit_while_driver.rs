@@ -193,9 +193,7 @@ fn while_driver_entry(
                 return WhileEntry::Cold;
             }
             let arms = interp.jit_site_arms(code, cond_start, end);
-            match super::vm_jit_compile::compile_while_driver(
-                code, cond_start, cond_end, end, &arms,
-            ) {
+            match compile_while_driver(code, cond_start, cond_end, end, &arms) {
                 Some(f) => {
                     st.entry.store(f as usize as u64, Ordering::Release);
                     crate::vm::vm_stats::record_jit_compile();
@@ -223,7 +221,7 @@ impl Interpreter {
     /// iteration of a plain body; later iterations poll at the native
     /// back-edge.
     // Cost: O(1) plus the iterations run.
-    pub(super) fn run_while_driver(
+    fn run_while_driver(
         &mut self,
         code: &CompiledCode,
         f: JitWhileFn,
@@ -279,4 +277,113 @@ impl Interpreter {
             _ => WhileRun::Yield,
         }
     }
+}
+
+/// What [`Interpreter::drive_while`] did with the iteration at the top of
+/// the loop.
+pub(super) enum Driven {
+    /// Nothing: the loop is not (yet) hot, or never runs natively. The
+    /// interpreter loop runs this iteration.
+    Interpreted,
+    /// The condition was false: the loop is over.
+    Done,
+    /// The next iteration starts at the top of the interpreter loop.
+    Yield,
+    /// The driver left in the condition; this is its outcome once
+    /// `finish_native_range` resumed what it could.
+    Cond(Result<(), RuntimeError>),
+    /// The driver left in the body; as `Cond`.
+    Body(Result<(), RuntimeError>),
+}
+
+impl Interpreter {
+    /// Run the loop with condition `[cond_start, body_start)` and body
+    /// `[body_start, loop_end)` natively from the top of an iteration, when
+    /// its driver body is hot. `iterations` counts the iterations started
+    /// (the current one included) and grows by those the driver completed;
+    /// with `kernel_tried` false, the run stops at iteration 256 so that the
+    /// loop kernel's retry still happens there.
+    // Cost: O(1) plus the iterations run.
+    pub(super) fn drive_while(
+        &mut self,
+        driver: &mut WhileDriver,
+        code: &CompiledCode,
+        (cond_start, body_start, loop_end): (usize, usize, usize),
+        (stack_base, body_defer): (usize, bool),
+        (iterations, kernel_tried): (&mut u32, bool),
+        compiled_fns: &CompiledFns,
+    ) -> Driven {
+        let Some(f) = driver.entry(self, code, (cond_start, body_start, loop_end)) else {
+            return Driven::Interpreted;
+        };
+        let budget = if kernel_tried || *iterations > 256 {
+            u32::MAX
+        } else {
+            257 - *iterations
+        };
+        let mut done = 0u32;
+        let run = self.run_while_driver(
+            code,
+            f,
+            (cond_start, stack_base, budget, body_defer),
+            &mut done,
+            compiled_fns,
+        );
+        match run {
+            WhileRun::Done => Driven::Done,
+            WhileRun::Yield => {
+                *iterations = iterations.saturating_add(done.saturating_sub(1));
+                Driven::Yield
+            }
+            WhileRun::CondErr(e) => {
+                *iterations = iterations.saturating_add(done);
+                Driven::Cond(self.finish_native_range(
+                    code,
+                    cond_start,
+                    body_start,
+                    compiled_fns,
+                    Err(e),
+                ))
+            }
+            WhileRun::BodyErr(e) => {
+                *iterations = iterations.saturating_add(done);
+                Driven::Body(self.finish_native_range(
+                    code,
+                    body_start,
+                    loop_end,
+                    compiled_fns,
+                    Err(e),
+                ))
+            }
+        }
+    }
+}
+
+/// Compile a condition loop (ADR-8819 D1): its condition `[start, cond_end)`
+/// and its body `[cond_end, end)` as one native function that tests the
+/// condition (`vm_jit_while_driver::while_test`), runs the body, ends the
+/// iteration at its back-edge (`while_advance`) and loops. Same acceptance
+/// rules as `vm_jit_compile::compile_range`; an empty body declines.
+// Cost: O(b), b = the loop's opcodes.
+pub(super) fn compile_while_driver(
+    code: &CompiledCode,
+    start: usize,
+    cond_end: usize,
+    end: usize,
+    arms: &super::vm_jit_compile::SiteArms,
+) -> Option<JitWhileFn> {
+    if !(start < cond_end && cond_end < end) {
+        return None;
+    }
+    let mut targets = super::vm_jit_range_scan::scan_range(code, start, end)?;
+    // Every iteration starts at the condition, and the test sits in front
+    // of the body's first op.
+    targets.insert(start);
+    targets.insert(cond_end);
+    let driver = Some(super::vm_jit_compile::Driver::While { cond_end });
+    let addr = super::vm_jit_compile::build(code, start, end, &targets, arms, driver)?;
+    // SAFETY: `addr` is finalized code for the four-parameter signature
+    // `build_in` declares with a driver, which matches `JitWhileFn`; the
+    // module (and thus the code memory) lives for the process lifetime.
+    Some(unsafe { std::mem::transmute::<*const u8, JitWhileFn>(addr) })
 }

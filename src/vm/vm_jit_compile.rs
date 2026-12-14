@@ -94,48 +94,13 @@ pub(super) fn compile_range_driver(
     Some(unsafe { std::mem::transmute::<*const u8, super::vm_jit_loop_driver::JitLoopFn>(addr) })
 }
 
-/// Compile a condition loop (ADR-8819 D1): its condition `[start, cond_end)`
-/// and its body `[cond_end, end)` as one native function that tests the
-/// condition (`vm_jit_while_driver::while_test`), runs the body, ends the
-/// iteration at its back-edge (`while_advance`) and loops. Same acceptance
-/// rules as [`compile_range`]; an empty body declines.
-// Cost: O(b), b = the loop's opcodes.
-pub(super) fn compile_while_driver(
-    code: &CompiledCode,
-    start: usize,
-    cond_end: usize,
-    end: usize,
-    arms: &SiteArms,
-) -> Option<super::vm_jit_while_driver::JitWhileFn> {
-    if !(start < cond_end && cond_end < end) {
-        return None;
-    }
-    let mut targets = super::vm_jit_range_scan::scan_range(code, start, end)?;
-    // Every iteration starts at the condition, and the test sits in front
-    // of the body's first op.
-    targets.insert(start);
-    targets.insert(cond_end);
-    let addr = build(
-        code,
-        start,
-        end,
-        &targets,
-        arms,
-        Some(Driver::While { cond_end }),
-    )?;
-    // SAFETY: `addr` is finalized code for the four-parameter signature
-    // `build_in` declares with a driver, which matches `JitWhileFn`; the
-    // module (and thus the code memory) lives for the process lifetime.
-    Some(unsafe { std::mem::transmute::<*const u8, super::vm_jit_while_driver::JitWhileFn>(addr) })
-}
-
 /// The loop a driver body is compiled with.
 #[derive(Clone, Copy)]
-enum Driver {
+pub(super) enum Driver {
     /// An int-range `for` ([`compile_range_driver`]).
     IntRange,
     /// A condition loop whose body starts at `cond_end`
-    /// ([`compile_while_driver`]).
+    /// (`vm_jit_while_driver::compile_while_driver`).
     While { cond_end: usize },
 }
 
@@ -222,7 +187,7 @@ fn make_sigs(module: &JITModule, b: &mut FunctionBuilder, ptr: Type) -> Sigs {
 
 /// `driver`: `Some` compiles the range as a loop driver body
 /// ([`compile_range_driver`]), with the loop state as a fourth parameter.
-fn build(
+pub(super) fn build(
     code: &CompiledCode,
     start: usize,
     end: usize,
