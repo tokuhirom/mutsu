@@ -2005,6 +2005,9 @@ pub(crate) struct Compiler {
     /// the `MY::` of a block nested in the initializer (`do { MY::.keys }`,
     /// #20875).
     decl_in_flight: Option<(String, usize)>,
+    /// The literal key of the `MY::<key>` read being compiled: the pad
+    /// description `emit_lexical_stash` builds lists only that entry (#9171).
+    lexical_stash_key_filter: Option<String>,
     /// Variables declared as `constant` (no Scalar container).
     constant_vars: std::collections::HashSet<String>,
     /// Scalar variables `:=`-bound to a non-itemized value (no Scalar
@@ -2581,6 +2584,7 @@ impl Compiler {
             pending_topic_site_block: false,
             pending_declarator_doc: None,
             decl_in_flight: None,
+            lexical_stash_key_filter: None,
             constant_vars: std::collections::HashSet::new(),
             noncontainer_bound_vars: std::collections::HashSet::new(),
             nqp_fresh_hash_vars: std::collections::HashSet::new(),
