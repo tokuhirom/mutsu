@@ -8,15 +8,17 @@
 //! `.substr($i, $k)` O(k).
 //!
 //! [`GraphemeIndex`] recovers that: it is built in one O(n) pass and then
-//! answers `.chars` in O(1) and grapheme <-> byte conversions in O(STRIDE).
+//! answers `.chars` and grapheme -> byte conversions in O(1), byte ->
+//! grapheme in O(log n).
 //!
 //! * A **flat** string (ASCII with no `\r\n`) has one byte per grapheme, so
 //!   the index is just the flag — nothing is stored.
-//! * Otherwise it keeps the byte offset of every [`STRIDE`]-th grapheme; a
-//!   conversion jumps to the nearest checkpoint and segments at most
-//!   `STRIDE - 1` graphemes from there. Segmenting from a checkpoint yields the
-//!   same units as segmenting the whole string, because a checkpoint is a
-//!   grapheme boundary and UAX #29 never looks back across one.
+//! * Otherwise it keeps the byte offset of every grapheme: four bytes per
+//!   grapheme, the width of Rakudo's own grapheme array. It used to keep
+//!   every 32nd offset and segment up to 31 graphemes from the nearest one
+//!   per conversion (~2k instructions), which made a scanner walking a
+//!   non-ASCII string by index spend most of its time re-segmenting
+//!   (Test::META's `t/020-internals.t`, 7% of the run).
 //!
 //! [`with_str_index`] caches the index per `Str` allocation, so repeated calls
 //! on the same string pay the build once. The cache holds a [`Weak`] to the
@@ -29,9 +31,6 @@ use crate::grapheme_break::{GraphemeIndices, UnicodeSegmentation};
 use crate::value::{StrBody, Value, ValueView};
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
-
-/// Graphemes between two stored checkpoints.
-const STRIDE: usize = 32;
 
 /// Strings shorter than this are indexed on the spot rather than cached: the
 /// build is cheaper than a cache probe, and not holding a `Weak` keeps short
@@ -47,8 +46,39 @@ pub(crate) struct GraphemeIndex {
     flat: bool,
     /// Number of graphemes.
     len: usize,
-    /// `marks[k]` is the byte offset of grapheme `k * STRIDE` (non-flat only).
-    marks: Vec<usize>,
+    /// The byte offset of every grapheme (non-flat only), ascending.
+    offsets: Offsets,
+}
+
+/// Grapheme start offsets, as `u32` for any string under 4 GiB.
+#[derive(Debug)]
+enum Offsets {
+    Narrow(Box<[u32]>),
+    Wide(Box<[usize]>),
+}
+
+impl Offsets {
+    fn empty() -> Self {
+        Offsets::Narrow(Box::default())
+    }
+
+    /// The byte offset of grapheme `g`, which must be in range.
+    #[inline]
+    fn get(&self, g: usize) -> usize {
+        match self {
+            Offsets::Narrow(v) => v[g] as usize,
+            Offsets::Wide(v) => v[g],
+        }
+    }
+
+    /// How many graphemes start at or before byte `byte`.
+    // Cost: O(log n), n = graphemes.
+    fn count_at_or_before(&self, byte: usize) -> usize {
+        match self {
+            Offsets::Narrow(v) => v.partition_point(|&o| o as usize <= byte),
+            Offsets::Wide(v) => v.partition_point(|&o| o <= byte),
+        }
+    }
 }
 
 /// The units a positional string method indexes, from a grapheme boundary on:
@@ -137,21 +167,23 @@ impl GraphemeIndex {
             return GraphemeIndex {
                 flat: true,
                 len: s.len(),
-                marks: Vec::new(),
+                offsets: Offsets::empty(),
             };
         }
-        let mut marks = Vec::with_capacity(s.len() / (STRIDE * 2) + 1);
-        let mut len = 0;
-        for (off, _) in Units::from(s, 0) {
-            if len % STRIDE == 0 {
-                marks.push(off);
-            }
-            len += 1;
-        }
+        let offsets = if u32::try_from(s.len()).is_ok() {
+            let v: Box<[u32]> = Units::from(s, 0).map(|(off, _)| off as u32).collect();
+            Offsets::Narrow(v)
+        } else {
+            Offsets::Wide(Units::from(s, 0).map(|(off, _)| off).collect())
+        };
+        let len = match &offsets {
+            Offsets::Narrow(v) => v.len(),
+            Offsets::Wide(v) => v.len(),
+        };
         GraphemeIndex {
             flat: false,
             len,
-            marks,
+            offsets,
         }
     }
 
@@ -169,7 +201,7 @@ impl GraphemeIndex {
     }
 
     /// Byte offset at which grapheme `g` starts; `s.len()` for `g >= len`.
-    // Cost: O(1) for a flat string (inlined), O(STRIDE) otherwise.
+    // Cost: O(1).
     #[inline]
     pub(crate) fn byte_at(&self, s: &str, g: usize) -> usize {
         if g >= self.len {
@@ -178,41 +210,22 @@ impl GraphemeIndex {
         if self.flat {
             return g;
         }
-        self.byte_at_marked(s, g)
-    }
-
-    /// [`Self::byte_at`] for a string that is not flat: walk from the
-    /// nearest checkpoint.
-    // Cost: O(STRIDE).
-    #[inline(never)]
-    fn byte_at_marked(&self, s: &str, g: usize) -> usize {
-        let k = g / STRIDE;
-        let skip = g - k * STRIDE;
-        Units::from(s, self.marks[k])
-            .nth(skip)
-            .map_or(s.len(), |(off, _)| off)
+        self.offsets.get(g)
     }
 
     /// Byte range of the `count` graphemes starting at grapheme `start`
     /// (both clamped to the string).
+    // Cost: O(1).
     pub(crate) fn byte_range(&self, s: &str, start: usize, count: usize) -> (usize, usize) {
-        let b0 = self.byte_at(s, start);
-        let end = start.saturating_add(count);
-        if self.flat || end >= self.len {
-            return (b0, self.byte_at(s, end));
-        }
-        // Walk forward from `start` when that is shorter than from a checkpoint.
-        if count <= STRIDE {
-            let b1 = Units::from(s, b0)
-                .nth(count)
-                .map_or(s.len(), |(off, _)| off);
-            return (b0, b1);
-        }
-        (b0, self.byte_at(s, end))
+        (
+            self.byte_at(s, start),
+            self.byte_at(s, start.saturating_add(count)),
+        )
     }
 
     /// The grapheme index of byte offset `byte`, or `None` when `byte` does
     /// not fall on a unit boundary. `byte == s.len()` maps to `len`.
+    // Cost: O(log n), n = graphemes (O(1) for a flat string).
     pub(crate) fn grapheme_at_boundary(&self, s: &str, byte: usize) -> Option<usize> {
         if byte >= s.len() {
             return (byte == s.len()).then_some(self.len);
@@ -220,21 +233,14 @@ impl GraphemeIndex {
         if self.flat {
             return Some(byte);
         }
-        // The last checkpoint at or before `byte`.
-        let k = self.marks.partition_point(|&m| m <= byte) - 1;
-        for (g, (off, _)) in (k * STRIDE..).zip(Units::from(s, self.marks[k])) {
-            if off == byte {
-                return Some(g);
-            }
-            if off > byte {
-                return None;
-            }
-        }
-        None
+        // The grapheme starting at or before `byte` (offset 0 always starts one).
+        let g = self.offsets.count_at_or_before(byte) - 1;
+        (self.offsets.get(g) == byte).then_some(g)
     }
 
     /// The grapheme index containing byte offset `byte` (rounding down to the
     /// start of the grapheme it falls inside).
+    // Cost: O(log n), n = graphemes (O(1) for a flat string).
     pub(crate) fn grapheme_at(&self, s: &str, byte: usize) -> usize {
         if byte >= s.len() {
             return self.len;
@@ -242,13 +248,7 @@ impl GraphemeIndex {
         if self.flat {
             return byte;
         }
-        let k = self.marks.partition_point(|&m| m <= byte) - 1;
-        for (g, (off, unit)) in (k * STRIDE..).zip(Units::from(s, self.marks[k])) {
-            if byte < off + unit.len() {
-                return g;
-            }
-        }
-        self.len
+        self.offsets.count_at_or_before(byte) - 1
     }
 }
 
