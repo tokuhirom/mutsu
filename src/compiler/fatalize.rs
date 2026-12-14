@@ -56,6 +56,10 @@ impl Compiler {
             | Expr::MethodCall { .. }
             | Expr::DynamicMethodCall { .. }
             | Expr::Unary { .. } => true,
+            // Rakudo looks a dynamic variable up through a call, whose
+            // Failure for an undeclared one (`X::Dynamic::NotFound`) is
+            // fatalized like any other call result.
+            Expr::Var(name) | Expr::ArrayVar(name) | Expr::HashVar(name) => name.starts_with('*'),
             Expr::Binary { op, .. } => !matches!(
                 op,
                 TokenKind::AndAnd
