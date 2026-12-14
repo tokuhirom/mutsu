@@ -230,9 +230,8 @@ impl Compiler {
         self.visible_code_var_names()
             .into_iter()
             .filter(|key| {
-                key.strip_prefix('&').is_some_and(|name| {
-                    self.amp_binding_state(name) == super::AmpBinding::Visible
-                })
+                key.strip_prefix('&')
+                    .is_some_and(|name| self.amp_binding_state(name) == super::AmpBinding::Visible)
             })
             .collect()
     }
