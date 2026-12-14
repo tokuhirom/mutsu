@@ -117,7 +117,7 @@ pub(in crate::runtime) use state_supplier::{
     supplier_done_call_count, emit_gate, supplier_emit_callbacks, supplier_emit_collect,
     register_supplier_tap_if_drained, supplier_produce_update_acc,
     supplier_serialize_group, supplier_tap_count, supplier_unique_get_seen,
-    supplier_unique_mark_seen, take_supplier_close_callbacks, take_supplier_done_callbacks,
+    supplier_has_close_callbacks, supplier_unique_mark_seen, take_supplier_close_callbacks, take_supplier_done_callbacks,
     take_supplier_quit_callbacks_via_group, take_supplier_reduce_results,
     take_supplier_tail_results,
     take_supplier_whenever_quit_callbacks, thread_supplier_done_count, update_classify_state,

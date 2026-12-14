@@ -165,4 +165,18 @@ impl Interpreter {
         }
         Ok(())
     }
+
+    /// Take the CLOSE phasers (and on-close callbacks) registered on the
+    /// supply block whose emitter is `emitter_supplier_id`, for a caller that
+    /// runs them once the block's live `whenever`s have ended (#21825).
+    // Cost: O(k), k = close callbacks.
+    pub(crate) fn take_supply_close_callbacks(emitter_supplier_id: u64) -> Vec<Value> {
+        super::take_supplier_close_callbacks(emitter_supplier_id)
+    }
+
+    /// Whether the supply block whose emitter is `emitter_supplier_id` has
+    /// CLOSE phasers still to run.
+    pub(crate) fn supply_has_close_callbacks(emitter_supplier_id: u64) -> bool {
+        super::supplier_has_close_callbacks(emitter_supplier_id)
+    }
 }
