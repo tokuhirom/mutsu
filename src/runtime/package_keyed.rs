@@ -201,7 +201,8 @@ impl<V> PackageKeyed<V> {
     /// `lookup_in_running_package` query over this table, whatever owner
     /// package it would have anchored on.
     // Cost: O(1) while the filter is built; after a mutation, O(p + k) once,
-    // p = packages, k = keys of the maps written since the last query.
+    // p = packages, k = keys of the maps written since the last query (one
+    // probe each; only a name the filter lacks is allocated).
     pub(crate) fn contains_name(&self, name: &str) -> bool {
         self.names
             .get_or_init(|| {
@@ -211,9 +212,15 @@ impl<V> PackageKeyed<V> {
                 let mut names = retired.take().unwrap_or_default();
                 for map in self.table.values() {
                     if map.indexed_by.load(Ordering::Relaxed) != self.id {
-                        if !map.is_empty() {
-                            Arc::make_mut(&mut names)
-                                .extend(map.keys().map(|key| Box::<str>::from(key.as_str())));
+                        // Most keys of a re-indexed map are in the filter
+                        // already (a write marks the whole map, and a
+                        // module's package maps share most of their names):
+                        // probe before allocating, and copy a shared filter
+                        // only for a name it lacks.
+                        for key in map.keys() {
+                            if !names.contains(key.as_str()) {
+                                Arc::make_mut(&mut names).insert(Box::<str>::from(key.as_str()));
+                            }
                         }
                         map.indexed_by.store(self.id, Ordering::Relaxed);
                     }
@@ -415,5 +422,29 @@ mod tests {
         let c = t.clone();
         assert!(c.contains_name("Bar"));
         assert!(!c.contains_name("Int"));
+    }
+
+    #[test]
+    fn a_rewritten_map_adds_only_its_new_names_and_leaves_a_clone_alone() {
+        let mut t = seeded();
+        assert!(t.contains_name("Bar"));
+        let mut c = t.clone();
+        // Both share the filter now. Rewriting a map whose names are all
+        // known adds nothing; a new name lands in the writer's filter only.
+        t.get_mut("JSON::Fast")
+            .unwrap()
+            .insert("Bar".to_string(), 7);
+        assert!(t.contains_name("Bar"));
+        t.get_mut("JSON::Fast")
+            .unwrap()
+            .insert("Qux".to_string(), 8);
+        assert!(t.contains_name("Qux"));
+        assert!(!c.contains_name("Qux"));
+        c.entry("Other".to_string())
+            .or_default()
+            .insert("Zed".to_string(), 9);
+        assert!(c.contains_name("Zed"));
+        assert!(!t.contains_name("Zed"));
+        assert!(c.contains_name("Baz") && t.contains_name("Baz"));
     }
 }
