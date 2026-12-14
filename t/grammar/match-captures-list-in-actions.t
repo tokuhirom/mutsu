@@ -5,7 +5,7 @@ use Test;
 # positional captures are its list. The answers must not depend on how the
 # Match is held.
 
-plan 22;
+plan 25;
 
 grammar Path {
     token TOP { [ '/' <seg> ]+ }
@@ -76,6 +76,20 @@ grammar Own {
 my $own = Own.parse('ab');
 is $own.list.join, 'own', "a grammar's own list method answers .list";
 is (@$own).join, 'own', "and @\$m";
+
+# A topic loop over a quantified capture still writes through its elements.
+{
+    "ab" ~~ /(.)+/;
+    $_ = "x" for @$0;
+    is ~$0, 'x x', 'for @$0 writes back into the capture elements';
+    "cd" ~~ /(.)(.)/;
+    my @r;
+    for @$/ { @r.push(.Str) }
+    is @r.join, 'cd', 'for @$/ outside an action';
+    my $n = 0;
+    $n += .chars for @$0;
+    is $n, 0, '@$0 after a match without that capture is empty';
+}
 
 # `.list` on plain lists and arrays is the value itself.
 my @a = 1, 2, 3;

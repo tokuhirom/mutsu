@@ -13,7 +13,11 @@ the captures.
   receiver probes. This covers `@$0` too. A grammar or class that declares its
   own `list`, an augment, a wrap, a typed or native array and an itemized
   value all still take the full dispatch.
+- `for @$0` no longer tags `$0` as the loop's source binding. No binding has
+  that name, so every loop entry used to walk the whole environment chain
+  looking for it. Writes through the topic still reach the capture's
+  elements.
 
 An action of that shape (one or two elements) went from about 46,000 to about
-26,000 instructions in callgrind, and reading `$0` alone went from about
+22,000 instructions in callgrind, and reading `$0` alone went from about
 10,400 to 5,900.
