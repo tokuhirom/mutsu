@@ -385,6 +385,7 @@ mod vm_jit_block_local_step;
 mod vm_jit_call_count;
 #[cfg(feature = "jit")]
 mod vm_jit_compile;
+#[cfg(feature = "jit")]
 mod vm_jit_concat_step;
 #[cfg(feature = "jit")]
 mod vm_jit_dump;
