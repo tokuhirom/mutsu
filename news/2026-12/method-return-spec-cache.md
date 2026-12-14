@@ -19,4 +19,4 @@ lexicals) also walks package symbols instead of interning the candidate on
 every call, and skips a candidate package it already probed.
 
 Graph::Grid's a-star search (Grid-graph benchmark, 45x45 minus 30x30 grid)
-went from 5.671G to 5.384G instructions, -5.1%.
+went from 5.671G to 5.343G instructions, -5.8%.
