@@ -758,6 +758,36 @@ impl Interpreter {
         Some(elem.deref_container())
     }
 
+    /// Drop the rw bindings that need no writeback: a parameter (`@a`, `%h`,
+    /// or `$v is raw`) that still holds the very Array/Hash node the caller's
+    /// variable holds (seen through a composed view, ADR-20967 §3.2) was bound
+    /// to that node. Every write through it already landed there, and a
+    /// signature-bound parameter cannot be rebound, so copying it back by name
+    /// is a no-op that would still queue a drain (ADR-19693 D1, ADR-20967 §5).
+    /// A parameter that now holds anything else keeps its writeback.
+    // Cost: O(b), b = bindings (two env lookups each).
+    pub(crate) fn drop_shared_aggregate_rw_bindings(
+        &self,
+        rw_bindings: &mut Vec<(String, String)>,
+        target_env: &crate::env::Env,
+    ) {
+        let node_of = |v: &Value| {
+            let v = v.deref_container();
+            Self::composed_aggregate_node_value(&v).unwrap_or(v)
+        };
+        rw_bindings.retain(|(param, source)| {
+            let Some(callee) = self.env.get(param).map(node_of) else {
+                return true;
+            };
+            if !matches!(callee.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+                return true;
+            }
+            !target_env
+                .get(source)
+                .is_some_and(|caller| node_of(caller).same_binding(&callee))
+        });
+    }
+
     pub(crate) fn apply_rw_bindings_to_env(
         &self,
         rw_bindings: &[(String, String)],

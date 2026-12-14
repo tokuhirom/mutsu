@@ -694,6 +694,11 @@ impl Interpreter {
         } else {
             let mut restored_env = restored_env;
             self.pop_caller_env_with_writeback(&mut restored_env);
+            let mut rw_bindings = rw_bindings;
+            loan_env!(
+                self,
+                drop_shared_aggregate_rw_bindings(&mut rw_bindings, &restored_env)
+            );
             loan_env!(
                 self,
                 apply_rw_bindings_to_env(&rw_bindings, &mut restored_env)

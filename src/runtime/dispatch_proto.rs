@@ -333,6 +333,8 @@ impl Interpreter {
         self.pop_proto_dispatch_frame();
         self.routine_stack.pop();
         let mut restored_env = saved_env;
+        let mut rw_bindings = rw_bindings;
+        self.drop_shared_aggregate_rw_bindings(&mut rw_bindings, &restored_env);
         self.apply_rw_bindings_to_env(&rw_bindings, &mut restored_env);
         self.restore_env_preserving_existing(&restored_env, &def.params);
         self.exit_readonly_frame(saved_readonly);

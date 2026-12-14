@@ -223,6 +223,13 @@ impl Interpreter {
         {
             return None;
         }
+        // A view of a composed Array node (ADR-20967 §3.2): the node carries
+        // its roles, so `self = ...` stores into it in place. The invocant
+        // is a cell over the view for this call only; installing it would
+        // rebind the variable to a cell of the view, which #21224 removed.
+        if Self::composed_aggregate_node_value(&target).is_some() {
+            return Some(target.into_container_ref());
+        }
         // A nested call written as `self.method` reads the method's fast-path
         // local, which is the plain mixed-in value rather than the implicit
         // invocant cell.  The corresponding env entry still carries the live

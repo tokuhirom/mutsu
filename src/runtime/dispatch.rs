@@ -533,6 +533,8 @@ impl Interpreter {
         for (name, v) in arg_writes {
             restored_env.insert(name, v);
         }
+        let mut rw_bindings = rw_bindings;
+        self.drop_shared_aggregate_rw_bindings(&mut rw_bindings, &restored_env);
         self.apply_rw_bindings_to_env(&rw_bindings, &mut restored_env);
         self.merge_sigilless_alias_writes(&mut restored_env, &self.env);
         self.env = restored_env;
