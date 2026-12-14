@@ -1013,7 +1013,13 @@ impl Compiler {
             return;
         }
         if let Some(name) = self.index_assign_target_name(target) {
-            let target_slot = self.local_map.get(&name).copied();
+            // A private aggregate attribute is stored through its slot
+            // (ADR-18356 D2, `attr_aggregate_slot`).
+            let target_slot = self
+                .local_map
+                .get(&name)
+                .copied()
+                .or_else(|| self.private_aggregate_attr_slot(&name));
             if Self::index_assign_target_requires_eval(target) {
                 self.compile_expr(target);
                 self.code.emit(OpCode::Pop);

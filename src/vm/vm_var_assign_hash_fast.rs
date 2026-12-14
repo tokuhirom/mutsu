@@ -436,6 +436,22 @@ impl Interpreter {
         return_new: bool,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
+        // A private aggregate attribute's slot is refreshed from the cell
+        // before anything reads it, the step then works on the slot, and the
+        // cell is written only when the step rebound it (ADR-18356 D2).
+        if slot.is_some_and(|slot| code.is_private_aggregate_attr_slot(slot as usize)) {
+            let pre = self.attr_elem_op_prologue(code, name_idx, slot);
+            let result = self.exec_inc_dec_index_lanes(
+                code,
+                name_idx,
+                slot,
+                increment,
+                return_new,
+                is_positional,
+            );
+            self.attr_elem_op_epilogue(code, name_idx, pre);
+            return result;
+        }
         self.fetch_proxy_on_top()?;
         // The element of a lazy-tailed array is reified first (ADR-19760).
         if is_positional {
@@ -464,5 +480,37 @@ impl Interpreter {
         self.exec_inc_dec_index_op(code, name_idx, slot, increment, return_new, is_positional)?;
         self.mirror_attr_elem_env_to_cell(code, name_idx, pre);
         Ok(())
+    }
+
+    /// The step on a private aggregate attribute after its slot's prologue:
+    /// a mixin's own subscript, else the generic op on the slot. (The plain
+    /// hash lane takes only a `%ident` lexical.)
+    // Cost: O(1) for a single index/key.
+    fn exec_inc_dec_index_lanes(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+        increment: bool,
+        return_new: bool,
+        is_positional: bool,
+    ) -> Result<(), RuntimeError> {
+        self.fetch_proxy_on_top()?;
+        if is_positional {
+            self.reify_named_root_for_store(code, name_idx, slot)?;
+        } else {
+            self.failure_key_on_top()?;
+        }
+        if self.try_incdec_through_mixin_subscript(
+            code,
+            name_idx,
+            slot,
+            increment,
+            return_new,
+            is_positional,
+        )? {
+            return Ok(());
+        }
+        self.exec_inc_dec_index_op(code, name_idx, slot, increment, return_new, is_positional)
     }
 }

@@ -3387,6 +3387,10 @@ impl Interpreter {
     /// half. Aggregates (`@a`/`%h`) always take the unconditional
     /// `set_env_with_main_alias` writer (vm_var_assign_set_local.rs), so their
     /// env stays fresh while their slot may hold a stale early snapshot.
+    ///
+    /// A private aggregate attribute slot qualifies too: the op's prologue
+    /// refreshed it from the instance's cell (ADR-18356 D2), so it holds the
+    /// attribute's live container and the env holds at most a stale copy.
     pub(super) fn gate_local_slot_at(
         &self,
         code: &CompiledCode,
@@ -3394,7 +3398,7 @@ impl Interpreter {
         name: &str,
     ) -> Option<usize> {
         let slot = self.resolve_local_slot(code, slot, name)?;
-        if !code.is_plain_local(slot) {
+        if !code.is_plain_local(slot) && !code.is_private_aggregate_attr_slot(slot) {
             return None;
         }
         Some(slot)
