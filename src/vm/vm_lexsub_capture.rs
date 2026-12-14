@@ -75,7 +75,7 @@ impl Interpreter {
             {
                 let val = self.sub_value_from_function_def((*def).clone());
                 *entry = Some(self.capture_lexsub_activation(code, val));
-            } else if let Some(plan) = code.sub_decl_plans.iter().find(|p| p.name == name) {
+            } else if let Some(plan) = code.sub_decl_plans_named(name).next() {
                 let val = match self.activation_routine_value(plan) {
                     Some(val) => val,
                     None => self.resolve_code_var_unshadowed(name.as_str()),
@@ -189,9 +189,8 @@ impl Interpreter {
         // whole static view, each name at the slot that scope binds it in
         // (ADR-12529 amendment A1 (b), #18787).
         let view_plan = code
-            .sub_decl_plans
-            .iter()
-            .find(|p| p.name == data.name && !p.static_view_slots.is_empty());
+            .sub_decl_plans_named(data.name)
+            .find(|p| !p.static_view_slots.is_empty());
         if let Some(plan) = view_plan {
             for &(sym, slot) in &plan.static_view_slots {
                 let slot = slot as usize;
