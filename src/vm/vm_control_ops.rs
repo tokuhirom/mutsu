@@ -767,7 +767,8 @@ impl Interpreter {
                     Driven::Yield if self.is_halted() => break 'while_loop,
                     Driven::Yield => continue 'while_loop,
                     Driven::Cond(r) => driven_cond = Some(r),
-                    Driven::Body(r) => driven_body = Some(r),
+                    // A `while` has no step.
+                    Driven::Body(r) | Driven::Step(r) => driven_body = Some(r),
                 }
             }
             if std::mem::take(&mut resume_in_body) || driven_body.is_some() {

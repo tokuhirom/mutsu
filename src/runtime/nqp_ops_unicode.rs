@@ -174,24 +174,52 @@ fn gc_abbrev(cp: i64) -> &'static str {
     }
 }
 
+/// The `GENERAL_CATEGORY_VALUES` index of a codepoint's category, the value
+/// code `getuniprop_int` answers for General_Category. Each category's index
+/// is found by name once (`GeneralCategory::ALL`); a surrogate is `Cs`.
+// Cost: O(1) after the first call (the category lookup and one table load).
+fn gc_value_code(cp: i64) -> i64 {
+    use crate::builtins::unicode_gc::GeneralCategory;
+    static CODES: std::sync::OnceLock<[i64; GeneralCategory::ALL.len()]> =
+        std::sync::OnceLock::new();
+    let position = |abbrev: &str| {
+        GENERAL_CATEGORY_VALUES
+            .iter()
+            .position(|&(a, _)| a == abbrev)
+            .unwrap_or(0) as i64
+    };
+    match u32::try_from(cp).ok().and_then(char::from_u32) {
+        Some(ch) => {
+            let codes = CODES.get_or_init(|| GeneralCategory::ALL.map(|gc| position(gc.as_str())));
+            codes[crate::builtins::unicode_gc::general_category(ch) as usize]
+        }
+        None => position(gc_abbrev(cp)),
+    }
+}
+
 fn char_of(cp: i64) -> Option<char> {
     u32::try_from(cp).ok().and_then(char::from_u32)
 }
 
 /// `nqp::getuniprop_int($cp, $prop)`: the property VALUE code of a codepoint.
+/// `nqp::getuniprop_int($cp, $prop)` (`bool` false) or `getuniprop_bool`
+/// (`bool` true) on native operands, for the VM's direct form of the op
+/// (`Interpreter::exec_nqp_uniprop_op`): the same answer as the table arm
+/// below, or `None` when the table arm would raise (an unsupported property
+/// handle), which the general path then reports.
+// Cost: as `prop_value_code`.
+pub(crate) fn uniprop_int_direct(bool_result: bool, cp: i64, code: i64) -> Option<i64> {
+    let value = prop_value_code("getuniprop_int", cp, code).ok()?;
+    Some(if bool_result { i64::from(value != 0) } else { value })
+}
+
 // Cost: O(1) for General_Category and the binary properties (table lookups);
 // O(S) for Script, S = scripts (~175), to turn the name into its code; O(log b)
 // for Block, b = blocks (~350).
 fn prop_value_code(op: &str, cp: i64, code: i64) -> Result<i64, RuntimeError> {
     Ok(
         match prop_of(code).ok_or_else(|| unsupported_prop(op, code))? {
-            Prop::GeneralCategory => {
-                let gc = gc_abbrev(cp);
-                GENERAL_CATEGORY_VALUES
-                    .iter()
-                    .position(|&(abbrev, _)| abbrev == gc)
-                    .unwrap_or(0) as i64
-            }
+            Prop::GeneralCategory => gc_value_code(cp),
             Prop::Script => char_of(cp)
                 .map(crate::builtins::unicode::unicode_script_name)
                 .and_then(|name| SCRIPT_VALUES.iter().position(|&(n, _)| n == name))

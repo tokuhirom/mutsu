@@ -99,6 +99,14 @@ impl Interpreter {
         let mut kernel_tried = release.is_some();
         #[cfg(feature = "jit")]
         let mut iterations: u32 = 0;
+        // ADR-8819 D1: the condition, the body and the step run natively
+        // together, iteration after iteration, under the `while` driver's
+        // declines.
+        #[cfg(feature = "jit")]
+        let mut driver = super::vm_jit_while_driver::WhileDriver::cstyle(
+            release.is_none() && !spec.collect && code.state_locals.is_empty(),
+            step_begin,
+        );
         'c_loop: loop {
             #[cfg(feature = "jit")]
             if !kernel_tried
@@ -152,13 +160,50 @@ impl Interpreter {
                     crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL,
                 ));
             }
-            if std::mem::take(&mut resume_in_body) {
-                // Resuming part-way through an iteration: its condition was
-                // already checked.
+            // An iteration the native driver left on: its condition's, its
+            // body's or its step's outcome, handled below as if it ran here.
+            let mut driven_cond: Option<Result<(), RuntimeError>> = None;
+            let mut driven_body: Option<Result<(), RuntimeError>> = None;
+            let mut driven_step: Option<Result<(), RuntimeError>> = None;
+            #[cfg(feature = "jit")]
+            if !resume_in_body && body_entry.is_none() {
+                use super::vm_jit_while_driver::Driven;
+                let ranges = (cond_start, body_start, loop_end);
+                let tally = (&mut iterations, kernel_tried);
+                let frame = (stack_base, body_defer);
+                match self.drive_while(&mut driver, code, ranges, frame, tally, compiled_fns) {
+                    Driven::Interpreted => {}
+                    Driven::Done => break 'c_loop,
+                    Driven::Yield if self.is_halted() => break 'c_loop,
+                    Driven::Yield => continue 'c_loop,
+                    Driven::Cond(r) => driven_cond = Some(r),
+                    Driven::Body(r) => driven_body = Some(r),
+                    Driven::Step(r) => driven_step = Some(r),
+                }
+            }
+            if let Some(step_res) = driven_step {
+                // The driver ran this iteration's condition and body; its
+                // step left native code.
+                if let Err(e) = step_res {
+                    self.pop_loop_local_scope(code);
+                    return Err(e);
+                }
+                self.stack.truncate(stack_base);
+                continue 'c_loop;
+            }
+            if std::mem::take(&mut resume_in_body) || driven_body.is_some() {
+                // Resuming part-way through an iteration, or the driver ran
+                // this iteration's body: its condition was already checked.
             } else {
-                self.topic_state.loop_cond_active = true;
-                let cond_res = self.run_range_unpolled(code, cond_start, body_start, compiled_fns);
-                self.topic_state.loop_cond_active = false;
+                let cond_res = match driven_cond.take() {
+                    Some(r) => r,
+                    None => {
+                        self.topic_state.loop_cond_active = true;
+                        let r = self.run_range_unpolled(code, cond_start, body_start, compiled_fns);
+                        self.topic_state.loop_cond_active = false;
+                        r
+                    }
+                };
                 if let Err(e) = cond_res {
                     self.pop_loop_local_scope(code);
                     return Err(e);
@@ -168,14 +213,20 @@ impl Interpreter {
                 }
             }
             'body_redo: loop {
-                self.async_state.lazy_take_boundary_defer = body_defer;
-                let body_res = self.run_range(
-                    code,
-                    body_entry.take().unwrap_or(body_start),
-                    step_begin,
-                    compiled_fns,
-                );
-                self.async_state.lazy_take_boundary_defer = true;
+                let body_res = match driven_body.take() {
+                    Some(r) => r,
+                    None => {
+                        self.async_state.lazy_take_boundary_defer = body_defer;
+                        let r = self.run_range(
+                            code,
+                            body_entry.take().unwrap_or(body_start),
+                            step_begin,
+                            compiled_fns,
+                        );
+                        self.async_state.lazy_take_boundary_defer = true;
+                        r
+                    }
+                };
                 // State mutations persist on every exit path (`next`/`redo`/
                 // `last`/exception), not just normal completion.
                 if !code.state_locals.is_empty() {

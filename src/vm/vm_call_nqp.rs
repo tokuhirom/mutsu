@@ -121,6 +121,9 @@ impl Interpreter {
         if self.exec_nqp_list_op(id, arity) {
             return Ok(());
         }
+        if self.exec_nqp_uniprop_op(id, arity) {
+            return Ok(());
+        }
         let mut args = std::mem::take(&mut self.nqp_arg_scratch);
         args.clear();
         let start = self.stack.len() - arity;
@@ -183,6 +186,44 @@ impl Interpreter {
         crate::vm::vm_stats::record_function_dispatch();
         self.stack.truncate(start);
         self.stack.push(result);
+        true
+    }
+
+    /// `nqp::getuniprop_int` / `nqp::getuniprop_bool` on two exact `Int`
+    /// operands: the table arm's answer (`uniprop_int_direct`) without the
+    /// argument vector and the name-keyed text table, ~700 instructions per
+    /// call (Red's `property-ranges` asks it of all 1.1M code points per
+    /// property, #18034). An unsupported property handle declines, so the
+    /// general path raises its error. As [`Self::exec_nqp_pure_op`], the
+    /// one-shot callsite-line clear and the dispatch tally are kept.
+    // Cost: as `uniprop_int_direct`.
+    fn exec_nqp_uniprop_op(&mut self, id: u16, arity: usize) -> bool {
+        static IDS: std::sync::OnceLock<(Option<u16>, Option<u16>)> = std::sync::OnceLock::new();
+        let (int_id, bool_id) = *IDS.get_or_init(|| {
+            (
+                crate::runtime::nqp_op_ids::nqp_op_id("getuniprop_int"),
+                crate::runtime::nqp_op_ids::nqp_op_id("getuniprop_bool"),
+            )
+        });
+        if arity != 2 || (Some(id) != int_id && Some(id) != bool_id) {
+            return false;
+        }
+        let n = self.stack.len();
+        let (Some(cp), Some(code)) = (self.stack[n - 2].as_int(), self.stack[n - 1].as_int())
+        else {
+            return false;
+        };
+        let Some(value) = crate::runtime::nqp_ops_unicode::uniprop_int_direct(
+            Some(id) == bool_id,
+            cp,
+            code,
+        ) else {
+            return false;
+        };
+        loan_env!(self, set_pending_callsite_line(None));
+        crate::vm::vm_stats::record_function_dispatch();
+        self.stack.truncate(n - 2);
+        self.stack.push(Value::int(value));
         true
     }
 

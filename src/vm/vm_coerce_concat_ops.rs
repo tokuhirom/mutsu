@@ -349,6 +349,19 @@ impl Interpreter {
     }
 
     pub(super) fn exec_not_op(&mut self) -> Result<(), RuntimeError> {
+        // A plain `True`/`False` (a comparison's result) is its own truth: the
+        // NaN-box word answers, as `pop_loop_condition` reads it (#18034).
+        if let Some(top) = self.stack.last_mut() {
+            let word = top.nanbox_bits();
+            if word == Value::TRUE.nanbox_bits() {
+                *top = Value::FALSE;
+                return Ok(());
+            }
+            if word == Value::FALSE.nanbox_bits() {
+                *top = Value::TRUE;
+                return Ok(());
+            }
+        }
         let val = self.stack.pop().unwrap().hllize_operand();
         // Boolifying a Failure marks it as handled
         val.mark_failure_handled();

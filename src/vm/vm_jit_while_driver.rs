@@ -58,7 +58,8 @@ pub(crate) struct WhileState {
     /// Iterations this run may complete before it yields (a pending loop
     /// kernel retry must still happen at its iteration).
     pub(crate) budget: u32,
-    /// 1 while the body runs, 0 while the condition does.
+    /// 1 while the body runs, 0 while the condition does, 2 while a C-style
+    /// loop's step does.
     pub(crate) in_body: u32,
     /// `lazy_take_boundary_defer` for the body (the condition always runs
     /// with it set).
@@ -117,6 +118,21 @@ pub(super) unsafe extern "C" fn while_advance(
     })
 }
 
+/// Enter a C-style loop's step: the iteration's body is done, and the step
+/// runs with the condition's lazy-take defer, as the interpreter loop runs
+/// it. An error from here on is the step's (`WhileState::in_body` 2).
+// Cost: O(1).
+pub(super) unsafe extern "C" fn cstyle_step(
+    interp: *mut Interpreter,
+    state: *mut WhileState,
+) -> u32 {
+    // SAFETY: as `while_test`.
+    let (vm, st) = unsafe { (&mut *interp, &mut *state) };
+    vm.async_state.lazy_take_boundary_defer = true;
+    st.in_body = 2;
+    0
+}
+
 /// How a driver run ended.
 pub(super) enum WhileRun {
     /// The condition was false.
@@ -127,6 +143,8 @@ pub(super) enum WhileRun {
     CondErr(RuntimeError),
     /// The body raised (or signalled).
     BodyErr(RuntimeError),
+    /// A C-style loop's step raised (or signalled).
+    StepErr(RuntimeError),
 }
 
 /// The native driver body of one condition loop.
@@ -135,6 +153,8 @@ pub(super) struct WhileDriver {
     /// or the JIT is off).
     state: Option<std::sync::Arc<crate::opcode::JitRangeState>>,
     live: bool,
+    /// Where a C-style loop's step starts; the body runs up to it.
+    step_start: Option<usize>,
 }
 
 impl WhileDriver {
@@ -143,6 +163,17 @@ impl WhileDriver {
         WhileDriver {
             state: None,
             live: eligible,
+            step_start: None,
+        }
+    }
+
+    /// The driver of a C-style loop whose step is `[step_start, end)`: the
+    /// native body runs the body and then the step.
+    // Cost: O(1).
+    pub(super) fn cstyle(eligible: bool, step_start: usize) -> Self {
+        WhileDriver {
+            step_start: Some(step_start),
+            ..Self::new(eligible)
         }
     }
 
@@ -163,7 +194,7 @@ impl WhileDriver {
         let st = self.state.get_or_insert_with(|| {
             super::vm_jit_loop_driver::driver_state(code, cond_start | (1 << 30), end)
         });
-        match while_driver_entry(interp, code, st, (cond_start, cond_end, end)) {
+        match while_driver_entry(interp, code, st, (cond_start, cond_end, end), self.step_start) {
             WhileEntry::Ready(f) => Some(f),
             WhileEntry::Cold => None,
             WhileEntry::Never => {
@@ -181,6 +212,7 @@ fn while_driver_entry(
     code: &CompiledCode,
     st: &crate::opcode::JitRangeState,
     (cond_start, cond_end, end): (usize, usize, usize),
+    step_start: Option<usize>,
 ) -> WhileEntry {
     match st.entry.load(Ordering::Acquire) {
         JIT_ENTRY_BAILOUT => WhileEntry::Never,
@@ -192,7 +224,7 @@ fn while_driver_entry(
                 return WhileEntry::Cold;
             }
             let arms = interp.jit_site_arms(code, cond_start, end);
-            match compile_while_driver(code, cond_start, cond_end, end, &arms) {
+            match compile_while_driver(code, (cond_start, cond_end, end), step_start, &arms) {
                 Some(f) => {
                     st.entry.store(f as usize as u64, Ordering::Release);
                     crate::vm::vm_stats::record_jit_compile();
@@ -269,10 +301,10 @@ impl Interpreter {
                     .jit_error
                     .take()
                     .expect("JIT returned error status without a parked error");
-                if st.in_body != 0 {
-                    WhileRun::BodyErr(e)
-                } else {
-                    WhileRun::CondErr(e)
+                match st.in_body {
+                    0 => WhileRun::CondErr(e),
+                    1 => WhileRun::BodyErr(e),
+                    _ => WhileRun::StepErr(e),
                 }
             }
             JIT_STATUS_PANIC => super::vm_jit::resume_parked_panic(),
@@ -306,6 +338,8 @@ pub(super) enum Driven {
     Cond(Result<(), RuntimeError>),
     /// The driver left in the body; as `Cond`.
     Body(Result<(), RuntimeError>),
+    /// The driver left in a C-style loop's step; as `Cond`.
+    Step(Result<(), RuntimeError>),
 }
 
 impl Interpreter {
@@ -362,6 +396,17 @@ impl Interpreter {
                 Driven::Body(self.finish_native_range(
                     code,
                     body_start,
+                    driver.step_start.unwrap_or(loop_end),
+                    compiled_fns,
+                    Err(e),
+                ))
+            }
+            WhileRun::StepErr(e) => {
+                *iterations = iterations.saturating_add(done);
+                let step_start = driver.step_start.unwrap_or(loop_end);
+                Driven::Step(self.finish_native_range(
+                    code,
+                    step_start,
                     loop_end,
                     compiled_fns,
                     Err(e),
@@ -372,27 +417,39 @@ impl Interpreter {
 }
 
 /// Compile a condition loop (ADR-8819 D1): its condition `[start, cond_end)`
-/// and its body `[cond_end, end)` as one native function that tests the
+/// and its body `[cond_end, end)` (for a C-style loop, the body and then the
+/// step from `step_start`) as one native function that tests the
 /// condition (`vm_jit_while_driver::while_test`), runs the body, ends the
 /// iteration at its back-edge (`while_advance`) and loops. Same acceptance
 /// rules as `vm_jit_compile::compile_range`; an empty body declines.
 // Cost: O(b), b = the loop's opcodes.
 pub(super) fn compile_while_driver(
     code: &CompiledCode,
-    start: usize,
-    cond_end: usize,
-    end: usize,
+    (start, cond_end, end): (usize, usize, usize),
+    step_start: Option<usize>,
     arms: &super::vm_jit_compile::SiteArms,
 ) -> Option<JitWhileFn> {
     if !(start < cond_end && cond_end < end) {
         return None;
     }
+    // A C-style loop with no step needs no step mark.
+    let step_start = step_start.filter(|&s| s < end);
+    if step_start.is_some_and(|s| s <= cond_end) {
+        return None;
+    }
     let mut targets = super::vm_jit_range_scan::scan_range(code, start, end)?;
     // Every iteration starts at the condition, and the test sits in front
-    // of the body's first op.
+    // of the body's first op; every path into a C-style loop's step passes
+    // its mark.
     targets.insert(start);
     targets.insert(cond_end);
-    let driver = Some(super::vm_jit_compile::Driver::While { cond_end });
+    if let Some(s) = step_start {
+        targets.insert(s);
+    }
+    let driver = Some(super::vm_jit_compile::Driver::While {
+        cond_end,
+        step_start,
+    });
     let addr = super::vm_jit_compile::build(code, start, end, &targets, arms, driver)?;
     // SAFETY: `addr` is finalized code for the four-parameter signature
     // `build_in` declares with a driver, which matches `JitWhileFn`; the
