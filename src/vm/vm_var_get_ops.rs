@@ -1020,6 +1020,11 @@ impl Interpreter {
             // `my constant G = F::B; G::c === F::B::c`.
             enum_val
         } else if name_is_qualified
+            // A type of the same qualified name is what the bare term names:
+            // `Result::Ok.new` inside `unit module Result` with an `our sub
+            // Ok` beside the loaded class `Result::Ok` (the sub is
+            // `&Result::Ok`).
+            && !self.has_type(name)
             && let Some(def) = loan_env!(self, resolve_function_with_types(name, &[]))
                 .ok()
                 .flatten()
