@@ -11,6 +11,6 @@ returns the remembered answer at once; the scope check runs only where an
 answer is first computed and stored, as it did before.
 
 ML::Clustering's `find-clusters` smartmatches each point's coordinates
-against core types in its distance functions: one Find-clusters step of the
-Raku-Application-Benchmarks run went from 1.907G to 1.691G instructions
-(-11%) (#21074).
+against core types in its distance functions: one step of a 300-point
+Find-clusters run (Raku-Application-Benchmarks) went from 2.055G to 1.967G
+instructions (-4.3%) (#21074).
