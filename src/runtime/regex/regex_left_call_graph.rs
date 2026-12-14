@@ -60,7 +60,16 @@ thread_local! {
     /// `(pkg, name) -> proven unable to re-enter itself at the same position`.
     static NO_LEFT_REENTRY: RefCell<(u64, HashMap<RuleNode, bool>)> =
         RefCell::new((0, HashMap::default()));
+
+    /// `(pkg, name) -> may match the empty string` (`true` when not proven
+    /// otherwise), keyed by the token generation.
+    static RULE_NULLABLE: RefCell<(u64, HashMap<RuleNode, bool>)> =
+        RefCell::new((0, HashMap::default()));
 }
+
+/// Answers whether a call of `(pkg, rule)` may match the empty string; `true`
+/// for a call that passes arguments (its body is built from the values).
+type NullableOracle<'a> = dyn FnMut(Symbol, Symbol, bool) -> bool + 'a;
 
 fn token_defs_gen() -> u64 {
     crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed)
@@ -146,38 +155,112 @@ impl Interpreter {
         &mut self,
         (pkg, name_sym): RuleNode,
     ) -> Option<std::sync::Arc<Vec<RuleNode>>> {
-        let name = name_sym.as_str();
+        let bodies = match self.rule_bodies(name_sym.as_str(), name_sym, pkg) {
+            RuleBodies::Unknown => return None,
+            RuleBodies::Builtin => return Some(std::sync::Arc::new(Vec::new())),
+            RuleBodies::Patterns(bodies) => bodies,
+        };
+        let mut sink = CallSink::default();
+        let mut in_progress: HashSet<RuleNode> = HashSet::default();
+        let mut nullable = |callee_pkg: Symbol, callee: Symbol, has_args: bool| {
+            has_args || self.rule_may_match_empty((callee_pkg, callee), &mut in_progress)
+        };
+        for (parsed, sub_pkg) in bodies.iter() {
+            left_calls_of_pattern(parsed, *sub_pkg, &mut sink, &mut nullable)?;
+        }
+        self.left_calls_from_sink(sink)
+    }
+
+    /// The bodies a call of `name` in `pkg` can run, resolved exactly as the
+    /// full call-graph walk resolves a rule.
+    // Cost: one candidate resolution (memoized by the resolver).
+    fn rule_bodies(&mut self, name: &str, name_sym: Symbol, pkg: Symbol) -> RuleBodies {
         // A rule whose parameters are bound at run time has one body for
         // every argument list; it is the node's body here.
         if let Some(body) = self.runtime_param_rule_body(name, pkg) {
-            let (parsed, sub_pkg) = body?;
-            let mut sink = CallSink::default();
-            left_calls_of_pattern(&parsed, sub_pkg, &mut sink)?;
-            return self.left_calls_from_sink(sink);
+            return match body {
+                Some((parsed, sub_pkg)) => RuleBodies::Patterns(vec![(parsed, sub_pkg)]),
+                None => RuleBodies::Unknown,
+            };
         }
-        // Resolved exactly as the full call-graph walk resolves a rule.
         let candidates = match self.resolve_parsed_token_candidates_in_pkg(name, name_sym, pkg) {
             Some(candidates) => candidates,
             None if self.rule_body_edges_are_generation_stable(name, pkg) => {
                 let spec = Self::parse_named_regex_lookup_spec(name);
                 self.parsed_subrule_candidates(&spec, pkg, &[]).0
             }
-            None => return None,
+            None => return RuleBodies::Unknown,
         };
         if candidates.is_empty() {
             // A builtin assertion calls no user rule; a plain grammar METHOD
             // is arbitrary code.
             return if self.grammar_has_user_method_sym(pkg.as_str(), name_sym) {
-                None
+                RuleBodies::Unknown
             } else {
-                Some(std::sync::Arc::new(Vec::new()))
+                RuleBodies::Builtin
             };
         }
-        let mut sink = CallSink::default();
-        for (parsed, sub_pkg, _, _) in candidates.iter() {
-            left_calls_of_pattern(parsed, *sub_pkg, &mut sink)?;
+        RuleBodies::Patterns(
+            candidates
+                .iter()
+                .map(|(parsed, sub_pkg, _, _)| (parsed.clone(), *sub_pkg))
+                .collect(),
+        )
+    }
+
+    /// Whether a call of `node` may match the empty string: `false` only when
+    /// every body of the rule provably consumes (a literal, a character class,
+    /// or a call of a rule that does, before anything else). A rule reached
+    /// again while its own answer is being computed (left recursion), a
+    /// builtin assertion and anything unresolved answer `true`, the safe side
+    /// for the left-call walk (#22243, TestML's grammar: `<LOWER>` is
+    /// `regex { <[a..z]> }`, so `<transform_name>` consumes and the calls
+    /// after it are not made at the start position).
+    // Cost: O(1) expected once memoized for the token generation; the first
+    // query walks the left cone of the rule, O(r * t).
+    fn rule_may_match_empty(&mut self, node: RuleNode, in_progress: &mut HashSet<RuleNode>) -> bool {
+        let generation = token_defs_gen();
+        if let Some(hit) = RULE_NULLABLE.with(|c| {
+            let c = c.borrow();
+            (c.0 == generation)
+                .then(|| c.1.get(&node).copied())
+                .flatten()
+        }) {
+            return hit;
         }
-        self.left_calls_from_sink(sink)
+        if !in_progress.insert(node) {
+            return true;
+        }
+        let verdict = match self.rule_bodies(node.1.as_str(), node.1, node.0) {
+            RuleBodies::Unknown | RuleBodies::Builtin => true,
+            RuleBodies::Patterns(bodies) => {
+                let mut sink = CallSink::default();
+                let mut nullable = false;
+                for (parsed, sub_pkg) in bodies.iter() {
+                    let mut oracle = |callee_pkg: Symbol, callee: Symbol, has_args: bool| {
+                        has_args || self.rule_may_match_empty((callee_pkg, callee), in_progress)
+                    };
+                    match left_calls_of_pattern(parsed, *sub_pkg, &mut sink, &mut oracle) {
+                        Some(false) => {}
+                        _ => {
+                            nullable = true;
+                            break;
+                        }
+                    }
+                }
+                nullable
+            }
+        };
+        in_progress.remove(&node);
+        RULE_NULLABLE.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.0 != generation {
+                c.0 = generation;
+                c.1.clear();
+            }
+            c.1.insert(node, verdict);
+        });
+        verdict
     }
 
     /// The edges `sink` collected. A call with arguments is an edge to the
@@ -198,6 +281,16 @@ impl Interpreter {
     }
 }
 
+/// What a rule call can run (see `Interpreter::rule_bodies`).
+enum RuleBodies {
+    /// Something whose calls cannot be named (a grammar method, an unresolved rule).
+    Unknown,
+    /// A builtin assertion: calls no user rule.
+    Builtin,
+    /// The candidates' patterns, each with the package it matches in.
+    Patterns(Vec<(std::sync::Arc<RegexPattern>, Symbol)>),
+}
+
 /// The calls a body makes at its start position, split by whether the call
 /// passes arguments (see `compute_direct_left_calls`).
 #[derive(Default)]
@@ -213,9 +306,10 @@ fn left_calls_of_pattern(
     pattern: &RegexPattern,
     pkg: Symbol,
     out: &mut CallSink,
+    nullable: &mut NullableOracle<'_>,
 ) -> Option<bool> {
     for token in &pattern.tokens {
-        if !left_calls_of_token(token, pkg, out)? {
+        if !left_calls_of_token(token, pkg, out, nullable)? {
             return Some(false);
         }
     }
@@ -224,12 +318,17 @@ fn left_calls_of_pattern(
 
 /// [`left_calls_of_pattern`] for one quantified token: returns whether the
 /// token may match the empty string.
-fn left_calls_of_token(token: &RegexToken, pkg: Symbol, out: &mut CallSink) -> Option<bool> {
-    let atom_nullable = left_calls_of_atom(&token.atom, pkg, out)?;
+fn left_calls_of_token(
+    token: &RegexToken,
+    pkg: Symbol,
+    out: &mut CallSink,
+    nullable: &mut NullableOracle<'_>,
+) -> Option<bool> {
+    let atom_nullable = left_calls_of_atom(&token.atom, pkg, out, nullable)?;
     // A separator is matched after one atom, so it is at the start position
     // only when the atom can match empty.
     if atom_nullable && let Some(sep) = &token.separator {
-        left_calls_of_pattern(&sep.pattern, pkg, out)?;
+        left_calls_of_pattern(&sep.pattern, pkg, out, nullable)?;
     }
     let quant_nullable = match &token.quant {
         RegexQuant::One | RegexQuant::OneOrMore => false,
@@ -241,7 +340,12 @@ fn left_calls_of_token(token: &RegexToken, pkg: Symbol, out: &mut CallSink) -> O
 
 /// [`left_calls_of_pattern`] for one atom: returns whether the atom may match
 /// the empty string.
-fn left_calls_of_atom(atom: &RegexAtom, pkg: Symbol, out: &mut CallSink) -> Option<bool> {
+fn left_calls_of_atom(
+    atom: &RegexAtom,
+    pkg: Symbol,
+    out: &mut CallSink,
+    nullable: &mut NullableOracle<'_>,
+) -> Option<bool> {
     match atom {
         // Always consume one character (or grapheme) and call nothing.
         RegexAtom::Literal(_)
@@ -285,15 +389,15 @@ fn left_calls_of_atom(atom: &RegexAtom, pkg: Symbol, out: &mut CallSink) -> Opti
         RegexAtom::Group(p)
         | RegexAtom::CaptureGroup(p)
         | RegexAtom::CaptureIsolatedGroup(p)
-        | RegexAtom::CaptureIsolatedGroupScoped(p, _) => left_calls_of_pattern(p, pkg, out),
+        | RegexAtom::CaptureIsolatedGroupScoped(p, _) => left_calls_of_pattern(p, pkg, out, nullable),
         RegexAtom::Alternation(alts)
         | RegexAtom::SequentialAlternation(alts)
         | RegexAtom::Conjunction(alts) => {
-            let mut nullable = false;
+            let mut any_nullable = false;
             for alt in alts {
-                nullable |= left_calls_of_pattern(alt, pkg, out)?;
+                any_nullable |= left_calls_of_pattern(alt, pkg, out, nullable)?;
             }
-            Some(nullable)
+            Some(any_nullable)
         }
         RegexAtom::Lookaround {
             pattern, is_behind, ..
@@ -302,16 +406,16 @@ fn left_calls_of_atom(atom: &RegexAtom, pkg: Symbol, out: &mut CallSink) -> Opti
                 // A look-behind matches its pattern at EARLIER positions, where
                 // an enclosing activation of any rule may be live: every call
                 // in it counts.
-                all_calls_of_pattern(pattern, pkg, out)?;
+                all_calls_of_pattern(pattern, pkg, out, nullable)?;
             } else {
-                left_calls_of_pattern(pattern, pkg, out)?;
+                left_calls_of_pattern(pattern, pkg, out, nullable)?;
             }
             Some(true)
         }
         RegexAtom::GoalMatch { goal, inner, .. } => {
-            let inner_nullable = left_calls_of_pattern(inner, pkg, out)?;
+            let inner_nullable = left_calls_of_pattern(inner, pkg, out, nullable)?;
             if inner_nullable {
-                left_calls_of_pattern(goal, pkg, out)
+                left_calls_of_pattern(goal, pkg, out, nullable)
             } else {
                 Some(false)
             }
@@ -326,6 +430,12 @@ fn left_calls_of_atom(atom: &RegexAtom, pkg: Symbol, out: &mut CallSink) -> Opti
             if spec.lookup_name == "::" {
                 return None;
             }
+            // `<!>` (and every form the parser folds into it) never matches
+            // and calls nothing: nothing after it is reached, at the start
+            // position or anywhere (TestML's `token NEVER { <!> }`).
+            if spec.lookup_name == "!" {
+                return Some(false);
+            }
             if spec.lookup_name.is_empty()
                 || !spec
                     .lookup_name
@@ -334,12 +444,13 @@ fn left_calls_of_atom(atom: &RegexAtom, pkg: Symbol, out: &mut CallSink) -> Opti
             {
                 return None;
             }
-            if spec.arg_exprs.is_empty() {
-                out.calls.push((pkg, spec.lookup_sym));
-            } else {
+            let has_args = !spec.arg_exprs.is_empty();
+            if has_args {
                 out.arg_calls.push((pkg, spec.lookup_sym));
+            } else {
+                out.calls.push((pkg, spec.lookup_sym));
             }
-            Some(true)
+            Some(nullable(pkg, spec.lookup_sym, has_args))
         }
         RegexAtom::ClosureInterpolation { .. }
         | RegexAtom::VarAssertion(_)
@@ -352,11 +463,12 @@ fn all_calls_of_pattern(
     pattern: &RegexPattern,
     pkg: Symbol,
     out: &mut CallSink,
+    nullable: &mut NullableOracle<'_>,
 ) -> Option<()> {
     for token in &pattern.tokens {
-        left_calls_of_atom_everywhere(&token.atom, pkg, out)?;
+        left_calls_of_atom_everywhere(&token.atom, pkg, out, nullable)?;
         if let Some(sep) = &token.separator {
-            all_calls_of_pattern(&sep.pattern, pkg, out)?;
+            all_calls_of_pattern(&sep.pattern, pkg, out, nullable)?;
         }
     }
     Some(())
@@ -368,25 +480,26 @@ fn left_calls_of_atom_everywhere(
     atom: &RegexAtom,
     pkg: Symbol,
     out: &mut CallSink,
+    nullable: &mut NullableOracle<'_>,
 ) -> Option<()> {
     match atom {
         RegexAtom::Group(p)
         | RegexAtom::CaptureGroup(p)
         | RegexAtom::CaptureIsolatedGroup(p)
         | RegexAtom::CaptureIsolatedGroupScoped(p, _)
-        | RegexAtom::Lookaround { pattern: p, .. } => all_calls_of_pattern(p, pkg, out),
+        | RegexAtom::Lookaround { pattern: p, .. } => all_calls_of_pattern(p, pkg, out, nullable),
         RegexAtom::Alternation(alts)
         | RegexAtom::SequentialAlternation(alts)
         | RegexAtom::Conjunction(alts) => {
             for alt in alts {
-                all_calls_of_pattern(alt, pkg, out)?;
+                all_calls_of_pattern(alt, pkg, out, nullable)?;
             }
             Some(())
         }
         RegexAtom::GoalMatch { goal, inner, .. } => {
-            all_calls_of_pattern(inner, pkg, out)?;
-            all_calls_of_pattern(goal, pkg, out)
+            all_calls_of_pattern(inner, pkg, out, nullable)?;
+            all_calls_of_pattern(goal, pkg, out, nullable)
         }
-        other => left_calls_of_atom(other, pkg, out).map(|_| ()),
+        other => left_calls_of_atom(other, pkg, out, nullable).map(|_| ()),
     }
 }
