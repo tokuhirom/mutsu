@@ -11805,7 +11805,19 @@ impl CompiledCode {
                 // its operand is a constant type name (`::('Int')`,
                 // `::('Foo::Bar')`): a sigiled constant or a name computed at
                 // run time may be a variable of the running frame (#13595).
-                OpCode::IndirectTypeLookup => !self.indirect_lookup_names_type(i),
+                // Like `EVAL`, the lookup resolves in the scope it is written
+                // in and the scopes enclosing it (`resolve_indirect_type_name`
+                // answers no `CALLER::`/`DYNAMIC::` spelling), so it marks this
+                // chunk -- and, through `static_name_lookup`, the code
+                // declaring it -- without the process-wide latch. One
+                // `BEGIN ::($_).setup(...)` in SBOM::enums latched it and put
+                // every `my` declaration of every program loading the module
+                // on the env-mirroring path (#18020).
+                OpCode::IndirectTypeLookup => {
+                    let names_lexical = !self.indirect_lookup_names_type(i);
+                    is_eval = names_lexical;
+                    names_lexical
+                }
                 // `PROCESS::<$x>` reads the process's dynamic variables (`$*x`,
                 // the env keys that start with `*`), which are never
                 // slot-only, so no frame has to mirror a local into `env` for
