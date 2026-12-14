@@ -10545,6 +10545,18 @@ impl CompiledCode {
             .unwrap_or(&[])
     }
 
+    /// Every `:=` alias env key some local slot carries, with those slots
+    /// (in slot order), and how many keys there are.
+    // Cost: O(1) amortized to obtain (the O(L) index is built on first use);
+    // iterating is O(A), A = alias keys of this chunk's slots.
+    pub(crate) fn alias_slot_groups(&self) -> (usize, impl Iterator<Item = (Symbol, &[u32])>) {
+        let by_alias = &self.local_slot_index().by_alias;
+        (
+            by_alias.len(),
+            by_alias.iter().map(|(k, v)| (*k, v.as_slice())),
+        )
+    }
+
     /// Every local slot named `name`, in slot order -- [`Self::local_slots_of`]
     /// for a name that is not interned yet.
     // Cost: O(1) amortized (one hash probe; the O(L) index is built on first use).
