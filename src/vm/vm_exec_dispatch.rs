@@ -3782,7 +3782,7 @@ impl Interpreter {
                 // parameter is still marked in a routine it calls; that
                 // routine owns a `$/` of its own, a parameter only when its
                 // code has a `$/` slot (#20431). A block's `$/` is its scope's.
-                let saved_slash = (self.is_readonly("/")
+                let saved_slash = (self.is_readonly_sym(crate::symbol::wk::match_var())
                     && (!self.env().running_frame_owns_routine_state()
                         || self.find_local_slot(code, "/").is_some()))
                 .then(|| self.env().get("/").cloned())
