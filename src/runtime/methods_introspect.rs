@@ -1200,9 +1200,7 @@ impl Interpreter {
         });
         let first = named.next()?;
         let mut others = named.peekable();
-        if others.peek().is_none() {
-            return None;
-        }
+        others.peek()?;
         let comment = std::iter::once(first)
             .chain(others)
             .find(|c| c.line == line)?;
