@@ -415,9 +415,7 @@ pub(crate) unsafe fn store_owned_field(
                 // NativeCall marshals.
                 let bytes = text.as_bytes();
                 let upto = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
-                let mut copy = bytes[..upto].to_vec();
-                copy.push(0);
-                let block = value_buf::byte_block(copy);
+                let block = crate::runtime::cstr_repr::nul_terminated_byte_block(&bytes[..upto]);
                 (value_buf::byte_block_address(&block).unwrap_or(0), block)
             } else {
                 (0, Value::NIL)
