@@ -78,6 +78,10 @@ pub(crate) struct LoopKernelInfo {
     /// subscript-dispatch conditions its helper relies on are checked once at
     /// entry (`vm_kernel_upvalue`).
     pub(crate) upvalue_index_reads: bool,
+    /// The `GetLexFree` (scalar) ops of the region: a routine-nested sub's
+    /// free-variable reads. The entry fills each one's slot as the op's
+    /// first read of a call would (`vm_kernel_upvalue`).
+    pub(crate) lex_free_sites: Box<[u32]>,
 }
 
 /// An array local a loop kernel's body reads (`@a[$i]`) or stores into

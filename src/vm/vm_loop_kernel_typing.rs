@@ -42,6 +42,8 @@ pub(super) struct Typed {
     pub(super) str_keys: bool,
     /// The region reads a captured array's element (`IndexUpvalue`).
     pub(super) upvalue_index_reads: bool,
+    /// The ips of the region's scalar `GetLexFree` reads.
+    pub(super) lex_free_sites: Vec<u32>,
 }
 
 struct Walk<'c> {
@@ -167,6 +169,15 @@ impl Walk<'_> {
                 // A captured variable read per iteration through its cell
                 // (`vm_kernel_upvalue`): an `Int`, or the helper declines.
                 OpCode::GetUpvalue { .. } => stack.push(K::Int),
+                // A routine-nested sub's free scalar, read the same way
+                // through the binding its slot holds.
+                OpCode::GetLexFree {
+                    kind: crate::opcode::LexFreeKind::Scalar,
+                    ..
+                } => {
+                    self.t.lex_free_sites.push(i as u32);
+                    stack.push(K::Int);
+                }
                 OpCode::IndexUpvalue { .. } => {
                     self.t.upvalue_index_reads = true;
                     (stack.pop()? == K::Int).then_some(())?;
@@ -487,6 +498,7 @@ pub(super) fn type_region(
             joins: BTreeMap::new(),
             str_keys: false,
             upvalue_index_reads: false,
+            lex_free_sites: Vec::new(),
         },
         loop_vars: Vec::new(),
         declared: Vec::new(),

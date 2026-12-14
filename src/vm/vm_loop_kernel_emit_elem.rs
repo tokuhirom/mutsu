@@ -225,6 +225,14 @@ impl Em<'_, '_> {
         self.read_via(self.elem.read, f, index, &[unused], SlotKind::Int)
     }
 
+    /// `GetLexFree { slot, name_idx }` of a scalar: the `Int` its slot's
+    /// binding holds, read on every iteration (`vm_kernel_upvalue`).
+    pub(super) fn lex_free_read(&mut self, slot: u32, name_idx: u32) -> ClValue {
+        let f = super::vm_kernel_upvalue::kernel_lex_free_read_int as *const () as usize;
+        let name = self.b.ins().iconst(types::I64, i64::from(name_idx));
+        self.read_via(self.elem.read, f, slot, &[name], SlotKind::Int)
+    }
+
     /// `IndexUpvalue { index }` with the `Int` subscript `key`: the captured
     /// array's `Int` element, read on every iteration (`vm_kernel_upvalue`).
     pub(super) fn upvalue_index_read(&mut self, index: u32, key: ClValue) -> ClValue {

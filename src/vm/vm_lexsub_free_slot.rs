@@ -74,20 +74,70 @@ impl Interpreter {
         if kind == LexFreeKind::Constant {
             return self.exec_lex_free_constant_first(code, slot, name_idx, ip);
         }
-        if let Some(binding) = self.lex_free_binding(code, name_idx, kind) {
-            let val = binding.deref_clone();
-            if Self::lex_free_servable(&val, kind) {
-                #[cfg(debug_assertions)]
-                self.debug_assert_lex_free_agrees(code, name_idx, kind, *ip, &val)?;
-                if let Some(entry) = self.locals.get_mut(slot as usize) {
-                    *entry = binding;
-                }
-                self.stack.push(val);
-                *ip += 1;
-                return Ok(());
-            }
+        if let Some(val) = self.lex_free_first_fill(code, slot, name_idx, kind, *ip)? {
+            self.stack.push(val);
+            *ip += 1;
+            return Ok(());
         }
         self.exec_lex_free_by_name(code, name_idx, kind, ip)
+    }
+
+    /// The first read of a call: take the alias binding into `slot` and
+    /// answer the value it holds, or `None` (slot left empty) when the
+    /// by-name read has to answer.
+    // Cost: O(l + v), as `lex_free_binding`.
+    fn lex_free_first_fill(
+        &mut self,
+        code: &CompiledCode,
+        slot: u32,
+        name_idx: u32,
+        kind: LexFreeKind,
+        ip: usize,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let Some(binding) = self.lex_free_binding(code, name_idx, kind) else {
+            return Ok(None);
+        };
+        let val = binding.deref_clone();
+        if !Self::lex_free_servable(&val, kind) {
+            return Ok(None);
+        }
+        #[cfg(debug_assertions)]
+        self.debug_assert_lex_free_agrees(code, name_idx, kind, ip, &val)?;
+        #[cfg(not(debug_assertions))]
+        let _ = ip;
+        if let Some(entry) = self.locals.get_mut(slot as usize) {
+            *entry = binding;
+        }
+        Ok(Some(val))
+    }
+
+    /// Whether a loop kernel may serve the scalar `GetLexFree` at `ip` from
+    /// its slot for a whole run: the slot is filled (when still empty, it is
+    /// filled now, exactly as the op's first read of the call would fill it)
+    /// and the guards hold. The binding is fixed for the call and the guards
+    /// change only when code runs, which a kernel does not, so one answer at
+    /// entry covers every iteration (`vm_kernel_upvalue`). Taking the binding
+    /// at loop entry instead of at the first read changes nothing: no code
+    /// runs in between.
+    // Cost: as `lex_free_slot_served`; on an empty slot also as
+    // `lex_free_first_fill`.
+    pub(super) fn lex_free_prefill(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+    ) -> Result<bool, RuntimeError> {
+        let Some(&OpCode::GetLexFree {
+            slot,
+            name_idx,
+            kind: LexFreeKind::Scalar,
+        }) = code.ops.get(ip)
+        else {
+            return Ok(false);
+        };
+        if !self.locals.get(slot as usize).is_some_and(|v| !v.is_nil()) {
+            self.lex_free_first_fill(code, slot, name_idx, LexFreeKind::Scalar, ip)?;
+        }
+        Ok(self.lex_free_slot_served(code, slot, name_idx, LexFreeKind::Scalar))
     }
 
     /// Whether a `GetLexFree` of `slot` is served from the slot: it is
