@@ -95,7 +95,7 @@ impl Interpreter {
         name_idx: u32,
         arity: u32,
     ) -> Option<Result<(), RuntimeError>> {
-        if code.const_sym(name_idx) != crate::sym!("__mutsu_assign_method_lvalue")
+        if code.const_sym(name_idx).as_str() != crate::lvalue_call::ASSIGN_METHOD
             || arity != 5
             || self.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
