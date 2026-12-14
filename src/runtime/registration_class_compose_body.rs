@@ -819,6 +819,35 @@ impl Interpreter {
             // `<item>`, so two roles declaring the same token name
             // silently alias (`grammar GA does A` seeing B's `item`).
             let is_regex_decl = op.kind == crate::opcode::DeferredBodyOpKind::TokenRule;
+            // The class's own `token` of the same name wins over the role's,
+            // as its own method does. The role body now runs after the class
+            // body (#21526), so registering the role's token here would
+            // replace the class's (EBNF::Grammar's `Relaxed` grammar
+            // overriding its role's `assign-symbol`, #22156).
+            if is_regex_decl
+                && cx.class_body_ran
+                && let Stmt::TokenDecl {
+                    name,
+                    multi: false,
+                    is_my: false,
+                    ..
+                }
+                | Stmt::RuleDecl {
+                    name,
+                    multi: false,
+                    is_my: false,
+                    ..
+                } = &op.raw
+                && self
+                    .routines()
+                    .token_defs
+                    .contains_key(&crate::runtime::dispatch_key::qualified_intern(
+                        cx.name,
+                        &name.resolve(),
+                    ))
+            {
+                continue;
+            }
             // A `proto token name {*}` is likewise keyed under the composing
             // grammar (its `:sym<>` candidates were registered there).
             let is_proto_token_decl = matches!(op.raw, Stmt::ProtoToken { .. });
