@@ -1752,6 +1752,10 @@ impl Interpreter {
                     return Ok(());
                 }
                 let optional_receiver = (modifier == Some("?")).then(|| target.clone());
+                let saved_optional_target = std::mem::replace(
+                    &mut self.dispatch.optional_call_target,
+                    optional_receiver.as_ref().map(|r| (method_sym, r.clone())),
+                );
                 let call_result = if !skip_native {
                     if let Some(native_result) = self.try_native_method(&target, method_sym, &args)
                     {
@@ -1786,6 +1790,7 @@ impl Interpreter {
                         args,
                     )
                 };
+                self.dispatch.optional_call_target = saved_optional_target;
                 match modifier {
                     Some("?") => match call_result {
                         Ok(val) => {

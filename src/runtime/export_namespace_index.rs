@@ -25,20 +25,22 @@ impl Interpreter {
     // Cost: O(t * n), t = export tags, n = package and tag name bytes.
     pub(crate) fn declare_export_namespaces(&mut self, package: &str, tags: &[String]) {
         let unit = self.executing_unit_sym_for_module_load();
-        let owner = Symbol::intern(package);
-        let export = Symbol::intern("EXPORT");
-        self.record_export_namespace(unit, owner, export);
-        self.record_export_namespace(
-            unit,
-            owner,
-            crate::qualified::qualified(export, Symbol::intern("ALL")),
-        );
-        if tags.is_empty() {
-            self.record_export_namespace(
-                unit,
-                owner,
+        // The fixed namespaces, interned once per process: this runs for
+        // every export a module load records (#19821).
+        static FIXED: std::sync::LazyLock<[Symbol; 3]> = std::sync::LazyLock::new(|| {
+            let export = Symbol::intern("EXPORT");
+            [
+                export,
+                crate::qualified::qualified(export, Symbol::intern("ALL")),
                 crate::qualified::qualified(export, Symbol::intern("DEFAULT")),
-            );
+            ]
+        });
+        let [export, export_all, export_default] = *FIXED;
+        let owner = Symbol::intern(package);
+        self.record_export_namespace(unit, owner, export);
+        self.record_export_namespace(unit, owner, export_all);
+        if tags.is_empty() {
+            self.record_export_namespace(unit, owner, export_default);
         }
         for tag in tags {
             self.record_export_namespace(

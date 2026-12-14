@@ -102,21 +102,48 @@ pub(super) fn make_method_not_found_error_with(
     string_invocant: Option<&str>,
     extra: &[String],
 ) -> RuntimeError {
+    method_not_found_error_inner(method_name, type_name, private, string_invocant, Some(extra))
+}
+
+/// [`make_method_not_found_error_with`] without the "Did you mean" tip, for
+/// a `.?` call's own miss, which is answered with `Nil` (#19821).
+// Cost: O(1) plus the message's length.
+pub(super) fn make_method_not_found_error_quiet(
+    method_name: &str,
+    type_name: &str,
+    string_invocant: Option<&str>,
+) -> RuntimeError {
+    method_not_found_error_inner(method_name, type_name, false, string_invocant, None)
+}
+
+// Cost: O(1) when `extra` is `None`; otherwise that of the suggestions.
+fn method_not_found_error_inner(
+    method_name: &str,
+    type_name: &str,
+    private: bool,
+    string_invocant: Option<&str>,
+    extra: Option<&[String]>,
+) -> RuntimeError {
     // Display the user-facing type name (`<anon|N>` for anonymous
     // class/grammar/role); registry lookups below keep the raw name.
     let display_type = crate::value::user_facing_type_name(type_name);
-    let msg = if private {
-        format!(
-            "No such private method '{}' for invocant of type '{}'",
-            method_name, display_type
-        )
-    } else {
+    let msg = if let Some(extra) = extra.filter(|_| !private) {
         super::did_you_mean::method_not_found_message_with(
             method_name,
             type_name,
             &display_type,
             string_invocant,
             extra,
+        )
+    } else if !private {
+        match string_invocant {
+            Some(text) => format!("No such method '{method_name}' for string '{text}'"),
+            None => format!("No such method '{method_name}' for invocant of type '{display_type}'"),
+        }
+    } else {
+        format!(
+            "No such private method '{}' for invocant of type '{}'",
+            method_name, display_type
         )
     };
 

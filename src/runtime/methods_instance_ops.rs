@@ -2212,6 +2212,22 @@ impl Interpreter {
                     ValueView::Package(name) if name.resolve() == "Str" => Some(String::new()),
                     _ => None,
                 };
+                // A `.?` call's own miss becomes `Nil`: nobody reads the
+                // "Did you mean" tip, which is the costly part of the message.
+                if self
+                    .dispatch
+                    .optional_call_target
+                    .as_ref()
+                    .is_some_and(|(name, receiver)| {
+                        name.as_str() == method && receiver.same_binding(&target)
+                    })
+                {
+                    return Err(super::methods_signature_errors::make_method_not_found_error_quiet(
+                        method,
+                        &type_name,
+                        text.as_deref(),
+                    ));
+                }
                 // A user class offers its own (and its parents' and roles')
                 // method names in the "Did you mean" tip.
                 let user_methods = self.user_method_names_for_suggestions(&type_name);

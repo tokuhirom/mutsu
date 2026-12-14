@@ -1374,6 +1374,10 @@ impl Interpreter {
                 // letting the opcode tail skip the env_dirty mark + per-call pull.
                 self.dispatch.method_dispatch_pure = false;
                 let optional_receiver = (modifier == Some("?")).then(|| target.clone());
+                let saved_optional_target = std::mem::replace(
+                    &mut self.dispatch.optional_call_target,
+                    optional_receiver.as_ref().map(|r| (method_sym, r.clone())),
+                );
                 let call_result = if !skip_native {
                     if super::vm_element_producers::views_elements(method)
                         && args.is_empty()
@@ -1411,6 +1415,7 @@ impl Interpreter {
                 // Slice 6.3: mark env dirty only when the dispatch was not a
                 // proven-pure compiled method call.
                 let mark_dirty = !self.dispatch.method_dispatch_pure;
+                self.dispatch.optional_call_target = saved_optional_target;
                 match modifier {
                     Some("?") => match call_result {
                         Ok(val) => {
