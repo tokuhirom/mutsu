@@ -595,7 +595,7 @@ impl Interpreter {
                 let code = unsafe { &*(code_addr as *const CompiledCode) };
                 let inner = crate::runtime::types::unwrap_varref_value(arg);
                 let cell = self.capture_rw_arg_cell(code, name, inner, Some(slot));
-                self.register_container_cell_constraint_for_name(&cell, name);
+                self.register_slot_cell_constraint(code, Some(slot), &cell, name);
                 cell
             }
             Some(MethodContainerBind::Readonly) => crate::runtime::types::unwrap_varref_value(arg),

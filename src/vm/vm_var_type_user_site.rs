@@ -207,7 +207,9 @@ impl Interpreter {
         {
             return native;
         }
-        let base = loan_env!(self, var_type_constraint(name));
+        let base = self
+            .running_baked_scalar_type(name)
+            .or_else(|| self.var_type_constraint(name));
         self.typed_scalar_nil_seed_value_with_base(constraint, base.as_deref())
     }
 

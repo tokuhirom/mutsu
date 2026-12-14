@@ -76,6 +76,33 @@ impl Interpreter {
         value: &Value,
         name: &str,
     ) {
+        self.register_container_cell_constraint_with(value, name, |this| {
+            this.declared_scalar_type(name)
+        });
+    }
+
+    /// [`Self::register_container_cell_constraint_for_name`] for a cell made
+    /// from `code`'s own slot `idx`: its type is the slot's
+    /// ([`Self::held_slot_scalar_type`]), not whatever the name finds.
+    // Cost: as `held_slot_scalar_type`.
+    pub(crate) fn register_held_slot_cell_constraint(
+        &mut self,
+        code: &CompiledCode,
+        idx: usize,
+        value: &Value,
+        name: &str,
+    ) {
+        self.register_container_cell_constraint_with(value, name, |this| {
+            this.held_slot_scalar_type(code, idx, name)
+        });
+    }
+
+    fn register_container_cell_constraint_with(
+        &mut self,
+        value: &Value,
+        name: &str,
+        declared: impl FnOnce(&Self) -> Option<String>,
+    ) {
         let ValueView::ContainerRef(cell) = value.view() else {
             return;
         };
@@ -90,9 +117,7 @@ impl Interpreter {
         // `my Str @a` / `my Int %h` record the ELEMENT type under the
         // sigiled name; a cell holding the whole aggregate must not check
         // `@a = ()` against it (the typed container checks its elements).
-        let constraint = self
-            .declared_scalar_type(name)
-            .filter(|_| !name.starts_with(['@', '%']));
+        let constraint = declared(self).filter(|_| !name.starts_with(['@', '%']));
         self.seed_container_cell_constraint(&cell, name, constraint);
     }
 
@@ -125,6 +150,11 @@ impl Interpreter {
         // A sigil-less spelling (how a scalar local is stored) has only the
         // one key: asking it twice interned and probed it twice (#18274).
         let bare = name.trim_start_matches('$');
+        // The running code's own baked slot of this name writes no record
+        // (ADR-21148 stage 2).
+        if let Some(baked) = self.running_baked_scalar_type(bare) {
+            return Some(baked);
+        }
         self.var_type_constraint(name)
             .or_else(|| (bare.len() != name.len()).then(|| self.var_type_constraint(bare))?)
     }
@@ -143,6 +173,32 @@ impl Interpreter {
     /// native one must never be marked.
     // Cost: O(1) expected (see `declared_scalar_type`).
     pub(crate) fn mark_fresh_cell_declared_untyped(&self, value: &Value, name: &str) {
+        self.mark_fresh_cell_declared_untyped_with(value, name, |this| {
+            this.declared_scalar_type(name).is_none()
+        });
+    }
+
+    /// [`Self::mark_fresh_cell_declared_untyped`] for a cell made from
+    /// `code`'s own slot `idx` ([`Self::held_slot_scalar_type`]).
+    // Cost: as `held_slot_scalar_type`.
+    pub(crate) fn mark_fresh_held_slot_cell_declared_untyped(
+        &self,
+        code: &CompiledCode,
+        idx: usize,
+        value: &Value,
+        name: &str,
+    ) {
+        self.mark_fresh_cell_declared_untyped_with(value, name, |this| {
+            this.held_slot_scalar_type(code, idx, name).is_none()
+        });
+    }
+
+    fn mark_fresh_cell_declared_untyped_with(
+        &self,
+        value: &Value,
+        name: &str,
+        untyped: impl FnOnce(&Self) -> bool,
+    ) {
         let ValueView::ContainerRef(cell) = value.view() else {
             return;
         };
@@ -156,10 +212,7 @@ impl Interpreter {
             .is_some_and(|c| c.is_alphabetic() || c == '_')
             && !name.starts_with(['@', '%', '&'])
             && !crate::qualified::is_qualified_str(name);
-        if plain
-            && crate::value::lookup_container_constraint(&cell).is_none()
-            && self.declared_scalar_type(name).is_none()
-        {
+        if plain && crate::value::lookup_container_constraint(&cell).is_none() && untyped(self) {
             cell.mark_declared_untyped();
         }
     }
@@ -272,7 +325,10 @@ impl Interpreter {
         if let Some(def) = self.var_default(&root) {
             return Some(def.clone());
         }
-        match loan_env!(self, var_type_constraint(&root)) {
+        let constraint = self
+            .running_baked_scalar_type(&root)
+            .or_else(|| self.var_type_constraint(&root));
+        match constraint {
             Some(constraint) if self.is_definite_constraint(&constraint) => None,
             Some(constraint) if constraint == "Nil" => None,
             Some(constraint) => Some(self.typed_scalar_nil_seed_value(&root, &constraint)),

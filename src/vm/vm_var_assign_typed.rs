@@ -1093,7 +1093,23 @@ impl Interpreter {
         if name.starts_with('@') || name.starts_with('%') || name.starts_with('&') {
             return Ok(());
         }
-        if let Some(constraint) = loan_env!(self, var_type_constraint_for(name, name_sym)) {
+        let constraint = loan_env!(self, var_type_constraint_for(name, name_sym));
+        self.check_incdec_type_constraint_with(name, constraint, new_val)
+    }
+
+    /// [`Self::check_incdec_type_constraint_for`] against a constraint the
+    /// caller already resolved.
+    // Cost: O(1) plus the type check.
+    pub(crate) fn check_incdec_type_constraint_with(
+        &mut self,
+        name: &str,
+        constraint: Option<String>,
+        new_val: &Value,
+    ) -> Result<(), RuntimeError> {
+        if name.starts_with('@') || name.starts_with('%') || name.starts_with('&') {
+            return Ok(());
+        }
+        if let Some(constraint) = constraint {
             if crate::runtime::native_types::is_native_int_type(&constraint)
                 || matches!(constraint.as_str(), "num" | "num32" | "num64" | "str")
             {
@@ -1354,8 +1370,24 @@ impl Interpreter {
         slot: Option<u32>,
         new_val: Value,
     ) -> Result<Value, RuntimeError> {
-        let new_val = self.maybe_wrap_native_int(name, name_sym, new_val);
-        self.check_incdec_type_constraint_for(name, name_sym, &new_val)?;
+        // A slot the code declares answers its own type (ADR-21148).
+        let held = slot.map(|s| s as usize).filter(|&idx| {
+            code.declares_slot(idx)
+                && code.locals.get(idx).map(String::as_str) == Some(name.trim_start_matches('$'))
+        });
+        let new_val = match held {
+            Some(idx) => {
+                let constraint = self.held_slot_scalar_type(code, idx, name);
+                let new_val = Self::wrap_native_int_for_constraint(constraint.as_deref(), new_val);
+                self.check_incdec_type_constraint_with(name, constraint, &new_val)?;
+                new_val
+            }
+            None => {
+                let new_val = self.maybe_wrap_native_int(name, name_sym, new_val);
+                self.check_incdec_type_constraint_for(name, name_sym, &new_val)?;
+                new_val
+            }
+        };
         // A slot-only local (nothing reads it by name, `needs_env_sync`) has no
         // env entry of its own: the by-name store would write an OUTER
         // same-named variable's cell (`sub a($n is copy) { $n++ }` under a

@@ -889,7 +889,13 @@ impl Interpreter {
                     let source_varref = arg_idx
                         .and_then(|idx| args.get(idx))
                         .filter(|arg| arg.is_varref());
-                    let source_constraint = match source_varref {
+                    // Only an `@`/`%` parameter compares the source's
+                    // declared type; asking it for any other parameter read a
+                    // scalar's record by name on every typed call (ADR-21148).
+                    let source_constraint = if !pd.name.starts_with(['@', '%']) {
+                        None
+                    } else {
+                        match source_varref {
                         Some(varref) => varref
                             .as_varref()
                             .and_then(|(name, _, _)| self.varref_type_constraint(varref, name)),
@@ -900,6 +906,7 @@ impl Interpreter {
                                 )
                             })
                         }),
+                        }
                     };
                     if crate::qualified::is_type_capture(&resolved_constraint) {
                         // `::?CLASS` / `::?ROLE` / `::(expr)`: bound above, and

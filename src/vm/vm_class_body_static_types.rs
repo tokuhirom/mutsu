@@ -52,7 +52,10 @@ impl Interpreter {
         if bare.starts_with('&') {
             return;
         }
-        if let Some(constraint) = self.var_type_constraint_sym(sym) {
+        if let Some(constraint) = self
+            .running_baked_scalar_type(bare)
+            .or_else(|| self.var_type_constraint_sym(sym))
+        {
             self.lexicals.class_body_static_types.write(|t| {
                 t.entry(class.to_string())
                     .or_default()

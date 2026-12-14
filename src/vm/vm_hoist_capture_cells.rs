@@ -157,6 +157,7 @@ impl Interpreter {
     // Cost: O(p), p = pending hoist cells.
     pub(super) fn reset_hoist_pending_cell(
         &mut self,
+        code: &CompiledCode,
         slot: usize,
         name: &str,
         default: &Value,
@@ -174,7 +175,7 @@ impl Interpreter {
         };
         Value::store_through_cell(&pending.cell, default);
         let boxed = Value::container_ref(pending.cell.clone());
-        self.mark_fresh_cell_declared_untyped(&boxed, name);
+        self.mark_fresh_held_slot_cell_declared_untyped(code, slot, &boxed, name);
         self.env_mut().insert(name.to_string(), boxed);
         true
     }
@@ -185,6 +186,7 @@ impl Interpreter {
     // Cost: O(1).
     pub(super) fn adopt_hoist_pending_cell(
         &mut self,
+        code: &CompiledCode,
         slot: usize,
         pending: HoistPendingCell,
         is_bind: bool,
@@ -205,8 +207,8 @@ impl Interpreter {
                 let value = c.lock().unwrap().clone();
                 Value::store_through_cell(&pending.cell, &value);
                 let boxed = Value::container_ref(pending.cell.clone());
-                self.register_container_cell_constraint_for_name(&boxed, &pending.name);
-                self.mark_fresh_cell_declared_untyped(&boxed, &pending.name);
+                self.register_held_slot_cell_constraint(code, slot, &boxed, &pending.name);
+                self.mark_fresh_held_slot_cell_declared_untyped(code, slot, &boxed, &pending.name);
                 self.locals[slot] = boxed.clone();
                 self.env_mut().insert(pending.name, boxed);
                 return;
@@ -214,7 +216,7 @@ impl Interpreter {
             if Gc::ptr_eq(&c, &pending.cell) {
                 // The store went through the seeded cell: it is the
                 // declaration's container, and says what that would (#13900).
-                self.mark_fresh_cell_declared_untyped(&new, &pending.name);
+                self.mark_fresh_held_slot_cell_declared_untyped(code, slot, &new, &pending.name);
             } else {
                 // The store already boxed the variable itself: the store entry
                 // follows that cell.
@@ -225,7 +227,7 @@ impl Interpreter {
         // A variable with a non-boxable type constraint must stay unboxed (see
         // `type_constrained_unboxable`); drop the seeded entry so the sub keeps
         // the in-sequence capture's (skip) behavior rather than a stale `Any`.
-        if self.type_constrained_unboxable(&pending.name) {
+        if self.type_constrained_unboxable_at(code, slot, &pending.name) {
             self.set_hoist_store_entry(&pending, None);
             return;
         }
@@ -234,10 +236,10 @@ impl Interpreter {
         // The cell is the variable from here on: a store that reaches it by
         // name from another frame (an `EVAL` in the sub, #13746) checks the
         // cell's constraint, not a record of the frame it runs in.
-        self.register_container_cell_constraint_for_name(&boxed, &pending.name);
+        self.register_held_slot_cell_constraint(code, slot, &boxed, &pending.name);
         // ...and, untyped, says so to an integer atomic reaching it through an
         // alias, as the declaration's own container would (#13900).
-        self.mark_fresh_cell_declared_untyped(&boxed, &pending.name);
+        self.mark_fresh_held_slot_cell_declared_untyped(code, slot, &boxed, &pending.name);
         self.locals[slot] = boxed.clone();
         self.env_mut().insert(pending.name, boxed);
     }

@@ -344,7 +344,8 @@ impl Interpreter {
                 "Hash"
             } else {
                 // A native-typed lexical's container is a native reference.
-                self.var_type_constraint(target_var)
+                self.running_baked_scalar_type(target_var)
+                    .or_else(|| self.var_type_constraint(target_var))
                     .and_then(|tc| crate::native_types::native_lex_ref_class(&tc))
                     .unwrap_or("Scalar")
             };
@@ -379,7 +380,10 @@ impl Interpreter {
                 def.clone()
             } else if let Some(def) = bound_cell.as_ref().and_then(|c| c.default_value()) {
                 def
-            } else if let Some(tc) = self.var_type_constraint(target_var).or_else(|| bound_of.clone())
+            } else if let Some(tc) = self
+                .running_baked_scalar_type(target_var)
+                .or_else(|| self.var_type_constraint(target_var))
+                .or_else(|| bound_of.clone())
             {
                 Value::package(Symbol::intern(&tc))
             } else if code_var {
@@ -405,7 +409,11 @@ impl Interpreter {
             );
             // Add .of: type constraint of the variable, else that of the cell
             // it is `:=`-bound to (`my $y := $typed`; #18764), Mu otherwise.
-            let of_val = if let Some(tc) = self.var_type_constraint(target_var).or(bound_of) {
+            let of_val = if let Some(tc) = self
+                .running_baked_scalar_type(target_var)
+                .or_else(|| self.var_type_constraint(target_var))
+                .or(bound_of)
+            {
                 Value::package(Symbol::intern(&tc))
             } else if code_var {
                 Value::package(crate::sym!("Callable"))

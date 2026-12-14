@@ -178,7 +178,27 @@ impl Interpreter {
                     _ => None,
                 })
             }
-            _ => self.var_type_constraint(source),
+            // The caller's own slot answers its declared type: a baked
+            // slot writes no record (ADR-21148 stage 2).
+            _ => match (
+                self.caller_slot_index(source, slot, arg),
+                self.call_frames.last().map(|f| f.caller_code),
+            ) {
+                (Some(idx), Some(code_addr)) if code_addr != 0 => {
+                    // SAFETY: as in `caller_slot_index`: the suspended
+                    // caller's code is alive while its frame is pushed.
+                    let code = unsafe { &*(code_addr as *const crate::opcode::CompiledCode) };
+                    match self.baked_slot_constraint(code, idx).filter(|_| code.declares_slot(idx)) {
+                        Some(baked) => baked.as_str().map(str::to_owned),
+                        None => self
+                            .caller_baked_scalar_type(source)
+                            .or_else(|| self.var_type_constraint(source)),
+                    }
+                }
+                _ => self
+                    .caller_baked_scalar_type(source)
+                    .or_else(|| self.var_type_constraint(source)),
+            },
         };
         if let Some(constraint) = declared
             && let ValueView::ContainerRef(c) = cell.view()

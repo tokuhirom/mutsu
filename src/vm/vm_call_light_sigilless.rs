@@ -373,7 +373,7 @@ impl Interpreter {
                         unreachable!("a promotion is only classified with the caller's code");
                     };
                     let cell = self.capture_rw_arg_cell(caller_code, &name, inner, slot_hint);
-                    self.register_container_cell_constraint_for_name(&cell, &name);
+                    self.register_slot_cell_constraint(caller_code, slot_hint, &cell, &name);
                     self.stack[pos] = cell;
                     writable |= 1 << param_idx;
                 }

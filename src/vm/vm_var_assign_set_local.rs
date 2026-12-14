@@ -855,7 +855,7 @@ impl Interpreter {
                     Some(ValueView::VarRef { .. })
                 );
             self.exec_set_local_op_body(code, idx)?;
-            self.adopt_hoist_pending_cell(idx as usize, pending, is_bind);
+            self.adopt_hoist_pending_cell(code, idx as usize, pending, is_bind);
             return Ok(());
         }
         self.exec_set_local_op_body(code, idx)
@@ -1244,6 +1244,22 @@ impl Interpreter {
     /// container that is not a Scalar, whose holder the caller then seats.
     // Cost: O(1) for a plain scalar store; the slow path's cases cost as noted
     // at each.
+    /// The declared type of a `:=` bind's source: its own slot's
+    /// ([`Self::held_slot_scalar_type`]) when the source is a slot of `code`,
+    /// else the by-name record (ADR-21148).
+    // Cost: as `held_slot_scalar_type`, or the by-name probe.
+    fn bind_source_scalar_type(
+        &self,
+        code: &CompiledCode,
+        bind_source_slot: Option<u32>,
+        source: &str,
+    ) -> Option<String> {
+        match Self::bind_source_local_slot(code, bind_source_slot, source) {
+            Some(slot) => self.held_slot_scalar_type(code, slot, source),
+            None => self.var_type_constraint(source),
+        }
+    }
+
     fn exec_set_local_op_store(
         &mut self,
         code: &CompiledCode,
@@ -3447,7 +3463,11 @@ impl Interpreter {
                         // here, so a write through the new alias is checked.
                         if crate::value::lookup_container_constraint(&arc).is_none()
                             && !resolved_source.starts_with(['@', '%', '&'])
-                            && let Some(ty) = self.var_type_constraint(&resolved_source)
+                            && let Some(ty) = self.bind_source_scalar_type(
+                                code,
+                                bind_source_slot,
+                                &resolved_source,
+                            )
                         {
                             let display = if resolved_source.starts_with('$') {
                                 resolved_source.clone()
@@ -3470,7 +3490,11 @@ impl Interpreter {
                         // applied at the promotion site.
                         let fresh = val.clone().into_container_ref();
                         if let ValueView::ContainerRef(arc) = fresh.view()
-                            && let Some(ty) = self.var_type_constraint(&resolved_source)
+                            && let Some(ty) = self.bind_source_scalar_type(
+                                code,
+                                bind_source_slot,
+                                &resolved_source,
+                            )
                         {
                             // Env keys drop the `$` for a scalar; the error text
                             // spells the variable the way the source does.
@@ -4540,7 +4564,7 @@ impl Interpreter {
             let kept_hoist_cell = (reset_existing || !had_binding)
                 && !self.lexicals.hoist_pending_cells.is_empty()
                 && local_slot.is_some_and(|slot| {
-                    self.reset_hoist_pending_cell(slot as usize, name, &default)
+                    self.reset_hoist_pending_cell(code, slot as usize, name, &default)
                 });
             if !kept_hoist_cell
                 && (reset_existing || !had_binding)
