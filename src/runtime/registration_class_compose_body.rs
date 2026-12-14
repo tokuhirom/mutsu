@@ -393,6 +393,17 @@ impl Interpreter {
                 result = Err(err);
                 break;
             }
+            // The class body has already queued and fired its attributes'
+            // `compose` hooks (`queue_role_attribute_composes`) before this
+            // deferred role body made the attribute's meta-object, so fire
+            // its hook here: AttrX::Mooish's `compose` installs the clearer
+            // and predicate methods (#22144).
+            if cx.class_body_ran
+                && let Err(err) = self.run_attr_composes(composes)
+            {
+                result = Err(err);
+                break;
+            }
         }
         self.set_current_package(saved_package);
         for param_name in role_param_values.keys() {
