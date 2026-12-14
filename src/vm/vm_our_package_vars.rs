@@ -454,11 +454,15 @@ impl Interpreter {
         // Because `compute_upvalues` never runs for a named routine's body,
         // this cannot mask the case the redirect exists for — a module
         // routine's bare reference to its own package variable.
+        //
+        // A name the closure also assigns has a slot too since ADR-18244
+        // stage B (`OpCode::SetUpvalue`), but the slot proves nothing about
+        // it: the capture record below decides it, as before.
         if !self.upvalues.is_empty()
             && code
                 .upvalue_syms
                 .iter()
-                .any(|sym| sym.with_str(|n| n == name))
+                .any(|sym| !code.free_var_writes.contains(sym) && sym.with_str(|n| n == name))
         {
             return true;
         }

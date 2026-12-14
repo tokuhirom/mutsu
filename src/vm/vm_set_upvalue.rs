@@ -30,9 +30,9 @@ impl Interpreter {
     /// - the payload is not an inert plain scalar (an aggregate to itemize, a
     ///   Proxy to fetch, a lazy value, `Nil` and its default);
     /// - the name may carry by-name metadata the cascade acts on: an
-    ///   escaping `our` capture, a pending alias bind, an atomic variable, a
-    ///   type constraint, a sigilless alias or readonly marker, a recorded
-    ///   alias of the name, fatal mode.
+    ///   escaping `our` capture, a package `our` scalar, a pending alias
+    ///   bind, an atomic variable, a type constraint, a sigilless alias or
+    ///   readonly marker, a recorded alias of the name, fatal mode.
     // Cost: O(1).
     pub(super) fn exec_set_upvalue_cell_store(
         &mut self,
@@ -83,6 +83,12 @@ impl Interpreter {
                     crate::meta_ns::MetaNs::SigillessReadonly.key(sym),
                 ))
             || !crate::sigilless_alias_index::aliases_of(sym).is_empty()
+            // A package `our $x` a module routine names bare: its by-name
+            // store finds the package cell (`vm_our_package_vars`), which the
+            // closure's frozen entry need not be (an `EVAL`'d unit captures
+            // the loading script's same-named lexical).
+            || (!self.lexicals.our_scalar_cell_names.is_empty()
+                && self.lexicals.our_scalar_cell_names.contains(name))
         {
             return Ok(false);
         }
