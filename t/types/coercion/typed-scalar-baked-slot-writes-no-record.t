@@ -5,7 +5,7 @@ use MONKEY-SEE-NO-EVAL;
 # name-keyed type record. Every store that reaches it by name, or through a
 # container that escaped its slot, is still checked against its type.
 
-plan 13;
+plan 15;
 
 sub w($p is rw) { $p = "s" }
 sub r(\p) { p = "s" }
@@ -43,4 +43,12 @@ for ^3 -> $i {
     my Int $k = $i;
     throws-like { $k = "s" }, X::TypeCheck::Assignment, "a loop body's declaration, iteration $i" if $i == 2;
     LAST { pass 'loop declarations' }
+}
+
+# A string snippet EVALed in the declaring frame's context assigns by name.
+sub in-sub { my Int $z; throws-like q[$z = 'xyz'], X::TypeCheck::Assignment, 'a snippet in a sub frame' }
+in-sub();
+{
+    my $b of Int;
+    throws-like q[$b = 'xyz'], X::TypeCheck::Assignment, 'a snippet in a block, `of` spelling';
 }
