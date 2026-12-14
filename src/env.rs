@@ -613,7 +613,15 @@ pub(crate) struct ClosedImportRegion {
 /// Maximum overlay chain length before [`Env::scoped_child`] flattens the parent.
 /// Typical method/function nesting is a handful of tiers, well under this; only
 /// deep recursion ever hits it, paying one O(env) flatten per this many frames.
-const MAX_OVERLAY_DEPTH: u16 = 16;
+///
+/// 32 rather than 16: a combinator parser or a recursive data walk keeps its
+/// chain between 16 and 32 tiers, and each closure activation there is a chain
+/// never collapsed before, so at 16 nearly every call paid a ~80k-instruction
+/// flatten ([`flat_ancestors_memo`] cannot catch a new chain). Measured
+/// (#22212): FunctionalParsers -2.7% and Audio::Hydrogen's song test -1.5% to
+/// -3% instructions; the longer walks of names that miss every tier cost less
+/// than the flattens they replace, and the benchmark suite moved under 0.7%.
+const MAX_OVERLAY_DEPTH: u16 = 32;
 
 thread_local! {
     /// The last chain [`Env::rebased_on_flat_ancestors`] collapsed, with its
@@ -688,7 +696,7 @@ fn empty_overlay_ref() -> &'static Arc<Tier> {
 /// Without a base tier there is nothing below the merged map for a tombstone to
 /// hide, so the answer is `None` — which is also the answer whenever no tier in
 /// the chain carries a tombstone, i.e. nearly always. The walk is O(chain
-/// depth) and [`MAX_OVERLAY_DEPTH`] bounds that at 16.
+/// depth) and [`MAX_OVERLAY_DEPTH`] bounds it.
 fn residual_base_tombstones(
     env: &Env,
     merged: &SymMap,
