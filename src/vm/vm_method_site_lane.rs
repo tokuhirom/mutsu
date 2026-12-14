@@ -29,7 +29,8 @@
 //!   and no rw writeback is pending (the full path would drain it at this
 //!   call); the retain-on-miss caller-var writebacks are drained after the
 //!   answer instead, as the full path drains them (`finish_method_site_lane`);
-//! - the receiver has a `DispatchShape` and the table has a row for
+//! - the receiver has a `DispatchShape` (a `$`-held hash is classified as its
+//!   plain `Hash` first, `vm_method_site_receiver`) and the table has a row for
 //!   `(shape, method, arity)`, whose handler binds these arguments (a
 //!   `Handler::Narrow` row may decline them);
 //! - user code has not `augment`ed the receiver's type with the method
@@ -158,16 +159,11 @@ impl Interpreter {
         if Self::aggregate_current_view(&self.stack[base]).is_some() {
             return None;
         }
-        let shaped = match Receiver::of(&self.stack[base]) {
-            Some(receiver) => Some(receiver),
-            // A grammar cursor answers as a `Match` when its grammar leaves
-            // the method to `Match` (`vm_cursor_match_lane`).
-            None if arity == 0 && self.stack[base].is_lazy_match_value() => {
-                Some(self.cursor_match_lane_receiver(code.const_sym(name_idx), base)?)
-            }
-            None => None,
-        };
-        let Some(receiver) = shaped else {
+        // Receiver classification (`vm_method_site_receiver`): a `$`-held
+        // hash answers through its plain `Hash`.
+        let super::vm_method_site_receiver::SiteReceiver { shape, decont } =
+            self.classify_site_receiver(code, name_idx, arity, base)?;
+        let Some(receiver) = shape else {
             // A receiver with no shape: a type object or instance of a user
             // class, a role type object, `Any` (`vm_shapeless_site_lane`).
             if arity != 0 {
@@ -251,6 +247,7 @@ impl Interpreter {
         }
         let result = if pure {
             let (target, args) = self.stack[base..].split_first()?;
+            let target = decont.as_ref().unwrap_or(target);
             method_table::invoke_on_inert_scalar(row, target, args)
                 .or_else(|| method_table::invoke(row, target, args))?
         } else {
@@ -261,7 +258,7 @@ impl Interpreter {
             // stack the receiver and arguments sit on: it gets copies, in a
             // fixed buffer (at most `MAX_LANE_ARITY` of them) rather than a
             // heap vector per call.
-            let target = self.stack[base].clone();
+            let target = decont.unwrap_or_else(|| self.stack[base].clone());
             let mut buf = [Value::NIL; super::vm_method_site_static::MAX_LANE_ARITY];
             for (slot, arg) in buf.iter_mut().zip(&self.stack[base + 1..]) {
                 *slot = arg.clone();
