@@ -93,10 +93,18 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = inner.view() else {
             return false;
         };
-        self.registry()
-            .role_associative_base(class_name.as_str())
-            .is_some()
-            && self.has_user_method_including_role(class_name.as_str(), method)
+        // A pun keeps the name of a role declared `is Hash`/`is Map`, so its
+        // class has an entry of its own in the declared role parents: any
+        // other instance (a `Buf`, a plain class) is decided by two probes,
+        // not by the role walk (#17429).
+        let cn = class_name.as_str();
+        let base = cn.split_once('[').map_or(cn, |(base, _)| base);
+        let is_pun = {
+            let registry = self.registry();
+            (registry.role_parents.contains_key(cn) || registry.role_parents.contains_key(base))
+                && registry.role_associative_base(cn).is_some()
+        };
+        is_pun && self.has_user_method_including_role(class_name.as_str(), method)
     }
 
     /// `Proc::Async`'s rows answer through the interpreter's owner lookup
