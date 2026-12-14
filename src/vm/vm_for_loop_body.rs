@@ -1125,7 +1125,7 @@ impl Interpreter {
                 let promoted = if element_alias.is_active()
                     && !matches!(item.view(), ValueView::Proxy { .. })
                 {
-                    self.for_element_alias(code, &element_alias, idx)
+                    self.for_element_alias(&element_alias, idx)
                 } else {
                     None
                 };
