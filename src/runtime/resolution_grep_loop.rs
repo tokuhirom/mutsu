@@ -248,6 +248,7 @@ impl Interpreter {
                 // would evaluate an empty predicate; run the real call path.
                     || (data.body.is_empty() && data.compiled_routine.is_some())
                     || super::resolution_map_grep::sub_reads_block_var(&data)
+                    || super::resolution_map_grep::sub_declares_named_routines(&data)
                     // A `sub` callback's `return` ends that call (routine
                     // semantics); run inline, a `return False` escaped the
                     // enclosing routine (Test::Fuzz's type generator).
