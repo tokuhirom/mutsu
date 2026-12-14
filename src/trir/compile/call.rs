@@ -165,7 +165,7 @@ impl TrirCompiler<'_> {
                 Some((
                     n.to_string(),
                     self.slot_is_sized(slot, kind),
-                    kind == TrKind::Obj && self.nqp_bound.contains(&slot),
+                    self.slot_is_bound(slot, kind),
                 ))
             });
             match fixed {

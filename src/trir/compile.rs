@@ -84,6 +84,11 @@ pub(crate) struct TrirCompiler<'a> {
     /// `my $end := nqp::index(...)` narrows exactly as `nqp::index(...) + 1`
     /// does.
     pub(super) nqp_bound: HashSet<u16>,
+    /// Boxed slots rebound (`$s := EXPR`) to a plain value after their
+    /// declaration. The value is immutable, so a later write is
+    /// `X::Assignment::RO` in Raku: such a write declines, as one to an
+    /// [`Self::nqp_bound`] slot does.
+    pub(super) value_bound: HashSet<u16>,
     /// Native slots declared with a sized type (`uint32`, `int8`, ...):
     /// `(bits, signed)`. Every store wraps to the width.
     pub(super) sized: HashMap<u16, (u8, bool, &'static str)>,
@@ -216,6 +221,7 @@ impl<'a> TrirCompiler<'a> {
             returns_nil: return_type == Some("Nil") || definite_return.is_some(),
             definite_return,
             nqp_bound: HashSet::new(),
+            value_bound: HashSet::new(),
             sized: HashMap::new(),
             inline_subs: HashMap::new(),
             inline_stack: Vec::new(),
@@ -359,6 +365,20 @@ impl<'a> TrirCompiler<'a> {
                 Stmt::VarDecl { .. } => {
                     let keep = !sink_all && Some(i) == final_idx;
                     last = self.compile_var_decl(stmt, keep)?;
+                }
+                Stmt::Assign {
+                    name,
+                    expr,
+                    op: crate::ast::AssignOp::Bind,
+                    ..
+                } => {
+                    let kind = self.compile_bind(name, expr)?;
+                    if !sink_all && Some(i) == final_idx {
+                        last = Some(kind);
+                    } else {
+                        self.drop_top(kind);
+                        last = None;
+                    }
                 }
                 Stmt::Assign { name, expr, op, .. } => {
                     if !matches!(op, crate::ast::AssignOp::Assign) {

@@ -223,6 +223,32 @@ fn unprovable_shapes_decline() {
     }
 }
 
+/// Issue #10958: `my $s;` with no initializer and a `$s := EXPR` rebind to a
+/// value are admitted. A rebind to a variable aliases it (rakudo's
+/// `IntLexRef` for a native), which a TRIR slot cannot hold, so it declines.
+#[test]
+fn bare_declaration_and_value_rebind_are_admitted() {
+    let admitted = [
+        "my sub a(int $n) { my int $i = 0; my $s; nqp::while(nqp::islt_i($i, $n), $i = nqp::add_i($i, 1)); $i }",
+        "my sub c(int $n) { my int $i = 0; my $s = 0; $s := $n; $s }",
+        "my sub e(int $n) { my $s = 0; nqp::stmts(($s := nqp::add_i($n, 1)), 0); $s }",
+    ];
+    for src in admitted {
+        assert!(chunk_of(src).is_some(), "must be admitted: {src}");
+    }
+    let declined = [
+        // aliases the native variable
+        "my sub b(int $n) { my int $i = 0; my $s = 0; nqp::stmts(($s := $i), 0); $s }",
+        // a later write to a value-bound scalar dies in Raku
+        "my sub w(int $n) { my $s = 0; $s := $n; $s = 1; $s }",
+        // an earlier write runs after the bind on the next iteration
+        "my sub l(int $n) { my int $i = 0; my $s = 0; nqp::while(nqp::islt_i($i, $n), nqp::stmts(($s = 1), ($s := $n), ($i = nqp::add_i($i, 1)))); $s }",
+    ];
+    for src in declined {
+        assert!(chunk_of(src).is_none(), "must decline: {src}");
+    }
+}
+
 /// A call the compiler did not resolve is not a decline: it compiles to the
 /// generic form, which is what keeps a routine whose hot loop is typed from
 /// being refused for the cold `die` helper it ends in (ADR-0110 Stage 2).
