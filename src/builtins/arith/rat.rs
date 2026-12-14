@@ -1,6 +1,6 @@
 //! Rational-number and BigNum helper utilities used by arith ops.
 
-use crate::value::{Value, ValueView, make_rat};
+use crate::value::{Value, ValueView, make_rat, make_reduced_rat};
 use num_bigint::BigInt as NumBigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 
@@ -51,12 +51,21 @@ pub(crate) fn plain_rat_small(left: &Value, right: &Value, op: RatOp) -> Option<
     // `Int / Int` is a Rat too (`arith_div` hands it to `rat_div_checked`).
     let (an, ad, bn, bd) = match (plain_rat_pair(left, right), op) {
         (Some(parts), _) => parts,
-        (None, RatOp::Div) => match (left.view(), right.view()) {
-            (ValueView::Int(a), ValueView::Int(b)) => (a, 1, b, 1),
+        (None, RatOp::Div) => match (left.as_int(), right.as_int()) {
+            (Some(a), Some(b)) => (a, 1, b, 1),
             _ => return None,
         },
         (None, _) => return None,
     };
+    // Finite operands are in lowest terms with a positive denominator (every
+    // `Rat` is built through `make_rat`): the result's parts come out reduced
+    // without a gcd of the full products (#19312).
+    if ad > 0
+        && bd > 0
+        && let Some((n, d)) = reduced_rat_op(op, an, ad, bn, bd)
+    {
+        return Some(make_reduced_rat(n, d));
+    }
     let (n, d) = rat_parts(op, an, ad, bn, bd);
     if d == 0 {
         return None;
@@ -71,14 +80,102 @@ pub(crate) fn plain_rat_small(left: &Value, right: &Value, op: RatOp) -> Option<
 /// and BigRat checks, none of which applies to it.
 // Cost: O(1).
 pub(crate) fn plain_rat_pair(left: &Value, right: &Value) -> Option<(i64, i64, i64, i64)> {
-    let parts = |v: &Value| match v.view() {
-        ValueView::Rat(n, d) => Some((n, d, true)),
-        ValueView::Int(n) => Some((n, 1, false)),
-        _ => None,
+    // Tag probes: no `view()` of either operand.
+    let parts = |v: &Value| match v.as_rat_parts() {
+        Some((n, d)) => Some((n, d, true)),
+        None => v.as_int().map(|n| (n, 1, false)),
     };
     let (an, ad, a_rat) = parts(left)?;
     let (bn, bd, b_rat) = parts(right)?;
     (a_rat || b_rat).then_some((an, ad, bn, bd))
+}
+
+/// `a op b` for two `Rat`/`Int` operands in lowest terms with positive
+/// denominators (`an/ad`, `bn/bd`), as reduced `(numerator, denominator)`
+/// parts with a positive denominator, by the textbook formulas that keep
+/// intermediate values small and need no gcd of the full products (Knuth,
+/// TAOCP 4.5.1):
+///
+/// - `+`/`-`: with `g = gcd(ad, bd)`, `t = an·(bd/g) ± bn·(ad/g)` and
+///   `g2 = gcd(t, g)`, the result is `(t/g2) / ((ad/g)·(bd/g2))`. An `Int`
+///   operand (`bd == 1`) makes `g` 1, and `gcd(an ± bn·ad, ad) = 1`.
+/// - `*`: with `g1 = gcd(an, bd)` and `g2 = gcd(bn, ad)`, the result is
+///   `((an/g1)·(bn/g2)) / ((ad/g2)·(bd/g1))`.
+/// - `/`: `*` by `bd/bn`, its sign moved to the numerator.
+///
+/// `None` when a part overflows i64 (or would be `i64::MIN`), or for a zero
+/// divisor: the caller takes the general path.
+// Cost: O(log min) for each gcd taken; none for an `Int` operand of `+`/`-`.
+fn reduced_rat_op(op: RatOp, an: i64, ad: i64, bn: i64, bd: i64) -> Option<(i64, i64)> {
+    let (n, d) = match op {
+        RatOp::Add | RatOp::Sub => {
+            let bn = if op == RatOp::Sub {
+                bn.checked_neg()?
+            } else {
+                bn
+            };
+            if bd == 1 {
+                (an.checked_add(bn.checked_mul(ad)?)?, ad)
+            } else if ad == 1 {
+                (an.checked_mul(bd)?.checked_add(bn)?, bd)
+            } else {
+                let g = gcd_pos(ad, bd);
+                let t = an
+                    .checked_mul(bd / g)?
+                    .checked_add(bn.checked_mul(ad / g)?)?;
+                let g2 = if g == 1 {
+                    1
+                } else {
+                    gcd_pos(t.checked_abs()?, g)
+                };
+                (t / g2, (ad / g).checked_mul(bd / g2)?)
+            }
+        }
+        RatOp::Mul => reduced_rat_mul(an, ad, bn, bd)?,
+        RatOp::Div => {
+            if bn == 0 {
+                return None;
+            }
+            let (num, den) = if bn < 0 {
+                (bd.checked_neg()?, bn.checked_neg()?)
+            } else {
+                (bd, bn)
+            };
+            reduced_rat_mul(an, ad, num, den)?
+        }
+    };
+    (n != i64::MIN).then_some((n, d))
+}
+
+/// The `*` arm of [`reduced_rat_op`]; `bd` is positive.
+// Cost: up to two gcds.
+fn reduced_rat_mul(an: i64, ad: i64, bn: i64, bd: i64) -> Option<(i64, i64)> {
+    let g1 = if bd == 1 {
+        1
+    } else {
+        gcd_pos(an.checked_abs()?, bd)
+    };
+    let g2 = if ad == 1 {
+        1
+    } else {
+        gcd_pos(bn.checked_abs()?, ad)
+    };
+    let n = (an / g1).checked_mul(bn / g2)?;
+    let d = (ad / g2).checked_mul(bd / g1)?;
+    // `0 * x` is `0/1`, as `make_rat` reduces it.
+    Some(if n == 0 { (0, 1) } else { (n, d) })
+}
+
+/// `gcd(a, b)` of a non-negative `a` and a positive `b`.
+// Cost: O(log min(a, b)).
+#[inline]
+fn gcd_pos(mut a: i64, mut b: i64) -> i64 {
+    while a != 0 {
+        let t = b % a;
+        b = a;
+        a = t;
+    }
+    b
 }
 
 /// Perform Rat multiplication with overflow detection.
@@ -247,10 +344,12 @@ pub(crate) fn big_int_binop(
     right: &Value,
     op: impl FnOnce(&NumBigInt, &NumBigInt) -> NumBigInt,
 ) -> Option<Value> {
-    let (lv, rv) = (left.view(), right.view());
-    if !matches!(lv, ValueView::BigInt(_)) && !matches!(rv, ValueView::BigInt(_)) {
+    // Tag probes first: a pair with no big integer (two Rats, say) pays no
+    // `view()`.
+    if !left.is_big_int() && !right.is_big_int() {
         return None;
     }
+    let (lv, rv) = (left.view(), right.view());
     let (a, b) = (int_operand(&lv)?, int_operand(&rv)?);
     Some(Value::from_bigint(op(a.get(), b.get())))
 }
