@@ -103,7 +103,7 @@ impl Interpreter {
             return entry.resolved.to_string();
         }
         let resolved = self.method_effective_return_spec(owner_sym.as_str(), spec);
-        let memo_type = self.return_spec_memo_type(&resolved);
+        let memo_type = self.declared_type_memo_key(&resolved);
         let definite = self.is_definite_return_spec(&resolved);
         // Resolution or the key's admission may have written the registry:
         // the entry is only good for the generation it was computed in.

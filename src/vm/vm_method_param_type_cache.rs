@@ -1,0 +1,61 @@
+//! A method's typed parameters, resolved once per routine (ADR-21102 extended
+//! to parameters): the fast binder reads each typed parameter's resolved
+//! constraint and the instance memo's key for it from the method body's
+//! cache instead of re-resolving the spelling and re-reading the scope to
+//! admit it to the memo on every call.
+
+use super::*;
+
+impl Interpreter {
+    /// The method compiled to `cc`'s per-parameter type keys for `owner`,
+    /// filled on the first call of the registry generation, or `None` when
+    /// some parameter's constraint may name a binding an activation makes
+    /// (`CompiledCode::param_types_capture_free`). Index `i` is the key of
+    /// `method_def.param_defs[i]`.
+    // Cost: one lock on a hit in the same generation and owner; else one
+    // resolution and one memo admission per typed parameter.
+    pub(super) fn method_param_type_keys(
+        &mut self,
+        cc: &CompiledCode,
+        owner_sym: Symbol,
+        method_def: &crate::runtime::MethodDef,
+    ) -> Option<crate::opcode::ParamTypeKeys> {
+        if !cc.param_types_capture_free {
+            return None;
+        }
+        let generation = self.registry_write_generation();
+        if let Some(keys) = cc.param_type_cache.get(generation, owner_sym) {
+            // A resolution rule the cache does not know about shows up here
+            // in a debug build instead of silently diverging.
+            #[cfg(debug_assertions)]
+            for (pd, key) in method_def.param_defs.iter().zip(keys.iter()) {
+                if let (Some(key), Some(tc)) = (key, pd.type_constraint.as_deref()) {
+                    debug_assert_eq!(
+                        &*key.resolved,
+                        &*self.resolved_param_constraint_cow(pd, tc),
+                        "ADR-21102: cached parameter type of a capture-free method diverged"
+                    );
+                }
+            }
+            return Some(keys);
+        }
+        let keys: crate::opcode::ParamTypeKeys = method_def
+            .param_defs
+            .iter()
+            .map(|pd| {
+                let tc = pd.type_constraint.as_deref().filter(|_| !pd.is_invocant)?;
+                let resolved: std::sync::Arc<str> =
+                    self.resolved_param_constraint_cow(pd, tc).into();
+                let memo = self.declared_type_memo_key(&resolved);
+                Some(crate::opcode::ParamTypeKey { resolved, memo })
+            })
+            .collect();
+        // Resolution or the keys' admission may have written the registry:
+        // the entry is only good for the generation it was computed in.
+        if self.registry_write_generation() == generation {
+            cc.param_type_cache
+                .set(generation, owner_sym, std::sync::Arc::clone(&keys));
+        }
+        Some(keys)
+    }
+}

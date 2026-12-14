@@ -186,7 +186,7 @@ impl Interpreter {
     /// parameterization, as [`Self::type_matches_memo_key`] admits it).
     /// `None` when the memo refuses the spec.
     // Cost: as `type_matches_memo_key`'s type half.
-    pub(crate) fn return_spec_memo_type(&mut self, spec: &str) -> Option<(Symbol, bool)> {
+    pub(crate) fn declared_type_memo_key(&mut self, spec: &str) -> Option<(Symbol, bool)> {
         let ty = Symbol::intern(spec);
         if self.nominal_memo_type_admitted(ty, true) {
             return Some((ty, false));
@@ -196,11 +196,11 @@ impl Interpreter {
 
     /// [`Self::type_matches_value_checked`] for a routine's return check with
     /// the memo key's type half `memo` computed ahead
-    /// ([`Self::return_spec_memo_type`]): the scope reads that
+    /// ([`Self::declared_type_memo_key`]): the scope reads that
     /// `type_matches_memo_key` would repeat on every call are skipped. A
     /// receiver the memo does not admit takes the ordinary check.
     // Cost: O(1) expected on a memo hit; else as `type_matches_value_checked`.
-    pub(crate) fn return_type_matches_keyed(
+    pub(crate) fn type_matches_keyed(
         &mut self,
         constraint: &str,
         value: &Value,

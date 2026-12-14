@@ -1898,6 +1898,9 @@ impl Interpreter {
         let mut arg_idx = 0;
         let param_syms = method_def.param_syms();
         let param_storage = method_def.param_storage_names();
+        // ADR-21102 for parameters: each typed parameter's resolved
+        // constraint and memo key, read once per generation and owner.
+        let param_type_keys = self.method_param_type_keys(cc, owner_sym, method_def);
         for (idx, param_name) in param_storage.iter().enumerate() {
             let pd = method_def.param_defs.get(idx);
             let (binding_name, binding_sym) = if pd.is_some_and(|pd| pd.declares_self_lexical()) {
@@ -2057,9 +2060,15 @@ impl Interpreter {
                             }
                         }
                     }
-                    let resolved_constraint: std::borrow::Cow<'_, str> = match pd {
-                        Some(pd) => self.resolved_param_constraint_cow(pd, constraint),
-                        None => match self.try_resolved_type_capture_name(constraint) {
+                    let cached_key = param_type_keys
+                        .as_deref()
+                        .and_then(|keys| keys.get(idx))
+                        .and_then(Option::as_ref)
+                        .filter(|_| !implicit_any_fail);
+                    let resolved_constraint: std::borrow::Cow<'_, str> = match (cached_key, pd) {
+                        (Some(key), _) => std::borrow::Cow::Borrowed(&*key.resolved),
+                        (None, Some(pd)) => self.resolved_param_constraint_cow(pd, constraint),
+                        (None, None) => match self.try_resolved_type_capture_name(constraint) {
                             Some(resolved) => std::borrow::Cow::Owned(resolved),
                             None => std::borrow::Cow::Borrowed(constraint),
                         },
@@ -2106,7 +2115,15 @@ impl Interpreter {
                             } else {
                                 // A subset's `where` that throws raises its
                                 // exception instead of a type-check failure.
-                                match self.type_matches_value_checked(&resolved_constraint, &val) {
+                                let checked = match cached_key.and_then(|key| key.memo) {
+                                    Some(memo) => {
+                                        self.type_matches_keyed(&resolved_constraint, &val, memo)
+                                    }
+                                    None => {
+                                        self.type_matches_value_checked(&resolved_constraint, &val)
+                                    }
+                                };
+                                match checked {
                                     Ok(matched) => matched,
                                     Err(e) => {
                                         native_err = Some(e);

@@ -313,10 +313,21 @@ impl Compiler {
         // signature's captures and sigilless names the way a sub's does, so
         // a signature binding either (`method id(::T $x --> T)`) refuses the
         // cache outright.
+        let binds_per_activation =
+            crate::ast::ParamDef::any_binds_per_activation_name(&effective_param_defs);
         cc.return_spec_capture_free = return_type.is_some_and(|spec| {
-            !crate::ast::ParamDef::any_binds_per_activation_name(&effective_param_defs)
-                && method_compiler.return_spec_capture_free(spec)
+            !binds_per_activation && method_compiler.return_spec_capture_free(spec)
         });
+        // The same question for each typed parameter's constraint. A
+        // type-only parameter (`method m(Store)`) may name an enum value, not
+        // a type, and keeps the per-call path.
+        cc.param_types_capture_free = !binds_per_activation
+            && effective_param_defs.iter().all(|pd| {
+                pd.is_invocant
+                    || pd.type_constraint.as_deref().is_none_or(|tc| {
+                        !pd.is_type_only() && method_compiler.return_spec_capture_free(tc)
+                    })
+            });
         cc.package = Some(method_compiler.compile_time_package_sym());
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(cc),
