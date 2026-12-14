@@ -314,7 +314,7 @@ pub(crate) struct LexicalState {
     /// Empty unless a sub is called before a variable it reads is declared.
     pub(crate) hoist_pending_cells: Vec<crate::vm::HoistPendingCell>,
     /// Variable dynamic-scope metadata used by `.VAR.dynamic`.
-    pub(crate) var_dynamic_flags: HashMap<String, bool>,
+    pub(crate) var_dynamic_flags: rustc_hash::FxHashMap<String, bool>,
     /// Variable binding aliases: maps target name -> source name.
     /// When target is read, the value of source is returned instead.
     /// Set up by $CALLER::target := $source binding.
@@ -414,8 +414,10 @@ pub(crate) struct LexicalState {
     /// membership is the actual precondition for the marker existing at all.
     /// Entries are never removed; a name is either "never a constant" (never
     /// pays the removal) or "was once a constant" (pays it — still correct,
-    /// just no longer free to skip for THAT name).
-    pub(crate) constant_var_names_seen: rustc_hash::FxHashSet<String>,
+    /// just no longer free to skip for THAT name). Keyed by the interned
+    /// name: the declaration lanes ask with the slot's pre-interned symbol,
+    /// a u32 probe instead of a string hash and compare.
+    pub(crate) constant_var_names_seen: rustc_hash::FxHashSet<Symbol>,
     /// ADR-0041 §9: hoist-pass sub registrations whose own in-sequence
     /// `RegisterDecl` has not executed yet, keyed by `Pkg::name`. A BEGIN-time
     /// region (`constant` initializer, `BEGIN`/`CHECK` body) rolls these back
@@ -469,7 +471,7 @@ impl LexicalState {
             state_vars: rustc_hash::FxHashMap::default(),
             state_vars_unmigrated: Vec::new(),
             hoist_pending_cells: Vec::new(),
-            var_dynamic_flags: HashMap::new(),
+            var_dynamic_flags: rustc_hash::FxHashMap::default(),
             var_bindings: HashMap::new(),
             atomic_var_seen: false,
             sigilless_alias_seen: false,

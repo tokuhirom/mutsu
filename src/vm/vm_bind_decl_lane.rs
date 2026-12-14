@@ -87,21 +87,8 @@ impl Interpreter {
         let v = self.stack.pop().unwrap_or(Value::NIL);
         self.mark_ctx.consume_for_store();
         // The declaration steps the general store runs for every `my`.
-        self.clear_var_default(name);
         let sym = code.locals_sym.get(idx).copied();
-        if !self.no_readonly_vars()
-            && let Some(sym) = sym
-        {
-            self.unmark_readonly_sym(sym);
-        }
-        if !self.lexicals.constant_var_names_seen.is_empty()
-            && self
-                .lexicals
-                .constant_var_names_seen
-                .contains(name.as_str())
-        {
-            self.clear_constant_marker(name);
-        }
+        self.clear_decl_name_markers(name, sym);
         self.clear_bind_decl_name_keys(code, idx);
         self.drop_stale_env_binding(sym, name);
         // The bind's own verdict, as the general store applies it.
@@ -276,21 +263,8 @@ impl Interpreter {
         let Some(name) = code.locals.get(idx) else {
             return;
         };
-        self.clear_var_default(name);
         let sym = code.locals_sym.get(idx).copied();
-        if !self.no_readonly_vars()
-            && let Some(sym) = sym
-        {
-            self.unmark_readonly_sym(sym);
-        }
-        if !self.lexicals.constant_var_names_seen.is_empty()
-            && self
-                .lexicals
-                .constant_var_names_seen
-                .contains(name.as_str())
-        {
-            self.clear_constant_marker(name);
-        }
+        self.clear_decl_name_markers(name, sym);
         self.clear_bind_decl_name_keys(code, idx);
         self.drop_stale_env_binding(sym, name);
     }

@@ -4242,10 +4242,9 @@ impl Interpreter {
             if is_constant {
                 self.lexicals
                     .constant_var_names_seen
-                    .insert(name.to_string());
+                    .insert(Symbol::intern(name));
                 self.note_constant_marker(name);
-            } else if is_vardecl && !is_bind && self.lexicals.constant_var_names_seen.contains(name)
-            {
+            } else if is_vardecl && !is_bind && self.constant_name_seen(name, None) {
                 self.clear_constant_marker(name);
             }
         }

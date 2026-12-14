@@ -178,6 +178,15 @@ impl Interpreter {
     /// after. Scoped like the set: the enclosing variable keeps its default.
     // Cost: O(1) expected.
     pub(crate) fn clear_var_default(&mut self, name: &str) {
+        self.clear_var_default_for(name, None);
+    }
+
+    /// [`Self::clear_var_default`] for a caller that already holds the name's
+    /// `Symbol` (a compiled slot's `locals_sym`): once any `is default(...)`
+    /// exists, every `my` would otherwise re-intern its name here. `None`
+    /// interns.
+    // Cost: O(1) expected.
+    pub(crate) fn clear_var_default_for(&mut self, name: &str, name_sym: Option<Symbol>) {
         if is_attr_twigil_name(name) {
             if self.types.attr_var_defaults.remove(name).is_some() {
                 self.types.attr_var_defaults_epoch += 1;
@@ -190,8 +199,11 @@ impl Interpreter {
         if !VAR_DEFAULT_SEEN.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
-        let key = MetaNs::VarDefault.key(Symbol::intern(name));
-        if self.env.contains_key_sym(key) {
+        let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
+        let key = MetaNs::VarDefault.key(sym);
+        // A default registered for some other name latched the program-wide
+        // flag; this name's key, never an env key anywhere, needs no probe.
+        if crate::symbol::maybe_env_key(key) && self.env.contains_key_sym(key) {
             self.env.remove_sym(key);
         }
     }
