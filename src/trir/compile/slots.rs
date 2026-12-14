@@ -107,8 +107,7 @@ impl TrirCompiler<'_> {
         // parser leaves a `Nil` literal there as a placeholder).
         // A `:=` declaration has no initializer either, so the placeholder
         // itself is checked too.
-        let placeholder =
-            matches!(expr, Expr::Literal(v) if v.value().is_nil()) && bind.is_none();
+        let placeholder = matches!(expr, Expr::Literal(v) if v.value().is_nil()) && bind.is_none();
         let init = if !*has_initializer && placeholder && tc.is_none() && kind == TrKind::Obj {
             let idx = self.add_const(Value::package(crate::sym!("Any")));
             self.ops.push(TrOp::ConstObj(idx));
