@@ -841,6 +841,19 @@ impl Interpreter {
             }
             return Ok(true);
         }
+        // An instance of exactly the class a plain user constraint names (the
+        // spelling resolves to itself here, `env_checked`) is of that type:
+        // no admission, memo key or coercion applies to a plain class name.
+        // A class whose metaclass configures its type check keeps the full
+        // match, as does every other value (#21148 follow-up).
+        if env_checked
+            && let ValueView::Instance { class_name, .. } = value.view()
+            && class_name == code.const_sym(tc_idx)
+            && self.types.class_type_checks.is_empty()
+        {
+            self.decl_typechecked_context().set(true);
+            return Ok(true);
+        }
         let value = value.clone();
         if !self.type_matches_value(constraint, &value) {
             return Ok(false);
