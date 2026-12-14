@@ -230,6 +230,13 @@ impl Interpreter {
                 cc,
                 compiled_fns: fns_ref,
                 body_package: plan.facts.map(|facts| facts.body_package),
+                // A lean plan's owner is never a role (`lean_frame_eligible`).
+                role_context: match plan.facts {
+                    Some(facts) => facts.role_context,
+                    None => super::vm_method_call_plan::MethodFrameFacts::role_context_of(
+                        false, owner, def,
+                    ),
+                },
                 can_skip_merge: plan.can_skip_merge,
                 slot_body: plan.slot_body.as_deref(),
                 attr_slots: None,

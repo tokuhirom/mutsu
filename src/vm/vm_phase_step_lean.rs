@@ -212,6 +212,10 @@ impl Interpreter {
             cc,
             compiled_fns: fns_ref,
             body_package: Some(plan.body_package),
+            // A lean step's owner is never a role (`lean_frame_eligible_with`).
+            role_context: super::vm_method_call_plan::MethodFrameFacts::role_context_of(
+                false, owner, def,
+            ),
             can_skip_merge: plan.can_skip_merge,
             slot_body: None,
             attr_slots,
