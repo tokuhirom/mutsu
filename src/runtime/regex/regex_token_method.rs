@@ -200,10 +200,98 @@ impl Interpreter {
         if LTM_DECLARATIVE_MODE.with(Cell::get) || CODE_ATOMS_INERT.with(Cell::get) {
             return None;
         }
-        let owners = self.mro_readonly(receiver_pkg);
-        owners
-            .into_iter()
-            .find_map(|owner| self.get_method_wrap_chain(&owner, name, 0))
+        if let Some(chain) = self
+                .mro_readonly(receiver_pkg)
+                .into_iter()
+                .find_map(|owner| self.get_method_wrap_chain(&owner, name, 0))
+        {
+            return Some(chain);
+        }
+        self.lexical_token_wrap_chain(receiver_pkg, name)
+    }
+
+    /// The wrap chain of the lexical token `&name` a `<name>` call reaches:
+    /// a mainline `my token` `.wrap`ped where it was declared, or one a
+    /// module exported in its wrapped form (Regex::FuzzyToken's `&fuzzy`).
+    /// `&name.wrap` files the chain under the package the token was declared
+    /// in (`routine_handle_wrap`), which the receiver grammar's MRO does not
+    /// reach; the call runs through those wrappers as rakudo's does.
+    // Cost: O(|name|) when no token of this name was ever wrapped (two set
+    // probes); else one env probe of `&name`, and for a mainline token its
+    // (memoized) resolution from `pkg`.
+    fn lexical_token_wrap_chain(&self, pkg: &str, name: &str) -> Option<Vec<(u64, Value)>> {
+        if name.is_empty()
+            || name.starts_with(['&', '$', '.', ':', '{', '@'])
+            || !self.registry().method_name_ever_wrapped(name)
+        {
+            return None;
+        }
+        // An imported `&name` is a binding of the caller's scope.
+        if let Some(local) = self.env.get(&format!("&{name}")) {
+            return match local.view() {
+                ValueView::Routine {
+                    package,
+                    name: routine,
+                    is_regex: true,
+                    ..
+                } if routine.as_str() == name => {
+                    let key = Self::token_wrap_package(local, &package.resolve());
+                    self.get_method_wrap_chain(&key, name, 0)
+                }
+                _ => None,
+            };
+        }
+        // A mainline `my token` lives in a slot the match's env does not
+        // carry, but the call resolves to it in GLOBAL.
+        let global = crate::symbol::wk::global_package();
+        let chain = self.get_method_wrap_chain(global.as_str(), name, 0)?;
+        self.resolve_token_patterns_static_in_pkg(name, Symbol::intern(pkg))
+            .first()
+            .is_some_and(|(_, _, owner, _)| *owner == global)
+            .then_some(chain)
+    }
+
+    /// The registry key a `.wrap` of the token routine `target` (declared in
+    /// `package`) files its chain under. A token whose captured Regex closed
+    /// over its scope is one clone per entry of that scope -- each call of a
+    /// module's `sub EXPORT` declares a fresh `my token fuzzy` and wraps it --
+    /// so its chain is keyed by that scope: two imports of Regex::FuzzyToken
+    /// leave two tokens wrapped once each, as in rakudo, not one wrapped
+    /// twice. Any other token keeps `package`.
+    // Cost: O(1) (one formatted key for a closure clone).
+    pub(crate) fn token_wrap_package(target: &Value, package: &str) -> String {
+        if let ValueView::Routine {
+            captured_regex: Some(regex),
+            ..
+        } = target.view()
+            && let Some(scope) = regex.regex_closure_scope()
+        {
+            return format!("{package}::&{:x}", std::sync::Arc::as_ptr(&scope) as usize);
+        }
+        package.to_string()
+    }
+
+    /// The pattern of the lexical token `&name` in scope, instantiated with
+    /// `args`, when the binding holds a token's captured Regex, with the
+    /// lexicals that Regex closed over.
+    // Cost: one env probe, plus the instantiation.
+    fn lexical_token_value_pattern(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<(String, Option<std::sync::Arc<crate::value::ValueMap>>)> {
+        let local = self.env.get(&format!("&{name}"))?.clone().into_deref();
+        let ValueView::Routine {
+            is_regex: true,
+            captured_regex: Some(regex),
+            ..
+        } = local.view()
+        else {
+            return None;
+        };
+        let regex = (**regex).clone();
+        let pattern = self.instantiate_regex_value_with_args(&regex, args)?;
+        Some((pattern, regex.regex_closure_scope()))
     }
 
     pub(super) fn token_method_has_wrap_chain(&self, receiver_pkg: &str, name: &str) -> bool {
@@ -403,12 +491,85 @@ impl Interpreter {
                 self.env.remove("_");
             }
         }
-        let Some(pattern) = pattern_res? else {
-            return Ok(Value::NIL);
+        let (pattern, closure_scope) = match pattern_res? {
+            Some(pattern) => (pattern, None),
+            // A lexical token no package registers (a `my token` whose body
+            // closes over its scope's routines, exported wrapped by
+            // Regex::FuzzyToken): the wrapper's `callsame` runs the `&name`
+            // value the call reached, with the lexicals it closed over bound
+            // for its code blocks.
+            None => match self.lexical_token_value_pattern(name, extra_args) {
+                Some(found) => found,
+                None => return Ok(Value::NIL),
+            },
         };
         let Some(parsed) = self.parse_regex(&pattern) else {
             return Ok(Value::NIL);
         };
+        let saved_scope = closure_scope.and_then(|scope| self.install_regex_closure_scope_map(&scope));
+        let saved_slurpy = self.install_terminal_slurpy_window(name, extra_args);
+        let result = self.match_token_method_on_target(pkg, name, &parsed, target, pos);
+        if let Some(saved) = saved_slurpy {
+            self.restore_subrule_dynamic_params(saved);
+        }
+        if let Some(saved) = saved_scope {
+            self.restore_subrule_dynamic_params(saved);
+        }
+        result
+    }
+
+    /// Bind a slurpy array parameter whose arguments hold an opaque value
+    /// (`opaque_slurpy_bindings`) for the terminal's match: the rendered
+    /// pattern's code blocks read it at match time. The token is the one the
+    /// render resolved: a registered `name`, else the lexical `&name` value.
+    // Cost: O(1) without arguments; else one token resolution and O(a) in the
+    // arguments' elements.
+    fn install_terminal_slurpy_window(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<super::regex_dynparams::SavedDynParams> {
+        if args.is_empty() {
+            return None;
+        }
+        let bindings = match self.resolve_token_defs(name) {
+            Some(defs) => defs
+                .first()
+                .map(|def| super::regex_dynparams::opaque_slurpy_bindings(&def.param_defs, args))
+                .unwrap_or_default(),
+            None => {
+                let local = self.env.get(&format!("&{name}"))?.clone().into_deref();
+                let ValueView::Routine {
+                    captured_regex: Some(regex),
+                    ..
+                } = local.view()
+                else {
+                    return None;
+                };
+                let signature = regex.regex_signature()?;
+                super::regex_dynparams::opaque_slurpy_bindings(&signature, args)
+            }
+        };
+        if bindings.is_empty() {
+            return None;
+        }
+        let mut saved = Vec::with_capacity(bindings.len());
+        for (key, value) in bindings {
+            saved.push((key.clone(), self.env.get(&key).cloned()));
+            self.env.insert(key, value);
+        }
+        Some(saved)
+    }
+
+    /// [`Self::run_token_method_on_target`]'s match of the rendered pattern.
+    fn match_token_method_on_target(
+        &mut self,
+        pkg: Symbol,
+        name: &str,
+        parsed: &RegexPattern,
+        target: MatchTarget,
+        pos: usize,
+    ) -> Result<Value, RuntimeError> {
         // Matched against the whole subject from `pos` (ADR-0016 P1), so the
         // captures this publishes are already in absolute coordinates.
         let _target_scope = super::regex_helpers::MatchTargetScope::enter(target.clone());
@@ -425,7 +586,7 @@ impl Interpreter {
             self.executing_source_file_sym(),
             def_file,
         );
-        let matches = self.regex_match_ends_from_caps_in_pkg(&parsed, target.chars(), pos, pkg);
+        let matches = self.regex_match_ends_from_caps_in_pkg(parsed, target.chars(), pos, pkg);
         // Matches come HIGHEST FIRST: the first entry is the token's best
         // (ratcheted) match, which is what a cursor method call returns.
         let Some((end, mut caps)) = matches.into_iter().next() else {
@@ -529,6 +690,17 @@ impl Interpreter {
                 ..RegexCaptures::default()
             },
         };
+        let mut inner_caps = inner_caps;
+        // A wrapper that hands back its `callsame` Match with a role mixed in
+        // (`$m but Fuzzy[...]`, Regex::FuzzyToken) returns a new object, of a
+        // mixin class over the grammar: the caller files that one as
+        // `$<rule>`, as rakudo does, so the role's methods read through the
+        // capture.
+        if let ValueView::Instance { class_name, .. } = result.view()
+            && class_name.resolve().contains("+{")
+        {
+            inner_caps.rare_mut().returned_match = Some(result.clone());
+        }
         Some(Some((to_abs, inner_caps, result)))
     }
 
