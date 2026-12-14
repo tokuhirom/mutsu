@@ -7791,6 +7791,17 @@ pub(crate) struct CompiledCode {
     /// which resets `Interpreter::lexical_fatal_mode` from it at entry
     /// (#11391). False for every other chunk.
     pub(crate) method_fatal_pragma: bool,
+    /// ADR-21102 §2.1 for a METHOD body: whether its `--> T` spec can name
+    /// nothing an activation binds (`Compiler::return_spec_capture_free`).
+    /// A method keeps only its `code` past registration, so the flag and the
+    /// per-routine cache it gates ([`Self::return_spec_cache`]) live here
+    /// rather than on its `CompiledFunction`. False for every other chunk.
+    pub(crate) return_spec_capture_free: bool,
+    /// ADR-21102 §2.2-§2.3 for a METHOD body whose
+    /// [`Self::return_spec_capture_free`] is set: its resolved return spec
+    /// and the instance memo's type key, for one owner and registry
+    /// generation. Not serialized; a decoded or cloned chunk starts cold.
+    pub(crate) return_spec_cache: ReturnSpecCache,
     /// Whether this closure body was compiled in a fatal scope (inside a
     /// `try` block or under `use fatal`), so its call results pass
     /// [`OpCode::FatalizeCallResult`] (#18624). A carrier that recompiles the
@@ -9581,6 +9592,8 @@ impl CompiledCode {
             is_routine: false,
             lexically_in_routine: false,
             method_fatal_pragma: false,
+            return_spec_capture_free: false,
+            return_spec_cache: Default::default(),
             fatalize_calls: false,
             caller_topic_dynamic: false,
             succeed_passes_through: false,
@@ -16152,6 +16165,9 @@ pub(crate) struct ReturnSpecEntry {
     pub(crate) spec: Arc<str>,
     pub(crate) resolved: Arc<str>,
     pub(crate) memo_type: Option<(Symbol, bool)>,
+    /// Whether `resolved` names a definite return value (`--> 42`,
+    /// `is_definite_return_spec`) rather than a type.
+    pub(crate) definite: bool,
 }
 
 /// The one-entry cache of [`ReturnSpecEntry`] a routine keeps. It follows the
@@ -16183,6 +16199,18 @@ impl ReturnSpecCache {
             .filter(|e| {
                 e.generation == generation && e.def_package == def_package && &*e.spec == spec
             })
+            .cloned()
+    }
+
+    /// The entry filled in `generation` whose spec resolved to `resolved`:
+    /// what a method's return check asks once the call has handed it the
+    /// resolved spelling alone.
+    // Cost: O(|resolved|) for the spelling compare, one uncontended lock.
+    pub(crate) fn get_resolved(&self, generation: u64, resolved: &str) -> Option<ReturnSpecEntry> {
+        let guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .as_ref()
+            .filter(|e| e.generation == generation && &*e.resolved == resolved)
             .cloned()
     }
 

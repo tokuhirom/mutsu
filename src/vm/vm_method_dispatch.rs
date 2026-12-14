@@ -980,7 +980,7 @@ impl Interpreter {
         let effective_return_spec = method_def
             .return_type
             .as_deref()
-            .map(|spec| self.method_effective_return_spec(owner_class, spec));
+            .map(|spec| self.method_effective_return_spec_in(cc, owner_sym, spec));
 
         // Sync state variables back
         for (slot, key) in &cc.state_locals {
@@ -2679,7 +2679,7 @@ impl Interpreter {
             .return_type
             .as_deref()
             .filter(|_| return_fast.is_none())
-            .map(|spec| self.method_effective_return_spec(owner_class, spec));
+            .map(|spec| self.method_effective_return_spec_in(cc, owner_sym, spec));
 
         // Sync state variables
         for (slot, key) in &cc.state_locals {

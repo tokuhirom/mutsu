@@ -78,6 +78,22 @@ impl Interpreter {
             return outcome;
         }
         match return_spec {
+            // ADR-21102 §2.3: a capture-free method's spec was resolved, and
+            // its memo key and definiteness read, once for this generation
+            // (`method_effective_return_spec_in`).
+            Some(spec)
+                if cc.return_spec_capture_free
+                    && let Some(entry) = cc
+                        .return_spec_cache
+                        .get_resolved(self.registry_write_generation(), spec) =>
+            {
+                self.finalize_return_with_known_spec(
+                    outcome,
+                    spec,
+                    entry.definite,
+                    Some(entry.memo_type),
+                )
+            }
             Some(spec) => self.finalize_return_with_spec(outcome, Some(spec)),
             None => match outcome {
                 Err(e) if e.return_value.is_some() => Ok(e.return_value.unwrap()),
@@ -165,6 +181,7 @@ impl Interpreter {
         }
         let resolved: std::sync::Arc<str> = self.resolve_return_spec_in(def_package, spec).into();
         let memo_type = self.return_spec_memo_type(&resolved);
+        let definite = self.is_definite_return_spec(&resolved);
         // Resolution or the key's admission may have written the registry:
         // the entry is only good for the generation it was computed in.
         if self.registry_write_generation() == generation {
@@ -174,6 +191,7 @@ impl Interpreter {
                 spec: spec.into(),
                 resolved: resolved.clone(),
                 memo_type,
+                definite,
             });
         }
         (ResolvedReturnSpec::Shared(resolved), Some(memo_type))

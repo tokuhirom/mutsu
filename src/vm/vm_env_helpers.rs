@@ -1038,35 +1038,41 @@ impl Interpreter {
     /// example, `Test::Probe` must not see the private `$output` lexical owned
     /// by the separately loaded `Test` unit. `owner` is the package registered
     /// for the routine's defining unit; when present, the walk stops there.
+    // Cost: O(d) expected, d = `candidate`'s `::` depth; each step is a
+    // memoized parent symbol and two hash probes, with no interning.
     pub(super) fn lookup_unit_lexical_chain<'a>(
         table: &'a crate::runtime::PackageLexicals,
-        candidate: &str,
+        candidate: crate::symbol::Symbol,
         name: &str,
         owner: Option<crate::symbol::Symbol>,
     ) -> Option<&'a Value> {
         if !table.contains_name(name) {
             return None;
         }
-        let owner_is_ancestor = owner.is_some_and(|owner| {
-            candidate == owner.as_str()
-                || crate::qualified::package_ancestors(crate::symbol::Symbol::intern(candidate))
-                    .any(|package| package == owner)
-        });
-        let mut package = candidate;
-        loop {
-            if let Some(found) = table.get(package).and_then(|entries| entries.get(name)) {
+        if candidate.as_str().is_empty() {
+            return table.get("").and_then(|entries| entries.get(name));
+        }
+        for (depth, package) in crate::qualified::package_ancestors(candidate).enumerate() {
+            if let Some(found) = table
+                .get(package.as_str())
+                .and_then(|entries| entries.get(name))
+            {
                 return Some(found);
             }
-            if owner.is_some_and(|owner| package == owner.as_str())
-                || owner.is_some() && !owner_is_ancestor
-            {
-                return None;
-            }
-            match crate::runtime::utils::rsplit_once_double_colon(package) {
-                Some((parent, _)) => package = parent,
-                None => return None,
+            if let Some(owner) = owner {
+                // The walk stops at the owner, and never leaves `candidate`
+                // at all unless the owner is one of its ancestors: asked
+                // once, after the first miss, rather than up front on every
+                // lookup.
+                if package == owner
+                    || depth == 0
+                        && !crate::qualified::package_ancestors(candidate).any(|p| p == owner)
+                {
+                    return None;
+                }
             }
         }
+        None
     }
 
     /// The store entry `name` names from the frame that is running, or `None`.
@@ -1195,16 +1201,26 @@ impl Interpreter {
             }
             return Self::lookup_unit_lexical_chain(
                 &self.lexicals.unit_lexicals.read(),
-                cur,
+                cur_sym,
                 bare,
                 lexical_owner,
             )
             .cloned();
         }
         let table = self.lexicals.unit_lexicals.read();
-        for candidate in self.unit_lexical_candidates(cur_sym).into_iter().flatten() {
+        let candidates = self.unit_lexical_candidates(cur_sym);
+        for (i, candidate) in candidates.iter().enumerate() {
+            let Some(candidate) = *candidate else {
+                continue;
+            };
+            // The frame's lexical package, its method class, its package and
+            // the current package are usually the same few names; a repeat
+            // walks the very chain its first occurrence already missed.
+            if candidates[..i].contains(&Some(candidate)) {
+                continue;
+            }
             if let Some(found) =
-                Self::lookup_unit_lexical_chain(&table, candidate.as_str(), name, lexical_owner)
+                Self::lookup_unit_lexical_chain(&table, candidate, name, lexical_owner)
             {
                 return Some(found.clone());
             }

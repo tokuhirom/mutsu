@@ -306,6 +306,9 @@ impl Compiler {
             self.import_compiled_functions(&mut cc, method_compiler.take_compiled_functions());
 
         cc.method_fatal_pragma = self.fatal_pragma_active;
+        // ADR-21102 §2.1, asked once the method's parameters are declared.
+        cc.return_spec_capture_free =
+            return_type.is_some_and(|spec| method_compiler.return_spec_capture_free(spec));
         cc.package = Some(method_compiler.compile_time_package_sym());
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(cc),
