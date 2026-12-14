@@ -1,5 +1,5 @@
 use crate::ast::{Expr, Stmt, spelled::Spelling};
-use crate::parser::expr::{expression, expression_no_sequence};
+use crate::parser::expr::expression;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char, parse_tag};
 use crate::parser::primary::current_line_number;
@@ -708,7 +708,9 @@ pub(crate) fn keyword_literal(input: &str) -> PResult<'_, Expr> {
                     },
                 ));
             } else {
-                let (r, expr) = expression_no_sequence(r)?;
+                // The phaser covers the whole comma list, as `once` does:
+                // `10 - INIT 2, 3` is `10 - (INIT 2, 3)` (#22214).
+                let (r, expr) = crate::parser::stmt::assign::parse_comma_or_expr(r)?;
                 let is_begin = phaser_kind == crate::ast::PhaserKind::Begin;
                 let phaser = |body| {
                     Expr::spelled(
