@@ -826,6 +826,30 @@ fn build_in(
                 b.ins().jump(after, &[]);
                 b.switch_to_block(after);
             }
+            OpCode::BlockLocalScope { body_end, .. } => {
+                // The shim runs the body itself (SKIP: continue at
+                // `body_end`, a target registered by the scan); the body's
+                // own ops are unreachable here.
+                let opidx = b.ins().iconst(types::I32, i as i64);
+                let status = call_helper(
+                    &mut b,
+                    sigs.s_call,
+                    super::vm_jit_block_local_step::block_local_scope_step as *const () as usize,
+                    &[interp, codep, opidx, fnsp],
+                )?;
+                let skip = b.ins().icmp_imm_u(
+                    cranelift_codegen::ir::condcodes::IntCC::Equal,
+                    status,
+                    super::vm_jit::JIT_STATUS_SKIP as i64,
+                );
+                let next = b.create_block();
+                let after = block_at[&(*body_end as usize)];
+                b.ins().brif(skip, after, &[], next, &[]);
+                b.switch_to_block(next);
+                check_status(&mut b, status);
+                b.ins().jump(after, &[]);
+                open = false;
+            }
             OpCode::LexImportCall { .. } => {
                 let opidx = b.ins().iconst(types::I32, i as i64);
                 let status = call_helper(
