@@ -240,7 +240,17 @@ impl Interpreter {
         let name_sym = Symbol::intern(name);
         let name_is_qualified = crate::qualified::is_qualified(name_sym);
         if !self.is_require_loaded_type_name(name)
-            && ((name_is_qualified && crate::known_compound_types::is_known_compound_type(name))
+            && ((name_is_qualified
+                && (crate::known_compound_types::is_known_compound_type(name)
+                    // Every core metamodel class and role is reachable as
+                    // `Metamodel::X`, by an indirect name too
+                    // (`::("Metamodel::CoercionHOW")`, Getopt::Long), as a
+                    // literal `Metamodel::X` already is. rakudo does not
+                    // answer the `Perl6::Metamodel::X` spelling here.
+                    || crate::qualified::split_qualified(name_sym).is_some_and(|(head, tail)| {
+                        head.as_str() == "Metamodel"
+                            && crate::value::is_core_metamodel_name(tail.as_str())
+                    })))
                 || self.has_class(name)
                 || self.is_role(name)
                 || (self.registry().enum_types.contains_key(name)
