@@ -21,8 +21,13 @@ is nqp::chars($long), 600, 'asking again answers the same';
 is nqp::chars(12345), 5, 'nqp::chars stringifies a non-Str argument';
 
 # The scan itself, timed at two sizes. The assertion is a *ratio* between two
-# runs in one process, so machine speed and CI load cancel out. Quadratic
-# would be ~16x for a 4x longer input; linear is ~4x.
+# runs in one process, so machine speed cancels out. CI load does NOT fully
+# cancel: under `prove -j8` on 4 cores the short run tends to finish inside
+# one time slice while the long one is preempted, which inflated a linear 4x
+# ratio past 9 (PR #22086's CI; locally 6.6-10 with the cores oversubscribed
+# 3x). So the sizes are 8x apart -- linear ~8x, quadratic ~64x -- each timed
+# three times keeping the fastest, and the bar sits at 32: above linear even
+# with that preemption skew, far below quadratic.
 sub scan-time(int $n --> Num) {
     my $s = 'a' x $n;
     my $t0 = now;
@@ -36,7 +41,7 @@ sub scan-time(int $n --> Num) {
 }
 
 scan-time(5000);   # warm up, so the first timed run pays no one-off cost
-my $small = scan-time(5000);
-my $large = scan-time(20000);
+my $small = (^3).map({ scan-time(5000) }).min;
+my $large = (^3).map({ scan-time(40000) }).min;
 my $ratio = $large / ($small || 1e-9);
-ok $ratio < 9, "scanning 4x the characters costs ~4x, not ~16x (ratio $ratio.fmt('%.2f'))";
+ok $ratio < 32, "scanning 8x the characters costs ~8x, not ~64x (ratio $ratio.fmt('%.2f'))";
