@@ -134,9 +134,16 @@ pub(crate) fn lazy_iterator_stream(
     };
     let fresh = SeqBody::deferred(SeqSource::Iterator(iterator));
     fresh.mark_lazy();
-    Some(Ok(Value::lazy_list(crate::gc::Gc::new(
-        crate::value::LazyList::new_stream_pipe(Value::seq_body(fresh)),
-    ))))
+    let stream = crate::value::LazyList::new_stream_pipe(Value::seq_body(fresh));
+    // A `$`-held Seq (`my $s = Seq.new($lazy-iterator)`) keeps its
+    // itemization in the stream, as a `$s = (1..*).map(...)` list carries it
+    // from its assignment: `$s.raku` renders `$((0, 1, ...` (#21614).
+    let stream = if body.view().is_item() {
+        stream.with_itemized()
+    } else {
+        stream
+    };
+    Some(Ok(Value::lazy_list(crate::gc::Gc::new(stream))))
 }
 
 /// Whether `body` is a `Seq.new($iterator)` nothing has pulled whose
