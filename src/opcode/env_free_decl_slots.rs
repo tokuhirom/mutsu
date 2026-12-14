@@ -72,8 +72,11 @@ impl CompiledCode {
             return bits;
         }
         // The chunk-static half of `mirrors_all_params` (its process latch is
-        // asked at run time).
-        if !lean_term && (self.needs_reflective_capture || !self.stmt_pool.is_empty()) {
+        // asked at run time). A routine whose pool holds only compiled
+        // closure literals keeps the lane: such a closure reaches this
+        // chunk's locals through its upvalues, which the capture lists below
+        // and `needs_env_sync` already account for.
+        if !lean_term && (self.needs_reflective_capture || self.stmt_pool_runs_by_name()) {
             return bits;
         }
         if !self.our_locals.is_empty() || !self.state_locals.is_empty() {
