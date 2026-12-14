@@ -347,6 +347,12 @@ impl CompileTimeLoader for Interpreter {
         self.compose_parse_time_package(decl, uses, declarative, role_index)
     }
 
+    // Cost: one table write.
+    fn set_type_metadata(&mut self, type_name: &str, key: &str, value: &crate::ast::Literal) {
+        self.type_metadata_mut(type_name)
+            .insert(key.to_string(), value.value().clone());
+    }
+
     // Cost: O(1).
     fn parse_time_routine(&mut self, name: &str) -> Option<Value> {
         self.parse_time_routine_value(name)

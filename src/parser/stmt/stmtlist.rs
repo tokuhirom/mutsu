@@ -693,6 +693,12 @@ fn stmt_list_inner(
                     if composed && declarative {
                         super::simple::note_composed_role(decl, &full);
                     }
+                    // The header's literal adverbs (`:ver<1.2>`) are the composed
+                    // package's metadata from now on, as rakudo sets them at
+                    // the declaration; the unit's setters write them again.
+                    if composed {
+                        record_header_metadata_at_parse(&stmt, lexical_site.as_deref());
+                    }
                     // A lexical role is never composed at parse time: it
                     // hides a role of its name a class there would `does`.
                     if let Stmt::RoleDecl {
@@ -1053,5 +1059,30 @@ pub(in crate::parser) fn next_line_opens_with_plain_term(rest: &str) -> bool {
         Some(c) if c.is_ascii_digit() => true,
         Some('"' | '\'') => true,
         _ => false,
+    }
+}
+
+/// Record the literal `:ver<…>` / `:auth<…>` / `:api<…>` adverbs of `stmt`, a
+/// package declaration with its header that the parse composed, as the
+/// package's metadata (#22101). An adverb computed by an expression is left to
+/// the unit's run-time setter. A lexical package's metadata is also stored
+/// under its declaration-site key (`lexical_site`), which a parse-time `BEGIN`
+/// resolves its name to, as the run-time registration adopts it there.
+// Cost: O(a), a = the header's adverbs.
+fn record_header_metadata_at_parse(stmt: &Stmt, lexical_site: Option<&str>) {
+    let Stmt::Ast(node) = stmt else {
+        return;
+    };
+    let crate::ast::parsed::ParsedStmt::PackageHeader { name, header, .. } = node.as_ref() else {
+        return;
+    };
+    for (key, value) in &header.adverbs {
+        if let crate::ast::Expr::Literal(literal) | crate::ast::Expr::LiteralSrc(literal, _) = value
+        {
+            crate::compile_time_loader::set_type_metadata(name, key, literal);
+            if let Some(site) = lexical_site {
+                crate::compile_time_loader::set_type_metadata(site, key, literal);
+            }
+        }
     }
 }
