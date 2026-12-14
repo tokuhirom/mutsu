@@ -219,6 +219,7 @@ mod vm_cursor_match_lane;
 mod vm_grammar_parse_site;
 mod vm_iterator_site_lane;
 mod vm_method_site_lane;
+mod vm_method_site_receiver;
 mod vm_method_site_static;
 mod vm_native_call_site;
 mod vm_shapeless_site_lane;
