@@ -159,13 +159,19 @@ impl Interpreter {
     }
 
     /// `MUTSU_PRECOMP_VERIFY`: a served stored plan must encode exactly as a
-    /// fresh parse of the same text in the same package does.
+    /// fresh parse of the same text in the same package does. The fresh parse
+    /// takes the path a miss without a stored plan takes (the tree lowerer,
+    /// then the parser), which is also how the stored plan was made: the two
+    /// paths spell some patterns differently (the lowerer drops an empty
+    /// `''`, the parser keeps it as a zero-width token) with the same meaning.
     // Cost: O(1) with verify off; one parse and two encodings with it on.
     pub(super) fn verify_stored_rule_plan(&self, pattern: &str, stored: &RegexPattern) {
         if !super::module_bytecode::verify_enabled() {
             return;
         }
-        let fresh = self.parse_regex_uncached(pattern, super::regex_parse::RegexParseMode::Match);
+        let fresh = super::regex_parse_ltm::lower_static_execution_pattern(pattern).or_else(|| {
+            self.parse_regex_uncached(pattern, super::regex_parse::RegexParseMode::Match)
+        });
         let encode = |p: &RegexPattern| super::regex_plan_codec::encode_plan(p);
         let same = fresh
             .as_ref()

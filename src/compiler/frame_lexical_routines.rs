@@ -58,6 +58,24 @@ pub(super) fn visit_code_mut(
     }
 }
 
+/// The refs of a pass's surviving candidates, in a fixed order rather than
+/// the hash order of the name set they come from: the TRIR call tables and
+/// the call-site constants a pass derives are built in this order, and a
+/// compiled unit must encode the same on every compile (the precompilation
+/// cache, checked by `MUTSU_PRECOMP_VERIFY`).
+// Cost: O(k log k), k = refs.
+pub(super) fn sorted_refs(refs: impl Iterator<Item = FrameLexicalRef>) -> Vec<FrameLexicalRef> {
+    let mut refs: Vec<FrameLexicalRef> = refs.collect();
+    refs.sort_by(|a, b| {
+        (a.name.as_str(), a.package.as_str(), a.fingerprint).cmp(&(
+            b.name.as_str(),
+            b.package.as_str(),
+            b.fingerprint,
+        ))
+    });
+    refs
+}
+
 /// Names of candidate routines this chunk calls by bare name or reads as a
 /// bare `&name` code object (both served by [`CompiledCode::lexical_routines`]),
 /// and the ones it references in a way the lexical table cannot serve.
@@ -407,7 +425,7 @@ impl Compiler {
         if names.is_empty() {
             return;
         }
-        let final_refs: Vec<FrameLexicalRef> = names.iter().map(|n| refs[n].0).collect();
+        let final_refs = sorted_refs(names.iter().map(|n| refs[n].0));
 
         for plan in &mut self.code.sub_decl_plans {
             if names.contains(&plan.name) {
