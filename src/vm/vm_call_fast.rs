@@ -98,17 +98,23 @@ impl Interpreter {
         // consulting the flag.
         // A routine whose frame skips its callers for a lexical (ADR-12529
         // phase 3) marks its root when it gets one.
-        let outer_is_unit = cf.code.links_frame_to_unit() && !cf.has_inner_subs;
+        // A body that creates closures or calls a code value runs in a root of
+        // its own named after the routine, as on the light paths (ADR-20479):
+        // a closure captures up to that root and its `return` targets the
+        // routine named there. Eligibility admits such a body only when its
+        // inner code is closures (`inner_subs_are_closures`).
+        let closure_frame = Self::light_body_needs_own_frame(cf);
+        let outer_is_unit = cf.code.links_frame_to_unit();
         // Only a body that names lexicals by string needs the root forced: the
         // rest may run in the caller's env as before, unmarked.
         let forced_root = outer_is_unit && cf.code.static_name_lookup;
         // A body that touches `$/`, `$!` or `$_` needs a root to own them
         // (`env::routine_owned`).
-        let use_scoped = (forced_root
+        let use_scoped = closure_frame
+            || forced_root
             || has_locals
             || (cf.code.is_routine
-                && (cf.code.has_env_writes || cf.code.uses_routine_state || cf.code.reads_topic)))
-            && !cf.has_inner_subs;
+                && (cf.code.has_env_writes || cf.code.uses_routine_state || cf.code.reads_topic));
         let caller_env: Option<Env> = if use_scoped {
             // Chain a child over the whole caller env (itself possibly scoped):
             // no flatten, so nested fast calls don't pay the O(env) merge.
@@ -121,6 +127,7 @@ impl Interpreter {
         } else {
             None
         };
+        self.name_light_closure_frame(cf, fn_name_sym);
         let saved_env = if !use_scoped && has_locals {
             crate::vm::vm_stats::record_clone_env();
             Some(self.clone_env())
@@ -315,9 +322,13 @@ impl Interpreter {
                     // targeted return (`vm_call_light.rs`). Only that kind:
                     // this path binds no callable id, so an ordinary `return`
                     // of the routine's own carries the caller's stamp.
+                    // A closure body's frame is named after the routine
+                    // (`name_light_closure_frame`), so there any targeted
+                    // `return` that is not this routine's passes on, as on the
+                    // light paths.
                     if e.catch_return_passes_frame(routine_frame_index)
                         .unwrap_or_else(|| {
-                            e.raised_by_catch().is_some()
+                            (closure_frame || e.raised_by_catch().is_some())
                                 && e.return_target_callable_id().is_some_and(|target_id| {
                                     self.registration_clone_id(&cf.package, fn_name)
                                         != Some(target_id)
