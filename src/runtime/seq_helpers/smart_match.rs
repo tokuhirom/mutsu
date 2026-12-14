@@ -1752,7 +1752,9 @@ impl Interpreter {
                 }
                 matched
             }
-            (_, ValueView::Package(type_name)) => self.type_object_accepts(left, type_name),
+            (_, ValueView::Package(type_name)) => {
+                self.type_object_accepts_resolved(left, type_name)
+            }
             // Backward-compatibility: enum type objects may still arrive as Str values.
             (_, ValueView::Str(type_name))
                 if self.registry().enum_types.contains_key(type_name.as_str()) =>
