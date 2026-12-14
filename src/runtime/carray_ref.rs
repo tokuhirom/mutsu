@@ -248,14 +248,13 @@ impl Interpreter {
         let (addr, keep, child) = if !crate::runtime::types::value_is_defined(&val) {
             (0, Value::NIL, Value::NIL)
         } else if let ValueView::Str(s) = val.view() {
-            let mut bytes = s.as_str().as_bytes().to_vec();
+            let bytes = s.as_str().as_bytes();
             if bytes.contains(&0) {
                 return Err(RuntimeError::new(
                     "Cannot store a Str containing a NUL byte in a CArray",
                 ));
             }
-            bytes.push(0);
-            let block = value_buf::byte_block(bytes);
+            let block = crate::runtime::cstr_repr::nul_terminated_byte_block(bytes);
             let addr = value_buf::byte_block_address(&block).unwrap_or(0);
             (addr, block, val.clone())
         } else {
