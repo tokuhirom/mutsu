@@ -962,7 +962,9 @@ impl Interpreter {
         let ValueView::Int(i) = index.view() else {
             return None;
         };
-        if i < 0 {
+        // A lazy Match is no Array, and viewing it would build the
+        // attribute map it defers (`$/[0]`, `$0`, in every action method).
+        if i < 0 || target.is_lazy_match_value() {
             return None;
         }
         let ValueView::Array(items, kind) = target.view() else {

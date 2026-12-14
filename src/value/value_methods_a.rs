@@ -89,7 +89,11 @@ impl Value {
     // Cost: O(1).
     #[inline]
     pub fn is_iteration_end(&self) -> bool {
-        if let Some(inst) = self.as_instance() {
+        // The sentinel is never a lazy Match, and peeking one as an instance
+        // would build the attribute map it defers.
+        if self.is_lazy_match_value() {
+            false
+        } else if let Some(inst) = self.as_instance() {
             inst.id == crate::value::ITERATION_END_ID
         } else if self.is_container_ref() {
             // A `pull-one` that hands back a bound attribute (`my $this :=

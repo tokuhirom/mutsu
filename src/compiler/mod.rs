@@ -5619,6 +5619,11 @@ impl Compiler {
                     other => other,
                 };
                 match inner {
+                    // `@$0` reads `$/[0]`: no binding is named `$0`, so a
+                    // tag would only send each loop entry on a by-name walk
+                    // of the whole env chain that finds nothing (#18416).
+                    // The capture's element containers alias on their own.
+                    Expr::Var(name) if name.bytes().all(|b| b.is_ascii_digit()) => None,
                     Expr::Var(name) => Some(crate::env::sigiled_scalar_name(name)),
                     Expr::ArrayVar(name) => Some(format!("@{}", name)),
                     _ => None,

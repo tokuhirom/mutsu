@@ -261,6 +261,7 @@ mod vm_frame_row;
 mod vm_instance_method_front;
 mod vm_istype_branch;
 mod vm_lazy_named_args;
+mod vm_list_self_lane;
 mod vm_method_named_args;
 mod vm_multi_light_call;
 pub(crate) mod vm_named_param_bind;

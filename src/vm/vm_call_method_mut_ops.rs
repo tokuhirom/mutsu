@@ -464,6 +464,17 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
+        // `.list` on a lazy Match or a plain List / Array (`vm_list_self_lane`).
+        if let Some(result) = self.try_list_self_lane(
+            name.sym,
+            arity,
+            modifier_idx,
+            quoted,
+            Self::const_str(code, target_name_idx),
+        ) {
+            self.stack.push(result);
+            return Ok(());
+        }
         // `.Str` on a plain Str / Int (`vm_str_coercion_lane`).
         if let Some(result) = self.try_str_coercion_lane(
             name.sym,
