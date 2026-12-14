@@ -105,6 +105,47 @@ impl Interpreter {
         })
     }
 
+    /// The answer for the built-in scalar `left` matched against the type
+    /// object `type_name` that [`Self::remember_scalar_type_match`] stored:
+    /// the smartmatch type lane gives it without running the smartmatch
+    /// protocol, whose generic checks cost ~3k instructions per
+    /// `$str ~~ Positional` ahead of the same memo probe (#17876).
+    // Cost: O(1) expected: one memo probe.
+    pub(crate) fn remembered_scalar_type_match(&self, left: &Value, type_name: Symbol) -> Option<bool> {
+        let kind = Self::builtin_scalar_kind(left)?;
+        self.remembered_type_check(&(kind, type_name, MemoCheck::ScalarSmartmatch))
+    }
+
+    /// After a full smartmatch of the built-in scalar `left` against the type
+    /// object `type_name`, mark its memoized answer as one the type lane may
+    /// give up front, when nothing in the smartmatch protocol answers before
+    /// the type check: the type is not a class or role the program registered
+    /// (whose type object may carry a user `ACCEPTS`, #17594). The memo
+    /// admits no subset, enum or native type in the first place. A registry
+    /// write (an `augment`, a new class) drops the mark with the memo.
+    // Cost: O(1) expected: one memo probe and two registry probes.
+    pub(crate) fn remember_scalar_type_match(&mut self, left: &Value, type_name: Symbol) {
+        let Some(kind) = Self::builtin_scalar_kind(left) else {
+            return;
+        };
+        let Some(hit) = self.remembered_type_check(&(kind, type_name, MemoCheck::ScalarAccepts))
+        else {
+            return;
+        };
+        {
+            let registry = self.registry();
+            let ty = type_name.as_str();
+            if registry.classes.contains_key(ty) || registry.roles.contains_key(ty) {
+                return;
+            }
+        }
+        // `remembered_type_check` answered, so the memo is this generation's.
+        self.caches
+            .instance_type_accepts
+            .1
+            .insert((kind, type_name, MemoCheck::ScalarSmartmatch), hit);
+    }
+
     /// The memo's answer for `key` under the current registry generation.
     // Cost: O(1) expected.
     pub(crate) fn remembered_type_check(&self, key: &(Symbol, Symbol, MemoCheck)) -> Option<bool> {

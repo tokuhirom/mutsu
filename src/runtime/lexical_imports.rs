@@ -1177,6 +1177,48 @@ impl Interpreter {
             if data.env.get_sym(crate::symbol::wk::multi_dispatch_builtin_fallback()).is_some())
     }
 
+    /// Whether one of the import sets `chain` binds the bare word `name`:
+    /// as a term a `sub EXPORT` hook bound
+    /// ([`Self::lexical_import_hook_term`]) or as a routine
+    /// ([`Self::lexical_import_binding`]). One read of the tables for both
+    /// questions: the smartmatch type lane asks it on every `$v ~~ T` under a
+    /// block or unit `use` (#17876).
+    ///
+    /// The second half says whether the answer reads only the tables: a
+    /// hook-bound term the running frame hides (`frame_hides_unit_name`) is a
+    /// miss here that another frame may not see as one.
+    // Cost: O(c) hash probes, c = enclosing `use`-blocks (usually 1).
+    pub(crate) fn lexical_import_binds_bare_word(
+        &self,
+        chain: &[Symbol],
+        name: Symbol,
+    ) -> (bool, bool) {
+        let (hook_hit, routine_hit) = {
+            let tables = self.module.lexical_imports.read();
+            let hook_hit = (!tables.hook_values.is_empty()).then(|| {
+                let key = crate::runtime::term_names::term_key_sym(name);
+                chain
+                    .iter()
+                    .any(|id| tables.hook_values.get(id).is_some_and(|v| v.contains_key(&key)))
+                    .then_some(key)
+            });
+            let routine_hit = chain
+                .iter()
+                .any(|id| tables.sets.get(id).is_some_and(|set| set.contains_key(&name)));
+            (hook_hit.flatten(), routine_hit)
+        };
+        if let Some(key) = hook_hit {
+            if !self.env.frame_hides_unit_name(key) {
+                return (true, true);
+            }
+            return (routine_hit, false);
+        }
+        let routine_bound = routine_hit
+            && !(self.module.builtin_op_fallback_depth > 0 && name.with_str(|n| n.contains(":<")));
+        // The operator fallback depth is a run-time state too.
+        (routine_bound, !routine_hit)
+    }
+
     /// The routine `name` is bound to in the first of the import sets
     /// `chain` (innermost first) that binds it.
     // Cost: O(c), c = enclosing `use`-blocks (usually 1).
