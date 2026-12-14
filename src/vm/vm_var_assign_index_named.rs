@@ -6521,7 +6521,9 @@ impl Interpreter {
                                 // (a write through it may replace the slot).
                                 arr.elem_slot_raw(i)
                                     .map(|slot| slot as *mut Value)
-                                    .ok_or_else(|| RuntimeError::new("index past the autovivified end"))
+                                    .ok_or_else(|| {
+                                        RuntimeError::new("index past the autovivified end")
+                                    })
                             } else {
                                 Ok(current)
                             }
@@ -6605,8 +6607,10 @@ impl Interpreter {
                                     );
                                     // The descent's next level is this slot.
                                     arr.elem_slot_raw(i)
-                                    .map(|slot| slot as *mut Value)
-                                    .ok_or_else(|| RuntimeError::new("index past the autovivified end"))
+                                        .map(|slot| slot as *mut Value)
+                                        .ok_or_else(|| {
+                                            RuntimeError::new("index past the autovivified end")
+                                        })
                                 } else {
                                     Ok(current)
                                 }
