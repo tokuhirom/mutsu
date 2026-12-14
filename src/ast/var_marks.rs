@@ -180,6 +180,40 @@ pub(crate) fn with_term_mark(mut decl: super::Stmt, term: TermMark) -> super::St
     decl
 }
 
+/// `binding`, a pointy `given`/`with` parameter's binding, with its
+/// declaration marked [`VarMarks::restore_pointy_given_topic`]: the compiler
+/// restores the enclosing `$_` right after it (`given 5 -> $x { $_ }` sees
+/// the outer topic). A binding that is not a statement sequence is wrapped in
+/// one, so the mark is always on a member of a sequence that
+/// [`restores_pointy_given_topic`] reads.
+// Cost: O(n), n = statements of the binding.
+pub(crate) fn with_restore_pointy_given_topic(mut binding: super::Stmt) -> super::Stmt {
+    if binding.sequence_mut().is_none() {
+        binding = super::Stmt::SyntheticBlock(vec![binding]);
+    }
+    if let Some(super::Stmt::VarDecl { marks, .. }) = binding
+        .sequence_mut()
+        .into_iter()
+        .flatten()
+        .rev()
+        .find(|stmt| matches!(stmt, super::Stmt::VarDecl { .. }))
+    {
+        marks.restore_pointy_given_topic = true;
+    }
+    binding
+}
+
+/// Whether `stmt` is a binding built by [`with_restore_pointy_given_topic`].
+// Cost: O(n), n = statements of the sequence.
+pub(crate) fn restores_pointy_given_topic(stmt: &super::Stmt) -> bool {
+    match stmt {
+        super::sequence!(stmts) => stmts.iter().any(|stmt| {
+            matches!(stmt, super::Stmt::VarDecl { marks, .. } if marks.restore_pointy_given_topic)
+        }),
+        _ => false,
+    }
+}
+
 /// The bind group of `stmts` ([`super::Stmt::BindGroup`]), which holds a
 /// declaration marked [`VarMarks::bound`] (built with [`with_bound_mark`]) and
 /// the statements that go with it. The one producer of the variant.

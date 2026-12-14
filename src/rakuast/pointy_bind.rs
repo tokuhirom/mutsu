@@ -15,31 +15,14 @@ use crate::symbol::Symbol;
 /// written back. The declaration reads its value through `Expr::GivenPointyTopic`,
 /// independently of dynamic `$_`.
 pub(crate) fn pointy_topic_bind(pd: &ParamDef) -> Stmt {
-    let mut binding = pointy_topic_bind_inner(pd);
+    let binding = pointy_topic_bind_inner(pd);
     // A pointy `given`/`with` parameter reads the new topic exactly once, when
     // its synthetic declaration initializes. After that binding, the block's
     // `$_` continues to refer to the enclosing topic. Mark the declaration so
     // the compiler emits the matching `ExitPointyTopic` immediately after it, inside
     // any `BlockLocalScope` that wraps the body.
     if pd.name != "_" {
-        if !matches!(
-            binding,
-            Stmt::SyntheticBlock(_) | Stmt::BindGroup(_) | Stmt::TermDeclGroup(_)
-        ) {
-            binding = Stmt::SyntheticBlock(vec![binding]);
-        }
-        let (Stmt::SyntheticBlock(stmts) | Stmt::BindGroup(stmts) | Stmt::TermDeclGroup(stmts)) =
-            &mut binding
-        else {
-            unreachable!()
-        };
-        if let Some(Stmt::VarDecl { marks, .. }) = stmts
-            .iter_mut()
-            .rev()
-            .find(|stmt| matches!(stmt, Stmt::VarDecl { .. }))
-        {
-            marks.restore_pointy_given_topic = true;
-        }
+        return crate::ast::var_marks::with_restore_pointy_given_topic(binding);
     }
     binding
 }
