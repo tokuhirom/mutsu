@@ -327,6 +327,10 @@ pub(crate) struct TrChunk {
     /// registry write generation (`Interpreter::trir_scalar_row_lane`). Not
     /// encoded: a decoded or cloned chunk starts cold.
     pub(crate) method_sites: crate::value::MethodSiteCaches,
+    /// The resolved return type of the last call, when
+    /// [`TrReturnCheck::cached_package`] is set (ADR-21102 §2.5). Not
+    /// serialized: a decoded chunk starts cold.
+    pub(crate) return_cache: crate::opcode::ReturnSpecCache,
 }
 
 /// A capture-free closure literal of a TRIR body (ADR-20992 B.6).
@@ -369,6 +373,11 @@ pub(crate) struct TrReturnCheck {
     pub(crate) fast: Option<crate::opcode::FastParamCheck>,
     /// The definiteness smiley, when `fast` classified the base.
     pub(crate) smiley: Option<crate::opcode::TypeSmiley>,
+    /// The routine's declaring package when the spec is one the tag check
+    /// cannot classify and whose resolution needs no env: the check then
+    /// resolves it through [`TrChunk::return_cache`] under this package
+    /// (ADR-21102 §2.5).
+    pub(crate) cached_package: Option<Symbol>,
 }
 
 /// The next chunk identity. Wrapping is unreachable in practice (a program

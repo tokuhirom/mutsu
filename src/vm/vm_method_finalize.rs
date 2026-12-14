@@ -175,8 +175,28 @@ impl Interpreter {
                 None,
             );
         }
+        self.resolve_return_spec_through(
+            &cf.return_spec_cache,
+            (def_package, def_package_sym),
+            spec,
+        )
+    }
+
+    /// [`Self::resolve_return_spec_in`] through the one-entry `cache` of a
+    /// routine whose spec names nothing an activation binds (ADR-21102
+    /// §2.2): a hit in the same registry generation and declaring package
+    /// answers from the entry, a miss resolves and refills it. Shared by the
+    /// compiled routine's cache and a TRIR chunk's.
+    // Cost: O(|spec|) and one lock on a hit; else as
+    // `resolve_return_spec_in` plus the memo key's scope reads.
+    pub(crate) fn resolve_return_spec_through(
+        &mut self,
+        cache: &crate::opcode::ReturnSpecCache,
+        (def_package, def_package_sym): (&str, Symbol),
+        spec: &str,
+    ) -> RoutineReturnSpec {
         let generation = self.registry_write_generation();
-        if let Some(entry) = cf.return_spec_cache.get(generation, def_package_sym, spec) {
+        if let Some(entry) = cache.get(generation, def_package_sym, spec) {
             // A resolution rule the cache does not know about shows up here
             // in a debug build instead of silently diverging.
             debug_assert_eq!(
@@ -196,7 +216,7 @@ impl Interpreter {
         // Resolution or the key's admission may have written the registry:
         // the entry is only good for the generation it was computed in.
         if self.registry_write_generation() == generation {
-            cf.return_spec_cache.set(crate::opcode::ReturnSpecEntry {
+            cache.set(crate::opcode::ReturnSpecEntry {
                 generation,
                 def_package: def_package_sym,
                 spec: spec.into(),

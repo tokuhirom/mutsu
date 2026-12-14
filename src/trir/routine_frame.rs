@@ -123,12 +123,29 @@ impl Interpreter {
             // light call path's `light_finish_return` does: Nil, a Failure
             // and a type object of the type pass, a mismatch is
             // `X::TypeCheck::Return`.
-            Ok(TrOutcome::Value(v)) => {
-                if let Some(check) = &chunk.return_check {
-                    self.light_check_return_type(&check.spec, check.fast, check.smiley, &v)?;
+            Ok(TrOutcome::Value(v)) => match &chunk.return_check {
+                // A type the tag check cannot classify, whose resolution
+                // needs no env (`Compiler::return_spec_env_free`): resolved
+                // through the chunk's cache and finished as the full call
+                // path finishes a natural completion (ADR-21102 §2.5).
+                Some(check) if let Some(pkg) = check.cached_package => {
+                    let resolved = self.resolve_return_spec_through(
+                        &chunk.return_cache,
+                        (pkg.as_str(), pkg),
+                        &check.spec,
+                    );
+                    let (spec, memo, definite) = &resolved;
+                    let fetched = self.fetch_checked_proxy_return(v, false)?;
+                    let checked =
+                        self.finalize_return_resolved(Ok(fetched), spec, *memo, *definite)?;
+                    Ok(TrOutcome::Value(checked))
                 }
-                Ok(TrOutcome::Value(v))
-            }
+                Some(check) => {
+                    self.light_check_return_type(&check.spec, check.fast, check.smiley, &v)?;
+                    Ok(TrOutcome::Value(v))
+                }
+                None => Ok(TrOutcome::Value(v)),
+            },
             other => other,
         }
     }

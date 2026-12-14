@@ -3543,6 +3543,26 @@ impl Compiler {
         })
     }
 
+    /// Whether resolving return spec `spec` reads nothing but the declaring
+    /// package and the registry: it is capture-free
+    /// ([`Self::return_spec_capture_free`]) and names no lexical type, whose
+    /// storage name only the declaring scope's env maps (ADR-0047). A TRIR
+    /// routine checks such a spec after its body without the callee's env
+    /// (ADR-21102 §2.5).
+    // Cost: O(n·s), n = names in the spec, s = scopes in the enclosing chain.
+    pub(super) fn return_spec_env_free(&self, spec: &str) -> bool {
+        self.return_spec_capture_free(spec)
+            && spec
+                .split(['[', ']', ','])
+                .map(|name| crate::type_smiley::strip_type_smiley(name.trim()))
+                .filter(|name| !name.is_empty())
+                .all(|name| {
+                    let head = name.split("::").next().unwrap_or(name);
+                    !self.lexical_types_in_scope.contains(name)
+                        && !self.lexical_types_in_scope.contains(head)
+                })
+    }
+
     /// Whether the bare `name` is bound by no scope around this code to
     /// anything but a lexical type (a helper of
     /// [`Self::return_spec_capture_free`]).
