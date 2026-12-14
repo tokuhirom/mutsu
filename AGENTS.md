@@ -182,7 +182,7 @@ work, so free space with the `reclaim-disk` skill and continue.
 - `make lint` runs the six lint configurations CI gates on: default clippy, clippy with `jit` off,
   clippy of the library with no features, clippy for wasm32, clippy with the `alloc-stats`
   measurement feature, and rustdoc with
-  `-D warnings`. The lefthook pre-commit hook runs
+  `-D warnings` (CI runs those last two on `main` only, not on pull requests). The lefthook pre-commit hook runs
   `cargo fmt` and the *default* clippy only, so **a green hook is not a green CI**: rustdoc alone
   checks intra-doc links (resolved against the enclosing *module* — inside `impl Compiler` write
   ``[`Compiler::method`]``), and a type whose shape differs per feature can make any file lint

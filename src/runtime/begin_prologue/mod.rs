@@ -881,22 +881,12 @@ fn is_begin_time_stmt(stmt: &Stmt) -> bool {
         | Stmt::EnumDecl { .. }
         | Stmt::SubsetDecl { .. }
         | Stmt::AugmentClass { .. } => true,
-        // An exported type declaration (`class C is export { }`) arrives as the
-        // declaration followed by its `__MUTSU_EXPORT_TYPE__` marker; the pair is
-        // one declaration. A versioned/authored one (`class C:ver<1>`) is
-        // preceded by its `__MUTSU_SET_META__` call, so a BEGIN block sees the
-        // class just as it does an unversioned one.
-        Stmt::SyntheticBlock(inner) => {
-            !inner.is_empty()
-                && inner.iter().all(|s| {
-                    is_begin_time_stmt(s)
-                        || matches!(s, Stmt::Expr(Expr::Call { name, .. })
-                        if matches!(
-                            name.resolve().as_str(),
-                            "__MUTSU_EXPORT_TYPE__" | "__MUTSU_SET_META__"
-                        ))
-                })
-                && inner.iter().any(is_begin_time_stmt)
+        // A package-like declaration with a header (`class C is export { }`,
+        // `class C:ver<1> { }`) is the declaration wrapped in its meta setters
+        // and export registration, so a BEGIN block sees the class just as it
+        // does a bare one.
+        Stmt::PackageHeaderGroup(_) => {
+            crate::ast::package_header::declaration(stmt).is_some_and(is_begin_time_stmt)
         }
         _ => false,
     }

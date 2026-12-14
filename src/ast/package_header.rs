@@ -2,7 +2,7 @@
 //! `:auth<me>` / `:api<1>` adverbs of its name and its `is export`.
 //!
 //! A `class`, `grammar`, `module` or `package` that carries either parses to a
-//! [`Stmt::SyntheticBlock`] of the meta setters before the declaration and
+//! [`Stmt::PackageHeaderGroup`] of the meta setters before the declaration and
 //! the `__MUTSU_EXPORT_TYPE__` registration after it; with neither it is the
 //! bare declaration. Rakudo has neither statement: the adverbs are colonpairs
 //! of the declaration's `name` and the export a `Trait::Is`. [`wrap`] is the
@@ -42,7 +42,7 @@ pub(crate) fn wrap(declaration: Stmt, name: &str, header: Header) -> Stmt {
     if let Some(tags) = header.export_tags {
         stmts.push(export_registration(name, &tags));
     }
-    Stmt::SyntheticBlock(stmts)
+    Stmt::PackageHeaderGroup(stmts)
 }
 
 /// The `__MUTSU_SET_META__(type, key, value)` statement of one adverb.
@@ -86,7 +86,7 @@ fn is_declaration(stmt: &Stmt) -> bool {
 // Cost: O(p), p = statements in the wrapper.
 pub(crate) fn declaration(stmt: &Stmt) -> Option<&Stmt> {
     match stmt {
-        Stmt::SyntheticBlock(parts) => parts.iter().find(|part| is_declaration(part)),
+        Stmt::PackageHeaderGroup(parts) => parts.iter().find(|part| is_declaration(part)),
         Stmt::Ast(node) => node.inner_stmt().filter(|inner| is_declaration(inner)),
         other => is_declaration(other).then_some(other),
     }
@@ -97,7 +97,7 @@ pub(crate) fn declaration(stmt: &Stmt) -> Option<&Stmt> {
 // Cost: O(p), p = statements in the wrapper.
 pub(crate) fn declaration_mut(stmt: &mut Stmt) -> Option<&mut Stmt> {
     match stmt {
-        Stmt::SyntheticBlock(parts) => parts.iter_mut().find(|part| is_declaration(part)),
+        Stmt::PackageHeaderGroup(parts) => parts.iter_mut().find(|part| is_declaration(part)),
         Stmt::Ast(node) => node.inner_stmt_mut().filter(|inner| is_declaration(inner)),
         other => is_declaration(other).then_some(other),
     }
@@ -107,7 +107,7 @@ pub(crate) fn declaration_mut(stmt: &mut Stmt) -> Option<&mut Stmt> {
 /// parser's wrapping of a package-like declaration.
 // Cost: O(n), n = size of the adverb values (they are cloned).
 pub(crate) fn unwrap(stmt: &Stmt) -> Option<(&Stmt, Header)> {
-    let Stmt::SyntheticBlock(parts) = stmt else {
+    let Stmt::PackageHeaderGroup(parts) = stmt else {
         return None;
     };
     let at = parts.iter().position(is_declaration)?;

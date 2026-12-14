@@ -799,8 +799,10 @@ pub(crate) struct Registry {
     /// own composition.
     pub(crate) composed_role_bodies: CowTable<HashSet<String>>,
     /// `decl_id`s of nested class declarations whose compile-time shell has
-    /// already dispatched the declaration's `trait_mod:<is>` traits (#12708);
-    /// the in-place registration of the same declaration must not repeat them.
+    /// already dispatched the declaration's `trait_mod:<is>` traits (#12708),
+    /// and of role declarations whose shell or an earlier in-place
+    /// registration has (#22078); the in-place registration of the same
+    /// declaration must not repeat them.
     pub(crate) nested_shell_traits_applied: CowTable<HashSet<u64>>,
     /// `(class, attribute)` pairs whose traits a nested declaration's
     /// compile-time shell ran (#21944), with what those traits left for the
