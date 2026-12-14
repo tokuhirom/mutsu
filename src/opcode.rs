@@ -17118,14 +17118,23 @@ impl CompiledFunction {
         // Gated on the memoized flag rather than resolving the symbol to a
         // `&str` and `strip_prefix`-ing it: this runs for every key of the
         // return merge, and almost none of them are metadata keys.
-        if sym.flags() & crate::symbol::flags::SHADOW_META == 0 {
+        // A callee's own `is default` / `is dynamic` record
+        // (`__mutsu_var_default::<local>`, `__mutsu_var_dynamic::<local>`) is
+        // its declaration's, too: merged back, a sub's `my $x` shadow mark
+        // would erase the caller's `$x is dynamic` (#22155).
+        let f = sym.flags();
+        if f & (crate::symbol::flags::SHADOW_META | crate::symbol::flags::DECL_META) == 0 {
             return false;
         }
         // `shadow_meta_subject` memoizes the unwrapping: resolving the symbol,
         // re-scanning the prefix and re-interning the suffix (a string hash)
         // ran per metadata key per named call.
-        sym.shadow_meta_subject()
-            .is_some_and(|base| self.is_callee_local_sym_direct(base))
+        let subject = if f & crate::symbol::flags::SHADOW_META != 0 {
+            sym.shadow_meta_subject()
+        } else {
+            sym.decl_meta_subject()
+        };
+        subject.is_some_and(|base| self.is_callee_local_sym_direct(base))
     }
 
     /// [`Self::is_callee_local_sym`] without the `__mutsu_type::` metadata-key

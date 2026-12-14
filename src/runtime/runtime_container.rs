@@ -717,6 +717,7 @@ impl Interpreter {
     #[inline]
     pub(crate) fn var_dynamic_flags_is_empty(&self) -> bool {
         self.lexicals.var_dynamic_flags.is_empty()
+            && !crate::runtime::var_dynamic_scope::plain_var_dynamic_possible()
     }
 
     pub(crate) fn is_var_dynamic(&self, name: &str) -> bool {
@@ -726,6 +727,11 @@ impl Interpreter {
         // CALLER::), so report them as dynamic even without an explicit flag.
         if matches!(bare, "_" | "/" | "!") {
             return true;
+        }
+        if !bare.starts_with('*') {
+            // A plain lexical: the mark of the declaration the env resolves
+            // the name to (#22155).
+            return crate::runtime::var_dynamic_scope::env_declares_plain_dynamic(&self.env, bare);
         }
         if self
             .lexicals
