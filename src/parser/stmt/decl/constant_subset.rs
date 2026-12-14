@@ -207,6 +207,17 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         // read from the colon pairs as written, before a parse-time run puts
         // their value in the expression's place.
         let tag_keys = colon_pair_keys(&expr);
+        // `constant @l = <a b>`: the words an enum body naming the constant
+        // reads at parse time (#22121).
+        if !anonymous
+            && matches!(
+                constant,
+                crate::ast::ConstantSigil::Term | crate::ast::ConstantSigil::Array
+            )
+            && let Some(words) = super::enum_decl::static_list_words(&expr)
+        {
+            super::super::simple::register_static_list_constant(&name, words);
+        }
         // An operator's code reference, which a precedence trait naming the
         // constant reads without a run (#21549).
         if constant == crate::ast::ConstantSigil::Term

@@ -130,6 +130,34 @@ pub(crate) fn lookup_export_tag_constant(name: &str) -> Option<Vec<String>> {
     })
 }
 
+/// Register a constant whose initializer is a static word list, keyed by the
+/// name an enum body spells it with (see `LexicalScope::static_list_constants`).
+/// Registered in the outermost scope, as the enum value names it feeds are
+/// (`register_user_enum_value`): the unit's undeclared-name check reads an
+/// enum's names after the parse, when only that scope is left.
+// Cost: O(|name| + w), w = the words.
+pub(crate) fn register_static_list_constant(name: &str, words: Vec<String>) {
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().first_mut() {
+            current
+                .static_list_constants
+                .insert(name.to_string(), words);
+        }
+    });
+}
+
+/// The words of a static-list constant in scope (see
+/// [`register_static_list_constant`]).
+// Cost: O(s + w), s = enclosing scopes, w = the words.
+pub(crate) fn lookup_static_list_constant(name: &str) -> Option<Vec<String>> {
+    SCOPES.with(|s| {
+        s.borrow()
+            .iter()
+            .rev()
+            .find_map(|scope| scope.static_list_constants.get(name).cloned())
+    })
+}
+
 /// Check if a name was declared as a test assertion sub in any enclosing scope.
 pub(crate) fn is_user_test_assertion_sub(name: &str) -> bool {
     SCOPES.with(|s| {
