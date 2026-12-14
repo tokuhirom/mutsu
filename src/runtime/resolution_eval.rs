@@ -1249,6 +1249,7 @@ impl Interpreter {
                 crate::opcode::OpCode::GetGlobal(idx)
                 | crate::opcode::OpCode::GetLexFree { name_idx: idx, .. }
                 | crate::opcode::OpCode::SetGlobal(idx)
+                | crate::opcode::OpCode::SetUpvalue { name_idx: idx, .. }
                 | crate::opcode::OpCode::GetArrayVar(idx)
                 | crate::opcode::OpCode::GetHashVar(idx)
                 | crate::opcode::OpCode::CheckReadOnly(idx)

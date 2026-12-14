@@ -298,6 +298,7 @@ mod vm_cond_loop_take_resume;
 mod vm_control_ops;
 mod vm_core_helpers;
 mod vm_data_io_ops;
+mod vm_set_upvalue;
 pub(crate) use vm_data_io_ops::OutputKind;
 mod vm_array_share_mark;
 mod vm_attr_share;

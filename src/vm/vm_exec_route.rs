@@ -45,6 +45,7 @@ impl Interpreter {
             | OpCode::SetCallTemp(..)
             | OpCode::SetGlobal(..)
             | OpCode::SetGlobalRaw { .. }
+            | OpCode::SetUpvalue { .. }
             | OpCode::VarHasContainer(..) => self.exec_ops_group_02(code, ip, compiled_fns),
             OpCode::Add
             | OpCode::BoolBitNeg
