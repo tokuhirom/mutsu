@@ -101,13 +101,21 @@ impl Interpreter {
     }
 
     /// Whether every trait of `decl` that dispatches to a `trait_mod:<...>`
-    /// handler has one in scope now. `does` and CORE's own `is box_target`
-    /// dispatch nothing.
+    /// handler has one in scope now, with a constant argument if any. `does`
+    /// and CORE's own `is box_target` dispatch nothing.
     // Cost: O(t) handler lookups, t = the attribute's traits.
     fn attribute_traits_have_handlers(&mut self, decl: &crate::opcode::CompiledAttrDecl) -> bool {
-        decl.unknown_traits.iter().all(|(kind, trait_name, _)| {
+        decl.unknown_traits.iter().all(|(kind, trait_name, arg)| {
             if kind == "does" || (kind == "is" && trait_name == "box_target") {
                 return true;
+            }
+            // An argument expression is evaluated where the trait runs. The
+            // shell runs before the enclosing code (and the class body) has
+            // installed its routines and variables, so `is entry(:&coerce)`
+            // would capture Nil there (PDF::COS::Tie, #22198): only a
+            // constant argument is safe to evaluate in the shell.
+            if arg.as_ref().is_some_and(|arg| arg.literal().is_none()) {
+                return false;
             }
             let trait_mod_name = format!("trait_mod:<{kind}>");
             !self.trait_handler_packages(&trait_mod_name).is_empty()
