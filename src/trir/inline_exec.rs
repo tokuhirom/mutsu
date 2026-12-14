@@ -170,6 +170,9 @@ impl Interpreter {
             outer_base,
             saved_pkg,
         });
+        // The callee's entry records the call site's line, as a `CallTr`'s
+        // does (#22111).
+        self.trir_adopt_call_line(r.line);
         self.trir_defer_routine(&r.link.chunk);
         if !super::lazy_frames::lazy_frames_enabled() {
             self.trir_observe();

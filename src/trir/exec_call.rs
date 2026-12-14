@@ -28,7 +28,7 @@ impl Interpreter {
     /// (`TrInnerCall::line`); a site with none leaves it as it is.
     // Cost: O(1).
     #[inline(always)]
-    fn trir_adopt_call_line(&mut self, line: u32) {
+    pub(super) fn trir_adopt_call_line(&mut self, line: u32) {
         if line != 0 {
             self.cur_source_line = i64::from(line);
         }

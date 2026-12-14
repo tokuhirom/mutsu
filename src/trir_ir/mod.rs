@@ -353,6 +353,10 @@ pub(crate) struct TrInlineRegion {
     pub(crate) link: TrLink,
     /// The callee's name, for the wrapper check.
     pub(crate) name: Symbol,
+    /// The call site's source line (`TrInnerCall::line`), adopted on entry
+    /// as a `CallTr` adopts its own: the callee's deferred routine-stack
+    /// entry records it as its call site (#22111). 0 when unknown.
+    pub(crate) line: u32,
 }
 
 /// A TRIR routine's declared return type and its precomputed check plan.
