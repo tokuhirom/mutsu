@@ -382,14 +382,22 @@ impl Compiler {
     // after the block; raku drops them with the block's lexical scope.
     // Cost: O(1).
     pub(crate) fn is_required_operator(symbol: &str) -> bool {
-        symbol.strip_prefix('&').is_some_and(Self::is_operator_routine_name)
+        symbol
+            .strip_prefix('&')
+            .is_some_and(Self::is_operator_routine_name)
     }
 
     /// Whether the routine name `name` (no sigil) is an operator's.
     pub(crate) fn is_operator_routine_name(name: &str) -> bool {
-        ["infix:", "prefix:", "postfix:", "circumfix:", "postcircumfix:"]
-            .iter()
-            .any(|category| name.starts_with(category))
+        [
+            "infix:",
+            "prefix:",
+            "postfix:",
+            "circumfix:",
+            "postcircumfix:",
+        ]
+        .iter()
+        .any(|category| name.starts_with(category))
     }
 
     /// The statement form `try require M <&f>` (also inside an expression,
