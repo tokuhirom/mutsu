@@ -174,10 +174,31 @@ impl Compiler {
                 ]));
             }
         }
+        // A keyed read (`MY::<$x>`) needs only the key's entry, when the pad
+        // has one; otherwise every entry, as the plain stash.
+        let mut keyed_read = false;
+        if let Some(key) = self.lexical_stash_key_filter.as_deref() {
+            let keyed: Vec<Value> = entries
+                .iter()
+                .filter(|entry| match entry.view() {
+                    crate::value::ValueView::Array(parts, _) => parts.items().first().is_some_and(|display| {
+                        matches!(display.view(), crate::value::ValueView::Str(d) if d.as_str() == key)
+                    }),
+                    _ => false,
+                })
+                .cloned()
+                .collect();
+            if !keyed.is_empty() {
+                entries = keyed;
+                keyed_read = true;
+            }
+        }
         let spec_idx = self.code.add_constant(Value::array(entries));
         // `LEXICAL::` is every lexical visible from the frame, so its routines
         // are all the visible ones; only `MY::` is narrowed to the frame's own.
-        let routines = if is_lexical {
+        let routines = if keyed_read {
+            crate::opcode::LexicalStashRoutines::Keyed
+        } else if is_lexical {
             crate::opcode::LexicalStashRoutines::All
         } else {
             self.lexical_stash_routines(target_index)
