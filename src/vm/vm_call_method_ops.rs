@@ -918,9 +918,7 @@ impl Interpreter {
         }
         // Fast path: 0-arg attribute accessor on Instance (e.g. $obj.x). This is
         // a pure read that touches no env, so it runs safely under a scoped
-        // overlay env (the common `$.attr` read inside a scoped method body) --
-        // hence the `flatten_scoped_env` below is placed *after* it, so an
-        // accessor read does not collapse the caller's scoped overlay.
+        // overlay env (the common `$.attr` read inside a scoped method body).
         if let Some(val) = self.try_fast_accessor_read(
             &target,
             method_sym,
