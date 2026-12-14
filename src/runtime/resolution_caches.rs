@@ -848,6 +848,15 @@ pub(crate) struct ResolutionCaches {
     /// The compiled callable a method `nextcallee` hands out, before its
     /// deferral chain is attached (`nextcallee_chain`). Built once.
     pub(crate) nextcallee_chain_template: Option<Value>,
+    /// The method candidate behind each callable `nextcallee` handed out,
+    /// by (its compiled body's address, its owner), so calling the callable
+    /// can enter the candidate's planned frame (ADR-12875 D4). Valid for
+    /// the registry write generation in
+    /// [`Self::nextcallee_candidates_generation`]; each entry holds the
+    /// declaration, so the address is not reused while it lives.
+    pub(crate) nextcallee_candidates:
+        rustc_hash::FxHashMap<(usize, Symbol), Arc<super::MethodDef>>,
+    pub(crate) nextcallee_candidates_generation: u64,
     /// The default-parameterization pun a method call on a role type object
     /// re-dispatches to, per `(role, method)`, with the registry write
     /// generation it was recorded under (`vm_role_default_pun.rs`).

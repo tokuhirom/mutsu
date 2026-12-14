@@ -2112,9 +2112,10 @@ impl Interpreter {
     fn nextcallee_method_callable(
         &mut self,
         owner: Symbol,
-        def: &MethodDef,
+        def: &std::sync::Arc<MethodDef>,
         method_name: &str,
     ) -> Value {
+        self.note_nextcallee_candidate(owner, def);
         // Shared per candidate, so the value call compiles the body once
         // rather than on every `nextcallee` (#12875).
         let (params, callable_param_defs) = self.nextcallee_method_signature(owner, def);
