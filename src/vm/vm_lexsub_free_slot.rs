@@ -121,6 +121,7 @@ impl Interpreter {
     /// runs in between.
     // Cost: as `lex_free_slot_served`; on an empty slot also as
     // `lex_free_first_fill`.
+    #[cfg(feature = "jit")]
     pub(super) fn lex_free_prefill(
         &mut self,
         code: &CompiledCode,
