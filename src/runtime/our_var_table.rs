@@ -58,6 +58,12 @@ pub(crate) struct OurVarTable {
     /// variables, so a routine it calls would not find these; the gather
     /// creation copies them in (`exec_make_gather_op`).
     global_names: Arc<FxHashSet<Symbol>>,
+    /// The `global_names` a `gather` creation hands over: all but the
+    /// sigil-less terms (`\C`, an `our constant`). A routine reads a term
+    /// through the constant tables, never through the env, so copying a
+    /// program's constants into every gather's env made each `gather`
+    /// evaluation O(constants declared) (#9170).
+    gather_handover_names: Arc<FxHashSet<Symbol>>,
     /// The keys (`Pkg::answer`) that hold a sigil-less `our constant`. The
     /// store spells such a key like a scalar's, so this is the only record
     /// that `answer` is a term and not `$answer` (#11877).
@@ -127,6 +133,12 @@ impl OurVarTable {
         &self.global_names
     }
 
+    /// The file-scope `our` variables a `gather` creation hands over to its
+    /// body's env (`exec_make_gather_op`): `global_names` without the terms.
+    pub(crate) fn gather_handover_names(&self) -> &FxHashSet<Symbol> {
+        &self.gather_handover_names
+    }
+
     /// Whether a routine was bound into the setting's stash under `name`.
     // Cost: O(1).
     #[inline]
@@ -158,6 +170,9 @@ impl OurVarTable {
             && !self.global_names.contains(&key_sym)
         {
             Arc::make_mut(&mut self.global_names).insert(key_sym);
+            if !key.starts_with('\\') {
+                Arc::make_mut(&mut self.gather_handover_names).insert(key_sym);
+            }
         }
         if let Some(bare) = key.strip_prefix("&CORE::")
             && !bare.is_empty()
