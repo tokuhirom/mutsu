@@ -1681,7 +1681,9 @@ impl Symbol {
     #[inline(never)]
     fn compute_and_store_decl_meta_subject(self, idx: usize) -> Option<Symbol> {
         let text = self.as_str();
-        let rest = DECL_META_PREFIXES.iter().find_map(|p| text.strip_prefix(p))?;
+        let rest = DECL_META_PREFIXES
+            .iter()
+            .find_map(|p| text.strip_prefix(p))?;
         let subject = Symbol::intern(rest);
         store_subject(idx, subject);
         Some(subject)

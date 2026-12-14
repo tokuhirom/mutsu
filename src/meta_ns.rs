@@ -614,7 +614,10 @@ mod tests {
             [MetaNs::VarDefault.prefix(), MetaNs::VarDynamic.prefix()]
         );
         let key = MetaNs::VarDynamic.key(Symbol::intern("decl_meta_probe"));
-        assert_eq!(key.decl_meta_subject(), Some(Symbol::intern("decl_meta_probe")));
+        assert_eq!(
+            key.decl_meta_subject(),
+            Some(Symbol::intern("decl_meta_probe"))
+        );
         assert_eq!(key.shadow_meta_subject(), None);
     }
 
