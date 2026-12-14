@@ -48,10 +48,11 @@ impl CompiledCode {
             }
             _ => false,
         });
-        let reads = self.constants.iter().any(|c| match c.view() {
-            ValueView::Str(s) => names_routine_state(s.as_str()),
-            _ => false,
-        });
+        let reads = !self.reads_no_names()
+            && self.constants.iter().any(|c| match c.view() {
+                ValueView::Str(s) => names_routine_state(s.as_str()),
+                _ => false,
+            });
         // A block nested in this one shares this one's `$/` and `$!`, so its
         // use is this chunk's too (a nested routine owns its own).
         let nested = self
@@ -59,5 +60,64 @@ impl CompiledCode {
             .iter()
             .any(|c| c.uses_routine_state && !c.is_routine);
         (sets || reads || nested, sets)
+    }
+
+    /// Whether no op of this chunk reads a variable by name: every op is a
+    /// constant, slot, operator, jump or method-call op that names nothing
+    /// but a method, and no local slot is a routine-owned variable. Then a
+    /// string constant spelled like one (the literal `"0"` in `$!text ne
+    /// "0"`) is only a value, and the constant-pool scan does not apply.
+    // Cost: O(ops + locals).
+    fn reads_no_names(&self) -> bool {
+        self.locals.iter().all(|name| !names_routine_state(name.as_str()))
+            && self.ops.iter().all(|op| match op {
+                OpCode::LoadConst(_)
+                | OpCode::LoadNil
+                | OpCode::LoadTrue
+                | OpCode::LoadFalse
+                | OpCode::GetLocal(_)
+                | OpCode::Add
+                | OpCode::Sub
+                | OpCode::Mul
+                | OpCode::Div
+                | OpCode::Pow
+                | OpCode::Mod
+                | OpCode::IntDiv
+                | OpCode::Negate
+                | OpCode::NumEq
+                | OpCode::NumNe
+                | OpCode::NumLt
+                | OpCode::NumLe
+                | OpCode::NumGt
+                | OpCode::NumGe
+                | OpCode::StrEq
+                | OpCode::StrNe
+                | OpCode::Concat
+                | OpCode::Itemize
+                | OpCode::DerefContainer
+                | OpCode::ContainerizePair
+                | OpCode::Return
+                | OpCode::Not
+                | OpCode::Dup
+                | OpCode::Pop
+                | OpCode::JumpIfFalse(_)
+                | OpCode::JumpIfTrue(_)
+                | OpCode::Jump(_) => true,
+                // Names only its method.
+                OpCode::CallMethod {
+                    modifier_idx: None,
+                    arg_sources_idx: None,
+                    ..
+                } => true,
+                // On a slot, not on a variable found by name.
+                OpCode::CallMethodMut {
+                    target_slot: Some(_),
+                    modifier_idx: None,
+                    arg_sources_idx: None,
+                    named_spec_idx: None,
+                    ..
+                } => true,
+                _ => false,
+            })
     }
 }

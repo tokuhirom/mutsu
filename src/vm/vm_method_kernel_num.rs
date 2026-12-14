@@ -32,9 +32,22 @@ use super::*;
 /// operand of a numeric op).
 // Cost: O(n), n = ops; once per kernel.
 pub(super) fn numeric_ops(ops: &[KOp]) -> bool {
-    !ops.iter()
-        .any(|op| matches!(op, KOp::Str(_) | KOp::ConcatN(_)))
-        && matches!(
+    ops.iter().all(|op| {
+        matches!(
+            op,
+            KOp::Int(_)
+                | KOp::Num(_)
+                | KOp::Param(_)
+                | KOp::Attr(_)
+                | KOp::ParamAccessor(..)
+                | KOp::SelfMethod(..)
+                | KOp::Add
+                | KOp::Sub
+                | KOp::Mul
+                | KOp::PowConst(_)
+                | KOp::Sqrt
+        )
+    }) && matches!(
             ops.last(),
             Some(KOp::Add | KOp::Sub | KOp::Mul | KOp::PowConst(_) | KOp::Sqrt)
         )
@@ -133,8 +146,19 @@ impl Interpreter {
                 KOp::Sqrt => {
                     stack[sp - 1] = kv::num_sqrt(stack[sp - 1]);
                 }
-                // `numeric_ops` admits neither.
-                KOp::Str(_) | KOp::ConcatN(_) => return None,
+                // `numeric_ops` admits none of these.
+                KOp::Str(_)
+                | KOp::ConcatN(_)
+                | KOp::Negate
+                | KOp::NumCmp(_)
+                | KOp::StrEq(_)
+                | KOp::Not
+                | KOp::Defined
+                | KOp::Dup
+                | KOp::Pop
+                | KOp::JumpIfFalse(_)
+                | KOp::JumpIfTrue(_)
+                | KOp::Jump(_) => return None,
             }
         }
         Some(stack[0])
