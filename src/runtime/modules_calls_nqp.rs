@@ -90,7 +90,7 @@ mod nqp_ops_string;
 pub(crate) mod nqp_ops_sys;
 pub(crate) mod nqp_ops_text;
 mod nqp_ops_thread;
-mod nqp_ops_unicode;
+pub(crate) mod nqp_ops_unicode;
 pub(crate) mod nqp_pure;
 mod nqp_radix;
 mod onlystar;
