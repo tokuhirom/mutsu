@@ -2034,22 +2034,50 @@ impl Registry {
     /// punned instance of such a role keeps the role's name as its class, and
     /// the pun's MRO has to reach the base for the instance to get storage.
     // Cost: O(r) role-parent lookups, r = roles reachable from `role_name`.
+    // The walk borrows the names (from the registry or the static builtin
+    // table) rather than cloning each parent list: it runs on every mutating
+    // method call on an instance (`hash_pun_role_declares`), where the
+    // cloning walk was ~2.4k Ir for a `Buf.push` (#17429).
     pub(crate) fn role_associative_base(&self, role_name: &str) -> Option<&'static str> {
-        let mut seen: Vec<String> = Vec::new();
-        let mut work = self.role_parents_of(role_name);
+        let mut seen: Vec<&str> = Vec::new();
+        let mut work: Vec<&str> = Vec::new();
+        self.extend_role_parents(role_name, &mut work);
         let mut found = None;
         while let Some(p) = work.pop() {
-            match p.as_str() {
+            match p {
                 "Hash" => return Some("Hash"),
                 "Map" => found = Some("Map"),
                 _ => {}
             }
             if !seen.contains(&p) {
-                work.extend(self.role_parents_of(&p));
+                self.extend_role_parents(p, &mut work);
                 seen.push(p);
             }
         }
         found
+    }
+
+    /// Push the roles the named role composes onto `out`, in
+    /// [`Self::role_parents_of`]'s order, borrowed.
+    // Cost: O(p), p = the role's parents.
+    fn extend_role_parents<'a>(&'a self, role_name: &str, out: &mut Vec<&'a str>) {
+        let base_role_name = role_name
+            .split_once('[')
+            .map(|(base, _)| base)
+            .unwrap_or(role_name);
+        let start = out.len();
+        if let Some(parents) = self
+            .role_parents
+            .get(role_name)
+            .or_else(|| self.role_parents.get(base_role_name))
+        {
+            out.extend(parents.iter().map(String::as_str));
+        }
+        for builtin in Self::builtin_role_parents(base_role_name) {
+            if !out[start..].contains(builtin) {
+                out.push(builtin);
+            }
+        }
     }
 
     /// Every role the named role composes, declared or built-in.
