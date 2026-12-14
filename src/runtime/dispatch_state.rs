@@ -190,6 +190,11 @@ pub(crate) struct DispatchState {
     /// back to `false` before any default expression or body runs.
     pub(crate) pending_nominal_verified: bool,
     pub(crate) method_dispatch_pure: bool,
+    /// The method name and receiver of the `.?` call being dispatched. Its
+    /// own miss is answered with `Nil`, so the miss error skips the "Did you
+    /// mean" suggestions (~400k instructions on a first miss, #19821). A miss
+    /// on any other receiver or name still gets them.
+    pub(crate) optional_call_target: Option<(Symbol, Value)>,
     /// Registry function keys grouped by their BASE name — the index behind
     /// [`Interpreter::fn_keys_for_base`].
     ///

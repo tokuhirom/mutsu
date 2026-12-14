@@ -183,8 +183,10 @@ impl Interpreter {
             // snapshot/restore to take the declaration away again on return;
             // the fast path skips that entirely, which otherwise permanently
             // leaks the inner routine's registration into the enclosing
-            // scope after the very first call (issue #9080).
-            && !cf.has_inner_subs
+            // scope after the very first call (issue #9080). A body whose inner
+            // code is closures (or calls on code values) gets a root of its own
+            // named after the routine (`name_light_closure_frame`, ADR-20479).
+            && (!cf.has_inner_subs || cf.inner_subs_are_closures)
     }
 
     /// Whether the fast path may serve `cf`'s declared return type: one that

@@ -198,6 +198,12 @@ pub(crate) enum MetaNs {
     /// neither outlives the block nor is erased by a later, unrelated
     /// same-named declaration (#10796).
     VarDefault,
+    /// `__mutsu_var_dynamic::<name>` — whether the plain lexical `name` the
+    /// env resolves here was declared `is dynamic` (`True`), or a later
+    /// same-named declaration shadows such a one (`False`). Scoped with the
+    /// variable like [`MetaNs::VarDefault`], so an inner `my $x` no longer
+    /// erases an outer `my $x is dynamic` (#22155).
+    VarDynamic,
     /// `__mutsu_lexical_dynamic::<*name>` — set in the frame that declared a
     /// lexical `my $*name`: that binding is the frame's own, not the
     /// process-level dynamic `PROCESS::<$name>` reports.
@@ -296,6 +302,7 @@ impl MetaNs {
         MetaNs::SharedDirty,
         MetaNs::VarMeta,
         MetaNs::VarDefault,
+        MetaNs::VarDynamic,
         MetaNs::LexicalDynamic,
         MetaNs::AttrAlias,
         MetaNs::Role,
@@ -351,6 +358,7 @@ impl MetaNs {
             MetaNs::SharedDirty => "__mutsu_shared_dirty::",
             MetaNs::VarMeta => "__mutsu_var_meta::",
             MetaNs::VarDefault => "__mutsu_var_default::",
+            MetaNs::VarDynamic => "__mutsu_var_dynamic::",
             MetaNs::LexicalDynamic => "__mutsu_lexical_dynamic::",
             MetaNs::AttrAlias => "__mutsu_attr_alias::",
             MetaNs::Role => "__mutsu_role__",
@@ -597,6 +605,22 @@ mod tests {
     /// a lost alias. Each line below is the spelling that the hand-built
     /// `format!` sites this type replaced produced (#8087), so the table cannot
     /// drift away from the keys already sitting in an env.
+    /// `symbol::DECL_META_PREFIXES` spells the declaration-record prefixes
+    /// out for the symbol flag table, which cannot call into this module.
+    #[test]
+    fn decl_meta_prefixes_match_the_declaration_record_namespaces() {
+        assert_eq!(
+            crate::symbol::DECL_META_PREFIXES,
+            [MetaNs::VarDefault.prefix(), MetaNs::VarDynamic.prefix()]
+        );
+        let key = MetaNs::VarDynamic.key(Symbol::intern("decl_meta_probe"));
+        assert_eq!(
+            key.decl_meta_subject(),
+            Some(Symbol::intern("decl_meta_probe"))
+        );
+        assert_eq!(key.shadow_meta_subject(), None);
+    }
+
     #[test]
     fn every_namespace_spells_its_key_exactly_as_the_format_sites_did() {
         let n = Symbol::intern("@a");
@@ -624,6 +648,7 @@ mod tests {
             (MetaNs::SharedDirty, "__mutsu_shared_dirty::@a"),
             (MetaNs::VarMeta, "__mutsu_var_meta::@a"),
             (MetaNs::VarDefault, "__mutsu_var_default::@a"),
+            (MetaNs::VarDynamic, "__mutsu_var_dynamic::@a"),
             (MetaNs::LexicalDynamic, "__mutsu_lexical_dynamic::@a"),
             (MetaNs::AttrAlias, "__mutsu_attr_alias::@a"),
             (MetaNs::Role, "__mutsu_role__@a"),

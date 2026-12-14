@@ -472,6 +472,21 @@ impl Interpreter {
         let pending_before = self.coherence.pending_local_updates.len();
         // Apply <sym> instantiation for proto token :sym<> variants
         let instantiate_sym = |pat: &str| -> String { Self::instantiate_token_pattern(def, pat) };
+        // A slurpy `*@x` / `*%h` read by a `{ ... }` or `<?{ ... }>` block of
+        // the body: the block runs in the caller's env at match time, where
+        // the binding is gone, so its value is baked in as the subrule-call
+        // path does (`resolve_one_token_pattern_with_args`). A wrapped token's
+        // `callsame` renders it here (Regex::FuzzyToken's `*@words`).
+        let slurpy_names: Vec<String> = def
+            .param_defs
+            .iter()
+            .filter(|pd| pd.slurpy && !pd.name.is_empty())
+            .map(|pd| {
+                pd.name
+                    .trim_start_matches([':', '@', '%', '&', '!', '.', '*'])
+                    .to_string()
+            })
+            .collect();
         let param_names: std::collections::HashSet<String> = def
             .params
             .iter()
@@ -481,11 +496,13 @@ impl Interpreter {
             Ok(v) => {
                 if let ValueView::Regex(pat) = v.view() {
                     let pat = instantiate_sym(&pat);
+                    let pat = self.bake_bound_params_into_regex_code_blocks(&pat, &slurpy_names);
                     Ok(Some(self.bake_bound_params_into_regex_arguments(
                         &self.interpolate_bound_regex_params(&pat, &param_names), &def.params,
                     )))
                 } else if let ValueView::Str(s) = v.view() {
                     let s = instantiate_sym(&s);
+                    let s = self.bake_bound_params_into_regex_code_blocks(&s, &slurpy_names);
                     Ok(Some(self.bake_bound_params_into_regex_arguments(
                         &self.interpolate_bound_regex_params(&s, &param_names), &def.params,
                     )))
@@ -499,11 +516,13 @@ impl Interpreter {
                 let rv = e.return_value.unwrap();
                 if let ValueView::Regex(pat) = rv.view() {
                     let pat = instantiate_sym(&pat);
+                    let pat = self.bake_bound_params_into_regex_code_blocks(&pat, &slurpy_names);
                     Ok(Some(self.bake_bound_params_into_regex_arguments(
                         &self.interpolate_bound_regex_params(&pat, &param_names), &def.params,
                     )))
                 } else if let ValueView::Str(s) = rv.view() {
                     let s = instantiate_sym(&s);
+                    let s = self.bake_bound_params_into_regex_code_blocks(&s, &slurpy_names);
                     Ok(Some(self.bake_bound_params_into_regex_arguments(
                         &self.interpolate_bound_regex_params(&s, &param_names), &def.params,
                     )))

@@ -338,15 +338,26 @@ impl Interpreter {
         // best_raw is HIGHEST FIRST; build_named_candidates_from_inner returns in
         // the same order (one-to-one), so result is HIGHEST FIRST.
         // Caller expects LOWEST FIRST, so reverse.
-        // Every end is only a candidate here: the caller backtracks through
-        // them and keeps at most one. Reducing them all would run the rule's
-        // action once per end (rakudo runs it for the end the match takes),
-        // and an action that reads the rule's captures would make the call
-        // quadratic (#21970). The kept node is reduced by the action walk.
-        let mut result = {
+        // The ends are candidates: the caller enters the highest-priority one
+        // first (a ratcheted caller keeps only it) and backtracks into the
+        // rest. That first end reduces now, as the rule's return does in
+        // rakudo, so its action runs before the caller's later subrules --
+        // deferring it to the post-parse walk ran a recursive rule's action
+        // after its enclosing rule's later siblings (Pod::Perl5's nested
+        // `=over` indent). The other ends stay unreduced: reducing every end
+        // ran the action once per end and made an action that reads the
+        // rule's captures quadratic (#21970). One the caller backtracks into
+        // is reduced by the action walk.
+        let mut rest = best_raw;
+        let first = (!rest.is_empty()).then(|| rest.remove(0));
+        let mut result = Vec::with_capacity(rest.len() + 1);
+        if let Some((end, inner_caps)) = first {
+            result.push(self.build_named_candidate_from_inner(end, inner_caps, pos, spec, None));
+        }
+        {
             let _defer = super::regex_helpers::ReduceDispatchGuard::disarm();
-            self.build_named_candidates_from_inner(best_raw, pos, spec, None)
-        };
+            result.extend(self.build_named_candidates_from_inner(rest, pos, spec, None));
+        }
         result.reverse();
         result
     }

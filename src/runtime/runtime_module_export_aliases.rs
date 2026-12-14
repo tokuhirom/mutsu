@@ -209,13 +209,22 @@ impl Interpreter {
             .last()
             .map(String::as_str)
             .filter(|owner| *owner != package);
+        // One reused buffer instead of a `format!` per spelling: this runs
+        // for every deferred exported declaration of a cache-served module.
+        let mut key = String::new();
         export_alias_spellings(package, owner, tags)
             .into_iter()
             .map(|(qualifier, tag)| {
-                Symbol::intern(&match qualifier {
-                    Some(qualifier) => format!("{qualifier}::EXPORT::{tag}::{name}"),
-                    None => format!("EXPORT::{tag}::{name}"),
-                })
+                key.clear();
+                if let Some(qualifier) = qualifier {
+                    key.push_str(qualifier);
+                    key.push_str("::");
+                }
+                key.push_str("EXPORT::");
+                key.push_str(tag);
+                key.push_str("::");
+                key.push_str(name);
+                Symbol::intern(&key)
             })
             .collect()
     }

@@ -235,6 +235,17 @@ impl Interpreter {
         let scope = self
             .resolve_lexical_regex(spec, pkg)?
             .regex_closure_scope()?;
+        self.install_regex_closure_scope_map(&scope)
+    }
+
+    /// Bind the captured lexicals `scope` of a Regex value in the env for its
+    /// match, returning the shadowed bindings for the caller to restore
+    /// (`restore_subrule_dynamic_params`).
+    // Cost: O(s), s = the captured lexicals.
+    pub(in crate::runtime) fn install_regex_closure_scope_map(
+        &mut self,
+        scope: &crate::value::ValueMap,
+    ) -> Option<super::regex_dynparams::SavedDynParams> {
         let mut saved: super::regex_dynparams::SavedDynParams = Vec::with_capacity(scope.len());
         let qq_prefix = crate::meta_ns::MetaNs::RegexQq.prefix();
         for (key, value) in scope.iter() {
@@ -300,10 +311,12 @@ impl Interpreter {
             }
             let bare_names: Vec<String> = param_defs
                 .iter()
-                .filter(|pd| !pd.name.is_empty() && !pd.slurpy)
+                // A slurpy `*@x` is baked too, as the named-rule path does
+                // (`resolve_one_token_pattern_with_args`).
+                .filter(|pd| !pd.name.is_empty())
                 .map(|pd| {
                     pd.name
-                        .trim_start_matches([':', '@', '%', '&', '!', '.'])
+                        .trim_start_matches([':', '@', '%', '&', '!', '.', '*'])
                         .to_string()
                 })
                 .collect();

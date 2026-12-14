@@ -132,6 +132,12 @@ pub(crate) struct TrirScope<'a> {
     /// The routine's bytecode chunk, for the templates of its capture-free
     /// closure literals (ADR-20992 B.6). `None` declines every closure.
     pub(crate) closure_templates: Option<(&'a crate::opcode::CompiledCode, &'a WhateverSites)>,
+    /// The routine's declaring package when its return type is one whose
+    /// resolution needs no env (`Compiler::return_spec_env_free`): such a
+    /// spec is checked through the chunk's return-spec cache
+    /// (`TrReturnCheck::cached_package`). `None` declines a return type the
+    /// tag check cannot classify.
+    pub(crate) cached_return_package: Option<Symbol>,
 }
 
 /// `(routine name, positional arity)` -> its `CompiledFns` key and body
@@ -156,6 +162,7 @@ impl<'a> TrirCompiler<'a> {
             frame_lexicals,
             captured_fatal_mode,
             closure_templates,
+            cached_return_package,
         } = scope;
         // Under `use fatal` every call result passes through FATALIZE, which
         // the bytecode compiler emits (`OpCode::FatalizeCallResult`) and TRIR
@@ -189,6 +196,22 @@ impl<'a> TrirCompiler<'a> {
                     spec: rt.to_string(),
                     fast,
                     smiley,
+                    cached_package: None,
+                });
+                None
+            }
+            // A type whose resolution needs no env and that is no definite
+            // value is checked through the chunk's return-spec cache on the
+            // way out (`finish_trir_routine`, ADR-21102 §2.5).
+            Some(rt)
+                if cached_return_package.is_some()
+                    && crate::compiler::Compiler::is_definite_return_spec(rt) == Some(false) =>
+            {
+                return_check = Some(super::TrReturnCheck {
+                    spec: rt.to_string(),
+                    fast: None,
+                    smiley: None,
+                    cached_package: cached_return_package,
                 });
                 None
             }
@@ -282,6 +305,7 @@ impl<'a> TrirCompiler<'a> {
             lexical_routines: std::sync::OnceLock::new(),
             closures: c.closures,
             method_sites: Default::default(),
+            return_cache: Default::default(),
         })
     }
 
