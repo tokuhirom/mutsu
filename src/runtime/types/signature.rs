@@ -1503,6 +1503,13 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
         if let Some(unwrapped) = unwrapped_pair_value {
             candidate = unwrapped;
         }
+        // A named `@`/`%` part binds the value a Hash's container holds, not
+        // the container: once `.pairs` has handed out a Hash's value
+        // containers, `%h<props>` reads as one, and `:@props` bound to it
+        // iterated as a single item (#22180).
+        if sub_pd.named && (sub_pd.name.starts_with('@') || sub_pd.name.starts_with('%')) {
+            candidate = candidate.deref_container();
+        }
         // Sigil-based type check for a non-slurpy positional sub-param: a `@`
         // parameter requires a Positional, a `%` parameter an Associative. In a
         // destructure like `@a ($first, @rest)`, `@rest` is NOT slurpy, so it
