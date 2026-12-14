@@ -179,6 +179,35 @@ fn ensure_last_clause_binding_var(clauses: &mut [IfChainClause]) -> Option<Strin
     })
 }
 
+/// Bind the last clause's condition to a hidden argument scalar when that
+/// clause declared its own simple `-> $q`, so an `else` whose signature goes
+/// through the real binder (`else -> $y is rw`) receives the condition's
+/// container rather than `$q`'s copy of its value (#21208). The clause's own
+/// `$q` is then declared from that scalar at the top of its branch.
+// Cost: O(1).
+fn rebind_last_clause_to_condition(clauses: &mut [IfChainClause]) {
+    let Some(last_clause) = clauses.last_mut() else {
+        return;
+    };
+    let Some(existing) = last_clause.binding_var.as_deref() else {
+        return;
+    };
+    let bare = existing.trim_start_matches(['$', '\\']);
+    if is_if_bind_tmp(bare) {
+        return;
+    }
+    let sigilless = existing.starts_with('\\');
+    let user_name = if sigilless {
+        bare.to_string()
+    } else {
+        existing.to_string()
+    };
+    let generated = next_if_bind_arg_name();
+    let bind = simple_pointy_bind(&user_name, &binding_var_read(&generated), sigilless);
+    last_clause.then_branch.insert(0, bind);
+    last_clause.binding_var = Some(generated);
+}
+
 /// Read the value the last clause's binding variable holds.
 ///
 /// `binding_var` keeps the declaration's own spelling, and a sigilless
@@ -289,6 +318,13 @@ fn lower_else_clause(
 ) -> Result<Vec<Stmt>, crate::value::RuntimeError> {
     if else_clause.binding_params.is_none() {
         return Ok(else_clause.body);
+    }
+    if else_clause
+        .binding_params
+        .as_ref()
+        .is_some_and(|params| !(params.len() == 1 && is_simple_if_binding(&params[0])))
+    {
+        rebind_last_clause_to_condition(clauses);
     }
     let Some(source_binding) = ensure_last_clause_binding_var(clauses) else {
         return Ok(else_clause.body);
