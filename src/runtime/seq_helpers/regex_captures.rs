@@ -423,7 +423,16 @@ impl Interpreter {
             && let Stmt::Expr(Expr::Literal(lit)) = effective[0]
             && matches!(lit.view(), ValueView::Regex(_))
         {
-            return Some(crate::value::Value::from(lit.clone()));
+            let value = crate::value::Value::from(lit.clone());
+            // The declaration's parameters ride on the captured value, which
+            // a call outliving the declaring scope binds (a module's
+            // exported `my token fuzzy(*@words)`).
+            if !def.param_defs.is_empty()
+                && let Some(signed) = value.with_regex_signature(&def.param_defs)
+            {
+                return Some(signed);
+            }
+            return Some(value);
         }
         None
     }

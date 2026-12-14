@@ -249,6 +249,48 @@ pub(crate) fn regex_param_value_is_opaque(value: &Value) -> bool {
     }
 }
 
+/// What the slurpy array parameter `*@x` of `param_defs` binds from
+/// `arg_values`, keyed `@x`, when that array holds an opaque element (a Regex,
+/// an object; see [`regex_param_value_is_opaque`]). Its `.raku` is not the
+/// value, so the rule's code blocks read the parameter at match time: the
+/// match window binds this array, one array for every block, as rakudo's one
+/// lexical (Regex::FuzzyToken's `<fuzzy: <a b>, /\w+/>` pops the Regex off in
+/// one block and reads the rest in the next). Non-itemized lists flatten, as
+/// the slurpy binds them.
+// Cost: O(a), a = the elements the arguments hold.
+pub(crate) fn opaque_slurpy_bindings(
+    param_defs: &[ParamDef],
+    arg_values: &[Value],
+) -> Vec<(String, Value)> {
+    fn flatten_into(value: &Value, out: &mut Vec<Value>) {
+        match value.view() {
+            ValueView::Array(items, _) => items.iter().for_each(|item| flatten_into(item, out)),
+            ValueView::Slip(items) => items.iter().for_each(|item| flatten_into(item, out)),
+            _ => out.push(value.clone()),
+        }
+    }
+    let Some(slurpy_at) = param_defs
+        .iter()
+        .position(|pd| pd.slurpy && !pd.double_slurpy && !pd.named && pd.name.starts_with('@'))
+    else {
+        return Vec::new();
+    };
+    let skip = param_defs[..slurpy_at]
+        .iter()
+        .filter(|pd| !pd.named && !pd.is_invocant)
+        .count();
+    let mut items = Vec::new();
+    arg_values
+        .iter()
+        .filter(|v| !v.unwrap_varref().is_string_pair_value())
+        .skip(skip)
+        .for_each(|value| flatten_into(value, &mut items));
+    if !items.iter().any(regex_param_value_is_opaque) {
+        return Vec::new();
+    }
+    vec![(param_defs[slurpy_at].name.clone(), Value::real_array(items))]
+}
+
 /// The `$*` parameters among a signature's positional parameters, or `None`.
 // Cost: O(p), p = the signature's parameters.
 fn collect_dynamic_params(param_defs: &[ParamDef]) -> Option<Vec<DynParam>> {
@@ -388,6 +430,10 @@ impl Interpreter {
                 .filter(|v| !v.unwrap_varref().is_string_pair_value())
                 .collect();
             for def in self.resolve_token_defs_in_pkg(name, pkg) {
+                for (key, value) in opaque_slurpy_bindings(&def.param_defs, arg_values) {
+                    saved.push((key.clone(), self.env.get(&key).cloned()));
+                    self.env.insert(key, value);
+                }
                 let mut positional_idx = 0usize;
                 for pd in def.param_defs.iter() {
                     if !pd.named {
