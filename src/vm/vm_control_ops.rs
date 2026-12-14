@@ -669,6 +669,16 @@ impl Interpreter {
         let mut kernel_tried = release.is_some();
         #[cfg(feature = "jit")]
         let mut iterations: u32 = 0;
+        // ADR-8819 D1: the condition and the body run natively together,
+        // iteration after iteration, when nothing per iteration needs this
+        // loop (the same declines as the loop kernel's, plus `collect`).
+        #[cfg(feature = "jit")]
+        let mut driver = super::vm_jit_while_driver::WhileDriver::new(
+            release.is_none()
+                && !spec.collect
+                && !spec.isolate_topic
+                && code.state_locals.is_empty(),
+        );
         'while_loop: loop {
             #[cfg(feature = "jit")]
             if !kernel_tried
@@ -723,13 +733,75 @@ impl Interpreter {
                     crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL,
                 ));
             }
-            if std::mem::take(&mut resume_in_body) {
-                // Resuming part-way through an iteration: its condition was
-                // already checked.
+            // An iteration the native driver left on: its condition's or
+            // its body's outcome, handled below as if it ran here.
+            let mut driven_cond: Option<Result<(), RuntimeError>> = None;
+            let mut driven_body: Option<Result<(), RuntimeError>> = None;
+            #[cfg(feature = "jit")]
+            if !resume_in_body
+                && body_entry.is_none()
+                && let Some(f) = driver.entry(self, code, (cond_start, body_start, loop_end))
+            {
+                use super::vm_jit_while_driver::WhileRun;
+                // `iterations` counts the current one. A pending kernel retry
+                // at iteration 256 must still happen: stop the run there.
+                let budget = if kernel_tried || iterations > 256 {
+                    u32::MAX
+                } else {
+                    257 - iterations
+                };
+                let mut done = 0u32;
+                let run = self.run_while_driver(
+                    code,
+                    f,
+                    (cond_start, stack_base, budget, body_defer),
+                    &mut done,
+                    compiled_fns,
+                );
+                match run {
+                    WhileRun::Done => break 'while_loop,
+                    WhileRun::Yield => {
+                        iterations = iterations.saturating_add(done.saturating_sub(1));
+                        if self.is_halted() {
+                            break 'while_loop;
+                        }
+                        continue 'while_loop;
+                    }
+                    WhileRun::CondErr(e) => {
+                        iterations = iterations.saturating_add(done);
+                        driven_cond = Some(self.finish_native_range(
+                            code,
+                            cond_start,
+                            body_start,
+                            compiled_fns,
+                            Err(e),
+                        ));
+                    }
+                    WhileRun::BodyErr(e) => {
+                        iterations = iterations.saturating_add(done);
+                        driven_body = Some(self.finish_native_range(
+                            code,
+                            body_start,
+                            loop_end,
+                            compiled_fns,
+                            Err(e),
+                        ));
+                    }
+                }
+            }
+            if std::mem::take(&mut resume_in_body) || driven_body.is_some() {
+                // Resuming part-way through an iteration, or the driver ran
+                // this iteration's body: its condition was already checked.
             } else {
-                self.topic_state.loop_cond_active = true;
-                let cond_res = self.run_range_unpolled(code, cond_start, body_start, compiled_fns);
-                self.topic_state.loop_cond_active = false;
+                let cond_res = match driven_cond.take() {
+                    Some(r) => r,
+                    None => {
+                        self.topic_state.loop_cond_active = true;
+                        let r = self.run_range_unpolled(code, cond_start, body_start, compiled_fns);
+                        self.topic_state.loop_cond_active = false;
+                        r
+                    }
+                };
                 if let Err(e) = cond_res {
                     self.pop_loop_local_scope(code);
                     return Err(e);
@@ -749,14 +821,20 @@ impl Interpreter {
                 None
             };
             'body_redo: loop {
-                self.async_state.lazy_take_boundary_defer = body_defer;
-                let body_res = self.run_range(
-                    code,
-                    body_entry.take().unwrap_or(body_start),
-                    loop_end,
-                    compiled_fns,
-                );
-                self.async_state.lazy_take_boundary_defer = true;
+                let body_res = match driven_body.take() {
+                    Some(r) => r,
+                    None => {
+                        self.async_state.lazy_take_boundary_defer = body_defer;
+                        let r = self.run_range(
+                            code,
+                            body_entry.take().unwrap_or(body_start),
+                            loop_end,
+                            compiled_fns,
+                        );
+                        self.async_state.lazy_take_boundary_defer = true;
+                        r
+                    }
+                };
                 // Sync state variables modified in this iteration so the next
                 // iteration's StateVarInit sees updated values. State mutations
                 // persist on every exit path (`next`/`redo`/`last`/exception),
