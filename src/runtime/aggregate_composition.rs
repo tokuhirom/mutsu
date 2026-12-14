@@ -85,8 +85,16 @@ impl Interpreter {
     // Cost: O(1) for a plain node (one null check); O(l) otherwise, l = layers.
     pub(crate) fn aggregate_current_view(value: &Value) -> Option<Value> {
         match value.view() {
-            ValueView::Array(node, _) => node.composition.view(value.clone()),
-            ValueView::Hash(node) => node.composition.view(value.clone()),
+            // The plain node, by far the common case, answers before the
+            // receiver is cloned: the clone and its drop were most of what
+            // this probe cost on every builtin method call on an Array (#8888).
+            ValueView::Array(node, _) if node.composition.is_composed() => {
+                node.composition.view(value.clone())
+            }
+            ValueView::Hash(node) if node.composition.is_composed() => {
+                node.composition.view(value.clone())
+            }
+            ValueView::Array(..) | ValueView::Hash(_) => None,
             ValueView::Mixin(mut inner, _) => {
                 // Find the core without allocating: most Mixin receivers are
                 // not aggregates (`1 but R`, a composed instance).
