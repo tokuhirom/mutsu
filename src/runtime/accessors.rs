@@ -788,7 +788,7 @@ impl Interpreter {
         // what the value's mixin records; a smartmatch evaluates the type
         // object and sees that name already.
         let matched = match memo.flatten() {
-            Some(key) => self.return_type_matches_keyed(spec, &checked, key)?,
+            Some(key) => self.type_matches_keyed(spec, &checked, key)?,
             None => self.type_matches_value_checked(spec, &checked)?,
         };
         if !matched {

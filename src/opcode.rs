@@ -1,7 +1,9 @@
 mod attribute_decl;
 mod borrow_call_sites;
 mod owed_arg_sites;
+mod param_type_cache;
 pub(crate) use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
+pub(crate) use param_type_cache::{ParamTypeCache, ParamTypeKey, ParamTypeKeys};
 mod class_body_free_vars;
 mod control_reflection;
 mod env_free_decl_slots;
@@ -7805,6 +7807,13 @@ pub(crate) struct CompiledCode {
     /// and the instance memo's type key, for one owner and registry
     /// generation. Not serialized; a decoded or cloned chunk starts cold.
     pub(crate) return_spec_cache: ReturnSpecCache,
+    /// ADR-21102 extended to a METHOD body's parameters: whether every typed
+    /// parameter's constraint can name nothing an activation binds, so its
+    /// resolution and memo key are read once per generation and owner
+    /// ([`Self::param_type_cache`]). False for every other chunk.
+    pub(crate) param_types_capture_free: bool,
+    /// The cache [`Self::param_types_capture_free`] gates. Not serialized.
+    pub(crate) param_type_cache: ParamTypeCache,
     /// Whether this closure body was compiled in a fatal scope (inside a
     /// `try` block or under `use fatal`), so its call results pass
     /// [`OpCode::FatalizeCallResult`] (#18624). A carrier that recompiles the
@@ -9597,6 +9606,8 @@ impl CompiledCode {
             method_fatal_pragma: false,
             return_spec_capture_free: false,
             return_spec_cache: Default::default(),
+            param_types_capture_free: false,
+            param_type_cache: Default::default(),
             fatalize_calls: false,
             caller_topic_dynamic: false,
             succeed_passes_through: false,
