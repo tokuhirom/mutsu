@@ -1458,15 +1458,23 @@ impl Interpreter {
         // correct once such a call does arrive.
         self.current_unit = saved_unit;
 
-        let definite_value = self.light_finish_return(
-            cf,
-            result.is_ok(),
-            &explicit_return,
-            &ret_val,
-            fail_bypass,
-            explicit_origin,
-            cached_return,
-        )?;
+        let definite_value = match &cached_return {
+            Some(spec) => self.light_finish_cached_return(
+                cf,
+                spec,
+                fail_bypass,
+                (&explicit_return, explicit_origin),
+                &ret_val,
+            )?,
+            None => self.light_finish_return(
+                cf,
+                result.is_ok(),
+                &explicit_return,
+                &ret_val,
+                fail_bypass,
+                explicit_origin,
+            )?,
+        };
 
         // ADR-20111: the body returned a parameter bare under an owed site;
         // its result lands at `args_base` of the caller's operand stack, where
@@ -1504,23 +1512,7 @@ impl Interpreter {
         ret_val: &Value,
         fail_bypass: bool,
         explicit_origin: crate::value::ReturnOrigin,
-        cached: Option<super::vm_call_light_cached_return::CachedReturnSpec>,
     ) -> Result<Option<Value>, RuntimeError> {
-        // A capture-free return type the tag check cannot classify was
-        // resolved before the env was restored (ADR-21102 §2.5).
-        // A `fail` hands its Failure back unchecked, as on the full path.
-        if let Some((spec, memo, definite)) = cached {
-            if fail_bypass {
-                return Ok(None);
-            }
-            return self.light_finish_cached_return(
-                cf,
-                (&spec, memo, definite),
-                explicit_return,
-                ret_val,
-                explicit_origin,
-            );
-        }
         // A definite constant return spec (`--> Nil`, `--> True`, `--> 42`,
         // #9074) is not a type check: mirror `finalize_return_with_spec`'s
         // definite arm. A `fail` bypasses it; a bare `return` and a natural

@@ -124,10 +124,11 @@ impl Interpreter {
     pub(super) fn finish_fast_return(
         &mut self,
         cf: &CompiledFunction,
-        (spec, memo, definite): (&str, Option<Option<(Symbol, bool)>>, Option<bool>),
+        resolved: &super::vm_method_finalize::RoutineReturnSpec,
         explicit_return: Option<(Value, crate::value::ReturnOrigin)>,
         ret_val: Value,
     ) -> Result<Value, RuntimeError> {
+        let (spec, memo, definite) = resolved;
         let base_result = match explicit_return {
             Some((v, origin)) => {
                 let mut e = RuntimeError::new("return");
@@ -142,7 +143,7 @@ impl Interpreter {
         };
         loan_env!(
             self,
-            finalize_return_resolved(base_result, spec, memo, definite)
+            finalize_return_resolved(base_result, spec, *memo, *definite)
         )
     }
 }

@@ -205,7 +205,11 @@ impl Interpreter {
                 definite,
             });
         }
-        (ResolvedReturnSpec::Shared(resolved), Some(memo_type), Some(definite))
+        (
+            ResolvedReturnSpec::Shared(resolved),
+            Some(memo_type),
+            Some(definite),
+        )
     }
 
     pub(crate) fn resolve_return_spec_in(&mut self, def_package: &str, spec: &str) -> String {

@@ -8,9 +8,8 @@
 //! ([`Interpreter::light_cached_return_spec`]), and the result is finished
 //! the way `call_compiled_function_named_inner` finishes it
 //! ([`Interpreter::light_finish_cached_return`]).
-use super::*;
-use crate::symbol::Symbol;
 use super::vm_method_finalize::RoutineReturnSpec;
+use super::*;
 
 /// A return spec resolved through the routine's cache, with the instance
 /// memo's type key and definiteness (see `resolve_routine_return_spec`).
@@ -44,21 +43,27 @@ impl Interpreter {
     }
 
     /// Check a light call's result against its cached return spec, as the
-    /// full call path does: an explicit `return` reaches the check as the
-    /// same `return` signal with its origin, and a natural completion that
-    /// ends in a `Proxy` is FETCHed once first. Answers the value the call
-    /// must return instead of its own result (a definite spec's value, a
-    /// FETCHed Proxy, a coercing subset's coerced value), or `None` when the
-    /// check handed the result back unchanged.
+    /// full call path does: a `fail` hands its Failure back unchecked, an
+    /// explicit `return` reaches the check as the same `return` signal with
+    /// its origin, and a natural completion that ends in a `Proxy` is FETCHed
+    /// once first. Answers the value the call must return instead of its own
+    /// result (a definite spec's value, a FETCHed Proxy, a coercing subset's
+    /// coerced value), or `None` when the check handed the result back
+    /// unchanged. The caller only asks for a body that completed
+    /// (`light_cached_return_spec`'s `live`).
     // Cost: O(1) plus the return-type check (a memo probe on a hit).
     pub(super) fn light_finish_cached_return(
         &mut self,
         cf: &CompiledFunction,
-        (spec, memo, definite): (&str, Option<Option<(Symbol, bool)>>, Option<bool>),
-        explicit_return: &Option<Value>,
+        resolved: &CachedReturnSpec,
+        fail_bypass: bool,
+        (explicit_return, explicit_origin): (&Option<Value>, crate::value::ReturnOrigin),
         ret_val: &Value,
-        explicit_origin: crate::value::ReturnOrigin,
     ) -> Result<Option<Value>, RuntimeError> {
+        if fail_bypass {
+            return Ok(None);
+        }
+        let (spec, memo, definite) = resolved;
         let base_result = match explicit_return {
             Some(v) => {
                 let mut e = RuntimeError::new("return");
@@ -73,7 +78,7 @@ impl Interpreter {
         };
         let checked = loan_env!(
             self,
-            finalize_return_resolved(base_result, spec, memo, definite)
+            finalize_return_resolved(base_result, spec, *memo, *definite)
         )?;
         let own = explicit_return.as_ref().unwrap_or(ret_val);
         Ok((!own.same_binding(&checked)).then_some(checked))

@@ -1033,15 +1033,23 @@ impl Interpreter {
         self.leave_routine_package(saved_package);
 
         self.current_unit = saved_unit;
-        let definite_value = self.light_finish_return(
-            cf,
-            result.is_ok(),
-            &explicit_return,
-            &ret_val,
-            fail_bypass,
-            explicit_origin,
-            cached_return,
-        )?;
+        let definite_value = match &cached_return {
+            Some(spec) => self.light_finish_cached_return(
+                cf,
+                spec,
+                fail_bypass,
+                (&explicit_return, explicit_origin),
+                &ret_val,
+            )?,
+            None => self.light_finish_return(
+                cf,
+                result.is_ok(),
+                &explicit_return,
+                &ret_val,
+                fail_bypass,
+                explicit_origin,
+            )?,
+        };
         match result {
             Ok(()) if fail_bypass => Ok(ret_val),
             Ok(()) => {
