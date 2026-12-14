@@ -106,7 +106,11 @@ impl Compiler {
                 // §1.5: bake the base container's scope-correct slot (as
                 // `IndexAssignExprNamed` already does), so a shadowing inner
                 // `my $b` is not resolved to the outer `$b`'s slot by name.
-                let target_slot = self.local_map.get(&name).copied();
+                let target_slot = self
+                    .local_map
+                    .get(&name)
+                    .copied()
+                    .or_else(|| self.private_aggregate_attr_slot(&name));
                 let name_idx = self.code.add_constant(Value::str(name));
                 self.code.emit(OpCode::PostIncrementIndex(
                     name_idx,
@@ -194,7 +198,11 @@ impl Compiler {
         {
             if let Some(name) = self.postfix_index_name(target) {
                 self.compile_expr(index);
-                let target_slot = self.local_map.get(&name).copied();
+                let target_slot = self
+                    .local_map
+                    .get(&name)
+                    .copied()
+                    .or_else(|| self.private_aggregate_attr_slot(&name));
                 let name_idx = self.code.add_constant(Value::str(name));
                 self.code.emit(OpCode::PostDecrementIndex(
                     name_idx,

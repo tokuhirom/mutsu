@@ -464,7 +464,10 @@ impl Interpreter {
         }
         // The value of an element bind is what was bound (#18260).
         let bound = self.nested_bind_expression_value(1);
-        let pre = self.attr_elem_env_snapshot(code, name_idx);
+        // A private aggregate attribute's slot is refreshed from the cell and
+        // written back only when the store rebound it (ADR-18356 D2); any
+        // other target takes the by-name snapshot and mirror.
+        let pre = self.attr_elem_op_prologue(code, name_idx, target_slot);
         let depth = self.stack.len();
         if let Err(err) = self.exec_index_assign_expr_named_op(
             code,
@@ -480,7 +483,7 @@ impl Interpreter {
             }
             return Err(err);
         }
-        self.mirror_attr_elem_env_to_cell(code, name_idx, pre);
+        self.attr_elem_op_epilogue(code, name_idx, pre);
         self.answer_bind_expression_value(bound);
         Ok(())
     }

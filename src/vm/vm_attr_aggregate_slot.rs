@@ -122,8 +122,11 @@ impl Interpreter {
                 // attribute -- so the op would mutate (or find empty) that
                 // copy instead of the instance's container (#18438). Rebind
                 // it to the live container in this frame. A `:=`-bound cell
-                // keeps its own handling.
-                if self.env().get_sym(sym).is_some_and(|bound| {
+                // keeps its own handling. An element op's general store
+                // resolves its base by name, so a frame with no binding yet
+                // gets one too: it would otherwise autovivify a fresh
+                // container and store that over the attribute.
+                if self.env().get_sym(sym).is_none_or(|bound| {
                     !bound.is_container_ref() && !bound.same_binding(&container)
                 }) {
                     self.env_mut().insert_sym(sym, container.clone());

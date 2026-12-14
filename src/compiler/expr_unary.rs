@@ -129,7 +129,11 @@ impl Compiler {
                 {
                     if let Some(name) = self.postfix_index_name(target) {
                         self.compile_expr(index);
-                        let target_slot = self.local_map.get(&name).copied();
+                        let target_slot = self
+                            .local_map
+                            .get(&name)
+                            .copied()
+                            .or_else(|| self.private_aggregate_attr_slot(&name));
                         let name_idx = self.code.add_constant(Value::str(name));
                         self.code.emit(OpCode::PreIncrementIndex(
                             name_idx,
@@ -212,7 +216,11 @@ impl Compiler {
                 {
                     if let Some(name) = self.postfix_index_name(target) {
                         self.compile_expr(index);
-                        let target_slot = self.local_map.get(&name).copied();
+                        let target_slot = self
+                            .local_map
+                            .get(&name)
+                            .copied()
+                            .or_else(|| self.private_aggregate_attr_slot(&name));
                         let name_idx = self.code.add_constant(Value::str(name));
                         self.code.emit(OpCode::PreDecrementIndex(
                             name_idx,
