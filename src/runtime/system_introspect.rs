@@ -83,7 +83,10 @@ impl Interpreter {
             .map(|frame| self.code_frame_value(frame))
             .unwrap_or_else(|| self.routine_frame_code(entry));
         let env = self.caller_entry_env(entry);
-        let my_hash = self.build_lexical_hash(&env, Some(depth), entry.package);
+        // `.my` is the frame's own lexpad, as in rakudo: an outer scope's
+        // lexical is not visible through it (#21699).
+        let own = self.calling_frame_local_names(entry);
+        let my_hash = self.build_lexical_hash_in(&env, Some(depth), entry.package, own);
         let mut attrs = ValueMap::default();
         attrs.insert("line".to_string(), Value::int(entry.line));
         attrs.insert("file".to_string(), Value::str(crate::module_display_files::display_owned(entry.file.resolve())));
@@ -467,9 +470,34 @@ impl Interpreter {
         callframe_depth: Option<usize>,
         package: Symbol,
     ) -> Value {
+        self.build_lexical_hash_in(env, callframe_depth, package, None)
+    }
+
+    /// [`Self::build_lexical_hash`]; with `own`, only those names, each read
+    /// through `env`'s whole chain.
+    // Cost: O(e) without `own`, e = entries of `env`'s own tier; O(o * d)
+    // with it, o = own names, d = env chain depth.
+    fn build_lexical_hash_in(
+        &self,
+        env: &Env,
+        callframe_depth: Option<usize>,
+        package: Symbol,
+        own: Option<&[Symbol]>,
+    ) -> Value {
         let mut hash = ValueMap::default();
         hash.insert("::?PACKAGE".to_string(), Value::package(package));
-        for (k, v) in env.iter() {
+        let owned: Vec<(Symbol, Value)>;
+        let entries: Box<dyn Iterator<Item = (&Symbol, &Value)>> = match own {
+            Some(names) => {
+                owned = names
+                    .iter()
+                    .filter_map(|sym| env.get_sym(*sym).map(|v| (*sym, v.clone())))
+                    .collect();
+                Box::new(owned.iter().map(|(k, v)| (k, v)))
+            }
+            None => Box::new(env.iter()),
+        };
+        for (k, v) in entries {
             // Skip internal keys and special variables
             if k.starts_with("__") || k.starts_with("?") || k.starts_with("*") || k.starts_with("=")
             {

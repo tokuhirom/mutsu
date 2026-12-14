@@ -514,7 +514,35 @@ jobs:
         # reason given on the Clippy step: on their own they rebuilt the
         # interpreter. They are a few dozen parser-only tests, so running them
         # serialized and under MUTSU_GC=on costs well under a second.
-        run: cargo test -p mutsu -p mutsu-cli -p mutsu-lsp -- --test-threads=1
+        #
+        # The serialization is for what shares one PROCESS: the `#[cfg(test)]`
+        # unit tests (`--lib`), and the integration-test modules that run an
+        # interpreter in-process (they read process-global intern / allocation
+        # counters, so a neighbour's work shows up in their budget --
+        # named_call_intern_budget failed exactly that way when run in
+        # parallel). Those modules are the ones that name `mutsu::`; keep
+        # IN_PROCESS in step with `grep -l '\bmutsu::' tests/*.rs`. Every
+        # other integration test spawns its own `mutsu` child and runs on all
+        # cores: ~374 tests, 234s serial vs ~85s at 4 threads on a 4-core box.
+        # All four invocations name the same packages, so features unify the
+        # same way and nothing is compiled twice.
+        run: |
+          P="-p mutsu -p mutsu-cli -p mutsu-lsp"
+          IN_PROCESS="attribute_source_file_alloc_budget closure_call_intern_budget
+            dynamic_method_intern_budget gc_parallel_interpreters
+            grammar_parse_alloc_budget long_lived_parse named_call_intern_budget
+            regex_match_intern_budget routine_package_switch_budget
+            source_file_sym_fallback_alloc_budget static_operator_intern_budget"
+          actual=$(grep -l '\bmutsu::' tests/*.rs | xargs -n1 basename | sed 's/\.rs$//' | sort)
+          if [ "$actual" != "$(printf '%s\n' $IN_PROCESS | sort)" ]; then
+            echo "::error::IN_PROCESS is out of date; the in-process test modules are:"; echo "$actual"; exit 1
+          fi
+          skip=""; only=""
+          for m in $IN_PROCESS; do skip="$skip --skip ${m}::"; only="$only ${m}::"; done
+          cargo test $P --lib -- --test-threads=1
+          cargo test $P --bins --test '*' -- $skip
+          cargo test $P --test '*' -- --test-threads=1 $only
+          cargo test $P --doc
         env:
           RUST_MIN_STACK: 8388608
           MUTSU_GC: "on"
@@ -1073,6 +1101,13 @@ jobs:
         # `#[global_allocator]` in the library, so a test that defines its own
         # stops linking, and code behind the feature gate is compiled nowhere
         # else. Both had rotted unseen by 2026-09-27.
+        #
+        # Not on pull requests, like the rustdoc step below: a measurement-only
+        # build that no shipped binary and no other job uses, so a break costs
+        # only the next perf investigation, and the hourly run on `main` names
+        # it within the hour. On every PR it was a full extra check of the
+        # crate (maintainer decision, 2026-12-14).
+        if: github.event_name != 'pull_request'
         run: cargo clippy --features alloc-stats --all-targets -- -D warnings
 
       - name: Rustdoc (intra-doc links)
@@ -1081,6 +1116,12 @@ jobs:
         # Raku angle-bracket syntax written outside backticks (`%h<k>`,
         # `Array[Type]`) only ever shows up here. `--document-private-items`
         # because almost every item in this crate is `pub(crate)`.
+        #
+        # Not on pull requests: nobody reads the rendered docs yet, so a broken
+        # link should not hold a merge, but they will matter once the crate is
+        # split, so the hourly run on `main` keeps them from rotting
+        # (maintainer decision, 2026-12-14). `make lint` still runs it.
+        if: github.event_name != 'pull_request'
         run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items
 
   # ADR-0013 §4 phase 4: the acceptance gate for the GC's aliased-write

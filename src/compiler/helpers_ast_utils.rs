@@ -1013,11 +1013,9 @@ impl Compiler {
                 // up made its parent unknown).
                 let is_type_decl =
                     |s: &Stmt| matches!(s, Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. });
-                let has_intervening_decls =
-                    stmts[stub_idx + 1..real_idx].iter().any(|s| {
-                        is_type_decl(s)
-                            || matches!(s, Stmt::SyntheticBlock(inner) if inner.iter().any(is_type_decl))
-                    });
+                let has_intervening_decls = stmts[stub_idx + 1..real_idx]
+                    .iter()
+                    .any(|s| crate::ast::package_header::declaration(s).is_some_and(is_type_decl));
                 if !has_intervening_decls {
                     needs_move.push((name.clone(), *stub_idx, real_idx));
                 }
@@ -1232,7 +1230,12 @@ impl Compiler {
                 ..
             } => {
                 let decl_id = *decl_id;
-                custom_traits.retain(|(t, _)| keep_trait(t));
+                // As for a class, a nested shell is the compile-time
+                // declaration and applies the role's user traits, once
+                // (#22078); the in-place registration then skips them.
+                if !nested {
+                    custom_traits.retain(|(t, _)| keep_trait(t));
+                }
                 // The role's methods keep their bodies, but not their user
                 // traits: a `method m is also<x>` trait runs once, at the
                 // real declaration. Run from the shell too, it ran twice,

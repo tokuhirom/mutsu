@@ -275,6 +275,7 @@ impl<'a> TrirCompiler<'a> {
             copy_masks,
             lexical_routines: std::sync::OnceLock::new(),
             closures: c.closures,
+            method_sites: Default::default(),
         })
     }
 

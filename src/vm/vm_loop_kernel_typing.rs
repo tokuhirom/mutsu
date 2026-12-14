@@ -307,6 +307,15 @@ impl Walk<'_> {
                         K::Num
                     });
                 }
+                // `int` arithmetic (#8819): two Ints, wrapping at 64 bits as
+                // `nqp_native::add_i` and kin do; the narrow and unsigned
+                // widths are declined by the region scan.
+                OpCode::NativeIntArithmetic { .. } => {
+                    if stack.pop()? != K::Int || stack.pop()? != K::Int {
+                        return None;
+                    }
+                    stack.push(K::Int);
+                }
                 // `%` on two Ints is the floored `mod`; on anything else the
                 // generic path decides.
                 OpCode::IntDiv

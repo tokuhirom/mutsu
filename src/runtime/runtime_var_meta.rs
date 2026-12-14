@@ -989,10 +989,8 @@ impl Interpreter {
     /// been synced from `locals` yet (a plain `my $x` inside a mainline block
     /// is frequently absent from `env` entirely).
     pub(crate) fn var_meta_contained_snapshot(&self, name: &str, target: &Value) -> Value {
-        match self.env.get(name) {
-            Some(v) if matches!(v.view(), ValueView::ContainerRef(_)) => v.clone(),
-            _ => target.clone(),
-        }
+        self.var_reflection_container(name)
+            .unwrap_or_else(|| target.clone())
     }
 
     /// ADR-0064: dispatch a method on a `.VAR` container descriptor to the

@@ -79,6 +79,28 @@ impl Interpreter {
         env
     }
 
+    /// The lexicals the frame `entry` was pushed from declares itself, when
+    /// the entry recorded that frame's code (`CallFrameEntry::flushed_frame`).
+    /// A frame's env can be shared with its outer scope (a light call runs in
+    /// its routine's closure env), so the env alone cannot tell the frame's own
+    /// lexicals from an outer's.
+    // Cost: O(1).
+    pub(crate) fn calling_frame_local_names<'a>(
+        &self,
+        entry: &'a CallFrameEntry,
+    ) -> Option<&'a [crate::symbol::Symbol]> {
+        let (code, _) = entry.flushed_frame?;
+        if code == 0 {
+            return None;
+        }
+        // SAFETY: `code` is the address of the calling frame's `CompiledCode`,
+        // which stays alive while that frame waits for the call the entry
+        // records to return (see `flush_calling_frame_slots`); the entry is
+        // only on `callframe_stack` during that call.
+        let code = unsafe { &*(code as *const crate::opcode::CompiledCode) };
+        Some(code.locals_sym.as_slice())
+    }
+
     /// The env a by-name reader sees for `entry`: its own, plus the calling
     /// frame's slot-only locals when the light call that pushed it deferred
     /// copying them (`CallFrameEntry::flush_deferred`).

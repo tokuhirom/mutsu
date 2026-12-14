@@ -81,11 +81,41 @@ impl Interpreter {
             .as_ref()
             .filter(|_| test_opt.is_some())
             .map(|cwd| self.make_io_path_instance(cwd));
+        // A plain regex test that runs no user code cannot observe `$_`,
+        // `$*CWD`, its defining scope or the caller's `$/` (rakudo's `ACCEPTS` binds `$/`
+        // in `dir`'s own frame), so each entry is only asked whether it
+        // matches: no closure scope, topic, capture variables or Match
+        // object per entry. Decided once per listing (#18003).
+        // (`:test($rx)` passes the variable's container.)
+        let quiet_regex = test_opt
+            .as_ref()
+            .map(Value::deref_container)
+            .filter(|test| {
+                let single_match = match test.view() {
+                    ValueView::Regex(_) => true,
+                    // `rx:i/.../` carries its modifiers inline in `pattern`;
+                    // the counting and positioning adverbs keep the general
+                    // path.
+                    ValueView::RegexWithAdverbs(a) => {
+                        !(a.global || a.exhaustive || a.overlap || a.pos || a.continue_)
+                            && a.repeat.is_none()
+                            && a.nth.is_none()
+                    }
+                    _ => false,
+                };
+                single_match && Self::regex_literal_facts_of(test).runs_no_user_code
+            });
         let mut push_entry = |basename: &str| {
-            if let Some(test) = &test_opt
-                && !self.dir_test_matches(test, basename, cwd_val.as_ref())
-            {
-                return;
+            if let Some(test) = &test_opt {
+                let matched = if let Some(rx) = &quiet_regex {
+                    self.regex_match_with_captures_value(rx, basename)
+                        .is_some()
+                } else {
+                    self.dir_test_matches(test, basename, cwd_val.as_ref())
+                };
+                if !matched {
+                    return;
+                }
             }
             // When dir() is called with no explicit path (using $*CWD) or with ".",
             // return just basenames. Otherwise prefix with the requested path.

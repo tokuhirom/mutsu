@@ -76,6 +76,32 @@ impl Interpreter {
                     am.get("__mutsu_method_table_entry").map(Value::view),
                     Some(ValueView::Bool(true))
                 );
+                // The receiver resolves the name to the object's own
+                // declaration: the call is the plain call, so it replays that
+                // call's plan (ADR-12875 D5). The plan's method being the
+                // object's declaration already answers the owner-type test
+                // below, so it is asked first.
+                if !is_multi_candidate
+                    && !matches!(
+                        am.get("__mutsu_private_method").map(Value::view),
+                        Some(ValueView::Bool(true))
+                    )
+                    && let Some(ValueView::Str(method_name)) =
+                        am.get("__mutsu_lookup_method").map(Value::view)
+                    && let Some(ValueView::Str(owner)) =
+                        am.get("__mutsu_lookup_class").map(Value::view)
+                    && let Some(cell) = super::dispatcher_wrap::method_object_cell(&am)
+                    && let Some((invocant, rest)) = decont_args.split_first()
+                    && let Some(result) = self.try_method_object_call_plan(
+                        Symbol::intern(&owner),
+                        Symbol::intern(&method_name),
+                        &cell,
+                        invocant,
+                        rest,
+                    )
+                {
+                    return Some(result);
+                }
                 if (is_method_table_entry
                     || (matches!(class_name.resolve().as_str(), "Method" | "Submethod")
                         && matches!(

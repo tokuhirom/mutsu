@@ -11,7 +11,7 @@ impl Interpreter {
     /// that is not a `{n,m}` quantifier (the latter only decides whether the
     /// defining unit is worth carrying).
     // Cost: O(n + t), n = pattern length, t = nodes of its source tree.
-    pub(super) fn regex_literal_facts_of(base: &Value) -> crate::opcode::RegexLiteralFacts {
+    pub(crate) fn regex_literal_facts_of(base: &Value) -> crate::opcode::RegexLiteralFacts {
         let view = base.view();
         let pattern = match &view {
             ValueView::Regex(p) => p.as_str(),

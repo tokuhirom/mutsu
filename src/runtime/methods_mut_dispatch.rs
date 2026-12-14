@@ -272,6 +272,8 @@ impl Interpreter {
             } else {
                 format!("${}", target_var)
             };
+            // ADR-21433 D2: the container the name is bound to right now.
+            let cell_id = self.var_reflection_cell_id(target_var);
             if let Some(existing) = self.var_meta_value(target_var) {
                 // The cached meta instance goes stale when the SAME param name
                 // is re-bound differently on a later call of the sub (call 1
@@ -288,7 +290,12 @@ impl Interpreter {
                         .unwrap_or_default(),
                     _ => expected.clone(),
                 };
-                if cached_name == expected {
+                // A rebind (`$a := $b`) keeps the descriptor name `$b` but
+                // moves the name to another container (ADR-21433 D2).
+                let same_container = cell_id.is_none_or(|id| {
+                    matches!(existing.view(), ValueView::Instance { id: cached, .. } if cached == id)
+                });
+                if cached_name == expected && same_container {
                     // ADR-0064: the descriptor delegates every non-container
                     // method to the value the container holds, so refresh that
                     // snapshot before handing the cached instance back --
@@ -424,10 +431,6 @@ impl Interpreter {
             // entry is peeked directly. A plain (never-captured-by-`.VAR`)
             // variable never gets boxed and keeps the existing same-frame
             // `var_meta_value` cache identity, unchanged.
-            let cell_id = self.env.get(target_var).and_then(|v| match v.view() {
-                ValueView::ContainerRef(cell) => Some(cell.identity_id()),
-                _ => None,
-            });
             let meta = match cell_id {
                 Some(id) => {
                     Value::make_instance_with_id(Symbol::intern(class_name), attributes, id)

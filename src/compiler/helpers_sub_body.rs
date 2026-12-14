@@ -1427,6 +1427,7 @@ impl Compiler {
         let kind = BodyKind {
             rw_tail: true,
             rw_tail_block: true,
+            frame_lexicals: true,
             ..BodyKind::default()
         };
         self.compile_closure_body_of_kind(params, param_defs, body, kind)

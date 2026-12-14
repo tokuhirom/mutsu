@@ -1951,12 +1951,32 @@ impl Interpreter {
                 .map(|r| r.deferred_custom_traits)
                 .unwrap_or_default();
 
-            // Dispatch custom `is` traits via trait_mod:<is> if defined. A
-            // hoisted forward registration runs before the unit's lexicals
-            // exist and is registered again in place, so only the in-place
-            // registration runs them, once (#22071).
-            let has_trait_mod =
-                !pass.hoisted && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
+            // Dispatch custom `is` traits via trait_mod:<is> if defined, once
+            // per declaration, as rakudo runs them once, at compile time:
+            // - a hoisted forward registration runs before the unit's
+            //   lexicals exist and is registered again in place, so it runs
+            //   none (#22071);
+            // - a nested `our` declaration's shell is its compile-time
+            //   declaration and runs them (#22078), as for a class (#12708);
+            // - the in-place registration, repeated on every entry of the
+            //   enclosing code, runs them only if neither the shell nor an
+            //   earlier entry did (#22078). A `my role` has no shell, so its
+            //   first entry runs them; what they record about the role in
+            //   side tables persists, but the role's re-registration on a
+            //   later entry rebuilds its definition from the declaration.
+            let traits_already_ran = *decl_id != 0
+                && self
+                    .registry()
+                    .nested_shell_traits_applied
+                    .contains(decl_id);
+            let has_trait_mod = (!pass.hoisted || pass.hoisted_nested)
+                && !traits_already_ran
+                && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
+            if (!pass.hoisted || pass.hoisted_nested) && *decl_id != 0 {
+                self.registry_mut()
+                    .nested_shell_traits_applied
+                    .insert(*decl_id);
+            }
             if has_trait_mod && (!custom_traits.is_empty() || !role_deferred.is_empty()) {
                 let type_obj = Value::package(Symbol::intern(&qualified_name));
                 for (trait_name, trait_arg) in custom_traits {
