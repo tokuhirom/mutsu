@@ -311,7 +311,7 @@ impl Compiler {
         // a signature binding either (`method id(::T $x --> T)`) refuses the
         // cache outright.
         cc.return_spec_capture_free = return_type.is_some_and(|spec| {
-            !params_bind_per_activation_names(&effective_param_defs)
+            !crate::ast::ParamDef::any_binds_per_activation_name(&effective_param_defs)
                 && method_compiler.return_spec_capture_free(spec)
         });
         cc.package = Some(method_compiler.compile_time_package_sym());
@@ -1006,17 +1006,4 @@ mod d3_8a_byte_parity_tests {
         let (main_pass, runtime) = compiled_code_pair(source, "Passthru", "relay");
         assert_eq!(main_pass, runtime);
     }
-}
-
-/// Whether a signature binds a name per activation: a type capture or a
-/// sigilless parameter, at any depth of its sub-signatures.
-// Cost: O(p), p = parameters at every depth.
-fn params_bind_per_activation_names(params: &[crate::ast::ParamDef]) -> bool {
-    params.iter().any(|p| {
-        p.type_capture.is_some()
-            || p.sigilless
-            || p.sub_signature
-                .as_ref()
-                .is_some_and(|sub| params_bind_per_activation_names(sub))
-    })
 }
