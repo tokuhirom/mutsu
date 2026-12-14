@@ -385,6 +385,12 @@ pub(crate) mod flags {
     /// A clear bit proves every env lookup of the symbol answers nothing or
     /// the symbol's own type object. See [`crate::symbol::may_bind_foreign`].
     pub(crate) const FOREIGN_BINDING: u32 = 1 << 19;
+    /// A *declaration metadata* key: `__mutsu_var_default::<name>` or
+    /// `__mutsu_var_dynamic::<name>`, a record its declaration writes into the
+    /// env tier it runs in. A routine's return merge drops one whose subject is
+    /// a callee local, as it drops the local itself (#22154, #22155); see
+    /// [`super::Symbol::decl_meta_subject`].
+    pub(crate) const DECL_META: u32 = 1 << 20;
 }
 
 /// The `__mutsu_type::` prefix `flags::SHADOW_META` marks. Kept next to the flag
@@ -395,6 +401,10 @@ pub(crate) const TYPE_META_PREFIX: &str = "__mutsu_type::";
 /// shadow keys (the closure capture's probe and hidden sets). An object
 /// hash's key type had one too until it moved onto the hash (#21148).
 pub(crate) const SHADOW_META_PREFIXES: [&str; 1] = [TYPE_META_PREFIX];
+
+/// The prefixes `flags::DECL_META` marks: `MetaNs::VarDefault` and
+/// `MetaNs::VarDynamic` (`meta_ns` tests pin the two spellings together).
+pub(crate) const DECL_META_PREFIXES: [&str; 2] = ["__mutsu_var_default::", "__mutsu_var_dynamic::"];
 
 /// The `nqp::` prefix `flags::NQP_OP` marks.
 pub(crate) const NQP_OP_PREFIX: &str = "nqp::";
@@ -499,6 +509,9 @@ fn compute_flags(s: &str) -> u32 {
     }
     if s.starts_with(TYPE_META_PREFIX) {
         f |= flags::SHADOW_META;
+    }
+    if s.starts_with("__mutsu_var_d") && DECL_META_PREFIXES.iter().any(|p| s.starts_with(p)) {
+        f |= flags::DECL_META;
     }
     if s.starts_with(NQP_OP_PREFIX) {
         f |= flags::NQP_OP;
@@ -1639,6 +1652,37 @@ impl Symbol {
     fn compute_and_store_shadow_meta_subject(self, idx: usize) -> Option<Symbol> {
         let text = self.as_str();
         let subject = Symbol::intern(text.strip_prefix(TYPE_META_PREFIX)?);
+        store_subject(idx, subject);
+        Some(subject)
+    }
+
+    /// The variable a declaration-metadata key (`flags::DECL_META`:
+    /// `__mutsu_var_default::<name>`, `__mutsu_var_dynamic::<name>`) records,
+    /// or `None` for any other symbol. Memoized in the same per-id table as
+    /// [`Symbol::shadow_meta_subject`]: the two flags never meet on one id.
+    // Cost: O(1) after the first ask per symbol.
+    #[inline]
+    pub(crate) fn decl_meta_subject(self) -> Option<Symbol> {
+        if self.flags() & flags::DECL_META == 0 {
+            return None;
+        }
+        let idx = self.0 as usize;
+        if let Some(slot) = subject_slot(idx) {
+            let raw = slot.load(Ordering::Relaxed);
+            if raw != NO_SUBJECT {
+                return Some(Symbol(raw));
+            }
+        }
+        self.compute_and_store_decl_meta_subject(idx)
+    }
+
+    /// The miss half of [`Symbol::decl_meta_subject`].
+    #[cold]
+    #[inline(never)]
+    fn compute_and_store_decl_meta_subject(self, idx: usize) -> Option<Symbol> {
+        let text = self.as_str();
+        let rest = DECL_META_PREFIXES.iter().find_map(|p| text.strip_prefix(p))?;
+        let subject = Symbol::intern(rest);
         store_subject(idx, subject);
         Some(subject)
     }

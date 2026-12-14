@@ -279,11 +279,7 @@ impl Interpreter {
             // twigil (`my $x is dynamic`), every other key is skipped before
             // the per-key string work. The walk is once per routine return,
             // over the caller's whole visible env.
-            let plain_dynamic = self
-                .lexicals
-                .var_dynamic_flags
-                .iter()
-                .any(|(name, &dynamic)| dynamic && !name.starts_with('*'));
+            let plain_dynamic = crate::runtime::var_dynamic_scope::plain_var_dynamic_possible();
             for (key, value) in &entry.env {
                 if !plain_dynamic && !key.is_dynamic_var_env_key() {
                     continue;
@@ -300,7 +296,9 @@ impl Interpreter {
                     if matches!(bare, "_" | "/" | "!") {
                         return;
                     }
-                    if self.is_var_dynamic(key_str) && restored_env.get_sym(*key) != Some(value) {
+                    if self.is_var_dynamic_in(&entry.env, key_str)
+                        && restored_env.get_sym(*key) != Some(value)
+                    {
                         restored_env.insert_sym(*key, value.clone());
                     }
                 });
@@ -393,7 +391,7 @@ impl Interpreter {
         };
         if let Some(val) = found {
             // Check that the variable is declared `is dynamic`
-            if !self.is_var_dynamic(name)
+            if !self.is_var_dynamic_in(env, name)
                 || (caller_topic_strict && self.caller_topic_is_not_dynamic(name))
             {
                 return Err(crate::runtime::utils::caller_not_dynamic_error(reported));
@@ -487,7 +485,9 @@ impl Interpreter {
                 "Cannot access caller variable '${name}' — not enough caller frames"
             )));
         }
-        if !self.is_var_dynamic(name) || self.caller_topic_is_not_dynamic(name) {
+        if !self.is_var_dynamic_in(&self.callframe_stack[stack_len - depth].env, name)
+            || self.caller_topic_is_not_dynamic(name)
+        {
             return Err(crate::runtime::utils::caller_not_dynamic_error(name));
         }
         if name == "_" && depth == 1 {
@@ -820,14 +820,14 @@ impl Interpreter {
         // Search from the most recent caller to the oldest
         for env in self.caller_envs().rev() {
             if let Some(val) = env.get(name)
-                && self.is_var_dynamic(name)
+                && self.is_var_dynamic_in(env, name)
             {
                 return Ok(val.deref_container());
             }
         }
         // Also check current env
         if let Some(val) = self.env.get(name)
-            && self.is_var_dynamic(name)
+            && self.is_var_dynamic_in(&self.env, name)
         {
             return Ok(val.deref_container());
         }
@@ -857,7 +857,11 @@ impl Interpreter {
             self.bind_caller_implicit_lexical("_", source_val);
             return Ok(());
         }
-        if !self.is_var_dynamic(target_name) {
+        let target_env = match depth {
+            0 => &self.env,
+            _ => &self.callframe_stack[stack_len - depth].env,
+        };
+        if !self.is_var_dynamic_in(target_env, target_name) {
             return Err(RuntimeError::new(format!(
                 "Cannot access '${target_name}' through CALLER, because it is not declared as dynamic"
             )));
