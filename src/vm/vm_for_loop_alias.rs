@@ -56,16 +56,14 @@ pub(super) enum ForElementAlias {
     /// No promotion: the loop keeps the plain value bind and whatever
     /// writeback it had.
     None,
-    /// A direct `@`-array source, keyed by iteration index. The source is named
-    /// rather than captured so that each iteration re-resolves it: a body that
-    /// assigns the array wholesale (`@a = 7, 8`) must have the remaining
-    /// iterations alias the container it left behind.
-    ///
-    /// The second field is the running code's local slot of that name, found
-    /// once per loop: the per-iteration re-resolution reads the slot first
-    /// (as the VM's own reads of the variable do), and only falls back to the
-    /// by-name lookup when the slot holds no array (#19578).
-    ArrayIndex(String, Option<usize>),
+    /// A direct `@`-array source, keyed by iteration index into the array
+    /// **resolved once, at loop entry**, as rakudo's iterator holds the
+    /// array's storage it started with: a body that assigns the array
+    /// wholesale (`@a = 7, 8`), or rebinds it, does not make the remaining
+    /// iterations alias the new contents (#22125). An element store or a push
+    /// into the same storage is still seen. The name spells the container in
+    /// an element type-check failure.
+    ArrayIndex(String, Value),
     /// A `$`-tagged deref'd-container source (`for @$s` / `for $s.list`), keyed
     /// by iteration index into the array **resolved once, at loop entry**.
     ///
@@ -224,10 +222,8 @@ impl Interpreter {
             let arr = Some(arr);
             return match arr {
                 Some(arr) if source.starts_with('$') => ForElementAlias::ArrayValue(arr),
-                _ => ForElementAlias::ArrayIndex(
-                    source.to_string(),
-                    self.find_local_slot(code, source),
-                ),
+                Some(arr) => ForElementAlias::ArrayIndex(source.to_string(), arr),
+                None => ForElementAlias::None,
             };
         }
         // A plain `$`-scalar source. `TagContainerRef` spells such a source with
@@ -414,35 +410,26 @@ impl Interpreter {
     /// writeback per **loop** rather than per **iteration** silently drops such
     /// an iteration's write.
     ///
-    /// The source is resolved fresh on every call, on purpose: a body that
-    /// reassigns it wholesale (`@a = 7, 8`) must have the remaining iterations
-    /// alias the container it left behind, not the one the loop started with.
+    /// A direct `@` source is the array resolved at loop entry: a body that
+    /// rebinds the variable (`@a := @b`) does not redirect the remaining
+    /// iterations, as in rakudo (#22125).
     ///
     /// Promotion is idempotent — `array_slot_ref`/`hash_slot_ref` return an
     /// existing cell rather than allocating a second one — so re-looping the
     /// same container costs nothing after the first pass.
     pub(super) fn for_element_alias(
         &mut self,
-        code: &CompiledCode,
         plan: &ForElementAlias,
         idx: usize,
     ) -> Option<Value> {
         match plan {
             ForElementAlias::None => None,
-            ForElementAlias::ArrayIndex(source, slot) => {
-                let arr = match slot
-                    .and_then(|s| self.locals.get(s))
-                    .map(Value::deref_container)
-                    .filter(|v| matches!(v.view(), ValueView::Array(..)))
-                {
-                    Some(arr) => arr,
-                    None => self.resolve_for_source_array(code, source)?,
-                };
+            ForElementAlias::ArrayIndex(source, arr) => {
                 // The aliasability probe and the slot promotion read and write
                 // the live node (ADR-0068, #13016); both are leaves.
                 let _structure =
-                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, &arr);
-                if !Self::array_is_aliasable(&arr, Some(idx)) {
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, arr);
+                if !Self::array_is_aliasable(arr, Some(idx)) {
                     return None;
                 }
                 Some(Self::name_element_owner(
