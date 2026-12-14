@@ -83,7 +83,12 @@ impl Compiler {
         let mut entries: Vec<Value> = Vec::new();
         for frame_index in (outermost..=target_index).rev() {
             let frame_depth = depth + (target_index - frame_index);
-            for var_name in scopes[frame_index].keys() {
+            // Sorted: a scope is a hash map, and the order reaches the spec
+            // constant, which a precompiled entry must reproduce byte for
+            // byte (`MUTSU_PRECOMP_VERIFY`, #21347).
+            let mut names: Vec<&String> = scopes[frame_index].keys().collect();
+            names.sort_unstable();
+            for var_name in names {
                 // The `self` term is no lexical; `$self` is `LEX_SELF`
                 // (ADR-0061), which displays as `$self`.
                 if var_name == "self" {
