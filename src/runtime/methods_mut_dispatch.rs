@@ -273,7 +273,7 @@ impl Interpreter {
                 format!("${}", target_var)
             };
             // ADR-21433 D2: the container the name is bound to right now.
-            let cell_id = self.var_reflection_cell_id(target_var);
+            let mut cell_id = self.var_reflection_cell_id(target_var);
             if let Some(existing) = self.var_meta_value(target_var) {
                 // The cached meta instance goes stale when the SAME param name
                 // is re-bound differently on a later call of the sub (call 1
@@ -292,9 +292,21 @@ impl Interpreter {
                 };
                 // A rebind (`$a := $b`) keeps the descriptor name `$b` but
                 // moves the name to another container (ADR-21433 D2).
-                let same_container = cell_id.is_none_or(|id| {
+                let mut same_container = cell_id.is_none_or(|id| {
                     matches!(existing.view(), ValueView::Instance { id: cached, .. } if cached == id)
                 });
+                // The name was boxed into a cell at run time after this
+                // reflection was minted (an `EVAL`'d closure over it): the
+                // container is the same, so the cell takes the reflection's
+                // id (#22042).
+                if !same_container
+                    && cached_name == expected
+                    && let ValueView::Instance { id: cached, .. } = existing.view()
+                    && self.adopt_reflection_identity(target_var, cached)
+                {
+                    same_container = true;
+                    cell_id = Some(cached);
+                }
                 if cached_name == expected && same_container {
                     // ADR-0064: the descriptor delegates every non-container
                     // method to the value the container holds, so refresh that
@@ -441,6 +453,7 @@ impl Interpreter {
             // `var_meta_value` cache identity, unchanged.
             let meta = match cell_id {
                 Some(id) => {
+                    let id = self.take_var_reflection_cell_id(target_var).unwrap_or(id);
                     Value::make_instance_with_id(Symbol::intern(class_name), attributes, id)
                 }
                 None => Value::make_instance(Symbol::intern(class_name), attributes),

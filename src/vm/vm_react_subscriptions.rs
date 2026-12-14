@@ -249,6 +249,12 @@ impl Interpreter {
             for cb in std::mem::take(&mut sub.close_callbacks) {
                 self.call_react_callback(&cb, Vec::new())?;
             }
+            // As a source's `done` does (`SinkEvent::Done`), the limit ending
+            // a `whenever` flattened out of a `supply { ... }` body completes
+            // that supply, so its CLOSE phasers run (#21825).
+            if let Some(sid) = sub.emitter_supplier_id {
+                crate::runtime::native_methods::supplier_done(sid);
+            }
             return Ok(true);
         }
         Ok(false)

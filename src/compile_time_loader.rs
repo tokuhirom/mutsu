@@ -347,6 +347,11 @@ pub(crate) trait CompileTimeLoader {
         role_index: usize,
     ) -> bool;
 
+    /// Record a `:ver<…>` / `:auth<…>` / `:api<…>` adverb of a package the
+    /// parse composed, as the unit's `__MUTSU_SET_META__` does when it runs,
+    /// so a parse-time `BEGIN` sees it (#22101).
+    fn set_type_metadata(&mut self, type_name: &str, key: &str, value: &crate::ast::Literal);
+
     /// The routine `&name` resolves to at this point of the parse: one the
     /// unit installed at parse time or one an earlier parse-time `use`
     /// imported (ADR-19959 slice 1).
@@ -536,6 +541,12 @@ pub(crate) fn compose_package(
 ) -> bool {
     with_loader(|loader| loader.compose_package(decl, uses, declarative, role_index))
         .unwrap_or(false)
+}
+
+/// See [`CompileTimeLoader::set_type_metadata`].
+// Cost: O(1) when there is no loader; one table write otherwise.
+pub(crate) fn set_type_metadata(type_name: &str, key: &str, value: &crate::ast::Literal) {
+    with_loader(|loader| loader.set_type_metadata(type_name, key, value));
 }
 
 /// See [`CompileTimeLoader::scope_sub_value`].

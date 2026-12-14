@@ -125,6 +125,23 @@ impl Interpreter {
             .then(|| cur.clone())
     }
 
+    /// Whether `slot` holds a cell a hoisted sub seeded for a declaration
+    /// that has not run yet: that declaration's store has to adopt it
+    /// (`exec_set_local_op_hoisted`), so it takes the general store.
+    ///
+    /// Asked per slot, not as "any cell pending anywhere": a seed whose
+    /// declaration never adopts it (`my $x;` with no initializer, or one in
+    /// a module's mainline) stays on the list for the rest of the process,
+    /// and the program-wide question then sent every declaration of every
+    /// later program text to the general store (`use JSON::Fast` made each
+    /// `my $x = $v` ~4x as costly, #18020).
+    // Cost: O(1) while nothing is pending or the slot holds no container;
+    // else O(p), p = pending hoist cells.
+    #[inline]
+    pub(super) fn slot_holds_hoist_pending_cell(&self, slot: usize) -> bool {
+        !self.lexicals.hoist_pending_cells.is_empty() && self.pending_hoist_cell_at(slot).is_some()
+    }
+
     /// Whether `cell` is one a hoisted sub seeded for a declaration that has
     /// not run yet.
     // Cost: O(p), p = pending hoist cells.

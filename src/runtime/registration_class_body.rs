@@ -456,7 +456,21 @@ impl Interpreter {
     /// mixin first happened) so a `compose` call after further mixins still
     /// sees the fully-composed HOW.
     fn run_pending_attr_composes(&mut self, cx: &mut ClassBodyCx<'_>) -> Result<(), RuntimeError> {
-        for pending in std::mem::take(&mut cx.pending_attr_composes) {
+        self.run_attr_composes(std::mem::take(&mut cx.pending_attr_composes))?;
+        if let Some(updated) = self.registry().classes.get(cx.name).cloned() {
+            cx.class_def = updated.into_value();
+        }
+        Ok(())
+    }
+
+    /// Fire the queued `compose` hooks `pending`, each with its owner as the
+    /// package (see [`Self::run_pending_attr_composes`]).
+    // Cost: O(p) hook calls, p = pending hooks.
+    pub(super) fn run_attr_composes(
+        &mut self,
+        pending: Vec<PendingAttrCompose>,
+    ) -> Result<(), RuntimeError> {
+        for pending in pending {
             // Real Rakudo hides a public attribute's auto-generated accessor
             // from `.^method_table` only up to the point a `compose`
             // override's own `callsame` reaches the native step that installs
@@ -506,9 +520,6 @@ impl Interpreter {
                 self.registry_mut().attr_trait_composed.insert(owner);
             }
             result?;
-        }
-        if let Some(updated) = self.registry().classes.get(cx.name).cloned() {
-            cx.class_def = updated.into_value();
         }
         Ok(())
     }

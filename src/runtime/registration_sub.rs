@@ -2883,6 +2883,11 @@ impl Interpreter {
                         .iter()
                         .map(|(k, v)| Value::pair(k.clone(), v.clone()))
                         .collect(),
+                    // A Range body (`enum E ('S'..'U')`, `enum E (R)` for a
+                    // range constant) is iterated, one value per element; a
+                    // range inside a list stays one stringified key, as in
+                    // rakudo (#22136).
+                    _ if v.is_range() => crate::value::to_list::value_to_list(&v),
                     _ => vec![v.clone()],
                 };
                 // Flatten any Slips in the list

@@ -11,6 +11,7 @@ pub(super) fn stmt_ident(stmt: &Stmt) -> Option<(SiteIdent, bool)> {
         callable,
         multi,
         proto,
+        line: 0,
     };
     let package = |name: &crate::symbol::Symbol, container, is_role| SiteIdent::Package {
         name: name.resolve(),

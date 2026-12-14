@@ -32,7 +32,6 @@ impl Env {
             return;
         }
         self.untombstone(key);
-        self.note_frame_write(key);
         self.note_code_entry(key);
         let value = match Arc::get_mut(&mut self.inner) {
             Some(tier) => match tier.overwrite(key, value) {

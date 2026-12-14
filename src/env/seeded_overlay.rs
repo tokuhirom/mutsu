@@ -49,8 +49,8 @@ impl Env {
 
     /// Take `tier` as this env's overlay when the overlay is still the shared
     /// empty one and nothing an insert would update is present: no
-    /// tombstones (an insert untombstones its key), no frame-write log or
-    /// code-entry index (an insert records its key in them) and no capture
+    /// tombstones (an insert untombstones its key), no code-entry index
+    /// (an insert records its key in it) and no capture
     /// fallback (whose merged view an insert resets). Then inserting each of
     /// the tier's entries would have produced exactly `tier`. Returns `false`,
     /// changing nothing, otherwise.
@@ -58,7 +58,6 @@ impl Env {
     pub(crate) fn adopt_fresh_overlay(&mut self, tier: &Arc<Tier>) -> bool {
         if !Arc::ptr_eq(&self.inner, empty_overlay_ref())
             || self.tombstones.is_some()
-            || self.frame_writes.is_some()
             || self.code_entries.is_some()
             || self.fallback.is_some()
         {

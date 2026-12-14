@@ -107,16 +107,13 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let installed = self.caches.ctor_lane.get(&class_sym)?;
-        // The one non-probe effect of the skipped stretch the constructor can
-        // observe: an attribute default expression may read the caller's
-        // lexicals, so a transient scoped overlay env is collapsed first, as
-        // the full path does before its dispatch tail. A class whose
-        // initializers are all literal evaluates none (#9494).
-        // A BUILD/TWEAK body is user code too.
+        // The caller's env is left as it is, scoped or flat, as the general
+        // `CallMethodMut` path leaves it: an attribute default expression or a
+        // BUILD/TWEAK body reads the caller's lexicals through the scoped
+        // chain, and a closure it creates flattens what it captures itself.
+        // Collapsing the chain here cost a whole-scope copy per construction
+        // (~18.5k instructions, #22118).
         let runs_submethods = installed.has_build || installed.has_tweak;
-        if runs_submethods || !installed.evaluates_no_decl_expr(self) {
-            self.flatten_scoped_env();
-        }
         let result = loan_env!(self, try_native_default_construct(class_sym, args))?;
         // Without a BUILD/TWEAK the construction cannot write the caller's
         // env; with one it is impure, exactly as the chain's tail leaves it.

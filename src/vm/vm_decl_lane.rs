@@ -179,7 +179,7 @@ impl Interpreter {
         // half of `mirrors_all_params` is in the static checks.)
         if (crate::opcode::non_eval_reflective_possible() && !lean_term)
             || (self.threads.shared_vars_active && !lean_term)
-            || !self.lexicals.hoist_pending_cells.is_empty()
+            || self.slot_holds_hoist_pending_cell(idx)
             || self.module.lexical_fatal_mode
             || Self::atomic_name_possible(name)
         {

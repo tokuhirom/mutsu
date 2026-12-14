@@ -136,8 +136,92 @@ impl Interpreter {
         };
         let depth = self.dispatch.method_dispatch_stack.len();
         self.dispatch.method_dispatch_stack.push(frame);
-        let result = self.vm_call_on_value(candidate, call_args, None);
+        let result = match self.try_planned_nextcallee_candidate(&receiver_class, &candidate, call_args)
+        {
+            Ok(result) => result,
+            Err(call_args) => self.vm_call_on_value(candidate, call_args, None),
+        };
         self.dispatch.method_dispatch_stack.truncate(depth);
         result
+    }
+
+    /// Record that `nextcallee` handed out a callable for `def` (owned by
+    /// `owner`), so calling it can find the candidate again.
+    // Cost: O(1) amortized.
+    pub(crate) fn note_nextcallee_candidate(
+        &mut self,
+        owner: Symbol,
+        def: &std::sync::Arc<MethodDef>,
+    ) {
+        let Some(code) = &def.compiled_code else {
+            return;
+        };
+        let generation = self.registry_write_generation();
+        if self.caches.nextcallee_candidates_generation != generation {
+            self.caches.nextcallee_candidates_generation = generation;
+            self.caches.nextcallee_candidates.clear();
+        }
+        self.caches
+            .nextcallee_candidates
+            .entry((std::sync::Arc::as_ptr(code) as usize, owner))
+            .or_insert_with(|| std::sync::Arc::clone(def));
+    }
+
+    /// Run a continuation's method candidate on its invocant through the
+    /// candidate's planned frame, as a deferred call does (ADR-12875 D4):
+    /// the callable `nextcallee` built for it is the candidate's own compiled
+    /// body taking the invocant first. `Err` hands the arguments back for the
+    /// callable's ordinary call.
+    // Cost: O(a) plus the call, a = arguments.
+    fn try_planned_nextcallee_candidate(
+        &mut self,
+        receiver_class: &Value,
+        candidate: &Value,
+        call_args: Vec<Value>,
+    ) -> Result<Result<Value, RuntimeError>, Vec<Value>> {
+        let ValueView::Sub(data) = candidate.view() else {
+            return Err(call_args);
+        };
+        let Some(code) = &data.compiled_code else {
+            return Err(call_args);
+        };
+        if self.caches.nextcallee_candidates_generation != self.registry_write_generation() {
+            return Err(call_args);
+        }
+        let Some(def) = self
+            .caches
+            .nextcallee_candidates
+            .get(&(std::sync::Arc::as_ptr(code) as usize, data.package))
+            .cloned()
+        else {
+            return Err(call_args);
+        };
+        let Some(invocant) = call_args.first().cloned() else {
+            return Err(call_args);
+        };
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            id,
+        } = invocant.view()
+        else {
+            return Err(call_args);
+        };
+        let receiver = receiver_class.to_string_value();
+        let mut args = call_args;
+        let rest = args.split_off(1);
+        match self.try_deferred_call_plan(&receiver, data.package, data.name, &def, &invocant, rest)
+        {
+            Ok(outcome) => Ok(outcome.map(|(result, reconciled)| {
+                if let Some(updated) = reconciled {
+                    Value::write_back_sharing(&attributes, class_name, updated, id);
+                }
+                result
+            })),
+            Err(rest) => {
+                args.extend(rest);
+                Err(args)
+            }
+        }
     }
 }

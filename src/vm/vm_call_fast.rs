@@ -442,27 +442,11 @@ impl Interpreter {
                         && k.with_str(crate::symbol::is_routine_scoped_implicit_var))
                     || cf.is_callee_local_sym(k)
             };
-            // A full method dispatch in the body runs `flatten_scoped_env`, after
-            // which `scoped` is the whole visible scope rather than the callee's
-            // own writes -- so the loop below would walk every caller lexical for
-            // a callee that wrote two names. Drive the merge from the log the
-            // flatten left behind instead (#7630).
-            if let Some(writes) = scoped.frame_writes() {
-                for k in writes {
-                    if is_callee_private(*k) {
-                        continue;
-                    }
-                    if let Some(v) = scoped.overlay_get_sym(*k) {
-                        self.env_mut().insert_sym(*k, v.clone());
-                    }
+            for (k, v) in scoped.overlay_iter() {
+                if is_callee_private(*k) {
+                    continue;
                 }
-            } else {
-                for (k, v) in scoped.overlay_iter() {
-                    if is_callee_private(*k) {
-                        continue;
-                    }
-                    self.env_mut().insert_sym(*k, v.clone());
-                }
+                self.env_mut().insert_sym(*k, v.clone());
             }
         } else if let Some(saved_env) = saved_env {
             if saved_env.ptr_eq(self.env()) {

@@ -19,6 +19,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 baseline_dir=scripts/array-writes.d
+# `live_mut` is `pub(super)` and `items_raw_mut` is gone (ADR-19506 slice 3,
+# #21155), so the compiler already refuses both outside `src/value/`; the
+# scan stays as the net for a re-widened visibility.
 pattern='\.(items_raw_mut|live_mut)\(\)'
 status=0
 

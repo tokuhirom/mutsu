@@ -62,6 +62,16 @@ pub(crate) fn block_keeps_outer_topic(data: &SubData) -> bool {
     !data.params.is_empty() && !data.params.iter().any(|p| p == "_")
 }
 
+/// Whether the block's body declares a named `sub`. Each call of the block
+/// makes a fresh closure for it, and a sibling closure that escapes the call
+/// must keep calling the routine of ITS call. The batched inline loops run
+/// every element in one scope, where the name resolves to the last element's
+/// routine, so such a block takes the full per-element call path (#22081).
+// Cost: O(n), n = top-level statements of the body.
+pub(crate) fn sub_declares_named_routines(data: &SubData) -> bool {
+    crate::compiler::Compiler::stmts_declare_named_routines(&data.body)
+}
+
 /// Whether the block's own bytecode reads `&?BLOCK`, or it (or a closure nested
 /// in it) reads `&?ROUTINE`. The batched inline loops run the body without the
 /// call machinery that installs the `&?BLOCK` self-reference and the frame
@@ -774,7 +784,8 @@ impl Interpreter {
                         || pd.traits.iter().any(|t| t == "copy")
                 }) || !data.assumed_positional.is_empty()
                     || !data.assumed_named.is_empty()
-                    || sub_reads_block_var(&data));
+                    || sub_reads_block_var(&data)
+                    || sub_declares_named_routines(&data));
             // A routine callback (`map $f, @xs` / `@xs.map($f)` where `$f` is a
             // `sub`) must run through the real call path so a `return` in its
             // body ends THAT call with the returned value (routine semantics).
@@ -1374,7 +1385,10 @@ impl Interpreter {
         if !data.assumed_positional.is_empty() || !data.assumed_named.is_empty() {
             return None;
         }
-        if sub_is_call_carrier(&data) || sub_reads_block_var(&data) {
+        if sub_is_call_carrier(&data)
+            || sub_reads_block_var(&data)
+            || sub_declares_named_routines(&data)
+        {
             return None;
         }
         // A body-less routine Sub (plan-derived, ADR-0019 C6e-3) has nothing

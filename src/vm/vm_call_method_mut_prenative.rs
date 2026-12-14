@@ -2,7 +2,7 @@ use super::*;
 
 impl Interpreter {
     /// Method names either `CallMethod` or `CallMethodMut` gives a dedicated
-    /// branch between its scoped-env flatten and its general native probe that
+    /// branch ahead of its general native probe that
     /// can apply to a plain scalar receiver: the undeclared-type `.new` check on
     /// a `Str`, `subst-mutate`, the `hyper`/`race` configuration form, the
     /// xxx-KEY / BIND-POS / `add`/`remove` mutators (their `Nil`/type-object
@@ -42,12 +42,11 @@ impl Interpreter {
     }
 
     /// `CallMethodMut` dispatches that provably never look at the lexical
-    /// environment, answered BEFORE the opcode's `flatten_scoped_env` guard.
+    /// environment, answered ahead of the general dispatch.
     ///
-    /// The guard exists because full method dispatch may capture the env into
-    /// a closure or run an interpreter fallback that iterates it, and a scoped
-    /// overlay env would hand such a consumer a truncated view. Two dispatch
-    /// shapes cannot reach any such consumer, and they are exactly the two a
+    /// Full method dispatch may capture the env into a closure or run an
+    /// interpreter fallback that iterates it. Two dispatch shapes cannot reach
+    /// any such consumer, and they are exactly the two a
     /// vendored `Test.rakumod` assertion makes (`$desc.Str`, `$output.say`):
     ///
     /// 1. **A pure native method on an immutable scalar receiver** (`Str`,
@@ -178,8 +177,8 @@ impl Interpreter {
 
     /// Case 1 of [`Self::try_env_pure_mut_dispatch`], shared with the plain
     /// `CallMethod` opcode: **a pure native method on an immutable scalar
-    /// receiver** (`Str`, `Int`, `Num`, `Bool`), answered BEFORE either
-    /// opcode's `flatten_scoped_env` guard.
+    /// receiver** (`Str`, `Int`, `Num`, `Bool`), answered ahead of either
+    /// opcode's general dispatch.
     ///
     /// `try_native_method` is Rust over the value; an immutable receiver has no
     /// writeback, so none of the by-name or by-identity env scans the container

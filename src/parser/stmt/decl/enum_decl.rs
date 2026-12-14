@@ -11,6 +11,14 @@ use crate::value::ValueView;
 mod static_names;
 use static_names::{collect_dynamic_enum_value_names, register_enum_values, static_enum_strings};
 
+/// The words of a constant's initializer when they are certain without
+/// running it (a word list, a literal range, a string cross product), for a
+/// later enum body that names the constant (#22121).
+// Cost: O(n + w), n = nodes of `expr`, w = the words.
+pub(super) fn static_list_words(expr: &Expr) -> Option<Vec<String>> {
+    static_enum_strings(expr)
+}
+
 fn dynamic_enum_value_names(body: &Expr) -> Vec<String> {
     let mut names = static_enum_strings(body).unwrap_or_default();
     if let Expr::ArrayLiteral(items) = body.peel_parens() {

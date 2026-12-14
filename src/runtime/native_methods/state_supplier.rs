@@ -1886,6 +1886,14 @@ pub(in crate::runtime) fn register_supplier_whenever_quit_callback(
     }
 }
 
+/// Whether the supplier `supplier_id` has close callbacks (a supply block's
+/// CLOSE phasers) still waiting to run.
+pub(in crate::runtime) fn supplier_has_close_callbacks(supplier_id: u64) -> bool {
+    supplier_subscriptions_map()
+        .lock()
+        .is_ok_and(|map| map.get(&supplier_id).is_some_and(|s| !s.close_callbacks.is_empty()))
+}
+
 pub(in crate::runtime) fn take_supplier_close_callbacks(supplier_id: u64) -> Vec<Value> {
     if let Ok(mut map) = supplier_subscriptions_map().lock() {
         if let Some(subs) = map.get_mut(&supplier_id) {
