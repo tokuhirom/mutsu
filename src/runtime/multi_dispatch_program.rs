@@ -265,7 +265,7 @@ impl Interpreter {
                 && !args.iter().any(|arg| {
                     let arg = arg.unwrap_varref();
                     matches!(arg.view(), ValueView::Pair(key, _)
-                        if Self::named_arg_consumed(std::slice::from_ref(pd), &key))
+                        if Self::named_arg_consumed(std::slice::from_ref(pd), key))
                 })
         })
     }
