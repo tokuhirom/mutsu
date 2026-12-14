@@ -4,7 +4,7 @@ use Test;
 # `our` variables it names (Math::Sequences' `@A002904` reaches Math::Util::Roman's
 # `from_roman`, whose nested sub reads the module's `our $rom` / `our @val`).
 
-plan 12;
+plan 14;
 
 our $s = 5;
 our @arr = 1, 2, 3;
@@ -15,6 +15,9 @@ sub read-array  { @arr.elems }
 sub read-hash   { %h<a> }
 sub bump        { $s++; $s }
 sub nested      { sub inner($c) { $s ~ $c }; inner('!') }
+constant K = 'k';
+constant @KL = 1, 2;
+sub read-const  { K ~ @KL.elems }
 
 is (gather { take read-scalar() })[0], 5, 'scalar read inside gather';
 is (gather { take read-array()  })[0], 3, 'array read inside gather';
@@ -38,3 +41,6 @@ is-deeply @seen, [8, 9, 10], 'for loop inside gather';
 
 my @arr2 = gather { @arr.push(4); take read-array() };
 is-deeply @arr2, [4], 'array mutation inside gather is seen by the caller of a routine';
+
+is (gather { take read-const() })[0], 'k2', 'a routine reads file-scope constants inside gather';
+is (lazy gather { take K })[0], 'k', 'the gather body reads a file-scope constant';
