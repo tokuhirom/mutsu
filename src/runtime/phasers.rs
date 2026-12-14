@@ -216,6 +216,12 @@ fn flatten_synthetic_blocks(stmts: &mut Vec<Stmt>) {
             {
                 stmts.push(stmt);
             }
+            // A pointy given/with parameter's binding: the compiler finds the
+            // marked declaration in the body's first sequence and restores the
+            // outer `$_` after it (#22100), so it must stay a sequence.
+            _ if crate::ast::var_marks::restores_pointy_given_topic(&stmt) => {
+                stmts.push(stmt);
+            }
             // A `will` declaration with exit traits: its exit phasers go first.
             Stmt::WillGroup(inner) if crate::ast::var_will::has_exit(&inner) => {
                 let (exits, rest) = crate::ast::var_will::partition_exits(inner);

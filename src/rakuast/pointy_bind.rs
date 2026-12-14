@@ -339,6 +339,10 @@ pub(crate) fn topicalize(expr: &Expr) -> Stmt {
     }
 }
 
+/// The hidden lexical that holds the topic of `given EXPR -> Type $x` while
+/// the block is called with it (see [`given_pointy_body`]).
+const GIVEN_POINTY_ARG: &str = "__mutsu_given_pointy_arg";
+
 /// The body of `given EXPR -> PARAM { BODY }` after the parser's expansion: the
 /// parameter bind (or the autothreading call) around the written body.
 /// `rakuast::lower` calls it too, so a hand-built `Statement::Given`
@@ -351,7 +355,29 @@ pub(crate) fn given_pointy_body(pd: crate::ast::ParamDef, body: Vec<Stmt>) -> Ve
         // the topic, so a Junction autothreads over a parameter whose type
         // rejects it (Benchmark's statistics test) instead of failing the
         // bind. Same lowering as `if COND -> sig { ... }`.
-        body = vec![Stmt::Expr(Expr::CallOn {
+        //
+        // The call happens after the enclosing `$_` is restored (#22100): the
+        // block's own `$_` is the outer topic, as for every other pointy
+        // parameter. The topic is read into a hidden lexical first, by the
+        // declaration that carries the restore mark.
+        let arg = Stmt::VarDecl {
+            marks: Default::default(),
+            anonymous: false,
+            name: GIVEN_POINTY_ARG.to_string(),
+            expr: Expr::GivenPointyTopic,
+            type_constraint: None,
+            is_state: false,
+            is_our: false,
+            is_dynamic: false,
+            is_export: false,
+            export_tags: Vec::new(),
+            custom_traits: Vec::new(),
+            has_initializer: true,
+            constant: None,
+            bind: None,
+            where_constraint: None,
+        };
+        let call = Stmt::Expr(Expr::CallOn {
             target: Box::new(Expr::AnonSubParams {
                 params: vec![pd.name.clone()],
                 param_defs: vec![pd],
@@ -363,8 +389,12 @@ pub(crate) fn given_pointy_body(pd: crate::ast::ParamDef, body: Vec<Stmt>) -> Ve
                 is_whatever_code: false,
                 declarator: crate::ast::RoutineDeclarator::PointyBlock,
             }),
-            args: vec![Expr::Var("_".to_string())],
-        })];
+            args: vec![Expr::Var(GIVEN_POINTY_ARG.to_string())],
+        });
+        body = vec![
+            crate::ast::var_marks::with_restore_pointy_given_topic(arg),
+            call,
+        ];
     } else {
         body.insert(0, pointy_topic_bind(&pd));
     }
