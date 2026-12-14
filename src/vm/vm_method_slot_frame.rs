@@ -12,7 +12,8 @@
 //! Soundness rests on two halves, one decided once per plan and one per call:
 //!
 //! - [`slot_frame_body_ok`] (per plan): every op of the body is one of a
-//!   short list of slot/constant/arithmetic ops whose execution reads no
+//!   short list of slot/constant/arithmetic/truth-test ops and forward
+//!   jumps whose execution reads no
 //!   name and writes no name, every local the body reads is a plain local
 //!   (`local_read_plain`), the body declares nothing and creates no closure,
 //!   and no frame-plan slot is seeded from the env by name. An unknown op
@@ -141,7 +142,27 @@ pub(super) fn slot_frame_body_ok(
             arg_sources_idx: None,
             named_spec_idx: None,
             ..
-        } => is_param_slot(*slot) && cc.const_sym(*name_idx) != crate::sym!("VAR"),
+        } => {
+            let name = cc.const_sym(*name_idx);
+            (is_param_slot(*slot) && name != crate::sym!("VAR"))
+                // A query on a scalar attribute (`$!text.defined`): the slot
+                // body reads the attribute through its site and calls the
+                // method on the value. These built-in queries never rebind
+                // their receiver, so `CallMethodMut`'s by-name write-back has
+                // nothing to do; any other name keeps the lean frame.
+                || (slot_attr_read(cc, *slot as usize) && attr_query_name(name))
+        }
+        // `!`/`not`: a truth test, which may call a user `Bool` like an
+        // arithmetic op may call a user operator candidate.
+        OpCode::Not => true,
+        // The short-circuit operators and the ternary: `a && b` is
+        // `a Dup JumpIfFalse(t) Pop b`, `a || b` is `a JumpIfTrue(t) Pop b`,
+        // `c ?? x !! y` is `c JumpIfFalse(e) x Jump(t) e: y t:`. A truth
+        // test reads no name, and a jump only moves within the body: each
+        // must land forward inside it (`forward_target`), which keeps the
+        // stack model of `call_args_are_temporaries` a single pass.
+        OpCode::Dup | OpCode::Pop => true,
+        OpCode::JumpIfFalse(_) | OpCode::JumpIfTrue(_) | OpCode::Jump(_) => true,
         OpCode::GetLocal(idx) => {
             cc.local_read_plain(*idx as usize) || slot_attr_read(cc, *idx as usize)
         }
@@ -177,14 +198,40 @@ pub(super) fn slot_frame_body_ok(
 /// that callee exactly as in the lean frame (ADR-18393 D2 `READONLY_OBS`).
 /// The receiver of a call may be a slot.
 ///
-/// Runs over the closed straight-line op list `slot_frame_body_ok` admits;
+/// Runs over the closed op list `slot_frame_body_ok` admits, in one pass
+/// (its jumps all go forward, so a jump target's incoming stacks are all
+/// known when it is reached);
 /// an op this stack model does not know, or a stack it cannot follow,
 /// answers `false`.
 // Cost: O(n), n = ops.
 fn call_args_are_temporaries(cc: &CompiledCode) -> bool {
     // One entry per stack value: whether it is a slot's own value.
     let mut stack: Vec<bool> = Vec::new();
-    for op in cc.ops.iter() {
+    // The stack a forward jump carries to its target, merged per target.
+    let mut at_target: Vec<(usize, Vec<bool>)> = Vec::new();
+    // Whether the op being visited can be reached by falling through.
+    let mut live = true;
+    let n = cc.ops.len();
+    for (i, op) in cc.ops.iter().enumerate() {
+        // Join the stacks that jumps carry here with the fall-through one.
+        let mut k = 0;
+        while k < at_target.len() {
+            if at_target[k].0 != i {
+                k += 1;
+                continue;
+            }
+            let (_, carried) = at_target.swap_remove(k);
+            if !live {
+                stack = carried;
+                live = true;
+            } else if !merge_stack(&mut stack, &carried) {
+                return false;
+            }
+        }
+        if !live {
+            // Dead code with no jump into it: not a shape the compiler emits.
+            return false;
+        }
         match op {
             OpCode::GetLocal(_) => stack.push(true),
             OpCode::LoadConst(_) | OpCode::LoadNil | OpCode::LoadTrue | OpCode::LoadFalse => {
@@ -212,7 +259,7 @@ fn call_args_are_temporaries(cc: &CompiledCode) -> bool {
                 stack.truncate(stack.len() - 2);
                 stack.push(false);
             }
-            OpCode::Negate => match stack.last_mut() {
+            OpCode::Negate | OpCode::Not => match stack.last_mut() {
                 Some(top) => *top = false,
                 None => return false,
             },
@@ -220,6 +267,39 @@ fn call_args_are_temporaries(cc: &CompiledCode) -> bool {
             OpCode::Itemize | OpCode::DerefContainer | OpCode::ContainerizePair => {
                 if stack.is_empty() {
                     return false;
+                }
+            }
+            OpCode::Dup => match stack.last() {
+                Some(&top) => stack.push(top),
+                None => return false,
+            },
+            OpCode::Pop => {
+                if stack.pop().is_none() {
+                    return false;
+                }
+            }
+            OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) | OpCode::Jump(t) => {
+                let Some(t) = forward_target(*t, i, n) else {
+                    return false;
+                };
+                // `JumpIfFalse` consumes its condition; `JumpIfTrue` keeps it
+                // as the `||` result; `Jump` carries the stack as it is.
+                if matches!(op, OpCode::JumpIfFalse(_)) && stack.pop().is_none() {
+                    return false;
+                }
+                if matches!(op, OpCode::JumpIfTrue(_)) && stack.is_empty() {
+                    return false;
+                }
+                match at_target.iter_mut().find(|(at, _)| *at == t) {
+                    Some((_, carried)) => {
+                        if !merge_stack(carried, &stack) {
+                            return false;
+                        }
+                    }
+                    None => at_target.push((t, stack.clone())),
+                }
+                if matches!(op, OpCode::Jump(_)) {
+                    live = false;
                 }
             }
             OpCode::Return => {
@@ -242,7 +322,49 @@ fn call_args_are_temporaries(cc: &CompiledCode) -> bool {
             _ => return false,
         }
     }
+    // A jump to the end lands where the body's value is taken.
+    for (_, carried) in at_target {
+        if !live {
+            live = true;
+            stack = carried;
+        } else if !merge_stack(&mut stack, &carried) {
+            return false;
+        }
+    }
     true
+}
+
+/// Join two stacks that meet at a jump target: they must be equally deep,
+/// and a value is a slot's own if it is one on either path.
+// Cost: O(d), d = stack depth.
+fn merge_stack(into: &mut [bool], other: &[bool]) -> bool {
+    if into.len() != other.len() {
+        return false;
+    }
+    for (a, b) in into.iter_mut().zip(other) {
+        *a |= *b;
+    }
+    true
+}
+
+/// The op index a jump at `at` lands on, when it is forward and inside the
+/// body of `n` ops (`n` itself is the end); `None` otherwise. A slot body
+/// and a method kernel admit only forward jumps, so one pass in op order
+/// sees every path into an op before the op.
+// Cost: O(1).
+pub(super) fn forward_target(target: i32, at: usize, n: usize) -> Option<usize> {
+    let t = usize::try_from(target).ok()?;
+    (t > at && t <= n).then_some(t)
+}
+
+/// The built-in queries a slot body may call on a scalar attribute in place
+/// (`$!text.defined`): none rebinds its receiver.
+// Cost: O(1).
+fn attr_query_name(name: Symbol) -> bool {
+    crate::sym_in!(
+        name,
+        "defined" | "Bool" | "so" | "not" | "chars" | "elems" | "Str" | "Int" | "Numeric"
+    )
 }
 
 /// The atomic-name mask of `cc`'s local slots, for

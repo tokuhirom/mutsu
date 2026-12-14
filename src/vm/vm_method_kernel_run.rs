@@ -123,7 +123,11 @@ impl Interpreter {
     ) -> Option<KV> {
         let mut stack: [KV; N] = std::array::from_fn(|_| KV::I(0));
         let mut sp = 0usize;
-        for op in kernel.ops.iter() {
+        let ops = &kernel.ops;
+        let mut pc = 0usize;
+        // Every jump goes forward (`MethodKernel::compile`), so this ends.
+        while let Some(op) = ops.get(pc) {
+            pc += 1;
             match *op {
                 KOp::Int(v) => {
                     stack[sp] = KV::I(v);
@@ -178,8 +182,48 @@ impl Interpreter {
                 }
                 KOp::ConcatN(n) => {
                     let base = sp - usize::from(n);
-                    stack[base] = kv::concat_n(&mut stack[base..sp]);
+                    stack[base] = kv::concat_n(&mut stack[base..sp])?;
                     sp = base + 1;
+                }
+                KOp::Negate => {
+                    stack[sp - 1] = kv::negate(&stack[sp - 1])?;
+                }
+                KOp::NumCmp(cmp) => {
+                    sp -= 1;
+                    stack[sp - 1] = kv::num_cmp(cmp, &stack[sp - 1], &stack[sp])?;
+                }
+                KOp::StrEq(negate) => {
+                    sp -= 1;
+                    stack[sp - 1] = kv::str_eq(&stack[sp - 1], &stack[sp], negate)?;
+                }
+                KOp::Not => {
+                    stack[sp - 1] = KV::B(!stack[sp - 1].truthy());
+                }
+                KOp::Defined => {
+                    stack[sp - 1] = KV::B(!matches!(stack[sp - 1], KV::U(_)));
+                }
+                KOp::Dup => {
+                    stack[sp] = stack[sp - 1].clone();
+                    sp += 1;
+                }
+                KOp::Pop => {
+                    sp -= 1;
+                    stack[sp] = KV::I(0);
+                }
+                KOp::JumpIfFalse(t) => {
+                    sp -= 1;
+                    let cond = std::mem::replace(&mut stack[sp], KV::I(0));
+                    if !cond.truthy() {
+                        pc = usize::from(t);
+                    }
+                }
+                KOp::JumpIfTrue(t) => {
+                    if stack[sp - 1].truthy() {
+                        pc = usize::from(t);
+                    }
+                }
+                KOp::Jump(t) => {
+                    pc = usize::from(t);
                 }
                 KOp::PowConst(k) => {
                     stack[sp - 1] = kv::pow_const(&stack[sp - 1], k)?;
