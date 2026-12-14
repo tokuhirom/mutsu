@@ -515,16 +515,6 @@ pub struct Env {
     /// routine-owned walk. Inherited like
     /// [`chain_has_static_link`](Self::chain_has_static_link).
     chain_has_routine_owner: bool,
-    /// The by-name writes this env's **frame tier** has taken since the frame
-    /// opened, recorded only for an env whose tier was collapsed into the flat
-    /// map by [`Self::flattened_for_frame`]. `None` everywhere else — a scoped
-    /// env's overlay *is* that record, so there is nothing to keep beside it.
-    /// See [`Self::flattened_for_frame`].
-    ///
-    /// `Arc` rather than a plain `Vec` so cloning an env (once per light call,
-    /// on the swap path) stays a refcount bump; the log is copy-on-write like
-    /// `inner`.
-    frame_writes: Option<Arc<crate::frame_write_log::FrameWriteLog>>,
     /// Index of the overlay keys that are *code env entries* (`&foo` and their
     /// `__mutsu_callable_id::` markers — see [`Symbol::is_code_env_entry`]),
     /// so a block scope can save/restore them in O(routine bindings) instead of
@@ -542,7 +532,7 @@ pub struct Env {
     /// every whole-map rebuild (`flattened`, `filtered_flat`, `From<HashMap>`)
     /// resets it to `None` rather than carry a stale one forward.
     ///
-    /// `Arc` for the same reason as `frame_writes`: an env clone stays a
+    /// `Arc` so that an env clone stays a
     /// refcount bump.
     code_entries: Option<Arc<Vec<Symbol>>>,
     /// The **per-interpreter** never-copied base tier: the built-in dynamic
@@ -778,7 +768,6 @@ impl Env {
             owns_routine_state: false,
             capture_merged: OnceLock::new(),
             import_tag: 0,
-            frame_writes: None,
             code_entries: None,
             dyn_base: None,
         }
@@ -961,7 +950,6 @@ impl Env {
                     owns_routine_state: false,
                     capture_merged: OnceLock::new(),
                     import_tag: 0,
-                    frame_writes: None,
                     code_entries: None,
                     dyn_base: None,
                 };
@@ -990,7 +978,6 @@ impl Env {
                 owns_routine_state: false,
                 capture_merged: OnceLock::new(),
                 import_tag: 0,
-                frame_writes: None,
                 code_entries: None,
                 dyn_base: None,
             };
@@ -1024,7 +1011,6 @@ impl Env {
             owns_routine_state: false,
             capture_merged: OnceLock::new(),
             import_tag: 0,
-            frame_writes: None,
             code_entries: None,
             dyn_base: None,
         }
@@ -1072,7 +1058,6 @@ impl Env {
             owns_routine_state: false,
             capture_merged: OnceLock::new(),
             import_tag: 0,
-            frame_writes: None,
             code_entries: None,
             dyn_base: None,
         };
@@ -1116,7 +1101,6 @@ impl Env {
     pub(crate) fn close_import_region(mut self, id: u32) -> Result<ClosedImportRegion, Env> {
         let intact = self.import_tag == id << 1 | 1
             && self.fallback.is_none()
-            && self.frame_writes.is_none()
             && self
                 .parent
                 .as_ref()
@@ -1242,7 +1226,6 @@ impl Env {
             owns_routine_state: false,
             capture_merged: OnceLock::new(),
             import_tag: 0,
-            frame_writes: None,
             code_entries: None,
             dyn_base: None,
         }
@@ -1259,7 +1242,6 @@ impl Env {
         parent: Arc<Env>,
     ) -> Result<BlockTier, Box<(Env, Env)>> {
         let ours = self.fallback.is_none()
-            && self.frame_writes.is_none()
             && self
                 .parent
                 .as_ref()
@@ -1398,110 +1380,6 @@ impl Env {
             && Arc::ptr_eq(&self.inner, empty_overlay_ref())
     }
 
-    /// The by-name writes this env's frame tier has taken since the frame that
-    /// owns it opened, or `None` when they are not recorded (see
-    /// [`Self::flattened_for_frame`]). Each key appears at most once (see
-    /// [`Self::note_frame_write`]), and may name a key that is no longer
-    /// present.
-    #[inline(always)]
-    pub(crate) fn frame_writes(&self) -> Option<&[Symbol]> {
-        self.frame_writes.as_ref().map(|w| w.as_slice())
-    }
-
-    /// Whether `key` belongs to this env's own frame tier when the env is a
-    /// collapsed scope (see [`Self::flattened_for_frame`]): `Some(false)`
-    /// for a name the frame never wrote, which the flatten merged in from a
-    /// caller's tier. `None` when the env is scoped (its overlay is the frame
-    /// tier) or records no writes, and the overlay answers as it is.
-    // Cost: O(1), one hash probe (or a scan of at most 16 logged names).
-    #[inline]
-    pub(crate) fn collapsed_frame_wrote(&self, key: Symbol) -> Option<bool> {
-        if self.is_scoped() {
-            return None;
-        }
-        self.frame_writes.as_ref().map(|w| w.contains(key))
-    }
-
-    /// [`Self::flattened`] for the guard a full method dispatch runs before it
-    /// can capture or iterate the env (`Interpreter::flatten_scoped_env`): the
-    /// result is the same flat env, but it carries the collapsed tier's own
-    /// by-name writes forward as a log.
-    ///
-    /// Why the log exists. The light-call frame-reuse unwind (ADR-0004 J4d) is
-    /// O(callee writes) because a scoped env's overlay *is* the list of writes
-    /// the frame made: everything in it is a callee write and everything else
-    /// is out of reach in the parent tier. Flattening destroys exactly that
-    /// distinction -- afterwards "the overlay" and "the whole visible scope" are
-    /// the same map -- so the unwind fell back to scanning every visible name,
-    /// resolving each `Symbol` to a string and asking `is_callee_local_sym`
-    /// about it. Correct (a caller lexical is not a callee-local, so it
-    /// survives) but O(scope) where O(callee writes) was intended, and one
-    /// method dispatch put a frame in that state for the rest of its life
-    /// (#7630).
-    ///
-    /// Recording the tier's key set here is O(overlay) -- the same size the
-    /// merge itself would have been -- and [`Self::insert_sym`] /
-    /// [`Self::remove_sym`] / [`Self::get_mut_sym`] extend it, so a write made
-    /// *after* the flatten is logged too and the record stays complete. A bulk
-    /// edit that cannot be logged key-by-key (`retain`, `values_mut`,
-    /// `retain_overlay`) drops the log instead, which costs only the full scan
-    /// this replaces.
-    pub(crate) fn flattened_for_frame(&self) -> Self {
-        // Only a scoped env has a frame tier to record: on a flat one `inner` is
-        // already the whole scope, and logging that would claim every caller
-        // lexical as this frame's write.
-        debug_assert!(
-            self.is_scoped(),
-            "flattened_for_frame is the scoped-env collapse; a flat env has no tier to record"
-        );
-        let mut flat = self.flattened_recording_program_scope();
-        // A `remove` in this tier is a write the frame made too: the unwind
-        // has to consider the name even though the flatten already applied the
-        // tombstone and the key is gone from the merged map.
-        let tombs = self.tombstones.iter().flat_map(|t| t.iter().copied());
-        let writes = crate::frame_write_log::FrameWriteLog::from_keys(
-            self.inner.keys().copied().chain(tombs),
-        );
-        flat.frame_writes = Some(Arc::new(writes));
-        flat
-    }
-
-    /// Log a by-name write against [`Self::frame_writes`], for an env that is
-    /// recording them. A no-op (one predictable branch) for every other env,
-    /// which is nearly all of them.
-    ///
-    /// Deduplicated: a key already in the log is left alone rather than
-    /// appended again. The log is read as a *set* of names to consider (see
-    /// [`Self::retain_frame_writes`]'s own "order does not matter" note), so a
-    /// repeat entry buys nothing but size -- and a frame that writes the same
-    /// handful of names in a tight loop (a `for`/`map`/`classify` body, one
-    /// light-call return-merge per iteration re-touching the loop's own few
-    /// lexicals) would otherwise grow this log by one entry per write, O(total
-    /// writes) rather than O(distinct names written). That matters because
-    /// `Arc::make_mut` below is not free once `self.env().clone()` has shared
-    /// this Arc with a saved caller frame (`push_call_frame`, once per nested
-    /// call): the *first* write after that share deep-copies the whole log, so
-    /// an unbounded log turned every nested call inside a long-lived light-call
-    /// frame into an O(log length) copy -- O(n^2) over the frame's lifetime
-    /// (issue #8489). The `contains` check below is read-only (no `make_mut`,
-    /// so no copy). The log is seeded with the whole collapsed frame tier, so
-    /// it can hold every lexical of a large frame; past a few entries
-    /// [`crate::frame_write_log::FrameWriteLog`] answers it from a hash index
-    /// rather than a scan, which kept a `map` callback inside a frame of L
-    /// lexicals from paying O(L) per iteration (#9173).
-    // Cost: O(1) amortized.
-    #[inline(always)]
-    fn note_frame_write(&mut self, key: Symbol) {
-        if let Some(log) = &self.frame_writes
-            && log.contains(key)
-        {
-            return;
-        }
-        if let Some(log) = &mut self.frame_writes {
-            Arc::make_mut(log).push(key);
-        }
-    }
-
     /// Keep [`Self::code_entries`] a superset of the overlay's code-var keys
     /// across an `insert`. A no-op — one branch on a field the insert already
     /// touched — for every env that has never been asked for the index, which
@@ -1551,14 +1429,6 @@ impl Env {
             .clone()
     }
 
-    /// Drop this env's frame-write log, for a caller that has just made a bulk
-    /// edit it cannot describe key-by-key (see [`Self::frame_writes`]). A no-op
-    /// for the envs — nearly all of them — that carry no log.
-    #[inline]
-    pub(crate) fn forget_frame_writes(&mut self) {
-        self.frame_writes = None;
-    }
-
     /// Drop `key` from this tier's overlay **without** tombstoning it, so a
     /// parent-tier binding of the same name shadows back through.
     ///
@@ -1573,50 +1443,7 @@ impl Env {
         if key == file_key() {
             self.file_sym = None;
         }
-        self.note_frame_write(key);
         self.cow_mut().remove(&key)
-    }
-
-    /// Drop the frame's own by-name writes from a *flattened* env, consulting
-    /// [`Self::frame_writes`] instead of scanning the whole map: the
-    /// [`Self::retain_overlay`] return merge, replayed at O(frame writes) after
-    /// a [`Self::flattened_for_frame`]. `keep` sees each logged key; a key it
-    /// rejects is removed, the rest stay and remain logged for the enclosing
-    /// frame. Does nothing when this env carries no log.
-    ///
-    /// Unlike `retain_overlay` this touches only the names the frame wrote, so
-    /// a caller lexical that merely *looks* like a per-frame private name (a
-    /// `?`-prefixed contextual var of the caller's own, swept up by the flatten)
-    /// is no longer dropped along with the callee's.
-    pub(crate) fn retain_frame_writes(&mut self, mut keep: impl FnMut(Symbol) -> bool) -> bool {
-        // Taken, not borrowed: the `remove_sym` below would otherwise log the
-        // very keys it is removing, and taking it also leaves the `Arc`
-        // uniquely owned so the filter below runs in place with no allocation.
-        match &self.frame_writes {
-            None => return false,
-            // A frame that wrote no name of its own (the common light call):
-            // nothing to filter, and no `Arc::make_mut` uniqueness check.
-            Some(writes) if writes.is_empty() => return true,
-            Some(_) => {}
-        }
-        let Some(mut writes) = self.frame_writes.take() else {
-            return false;
-        };
-        let log = Arc::make_mut(&mut writes);
-        let mut i = 0;
-        while i < log.len() {
-            let k = log.get(i);
-            if keep(k) {
-                i += 1;
-            } else {
-                // Order does not matter: the log is a set of names to consider,
-                // read once per unwind.
-                log.swap_remove(i);
-                self.remove_sym(k);
-            }
-        }
-        self.frame_writes = Some(writes);
-        true
     }
 
     /// Filter this env's overlay in place, keeping only entries `keep` accepts,
@@ -1633,10 +1460,6 @@ impl Env {
         if map.is_empty() {
             self.inner = empty_overlay();
         }
-        // A wholesale filter cannot be logged key-by-key, so the frame-write
-        // record (if any) is dropped rather than left stale -- see
-        // `flattened_for_frame`.
-        self.frame_writes = None;
         self.refresh_file_sym();
     }
 
@@ -1685,11 +1508,6 @@ impl Env {
             // it chains over an empty parent instead of stacking on it.
             Some(parent) if self.inner.is_empty() && self.tombstones.is_none() => {
                 let mut flat = parent.flattened();
-                // The collapsed tier is this frame's and the parent's is the
-                // caller's, so a frame-write log the parent happens to carry
-                // describes the wrong frame: drop it. `flattened_for_frame`
-                // installs this env's own (see #7630).
-                flat.frame_writes = None;
                 // The ids are this frame's too: a routine frame that bound
                 // nothing by name (its `$_` is its root's, `env::routine_owned`)
                 // is still the callable a block's `return` targets.
@@ -1752,9 +1570,6 @@ impl Env {
                     file_sym: self.file_sym,
                     frame_ids: self.frame_ids,
                     frame_root: false,
-                    // The merged map is no longer any one frame's tier;
-                    // `flattened_for_frame` is what records the collapsed tier's
-                    // writes when a light frame needs them (#7630).
                     fallback: None,
                     chain_has_fallback: false,
                     chain_has_static_link: false,
@@ -1765,7 +1580,6 @@ impl Env {
                     owns_routine_state: false,
                     capture_merged: OnceLock::new(),
                     import_tag: 0,
-                    frame_writes: None,
                     code_entries: None,
                     dyn_base,
                 }
@@ -1901,7 +1715,6 @@ impl Env {
             owns_routine_state: false,
             capture_merged: OnceLock::new(),
             import_tag: 0,
-            frame_writes: None,
             code_entries: None,
             dyn_base,
         }
@@ -2093,7 +1906,6 @@ impl Env {
             owns_routine_state: false,
             capture_merged: OnceLock::new(),
             import_tag: 0,
-            frame_writes: None,
             code_entries: None,
             dyn_base,
         }
@@ -2276,7 +2088,6 @@ impl Env {
             owns_routine_state: false,
             capture_merged: OnceLock::new(),
             import_tag: 0,
-            frame_writes: None,
             code_entries: None,
             dyn_base,
         }
@@ -2483,7 +2294,6 @@ impl Env {
             capture_merged: OnceLock::new(),
             import_tag: 0,
             fallback,
-            frame_writes: None,
             code_entries: None,
             dyn_base,
         };
@@ -2996,7 +2806,6 @@ impl Env {
             .is_some_and(|cur| cur.nanbox_bits() == value.nanbox_bits())
         {
             self.untombstone(key);
-            self.note_frame_write(key);
             self.note_code_entry(key);
             return;
         }
@@ -3015,7 +2824,6 @@ impl Env {
             crate::spec_gate::note_change();
         }
         self.untombstone(key);
-        self.note_frame_write(key);
         self.note_code_entry(key);
         self.cow_mut().insert(key, value)
     }
@@ -3068,7 +2876,6 @@ impl Env {
         if !self.inner.contains_key(&key) && !self.is_tombstoned(key) {
             return;
         }
-        self.note_frame_write(key);
         if self.inner.contains_key(&key) {
             self.cow_mut().remove(&key);
         }
@@ -3111,7 +2918,6 @@ impl Env {
         if self.parent.is_none() && self.fallback.is_none() && !self.inner.contains_key(&key) {
             return None;
         }
-        self.note_frame_write(key);
         let from_overlay = self.cow_mut().remove(&key);
         // Scoped env: if the key still exists in the parent/base tier, record a
         // tombstone so it stops shadowing through. The visible value before
@@ -3169,9 +2975,6 @@ impl Env {
                 self.cow_mut().insert(key, v);
             }
         }
-        // Handing out `&mut` is a write to this key whatever the caller does
-        // with it, so it is logged like an `insert` (see `frame_writes`).
-        self.note_frame_write(key);
         self.cow_mut().get_mut(&key)
     }
 
@@ -3181,9 +2984,6 @@ impl Env {
     {
         self.materialize_capture();
         self.cow_mut().retain(f);
-        // Not loggable key-by-key: drop the frame-write record rather than
-        // leave it stale (see `flattened_for_frame`).
-        self.frame_writes = None;
         self.refresh_file_sym();
     }
 
@@ -3238,9 +3038,6 @@ impl Env {
     }
 
     pub fn values_mut(&mut self) -> std::collections::hash_map::ValuesMut<'_, Symbol, Value> {
-        // Every value in the map is about to be writable and none of the writes
-        // names a key: drop the frame-write record (see `flattened_for_frame`).
-        self.frame_writes = None;
         self.materialize_capture();
         self.cow_mut().values_mut()
     }
@@ -3265,7 +3062,6 @@ impl Env {
     pub(crate) fn overlay_values_mut(
         &mut self,
     ) -> std::collections::hash_map::ValuesMut<'_, Symbol, Value> {
-        self.frame_writes = None;
         self.cow_mut().values_mut()
     }
 
@@ -3545,7 +3341,6 @@ impl From<ValueMap> for Env {
             owns_routine_state: false,
             capture_merged: OnceLock::new(),
             import_tag: 0,
-            frame_writes: None,
             code_entries: None,
             dyn_base: None,
         }
@@ -3574,7 +3369,6 @@ impl From<HashMap<Symbol, Value>> for Env {
             owns_routine_state: false,
             capture_merged: OnceLock::new(),
             import_tag: 0,
-            frame_writes: None,
             code_entries: None,
             dyn_base: None,
         }
@@ -4177,129 +3971,5 @@ mod tests {
         }
         // The original root lexical is still reachable through the flattened tiers.
         assert_eq!(env.get_sym(s("root")), Some(&Value::int(42)));
-    }
-
-    #[test]
-    fn flattened_for_frame_carries_the_tier_writes_as_a_log() {
-        // The collapse is what the light-call unwind loses its footing on: after
-        // it, "the overlay" and "the whole visible scope" are one map. The log is
-        // what keeps the frame's own writes distinguishable (#7630).
-        let mut caller = Env::new();
-        caller.insert("caller-lex".into(), Value::int(1));
-        let leaf = scoped_with(caller, &[("mine", 2)]);
-        assert!(
-            leaf.frame_writes().is_none(),
-            "a scoped tier IS its own log"
-        );
-
-        let flat = leaf.flattened_for_frame();
-        assert!(!flat.is_scoped(), "the guard needs a flat env");
-        assert_eq!(flat.get_sym(s("caller-lex")), Some(&Value::int(1)));
-        assert_eq!(flat.frame_writes(), Some(&[s("mine")][..]));
-    }
-
-    #[test]
-    fn a_write_after_the_flatten_is_logged_too() {
-        let mut caller = Env::new();
-        caller.insert("caller-lex".into(), Value::int(1));
-        let mut flat = scoped_with(caller, &[("before", 2)]).flattened_for_frame();
-        flat.insert("after".into(), Value::int(3));
-        flat.remove("gone");
-
-        let logged: Vec<String> = flat
-            .frame_writes()
-            .expect("still recording")
-            .iter()
-            .map(|k| k.resolve())
-            .collect();
-        assert!(logged.contains(&"before".to_string()));
-        assert!(logged.contains(&"after".to_string()));
-        // `remove` of an absent key on a flat env is a no-op, so it is not a write.
-        assert!(!logged.contains(&"gone".to_string()));
-        // The caller lexical the flatten swept in is NOT this frame's write.
-        assert!(!logged.contains(&"caller-lex".to_string()));
-    }
-
-    #[test]
-    fn retain_frame_writes_drops_only_the_frames_own_names() {
-        let mut caller = Env::new();
-        caller.insert("caller-lex".into(), Value::int(1));
-        caller.insert("?FILE".into(), Value::str("outer.raku".to_string()));
-        let mut flat = scoped_with(caller, &[("mine", 2), ("escapes", 3)]).flattened_for_frame();
-
-        let ran = flat.retain_frame_writes(|k| k != crate::sym!("mine"));
-        assert!(ran, "a flattened frame env reports its log");
-        // The frame's own local is gone; its captured-outer write stays, and so
-        // does everything the flatten merely swept in from the caller.
-        assert!(flat.get_sym(s("mine")).is_none());
-        assert_eq!(flat.get_sym(s("escapes")), Some(&Value::int(3)));
-        assert_eq!(flat.get_sym(s("caller-lex")), Some(&Value::int(1)));
-        assert_eq!(flat.source_file_sym(), Some(s("outer.raku")));
-        // The kept name is still logged for the enclosing frame.
-        assert_eq!(flat.frame_writes(), Some(&[s("escapes")][..]));
-        // An env that never carried a log says so, and is left alone.
-        let mut plain = scoped_with(Env::new(), &[("x", 1)]);
-        assert!(!plain.retain_frame_writes(|_| false));
-        assert_eq!(plain.get_sym(s("x")), Some(&Value::int(1)));
-    }
-
-    #[test]
-    fn repeated_writes_to_one_name_do_not_grow_the_log() {
-        // #8489: the log is a set of names. A frame rewriting the same few
-        // lexicals once per iteration must not append once per write.
-        let mut caller = Env::new();
-        caller.insert("caller-lex".into(), Value::int(1));
-        let mut flat = scoped_with(caller, &[("mine", 0)]).flattened_for_frame();
-        let before = flat.frame_writes().expect("recording").len();
-        for i in 0..1000 {
-            flat.insert("mine".into(), Value::int(i));
-            flat.insert("other".into(), Value::int(i));
-        }
-        let writes = flat.frame_writes().expect("still recording");
-        assert_eq!(writes.len(), before + 1, "only `other` is new");
-        let mut sorted: Vec<_> = writes.to_vec();
-        sorted.sort_by_key(|k| k.resolve());
-        sorted.dedup();
-        assert_eq!(sorted.len(), writes.len(), "each key appears at most once");
-    }
-
-    #[test]
-    fn rewriting_a_logged_name_does_not_copy_a_log_shared_with_a_saved_caller_env() {
-        // #8489: `push_call_frame` clones the env (sharing the log's `Arc`) once
-        // per nested call. A write to an already-logged name must stay
-        // read-only, or the first one after each share deep-copies the whole
-        // log -- O(log length) per call, O(n^2) over the frame's lifetime. A
-        // copy shows up as the log moving to a new address.
-        let mut caller = Env::new();
-        for i in 0..64 {
-            caller.insert(format!("lex{i}"), Value::int(i));
-        }
-        let names: Vec<(String, i64)> = (0..64).map(|i| (format!("w{i}"), i)).collect();
-        let refs: Vec<(&str, i64)> = names.iter().map(|(n, v)| (n.as_str(), *v)).collect();
-        let mut flat = scoped_with(caller, &refs).flattened_for_frame();
-        for _ in 0..100 {
-            let saved = flat.clone();
-            let addr = flat.frame_writes().expect("recording").as_ptr();
-            flat.insert("w7".into(), Value::int(9));
-            assert_eq!(
-                flat.frame_writes().expect("recording").as_ptr(),
-                addr,
-                "a write to an already-logged name copied the shared log"
-            );
-            assert_eq!(saved.frame_writes().expect("recording").as_ptr(), addr);
-        }
-    }
-
-    #[test]
-    fn a_bulk_overlay_edit_drops_the_log_rather_than_leaving_it_stale() {
-        let mut caller = Env::new();
-        caller.insert("caller-lex".into(), Value::int(1));
-        let mut flat = scoped_with(caller, &[("mine", 2)]).flattened_for_frame();
-        assert!(flat.frame_writes().is_some());
-        flat.retain(|_, _| true);
-        assert!(
-            flat.frame_writes().is_none(),
-            "a retain cannot be logged key-by-key, so the log must go"
-        );
     }
 }

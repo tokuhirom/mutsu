@@ -34,7 +34,6 @@ pub(crate) mod env_key_names;
 pub(crate) mod env_tier;
 pub mod error_render;
 pub(crate) mod exit_handover;
-mod frame_write_log;
 pub(crate) mod gc;
 pub(crate) mod grapheme_break;
 mod grapheme_break_data;

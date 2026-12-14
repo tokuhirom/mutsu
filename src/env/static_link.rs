@@ -217,7 +217,7 @@ impl Env {
     }
 
     /// [`Self::flattened`] for a flatten that replaces the chain a live frame
-    /// runs in (`flatten_scoped_env`, `MAX_OVERLAY_DEPTH`): the collapsed tier
+    /// runs in (the `MAX_OVERLAY_DEPTH` collapse): the collapsed tier
     /// records the program scope below the chain's call frames
     /// ([`Self::flattened_program_scope`]). A capture's flatten does not: a
     /// closure's frame reaches its capture through a fallback, never as the

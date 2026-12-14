@@ -45,34 +45,23 @@ pub(crate) enum BlockWrites {
 impl BlockWrites {
     /// Every binding the block may have written.
     ///
-    /// On the fallback path the whole current env is handed back, and that
-    /// env is usually a flatten the block body ran (a constructor or a full
-    /// method dispatch collapses the scoped chain). A flatten merges every
-    /// enclosing tier into one map, including bindings that only a capture or
-    /// a caller's tier made visible, such as a caller's `:$xml` cell. Such a
-    /// flatten carries the collapsed tier's own writes as a log
-    /// (`Env::collapsed_frame_wrote`), and the collapsed tier is this block's.
-    /// So the log decides: a name it says the block never wrote is not a
-    /// write, and must not be copied into the enclosing frame (#22018). An
-    /// env without a log answers every binding, as before.
-    // Cost: O(1) per element for a tier; one log probe per binding on the
-    // fallback path.
+    /// On the fallback path (the block's tier was replaced wholesale while it
+    /// ran) the whole current env is handed back.
+    // Cost: O(1) per element.
     pub(crate) fn iter(&self) -> BlockWritesIter<'_> {
         match self {
             BlockWrites::Tier(tier) => BlockWritesIter::Tier(tier.iter()),
-            BlockWrites::Whole(env) => BlockWritesIter::Whole(env, env.iter()),
+            BlockWrites::Whole(env) => BlockWritesIter::Whole(env.iter()),
         }
     }
 
     /// Whether the block wrote `key`; on the fallback path, whether the whole
-    /// current env binds it and its write log (if any) names it.
+    /// current env binds it.
     // Cost: O(1) for a tier; a chain walk on the fallback path.
     pub(crate) fn contains_key(&self, key: Symbol) -> bool {
         match self {
             BlockWrites::Tier(tier) => tier.contains_key(&key),
-            BlockWrites::Whole(env) => {
-                env.contains_key_sym(key) && env.collapsed_frame_wrote(key) != Some(false)
-            }
+            BlockWrites::Whole(env) => env.contains_key_sym(key),
         }
     }
 }
@@ -80,7 +69,7 @@ impl BlockWrites {
 /// [`BlockWrites::iter`].
 pub(crate) enum BlockWritesIter<'a> {
     Tier(std::collections::hash_map::Iter<'a, Symbol, Value>),
-    Whole(&'a Env, std::collections::hash_map::Iter<'a, Symbol, Value>),
+    Whole(std::collections::hash_map::Iter<'a, Symbol, Value>),
 }
 
 impl<'a> Iterator for BlockWritesIter<'a> {
@@ -89,10 +78,7 @@ impl<'a> Iterator for BlockWritesIter<'a> {
     // Cost: O(1) amortized per yielded binding.
     fn next(&mut self) -> Option<Self::Item> {
         match self {
-            BlockWritesIter::Tier(it) => it.next(),
-            BlockWritesIter::Whole(env, it) => {
-                it.find(|(k, _)| env.collapsed_frame_wrote(**k) != Some(false))
-            }
+            BlockWritesIter::Tier(it) | BlockWritesIter::Whole(it) => it.next(),
         }
     }
 }
@@ -174,7 +160,6 @@ impl Interpreter {
 mod tests {
     use super::BlockWrites;
     use crate::env::Env;
-    use crate::symbol::Symbol;
     use crate::value::Value;
 
     fn names(writes: &BlockWrites) -> Vec<String> {
@@ -183,29 +168,7 @@ mod tests {
         names
     }
 
-    /// A block whose body flattened the env (a constructor, a full method
-    /// dispatch) hands the whole flat env back. Only the names the block's
-    /// tier wrote, before or after the flatten, are its writes: a binding the
-    /// flatten merged in from an enclosing tier (a caller's `:$xml` cell in
-    /// DOM::Tiny's grammar action) is not, so the exit does not copy it into
-    /// the enclosing frame (#22018).
-    #[test]
-    fn a_flattened_block_env_answers_only_the_block_writes() {
-        let mut enclosing = Env::new();
-        enclosing.insert("xml".into(), Value::int(1));
-        let (mut block, _parent) = Env::open_block_tier(enclosing).expect("a tier");
-        block.insert("mine".into(), Value::int(2));
-        let mut flat = block.flattened_for_frame();
-        flat.insert("later".into(), Value::int(3));
-
-        let writes = BlockWrites::Whole(flat);
-        assert_eq!(names(&writes), ["later", "mine"]);
-        assert!(writes.contains_key(Symbol::intern("mine")));
-        assert!(!writes.contains_key(Symbol::intern("xml")));
-    }
-
-    /// An env with no write log (the depth-cap path saved a plain copy) still
-    /// answers every binding, as before.
+    /// The fallback path answers every binding of the whole env.
     #[test]
     fn an_unlogged_block_env_answers_every_binding() {
         let mut env = Env::new();

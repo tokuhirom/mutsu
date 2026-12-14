@@ -984,8 +984,8 @@ impl Interpreter {
                 };
                 // A code entry this tier's overlay gained while the block ran
                 // was not necessarily ADDED by the block: a nested call that
-                // flattens the env chain (`flattened_for_frame`) migrates the
-                // caller's own `&`-bindings into this tier. Dropping one of
+                // flattens the env chain (the `MAX_OVERLAY_DEPTH` collapse)
+                // migrates the caller's own `&`-bindings into this tier. Dropping one of
                 // those loses it outright, because a flattened env has no
                 // parent tier for it to shadow back through — which is what
                 // made an imported `&to-json` (and any `my &f`) vanish from a
@@ -1006,12 +1006,6 @@ impl Interpreter {
                 }
                 self.env.insert_sym(k, v);
             }
-            // The `retain` this replaces dropped the frame-write log wholesale
-            // (it could not log key-by-key). Keep doing so once this scope has
-            // actually rewritten code entries: the reinstated bindings are the
-            // CALLER's, not writes this frame made, and logging them as such
-            // would make the enclosing frame's unwind drop them.
-            self.env.forget_frame_writes();
         }
         // Blocks are scope boundaries for temp/let saves.
         self.restore_let_saves(let_mark);
