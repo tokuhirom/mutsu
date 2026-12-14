@@ -268,7 +268,9 @@ impl Interpreter {
     /// [`Self::resolve_role_candidate_with_args`] for a `parent` that already
     /// names the registry entry to compose, never re-resolved through the
     /// running scope (a role's pun class composing that role, #18233).
-    pub(crate) fn resolve_role_candidate_named(
+    // Cost: O(c * b), c = candidates, b = the cost of trial-binding one
+    // candidate's signature.
+    pub(super) fn resolve_role_candidate_uncached(
         &mut self,
         parent: &str,
         pre_args: Option<&[Value]>,
@@ -320,7 +322,7 @@ impl Interpreter {
         // Remember the first such error so the empty-match path below can
         // report the real cause instead of swallowing it.
         let mut default_eval_error: Option<RuntimeError> = None;
-        let mut matches: Vec<(RoleCandidateDef, i32, usize)> = candidates
+        let mut matches: Vec<(RoleCandidateDef, i32, usize, Vec<Value>)> = candidates
             .into_iter()
             .enumerate()
             .filter_map(|(idx, candidate)| {
@@ -348,10 +350,14 @@ impl Interpreter {
                         )
                     });
                     self.leave_role_declaring_scope(saved_scope);
+                    // The values this binding gave the parameters, read
+                    // before the scope is restored: the selected candidate's
+                    // are the resolution's, so it is not bound a second time.
+                    let values = bound.as_ref().ok().map(|_| self.bound_role_param_values(&candidate));
                     self.exit_readonly_frame(readonly_mark);
                     self.env = saved_env;
                     match bound {
-                        Ok(_) => true,
+                        Ok(_) => values,
                         Err(err) => {
                             let all_defaulted = !candidate.type_param_defs.is_empty()
                                 && candidate
@@ -364,18 +370,18 @@ impl Interpreter {
                             {
                                 default_eval_error = Some(err);
                             }
-                            false
+                            None
                         }
                     }
                 } else {
-                    false
+                    None
                 };
                 // A type-only parameter naming an enum value (`role
                 // Event[ASSIGN]`) is a value constraint, as in multi dispatch:
                 // the nominal binding above accepts any value of the enum
                 // (#20468).
-                let ok = ok
-                    && candidate
+                let values = ok.filter(|_| {
+                    candidate
                         .type_param_defs
                         .iter()
                         .filter(|pd| !pd.named)
@@ -385,16 +391,16 @@ impl Interpreter {
                                 self.type_only_param_value_matches(c, arg)
                             }
                             _ => true,
-                        });
-                if ok {
-                    Some((
+                        })
+                });
+                values.map(|values| {
+                    (
                         candidate.clone(),
                         self.role_candidate_specificity_score(&candidate.type_param_defs),
                         idx,
-                    ))
-                } else {
-                    None
-                }
+                        values,
+                    )
+                })
             })
             .collect();
 
@@ -409,68 +415,13 @@ impl Interpreter {
         }
 
         matches.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)));
-        let selected = matches.remove(0).0;
-        // Properly bind args (handling named params, defaults, etc.) and extract
-        // resolved values per param name, instead of using raw positional zip.
-        let resolved_values = if !selected.type_param_defs.is_empty() {
-            let saved_env = self.env.clone();
-            let readonly_mark = self.enter_readonly_frame();
-            let candidate_param_names: Vec<String> = selected
-                .type_param_defs
-                .iter()
-                .map(|pd| pd.name.clone())
-                .collect();
-            let saved_scope = self.enter_role_declaring_scope(base_role_name, &selected.role_def);
-            let _ = self.bind_role_type_args_values(
-                &selected.type_param_defs,
-                &candidate_param_names,
-                &arg_values,
-            );
-            self.leave_role_declaring_scope(saved_scope);
-            let mut resolved = Vec::with_capacity(selected.type_params.len());
-            for (i, param_name) in selected.type_params.iter().enumerate() {
-                // `type_params` are sigil-less (`f`), but the surrounding lexical
-                // scope may already contain a same-named scalar (`$f`). Read the
-                // binder's exact parameter spelling first: a callable parameter
-                // is stored under `&f`, while a scalar parameter is stored under
-                // `f`. Only then fall back to the normalized role type-param name.
-                // Otherwise `role R[&f]` can accidentally capture an outer `$f`
-                // while resolving its own callable argument.
-                let value = self
-                    .env
-                    .get(
-                        selected
-                            .type_param_defs
-                            .get(i)
-                            .map(|pd| pd.storage_name())
-                            .as_deref()
-                            .unwrap_or(param_name),
-                    )
-                    .or_else(|| self.env.get(param_name))
-                    .cloned()
-                    .filter(|v| {
-                        !(v.is_nil()
-                            && selected
-                                .type_param_defs
-                                .get(i)
-                                .is_some_and(|pd| pd.name.starts_with('&')))
-                    })
-                    .unwrap_or_else(|| match selected.type_param_defs.get(i) {
-                        // An unsupplied `&cb?` is the `Callable` type object
-                        // (as for a sub), so the role can pass it on to a
-                        // parameterisation of itself.
-                        Some(pd) if pd.name.starts_with('&') => {
-                            Self::missing_optional_param_value(pd)
-                        }
-                        _ => Value::NIL,
-                    });
-                resolved.push(value);
-            }
-            self.exit_readonly_frame(readonly_mark);
-            self.env = saved_env;
-            resolved
-        } else {
+        let (selected, _, _, bound_values) = matches.remove(0);
+        // The selected candidate's trial binding (handling named params,
+        // defaults, etc.) already read its values per param name.
+        let resolved_values = if selected.type_param_defs.is_empty() {
             arg_values
+        } else {
+            bound_values
         };
         // A sigilless type parameter (`role R[\u]`) is a term: its binding is
         // keyed by its term key, so a same-named `$u` parameter keeps its own
