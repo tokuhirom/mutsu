@@ -59,6 +59,18 @@ fn leak_c_string(bytes: &[u8]) -> usize {
     }
 }
 
+/// A byte block (`value_buf::byte_block`) holding `bytes` and a trailing
+/// NUL: the C string a `Str` element of a `CArray` or a `CStruct` field
+/// points at, kept alive by the owning array or struct. It is allocated at
+/// its final size; a copy followed by a `push(0)` reallocated on every store.
+// Cost: O(n), n = bytes.
+pub(crate) fn nul_terminated_byte_block(bytes: &[u8]) -> crate::value::Value {
+    let mut owned = Vec::with_capacity(bytes.len() + 1);
+    owned.extend_from_slice(bytes);
+    owned.push(0);
+    crate::value::value_buf::byte_block(owned)
+}
+
 /// A NUL-terminated copy of `bytes` in the C library's heap (`libc::malloc`),
 /// for a buffer whose ownership passes to C: an explicitly-managed string, or
 /// a `Str` a callback returns. C may `free()` it, as on Rakudo, whose MoarVM
@@ -151,5 +163,19 @@ pub(crate) fn cstr_repr_address(v: &Value) -> Option<usize> {
         ValueView::ContainerRef(cell) => cell.lock().ok().and_then(|g| cstr_repr_address(&g)),
         ValueView::VarRef { value, .. } => cstr_repr_address(value),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::value::ValueView;
+
+    #[test]
+    fn nul_terminated_byte_block_appends_one_nul() {
+        let block = super::nul_terminated_byte_block(b"abc");
+        let ValueView::BufStorage(data) = block.view() else {
+            panic!("not a byte block");
+        };
+        assert_eq!(&data.bytes[..], b"abc\0");
     }
 }
