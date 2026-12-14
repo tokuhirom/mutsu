@@ -50,6 +50,7 @@
 //! `arith::sqrt_numeric`, and `~` through `str_prim::concat`
 //! (`vm_method_kernel_value`).
 
+use super::vm_method_kernel_value::NumCmp;
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
 use std::sync::atomic::{AtomicBool, AtomicU32};
@@ -92,6 +93,27 @@ pub(super) enum KOp {
     /// `~` of the top `n` values in order (`n >= 2`): a left-associated
     /// chain `a ~ b ~ c` fused into one join (`fuse_concats`).
     ConcatN(u8),
+    /// Prefix `-`.
+    Negate,
+    /// A numeric comparison (`== != < <= > >=`).
+    NumCmp(super::vm_method_kernel_value::NumCmp),
+    /// `eq` (`false`) or `ne` (`true`).
+    StrEq(bool),
+    /// Prefix `!` / `not`: the negated truth.
+    Not,
+    /// `.defined`.
+    Defined,
+    /// Push a copy of the top value (the kept left operand of `&&`).
+    Dup,
+    /// Drop the top value.
+    Pop,
+    /// Pop the top value; continue at kernel op `t` when it is false.
+    JumpIfFalse(u16),
+    /// Continue at kernel op `t` when the top value is true, keeping it
+    /// (the `||` result).
+    JumpIfTrue(u16),
+    /// Continue at kernel op `t`.
+    Jump(u16),
 }
 
 /// A compiled method kernel and its bail bookkeeping.
@@ -140,8 +162,21 @@ impl MethodKernel {
         let mut max_depth: usize = 0;
         let mut accessors: u16 = 0;
         let n = body.ops.len();
+        // Per body op, the kernel op it starts at (`None`: folded into the op
+        // before it, so no jump may land there); `n` maps to the end.
+        let mut kernel_at: Vec<Option<u16>> = vec![None; n + 1];
+        // The kernel jumps to patch, as (kernel op, body target).
+        let mut jumps: Vec<(usize, usize)> = Vec::new();
+        // The stack depth each pending forward jump carries to its target.
+        let mut at_target: Vec<(usize, usize)> = Vec::new();
+        // Whether the op being visited can be reached by falling through.
+        let mut live = true;
         let mut i = 0usize;
         while i < n {
+            kernel_at[i] = Some(u16::try_from(ops.len()).ok()?);
+            if !join_depths(&mut at_target, i, &mut depth, &mut live) {
+                return None;
+            }
             let op = &body.ops[i];
             let k = match op {
                 OpCode::LoadConst(idx) => {
@@ -186,12 +221,42 @@ impl MethodKernel {
                     quoted: false,
                     arg_sources_idx: None,
                 } if body.const_sym(*name_idx) == crate::sym!("sqrt") => KOp::Sqrt,
+                OpCode::CallMethod {
+                    name_idx,
+                    arity: 0,
+                    modifier_idx: None,
+                    quoted: false,
+                    arg_sources_idx: None,
+                } if body.const_sym(*name_idx) == crate::sym!("defined") => KOp::Defined,
+                OpCode::Negate => KOp::Negate,
+                OpCode::NumEq => KOp::NumCmp(NumCmp::Eq),
+                OpCode::NumNe => KOp::NumCmp(NumCmp::Ne),
+                OpCode::NumLt => KOp::NumCmp(NumCmp::Lt),
+                OpCode::NumLe => KOp::NumCmp(NumCmp::Le),
+                OpCode::NumGt => KOp::NumCmp(NumCmp::Gt),
+                OpCode::NumGe => KOp::NumCmp(NumCmp::Ge),
+                OpCode::StrEq => KOp::StrEq(false),
+                OpCode::StrNe => KOp::StrEq(true),
+                OpCode::Not => KOp::Not,
+                OpCode::Dup => KOp::Dup,
+                OpCode::Pop => KOp::Pop,
+                OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) | OpCode::Jump(t) => {
+                    let t = super::vm_method_slot_frame::forward_target(*t, i, n)?;
+                    jumps.push((ops.len(), t));
+                    match op {
+                        OpCode::JumpIfFalse(_) => KOp::JumpIfFalse(0),
+                        OpCode::JumpIfTrue(_) => KOp::JumpIfTrue(0),
+                        _ => KOp::Jump(0),
+                    }
+                }
                 OpCode::Add => KOp::Add,
                 OpCode::Sub => KOp::Sub,
                 OpCode::Mul => KOp::Mul,
                 OpCode::Concat => KOp::ConcatN(2),
                 OpCode::Pow => match ops.pop()? {
                     KOp::Int(k) if (0..=MAX_INT_POW).contains(&k) => {
+                        // Folded into the constant's place: nothing lands here.
+                        kernel_at[i] = None;
                         depth -= 1;
                         KOp::PowConst(k)
                     }
@@ -210,45 +275,55 @@ impl MethodKernel {
                 }
                 _ => return None,
             };
-            depth = match k {
-                KOp::Int(_)
-                | KOp::Num(_)
-                | KOp::Str(_)
-                | KOp::Param(_)
-                | KOp::Attr(_)
-                | KOp::ParamAccessor(..)
-                | KOp::SelfMethod(..) => depth + 1,
-                KOp::Add | KOp::Sub | KOp::Mul | KOp::ConcatN(_) => depth.checked_sub(1)?,
-                KOp::PowConst(_) | KOp::Sqrt => {
-                    if depth == 0 {
-                        return None;
-                    }
-                    depth
-                }
-            };
-            if depth == 0 {
-                return None;
-            }
+            let (takes, gives) = stack_effect(k);
+            depth = depth.checked_sub(takes)? + gives;
             max_depth = max_depth.max(depth);
+            match k {
+                KOp::JumpIfFalse(_) | KOp::JumpIfTrue(_) | KOp::Jump(_) => {
+                    let (_, t) = *jumps.last()?;
+                    match at_target.iter().find(|(at, _)| *at == t) {
+                        Some(&(_, d)) if d != depth => return None,
+                        Some(_) => {}
+                        None => at_target.push((t, depth)),
+                    }
+                    if matches!(k, KOp::Jump(_)) {
+                        live = false;
+                    }
+                }
+                _ => {}
+            }
             ops.push(k);
             i += 1;
         }
-        // A kernel computes one value from what it reads, calls a leaf, or
-        // is a constant; a body that only forwards a parameter, an attribute
-        // or an accessor is not worth one.
-        let worth = ops.iter().any(|k| {
-            matches!(
-                k,
-                KOp::Add | KOp::Sub | KOp::Mul | KOp::PowConst(_) | KOp::Sqrt | KOp::ConcatN(_)
-            )
-        }) || matches!(ops.as_slice(), [KOp::Int(_) | KOp::Num(_) | KOp::Str(_)]);
+        kernel_at[n] = Some(u16::try_from(ops.len()).ok()?);
+        if !join_depths(&mut at_target, n, &mut depth, &mut live) || !at_target.is_empty() {
+            return None;
+        }
+        for &(at, t) in &jumps {
+            let to = kernel_at[t]?;
+            ops[at] = match ops[at] {
+                KOp::JumpIfFalse(_) => KOp::JumpIfFalse(to),
+                KOp::JumpIfTrue(_) => KOp::JumpIfTrue(to),
+                _ => KOp::Jump(to),
+            };
+        }
+        // Every shape the op list admits is worth a kernel, a body that only
+        // forwards an attribute (`method Str { $!text }`) included: a kernel
+        // run costs a fraction of the slot frame's setup either way.
+        let worth = !ops.is_empty();
         let concats = ops.iter().any(|k| matches!(k, KOp::ConcatN(_)));
         if depth != 1 || !worth || max_depth > KERNEL_STACK {
             return None;
         }
         // A fused chain keeps all its pieces on the stack at once, so it can
         // need a deeper stack than the per-op form; past the limit the
-        // per-op form is kept.
+        // per-op form is kept. Fusing moves ops, so a kernel with jumps keeps
+        // its per-op form, and its depth is the one tracked above along
+        // every path (a straight-line count would add up both arms of a
+        // ternary).
+        if !jumps.is_empty() {
+            return Self::build(ops, strs, concats, max_depth, accessors);
+        }
         if concats {
             let fused = fuse_concats(&ops);
             if stack_need(&fused).is_some_and(|need| need <= KERNEL_STACK) {
@@ -256,6 +331,19 @@ impl MethodKernel {
             }
         }
         let need = stack_need(&ops)?;
+        Self::build(ops, strs, concats, need, accessors)
+    }
+
+    /// The kernel over the finished `ops`, whose evaluation needs `need`
+    /// stack slots.
+    // Cost: O(n + a), n = ops, a = accessor ops.
+    fn build(
+        ops: Vec<KOp>,
+        strs: Vec<Value>,
+        concats: bool,
+        need: usize,
+        accessors: u16,
+    ) -> Option<Self> {
         if need > KERNEL_STACK {
             return None;
         }
@@ -307,11 +395,23 @@ fn fuse_concats(ops: &[KOp]) -> Vec<KOp> {
                 producers.push(out.len());
                 out.push(op);
             }
-            KOp::PowConst(_) | KOp::Sqrt => {
+            KOp::PowConst(_) | KOp::Sqrt | KOp::Negate | KOp::Not | KOp::Defined => {
                 if let Some(top) = producers.last_mut() {
                     *top = out.len();
                 }
                 out.push(op);
+            }
+            // Only a kernel without jumps is fused, and `Dup`/`Pop` come only
+            // with the jumps of `&&`/`||`; a comparison ends no chain.
+            KOp::NumCmp(_) | KOp::StrEq(_) => {
+                producers.pop();
+                if let Some(top) = producers.last_mut() {
+                    *top = out.len();
+                }
+                out.push(op);
+            }
+            KOp::Dup | KOp::Pop | KOp::JumpIfFalse(_) | KOp::JumpIfTrue(_) | KOp::Jump(_) => {
+                return ops.to_vec();
             }
             KOp::Add | KOp::Sub | KOp::Mul | KOp::ConcatN(_) => {
                 let _right = producers.pop();
@@ -340,15 +440,60 @@ fn fuse_concats(ops: &[KOp]) -> Vec<KOp> {
 fn stack_need(ops: &[KOp]) -> Option<usize> {
     let (mut depth, mut max) = (0usize, 0usize);
     for op in ops {
-        depth = match *op {
-            KOp::Add | KOp::Sub | KOp::Mul => depth.checked_sub(1)?,
-            KOp::ConcatN(n) => depth.checked_sub(usize::from(n) - 1)?,
-            KOp::PowConst(_) | KOp::Sqrt => depth,
-            _ => depth + 1,
-        };
+        let (takes, gives) = stack_effect(*op);
+        depth = depth.checked_sub(takes)? + gives;
         max = max.max(depth);
     }
     Some(max)
+}
+
+/// How many values `op` takes off the stack and how many it leaves (on the
+/// fall-through path; `JumpIfTrue` keeps its value on both).
+// Cost: O(1).
+fn stack_effect(op: KOp) -> (usize, usize) {
+    match op {
+        KOp::Int(_)
+        | KOp::Num(_)
+        | KOp::Str(_)
+        | KOp::Param(_)
+        | KOp::Attr(_)
+        | KOp::ParamAccessor(..)
+        | KOp::SelfMethod(..) => (0, 1),
+        KOp::Add | KOp::Sub | KOp::Mul | KOp::NumCmp(_) | KOp::StrEq(_) => (2, 1),
+        KOp::ConcatN(n) => (usize::from(n), 1),
+        KOp::PowConst(_) | KOp::Sqrt | KOp::Negate | KOp::Not | KOp::Defined => (1, 1),
+        KOp::Dup => (1, 2),
+        KOp::Pop | KOp::JumpIfFalse(_) => (1, 0),
+        KOp::JumpIfTrue(_) => (1, 1),
+        KOp::Jump(_) => (0, 0),
+    }
+}
+
+/// At body op `at`, join the stack depths the forward jumps landing there
+/// carry with the fall-through one (`live`): all must agree. Joined entries
+/// leave `at_target`. `false`: they disagree, or nothing reaches `at`.
+// Cost: O(j), j = pending jumps.
+fn join_depths(
+    at_target: &mut Vec<(usize, usize)>,
+    at: usize,
+    depth: &mut usize,
+    live: &mut bool,
+) -> bool {
+    let mut k = 0;
+    while k < at_target.len() {
+        if at_target[k].0 != at {
+            k += 1;
+            continue;
+        }
+        let (_, d) = at_target.swap_remove(k);
+        if !*live {
+            *depth = d;
+            *live = true;
+        } else if *depth != d {
+            return false;
+        }
+    }
+    *live
 }
 
 /// The method name of a zero-argument, unmodified call on the value local
@@ -364,7 +509,7 @@ fn zero_arg_call_after(body: &CompiledCode, i: usize, slot: u32) -> Option<(Symb
             modifier_idx: None,
             quoted: false,
             arg_sources_idx: None,
-        } if body.const_sym(*name_idx) != crate::sym!("sqrt") => {
+        } if !crate::sym_in!(body.const_sym(*name_idx), "sqrt" | "defined") => {
             Some((body.const_sym(*name_idx), false))
         }
         OpCode::CallMethodMut {
@@ -376,7 +521,9 @@ fn zero_arg_call_after(body: &CompiledCode, i: usize, slot: u32) -> Option<(Symb
             arg_sources_idx: None,
             named_spec_idx: None,
             ..
-        } if *target == slot && !crate::sym_in!(body.const_sym(*name_idx), "sqrt" | "VAR") => {
+        } if *target == slot
+            && !crate::sym_in!(body.const_sym(*name_idx), "sqrt" | "VAR" | "defined") =>
+        {
             Some((body.const_sym(*name_idx), true))
         }
         _ => None,

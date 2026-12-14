@@ -74,7 +74,7 @@ impl Interpreter {
                 env.get_through_callers(name)
             };
             if let Some(val) = found
-                && (is_routine || self.is_var_dynamic(name))
+                && (is_routine || self.is_var_dynamic_in(env, name))
             {
                 return Ok(val.clone());
             }

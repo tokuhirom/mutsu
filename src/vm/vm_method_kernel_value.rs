@@ -1,7 +1,9 @@
 //! The values a method kernel computes on (`vm_method_kernel`), and the
 //! built-in operators it applies to them.
 //!
-//! A kernel value is a machine `Int` or `Num`, or a plain `Str` value. Every
+//! A kernel value is a machine `Int` or `Num`, a plain `Str` value, a `Bool`,
+//! or an undefined built-in value (`Nil`, a built-in type object such as an
+//! unset `Str` attribute's). Every
 //! operator here is the built-in operator's own answer on such operands, or
 //! `None` where the generic path would do something a kernel cannot (widen to
 //! a big integer, dispatch a coercion), so the kernel bails and the call runs
@@ -19,6 +21,13 @@ pub(super) enum KV {
     /// A plain `Str` value (the `Str` tag itself: no subclass instance, no
     /// allomorph, no container).
     S(Value),
+    /// A `Bool`: a truth test's or a comparison's answer, or a `Bool` read.
+    B(bool),
+    /// `Nil` or a built-in type object (`Str`, `Any`, ...): undefined, false,
+    /// and refused by every operator but the truth tests and `.defined`.
+    /// A user type object is not one: its class could declare `defined` or
+    /// `Bool`.
+    U(Value),
 }
 
 impl KV {
@@ -34,12 +43,16 @@ impl KV {
 
     // Cost: O(1).
     fn of_plain(v: &Value) -> Option<KV> {
-        if let Some(n) = v.as_int() {
+        if let Some(b) = v.as_bool() {
+            Some(KV::B(b))
+        } else if let Some(n) = v.as_int() {
             Some(KV::I(n))
         } else if let Some(f) = v.as_num() {
             Some(KV::F(f))
         } else if v.is_str_value() {
             Some(KV::S(v.clone()))
+        } else if v.is_nil() || v.type_object_shape().is_some() {
+            Some(KV::U(v.clone()))
         } else {
             None
         }
@@ -51,7 +64,23 @@ impl KV {
         match self {
             KV::I(v) => Value::int(v),
             KV::F(f) => Value::num(f),
-            KV::S(s) => s,
+            KV::S(s) | KV::U(s) => s,
+            KV::B(b) => Value::truth(b),
+        }
+    }
+
+    /// The value's truth, as `.Bool` answers it for these built-in values:
+    /// a `Str` is false only when empty (`"0"` is true), a number when zero,
+    /// an undefined value always.
+    // Cost: O(1).
+    pub(super) fn truthy(&self) -> bool {
+        match self {
+            KV::I(v) => *v != 0,
+            // `NaN` is true, as `NaN != 0e0`.
+            KV::F(f) => *f != 0.0,
+            KV::S(s) => s.as_str().is_some_and(|s| !s.is_empty()),
+            KV::B(b) => *b,
+            KV::U(_) => false,
         }
     }
 }
@@ -110,7 +139,7 @@ impl KV {
         match self {
             KV::I(v) => Some(Num::I(*v)),
             KV::F(f) => Some(Num::F(*f)),
-            KV::S(_) => None,
+            KV::S(_) | KV::B(_) | KV::U(_) => None,
         }
     }
 }
@@ -184,15 +213,22 @@ pub(super) fn num_sqrt(n: Num) -> Num {
 /// (`Interpreter::infix_concat`). Both give the per-`~` text. The caller has
 /// checked the operator gates that path checks. The pieces are consumed.
 // Cost: O(t), t = bytes of the result.
-pub(super) fn concat_n(pieces: &mut [KV]) -> KV {
+pub(super) fn concat_n(pieces: &mut [KV]) -> Option<KV> {
+    // A `Bool` stringifies through its enum and an undefined value warns:
+    // the generic path's business.
+    if pieces.iter().any(|p| matches!(p, KV::B(_) | KV::U(_))) {
+        return None;
+    }
     if let Some(joined) = crate::builtins::str_prim::Joiner::join_plain_pieces(pieces) {
-        return KV::S(joined);
+        return Some(KV::S(joined));
     }
     let mut iter = pieces
         .iter_mut()
         .map(|p| std::mem::replace(p, KV::I(0)).into_value());
     let first = iter.next().unwrap_or(Value::NIL);
-    KV::S(iter.fold(first, |acc, b| crate::builtins::str_prim::concat(acc, &b)))
+    Some(KV::S(iter.fold(first, |acc, b| {
+        crate::builtins::str_prim::concat(acc, &b)
+    })))
 }
 
 impl crate::builtins::str_prim::PlainPiece for KV {
@@ -202,7 +238,7 @@ impl crate::builtins::str_prim::PlainPiece for KV {
         match self {
             KV::I(i) => Some(Piece::Int(*i)),
             KV::S(v) => Some(Piece::Val(v)),
-            KV::F(_) => None,
+            KV::F(_) | KV::B(_) | KV::U(_) => None,
         }
     }
 
@@ -212,5 +248,70 @@ impl crate::builtins::str_prim::PlainPiece for KV {
             KV::S(v) => v.take_unique_flat(),
             _ => None,
         }
+    }
+}
+
+/// A numeric comparison (`== != < <= > >=`) the kernel runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NumCmp {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+/// `a op b` as the built-in numeric comparison answers it on two plain
+/// numbers: two `Int`s exactly, otherwise both as `Num` (the operator's
+/// bridge for a mixed pair, `NaN` comparing false except under `!=`).
+/// `None` for any other operand (a `Str` numifies, an undefined value warns,
+/// a `Bool` is an enum): the generic path decides those.
+// Cost: O(1).
+pub(super) fn num_cmp(op: NumCmp, a: &KV, b: &KV) -> Option<KV> {
+    let holds = match (a.as_num()?, b.as_num()?) {
+        (Num::I(x), Num::I(y)) => match op {
+            NumCmp::Eq => x == y,
+            NumCmp::Ne => x != y,
+            NumCmp::Lt => x < y,
+            NumCmp::Le => x <= y,
+            NumCmp::Gt => x > y,
+            NumCmp::Ge => x >= y,
+        },
+        (x, y) => {
+            let (x, y) = (x.as_f64(), y.as_f64());
+            match op {
+                NumCmp::Eq => x == y,
+                NumCmp::Ne => x != y,
+                NumCmp::Lt => x < y,
+                NumCmp::Le => x <= y,
+                NumCmp::Gt => x > y,
+                NumCmp::Ge => x >= y,
+            }
+        }
+    };
+    Some(KV::B(holds))
+}
+
+/// `a eq b` (`ne` when `negate`) on two plain `Str`s, through
+/// `str_prim::str_eq` as the operator's plain-operand path
+/// (`plain_str_cmp_on_stack`); `None` for any other operand (a number
+/// stringifies, an undefined value warns).
+// Cost: O(p), p = common prefix; O(1) when the lengths differ.
+pub(super) fn str_eq(a: &KV, b: &KV, negate: bool) -> Option<KV> {
+    let (KV::S(a), KV::S(b)) = (a, b) else {
+        return None;
+    };
+    let eq = crate::builtins::str_prim::str_eq(a.as_str()?, b.as_str()?);
+    Some(KV::B(eq != negate))
+}
+
+/// Prefix `-` on a plain number: `None` for `-(Int min)` (the generic path
+/// widens it) and for any other operand.
+// Cost: O(1).
+pub(super) fn negate(a: &KV) -> Option<KV> {
+    match a.as_num()? {
+        Num::I(v) => Some(KV::I(v.checked_neg()?)),
+        Num::F(f) => Some(KV::F(-f)),
     }
 }

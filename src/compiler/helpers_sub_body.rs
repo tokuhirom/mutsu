@@ -751,6 +751,8 @@ impl Compiler {
         let whatever_sites = std::mem::take(&mut sub_compiler.whatever_closure_sites);
         let return_spec_capture_free =
             return_type.is_some_and(|spec| sub_compiler.return_spec_capture_free(spec));
+        let return_spec_env_free = return_spec_capture_free
+            && return_type.is_some_and(|spec| sub_compiler.return_spec_env_free(spec));
         // A `--> T` naming a `constant T = Type` alias is its target, settled
         // here as rakudo settles it at compile time (#21605).
         let resolved_return_type = return_type.map(|spec| self.declared_type_alias_target(spec));
@@ -867,6 +869,13 @@ impl Compiler {
                     frame_lexicals: &frame_lexicals,
                     captured_fatal_mode: cf.captured_fatal_mode,
                     closure_templates: Some((&cf.code, &whatever_sites)),
+                    // A return type TRIR checks through its own cache: one
+                    // whose resolution needs no env, keyed by the routine's
+                    // declaring package (ADR-21102 §2.5).
+                    cached_return_package: (return_spec_env_free
+                        && !cf.package.is_empty()
+                        && !cf.package_is_routine_scoped())
+                    .then(|| cf.package_sym()),
                 },
             );
             // ADR-19656: its generic calls wait for the scope that declares

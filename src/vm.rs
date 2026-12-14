@@ -147,6 +147,7 @@ mod vm_call_func_ops;
 mod vm_call_helpers;
 mod vm_call_lexical_override;
 mod vm_call_light;
+mod vm_call_light_cached_return;
 mod vm_call_light_runtime_names;
 mod vm_call_light_sigilless;
 mod vm_call_site_ops;
@@ -285,6 +286,7 @@ mod vm_take_method_lane;
 mod vm_task_park;
 mod vm_task_park_chain;
 mod vm_trailing_sub_decl;
+mod vm_truthy_instance;
 pub(crate) mod vm_user_new_forward;
 pub(crate) mod vm_user_new_lane;
 pub(crate) use vm_operator_values::StrCmp;
@@ -381,6 +383,8 @@ pub(crate) mod vm_jit;
 mod vm_jit_bareword_step;
 #[cfg(feature = "jit")]
 mod vm_jit_bind_decl_step;
+#[cfg(feature = "jit")]
+mod vm_jit_block_local_step;
 #[cfg(feature = "jit")]
 mod vm_jit_call_count;
 #[cfg(feature = "jit")]

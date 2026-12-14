@@ -170,12 +170,17 @@ impl Interpreter {
     }
 
     pub(crate) fn set_var_dynamic(&mut self, name: &str, dynamic: bool) {
-        // `is_var_dynamic` reads this map as `.get(bare).copied().unwrap_or(false)`,
-        // so an absent entry already means "not dynamic". The common case — a plain
-        // non-dynamic `my $x` — therefore needs no owned-String key allocation +
-        // insert; only remove a stale `true` left by a same-named dynamic shadow
-        // (and only when the map is non-empty, avoiding the sigil-strip alloc).
         let key = Self::normalize_var_meta_name(name);
+        // A plain lexical's `is dynamic` is scoped with its declaration, in the
+        // env (`MetaNs::VarDynamic`, #22155); a twigil name (`$*x`) is dynamic
+        // by its spelling, and the table below records that one was declared.
+        if !key.starts_with('*') {
+            self.set_plain_var_dynamic(key, dynamic);
+            return;
+        }
+        // `is_var_dynamic` reads this map as `.get(bare).copied().unwrap_or(false)`,
+        // so an absent entry already means "not dynamic". The common case needs
+        // no owned-String key allocation + insert.
         if dynamic {
             self.lexicals
                 .var_dynamic_flags

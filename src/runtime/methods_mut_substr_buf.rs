@@ -448,8 +448,8 @@ impl Interpreter {
             // Blob is immutable. The rvalue path below and `buf_pop_shift_splice`
             // both refuse here; this path used to let a named `Blob` be pushed
             // to, which mutated it in place.
-            let cn = class_name.resolve();
-            if crate::runtime::utils::is_blob_like_class(&cn) {
+            let cn = class_name.as_str();
+            if crate::runtime::utils::is_blob_like_class(cn) {
                 return Err(RuntimeError::new(format!(
                     "Cannot modify immutable {} with {}",
                     cn,

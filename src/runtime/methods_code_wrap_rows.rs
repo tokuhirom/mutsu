@@ -21,6 +21,10 @@ impl Interpreter {
         is_regex: bool,
     ) -> Option<Result<Value, RuntimeError>> {
         let _ = (target, name, package, &args, is_regex);
+        // A token clone that closed over its scope keeps a chain of its own
+        // (`token_wrap_package`).
+        let token_package = is_regex.then(|| Self::token_wrap_package(target, package));
+        let package = token_package.as_deref().unwrap_or(package);
         if matches!(op, CodeOp::Wrap | CodeOp::Unwrap | CodeOp::IsWrapped) {
             if is_regex && op == CodeOp::IsWrapped {
                 let wrapped = self

@@ -178,13 +178,21 @@ impl Interpreter {
             && !name.starts_with('@')
             && let Some(constraint) = constraint_value.as_str()
         {
-            if value.is_nil() {
-                value = Value::package(Symbol::intern(constraint));
-            } else if !self.type_matches_value_checked(constraint, &value)? {
-                return Err(self.type_check_assignment_failure(name, constraint, &value));
-            }
-            if !matches!(value.view(), ValueView::Nil | ValueView::Package(_)) {
-                value = self.try_coerce_value_for_constraint(constraint, value)?;
+            // An `atomicint` / `int` / `Int` target given an Int is the
+            // common case of every `cas` / `⚛=` loop: nothing to check or
+            // coerce (a boxed Int is a native-range i64), so the general
+            // type check is skipped (#12120).
+            let plain_int_store = matches!(value.view(), ValueView::Int(_))
+                && matches!(constraint, "atomicint" | "int" | "Int");
+            if !plain_int_store {
+                if value.is_nil() {
+                    value = Value::package(Symbol::intern(constraint));
+                } else if !self.type_matches_value_checked(constraint, &value)? {
+                    return Err(self.type_check_assignment_failure(name, constraint, &value));
+                }
+                if !matches!(value.view(), ValueView::Nil | ValueView::Package(_)) {
+                    value = self.try_coerce_value_for_constraint(constraint, value)?;
+                }
             }
         }
         // The target is a `$` scalar container, so an aggregate is itemized

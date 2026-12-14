@@ -22,6 +22,7 @@ mod readonly_set;
 mod rw_writeback_slots;
 pub(crate) mod setting_subs;
 mod slot_coherence;
+pub(crate) mod smartmatch_type_probe;
 mod supply_derived_prewire;
 mod supply_interval;
 mod synth_closure;

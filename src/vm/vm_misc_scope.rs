@@ -1136,9 +1136,14 @@ impl Interpreter {
                 // redeclaration are treated identically.
                 let owned_by_block_declared_name = block_declared.contains(&k)
                     || k.with_str(|s| {
-                        s.strip_prefix("__mutsu_type::").is_some_and(|base| {
-                            block_declared.contains(&crate::symbol::Symbol::intern(base))
-                        })
+                        // The declaration's type, `is default` and `is dynamic`
+                        // records go with it (#22155).
+                        s.strip_prefix("__mutsu_type::")
+                            .or_else(|| s.strip_prefix(crate::meta_ns::MetaNs::VarDefault.prefix()))
+                            .or_else(|| s.strip_prefix(crate::meta_ns::MetaNs::VarDynamic.prefix()))
+                            .is_some_and(|base| {
+                                block_declared.contains(&crate::symbol::Symbol::intern(base))
+                            })
                     })
                     || k.with_str(|s| {
                         crate::runtime::utils::twigil_dynamic_alias(s).is_some_and(|alias| {

@@ -662,7 +662,7 @@ impl Interpreter {
         // and is compared as an unknown type name.
         let (effective_return_spec, return_memo) = match return_spec.as_deref() {
             Some(spec) => {
-                let (resolved, memo) =
+                let (resolved, memo, _) =
                     self.resolve_routine_return_spec(cf, def_package, def_package_sym, spec);
                 (Some(resolved), memo)
             }

@@ -26,14 +26,12 @@ impl Interpreter {
         let ValueView::Package(type_name) = right.view() else {
             return None;
         };
-        let (base, smiley) = crate::runtime::types::strip_type_smiley(type_name.as_str());
-        let is_native = crate::runtime::native_types::is_native_int_type(base)
-            || matches!(base, "num" | "num32" | "num64" | "str")
-            // A `native` declaration (upstream `NativeCall::Types::size_t`).
-            || self.registry().native_decls.contains_key(base);
-        if !is_native {
+        // A native type, or a `native` declaration (upstream
+        // `NativeCall::Types::size_t`); memoized per type symbol.
+        if !self.smartmatch_type_probe(type_name).native {
             return None;
         }
+        let (base, smiley) = crate::runtime::types::strip_type_smiley(type_name.as_str());
 
         // Native values are always definite, but Rakudo only permits the
         // representation-neutral `:_` smiley on a native type object.

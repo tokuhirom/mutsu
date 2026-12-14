@@ -221,7 +221,9 @@ pub(crate) fn interpreter_version() -> String {
     // 110: `CompiledCode` gained `return_spec_capture_free` (ADR-21102).
     // 111: `LexicalStashRoutines` gained `Keyed` (#9171).
     // 112: `CompiledCode` gained `param_types_capture_free`.
-    const CACHE_FORMAT_VERSION: u32 = 113;
+    // 113: `TrReturnCheck` gained `cached_package` (ADR-21102 §2.5).
+    // 114: `OpCode::SetUpvalue` (#18274).
+    const CACHE_FORMAT_VERSION: u32 = 114;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -691,10 +693,16 @@ pub(crate) fn source_content_hash(path: &Path) -> Option<u64> {
 
 /// Hash source bytes the same way `source_content_hash` does, so an in-memory
 /// hash validates against an entry written from a disk read (and vice versa).
+///
+/// A fixed-seed foldhash: the value is stored in cache entries, so it must not
+/// vary between processes, and it is computed several times per `use` of a
+/// module (SipHash cost ~38k instructions per call on `Test.rakumod`, #11756).
+/// It only has to notice a changed source, next to the path and mtime checks;
+/// it is not a security boundary.
+// Cost: O(n), n = bytes.
 pub(crate) fn content_hash(bytes: &[u8]) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    hasher.finish()
+    use std::hash::BuildHasher;
+    foldhash::quality::FixedState::with_seed(0x6d75_7473_755f_7372).hash_one(bytes)
 }
 
 #[cfg(test)]

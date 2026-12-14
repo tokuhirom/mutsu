@@ -8,8 +8,31 @@ use crate::value::ValueMap;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn os_env_hash() -> ValueMap {
     std::env::vars()
-        .map(|(key, value)| (key, builtins_collection::builtin_val(&[Value::str(value)])))
+        .map(|(key, value)| {
+            let value = if env_value_cannot_be_numeric(&value) {
+                Value::str(value)
+            } else {
+                builtins_collection::builtin_val(&[Value::str(value)])
+            };
+            (key, value)
+        })
         .collect()
+}
+
+/// Whether `val()` of `value` is certainly a plain `Str`, by its first
+/// character: an ASCII letter other than those that start `Inf`/`NaN` (and
+/// `i`), or ASCII punctuation that no numeric literal starts with (a path,
+/// `~/x`, `%a`). Most environment values are paths and words, and the full
+/// `val()` costs ~3k instructions each (#19821). Anything else, including
+/// the empty string (`val("")` is an `IntStr`), takes the full `val()`.
+// Cost: O(1).
+#[cfg(not(target_family = "wasm"))]
+fn env_value_cannot_be_numeric(value: &str) -> bool {
+    match value.as_bytes().first() {
+        Some(&c) if c.is_ascii_alphabetic() => !matches!(c, b'I' | b'N' | b'i'),
+        Some(&c) => b"/~%_@#$&*=|,;'\"?!`{}[]^>\\".contains(&c),
+        None => false,
+    }
 }
 
 #[cfg(target_family = "wasm")]

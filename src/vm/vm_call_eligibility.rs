@@ -183,8 +183,10 @@ impl Interpreter {
             // snapshot/restore to take the declaration away again on return;
             // the fast path skips that entirely, which otherwise permanently
             // leaks the inner routine's registration into the enclosing
-            // scope after the very first call (issue #9080).
-            && !cf.has_inner_subs
+            // scope after the very first call (issue #9080). A body whose inner
+            // code is closures (or calls on code values) gets a root of its own
+            // named after the routine (`name_light_closure_frame`, ADR-20479).
+            && (!cf.has_inner_subs || cf.inner_subs_are_closures)
     }
 
     /// Whether the fast path may serve `cf`'s declared return type: one that
@@ -270,7 +272,10 @@ impl Interpreter {
                 .return_type
                 .as_deref()
                 .is_none_or(Self::is_fast_return_type_name)
-                || cf.return_definite_const.is_some())
+                || cf.return_definite_const.is_some()
+                // A capture-free spec goes through the routine's return-spec
+                // cache (`light_cached_return_spec`, ADR-21102 §2.5).
+                || Self::fast_return_spec_ok(cf))
             && !cf.is_cached
             && cf.code.state_locals.is_empty()
             && !cf.is_rw
@@ -662,7 +667,10 @@ impl Interpreter {
                 .return_type
                 .as_deref()
                 .is_none_or(Self::is_fast_return_type_name)
-                || cf.return_definite_const.is_some())
+                || cf.return_definite_const.is_some()
+                // A capture-free spec goes through the routine's return-spec
+                // cache (`light_cached_return_spec`, ADR-21102 §2.5).
+                || Self::fast_return_spec_ok(cf))
             && !cf.param_defs.is_empty()
             && cf.param_defs.iter().enumerate().all(|(i, pd)| {
                 !pd.named

@@ -160,6 +160,39 @@ impl Value {
         }))
     }
 
+    /// This regex with `params` as its signature, when it carries none: the
+    /// body literal of a named `token`/`rule` declared with parameters,
+    /// captured by a `&name` reference (`Value::routine_token_capture`), so
+    /// a call through the captured value binds them as the declaration
+    /// does. `None` when this is not a plain regex or already has one.
+    // Cost: O(1) (shared handles; one allocation).
+    pub(crate) fn with_regex_signature(&self, params: &[crate::ast::ParamDef]) -> Option<Self> {
+        if let Some(closure) = self.0.regex_closure_payload() {
+            if closure.signature.is_some() {
+                return None;
+            }
+            return Some(Value::regex_closure(
+                Arc::clone(&closure.pattern),
+                closure.scope.clone(),
+                Some(Arc::new(params.to_vec())),
+                closure.source_tree.clone(),
+                closure.topic.clone(),
+                closure.declared_source.clone(),
+            ));
+        }
+        match self.view() {
+            ValueView::Regex(pattern) => Some(Value::regex_closure(
+                Arc::new(pattern.to_string()),
+                None,
+                Some(Arc::new(params.to_vec())),
+                None,
+                None,
+                None,
+            )),
+            _ => None,
+        }
+    }
+
     /// Whether this regex value carries the closure payload.
     // Cost: O(1).
     pub(crate) fn is_regex_code_payload(&self) -> bool {

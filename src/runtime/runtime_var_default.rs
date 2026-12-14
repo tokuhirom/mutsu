@@ -57,6 +57,7 @@ impl Interpreter {
         }
         VAR_DEFAULT_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
         let key = MetaNs::VarDefault.key(Symbol::intern(name));
+        self.journal_body_shadowed_meta(key);
         self.env.insert_sym(key, value);
     }
 
@@ -204,6 +205,9 @@ impl Interpreter {
         // A default registered for some other name latched the program-wide
         // flag; this name's key, never an env key anywhere, needs no probe.
         if crate::symbol::maybe_env_key(key) && self.env.contains_key_sym(key) {
+            // A loop or `if` body shares the enclosing tier: the outer
+            // variable's default comes back at the body's exit (#22154).
+            self.journal_body_shadowed_meta(key);
             self.env.remove_sym(key);
         }
     }

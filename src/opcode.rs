@@ -9129,7 +9129,24 @@ pub(crate) type StmtPoolBodies = Box<[std::sync::OnceLock<std::sync::Arc<Vec<Stm
 pub(crate) struct ClosureSignature {
     pub(crate) params: std::sync::Arc<Vec<String>>,
     pub(crate) param_defs: std::sync::Arc<Vec<crate::ast::ParamDef>>,
+    /// The [`crate::value::ParamNameSyms`] every closure built from this
+    /// slot shares while it keeps these exact `params`/`param_defs` (#11482).
+    /// A closure created per call (`cas $!head, -> $n { ... }` in a method)
+    /// otherwise rebuilt the memo on its first call, every time.
+    pub(crate) param_syms: SharedParamSyms,
 }
+
+/// The [`SharedParamSyms`] of the empty signature (a bare block's): one per
+/// process, since that memo is the same for every such closure.
+pub(crate) fn empty_signature_param_syms() -> SharedParamSyms {
+    static EMPTY: std::sync::OnceLock<SharedParamSyms> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(SharedParamSyms::default).clone()
+}
+
+/// The lazily-filled, slot-shared [`crate::value::ParamNameSyms`] of a
+/// [`ClosureSignature`].
+pub(crate) type SharedParamSyms =
+    std::sync::Arc<std::sync::OnceLock<std::sync::Arc<crate::value::ParamNameSyms>>>;
 
 /// The per-`stmt_pool`-slot shared signature table of a chunk; see
 /// [`CompiledCode::closure_signature`].
@@ -10142,14 +10159,17 @@ impl CompiledCode {
                 }) => ClosureSignature {
                     params: std::sync::Arc::new(params.clone()),
                     param_defs: std::sync::Arc::new(param_defs.clone()),
+                    param_syms: SharedParamSyms::default(),
                 },
                 Some(Stmt::Block(body)) => ClosureSignature {
                     params: std::sync::Arc::new(crate::ast::collect_placeholders_shallow(body)),
                     param_defs: crate::value::empty_param_defs(),
+                    param_syms: SharedParamSyms::default(),
                 },
                 _ => ClosureSignature {
                     params: crate::value::empty_params(),
                     param_defs: crate::value::empty_param_defs(),
+                    param_syms: SharedParamSyms::default(),
                 },
             }
         };
@@ -11442,8 +11462,20 @@ impl CompiledCode {
         // ("@p", @p, ..)`, `__mutsu_*_var("$x", ..)`): the callee resolves and
         // republishes the variable by that name, so its env mirror must stay
         // current whichever builtin it is. A plain string literal that happens to
-        // spell a local only costs that local its slot-only status.
-        for op in &self.ops {
+        // spell a local only costs that local its slot-only status -- so only in
+        // a chunk that calls such a builtin at all: they are all `__mutsu_*`
+        // helpers the compiler or parser emits, and a routine that has none
+        // (`@flags.push('overspent')` next to a `my Int $overspent`) has no
+        // consumer for the name.
+        let calls_internal_helper = self.ops.iter().any(|op| {
+            Self::op_callee_name_const_idx(op).is_some_and(|idx| {
+                matches!(
+                    self.constants.get(idx as usize).map(Value::view),
+                    Some(ValueView::Str(name)) if name.starts_with("__mutsu_")
+                )
+            })
+        });
+        for op in self.ops.iter().filter(|_| calls_internal_helper) {
             if let OpCode::LoadConst(idx) = op
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(*idx as usize).map(Value::view)
@@ -17166,14 +17198,23 @@ impl CompiledFunction {
         // Gated on the memoized flag rather than resolving the symbol to a
         // `&str` and `strip_prefix`-ing it: this runs for every key of the
         // return merge, and almost none of them are metadata keys.
-        if sym.flags() & crate::symbol::flags::SHADOW_META == 0 {
+        // A callee's own `is default` / `is dynamic` record
+        // (`__mutsu_var_default::<local>`, `__mutsu_var_dynamic::<local>`) is
+        // its declaration's, too: merged back, a sub's `my $x` shadow mark
+        // would erase the caller's `$x is dynamic` (#22155).
+        let f = sym.flags();
+        if f & (crate::symbol::flags::SHADOW_META | crate::symbol::flags::DECL_META) == 0 {
             return false;
         }
         // `shadow_meta_subject` memoizes the unwrapping: resolving the symbol,
         // re-scanning the prefix and re-interning the suffix (a string hash)
         // ran per metadata key per named call.
-        sym.shadow_meta_subject()
-            .is_some_and(|base| self.is_callee_local_sym_direct(base))
+        let subject = if f & crate::symbol::flags::SHADOW_META != 0 {
+            sym.shadow_meta_subject()
+        } else {
+            sym.decl_meta_subject()
+        };
+        subject.is_some_and(|base| self.is_callee_local_sym_direct(base))
     }
 
     /// [`Self::is_callee_local_sym`] without the `__mutsu_type::` metadata-key
