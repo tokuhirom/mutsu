@@ -81,6 +81,13 @@ impl Value {
         self.0.package_symbol()
     }
 
+    /// Whether this views as `ValueView::BigInt` — a pure tag probe.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn is_big_int(&self) -> bool {
+        self.0.is_big_int()
+    }
+
     /// Whether this is a `Promise` — a pure tag probe.
     // Cost: O(1).
     #[inline]

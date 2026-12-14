@@ -159,6 +159,21 @@ impl NanBox {
         }
     }
 
+    /// The `(numerator, denominator)` if this is a machine-sized `Rat`. No
+    /// coercion.
+    #[inline]
+    pub(in crate::value) fn as_rat_parts(&self) -> Option<(i64, i64)> {
+        let bits = self.0.get();
+        match classify(bits) {
+            // SAFETY: Rat words carry an Arc<I64Pair>.
+            Classified::Kind(Kind::Rat) => {
+                let p = unsafe { peek_arc::<I64Pair>(bits) };
+                Some((p.0, p.1))
+            }
+            _ => None,
+        }
+    }
+
     /// The payload if this is a `Num`. No coercion.
     #[inline]
     pub(in crate::value) fn as_num(&self) -> Option<f64> {
