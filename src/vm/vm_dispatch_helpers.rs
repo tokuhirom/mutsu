@@ -627,9 +627,7 @@ impl Interpreter {
                 }
                 val.truthy()
             }
-            ValueView::Instance { class_name, .. } => {
-                self.instance_truthy(val, class_name, error)
-            }
+            ValueView::Instance { class_name, .. } => self.instance_truthy(val, class_name, error),
             // A runtime mixin (`42 but role { method Bool {...} }`) boolifies via
             // the mixed-in `Bool` method, exactly like a class with a user `Bool`.
             // Without this, `?$mixin` / `if $mixin` ignored the role's `Bool` and
