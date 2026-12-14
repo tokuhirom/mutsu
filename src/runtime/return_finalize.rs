@@ -37,6 +37,23 @@ impl Interpreter {
         self.finalize_return_with_known_spec(result, spec, definite, memo)
     }
 
+    /// [`Self::finalize_return_with_spec_memo`] with the definiteness a
+    /// routine's return-spec cache already holds (`Some`), or probed here
+    /// (`None`, an uncached spec).
+    // Cost: as `finalize_return_with_spec_memo`.
+    pub(crate) fn finalize_return_resolved(
+        &mut self,
+        result: Result<Value, RuntimeError>,
+        spec: &str,
+        memo: Option<Option<(crate::symbol::Symbol, bool)>>,
+        definite: Option<bool>,
+    ) -> Result<Value, RuntimeError> {
+        match definite {
+            Some(definite) => self.finalize_return_with_known_spec(result, spec, definite, memo),
+            None => self.finalize_return_with_spec_memo(result, Some(spec), memo),
+        }
+    }
+
     /// [`Self::finalize_return_with_spec_memo`] for a spec whose
     /// definiteness (`is_definite_return_spec`) the caller already knows: a
     /// routine's per-generation return-spec cache holds it (ADR-21102).

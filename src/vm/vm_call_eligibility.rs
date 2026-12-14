@@ -270,7 +270,10 @@ impl Interpreter {
                 .return_type
                 .as_deref()
                 .is_none_or(Self::is_fast_return_type_name)
-                || cf.return_definite_const.is_some())
+                || cf.return_definite_const.is_some()
+                // A capture-free spec goes through the routine's return-spec
+                // cache (`light_cached_return_spec`, ADR-21102 §2.5).
+                || Self::fast_return_spec_ok(cf))
             && !cf.is_cached
             && cf.code.state_locals.is_empty()
             && !cf.is_rw
@@ -662,7 +665,10 @@ impl Interpreter {
                 .return_type
                 .as_deref()
                 .is_none_or(Self::is_fast_return_type_name)
-                || cf.return_definite_const.is_some())
+                || cf.return_definite_const.is_some()
+                // A capture-free spec goes through the routine's return-spec
+                // cache (`light_cached_return_spec`, ADR-21102 §2.5).
+                || Self::fast_return_spec_ok(cf))
             && !cf.param_defs.is_empty()
             && cf.param_defs.iter().enumerate().all(|(i, pd)| {
                 !pd.named

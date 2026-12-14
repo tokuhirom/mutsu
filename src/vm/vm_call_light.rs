@@ -1432,6 +1432,7 @@ impl Interpreter {
         // panic-recovery arm above via `finish_light_env` so a Rust panic
         // mid-body cannot leave the caller's env pointed at the callee's own
         // overlay.
+        let cached_return = self.light_cached_return_spec(cf, result.is_ok());
         self.finish_light_env(cf, caller_env);
         if !sigilless_topic_finals.is_empty() {
             self.write_back_light_sigilless_topics(
@@ -1457,14 +1458,23 @@ impl Interpreter {
         // correct once such a call does arrive.
         self.current_unit = saved_unit;
 
-        let definite_value = self.light_finish_return(
-            cf,
-            result.is_ok(),
-            &explicit_return,
-            &ret_val,
-            fail_bypass,
-            explicit_origin,
-        )?;
+        let definite_value = match &cached_return {
+            Some(spec) => self.light_finish_cached_return(
+                cf,
+                spec,
+                fail_bypass,
+                (&explicit_return, explicit_origin),
+                &ret_val,
+            )?,
+            None => self.light_finish_return(
+                cf,
+                result.is_ok(),
+                &explicit_return,
+                &ret_val,
+                fail_bypass,
+                explicit_origin,
+            )?,
+        };
 
         // ADR-20111: the body returned a parameter bare under an owed site;
         // its result lands at `args_base` of the caller's operand stack, where

@@ -507,9 +507,9 @@ impl Interpreter {
             Ok(()) if fail_bypass => Ok(ret_val),
             Ok(()) => match return_spec {
                 None => Ok(explicit_return.unwrap_or(ret_val)),
-                Some((spec, memo)) => self.finish_fast_return(
+                Some(resolved) => self.finish_fast_return(
                     cf,
-                    (&spec, memo),
+                    &resolved,
                     explicit_return.map(|v| (v, explicit_origin)),
                     ret_val,
                 ),

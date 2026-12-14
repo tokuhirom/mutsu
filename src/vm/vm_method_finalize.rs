@@ -5,6 +5,14 @@ use super::*;
 
 /// A resolved return type: freshly resolved, or shared with a routine's
 /// cache (ADR-21102 §2.2), so neither path copies the spelling.
+/// A routine's resolved return spec, the instance memo's type key for it
+/// and its definiteness (see `Interpreter::resolve_routine_return_spec`).
+pub(crate) type RoutineReturnSpec = (
+    ResolvedReturnSpec,
+    Option<Option<(Symbol, bool)>>,
+    Option<bool>,
+);
+
 pub(crate) enum ResolvedReturnSpec {
     Owned(String),
     Shared(std::sync::Arc<str>),
@@ -143,7 +151,8 @@ impl Interpreter {
     /// binds (ADR-21102 §2.1-§2.2). Also hands back the instance memo's
     /// type key for the spec, read in the routine's scope (§2.3): `Some` only
     /// for a cached-capable routine, holding `None` when the memo refuses
-    /// the spec.
+    /// the spec. The third element is the spec's definiteness
+    /// (`is_definite_return_spec`) from the same entry, `None` uncached.
     // Cost: O(|spec|) and one lock on a hit in the same generation and
     // package; else as `resolve_return_spec_in` plus the key's scope reads.
     pub(crate) fn resolve_routine_return_spec(
@@ -152,7 +161,7 @@ impl Interpreter {
         def_package: &str,
         def_package_sym: Symbol,
         spec: &str,
-    ) -> (ResolvedReturnSpec, Option<Option<(Symbol, bool)>>) {
+    ) -> RoutineReturnSpec {
         // A core type resolves to itself in a few compares, cheaper than the
         // cache: it keeps the uncached path, as before.
         if !cf.return_spec_capture_free
@@ -162,6 +171,7 @@ impl Interpreter {
         {
             return (
                 ResolvedReturnSpec::Owned(self.resolve_return_spec_in(def_package, spec)),
+                None,
                 None,
             );
         }
@@ -177,6 +187,7 @@ impl Interpreter {
             return (
                 ResolvedReturnSpec::Shared(entry.resolved),
                 Some(entry.memo_type),
+                Some(entry.definite),
             );
         }
         let resolved: std::sync::Arc<str> = self.resolve_return_spec_in(def_package, spec).into();
@@ -194,7 +205,11 @@ impl Interpreter {
                 definite,
             });
         }
-        (ResolvedReturnSpec::Shared(resolved), Some(memo_type))
+        (
+            ResolvedReturnSpec::Shared(resolved),
+            Some(memo_type),
+            Some(definite),
+        )
     }
 
     pub(crate) fn resolve_return_spec_in(&mut self, def_package: &str, spec: &str) -> String {
