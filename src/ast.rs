@@ -503,7 +503,7 @@ impl serde::Serialize for ParamCode {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let bytes = self
             .get()
-            .filter(|_| crate::precomp_codec::encoding_active())
+            .filter(|_| crate::precomp_codec::param_chunks_encoding_active())
             .and_then(|chunks| crate::precomp_codec::encode_nested(chunks).ok());
         serializer.serialize_some(&bytes)
     }

@@ -60,6 +60,32 @@ pub(crate) fn encoding_active() -> bool {
     ENCODE_TABLE.with(|t| t.borrow().is_some())
 }
 
+thread_local! {
+    static OMIT_PARAM_CHUNKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` with parameters' compiled chunks left out of every encoding
+/// (`ParamCode` serializes as empty). For `MUTSU_PRECOMP_VERIFY`'s
+/// comparison only: the chunks are derived from the parameter expressions,
+/// which the comparison still covers, and a slot shared with a routine that
+/// BEGIN-time code ran (a slang host deparsing through the injected
+/// `RakuAST::Deparse`) is filled in the cached compile but not in a fresh
+/// one (#22186).
+// Cost: O(1) plus `f`.
+pub(crate) fn without_param_chunks<R>(f: impl FnOnce() -> R) -> R {
+    let saved = OMIT_PARAM_CHUNKS.with(|c| c.replace(true));
+    let result = f();
+    OMIT_PARAM_CHUNKS.with(|c| c.set(saved));
+    result
+}
+
+/// Whether a `ParamCode` should encode its chunks: an [`encode`] call is
+/// running and [`without_param_chunks`] is not in effect on this thread.
+// Cost: O(1).
+pub(crate) fn param_chunks_encoding_active() -> bool {
+    encoding_active() && !OMIT_PARAM_CHUNKS.with(std::cell::Cell::get)
+}
+
 /// Encode `value` inside a running [`encode`] call, sharing its symbol table:
 /// for compiled data that sits inside a serde-encoded AST node (a parameter's
 /// precompiled chunks).
