@@ -71,6 +71,43 @@ impl Interpreter {
         }
     }
 
+    /// Run an argument-less call of `method_sym` that the interpreter makes
+    /// on its own behalf (a user `Bool` asked by a truth test) through the
+    /// receiver's method-call plan, as the plain call `$obj.Bool` replays it.
+    /// The plan is decided exactly as for a Method-object call
+    /// ([`Self::decide_method_object_plan`]): only for a name the receiver
+    /// resolves to a compiled user method that no accessor shadows, with no
+    /// wrap or user `^find_method` anywhere. `None` leaves the call to the
+    /// caller's full path, untouched.
+    // Cost: O(1) to look the plan up; O(p) once per key and registry
+    // generation to decide it, p = parameters; plus the call.
+    pub(crate) fn try_internal_method_plan_call(
+        &mut self,
+        method_sym: Symbol,
+        invocant: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Instance { class_name, .. } = invocant.view() else {
+            return None;
+        };
+        if crate::runtime::find_method_intercept::any_user_find_method()
+            || self
+                .registry()
+                .method_name_ever_wrapped(method_sym.as_str())
+        {
+            return None;
+        }
+        self.refresh_method_caches_for_generation();
+        let key = (class_name, method_sym, Vec::new());
+        let plan = match self.method_call_plan_lookup(&key) {
+            Some(plan) => plan?,
+            None => self.decide_method_object_plan(key, invocant, &[])?,
+        };
+        match self.replay_method_call_plan(None, invocant.clone(), method_sym, &plan, Vec::new()) {
+            super::vm_method_call_plan_run::PlanReplay::Done(result) => Some(result),
+            super::vm_method_call_plan_run::PlanReplay::Declined(..) => None,
+        }
+    }
+
     /// Decide and record the plan for `key` the way the plain lane's dispatch
     /// tail does (`compiled_mut_resolved_dispatch`), without running the
     /// call: only for a name the receiver resolves to a compiled user method

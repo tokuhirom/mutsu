@@ -628,34 +628,7 @@ impl Interpreter {
                 val.truthy()
             }
             ValueView::Instance { class_name, .. } => {
-                let cn = class_name.resolve();
-                // A composed role's `Bool` (`Numeric.Bool` of a `does Real`
-                // class, ADR-11276 §9.179) is a method too.
-                let declares_bool =
-                    match loan_env!(self, resolve_method_with_owner(&cn, "Bool", &[])) {
-                        Ok(resolved) => resolved.is_some(),
-                        Err(e) => {
-                            *error = Some(e);
-                            return val.truthy();
-                        }
-                    };
-                if declares_bool
-                    || crate::builtins::method_table::composed_roles::role_declares(
-                        self,
-                        &cn,
-                        crate::symbol::wk::bool_method(),
-                    )
-                {
-                    let caller_code = self.current_code;
-                    let result = self.try_compiled_method_or_interpret(val.clone(), "Bool", vec![]);
-                    self.reconcile_caller_after_internal_dispatch(caller_code);
-                    match result {
-                        Ok(result) => return result.truthy(),
-                        Err(e) if !e.is_method_not_found_for("Bool") => *error = Some(e),
-                        Err(_) => {}
-                    }
-                }
-                val.truthy()
+                self.instance_truthy(val, class_name, error)
             }
             // A runtime mixin (`42 but role { method Bool {...} }`) boolifies via
             // the mixed-in `Bool` method, exactly like a class with a user `Bool`.
