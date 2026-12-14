@@ -416,12 +416,29 @@ impl<'ast> Visit<'ast> for TypeAliasScan {
         {
             self.out.push((name.clone(), target.clone()));
         }
-        walk_stmt(self, stmt);
+        // A block, a routine body or a loop body is a scope of its own: an
+        // alias declared there is not the enclosing scope's (`{ my constant
+        // Int = Str }` leaves a later `sub k(Int $x)` alone, #21605). Such a
+        // scope seeds its own aliases when it hoists its routines
+        // (`Compiler::hoist_sub_decls`). A package body is walked: its
+        // methods see the aliases it declares.
+        if matches!(
+            stmt,
+            Stmt::ClassDecl { .. }
+                | Stmt::RoleDecl { .. }
+                | Stmt::Package { .. }
+                | Stmt::PackageRuntimeBody { .. }
+                | Stmt::AugmentClass { .. }
+        ) {
+            walk_stmt(self, stmt);
+        } else {
+            crate::ast::scope_scan::walk_stmt_own_scope(self, stmt);
+        }
     }
 }
 
-/// Every sigilless `constant Name = Type` alias declared in `stmts`, at any
-/// depth.
+/// Every sigilless `constant Name = Type` alias declared in `stmts`'s own
+/// scope (and in the package bodies it declares).
 // Cost: O(n), n = size of `stmts`.
 pub(super) fn type_aliases(stmts: &[Stmt]) -> Vec<(String, String)> {
     let mut scan = TypeAliasScan::default();

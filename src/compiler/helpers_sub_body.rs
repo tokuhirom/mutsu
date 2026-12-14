@@ -293,6 +293,12 @@ impl Compiler {
         is_hidden_from_backtrace: bool,
         deprecated_info: Option<(String, String, String, String)>,
     ) -> Option<crate::symbol::Symbol> {
+        // A parameter type naming a `constant T = Type` alias is its target
+        // (#13728); the compiled function's own signature carries it too, so
+        // the binder and the call-site checks judge the target (#21605).
+        let resolved_param_defs = self.param_defs_with_type_aliases_resolved(param_defs);
+        let param_defs: &[crate::ast::ParamDef] =
+            resolved_param_defs.as_deref().unwrap_or(param_defs);
         self.attach_param_chunks(param_defs, name);
         let hoisted_enter_body = Self::hoist_enter_phaser_exprs(body);
         let body: &[Stmt] = hoisted_enter_body.as_deref().unwrap_or(body);
@@ -745,12 +751,15 @@ impl Compiler {
         let whatever_sites = std::mem::take(&mut sub_compiler.whatever_closure_sites);
         let return_spec_capture_free =
             return_type.is_some_and(|spec| sub_compiler.return_spec_capture_free(spec));
+        // A `--> T` naming a `constant T = Type` alias is its target, settled
+        // here as rakudo settles it at compile time (#21605).
+        let resolved_return_type = return_type.map(|spec| self.declared_type_alias_target(spec));
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(sub_compiler.code),
             source_file: None,
             params: params.to_vec().into(),
             param_defs: param_defs.to_vec().into(),
-            return_type: return_type.cloned(),
+            return_type: resolved_return_type.clone(),
             return_spec_capture_free,
             return_spec_cache: Default::default(),
             fingerprint,
@@ -850,7 +859,7 @@ impl Compiler {
                 crate::symbol::Symbol::intern(name),
                 param_defs,
                 params,
-                return_type.map(String::as_str),
+                resolved_return_type.as_deref(),
                 body,
                 crate::trir::compile::TrirScope {
                     routines: Some(&self.trir_routines),

@@ -642,6 +642,12 @@ impl Compiler {
     pub(super) fn hoist_sub_decls(&mut self, stmts: &[Stmt], lexical_hoist: bool) {
         if lexical_hoist {
             self.begin_block_lexical_routines(stmts);
+            // The scope's own `constant T = Type` aliases, which its hoisted
+            // routines' signatures see (#21605); the scope's exit restores
+            // the enclosing table (`pop_dynamic_scope_lexical`).
+            for (name, target) in super::body_scans::type_aliases(stmts) {
+                self.type_aliases.insert(name, target);
+            }
         }
         self.seed_user_listop_shadows(stmts);
         // Every scope entry that hoists its routines also declares the
