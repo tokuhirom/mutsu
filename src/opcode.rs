@@ -73,10 +73,9 @@ static NON_EVAL_REFLECTIVE_SEEN: AtomicBool = AtomicBool::new(false);
 static CALLER_FRAME_READ_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// Process-global latch: some compiled code calls `callframe` and names a
-/// `my` or `line` method (#21699). A TRIR frame keeps its lexicals in
-/// registers and counts no lines, so `callframe(N).my` and `.line` cannot
-/// read it. While this is set every TRIR door declines and routines run as
-/// bytecode.
+/// `my` method (#21699). A TRIR frame keeps its lexicals in registers, so
+/// `callframe(N).my` cannot read them. While this is set every TRIR door
+/// declines and routines run as bytecode.
 static CALLFRAME_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// See [`CALLFRAME_SEEN`].
@@ -11908,20 +11907,24 @@ impl CompiledCode {
         if deep_caller_read {
             DEEP_CALLER_READ_SEEN.store(true, Ordering::Relaxed);
         }
-        // `callframe(N)` reads the frame N levels out (its `.my`, `.line`), so
-        // every call must record the frame it is made from, the light calls
-        // included, and run as bytecode (#21699). Recording defers copying
+        // `callframe(N)` reads the frame N levels out, so every call must
+        // record the frame it is made from, the light calls included, and a
+        // `.my` reader needs bytecode frames (#21699). Recording defers copying
         // the frame's slot-only locals until a reader asks
         // (`CallFrameEntry::flush_deferred`).
         if self.calls_callframe() {
             if !caller_read {
                 CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
             }
-            // Only `.my` and `.line` need a bytecode frame: a TRIR frame's
-            // routine-stack entry already answers `.code` and `.file`.
-            if self.constants.iter().any(
-                |c| matches!(c.view(), ValueView::Str(s) if matches!(s.as_str(), "my" | "line")),
-            ) {
+            // Only `.my` needs a bytecode frame: a TRIR frame's routine-stack
+            // entry answers `.code`, `.file` and `.line`. (`Test` reads
+            // `.line` and `.file` of every frame on a failure, and must not
+            // keep every test program off TRIR.)
+            if self
+                .constants
+                .iter()
+                .any(|c| matches!(c.view(), ValueView::Str(s) if s.as_str() == "my"))
+            {
                 CALLFRAME_SEEN.store(true, Ordering::Relaxed);
             }
         }

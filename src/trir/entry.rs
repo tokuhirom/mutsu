@@ -158,8 +158,8 @@ impl Interpreter {
         if crate::vm::vm_poll::profiler_armed() {
             return None;
         }
-        // A `callframe` reader needs every frame recorded, with its lexicals
-        // and line, which a TRIR frame does not keep (#21699).
+        // A `callframe(N).my` reader needs every frame's lexicals by name,
+        // which a TRIR frame keeps in registers (#21699).
         if crate::opcode::callframe_possible() {
             return None;
         }
