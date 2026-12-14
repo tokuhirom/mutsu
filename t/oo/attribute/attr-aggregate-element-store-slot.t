@@ -6,7 +6,7 @@ use Test;
 # keeps rakudo's answer across calls, instances, closures, threads and a
 # container replaced in between.
 
-plan 15;
+plan 22;
 
 class H {
     has %!h;
@@ -60,3 +60,26 @@ is $t.hh.elems, 4, 'stores from several threads land in the one hash';
 
 class Sub is H { method more($k) { self.set($k, "s"); self.hh{$k} } }
 is Sub.new.more("w"), "s", 'an inherited method stores into a subclass instance\'s hash';
+
+# A typed or defaulted attribute keeps its element rules.
+class T {
+    has Int %!t;
+    has %!d is default(5);
+    has Int @!ia;
+    method tset($k, $v) { %!t{$k} = $v }
+    method tinc($k) { %!t{$k}++ }
+    method dget($k) { %!d{$k} }
+    method dinc($k) { %!d{$k}++ }
+    method iaset($i, $v) { @!ia[$i] = $v }
+    method ia { @!ia }
+}
+my $ty = T.new;
+dies-ok { $ty.tset("a", "x") }, 'a typed attribute hash refuses a wrong-typed element';
+$ty.tset("a", 2);
+is $ty.tinc("a"), 2, 'a typed attribute hash steps';
+is $ty.dget("z"), 5, 'is default answers an absent element';
+is $ty.dinc("z"), 5, 'a step on a defaulted attribute hash starts from the default';
+is $ty.dget("z"), 6, 'and lands';
+dies-ok { $ty.iaset(0, "x") }, 'a typed attribute array refuses a wrong-typed element';
+$ty.iaset(1, 3);
+is $ty.ia[1], 3, 'a typed attribute array stores';
