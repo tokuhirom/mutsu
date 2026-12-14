@@ -468,6 +468,16 @@ impl Interpreter {
         // written back only when the store rebound it (ADR-18356 D2); any
         // other target takes the by-name snapshot and mirror.
         let pre = self.attr_elem_op_prologue(code, name_idx, target_slot);
+        // The refreshed attribute slot holds the attribute's own node: a
+        // plain store writes into it in place (`try_lean_attr_element_store`).
+        if pre.refreshed_slot()
+            && let Some(slot) = target_slot
+            && self.try_lean_attr_element_store(code, slot as usize, name_idx, is_positional)
+        {
+            self.attr_elem_op_epilogue(code, name_idx, pre);
+            self.answer_bind_expression_value(bound);
+            return Ok(());
+        }
         let depth = self.stack.len();
         if let Err(err) = self.exec_index_assign_expr_named_op(
             code,

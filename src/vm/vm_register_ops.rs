@@ -1793,6 +1793,26 @@ impl Interpreter {
         if tc.is_none() {
             tc = loan_env!(self, var_type_constraint(s.trim_start_matches('$')));
         }
+        self.type_constraint_unboxable(tc)
+    }
+
+    /// [`Self::type_constrained_unboxable`] for `code`'s own slot `idx`, whose
+    /// type is the slot's ([`Self::held_slot_scalar_type`], ADR-21148).
+    // Cost: as `held_slot_scalar_type`.
+    pub(super) fn type_constrained_unboxable_at(
+        &mut self,
+        code: &CompiledCode,
+        idx: usize,
+        s: &str,
+    ) -> bool {
+        if s.starts_with(['@', '%']) {
+            return false;
+        }
+        let tc = self.held_slot_scalar_type(code, idx, s);
+        self.type_constraint_unboxable(tc)
+    }
+
+    fn type_constraint_unboxable(&self, tc: Option<String>) -> bool {
         let value_type_boxable = tc.as_deref().is_some_and(|t| {
             crate::runtime::native_types::is_native_int_type(t)
                 || matches!(t, "num" | "num32" | "num64" | "str")
@@ -2176,8 +2196,8 @@ impl Interpreter {
                 continue;
             }
             let container = cur.clone().into_container_ref();
-            self.register_container_cell_constraint_for_name(&container, &s);
-            self.mark_fresh_cell_declared_untyped(&container, &s);
+            self.register_held_slot_cell_constraint(code, idx, &container, &s);
+            self.mark_fresh_held_slot_cell_declared_untyped(code, idx, &container, &s);
             let container = if rebound {
                 Self::wrap_in_binding_cell(container)
             } else {

@@ -1127,7 +1127,7 @@ impl Interpreter {
         for (name, slot, _, rebound) in &published {
             // A scalar's name carries no sigil.
             if !name.starts_with(['@', '%', '&']) {
-                self.box_scalar_local_cell(*slot, name, *rebound);
+                self.box_scalar_local_cell(None, *slot, name, *rebound);
             }
             let value = self.locals[*slot].clone();
             self.env.insert(name.clone(), value);

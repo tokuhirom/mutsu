@@ -3993,6 +3993,11 @@ impl Interpreter {
                             if !Self::env_type_constraint_seen() {
                                 return None;
                             }
+                            // The caller's own baked slot writes no record
+                            // (ADR-21148 stage 2).
+                            if let Some(baked) = self.caller_baked_scalar_type(source_name) {
+                                return Some(baked);
+                            }
                             // The sigil-stripped retry is skipped when the source
                             // name carries no sigil: the two spellings are then the
                             // same string, so the second probe re-hashed the name to

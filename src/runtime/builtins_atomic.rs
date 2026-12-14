@@ -170,7 +170,10 @@ impl Interpreter {
         let name_sym = Symbol::intern(name);
         self.check_readonly_for_modify_sym(name, name_sym)?;
         self.refuse_narrow_attribute(name)?;
-        if let Some(constraint_value) = self.var_type_constraint_value_sym(name_sym)
+        if let Some(constraint_value) = self
+            .running_baked_scalar_type(name)
+            .map(Value::str)
+            .or_else(|| self.var_type_constraint_value_sym(name_sym))
             && !name.starts_with('%')
             && !name.starts_with('@')
             && let Some(constraint) = constraint_value.as_str()

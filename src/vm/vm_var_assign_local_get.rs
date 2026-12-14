@@ -871,7 +871,7 @@ impl Interpreter {
             return;
         }
         let rebound = code.rebound_slots.contains(&(idx as u32));
-        self.box_scalar_local_cell(idx, name, rebound);
+        self.box_scalar_local_cell(Some(code), idx, name, rebound);
     }
 
     /// Box the plain scalar local `idx`, named `name`, into a shared cell
@@ -879,7 +879,13 @@ impl Interpreter {
     /// scalar leg); `rebound` when the frame rebinds it (`$a := ...`), which
     /// needs a binding cell.
     // Cost: O(1).
-    pub(crate) fn box_scalar_local_cell(&mut self, idx: usize, name: &str, rebound: bool) {
+    pub(crate) fn box_scalar_local_cell(
+        &mut self,
+        code: Option<&CompiledCode>,
+        idx: usize,
+        name: &str,
+        rebound: bool,
+    ) {
         if self.locals[idx].is_container_ref() {
             crate::value::name_container_cell(&self.locals[idx], name);
             return;
@@ -916,8 +922,13 @@ impl Interpreter {
             return;
         }
         let mut container = cur.into_container_ref();
-        self.register_container_cell_constraint_for_name(&container, name);
-        self.mark_fresh_cell_declared_untyped(&container, name);
+        if let Some(code) = code {
+            self.register_held_slot_cell_constraint(code, idx, &container, name);
+            self.mark_fresh_held_slot_cell_declared_untyped(code, idx, &container, name);
+        } else {
+            self.register_container_cell_constraint_for_name(&container, name);
+            self.mark_fresh_cell_declared_untyped(&container, name);
+        }
         // The declaration's own container: its descriptor names the variable
         // (`.VAR.name` through any parameter aliasing it, `f(my $*OUT)`).
         crate::value::name_container_cell(&container, name);

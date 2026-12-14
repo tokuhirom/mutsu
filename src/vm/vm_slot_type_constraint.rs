@@ -57,7 +57,9 @@ impl Interpreter {
     // O(d), d = the running frame's tiers (held slot) or the env tiers walked.
     pub(crate) fn decl_type_constraint(&self, decl: StoreDecl<'_>, name: &str) -> Option<String> {
         let Some((code, idx)) = decl else {
-            return self.var_type_constraint(name);
+            return self
+                .running_baked_scalar_type(name)
+                .or_else(|| self.var_type_constraint(name));
         };
         if code.declared_constraint(idx) == DeclaredConstraint::Untyped {
             return None;
@@ -68,7 +70,7 @@ impl Interpreter {
             return baked.as_str().map(str::to_owned);
         }
         match self
-            .own_var_type_constraint_value_sym(Symbol::intern(name))?
+            .own_var_type_constraint_record(Symbol::intern(name))?
             .view()
         {
             crate::value::ValueView::Str(tc) => Some(tc.as_str().to_owned()),
@@ -178,7 +180,7 @@ impl Interpreter {
                 #[cfg(debug_assertions)]
                 {
                     let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
-                    let record = loan_env!(self, own_var_type_constraint_value_sym(sym));
+                    let record = self.own_var_type_constraint_record(sym);
                     debug_assert!(
                         record.is_none()
                             || record
@@ -194,7 +196,7 @@ impl Interpreter {
                 return Some(baked);
             }
             let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
-            return loan_env!(self, own_var_type_constraint_value_sym(sym));
+            return self.own_var_type_constraint_record(sym);
         }
         loan_env!(self, var_type_constraint_value_for(name, name_sym))
     }
@@ -220,7 +222,8 @@ impl Interpreter {
                 idx < self.locals.len()
                     && code.declares_slot(idx)
                     && !name.starts_with(['@', '%', '&'])
-                    && code.locals.get(idx).map(String::as_str) == Some(name)
+                    && code.locals.get(idx).map(String::as_str)
+                        == Some(name.trim_start_matches('$'))
             })
             .and_then(|idx| match (value.view(), self.locals[idx].view()) {
                 (
@@ -243,16 +246,195 @@ impl Interpreter {
         let constraint = self
             .slot_type_constraint_value(code, idx, name, None)
             .and_then(|v| v.as_str().map(str::to_owned));
-        // Stage 1 keeps the record: the slot must say what the name says.
+        // Where the record is still written, the slot must say what it says.
         #[cfg(debug_assertions)]
         {
-            let record = self.declared_scalar_type(name);
+            let record = self
+                .own_var_type_constraint_record(Symbol::intern(name.trim_start_matches('$')))
+                .and_then(|v| v.as_str().map(str::to_owned));
+            // A baked slot's declaration writes no record (stage 2).
             debug_assert!(
-                record == constraint,
+                record.is_none() || record == constraint,
                 "slot {idx} ({name}) constraint {constraint:?} differs from its record {record:?}",
             );
         }
         self.seed_container_cell_constraint(&cell, name, constraint);
+    }
+
+    /// ADR-21148 §2.0's reading-side check, in debug builds: a by-name reader
+    /// (`reader`) found a `__mutsu_type::` record for the scalar `name_sym`.
+    /// When the running code declares a slot of that name, the slot must hold
+    /// a constrained cell or be a baked builtin, so the record repeats what
+    /// the slot already says. A slot that holds neither is an escape point
+    /// that seeds no cell, and stage 2's removal of the record would lose
+    /// its constraint. Opt-in: `MUTSU_ADR21148_CHECK=strict` checks that,
+    /// and `MUTSU_ADR21148_CHECK=baked` checks that no by-name reader relies
+    /// on the record of a slot whose record stage 2 retired.
+    // Cost: O(l), l = the running code's locals; debug builds only.
+    #[cfg(debug_assertions)]
+    pub(crate) fn debug_check_by_name_type_record(&self, name_sym: Symbol, reader: &str) {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ENABLED.get_or_init(|| std::env::var_os("MUTSU_ADR21148_CHECK").is_some()) {
+            return;
+        }
+        if self.current_code == 0 || DEBUG_TYPE_DECL_DEPTH.with(|d| d.get()) > 0 {
+            return;
+        }
+        // SAFETY: `current_code` is the address of the live bytecode frame
+        // the VM is running, as at its other readers.
+        let code = unsafe { &*(self.current_code as *const CompiledCode) };
+        // A chunk whose slots a by-name or reflective lookup may reach bakes
+        // nothing (`local_constraint`); its typed slots keep the record.
+        if code.static_name_lookup || code.needs_reflective_capture {
+            return;
+        }
+        let name = name_sym.as_str();
+        if name.starts_with(['@', '%', '&']) || crate::qualified::is_qualified(name_sym) {
+            return;
+        }
+        let bare = name.trim_start_matches('$');
+        for (idx, local) in code.locals.iter().enumerate() {
+            if local.as_str() != bare || !code.declares_slot(idx) || idx >= self.locals.len() {
+                continue;
+            }
+            if code.declared_constraint(idx) == DeclaredConstraint::Untyped
+                || code.param_locals.contains(&name_sym)
+                || code.param_locals.contains(&Symbol::intern(bare))
+            {
+                continue;
+            }
+            // Stage 2 drops the record of a baked slot first: a by-name
+            // reader that still finds it would find nothing then.
+            if std::env::var("MUTSU_ADR21148_CHECK").as_deref() == Ok("baked") {
+                assert!(
+                    !self.slot_type_record_retired(code, idx),
+                    "ADR-21148 §2.0: {reader} read the type record of ${bare}, whose declared slot {idx} is baked",
+                );
+                continue;
+            }
+            if self.baked_slot_constraint(code, idx).is_some() {
+                continue;
+            }
+            let boxed = matches!(self.locals[idx].view(),
+                crate::value::ValueView::ContainerRef(cell)
+                    if crate::value::lookup_container_constraint(&cell).is_some());
+            assert!(
+                boxed,
+                "ADR-21148 §2.0: {reader} read the type record of ${bare}, whose declared slot {idx} holds neither a constrained cell nor a baked constraint",
+            );
+        }
+    }
+
+    /// The scalar `of`-type of `code`'s slot `idx`, named `name`, for a
+    /// caller that holds the slot (an escape point boxing it, a store into
+    /// it): the bake of a baked slot, none for a slot the code declares
+    /// untyped, the running frame's record for any other slot the code
+    /// declares, and the by-name record for a slot it does not (ADR-21148).
+    // Cost: O(1) for a baked or untyped slot; else the record probe, O(d),
+    // d = the env tiers walked.
+    pub(crate) fn held_slot_scalar_type(
+        &self,
+        code: &CompiledCode,
+        idx: usize,
+        name: &str,
+    ) -> Option<String> {
+        let bare = name.trim_start_matches('$');
+        let held = !name.starts_with(['@', '%', '&'])
+            && code.declares_slot(idx)
+            && code.locals.get(idx).map(String::as_str) == Some(bare);
+        if !held {
+            return self.declared_scalar_type(name);
+        }
+        if code.declared_constraint(idx) == DeclaredConstraint::Untyped {
+            return None;
+        }
+        if let Some(baked) = self.baked_slot_constraint(code, idx) {
+            return baked.as_str().map(str::to_owned);
+        }
+        let sym = code
+            .locals_sym
+            .get(idx)
+            .copied()
+            .unwrap_or_else(|| Symbol::intern(bare));
+        self.own_var_type_constraint_record(sym)
+            .and_then(|v| v.as_str().map(str::to_owned))
+    }
+
+    /// Whether the declaration of `code`'s slot `idx` writes no
+    /// `__mutsu_type::` record (ADR-21148 stage 2): its constraint is baked
+    /// into the code. An atomic type keeps its record: the atomic builtins
+    /// reach their variable by name, from any thread (ADR-8069).
+    // Cost: O(1).
+    pub(crate) fn slot_type_record_retired(&self, code: &CompiledCode, idx: usize) -> bool {
+        self.baked_slot_constraint(code, idx)
+            .is_some_and(|tc| !tc.as_str().is_some_and(|t| t.starts_with("atomic")))
+    }
+
+    /// The scalar `of`-type of `name` when it can only be the running code's
+    /// own slot: the code declares exactly one slot of that name and has
+    /// baked its constraint. `None` asks the caller to read the record
+    /// (ADR-21148).
+    // Cost: O(1), one index probe.
+    pub(crate) fn running_baked_scalar_type(&self, name: &str) -> Option<String> {
+        if self.current_code == 0 || name.starts_with(['@', '%', '&']) {
+            return None;
+        }
+        // SAFETY: `current_code` is the address of the live bytecode frame
+        // the VM is running, as at its other readers.
+        let code = unsafe { &*(self.current_code as *const CompiledCode) };
+        self.sole_baked_scalar_type(code, name)
+    }
+
+    /// [`Self::running_baked_scalar_type`] for the frame that called the
+    /// running one: the binder runs in the callee, but an argument's source
+    /// variable is the caller's.
+    // Cost: O(1), one index probe.
+    pub(crate) fn caller_baked_scalar_type(&self, name: &str) -> Option<String> {
+        if name.starts_with(['@', '%', '&']) {
+            return None;
+        }
+        let code_addr = self.call_frames.last()?.caller_code;
+        if code_addr == 0 {
+            return None;
+        }
+        // SAFETY: the caller is suspended while its frame is pushed, so the
+        // code it was running is alive (`caller_slot_index`).
+        let code = unsafe { &*(code_addr as *const CompiledCode) };
+        self.sole_baked_scalar_type(code, name)
+    }
+
+    /// The bake of the one slot named `name` that `code` declares, when it
+    /// has exactly one such slot and that slot is baked (a compiler temporary
+    /// of the same name, such as a `CATCH` block's copy, is no declaration).
+    /// Two declarations of the name (sibling blocks) answer nothing.
+    // Cost: O(s), s = the slots of the name (almost always 1).
+    fn sole_baked_scalar_type(&self, code: &CompiledCode, name: &str) -> Option<String> {
+        // A scalar's slot is spelled without its sigil. A spelling nothing
+        // interned names no slot, so the probe does not intern it.
+        let mut found = None;
+        let sym = Symbol::lookup(name.trim_start_matches('$'))?;
+        for &slot in code.local_slots_of(sym) {
+            let idx = slot as usize;
+            if !code.declares_slot(idx) {
+                continue;
+            }
+            // A second declaration of the name, of any type, leaves the name
+            // ambiguous here.
+            if found.is_some() {
+                return None;
+            }
+            found = Some(self.baked_slot_constraint(code, idx)?);
+        }
+        found?.as_str().map(str::to_owned)
+    }
+
+    /// Mark a typed declaration in progress until the guard drops: its own
+    /// reads of the record it writes are exempt from
+    /// [`Self::debug_check_by_name_type_record`].
+    #[cfg(debug_assertions)]
+    pub(super) fn debug_type_decl_scope() -> DebugTypeDeclScope {
+        DEBUG_TYPE_DECL_DEPTH.with(|d| d.set(d.get() + 1));
+        DebugTypeDeclScope
     }
 
     /// The constraint text slot `idx`'s declarations baked into `code`
@@ -261,7 +443,7 @@ impl Interpreter {
     /// with no user type, type capture or package alias shadowing it
     /// ([`Self::type_decl_constraint_is_plain_builtin`]).
     // Cost: O(1) for an unbaked slot; else the site memo's O(|name|).
-    pub(super) fn baked_slot_constraint(&self, code: &CompiledCode, idx: usize) -> Option<Value> {
+    pub(crate) fn baked_slot_constraint(&self, code: &CompiledCode, idx: usize) -> Option<Value> {
         let tc_idx = code.local_constraint(idx)?;
         let text = code.constants.get(tc_idx as usize)?;
         let tc = text.as_str()?;
@@ -325,7 +507,11 @@ impl Interpreter {
                 Some(name_sym),
             ));
         }
-        VarRefDeclared::Resolved(loan_env!(self, var_type_constraint_value_sym(name_sym)))
+        VarRefDeclared::Resolved(
+            self.running_baked_scalar_type(name_sym.as_str())
+                .map(Value::str)
+                .or_else(|| self.var_type_constraint_value_sym(name_sym)),
+        )
     }
 
     /// The declared type of the variable the `VarRef` argument `varref`
@@ -339,7 +525,10 @@ impl Interpreter {
     ) -> Option<Value> {
         match varref.varref_declared() {
             Some(VarRefDeclared::Resolved(declared)) => declared,
-            _ => self.var_type_constraint_value_sym(name_sym),
+            _ => self
+                .running_baked_scalar_type(name_sym.as_str())
+                .map(Value::str)
+                .or_else(|| self.var_type_constraint_value_sym(name_sym)),
         }
     }
 
@@ -373,5 +562,21 @@ impl Interpreter {
             return self.slot_type_constraint(code, idx, name, None);
         }
         self.var_type_constraint(name)
+    }
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+    static DEBUG_TYPE_DECL_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// The guard [`Interpreter::debug_type_decl_scope`] returns.
+#[cfg(debug_assertions)]
+pub(super) struct DebugTypeDeclScope;
+
+#[cfg(debug_assertions)]
+impl Drop for DebugTypeDeclScope {
+    fn drop(&mut self) {
+        DEBUG_TYPE_DECL_DEPTH.with(|d| d.set(d.get() - 1));
     }
 }

@@ -28,6 +28,10 @@ impl Interpreter {
         scoped: bool,
         hoisted: bool,
     ) -> Result<(), RuntimeError> {
+        // The declaration reads back the record it writes: that is the slot's
+        // own path, not an escape (ADR-21148 §2.0).
+        #[cfg(debug_assertions)]
+        let _decl = Self::debug_type_decl_scope();
         // Both operands are constant-pool `&str`s owned by `code`, which is not
         // borrowed from `self` — so they need no copy. Taking one anyway cost
         // two heap allocations (and two frees) on EVERY execution of a typed
@@ -40,7 +44,27 @@ impl Interpreter {
         let name_sym = code.const_sym(name_idx);
         let raw_constraint: &str = Self::const_str(code, tc_idx);
         let type_key = Interpreter::type_meta_key_for_sym(name_sym);
-        self.save_type_meta_for_scope_exit(type_key);
+        // A slot whose constraint is baked into the code writes no
+        // name-keyed record: its readers answer from the bake, and every
+        // escape point seeds the cell it makes from the slot (ADR-21148
+        // stage 2).
+        let baked_decl_slot = (scoped && !hoisted && !name.starts_with(['@', '%', '&']))
+            .then(|| {
+                let previous = (*ip).checked_sub(1)?;
+                match code.ops.get(previous)? {
+                    OpCode::SetVarDynamic {
+                        name_idx: preceding_name,
+                        local_slot: Some(slot),
+                        ..
+                    } if *preceding_name == name_idx => Some(*slot as usize),
+                    _ => None,
+                }
+            })
+            .flatten()
+            .filter(|&slot| code.declares_slot(slot) && self.slot_type_record_retired(code, slot));
+        if baked_decl_slot.is_none() {
+            self.save_type_meta_for_scope_exit(type_key);
+        }
         // Empty constraint = CLEAR: an untyped expression-position
         // declaration dropping a stale same-named constraint (the
         // compiler never emits an empty string for a real type).
@@ -138,7 +162,11 @@ impl Interpreter {
         if !hoisted && name.starts_with('@') && constraint == "atomicint" {
             self.clear_atomic_array_state(name);
         }
-        if scoped {
+        if baked_decl_slot.is_some() {
+            // The latch the typed-store gates ask stays set for the name, as
+            // a record write would have set it.
+            Self::mark_env_type_constraint_seen_for(name_sym);
+        } else if scoped {
             let plain_meta =
                 (plain_builtin || plain_user).then(|| code.constants[tc_idx as usize].clone());
             self.loan_env_for(|i| {

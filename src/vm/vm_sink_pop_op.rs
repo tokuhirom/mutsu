@@ -89,6 +89,12 @@ impl Interpreter {
             // through the role-aware path instead; the `STORE` exemption
             // applies to the wrapped class exactly as it does to a bare
             // instance.
+            // A composed aggregate sinks through its roles (#21224).
+            let val = if user_sink {
+                Self::aggregate_current_view(&val).unwrap_or(val)
+            } else {
+                val
+            };
             let mixin_sink = user_sink
                 && val.is_mixin_value()
                 && !matches!(val.view(), ValueView::Mixin(inner, _)

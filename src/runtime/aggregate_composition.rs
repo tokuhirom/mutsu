@@ -127,7 +127,7 @@ impl Interpreter {
 
     /// `left does ...` when `left` holds an Array or Hash node: compose onto
     /// the node's current composition and store the result on the node, so
-    /// every holder sees it. `None` when `left` is not an aggregate (or the
+    /// every holder sees it. Answers the node's current view. `None` when `left` is not an aggregate (or the
     /// composition did not produce a Mixin over the same node), leaving the
     /// caller's other paths in place.
     // Cost: the composition itself, plus O(m + a) to rebase onto an earlier
@@ -160,14 +160,28 @@ impl Interpreter {
             layers[0] = Gc::new(layers[0].rebased_on(earlier));
         }
         node.store(&composed_inner, layers);
-        // The result is the node's current view, which the variable `does`
-        // went through is still rebound to: the subscript, assignment and
-        // mutator paths keyed on that variable read a Mixin there. Every other
+        // The result is the node's current view, the value of the `does`
+        // expression. No binding is replaced (ADR-20967 §3.2, #21224):
+        // `exec_does_var_op` leaves the variable on the plain node, and every
         // holder sees the role through the node.
-        // TODO: return the aggregate itself and replace no binding (ADR-20967
-        // §3.2) once those variable-keyed paths view a composed node too; the
-        // rebind is what keeps the by-name writeback drains of #19693 alive.
         Some(Ok(node.view((*composed_inner).clone()).unwrap_or(composed)))
+    }
+
+    /// The plain aggregate a view of a composed node wraps, for a binding:
+    /// a variable keeps holding the node, which carries the composition
+    /// (ADR-20967 §3.2, #21224). `None` for any other value.
+    // Cost: O(l), l = layers.
+    pub(crate) fn composed_aggregate_node_value(value: &Value) -> Option<Value> {
+        let ValueView::Mixin(..) = value.view() else {
+            return None;
+        };
+        let (inner, layers) = crate::value::peel_mixins(value);
+        let node = AggregateNode::of(&inner)?;
+        let current = node.layers();
+        let same = !current.is_empty()
+            && layers.len() == current.len()
+            && layers.iter().zip(current).all(|(a, b)| Gc::ptr_eq(a, b));
+        same.then(|| (*inner).clone())
     }
 
     /// `.clone` of a view of a composed aggregate: the aggregate's own

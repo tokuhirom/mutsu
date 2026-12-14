@@ -32,6 +32,8 @@ impl Interpreter {
             return false;
         };
         let value = value.clone();
+        // A composed aggregate's roles may supply `sink` (#21224).
+        let value = Self::aggregate_current_view(&value).unwrap_or(value);
         let has_user_sink = match value.view() {
             ValueView::Instance { class_name, .. } => {
                 self.has_user_method(class_name.as_str(), "sink")

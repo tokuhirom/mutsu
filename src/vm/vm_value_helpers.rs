@@ -446,27 +446,34 @@ impl Interpreter {
         name_sym: Option<Symbol>,
         value: Value,
     ) -> Value {
+        let constraint = loan_env!(self, var_type_constraint_for(var_name, name_sym));
+        Self::wrap_native_int_for_constraint(constraint.as_deref(), value)
+    }
+
+    /// [`Self::maybe_wrap_native_int`] for a constraint the caller already
+    /// resolved.
+    // Cost: O(1), plus a BigInt wrap for an out-of-range value.
+    pub(super) fn wrap_native_int_for_constraint(constraint: Option<&str>, value: Value) -> Value {
         use crate::runtime::native_types;
         use num_traits::ToPrimitive;
 
-        let constraint = match loan_env!(self, var_type_constraint_for(var_name, name_sym)) {
-            Some(c) => c,
-            None => return value,
+        let Some(constraint) = constraint else {
+            return value;
         };
-        if !native_types::is_native_int_type(&constraint) {
+        if !native_types::is_native_int_type(constraint) {
             return value;
         }
 
         let big_val = match value.view() {
             // The common case, machine arithmetic and no allocation.
             ValueView::Int(n) => {
-                return native_types::wrap_native_int_value(&constraint, n).unwrap_or(value);
+                return native_types::wrap_native_int_value(constraint, n).unwrap_or(value);
             }
             ValueView::BigInt(n) => (**n).clone(),
             _ => return value,
         };
 
-        let wrapped = native_types::wrap_native_int(&constraint, &big_val);
+        let wrapped = native_types::wrap_native_int(constraint, &big_val);
         wrapped
             .to_i64()
             .map(Value::int)
@@ -556,6 +563,20 @@ impl Interpreter {
                 | DeclaredConstraint::Declared
                 | DeclaredConstraint::Conflicting => {}
             }
+        }
+        // A slot the code declares answers from itself: its bake, or the
+        // running frame's record (ADR-21148).
+        if let Some(idx) = slot
+            && code.declares_slot(idx as usize)
+            && code.locals.get(idx as usize).map(String::as_str)
+                == Some(var_name.trim_start_matches('$'))
+        {
+            return match self.held_slot_scalar_type(code, idx as usize, var_name) {
+                Some(constraint) => {
+                    Self::wrap_native_int_arithmetic_for_constraint(&constraint, value)
+                }
+                None => value,
+            };
         }
         self.wrap_native_int_arithmetic_result_for(var_name, name_sym, value)
     }

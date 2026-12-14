@@ -52,6 +52,38 @@ impl Interpreter {
         if slot >= self.locals.len() || !code.lean_hash_store_slot(slot) {
             return false;
         }
+        self.lean_hash_incdec_admitted(code, slot, name_idx, increment, return_new)
+    }
+
+    /// The same step on a private aggregate attribute's slot, which the
+    /// op's prologue has just refreshed from the instance's cell (ADR-18356
+    /// D2): the slot then holds the attribute's own hash node, and the step
+    /// writes into it in place as the general op does.
+    // Cost: as `try_lean_local_hash_incdec`.
+    pub(super) fn try_lean_attr_hash_incdec(
+        &mut self,
+        code: &CompiledCode,
+        slot: usize,
+        name_idx: u32,
+        increment: bool,
+        return_new: bool,
+    ) -> bool {
+        if slot >= self.locals.len() || !code.is_private_aggregate_attr_slot(slot) {
+            return false;
+        }
+        self.lean_hash_incdec_admitted(code, slot, name_idx, increment, return_new)
+    }
+
+    /// The step's checks and commit once the slot is admitted.
+    // Cost: as `try_lean_local_hash_incdec`.
+    fn lean_hash_incdec_admitted(
+        &mut self,
+        code: &CompiledCode,
+        slot: usize,
+        name_idx: u32,
+        increment: bool,
+        return_new: bool,
+    ) -> bool {
         if self.is_thread_clone()
             || crate::runtime::shared_store::atomic_lane_entries_exist()
             || crate::value::container_lock::multi_mutator_threads_live()

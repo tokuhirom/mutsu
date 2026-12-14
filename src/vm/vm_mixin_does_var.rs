@@ -54,15 +54,19 @@ impl Interpreter {
         // left `$a` un-mixed (roast/S14-roles/anonymous.t).
         // Composition mutates the held object; it must not replace the
         // binding cell with the resulting value in the local mirror.
+        // An Array/Hash node carries its composition itself, so the variable
+        // keeps the plain node, not the Mixin view (ADR-20967 §3.2, #21224).
+        let binding_value =
+            Self::composed_aggregate_node_value(&updated).unwrap_or_else(|| updated.clone());
         let stored = self
             .read_local_slot_or_name(code, slot, &name)
             .or_else(|| self.get_env_with_main_alias(&name))
             .filter(|binding| matches!(binding.view(), ValueView::ContainerRef(_)))
             .map_or_else(
-                || updated.clone(),
+                || binding_value.clone(),
                 |binding| {
                     if let ValueView::ContainerRef(cell) = binding.view() {
-                        cell.store(updated.clone());
+                        cell.store(binding_value.clone());
                     }
                     binding
                 },

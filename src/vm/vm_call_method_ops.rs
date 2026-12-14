@@ -361,11 +361,26 @@ impl Interpreter {
         let current = if receiver.is_sub_value() {
             Self::routine_current_view(receiver)
         } else {
-            Self::aggregate_current_view(receiver)
+            // A closure's captured `$v` hands back the variable's cell: the
+            // node it holds is the receiver (#21224).
+            Self::aggregate_receiver_view(receiver)
         };
         if let Some(current) = current {
             self.stack[receiver_idx] = current;
         }
+    }
+
+    /// [`Self::aggregate_current_view`] of a method receiver, also through
+    /// the cell a closure's captured `$v` hands back: the node it holds is the
+    /// receiver (#21224).
+    // Cost: O(1) for a plain node; O(l) otherwise, l = composition layers.
+    fn aggregate_receiver_view(receiver: &Value) -> Option<Value> {
+        Self::aggregate_current_view(receiver).or_else(|| match receiver.view() {
+            ValueView::ContainerRef(_) | ValueView::Scalar(_) => {
+                Self::aggregate_current_view(receiver.deref_container().descalarize())
+            }
+            _ => None,
+        })
     }
 
     /// A `.^meta` call on an Array/Hash whose shared node a `does` reblessed
@@ -373,7 +388,7 @@ impl Interpreter {
     /// `Array+{Q}` after `@c does Q`, ADR-20967).
     // Cost: O(1) for a plain node; O(l) otherwise, l = composition layers.
     pub(super) fn current_aggregate_receiver(&mut self, receiver_idx: usize) {
-        if let Some(current) = Self::aggregate_current_view(&self.stack[receiver_idx]) {
+        if let Some(current) = Self::aggregate_receiver_view(&self.stack[receiver_idx]) {
             self.stack[receiver_idx] = current;
         }
     }

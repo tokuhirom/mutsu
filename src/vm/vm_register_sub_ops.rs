@@ -1063,7 +1063,7 @@ impl Interpreter {
                             }
                         }
                     };
-                    if self.type_constrained_unboxable(&name) {
+                    if self.type_constrained_unboxable_at(code, slot_idx, &name) {
                         continue;
                     }
                     // The hoisted pass runs before a declaration in the sub's

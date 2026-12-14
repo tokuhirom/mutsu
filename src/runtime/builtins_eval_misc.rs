@@ -641,6 +641,10 @@ impl Interpreter {
             .as_ref()
             .and_then(|ctx| self.eval_context_frame(ctx));
         let explicit_frame_context = context_frame.is_some();
+        // A typed scalar whose slot baked its type keeps no by-name type
+        // record (ADR-21148 stage 2), and the snippet assigns it by name: it
+        // gets the record back in the snippet's tier, for this EVAL only.
+        let mut context_type_records: Vec<(Symbol, String)> = Vec::new();
         let selected_lexicals: Vec<(Symbol, Value)> = context_frame
             .map(|frame| {
                 let source_code = frame
@@ -680,6 +684,19 @@ impl Interpreter {
                         selected.insert(*name, value.clone());
                     }
                 }
+                if let Some(code) = source_code {
+                    for (slot, local) in code.locals_sym.iter().enumerate() {
+                        if selected.contains_key(local)
+                            && code.declares_slot(slot)
+                            && self.slot_type_record_retired(code, slot)
+                            && let Some(tc) = self
+                                .baked_slot_constraint(code, slot)
+                                .and_then(|tc| tc.as_str().map(str::to_owned))
+                        {
+                            context_type_records.push((*local, tc));
+                        }
+                    }
+                }
                 selected.into_iter().collect()
             })
             .unwrap_or_default();
@@ -713,6 +730,9 @@ impl Interpreter {
                 env.insert_sym(*sym, value.clone());
             }
             self.env = env;
+            for (sym, tc) in &context_type_records {
+                self.set_var_type_constraint_decl(sym.as_str(), *sym, tc);
+            }
             saved
         });
         let mut result = if context_arg.is_some() {

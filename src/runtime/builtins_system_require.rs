@@ -842,6 +842,24 @@ impl Interpreter {
                 }
             })
             .collect();
+        if crate::compiler::Compiler::is_operator_routine_name(name) {
+            // The importing unit sees the operator's candidates, as after a
+            // `use` that imports them (`record_operator_import`), and its
+            // arithmetic ops consult them (`user_infix_override`).
+            // A package-less module's candidates are already `GLOBAL::` ones,
+            // scoped to the module's unit until an import names the importer.
+            let own: Vec<Arc<FunctionDef>> = if function_entries.is_empty() {
+                self.module
+                    .module_own_families
+                    .get(module)
+                    .map(|own| own.family_defs(name))
+                    .unwrap_or_default()
+            } else {
+                function_entries.iter().map(|(_, def)| def.clone()).collect()
+            };
+            self.record_operator_import(name, own.iter(), true);
+            self.record_infix_import_gate(name);
+        }
         for (k, v) in function_entries {
             self.routines_mut().functions_mut().insert(k, v);
         }
@@ -882,6 +900,15 @@ impl Interpreter {
         let mut values = rustc_hash::FxHashMap::default();
         let mut missing = Vec::new();
         for symbol in imports {
+            // An operator's candidates join the operator's dispatch, as a
+            // top-level `require` installs them; the scope binds no lexical
+            // for it (`Compiler::is_required_operator`).
+            if crate::compiler::Compiler::is_required_operator(symbol) {
+                if self.import_single_require_symbol(module, symbol).is_none() {
+                    missing.push(symbol.clone());
+                }
+                continue;
+            }
             match self.required_symbol_materialized(module, symbol) {
                 Some((value, key)) => {
                     // A bare type or term name a module provides is visible

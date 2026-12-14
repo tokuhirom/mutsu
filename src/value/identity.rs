@@ -74,6 +74,19 @@ pub(crate) fn values_identical(left: &Value, right: &Value) -> bool {
             &left.descalarize().deref_container(),
             &right.descalarize().deref_container(),
         ),
+        // A view of an Array/Hash node `does` composed roles onto is that
+        // node: the variable holds the plain node, `does` answers the view
+        // (ADR-20967 §3.2, #21224).
+        (ValueView::Mixin(inner, _), ValueView::Array(..) | ValueView::Hash(_))
+            if matches!(inner.view(), ValueView::Array(..) | ValueView::Hash(_)) =>
+        {
+            values_identical(inner, right)
+        }
+        (ValueView::Array(..) | ValueView::Hash(_), ValueView::Mixin(inner, _))
+            if matches!(inner.view(), ValueView::Array(..) | ValueView::Hash(_)) =>
+        {
+            values_identical(left, inner)
+        }
         // The public `Metamodel::*HOW` names and the internal
         // `Perl6::Metamodel::*HOW` names denote the same singleton type
         // objects.  The latter is what `.HOW.WHAT` reports, while user code
