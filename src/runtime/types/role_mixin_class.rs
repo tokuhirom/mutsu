@@ -493,10 +493,24 @@ impl Interpreter {
         // case table in
         // news/2026-08/role-composition-memo-key-raku-case-table.md).
         let mixin_class = self.ensure_mixin_class_with_args(&base, &role_keys, &role_args)?;
-        attributes.rebless(Symbol::intern(&mixin_class));
+        let mixin_sym = Symbol::intern(&mixin_class);
+        attributes.rebless(mixin_sym);
+        // Lay the object out by the mixin type's own layout, which declares
+        // the roles' attributes as well: seeded into the old class's layout
+        // they would land outside it, and every accessor and `$!x` read of
+        // the object would take the keyed path (and miss the call-site
+        // caches, which only replay a fully laid-out object).
+        if self.registry().classes.contains_key(mixin_class.as_str()) {
+            let layout = self.native_ctor_plan(mixin_sym).layout.clone();
+            attributes.with_map_mut(|map| {
+                if map.layout().is_none_or(|l| l.id() != layout.id()) {
+                    *map = map.relayout(layout);
+                }
+            });
+        }
         let reblessed = Value::instance_sharing_cell(
             &attributes,
-            Symbol::intern(&mixin_class),
+            mixin_sym,
             attributes.instance_id(),
         );
         // Seed the composed roles' own attributes. The object already exists, so
