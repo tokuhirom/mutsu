@@ -107,6 +107,18 @@ pub(super) fn scan_range(
                 }
                 targets.insert(t);
             }
+            // A branch body declaring a block-local `my`: its shim runs the
+            // body and the generated code continues at `body_end`
+            // (`vm_jit_block_local_step`). The body's own ops are scanned
+            // like the rest of the range.
+            OpCode::BlockLocalScope { body_end, .. } => {
+                let t = *body_end as usize;
+                if t <= i || t > end {
+                    crate::vm::vm_stats::record_jit_bailout(op);
+                    return None;
+                }
+                targets.insert(t);
+            }
             OpCode::StateVarInitGuard(_, jump_to) => {
                 let t = *jump_to as usize;
                 if t < start || t > end {
