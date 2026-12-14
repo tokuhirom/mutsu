@@ -174,8 +174,18 @@ impl Interpreter {
         for (k, v) in writes.iter() {
             let k = *k;
             let in_outer = env.contains_key_sym(k) && !declared.contains(&k);
+            // The metadata record of a variable the body declares
+            // (`__mutsu_type::p` of `my Int $p`) is the body's own, as the
+            // variable is: it is not a package-qualified write, and copying it
+            // out made a same-named variable of another scope check its stores
+            // against this one's type (#22103).
+            let own_meta = k
+                .shadow_meta_subject()
+                .is_some_and(|subject| declared.contains(&subject));
             if k.contains_str("::") {
-                write_back.push((k, v.clone()));
+                if !own_meta {
+                    write_back.push((k, v.clone()));
+                }
                 // A new key that only contains `::` (it is not a qualified
                 // name) is still considered as a package lexical below.
                 if in_outer {
