@@ -87,6 +87,17 @@ impl Interpreter {
                 target
             }
         };
+        // An imported multi family whose name reaches exactly the captured
+        // candidates from here runs as the plain by-name call: the dispatcher
+        // value's call would only come back to that call by name
+        // (`call_user_family_by_name`), through the general funnel instead of
+        // the call op's dispatch plans (#15786).
+        if matches!(code.ops.get(ip + 1), Some(OpCode::CallFunc { .. }))
+            && let crate::runtime::lexical_imports::LexicalImport::Code(value) = &target
+            && self.lex_import_dispatcher_is_by_name_family(name, value)
+        {
+            return Ok(false);
+        }
         let Some((arity, arg_sources_idx, bare_args)) = call else {
             let value = match target {
                 crate::runtime::lexical_imports::LexicalImport::Code(value) => value,
@@ -118,6 +129,51 @@ impl Interpreter {
         )
         .inspect_err(|e| self.record_call_resume_point(code, call_ip, e))?;
         Ok(true)
+    }
+
+    /// Whether `value`, the code object an import set binds `name` to, is a
+    /// plain multi dispatcher of the family `name` that a by-name call from
+    /// here dispatches to exactly: the dispatcher's own call
+    /// (`call_sub_value_container`) would take its by-name branch and call
+    /// `name` by name. Anything else about the value (a wrapper on it or a
+    /// candidate, `.assuming` primers, a CORE routine, a
+    /// same-named `&name` that is not the family, a name a built-in routine
+    /// answers) keeps the dispatcher call.
+    // Cost: O(c) on the live-candidate memo's hit, c = candidates.
+    fn lex_import_dispatcher_is_by_name_family(&mut self, name: Symbol, value: &Value) -> bool {
+        let ValueView::Sub(data) = value.view() else {
+            return false;
+        };
+        let family_matches = matches!(
+            data.env.get_sym(crate::symbol::well_known::multi_dispatch_name()).map(Value::view),
+            Some(ValueView::Str(family)) if name.with_str(|n| family.as_ref() == n)
+        );
+        if !family_matches
+            || !data.assumed_positional.is_empty()
+            || !data.assumed_named.is_empty()
+            || data.env.get(crate::meta_ns::CORE_ROUTINE_KEY).is_some()
+            || data.env.get("__mutsu_routine_name").is_some()
+            || Self::sub_multi_method_dispatcher_name(&data).is_some()
+            || self.wrap_chain_of(&data).is_some_and(|chain| !chain.is_empty())
+        {
+            return false;
+        }
+        let Some(candidates) = Self::captured_dispatch_candidates(&data) else {
+            return false;
+        };
+        name.with_str(|n| {
+            !Self::is_builtin_function(n)
+                && !Self::is_core_code_ref_function(n)
+                && !n.contains(":<")
+                && !Self::captured_candidate_wrapped(&candidates)
+                && self.captured_candidates_are_live_memo(n, &candidates)
+                && !self.env().get(&format!("&{n}")).is_some_and(|bound| {
+                    matches!(bound.view(), ValueView::Sub(d)
+                        if !d.env.contains_key("__mutsu_multi_dispatch_candidates")
+                            && !candidates.iter().any(|c| matches!(c.view(),
+                                ValueView::Sub(cd) if cd.id == d.id)))
+                })
+        })
     }
 
     /// Push the term a `sub EXPORT` hook bound in one of the import sets of
