@@ -409,9 +409,11 @@ impl Interpreter {
     /// Two declarations of the name (sibling blocks) answer nothing.
     // Cost: O(s), s = the slots of the name (almost always 1).
     fn sole_baked_scalar_type(&self, code: &CompiledCode, name: &str) -> Option<String> {
-        // A scalar's slot is spelled without its sigil.
+        // A scalar's slot is spelled without its sigil. A spelling nothing
+        // interned names no slot, so the probe does not intern it.
         let mut found = None;
-        for &slot in code.local_slots_of(Symbol::intern(name.trim_start_matches('$'))) {
+        let sym = Symbol::lookup(name.trim_start_matches('$'))?;
+        for &slot in code.local_slots_of(sym) {
             let idx = slot as usize;
             if !code.declares_slot(idx) {
                 continue;
