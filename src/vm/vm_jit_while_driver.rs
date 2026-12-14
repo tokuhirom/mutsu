@@ -236,7 +236,11 @@ impl Interpreter {
                 cond_start as u32,
                 code,
                 self,
-                true,
+                // Not an arrival: the interpreted loop reaches its
+                // condition unpolled, so only a line change counts here. A
+                // trip that comes back around after a yield ended its line
+                // visit when it yielded (below).
+                false,
             );
         }
         let mut st = WhileState {
@@ -273,7 +277,16 @@ impl Interpreter {
             }
             JIT_STATUS_PANIC => super::vm_jit::resume_parked_panic(),
             // LOOP_YIELD, or a halt the interpreter loop checks.
-            _ => WhileRun::Yield,
+            _ => {
+                // The native latch yields before its back-edge safepoint,
+                // which would have ended the line visit; end it here so the
+                // next trip's arrival at the condition counts even on the
+                // same line, as it does when the loop stays native.
+                if crate::vm::vm_poll::profiler_armed() {
+                    crate::profile::end_line_visit(self.routine_stack().len());
+                }
+                WhileRun::Yield
+            }
         }
     }
 }
