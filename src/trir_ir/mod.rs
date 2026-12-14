@@ -322,6 +322,11 @@ pub(crate) struct TrChunk {
     /// The closure templates [`TrOp::MakeClosure`] builds from (ADR-20992
     /// B.6), indexed by its operand. Empty for almost every chunk.
     pub(crate) closures: Vec<TrClosure>,
+    /// Per [`TrOp::MethodGen`] site (indexed like `methods`): the method-table
+    /// row a 0-argument call on an inert scalar receiver resolved to, for one
+    /// registry write generation (`Interpreter::trir_scalar_row_lane`). Not
+    /// encoded: a decoded or cloned chunk starts cold.
+    pub(crate) method_sites: crate::value::MethodSiteCaches,
 }
 
 /// A capture-free closure literal of a TRIR body (ADR-20992 B.6).

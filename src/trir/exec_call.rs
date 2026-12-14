@@ -415,6 +415,21 @@ impl Interpreter {
         } else {
             target
         };
+        // A 0-argument call on an inert scalar (`$s.chars`): the method-table
+        // row the site remembers, as the VM's scalar-row front answers it
+        // (#18209).
+        if n == 0
+            && let Some(result) = self.trir_scalar_row_lane(
+                &chunk.method_sites,
+                chunk.methods.len(),
+                site as usize,
+                &target,
+                m.name,
+            )
+        {
+            self.trir.os.push(Self::hllize_value(result?));
+            return Ok(());
+        }
         // `.key` / `.value` of a plain Pair (JSON::Fast's `pretty-associative`
         // reads both of every pair): the built-in row, as the VM's
         // pair-accessor lane answers it, without the general dispatch.
