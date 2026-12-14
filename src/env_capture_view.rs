@@ -350,6 +350,23 @@ impl CaptureView {
         }
     }
 
+    /// The dynamic-variable keys of [`Self::merged`] (a superset, as
+    /// `Tier::dynamic_keys` is), read off each layer's cached key list instead
+    /// of folding the layers, which copied every captured entry, system names
+    /// too, for each capture a gather pull asked (#19680).
+    // Cost: O(l * d), l = layers, d = dynamic keys per layer (each list built
+    // once per tier in O(t), t = its entries).
+    pub(crate) fn dynamic_keys(&self) -> impl Iterator<Item = Symbol> + '_ {
+        self.layers.iter().flat_map(|layer| {
+            layer
+                .tier
+                .dynamic_keys()
+                .iter()
+                .copied()
+                .filter(move |k| !layer.hidden.as_ref().is_some_and(|h| h.contains(k)))
+        })
+    }
+
     pub(crate) fn iter(&self) -> std::collections::hash_map::Iter<'_, Symbol, Value> {
         self.merged().iter()
     }

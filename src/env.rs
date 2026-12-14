@@ -3201,7 +3201,7 @@ impl Env {
     // Cost: O(t + d), t = tiers in the chain, d = their dynamic keys (each
     // tier caches its key list, built once in O(e), e = its entries).
     pub(crate) fn tier_dynamic_entries(&self) -> Vec<(Symbol, Value)> {
-        let mut keys: HashSet<Symbol> = HashSet::new();
+        let mut keys: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         let mut cur = self;
         loop {
             keys.extend(cur.inner.dynamic_keys().iter().copied());
@@ -3209,7 +3209,7 @@ impl Env {
             // overlay tier does: a pull no longer scans every captured name
             // for the few `$*` ones (#19680).
             if let Some(fb) = &cur.fallback {
-                keys.extend(fb.merged().dynamic_keys().iter().copied());
+                keys.extend(fb.dynamic_keys());
             }
             match &cur.parent {
                 Some(parent) => cur = parent,
