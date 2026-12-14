@@ -547,6 +547,13 @@ impl Interpreter {
                                 .unwrap_or_default();
                             let mut tagged_live = false;
                             let subs_before = react_subs.len();
+                            // The block's CLOSE phasers run when its live
+                            // `whenever`s end, which only an emitter-tagged
+                            // subscription reports (#21825).
+                            let block_has_close =
+                                crate::runtime::Interpreter::supply_has_close_callbacks(
+                                    emitter_supplier_id,
+                                );
                             for v in emitted {
                                 if crate::runtime::Interpreter::is_supply_subscription_registration(
                                     &v,
@@ -564,7 +571,9 @@ impl Interpreter {
                                         // keeps propagating raw exactly as
                                         // before, with no shadow entry to
                                         // observe it.
-                                        if !quit_callbacks.is_empty() || !outer_last_cbs.is_empty()
+                                        if !quit_callbacks.is_empty()
+                                            || !outer_last_cbs.is_empty()
+                                            || block_has_close
                                         {
                                             rsub.emitter_supplier_id = Some(emitter_supplier_id);
                                             tagged_live = true;
@@ -642,8 +651,21 @@ impl Interpreter {
                             }
                             // Supply.on-demand(..., closing => { ... }): the
                             // `closing` callback runs when the supply is closed.
-                            let close_cbs =
+                            let mut close_cbs =
                                 Self::extract_supply_on_close_callbacks(&attributes.as_map());
+                            // The body opened a live subscription: the block
+                            // ends when its live `whenever`s do (a head-limited
+                            // interval running out, a `done` in a body), so its
+                            // CLOSE phasers ride on the source-less subscription
+                            // below, which fires them once the emitter's done
+                            // promise resolves (#21825).
+                            if react_subs.len() != subs_before {
+                                close_cbs.extend(
+                                    crate::runtime::Interpreter::take_supply_close_callbacks(
+                                        emitter_supplier_id,
+                                    ),
+                                );
+                            }
                             // The body only registered a live inner `whenever`
                             // (`supply { whenever $supplier { emit ... } }`): the
                             // supply is done when that subscription is, not when
