@@ -41,6 +41,7 @@ pub(crate) struct UserMethodProbeMemo {
     all_outranked_by_builtin: FxHashMap<(Symbol, Symbol), bool>,
     method_return_fast: FxHashMap<(Symbol, Symbol), Option<(FastParamType, Symbol)>>,
     accessor_read_plain: FxHashMap<(Symbol, Symbol), bool>,
+    class_may_declare: FxHashMap<(Symbol, Symbol), bool>,
 }
 
 /// Selects one of the memo's answer tables.
@@ -117,6 +118,14 @@ impl ProbeTable for AccessorReadPlain {
     }
 }
 
+struct ClassMayDeclare;
+impl ProbeTable for ClassMayDeclare {
+    type Answer = bool;
+    fn table(memo: &mut UserMethodProbeMemo) -> &mut FxHashMap<(Symbol, Symbol), bool> {
+        &mut memo.class_may_declare
+    }
+}
+
 struct HasPublicAccessor;
 impl ProbeTable for HasPublicAccessor {
     type Answer = bool;
@@ -171,6 +180,7 @@ impl Interpreter {
             memo.all_outranked_by_builtin.clear();
             memo.method_return_fast.clear();
             memo.accessor_read_plain.clear();
+            memo.class_may_declare.clear();
         } else if let Some(answer) = T::table(memo).get(&(class, method)) {
             return answer.clone();
         }
@@ -327,6 +337,26 @@ impl Interpreter {
         };
         self.probe_memo::<PublicAccessorOwner>(class, method, |this| {
             this.first_public_accessor_owner_uncached(class.as_str(), method)
+        })
+    }
+
+    /// Whether some level of `class`'s MRO declares `method`, or a built-in
+    /// role the class composes answers it (`Numeric.Bool` of a `does Real`
+    /// class, `composed_roles::role_declares`): when neither holds, a
+    /// resolution of `method` on the class can only answer `None`. Memoized
+    /// per `(class, method)`.
+    // Cost: O(1) on a hit; a miss costs one MRO walk and the role probes,
+    // O(d + r), d = MRO depth, r = built-in roles with a row for `method`.
+    pub(crate) fn class_may_declare_method(&mut self, class: Symbol, method: Symbol) -> bool {
+        self.probe_memo::<ClassMayDeclare>(class, method, |this| {
+            !this
+                .method_candidate_levels(class.as_str(), method.as_str())
+                .is_empty()
+                || crate::builtins::method_table::composed_roles::role_declares(
+                    this,
+                    class.as_str(),
+                    method,
+                )
         })
     }
 
