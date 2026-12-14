@@ -702,11 +702,13 @@ impl Interpreter {
                     .join(",")
             ))
         };
-        let classes_before: HashSet<String> = if class_suffix.is_some() {
-            self.registry().classes.keys().cloned().collect()
-        } else {
-            HashSet::new()
-        };
+        // A copy of the class table (reference-count bumps), diffed below
+        // with `keys_added_since` only when its key set moved: a body that
+        // declares no class (NativeCall's `Native[$r, $lib]`, once per
+        // `is native` routine) must not cost a walk of every class (#18003).
+        let classes_before = class_suffix
+            .is_some()
+            .then(|| self.registry().classes.clone());
         // Run a nested TYPE declaration (`my class CR2`) in the role
         // body with the ROLE as the current package so it is named
         // `R2::CR2`, not the composing class. Only type declarations get
@@ -1079,14 +1081,19 @@ impl Interpreter {
         // per-composition parameterized name and record an alias so a
         // bare reference (`G::A`) from a composed method still resolves
         // to this instantiation's class.
-        if let Some(suffix) = &class_suffix {
-            let new_classes: Vec<String> = self
-                .registry()
-                .classes
-                .keys()
-                .filter(|k| !classes_before.contains(*k))
-                .cloned()
-                .collect();
+        if let (Some(suffix), Some(classes_before)) = (&class_suffix, &classes_before) {
+            let new_classes: Vec<String> = {
+                let registry = self.registry();
+                if registry.classes.key_generation() == classes_before.key_generation() {
+                    Vec::new()
+                } else {
+                    registry
+                        .classes
+                        .keys_added_since(classes_before)
+                        .cloned()
+                        .collect()
+                }
+            };
             for old_name in new_classes {
                 if let Some(new_name) =
                     self.rename_generic_composed_class(&old_name, base_role_name, suffix)

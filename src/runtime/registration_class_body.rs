@@ -224,8 +224,13 @@ impl Interpreter {
         // registered when the walk reaches its normal position.
         // A per-entry run publishes nothing (`publish_class_body_op` is not
         // called), so it skips this snapshot, whose size is every routine of
-        // the program (#17639).
-        let saved_functions_keys: HashSet<String> = if per_entry {
+        // the program (#17639). So does a body without a `sub` or a
+        // `use`/`import`, the only ops `publish_class_body_op` diffs the
+        // snapshot for: a parametric role pun (`$r does Native[$r, $lib]`,
+        // once per `is native` routine) has an empty body (#18003).
+        let saved_functions_keys: HashSet<String> = if per_entry
+            || !body_plan.iter().any(Self::class_body_op_publishes_routines)
+        {
             HashSet::new()
         } else {
             self.routines()
