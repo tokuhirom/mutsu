@@ -742,6 +742,46 @@ impl AttrMap {
             .is_some_and(|slot| self.detach.take(slot))
     }
 
+    /// This map's attributes laid out by `layout`: every present key moves
+    /// to `layout`'s slot for it, keeping its pristine and detach marks, or
+    /// to the undeclared part when `layout` does not declare it. Used when
+    /// an object changes class in place (`$obj does R`, `obj but R`), so the
+    /// mixin type's own layout serves its role attributes too.
+    // Cost: O(s + e), s = declared slots, e = undeclared keys.
+    pub(crate) fn relayout(&self, layout: Arc<ClassLayout>) -> AttrMap {
+        let mut out = AttrMap::with_layout(layout);
+        let len = out.slots.len();
+        let old_keys: &[Symbol] = self.layout.as_ref().map_or(&[], |l| &l.keys);
+        for (old_slot, (key, value)) in old_keys.iter().zip(self.slots.iter()).enumerate() {
+            let Some(value) = value else {
+                continue;
+            };
+            match out.slot_index(*key) {
+                Some(slot) => {
+                    out.slots[slot] = Some(value.clone());
+                    if self.pristine.get(old_slot) {
+                        out.pristine.set(slot, len);
+                    }
+                    if self.detach.get(old_slot) {
+                        out.detach.set(slot);
+                    }
+                }
+                None => {
+                    out.extra.insert(*key, value.clone());
+                }
+            }
+        }
+        for (key, value) in &self.extra {
+            match out.slot_index(*key) {
+                Some(slot) => out.slots[slot] = Some(value.clone()),
+                None => {
+                    out.extra.insert(*key, value.clone());
+                }
+            }
+        }
+        out
+    }
+
     /// The present attributes: declared slots in layout order, then the
     /// undeclared ones.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&Symbol, &Value)> + '_ {
