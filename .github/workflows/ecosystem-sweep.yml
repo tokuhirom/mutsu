@@ -345,7 +345,18 @@ jobs:
       - name: Install and verify the sandbox
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
+          # One unreachable third-party repo (packages.microsoft.com answered
+          # 403 on 2026-12-14 and cost the F shard) makes `apt-get update` exit
+          # 100, yet the Ubuntu lists that bubblewrap comes from still refresh.
+          # Retry, then go on: a real outage still fails at `apt-get install`.
+          apt_update() {
+            for i in 1 2 3; do
+              sudo apt-get update -qq && return 0
+              sleep $((i * 10))
+            done
+            echo "::warning::apt-get update failed 3 times; installing from the lists that did refresh"
+          }
+          apt_update
           sudo apt-get install -y -qq bubblewrap
           probe() { bwrap --unshare-all --ro-bind / / --dev /dev --proc /proc \
                       --die-with-parent true; }
