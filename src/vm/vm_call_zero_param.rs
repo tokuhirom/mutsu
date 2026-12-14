@@ -112,4 +112,37 @@ impl Interpreter {
         self.drain_and_reconcile_after_cached_call(code);
         Ok(())
     }
+
+    /// A fast-path routine's result checked against its declared return
+    /// type, exactly as the full call path finishes it
+    /// (`call_compiled_function_named_inner`): an explicit `return` reaches
+    /// the check as the same `return` signal, with its origin, and a natural
+    /// completion that ends in a `Proxy` is FETCHed once first. `spec` and
+    /// `memo` come from the routine's per-generation cache
+    /// (`resolve_routine_return_spec`, ADR-21102 §2.5).
+    // Cost: O(1) plus the return-type check (a memo probe on a hit).
+    pub(super) fn finish_fast_return(
+        &mut self,
+        cf: &CompiledFunction,
+        (spec, memo): (&str, Option<Option<(Symbol, bool)>>),
+        explicit_return: Option<(Value, crate::value::ReturnOrigin)>,
+        ret_val: Value,
+    ) -> Result<Value, RuntimeError> {
+        let base_result = match explicit_return {
+            Some((v, origin)) => {
+                let mut e = RuntimeError::new("return");
+                e.return_value = Some(v);
+                e.set_return_origin(origin);
+                Err(e)
+            }
+            None => loan_env!(
+                self,
+                fetch_checked_proxy_return(ret_val, cf.returns_container())
+            ),
+        };
+        loan_env!(
+            self,
+            finalize_return_with_spec_memo(base_result, Some(spec), memo)
+        )
+    }
 }

@@ -2,8 +2,9 @@ use super::*;
 
 impl Interpreter {
     /// Fast path for calling simple compiled functions.
-    /// Eligible when: zero args, no params, no return type spec, not a test assertion,
-    /// package is GLOBAL. Skips block_stack, caller_env, readonly vars, and
+    /// Eligible when: zero args, no params, no return type spec or a
+    /// capture-free one (ADR-21102 §2.5, `fast_return_spec_ok`), not a test
+    /// assertion, package is GLOBAL. Skips block_stack, caller_env, readonly vars, and
     /// callframe bookkeeping for significant performance gains in tight loops.
     ///
     /// Unlike `call_compiled_function_named`, this does NOT save/restore the env via
@@ -258,6 +259,7 @@ impl Interpreter {
         let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
+        let mut explicit_origin = crate::value::ReturnOrigin::Routine;
         let mut fail_bypass = false;
         let polls = crate::vm::vm_poll::DispatchPolls::enter(&cf.code);
         let frame_caller_code = self.current_code;
@@ -326,6 +328,7 @@ impl Interpreter {
                         result = Err(e);
                         break;
                     }
+                    explicit_origin = e.return_origin();
                     let ret_val = e.return_value.unwrap();
                     explicit_return = Some(ret_val.clone());
                     self.stack.truncate(saved_stack_depth);
@@ -388,6 +391,13 @@ impl Interpreter {
 
         self.stack.truncate(saved_stack_depth);
         self.pop_routine();
+        // The declared return type, resolved in the routine's own package and
+        // env as the full call path does (ADR-21102 §2.5): only a
+        // capture-free spec reaches here (`fast_return_spec_ok`), so this is
+        // the routine's cache probe.
+        let return_spec = cf.return_type.as_deref().map(|spec| {
+            self.resolve_routine_return_spec(cf, &cf.package, cf.package_sym(), spec)
+        });
 
         self.cur_source_line = saved_line;
         // Sync state variables back to persistent storage. Prefer the env
@@ -494,13 +504,15 @@ impl Interpreter {
 
         let final_result = match result {
             Ok(()) if fail_bypass => Ok(ret_val),
-            Ok(()) => {
-                if let Some(v) = explicit_return {
-                    Ok(v)
-                } else {
-                    Ok(ret_val)
-                }
-            }
+            Ok(()) => match return_spec {
+                None => Ok(explicit_return.unwrap_or(ret_val)),
+                Some((spec, memo)) => self.finish_fast_return(
+                    cf,
+                    (&spec, memo),
+                    explicit_return.map(|v| (v, explicit_origin)),
+                    ret_val,
+                ),
+            },
             Err(e) => Err(e),
         };
         // Restore the routine registry (removing this body's lexical routines)

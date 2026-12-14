@@ -156,7 +156,11 @@ impl Interpreter {
         cf.params.is_empty()
             && cf.param_defs.is_empty()
             && !cf.is_cached
-            && cf.return_type.is_none()
+            // A return type that names nothing an activation binds is
+            // resolved through the routine's own cache and checked on the
+            // way out (ADR-21102 §2.5, `finish_fast_return`). Any other
+            // spec keeps the full call path.
+            && (cf.return_type.is_none() || Self::fast_return_spec_ok(cf))
             && !fn_name.is_empty()
             // NOTE: `state` variables are allowed here. A `state` store key is
             // scoped by the routine's REGISTRATION clone id (a nested named sub
@@ -181,6 +185,20 @@ impl Interpreter {
             // leaks the inner routine's registration into the enclosing
             // scope after the very first call (issue #9080).
             && !cf.has_inner_subs
+    }
+
+    /// Whether the fast path may serve `cf`'s declared return type: one that
+    /// names nothing an activation binds (`return_spec_capture_free`,
+    /// ADR-21102 §2.1), so the routine's per-generation cache resolves it,
+    /// declared in a package the routine itself names (the full path falls
+    /// back to the caller's package otherwise). The check itself runs in
+    /// [`Self::finish_fast_return`].
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn fast_return_spec_ok(cf: &CompiledFunction) -> bool {
+        cf.return_spec_capture_free
+            && !cf.package.is_empty()
+            && !cf.package_is_routine_scoped()
     }
 
     /// Check if a compiled function is eligible for the light call path.
