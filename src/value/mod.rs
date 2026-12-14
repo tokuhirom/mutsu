@@ -1804,6 +1804,15 @@ pub(crate) fn next_instance_id() -> u64 {
     INSTANCE_ID_COUNTER.fetch_add(1, Ordering::Relaxed)
 }
 
+/// Whether `id` came from [`next_instance_id`] rather than from a cell's
+/// address (ADR-0057 derives a reflection's id from its cell). Counter ids
+/// are below the counter's current value; a heap address is never that
+/// small (#22042).
+// Cost: O(1).
+pub(crate) fn is_counter_instance_id(id: u64) -> bool {
+    id < INSTANCE_ID_COUNTER.load(Ordering::Relaxed)
+}
+
 pub(crate) fn take_pending_instance_destroys() -> Vec<PendingInstanceDestroy> {
     PENDING_INSTANCE_DESTROYS.with(|pending| std::mem::take(&mut *pending.borrow_mut()))
 }

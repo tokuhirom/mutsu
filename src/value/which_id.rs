@@ -39,12 +39,80 @@ use crate::value::{Value, ValueView};
 
 impl crate::value::ContainerCell {
     /// The address identity shared by a scalar variable and its element aliases
-    /// (ADR-0057). The GC never moves a live cell.
+    /// (ADR-0057). The GC never moves a live cell. A cell that adopted the
+    /// identity of its variable's earlier `.VAR` reflection reports that one
+    /// instead ([`Self::adopt_identity`], #22042).
     // Cost: O(1).
     pub(crate) fn identity_id(&self) -> u64 {
+        let id = self.peek_identity_id();
+        if id == self.address_id() {
+            self.meta.set_flag(super::cell_meta::ID_TAKEN, true);
+        }
+        id
+    }
+
+    /// The identity [`Self::identity_id`] reports, without handing it out:
+    /// the cell can still adopt another one afterwards. For a comparison
+    /// whose result is not shown.
+    // Cost: O(1).
+    pub(crate) fn peek_identity_id(&self) -> u64 {
+        if let Some(extras) = self.extras() {
+            let adopted = extras.identity.load(Ordering::Acquire);
+            if adopted != 0 {
+                return adopted;
+            }
+        }
+        self.address_id()
+    }
+
+    // Cost: O(1).
+    fn address_id(&self) -> u64 {
         self as *const Self as usize as u64
     }
+
+    /// Make `id` this cell's identity, unless the cell already handed out an
+    /// identity. Returns whether the cell now reports `id`.
+    ///
+    /// For a variable boxed into a cell at run time (an `EVAL`'d closure or
+    /// an escaping reflective capture over it), after a `.VAR` taken while
+    /// the variable had no cell minted a counter id: the container is the
+    /// same one, so its `.WHICH` must not change (#22042).
+    // Cost: O(1); one allocation when the cell has no side box yet.
+    pub(crate) fn adopt_identity(&self, id: u64) -> bool {
+        if self.meta.bits() & super::cell_meta::ID_TAKEN != 0 {
+            return false;
+        }
+        let extras = self.extras_or_init();
+        if extras.identity.load(Ordering::Acquire) == id {
+            return true;
+        }
+        // One cell per id: a stale reflection (one minted for an earlier
+        // activation of the same name) must not give a second container the
+        // identity another one already took.
+        let mut adopted = ADOPTED_IDS
+            .get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if adopted.contains(&id) {
+            return false;
+        }
+        match extras
+            .identity
+            .compare_exchange(0, id, Ordering::AcqRel, Ordering::Acquire)
+        {
+            Ok(_) => {
+                adopted.insert(id);
+                true
+            }
+            Err(current) => current == id,
+        }
+    }
 }
+
+/// The reflection ids some cell adopted ([`crate::value::ContainerCell::adopt_identity`]).
+/// Ids are never reused, so the set only grows, by one entry per run-time
+/// boxing of a variable that was reflected first.
+static ADOPTED_IDS: OnceLock<Mutex<std::collections::HashSet<u64>>> = OnceLock::new();
 
 /// The cell described by a freshly built element `.VAR` Scalar. The
 /// descriptor itself keeps its own Instance identity (`=:=` compares two
