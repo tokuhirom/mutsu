@@ -105,6 +105,9 @@ pub(super) struct Scan {
     /// body's routine is reachable in more ways (an `import`, an exported
     /// symbol, a closure handed out) than a call's scope rules model.
     pub(super) code_vars: Vec<(String, i64)>,
+    /// The `Stmt::VarDecl` being walked declares a sigiled variable: a
+    /// lowered `my $x` names it `x`, the bare spelling of a term (#22183).
+    plain_var_decl: bool,
 }
 
 /// A top-level `use` the parse loaded (ADR-17558): what the check needs to ask
@@ -303,6 +306,14 @@ impl<'ast> Visit<'ast> for Scan {
         // feed the undeclared-name check (`scope_blind_declared_names`).
         if self.bail && !self.eval {
             return;
+        }
+        if let Stmt::VarDecl {
+            marks, constant, ..
+        } = stmt
+        {
+            self.plain_var_decl = constant.is_none()
+                && !marks.sigilless_decl
+                && marks.term == crate::ast::var_marks::TermMark::No;
         }
         match stmt {
             Stmt::SetLine(n, _) => self.line = *n,
@@ -505,14 +516,20 @@ impl<'ast> Visit<'ast> for Scan {
                 self.declare_routine(name);
             }
             NameKind::Decl if self.enum_keys.iter().any(|k| k == name) => {}
-            NameKind::VarDecl if is_term_decl(name) => self.declare_term(name),
+            NameKind::VarDecl => {
+                let plain = std::mem::take(&mut self.plain_var_decl);
+                if is_term_decl(name) && !plain {
+                    self.declare_term(name);
+                } else {
+                    self.declare(name);
+                }
+            }
             // Declarations are collected scope-blind. Assignment targets are
             // not declarations, but suppressing calls to an assigned name is
             // the safe (false-negative) direction. A callable parameter
             // (`&f`, also a role's `role R[&f]`) is in scope as the routine
             // `f`.
             NameKind::Decl
-            | NameKind::VarDecl
             | NameKind::AssignTarget
             | NameKind::Param
             | NameKind::BlockParam
