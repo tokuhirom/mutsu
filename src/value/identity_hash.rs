@@ -213,7 +213,10 @@ mod tests {
             state: &mut h,
             remaining: DEBUG_FALLBACK_BUDGET,
         };
-        assert!(sink.write_str(&"a".repeat(DEBUG_FALLBACK_BUDGET - 1)).is_ok());
+        assert!(
+            sink.write_str(&"a".repeat(DEBUG_FALLBACK_BUDGET - 1))
+                .is_ok()
+        );
         assert!(sink.write_str("bc").is_err());
         assert_eq!(sink.remaining, 0);
         assert!(sink.write_str("d").is_err());
