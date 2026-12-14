@@ -78,12 +78,22 @@ impl Interpreter {
                 return None;
             }
             provided[i] = true;
+            // The type an attribute names is fixed by the class shape the
+            // kernel is built for, so its memo key is too.
+            let memo = plan.attr_constraints[i]
+                .as_deref()
+                .filter(|_| typed)
+                .and_then(|tc| self.declared_type_memo_key(tc));
             steps.push(ArgStep::Store {
                 attr_idx: i as u32,
                 sym: plan.attr_syms[i],
                 slot: Self::kernel_slot(plan, plan.attr_syms[i]),
                 sigil: attr.sigil,
-                check: StoreCheck { typed, definite },
+                check: StoreCheck {
+                    typed,
+                    memo,
+                    definite,
+                },
             });
         }
         let mut template = AttrMap::with_layout(plan.layout.clone());

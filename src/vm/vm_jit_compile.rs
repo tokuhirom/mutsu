@@ -100,8 +100,13 @@ pub(super) enum Driver {
     /// An int-range `for` ([`compile_range_driver`]).
     IntRange,
     /// A condition loop whose body starts at `cond_end`
-    /// (`vm_jit_while_driver::compile_while_driver`).
-    While { cond_end: usize },
+    /// (`vm_jit_while_driver::compile_while_driver`). A C-style loop's step
+    /// starts at `step_start`, where the driver body marks the step phase
+    /// (`vm_jit_while_driver::cstyle_step`).
+    While {
+        cond_end: usize,
+        step_start: Option<usize>,
+    },
 }
 
 /// The op after the `CallMethodMut` of the borrowable call shape whose
@@ -262,7 +267,11 @@ fn build_in(
     // A condition loop's body block: the block at `cond_end` holds the test,
     // since every jump to the end of the condition must reach it.
     let while_body = match driver {
-        Some(Driver::While { cond_end }) => Some((cond_end, b.create_block())),
+        Some(Driver::While { cond_end, .. }) => Some((cond_end, b.create_block())),
+        _ => None,
+    };
+    let step_start = match driver {
+        Some(Driver::While { step_start, .. }) => step_start,
         _ => None,
     };
     let poll_with_code = crate::vm::vm_poll::profiler_armed();
@@ -383,6 +392,16 @@ fn build_in(
             b.switch_to_block(exit);
             b.ins().return_(&[status]);
             b.switch_to_block(body);
+        }
+        if let (Some(step), Some(statep)) = (step_start, statep)
+            && i == step
+        {
+            let _ = call_helper(
+                &mut b,
+                sigs.s1_ptr,
+                super::vm_jit_while_driver::cstyle_step as *const () as usize,
+                &[interp, statep],
+            )?;
         }
         // A native line hook is needed at chunk entry, every jump target, and
         // every sequential line transition.  The runtime counter still

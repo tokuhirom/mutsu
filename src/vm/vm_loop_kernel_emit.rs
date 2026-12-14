@@ -270,6 +270,14 @@ impl Em<'_, '_> {
                     let v = self.upvalue_read(*index);
                     stack.push((v, K::Int));
                 }
+                OpCode::GetLexFree {
+                    slot,
+                    name_idx,
+                    kind: crate::opcode::LexFreeKind::Scalar,
+                } => {
+                    let v = self.lex_free_read(*slot, *name_idx);
+                    stack.push((v, K::Int));
+                }
                 OpCode::IndexUpvalue { index, .. } => {
                     let (key, _) = stack.pop()?;
                     let v = self.upvalue_index_read(*index, key);

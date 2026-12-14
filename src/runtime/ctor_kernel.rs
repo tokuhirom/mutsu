@@ -73,6 +73,10 @@ enum ArgStep {
 struct StoreCheck {
     /// Match the attribute's nominal type.
     typed: bool,
+    /// The instance type-check memo's type key for that type, read once when
+    /// the kernel is built (`declared_type_memo_key`); `None` when the memo
+    /// refuses it, and the per-call check builds its own key.
+    memo: Option<(Symbol, bool)>,
     /// The attribute's definedness smiley: `Some(true)` for `:D` (a defined
     /// value), `Some(false)` for `:U` (a type object).
     definite: Option<bool>,
@@ -118,6 +122,7 @@ impl CtorKernel {
                         StoreCheck {
                             typed: false,
                             definite: None,
+                            ..
                         },
                     ..
                 } if plan.attr_descriptor_names[attr_idx as usize].is_none() => Some(slot),
@@ -410,9 +415,15 @@ impl Interpreter {
         if !check.typed {
             return true;
         }
-        plan.attr_constraints[attr_idx as usize]
-            .as_deref()
-            .is_some_and(|tc| self.type_matches_value(tc, value))
+        let Some(tc) = plan.attr_constraints[attr_idx as usize].as_deref() else {
+            return false;
+        };
+        match check.memo {
+            // An error (a subset's `where` that throws) declines the kernel;
+            // the general path raises it.
+            Some(memo) => self.type_matches_keyed(tc, value, memo).unwrap_or(false),
+            None => self.type_matches_value(tc, value),
+        }
     }
 
     /// The kernel for `args`' key set, built on first use, with `order`

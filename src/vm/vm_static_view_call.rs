@@ -25,9 +25,8 @@ impl Interpreter {
     ) -> Option<Result<(), RuntimeError>> {
         let name = code.const_sym(name_idx);
         if !code
-            .sub_decl_plans
-            .iter()
-            .any(|p| p.name == name && !p.static_view_slots.is_empty())
+            .sub_decl_plans_named(name)
+            .any(|p| !p.static_view_slots.is_empty())
         {
             return None;
         }

@@ -197,7 +197,8 @@ impl Interpreter {
         // (another invocant), saw the outer invocation's `&process` instead of
         // its own.
         if !name_is_qualified
-            && code.sub_decl_plans.iter().any(|p| p.name.as_str() == name)
+            && Symbol::lookup(name)
+                .is_some_and(|sym| code.sub_decl_plans_named(sym).next().is_some())
             && let own = self.resolve_code_var_unshadowed(name)
             && !own.is_nil()
         {

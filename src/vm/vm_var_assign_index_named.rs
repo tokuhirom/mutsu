@@ -774,6 +774,7 @@ impl Interpreter {
                 ..
             } = target.view()
         {
+            let cls_sym = class_name;
             let cls = class_name.resolve();
             // A subclass of a builtin container (`is Hash`, `is Array`,
             // `is BagHash`, ...) inherits that container's native
@@ -814,15 +815,15 @@ impl Interpreter {
             // the assignment instead: Rakudo's `postcircumfix:<{ }>` calls
             // `ASSIGN-KEY`, and only the default one assigns through
             // `AT-KEY` (#13088, PDF's `PDF::COS::Tie::Hash`).
-            let assign_method = if is_positional {
-                "ASSIGN-POS"
+            let assign_method_sym = if is_positional {
+                crate::sym!("ASSIGN-POS")
             } else {
-                "ASSIGN-KEY"
+                crate::sym!("ASSIGN-KEY")
             };
             // The ASSIGN-* probe comes first: it is a table lookup, while the
             // AT-* resolution ranks every multi candidate against the index.
             if !has_native_assign
-                && !self.has_user_method_including_role(&cls, assign_method)
+                && !self.has_user_method_including_role_of(cls_sym, assign_method_sym)
                 && !self.stack.last().is_some_and(Self::is_bind_index_value)
                 && self
                     .resolve_method_with_owner(&cls, at_method, std::slice::from_ref(&idx_arg))?
@@ -916,7 +917,7 @@ impl Interpreter {
                     .is_some();
             let method = if bind_method_available {
                 Some(bind_method)
-            } else if self.has_user_method(&cls, assign_method) {
+            } else if self.has_user_method_of(cls_sym, assign_method_sym) {
                 // `$obj<k> := $v` on an object that stores through `ASSIGN-KEY`
                 // but has no `BIND-KEY` cannot bind: rakudo dies `X::Bind`
                 // (LibXML::Dict, `dies-ok { $dict<e> := $e }`).
@@ -994,7 +995,12 @@ impl Interpreter {
                 // as in rakudo: `my ($node, $v) = $list[0] = 9` gets
                 // Functional::LinkedList's `ASSIGN-POS` pair.
                 let args = vec![idx_arg, val_arg];
-                let result = match self.try_class_straight_line_method(&target, method, &args) {
+                let method_sym = if method == assign_method {
+                    assign_method_sym
+                } else {
+                    Symbol::intern(method)
+                };
+                let result = match self.try_class_straight_line_method(&target, method_sym, &args) {
                     Some(result) => result?,
                     None => self.try_compiled_method_or_interpret(target, method, args)?,
                 };

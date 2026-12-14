@@ -34,6 +34,12 @@ pub(crate) fn note(sym: Symbol, deduped: bool) {
     LEN.store(log.len(), Ordering::Release);
 }
 
+/// How many alias keys have been logged.
+// Cost: O(1).
+pub(crate) fn len() -> usize {
+    LEN.load(Ordering::Acquire)
+}
+
 /// Call `f` with every logged alias key, in logging order. `f` must not put a
 /// key into an env (that would log under the lock it holds).
 // Cost: O(a), a = alias keys ever logged.

@@ -32,9 +32,36 @@ impl InstanceBacking {
         }
     }
 
+    /// The reserved attribute as an interned symbol: a probe by it skips
+    /// the `Symbol::lookup` hash a `&str` key pays.
+    // Cost: O(1).
+    pub(crate) fn attr_sym(self) -> crate::symbol::Symbol {
+        match self {
+            Self::Array => crate::symbol::wk::array_storage(),
+            Self::Hash => crate::symbol::wk::hash_storage(),
+            Self::Baggy => crate::symbol::wk::baggy_data(),
+        }
+    }
+
     /// Whether `attributes` carry this backing.
     // Cost: O(1), one attribute-map probe.
     pub(crate) fn is_in(self, attributes: &InstanceAttrs) -> bool {
-        attributes.contains_key(self.attr())
+        attributes.contains_key(self.attr_sym())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::InstanceBacking;
+
+    #[test]
+    fn attr_sym_names_the_attr_text() {
+        for b in [
+            InstanceBacking::Array,
+            InstanceBacking::Hash,
+            InstanceBacking::Baggy,
+        ] {
+            assert_eq!(b.attr_sym().as_str(), b.attr());
+        }
     }
 }

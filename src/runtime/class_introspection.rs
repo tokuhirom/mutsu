@@ -343,6 +343,27 @@ impl Interpreter {
         if self.has_user_method(name, method_name) {
             return true;
         }
+        self.role_declares_public_method(name, method_name)
+    }
+
+    /// [`Self::has_user_method_including_role`] for a class and method
+    /// already held as symbols: the class probe is the memoized one, with no
+    /// re-hash of either name (an element store on an instance asks it on
+    /// every store).
+    // Cost: O(1) amortized on the class probe (see `has_user_method_of`);
+    // the role fallback is one role-table probe.
+    pub(crate) fn has_user_method_including_role_of(
+        &mut self,
+        class: crate::symbol::Symbol,
+        method: crate::symbol::Symbol,
+    ) -> bool {
+        self.has_user_method_of(class, method)
+            || self.role_declares_public_method(class.as_str(), method.as_str())
+    }
+
+    /// Whether the role named `name` declares a public method `method_name`.
+    // Cost: O(c), c = the role's candidates of the name.
+    fn role_declares_public_method(&self, name: &str, method_name: &str) -> bool {
         self.registry()
             .roles
             .get(name)

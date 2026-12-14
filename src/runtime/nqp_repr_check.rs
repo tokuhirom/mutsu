@@ -160,7 +160,7 @@ fn check_opaque_iteration_buffer(
     if attributes
             .as_map()
             .contains_key(crate::runtime::nqp_ops_list::iteration_buffer_items_key())
-        || !interp.is_opaque_iteration_buffer_class(class_name.as_str())
+        || !interp.is_opaque_iteration_buffer_class_sym(class_name)
     {
         return Ok(());
     }

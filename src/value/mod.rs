@@ -662,6 +662,7 @@ mod method_site;
 pub(crate) mod orphan_destroys;
 mod rakuast_attr;
 mod regex_source;
+mod sub_decl_index;
 mod type_decl_site;
 pub mod user_key_map;
 pub use hash_key::HashKey;
@@ -822,6 +823,7 @@ use native_backing::NativeBacking;
 pub(crate) use seq_body::{
     MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken, SeqView,
 };
+pub(crate) use sub_decl_index::SubDeclNameIndex;
 pub(crate) use type_decl_site::TypeDeclSiteCaches;
 
 /// A `'static` Nil for call sites that keep a `&Value` beyond one expression:

@@ -302,7 +302,11 @@ pub(super) fn carried_slots(
                 | OpCode::CallFunc { .. }
                 // A captured variable's read: a helper call per iteration
                 // (`vm_kernel_upvalue`), no slot carried.
-                | OpCode::GetUpvalue { .. } => {}
+                | OpCode::GetUpvalue { .. }
+                | OpCode::GetLexFree {
+                    kind: crate::opcode::LexFreeKind::Scalar,
+                    ..
+                } => {}
                 OpCode::IndexUpvalue { .. } => upvalue_index = true,
                 // `@name[$i] = $v` on a captured, thread-shared array: the
                 // shared in-range store's helper (`vm_kernel_upvalue`).

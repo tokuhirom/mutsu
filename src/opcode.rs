@@ -8837,6 +8837,9 @@ pub(crate) struct CompiledCode {
     /// from, for one registry write generation (see
     /// `Interpreter::try_method_site_lane`).
     pub(crate) method_sites: crate::value::MethodSiteCaches,
+    /// Lazily-built index from a routine name to its `sub_decl_plans`
+    /// (`value::sub_decl_index`); never encoded.
+    pub(crate) sub_decl_name_index: crate::value::SubDeclNameIndex,
     /// Lazily-built per-op verdict of the method-site lane's static checks
     /// (`vm_method_site_static`): `true` at a `CallMethod`/`CallMethodMut`
     /// whose name, arity, argument sources and receiver variable leave the
@@ -9252,6 +9255,34 @@ impl CompiledCode {
             OpCode::RegisterSubset { .. } => true,
             _ => false,
         })
+    }
+
+    /// The sub-declaration plans of this chunk named `name`, in declaration
+    /// order (a `multi` family has several).
+    // Cost: O(k) expected, k = plans of that name, through the lazily built
+    // name index; O(p), p = plans, on the first call or when plans were added
+    // after the index was built.
+    pub(crate) fn sub_decl_plans_named(
+        &self,
+        name: Symbol,
+    ) -> impl Iterator<Item = &CompiledSubDeclPlan> + '_ {
+        let indexed = self.sub_decl_name_index.plans_named(
+            self.sub_decl_plans.len(),
+            || self.sub_decl_plans.iter().map(|p| p.name).collect(),
+            name,
+        );
+        let (indexed, walk) = match indexed {
+            Some(idxs) => (Some(idxs), None),
+            None => (
+                None,
+                Some(self.sub_decl_plans.iter().filter(move |p| p.name == name)),
+            ),
+        };
+        indexed
+            .into_iter()
+            .flatten()
+            .filter_map(|&i| self.sub_decl_plans.get(i as usize))
+            .chain(walk.into_iter().flatten())
     }
 
     /// Whether sub-declaration plan `plan_idx` is a frame-lexical routine
@@ -9727,6 +9758,7 @@ impl CompiledCode {
             attr_sites: Default::default(),
             bareword_sites: Default::default(),
             method_sites: Default::default(),
+            sub_decl_name_index: Default::default(),
             method_site_static: std::sync::OnceLock::new(),
             native_call_sites: Default::default(),
             lex_import_sites: Default::default(),
@@ -10511,6 +10543,18 @@ impl CompiledCode {
             .get(&alias)
             .map(Vec::as_slice)
             .unwrap_or(&[])
+    }
+
+    /// Every `:=` alias env key some local slot carries, with those slots
+    /// (in slot order), and how many keys there are.
+    // Cost: O(1) amortized to obtain (the O(L) index is built on first use);
+    // iterating is O(A), A = alias keys of this chunk's slots.
+    pub(crate) fn alias_slot_groups(&self) -> (usize, impl Iterator<Item = (Symbol, &[u32])>) {
+        let by_alias = &self.local_slot_index().by_alias;
+        (
+            by_alias.len(),
+            by_alias.iter().map(|(k, v)| (*k, v.as_slice())),
+        )
     }
 
     /// Every local slot named `name`, in slot order -- [`Self::local_slots_of`]

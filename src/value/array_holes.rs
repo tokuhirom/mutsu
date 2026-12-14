@@ -105,6 +105,11 @@ impl ArrayData {
         i: usize,
         v: &Value,
     ) -> Option<Value> {
+        // Tag probe first: viewing a lazy Match element would build the
+        // attribute map it defers.
+        if !v.is_package_value() {
+            return None;
+        }
         let crate::value::ValueView::Package(name) = v.view() else {
             return None;
         };

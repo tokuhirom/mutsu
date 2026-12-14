@@ -46,12 +46,10 @@ impl Interpreter {
         if depth == 0 || self.stack.len() < depth + 1 {
             return None;
         }
-        // Borrowed from the constant pool, not copied: `code` outlives the op
-        // and is a distinct borrow from `&mut self`. This probe runs on EVERY
-        // element store and delete, and the owned copy was the last remaining
-        // per-store heap allocation #8069 measured.
-        let var_name = Self::const_str(code, name_idx);
-        let slot = self.find_local_slot(code, var_name)?;
+        // By the constant pool's symbol, neither copied nor re-hashed: this
+        // probe runs on EVERY element store and delete (#8069 measured the
+        // owned copy it once made; the by-text slot probe re-hashed the name).
+        let slot = *code.local_slots_of(code.const_sym(name_idx)).first()? as usize;
         let token = self.locals.get(slot)?.clone();
         let ValueView::HashEntryRef { eager, .. } = token.view() else {
             return None;

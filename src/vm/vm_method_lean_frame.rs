@@ -102,10 +102,14 @@ pub(crate) fn lean_frame_eligible_with(
         // finalize reads no capture or owner scope (#18267). Nor does a
         // builtin value type nothing in the owner's scope renames (`--> Str`):
         // its check is `type_matches_value` on the type's own name, as for a
-        // lean parameter.
+        // lean parameter. Nor does a user class nothing renames
+        // (`--> Node`), admitted as a lean parameter's type is: the finalize
+        // passes an instance of exactly that class and hands anything else
+        // to the full return check (`lean_user_class_return`).
         && def.return_type.as_deref().is_none_or(|spec| {
             matches!(spec, "Nil" | "True" | "False" | "Empty")
-                || (lean_type_ok(spec)
+                || ((lean_type_ok(spec)
+                    || super::vm_method_lean_return::lean_user_class_return(interp, spec))
                     && interp.resolve_method_type_name(owner_name, spec) == spec)
         })
         // A method composed from a role (`original_role` / `role_origin`, a
@@ -155,7 +159,7 @@ fn lean_frame_owns_name(s: &str, def: &crate::runtime::MethodDef, cc: &CompiledC
 /// checks it. Native types (coercing binds) and `Positional` (bind
 /// failover) keep the general binder.
 // Cost: O(k), k = length of `tc`.
-fn lean_type_ok(tc: &str) -> bool {
+pub(super) fn lean_type_ok(tc: &str) -> bool {
     let (base, smiley) = crate::runtime::types::strip_type_smiley(tc);
     matches!(smiley, None | Some(":D") | Some(":U"))
         && matches!(
@@ -168,7 +172,7 @@ fn lean_type_ok(tc: &str) -> bool {
 /// parameterization, no coercion, no definiteness or native lower-case form.
 /// `lean_frame_eligible` then requires it to name a registered user class.
 // Cost: O(k), k = length of `tc`.
-fn plain_class_name(tc: &str) -> bool {
+pub(super) fn plain_class_name(tc: &str) -> bool {
     tc.chars().next().is_some_and(|c| c.is_ascii_uppercase())
         && tc
             .chars()
@@ -678,6 +682,11 @@ impl Interpreter {
             // As the fast binder finalizes: a literal definite return spec
             // is its own effective spec (`method_effective_return_spec`).
             let spec = method_def.return_type.as_deref();
+            if let Some(spec) = spec
+                && Self::lean_return_passes_user_class(spec, &final_result)
+            {
+                return final_result.map(|v| (Self::method_frame_result_sharing(&base, v), None));
+            }
             let return_fast = spec.and_then(|spec| self.method_return_fast(owner_class, spec));
             let effective = spec.filter(|_| return_fast.is_none());
             self.finalize_method_result_fast(cc, final_result, spec, effective, return_fast)
