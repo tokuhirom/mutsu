@@ -268,15 +268,35 @@ impl Interpreter {
     /// `VMArray` representation is not inherited (#17627).
     // Cost: O(d), d = MRO depth of `class`.
     pub(crate) fn is_opaque_iteration_buffer_class(&self, class: &str) -> bool {
-        class != "IterationBuffer"
+        self.is_opaque_iteration_buffer_class_sym(Symbol::intern(class))
+    }
+
+    /// [`Self::is_opaque_iteration_buffer_class`] for a class already held
+    /// as a symbol, memoized for the last class asked
+    /// (`opaque_iteration_buffer_memo`): every positional `nqp::` op on an
+    /// instance asks it, and the MRO walk re-hashed the class name each time.
+    // Cost: O(1) on a memo hit; O(d) otherwise, d = MRO depth of `class`.
+    pub(crate) fn is_opaque_iteration_buffer_class_sym(&self, class: Symbol) -> bool {
+        let generation = self.registry_decl_generation();
+        if let Some((built, memo_class, answer)) = self.caches.opaque_iteration_buffer_memo.get()
+            && built == generation
+            && memo_class == class
+        {
+            return answer;
+        }
+        let answer = class != crate::symbol::wk::iteration_buffer_class()
             && !self
                 .registry()
                 .vmarray_classes
-                .contains(crate::qualified::unqualified_part(Symbol::intern(class)).as_str())
+                .contains(crate::qualified::unqualified_part(class).as_str())
             && self
-                .mro_syms_readonly(class)
+                .mro_syms_readonly(class.as_str())
                 .iter()
-                .any(|name| *name == crate::symbol::wk::iteration_buffer_class())
+                .any(|name| *name == crate::symbol::wk::iteration_buffer_class());
+        self.caches
+            .opaque_iteration_buffer_memo
+            .set(Some((generation, class, answer)));
+        answer
     }
 
     /// [`CreateKind`] for the type named `name` (short name `short`).

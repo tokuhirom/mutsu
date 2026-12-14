@@ -15,7 +15,13 @@ impl Interpreter {
     // Cost: O(1) expected while the functions map keeps its version; O(k * p)
     // on a change, k = registered keys of `op_name`, p = their parameters.
     pub(crate) fn has_assign_form_postcircumfix(&mut self, op_name: &str) -> bool {
-        let op_sym = Symbol::intern(op_name);
+        // The two subscript operators every store names are constant
+        // symbols; only another name pays the intern.
+        let op_sym = match op_name {
+            "postcircumfix:<[ ]>" => crate::sym!("postcircumfix:<[ ]>"),
+            "postcircumfix:<{ }>" => crate::sym!("postcircumfix:<{ }>"),
+            _ => Symbol::intern(op_name),
+        };
         let version = self.routines().functions_version();
         if let Some(&(built, answer)) = self.caches.assign_form_postcircumfix.get(&op_sym)
             && built == version
