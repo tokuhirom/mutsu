@@ -18,4 +18,4 @@ with `==`, runs the method the ordinary way. The results are the same.
 
 A body that compared with a string literal spelled like a match variable,
 such as `"0"` or `"/"`, also took the slowest call path. That no longer
-happens. Text::CSV's `getline` costs about 6% fewer instructions per row.
+happens. Text::CSV's `getline` costs about 5% fewer instructions per row.
