@@ -109,15 +109,25 @@ pub(crate) fn plain_rat_pair(left: &Value, right: &Value) -> Option<(i64, i64, i
 fn reduced_rat_op(op: RatOp, an: i64, ad: i64, bn: i64, bd: i64) -> Option<(i64, i64)> {
     let (n, d) = match op {
         RatOp::Add | RatOp::Sub => {
-            let bn = if op == RatOp::Sub { bn.checked_neg()? } else { bn };
+            let bn = if op == RatOp::Sub {
+                bn.checked_neg()?
+            } else {
+                bn
+            };
             if bd == 1 {
                 (an.checked_add(bn.checked_mul(ad)?)?, ad)
             } else if ad == 1 {
                 (an.checked_mul(bd)?.checked_add(bn)?, bd)
             } else {
                 let g = gcd_pos(ad, bd);
-                let t = an.checked_mul(bd / g)?.checked_add(bn.checked_mul(ad / g)?)?;
-                let g2 = if g == 1 { 1 } else { gcd_pos(t.checked_abs()?, g) };
+                let t = an
+                    .checked_mul(bd / g)?
+                    .checked_add(bn.checked_mul(ad / g)?)?;
+                let g2 = if g == 1 {
+                    1
+                } else {
+                    gcd_pos(t.checked_abs()?, g)
+                };
                 (t / g2, (ad / g).checked_mul(bd / g2)?)
             }
         }
@@ -126,7 +136,11 @@ fn reduced_rat_op(op: RatOp, an: i64, ad: i64, bn: i64, bd: i64) -> Option<(i64,
             if bn == 0 {
                 return None;
             }
-            let (num, den) = if bn < 0 { (bd.checked_neg()?, bn.checked_neg()?) } else { (bd, bn) };
+            let (num, den) = if bn < 0 {
+                (bd.checked_neg()?, bn.checked_neg()?)
+            } else {
+                (bd, bn)
+            };
             reduced_rat_mul(an, ad, num, den)?
         }
     };
@@ -136,8 +150,16 @@ fn reduced_rat_op(op: RatOp, an: i64, ad: i64, bn: i64, bd: i64) -> Option<(i64,
 /// The `*` arm of [`reduced_rat_op`]; `bd` is positive.
 // Cost: up to two gcds.
 fn reduced_rat_mul(an: i64, ad: i64, bn: i64, bd: i64) -> Option<(i64, i64)> {
-    let g1 = if bd == 1 { 1 } else { gcd_pos(an.checked_abs()?, bd) };
-    let g2 = if ad == 1 { 1 } else { gcd_pos(bn.checked_abs()?, ad) };
+    let g1 = if bd == 1 {
+        1
+    } else {
+        gcd_pos(an.checked_abs()?, bd)
+    };
+    let g2 = if ad == 1 {
+        1
+    } else {
+        gcd_pos(bn.checked_abs()?, ad)
+    };
     let n = (an / g1).checked_mul(bn / g2)?;
     let d = (ad / g2).checked_mul(bd / g1)?;
     // `0 * x` is `0/1`, as `make_rat` reduces it.

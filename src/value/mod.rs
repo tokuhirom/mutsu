@@ -2494,7 +2494,10 @@ fn gcd(mut a: i64, mut b: i64) -> i64 {
 /// `builtins::arith::rat::reduced_rat_op`): [`make_rat`] without its gcd.
 // Cost: O(1).
 pub(crate) fn make_reduced_rat(num: i64, den: i64) -> Value {
-    debug_assert!(den > 0 && gcd(num, den) == 1, "make_reduced_rat({num}, {den})");
+    debug_assert!(
+        den > 0 && gcd(num, den) == 1,
+        "make_reduced_rat({num}, {den})"
+    );
     Value::Rat(num, den)
 }
 
