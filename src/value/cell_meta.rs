@@ -52,6 +52,10 @@ const HAS_NAME: u64 = 1 << 6;
 pub(super) const SIDE_EDGES: u64 = 1 << 7;
 /// `Pair.freeze` made the cell read-only (`mark_container_frozen`).
 pub(super) const FROZEN: u64 = 1 << 8;
+/// The cell's address has been handed out as its identity
+/// (`ContainerCell::identity_id`), so it can no longer adopt another
+/// (#22042).
+pub(super) const ID_TAKEN: u64 = 1 << 9;
 const NAME_SHIFT: u32 = 32;
 
 /// The fields a cell rarely gives a value, plus the inline bits once the box
@@ -65,6 +69,9 @@ pub(super) struct CellExtras {
     pub(super) constraint: Mutex<Option<Arc<CellConstraint>>>,
     pub(super) quanthash_weight: Mutex<Option<QuantHashWeightRef>>,
     pub(super) default: Mutex<Option<Value>>,
+    /// An identity the cell adopted from the `.VAR` reflection its variable
+    /// had before it was boxed at run time; 0 = none (#22042).
+    pub(super) identity: AtomicU64,
 }
 
 /// The word: inline bits or the address of the cell's [`CellExtras`].
@@ -129,6 +136,7 @@ impl CellMeta {
                 constraint: Mutex::new(None),
                 quanthash_weight: Mutex::new(None),
                 default: Mutex::new(None),
+                identity: AtomicU64::new(0),
             }));
             let addr = boxed as u64;
             debug_assert_eq!(addr & INLINE, 0, "CellExtras is 8-aligned");
