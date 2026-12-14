@@ -22,7 +22,8 @@
 //! would have replayed:
 //!
 //! * **the call shape**: the op's method name and arity (re-read from the op
-//!   at the hit), no modifier but `!` (`vm_method_site_ic_late`), not
+//!   at the hit), no modifier but `!` (`vm_method_site_ic_late`) or `?`
+//!   (whose miss still answers `Nil` at the hit), not
 //!   quoted, not `.VAR`/`throw`, and a receiver that is not an attribute
 //!   aggregate slot;
 //! * **the receiver's class** and, for a plan, **the arguments' type keys**
@@ -105,6 +106,18 @@ pub(crate) struct MethodSiteIcArm {
 #[inline]
 pub(super) fn site_key(code: &CompiledCode, ip: usize) -> (usize, u32) {
     (code as *const CompiledCode as usize, ip as u32)
+}
+
+/// Whether the method call at `ip` is an optional call (`.?name`).
+// Cost: O(1).
+fn site_is_optional_call(code: &CompiledCode, ip: usize) -> bool {
+    let modifier_idx = match code.ops.get(ip) {
+        Some(OpCode::CallMethodMut { modifier_idx, .. } | OpCode::CallMethod { modifier_idx, .. }) => {
+            *modifier_idx
+        }
+        _ => None,
+    };
+    modifier_idx.is_some_and(|idx| code.const_sym(idx) == crate::sym!("?"))
 }
 
 /// The call shape a site must have for an entry to answer it: the method
@@ -283,11 +296,24 @@ impl Interpreter {
         if !self.stack[target_idx].is_instance_value() {
             return None;
         }
+        // An optional call (`.?name`) keeps its miss rule on a hit: a
+        // method-not-found for this receiver answers `Nil`, exactly as the
+        // full path's `.?` arm does.
+        let optional_receiver = site_is_optional_call(code, ip)
+            .then(|| self.stack[target_idx].clone());
         let hit = self.method_site_ic_hit(code, ip, key, (method, arity, mutating));
         if hit.is_some() {
             self.caches.method_site_ic_site = None;
         }
-        hit
+        match (hit, optional_receiver) {
+            (Some(Err(e)), Some(receiver))
+                if self.optional_call_missed_receiver(&e, method.as_str(), &receiver) =>
+            {
+                self.stack.push(Value::NIL);
+                Some(Ok(()))
+            }
+            (hit, _) => hit,
+        }
     }
 
     /// The `CallMethod` dispatch tail (`dispatch_compiled_method`) reached a
