@@ -1,6 +1,6 @@
 use Test;
 
-plan 22;
+plan 24;
 
 my $runs = 0;
 class F {
@@ -29,6 +29,15 @@ class Outer { method probe { Missing.new.probe } }
 throws-like { Outer.new.?probe }, X::Method::NotFound,
     message => /'Missing'/,
     'a same-named miss on another receiver propagates';
+
+# The `.?` call's own miss skips the "Did you mean" tip (it becomes Nil),
+# but a miss of the same name on another receiver keeps it.
+class Shut { }
+class Closer { method close { Shut.new.close } }
+throws-like { Closer.new.?close }, X::Method::NotFound,
+    message => /'Did you mean'/,
+    'a same-named inner miss keeps its suggestions';
+is Any.?close, Nil, '.? on a type object answers Nil';
 
 role R { }
 is (F.new but R).?absent, Nil, 'a composed receiver still answers Nil on a miss';
