@@ -11386,8 +11386,20 @@ impl CompiledCode {
         // ("@p", @p, ..)`, `__mutsu_*_var("$x", ..)`): the callee resolves and
         // republishes the variable by that name, so its env mirror must stay
         // current whichever builtin it is. A plain string literal that happens to
-        // spell a local only costs that local its slot-only status.
-        for op in &self.ops {
+        // spell a local only costs that local its slot-only status -- so only in
+        // a chunk that calls such a builtin at all: they are all `__mutsu_*`
+        // helpers the compiler or parser emits, and a routine that has none
+        // (`@flags.push('overspent')` next to a `my Int $overspent`) has no
+        // consumer for the name.
+        let calls_internal_helper = self.ops.iter().any(|op| {
+            Self::op_callee_name_const_idx(op).is_some_and(|idx| {
+                matches!(
+                    self.constants.get(idx as usize).map(Value::view),
+                    Some(ValueView::Str(name)) if name.starts_with("__mutsu_")
+                )
+            })
+        });
+        for op in self.ops.iter().filter(|_| calls_internal_helper) {
             if let OpCode::LoadConst(idx) = op
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(*idx as usize).map(Value::view)
