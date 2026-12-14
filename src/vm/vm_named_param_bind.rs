@@ -67,6 +67,11 @@ impl Interpreter {
         let bound = bound.map(|value| {
             if attributive.is_some() {
                 value.deref_container()
+            } else if let Some(plan) = method_def.named_fast(idx)
+                && !pd.binds_caller_container()
+            {
+                // What the gate checked (`named_param_fast_eligible`).
+                plan.supplied_value(pd, value)
             } else {
                 value
             }
