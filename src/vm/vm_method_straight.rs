@@ -205,7 +205,7 @@ impl Interpreter {
     pub(crate) fn try_class_straight_line_method(
         &mut self,
         target: &Value,
-        method: &str,
+        method_sym: crate::symbol::Symbol,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let ValueView::Instance { class_name, .. } = target.view() else {
@@ -215,7 +215,6 @@ impl Interpreter {
             return None;
         }
         let arg_keys = self.multi_arg_type_keys_with_named(args)?;
-        let method_sym = crate::symbol::Symbol::intern(method);
         let defined = crate::runtime::types::value_is_concrete(target);
         let key = (class_name, method_sym, defined, arg_keys);
         let generation = self.registry_write_generation();
