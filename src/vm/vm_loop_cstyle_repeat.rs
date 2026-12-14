@@ -181,7 +181,7 @@ impl Interpreter {
                     Driven::Step(r) => driven_step = Some(r),
                 }
             }
-            if let Some(step_res) = driven_step {
+            if let Some(step_res) = driven_step.take() {
                 // The driver ran this iteration's condition and body; its
                 // step left native code.
                 if let Err(e) = step_res {
