@@ -1718,17 +1718,36 @@ impl Interpreter {
                     id: target_id,
                 } => {
                     if let Some(cc) = method_def.compiled_code.clone() {
-                        self.call_compiled_method(
-                            &receiver_class,
-                            crate::symbol::Symbol::intern(&owner_class),
-                            crate::symbol::Symbol::intern(&method_name_for_dispatch),
-                            &method_def,
-                            &cc,
-                            crate::vm::vm_method_call_attrs::CallAttrs::Cell(&attributes),
-                            call_args,
-                            Some(invocant.clone()),
-                            fns_ref,
-                        )
+                        let owner_sym = crate::symbol::Symbol::intern(&owner_class);
+                        let method_sym = crate::symbol::Symbol::intern(&method_name_for_dispatch);
+                        // ADR-12875 D4: the candidate's planned frame, unless
+                        // an argument's writeback source rides along this call.
+                        let planned = if use_wrap_sources || have_rw_source {
+                            Err(call_args)
+                        } else {
+                            self.try_deferred_call_plan(
+                                &receiver_class,
+                                owner_sym,
+                                method_sym,
+                                &method_def,
+                                &invocant,
+                                call_args,
+                            )
+                        };
+                        match planned {
+                            Ok(result) => result,
+                            Err(call_args) => self.call_compiled_method(
+                                &receiver_class,
+                                owner_sym,
+                                method_sym,
+                                &method_def,
+                                &cc,
+                                crate::vm::vm_method_call_attrs::CallAttrs::Cell(&attributes),
+                                call_args,
+                                Some(invocant.clone()),
+                                fns_ref,
+                            ),
+                        }
                         .map(|(result, reconciled)| {
                             // Commit only an adjusted (`:=`-recovered) snapshot, exactly
                             // like `dispatch_compiled_method`: an unadjusted run already
