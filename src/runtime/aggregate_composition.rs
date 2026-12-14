@@ -84,6 +84,12 @@ impl Interpreter {
     /// node and a value that is already current.
     // Cost: O(1) for a plain node (one null check); O(l) otherwise, l = layers.
     pub(crate) fn aggregate_current_view(value: &Value) -> Option<Value> {
+        // A lazy Match is no aggregate, and viewing it would build the
+        // attribute map it defers (a `$0` sunk or passed along in an action
+        // method paid ~3.7k instructions for that).
+        if value.is_lazy_match_value() {
+            return None;
+        }
         match value.view() {
             ValueView::Array(node, _) => node.composition.view(value.clone()),
             ValueView::Hash(node) => node.composition.view(value.clone()),

@@ -190,10 +190,10 @@ impl Interpreter {
         if item.is_container_ref() {
             return true;
         }
-        match item.view() {
-            ValueView::Array(chunk, _) => chunk.items().iter().any(Value::is_container_ref),
-            _ => false,
-        }
+        // A tag probe, not `view()`: viewing a lazy Match item (`for @$0`)
+        // would build the attribute map it defers.
+        item.as_array_data()
+            .is_some_and(|chunk| chunk.items().iter().any(Value::is_container_ref))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -999,7 +999,7 @@ impl Interpreter {
                 // (`$_ = "x" for @proxies` calls each STORE).
                 let item = if !spec.is_rw
                     && !binds_implicit_topic
-                    && matches!(item.view(), ValueView::Proxy { .. })
+                    && item.is_proxy_value()
                 {
                     loan_env!(self, auto_fetch_proxy(&item))?
                 } else {
@@ -1123,7 +1123,7 @@ impl Interpreter {
                 // own STORE, and a cell bound *around* one would take a plain write
                 // instead of calling it (`t/proxy-list-transparency.t`).
                 let promoted = if element_alias.is_active()
-                    && !matches!(item.view(), ValueView::Proxy { .. })
+                    && !item.is_proxy_value()
                 {
                     self.for_element_alias(&element_alias, idx)
                 } else {
@@ -1151,17 +1151,21 @@ impl Interpreter {
                 // the dedicated QuantHash writeback still owns the operation.
                 // Keep that writeback active while generic consumers can retain
                 // the cell as an lvalue.
-                let item_is_quanthash_weight = match item.view() {
-                    ValueView::ContainerRef(cell) => {
-                        crate::value::quanthash_weight_ref(&cell).is_some()
-                    }
-                    _ => false,
-                };
+                // Tag probes here and above, not `view()`: viewing a lazy
+                // Match item (`for @$0` in an action) would build the
+                // attribute map it defers.
+                let item_is_quanthash_weight = item.is_container_ref()
+                    && match item.view() {
+                        ValueView::ContainerRef(cell) => {
+                            crate::value::quanthash_weight_ref(&cell).is_some()
+                        }
+                        _ => false,
+                    };
                 let aliased =
                     promoted.is_some() || (item_carries_cell && !item_is_quanthash_weight);
                 let bare_buffer_item = source_value_buffer
                     && !aliased
-                    && !matches!(item.view(), ValueView::Proxy { .. });
+                    && !item.is_proxy_value();
                 // The per-item sibling of the compile-time `source_items_are_bare`
                 // rejection above: an `is rw` parameter cannot bind an item that
                 // has no container behind it, and raku fails the bind rather than
@@ -1288,7 +1292,7 @@ impl Interpreter {
                 // A `Proxy` item is a container of its own (it mediates its STORE), so
                 // it is never a bare value whatever the source's static shape says
                 // (`for %tied.keys` over a tie whose `keys` yields Proxies).
-                let topic_is_proxy_item = matches!(item.view(), ValueView::Proxy { .. });
+                let topic_is_proxy_item = item.is_proxy_value();
                 let bare_item = container_binding.is_none()
                     && !aliased
                     && !item.is_container_ref()
