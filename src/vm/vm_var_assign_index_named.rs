@@ -6519,7 +6519,9 @@ impl Interpreter {
                                 }
                                 // The descent's next level is this slot itself
                                 // (a write through it may replace the slot).
-                                Ok(&mut arr.live_mut()[i] as *mut Value)
+                                arr.elem_slot_raw(i)
+                                    .map(|slot| slot as *mut Value)
+                                    .ok_or_else(|| RuntimeError::new("index past the autovivified end"))
                             } else {
                                 Ok(current)
                             }
@@ -6602,7 +6604,9 @@ impl Interpreter {
                                         Self::fresh_autoviv_container(next_positional),
                                     );
                                     // The descent's next level is this slot.
-                                    Ok(&mut arr.live_mut()[i] as *mut Value)
+                                    arr.elem_slot_raw(i)
+                                    .map(|slot| slot as *mut Value)
+                                    .ok_or_else(|| RuntimeError::new("index past the autovivified end"))
                                 } else {
                                     Ok(current)
                                 }
@@ -6686,7 +6690,7 @@ impl Interpreter {
                                 if is_bind_value {
                                     // A bind is not a store: a bound `Nil`
                                     // stays, so this is a raw slot write.
-                                    arr.live_mut()[i] = leaf_val.clone();
+                                    arr.replace_elem_raw(i, leaf_val.clone());
                                 } else {
                                     arr.assign_elem(
                                         i,
@@ -7196,7 +7200,9 @@ impl Interpreter {
                         // cell installs the payload directly (rare; left to a
                         // later slice). A bind is not a store: a bound `Nil`
                         // stays, so this is a raw slot write.
-                        None if bind_source.is_some() => data.items_raw_mut()[i] = val.clone(),
+                        None if bind_source.is_some() => {
+                            data.replace_elem_raw(i, val.clone());
+                        }
                         None => {
                             // Write THROUGH an existing `:=`-bound cell so an
                             // assignment reached via a stack target (e.g.

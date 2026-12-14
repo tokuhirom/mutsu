@@ -11,10 +11,11 @@
 //! - slot-level access for nqp ops, binding and cell promotion, whose `Nil` is
 //!   Rakudo-legal (`@a[0] := Nil`, `nqp::bindpos`).
 //!
-//! Each is named so it is greppable, and `scripts/check-array-writes.sh`
-//! ratchets their use outside `src/value/` (a per-file baseline under
-//! `scripts/array-writes.d/`). `ArrayData::items_mut` itself is private to
-//! the value layer.
+//! Each is named so it is greppable. The unnamed slot accessors
+//! (`ArrayData::items_mut`, `ArrayData::live_mut`) are private to the value
+//! layer, and `scripts/check-array-writes.sh` keeps a raw slot write from
+//! reappearing outside `src/value/` (ADR-19506 slice 3: its baseline is
+//! empty).
 
 use super::{ArrayData, Value};
 
@@ -93,14 +94,6 @@ impl ArrayData {
     // plus `edit`.
     pub(crate) fn edit_items_raw<R>(&mut self, edit: impl FnOnce(&mut Vec<Value>) -> R) -> R {
         edit(self.items_mut())
-    }
-
-    /// The element vector, for a slot-level writer that must not decay `Nil`
-    /// (nqp ops, binding, cell promotion). Every use outside `src/value/` is
-    /// counted by `scripts/check-array-writes.sh`.
-    // Cost: as `items_mut`: O(1), or O(e) to compact a pending front offset.
-    pub(crate) fn items_raw_mut(&mut self) -> &mut Vec<Value> {
-        self.items_mut()
     }
 }
 
