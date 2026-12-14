@@ -15,6 +15,7 @@ mod wrap_handle_restore;
 mod dispatch_candidates;
 mod role_type_distance;
 pub(crate) mod type_conformance;
+mod builtin_conformance;
 mod multi_rank;
 mod multi_rank_tiers;
 mod declared_index;

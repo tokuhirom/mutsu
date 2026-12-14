@@ -99,6 +99,8 @@ pub(crate) struct ConformanceCache {
     declared_pairs: RefCell<rustc_hash::FxHashMap<(u32, u32), bool>>,
     /// The declared-type relation of whole candidate families.
     declared_index: RefCell<super::declared_index::DeclaredIndexCache>,
+    /// Answers between two core types (`builtin_conformance`).
+    pub(super) builtin: super::builtin_conformance::BuiltinConformanceMemo,
 }
 
 impl ConformanceCache {
