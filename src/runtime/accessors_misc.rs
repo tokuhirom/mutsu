@@ -106,8 +106,8 @@ impl Interpreter {
     // transition memo names the keys it installed, and the our-scoped and
     // module-routine checks are memoized while their tables are untouched. A
     // first run, an install the memo cannot name, or a written our-scoped or
-    // token table is O(R), R = routine-registry entries. Rakudo: O(1) -- see
-    // #9170.
+    // token table is O(R), R = routine-registry entries; amortized O(1) for a
+    // scope that runs repeatedly.
     fn restore_routine_registry_impl(&mut self, snapshot: RoutineRegistrySnapshot, is_eval: bool) {
         // Nothing to put back: skip the diff and, above all, the token/method
         // generation bumps below, which would otherwise retire every

@@ -66,6 +66,11 @@ CASES=(
     # Once a `:=` alias exists, a block's exit re-syncs only the aliased slots,
     # not every frame local (#9170).
     'bare block { my } vs frame locals with an alias|1000|1|LOCALS my $al = 1; my $bl := $al; my $t = 0;|for ^5000 { { my $y = 1; $t += $y } }'
+    # A block exit re-syncs only the aliases its own chunk carries, not every
+    # alias key the program ever bound (#9170).
+    'bare block { my } vs sigilless aliases elsewhere|1000|1|use MONKEY-SEE-NO-EVAL; EVAL "sub setup \{ " ~ (^NN).map({ "my \$x$_ = $_; my \\z$_ := \$x$_;" }).join ~ " \}; setup()"; my $t = 0;|for ^5000 { { my $y = 1; $t += $y } }'
+    # An uncached call finds the caller's declarations by name (#9170).
+    'sub holding a use vs subs declared beside it|4000|1|SUBS sub f { use Test; 1 }; f(); my $t = 0;|for ^4000 { $t += f() }'
     'bare block { my } vs block size|500|1|my $never = 0; my $s = 0; my $t = 0;|for ^5000 { { my $y = 1; $t += $y; if $never { STMTS } } }'
     'loop body vs untaken-branch size (control)|500|1|my $never = 0; my $s = 0; my $t = 0;|for ^5000 { $t += 1; if $never { STMTS } }'
     'if { my } vs branch size|500|1|my $never = 0; my $s = 0; my $t = 0;|for ^5000 { if $t >= 0 { my $y = 1; $t += $y; if $never { STMTS } } }'

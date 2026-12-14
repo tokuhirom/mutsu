@@ -6969,7 +6969,7 @@ impl Interpreter {
             }
 
             // -- Block scope --
-            // Cost: O(1) plus the body in the steady state of a repeated call; O(R) on a first run or a memo miss, R = routine-registry entries (see restore_routine_registry_impl). Rakudo: O(1) -- see #9170.
+            // Cost: amortized O(1) plus the body: a repeated call restores through the registry transition memo; a first run or a memo miss is O(R), R = routine-registry entries (see restore_routine_registry_impl).
             OpCode::RoutineScope { body_end } => {
                 self.exec_routine_scope_op(code, *body_end, ip, compiled_fns)?;
             }
@@ -6992,12 +6992,12 @@ impl Interpreter {
             // body; the close is O(1) for a table the body did not write. For the routine table
             // it did, the close is O(x), x = keys its imports installed, when only those imports
             // wrote it, else O(F), F = registered routines (the rollback filter); either way the
-            // first write in the body copies the shared table, O(F). Rakudo: O(1) -- see #9170.
+            // first write in the body copies the shared table, O(F). Rakudo: O(1) -- see #22227.
             OpCode::ImportScope { body_end, region } => {
                 self.exec_import_scope_op(code, *body_end, *region, ip, compiled_fns)?;
             }
 
-            // Cost: O(w + d) plus the body, w = names it wrote by name, d = names it declared; O(R) more on exit when the block declared a routine, R = registry, and O(a) for the alias sync, a = `:=` alias keys ever bound (see exec_block_scope_op). Rakudo: O(1) -- see #9170.
+            // Cost: O(w + d) plus the body, w = names it wrote by name, d = names it declared; a block that declared a routine restores in amortized O(1) (the registry transition memo; O(R) on a first run or a memo miss, R = registry), and the alias sync is O(min(a, A)), a = `:=` alias keys ever bound, A = alias keys of this chunk's slots (see exec_block_scope_op).
             OpCode::BlockScope {
                 pre_end,
                 enter_end,
@@ -7067,7 +7067,7 @@ impl Interpreter {
                 // to find the next LEAVE phaser boundary on error.
                 *ip += 1;
             }
-            // Cost: O(1) plus the body; scope-isolating (`"{...}"`) adds O(w + k + s), w = names written, k = names declared, s = special local slots, and a source block (`DoBlockIsolation::Lexical`) O(w + k); `scope_routines` O(R) (see exec_do_block_expr_op). Rakudo: O(1) -- see #9170.
+            // Cost: O(1) plus the body; scope-isolating (`"{...}"`) adds O(w + k + s), w = names written, k = names declared, s = special local slots, and a source block (`DoBlockIsolation::Lexical`) O(w + k); `scope_routines` amortized O(1), O(R) on a first run or a memo miss (see exec_do_block_expr_op).
             OpCode::DoBlockExpr {
                 body_end,
                 label,
@@ -7356,7 +7356,7 @@ impl Interpreter {
                 self.exec_register_decl_op(code, *idx, compiled_fns)?;
                 *ip += 1;
             }
-            // Cost: first load O(module); later executions re-import, O(x), x = exported symbols. Rakudo: O(1) at run time -- see #9170.
+            // Cost: first load O(module); later executions re-import, O(x), x = exported symbols. Rakudo: O(1) at run time -- see #22227.
             OpCode::UseModule {
                 name_idx,
                 tags_idx,
@@ -7392,7 +7392,7 @@ impl Interpreter {
                 self.exec_get_hook_export_op(code, *set_idx, *name_idx);
                 *ip += 1;
             }
-            // Cost: O(x), x = exported symbols re-aliased per execution. Rakudo: O(1) at run time -- see #9170.
+            // Cost: O(x), x = exported symbols re-aliased per execution. Rakudo: O(1) at run time -- see #22227.
             OpCode::ImportModule { name_idx, tags_idx } => {
                 self.sync_source_line(code, *ip);
                 self.exec_import_module_op(code, *name_idx, *tags_idx)?;

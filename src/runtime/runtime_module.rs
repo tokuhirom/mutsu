@@ -528,7 +528,7 @@ impl Interpreter {
     // not rolled back wholesale: a routine an import binds lives in the block's
     // lexical import set (ADR-8751), and only the writes of an import that
     // keeps the registry are undone. A class an import registered is the
-    // module's own. Rakudo: O(1) -- see #9170.
+    // module's own. Rakudo: O(1) -- see #22227.
     pub(crate) fn pop_import_scope(&mut self) {
         if let Some(snapshot) = self.module.import_scope_stack.pop() {
             let crate::runtime::ImportScopeSnapshot {

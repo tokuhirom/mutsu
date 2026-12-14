@@ -11,20 +11,36 @@ use crate::runtime::Interpreter;
 use crate::value::{Value, ValueView};
 
 impl Interpreter {
-    // Cost: O(a + s), a = alias keys ever bound in the process, s = slots of
-    // this chunk carrying one of them; O(1) for a program that never bound one.
+    // Cost: O(min(a, A) + s), a = alias keys ever bound in the process, A =
+    // alias keys this chunk's slots carry, s = slots carrying one of them;
+    // O(1) for a program that never bound one.
     pub(super) fn sync_block_exit_alias_targets(&mut self, code: &CompiledCode, block_end: usize) {
         if !crate::env::sigilless_meta_keys_possible() {
             return;
         }
         let mut slots: Vec<u32> = Vec::new();
-        crate::alias_key_log::for_each(|alias| {
-            debug_assert!(
-                crate::symbol::maybe_env_key(alias),
-                "a logged alias key has been an env key"
-            );
-            slots.extend_from_slice(code.alias_slots_of(alias));
-        });
+        // Walk the shorter side. The process-wide log grows with every alias
+        // any loaded code ever bound, so walking it alone made each block exit
+        // of every chunk scale with the whole program (#9170); this chunk's
+        // own alias keys are usually a handful. A key of the chunk that was
+        // never an env key is skipped by the latch, and one it lets through
+        // by a hash collision finds no env entry below and syncs nothing.
+        let (chunk_keys, groups) = code.alias_slot_groups();
+        if chunk_keys < crate::alias_key_log::len() {
+            for (alias, group) in groups {
+                if crate::symbol::maybe_env_key(alias) {
+                    slots.extend_from_slice(group);
+                }
+            }
+        } else {
+            crate::alias_key_log::for_each(|alias| {
+                debug_assert!(
+                    crate::symbol::maybe_env_key(alias),
+                    "a logged alias key has been an env key"
+                );
+                slots.extend_from_slice(code.alias_slots_of(alias));
+            });
+        }
         if slots.is_empty() {
             return;
         }
