@@ -1028,6 +1028,7 @@ impl Interpreter {
         // panic-recovery arm above via `finish_light_env` so a Rust panic
         // mid-body cannot leave the caller's env pointed at the callee's own
         // overlay.
+        let cached_return = self.light_cached_return_spec(cf, result.is_ok());
         self.finish_light_env(cf, caller_env);
         self.leave_routine_package(saved_package);
 
@@ -1039,6 +1040,7 @@ impl Interpreter {
             &ret_val,
             fail_bypass,
             explicit_origin,
+            cached_return,
         )?;
         match result {
             Ok(()) if fail_bypass => Ok(ret_val),

@@ -124,7 +124,7 @@ impl Interpreter {
     pub(super) fn finish_fast_return(
         &mut self,
         cf: &CompiledFunction,
-        (spec, memo): (&str, Option<Option<(Symbol, bool)>>),
+        (spec, memo, definite): (&str, Option<Option<(Symbol, bool)>>, Option<bool>),
         explicit_return: Option<(Value, crate::value::ReturnOrigin)>,
         ret_val: Value,
     ) -> Result<Value, RuntimeError> {
@@ -142,7 +142,7 @@ impl Interpreter {
         };
         loan_env!(
             self,
-            finalize_return_with_spec_memo(base_result, Some(spec), memo)
+            finalize_return_resolved(base_result, spec, memo, definite)
         )
     }
 }

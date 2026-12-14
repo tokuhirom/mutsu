@@ -331,7 +331,7 @@ pub(crate) struct TypeState {
     /// Signature, exception types, ...) are NOT here — their attributes live only
     /// in the stored map and are not collected — so the accessor fallback still
     /// reads them.
-    pub(crate) user_declared_classes: std::sync::Arc<std::collections::HashSet<String>>,
+    pub(crate) user_declared_classes: std::sync::Arc<rustc_hash::FxHashSet<String>>,
     /// Whether the program declared a subset under a name the core scalar
     /// type check answers by itself (`subset Int of Any where ...`): that
     /// check then must not short-cut past the subset's `where` (#19013).

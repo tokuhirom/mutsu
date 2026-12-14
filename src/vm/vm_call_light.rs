@@ -1432,6 +1432,7 @@ impl Interpreter {
         // panic-recovery arm above via `finish_light_env` so a Rust panic
         // mid-body cannot leave the caller's env pointed at the callee's own
         // overlay.
+        let cached_return = self.light_cached_return_spec(cf, result.is_ok());
         self.finish_light_env(cf, caller_env);
         if !sigilless_topic_finals.is_empty() {
             self.write_back_light_sigilless_topics(
@@ -1464,6 +1465,7 @@ impl Interpreter {
             &ret_val,
             fail_bypass,
             explicit_origin,
+            cached_return,
         )?;
 
         // ADR-20111: the body returned a parameter bare under an owed site;
@@ -1502,7 +1504,23 @@ impl Interpreter {
         ret_val: &Value,
         fail_bypass: bool,
         explicit_origin: crate::value::ReturnOrigin,
+        cached: Option<super::vm_call_light_cached_return::CachedReturnSpec>,
     ) -> Result<Option<Value>, RuntimeError> {
+        // A capture-free return type the tag check cannot classify was
+        // resolved before the env was restored (ADR-21102 §2.5).
+        // A `fail` hands its Failure back unchecked, as on the full path.
+        if let Some((spec, memo, definite)) = cached {
+            if fail_bypass {
+                return Ok(None);
+            }
+            return self.light_finish_cached_return(
+                cf,
+                (&spec, memo, definite),
+                explicit_return,
+                ret_val,
+                explicit_origin,
+            );
+        }
         // A definite constant return spec (`--> Nil`, `--> True`, `--> 42`,
         // #9074) is not a type check: mirror `finalize_return_with_spec`'s
         // definite arm. A `fail` bypasses it; a bare `return` and a natural
