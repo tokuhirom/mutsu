@@ -1103,7 +1103,10 @@ impl Compiler {
                     },
                 )));
             }
-            Stmt::Expr(expr) if let Some(symbols) = Self::static_require_import(expr) => {
+            Stmt::Expr(expr)
+                if !Self::require_has_set(expr)
+                    && let Some(symbols) = Self::static_require_import(expr) =>
+            {
                 self.compile_block_require(expr, &symbols);
             }
             Stmt::Expr(expr) => {

@@ -1712,7 +1712,9 @@ impl Compiler {
             Expr::Try { body, .. } if self.emit_block_placeholder_die(body) => {}
             Expr::Try { body, catch } => {
                 let top = self.enter_inner_block_if(true);
-                self.compile_try(body, catch);
+                if !self.compile_try_statement_require(body, catch) {
+                    self.compile_try(body, catch);
+                }
                 self.routine_top_stmt = top;
             }
             Expr::DoBlock {
