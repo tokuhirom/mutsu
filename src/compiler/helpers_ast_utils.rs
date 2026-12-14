@@ -564,6 +564,14 @@ impl Compiler {
         })
     }
 
+    /// Whether `stmts` declare a named `sub` at their top level.
+    // Cost: O(n), n = the statements.
+    pub(crate) fn stmts_declare_named_routines(stmts: &[Stmt]) -> bool {
+        stmts
+            .iter()
+            .any(|s| matches!(s, Stmt::SubDecl { name, .. } if !name.is_empty()))
+    }
+
     /// Position of a top-level `unit module`/`unit package` declaration in
     /// `stmts`, plus the constant-pool index of its qualified name. Used to
     /// emit the runtime package switch ahead of the sub-hoist pass, and to
