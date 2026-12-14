@@ -237,7 +237,7 @@ impl Interpreter {
             .unwrap_or(tc);
         tc.strip_prefix("array[")
             .and_then(|rest| rest.strip_suffix(']'))
-            .is_some_and(|elem| crate::native_types::is_core_native_type_name(elem))
+            .is_some_and(crate::native_types::is_core_native_type_name)
     }
 
     /// Whether `def` cannot bind `positionals` positional arguments (and no

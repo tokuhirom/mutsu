@@ -154,7 +154,9 @@ impl Interpreter {
             || data.env.get(crate::meta_ns::CORE_ROUTINE_KEY).is_some()
             || data.env.get("__mutsu_routine_name").is_some()
             || Self::sub_multi_method_dispatcher_name(&data).is_some()
-            || self.wrap_chain_of(&data).is_some_and(|chain| !chain.is_empty())
+            || self
+                .wrap_chain_of(&data)
+                .is_some_and(|chain| !chain.is_empty())
         {
             return false;
         }
