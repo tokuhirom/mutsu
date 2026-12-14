@@ -60,52 +60,14 @@ impl Interpreter {
             ValueView::Package(name) => (name, None, None),
             _ => unreachable!("a method-call plan is only looked up for a class receiver"),
         };
-        // The one per-instance input of the gate (see the module docs), and
-        // a private method's per-call permission check: a caller the private
-        // dispatch arm would refuse takes the whole path, as it did unplanned.
-        if attrs_cell
-            .as_ref()
-            .is_some_and(|cell| CallAttrs::Cell(cell).has_alias_meta())
-            || (plan.private && !self.can_fast_dispatch_private_method_vm(plan.owner.as_str()))
-        {
-            return PlanReplay::Declined(target, args);
-        }
-        // The per-call half of the gate for a container parameter: an
-        // argument this replay cannot bind on the fast binder (a source the
-        // promotion cannot serve) takes the dispatch tail, as the first call
-        // with that shape did.
-        let def = &*plan.def;
-        let cc = def
-            .compiled_code
-            .as_ref()
-            .expect("a planned method is compiled");
         let mut args = args;
-        if plan.container_params {
-            if !self.method_container_args_light(def, cc, &args) {
-                return PlanReplay::Declined(target, args);
-            }
-            // While the caller's frame is still current, as the tail does.
-            self.promote_method_container_args(def, &mut args);
-        }
-        // An explicit `*%h`'s leftover arguments, checked per call like the
-        // container parameters above; promoted below, once the deferral
-        // frame has recorded the arguments as they arrived.
-        if plan.named_slurpy && !self.method_named_slurpy_args_light(def, &args) {
+        if !self.method_call_plan_admits(plan, attrs_cell.as_ref(), &mut args) {
             return PlanReplay::Declined(target, args);
         }
-        // A method kernel answers a closed-arithmetic slot body without a
-        // frame; a bail leaves everything as it was for the frame below.
-        if let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref())
-            && plan.lean
-            && self.slot_frame_entry_ok(&plan.slot_atomic_names)
-            && self.lean_args_ok(def, &args)
-            && let Some(value) = self.try_method_kernel(kernel, body, &target, &args)
-        {
-            self.discard_pending_call_arg_sources();
-            self.pending_skip_constraint_recheck = false;
-            self.coherence.pending_rw_writeback_sources.clear();
+        if let Some(value) = self.try_planned_method_kernel(plan, &target, &args) {
             return PlanReplay::Done(Ok(value));
         }
+        let def = &*plan.def;
         self.dispatch.method_dispatch_pure = false;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "user");
         let armed = site.is_some_and(|(code, target_name)| {
@@ -133,6 +95,115 @@ impl Interpreter {
         if plan.named_slurpy {
             self.promote_method_named_slurpy_args(def, &mut args);
         }
+        let method_result = self.run_planned_method_frame(
+            class_sym,
+            method_sym,
+            plan,
+            attrs_cell.as_ref(),
+            args,
+            target,
+        );
+        if pushed_dispatch {
+            self.pop_method_dispatch();
+        }
+        self.pop_method_samewith_context();
+        self.disarm_raw_invocant_arrival(armed);
+        let result = self.finish_compiled_method_mut_call(
+            class_sym,
+            target_id,
+            attrs_cell.as_ref(),
+            def,
+            method_result,
+        );
+        if let Err(e) = &result
+            && Self::is_method_not_found_error(e)
+        {
+            crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "notfound");
+        }
+        PlanReplay::Done(result)
+    }
+
+    /// The per-call half of a plan's gate (shared by every replay): `false`
+    /// when this call must take its caller's full path. Promotes container
+    /// arguments while the caller's frame is still current, as the dispatch
+    /// tail does.
+    // Cost: O(a), a = arguments.
+    pub(crate) fn method_call_plan_admits(
+        &mut self,
+        plan: &MethodCallPlan,
+        attrs_cell: Option<&crate::gc::Gc<crate::value::InstanceAttrs>>,
+        args: &mut [Value],
+    ) -> bool {
+        // The one per-instance input of the gate (see the module docs), and
+        // a private method's per-call permission check: a caller the private
+        // dispatch arm would refuse takes the whole path, as it did unplanned.
+        if attrs_cell.is_some_and(|cell| CallAttrs::Cell(cell).has_alias_meta())
+            || (plan.private && !self.can_fast_dispatch_private_method_vm(plan.owner.as_str()))
+        {
+            return false;
+        }
+        // The per-call half of the gate for a container parameter: an
+        // argument this replay cannot bind on the fast binder (a source the
+        // promotion cannot serve) takes the dispatch tail, as the first call
+        // with that shape did.
+        let def = &*plan.def;
+        if plan.container_params {
+            let Some(cc) = def.compiled_code.as_ref() else {
+                return false;
+            };
+            if !self.method_container_args_light(def, cc, args) {
+                return false;
+            }
+            self.promote_method_container_args(def, args);
+        }
+        // An explicit `*%h`'s leftover arguments, checked per call like the
+        // container parameters above; promoted once the deferral frame has
+        // recorded the arguments as they arrived.
+        !plan.named_slurpy || self.method_named_slurpy_args_light(def, args)
+    }
+
+    /// A method kernel answers a closed-arithmetic slot body without a
+    /// frame; `None` (a bail) leaves everything as it was for the frame.
+    // Cost: O(1) beyond the kernel.
+    pub(crate) fn try_planned_method_kernel(
+        &mut self,
+        plan: &MethodCallPlan,
+        target: &Value,
+        args: &[Value],
+    ) -> Option<Value> {
+        let (Some(kernel), Some(body)) = (&plan.kernel, plan.slot_body.as_deref()) else {
+            return None;
+        };
+        if !(plan.lean
+            && self.slot_frame_entry_ok(&plan.slot_atomic_names)
+            && self.lean_args_ok(&plan.def, args))
+        {
+            return None;
+        }
+        let value = self.try_method_kernel(kernel, body, target, args)?;
+        self.discard_pending_call_arg_sources();
+        self.pending_skip_constraint_recheck = false;
+        self.coherence.pending_rw_writeback_sources.clear();
+        Some(value)
+    }
+
+    /// Enter the frame `plan` decided (slot, lean or fast binder) for one
+    /// call whose deferral frame is already in place, and run the body.
+    // Cost: O(1) beyond the method body and its binding.
+    pub(crate) fn run_planned_method_frame(
+        &mut self,
+        class_sym: Symbol,
+        method_sym: Symbol,
+        plan: &MethodCallPlan,
+        attrs_cell: Option<&crate::gc::Gc<crate::value::InstanceAttrs>>,
+        args: Vec<Value>,
+        target: Value,
+    ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
+        let owner = plan.owner;
+        let def = &*plan.def;
+        let Some(cc) = def.compiled_code.as_ref() else {
+            return Err(RuntimeError::new("a planned method has no compiled code"));
+        };
         // `arm_multi_method_winner_trust` for a non-multi winner, and
         // `call_compiled_method_in_unit`'s entry, which clears the rw
         // writeback list this call's site drains.
@@ -140,10 +211,10 @@ impl Interpreter {
         self.coherence.pending_rw_writeback_sources.clear();
         let empty_fns = CompiledFns::default();
         let fns_ref = def.compiled_fns.as_deref().unwrap_or(&empty_fns);
-        let method_result = if plan.lean && self.lean_args_ok(def, &args) {
+        if plan.lean && self.lean_args_ok(def, &args) {
             // The fast binder's attribute-default registration, for the
             // frames below (`vm_method_attr_defaults`).
-            if let Some(cell) = &attrs_cell {
+            if let Some(cell) = attrs_cell {
                 self.register_method_attr_var_defaults(
                     owner.as_str(),
                     class_sym.as_str(),
@@ -183,25 +254,7 @@ impl Interpreter {
                     facts: plan.facts,
                 },
             )
-        };
-        if pushed_dispatch {
-            self.pop_method_dispatch();
         }
-        self.pop_method_samewith_context();
-        self.disarm_raw_invocant_arrival(armed);
-        let result = self.finish_compiled_method_mut_call(
-            class_sym,
-            target_id,
-            attrs_cell.as_ref(),
-            def,
-            method_result,
-        );
-        if let Err(e) = &result
-            && Self::is_method_not_found_error(e)
-        {
-            crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "notfound");
-        }
-        PlanReplay::Done(result)
     }
 }
 
