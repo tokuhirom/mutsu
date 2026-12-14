@@ -467,6 +467,10 @@ fn collect_atom_calls(atom: &RegexAtom, pkg: Symbol, out: &mut DirectCalls) -> b
             if spec.lookup_name == "::" || !spec.arg_exprs.is_empty() {
                 return false;
             }
+            // `<!>` never matches and calls no rule.
+            if spec.lookup_name == "!" {
+                return true;
+            }
             // Anything that is not a plain (possibly qualified) rule name is a
             // form this walk does not model — `<$rx>` interpolates a regex whose
             // own calls are not visible here, and a character-class spec that

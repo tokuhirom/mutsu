@@ -189,6 +189,7 @@ impl Interpreter {
         // `?CLASS` and `?ROLE` are the creator's whichever method runs it
         // later (ADR-14843).
         let fixtures = self.capture_fixtures();
+        let slot_param_defs = std::sync::Arc::as_ptr(&spec.signature.param_defs);
         let mut param_defs = self
             .canonical_closure_param_types(&spec.signature.param_defs)
             .map(std::sync::Arc::new)
@@ -205,7 +206,16 @@ impl Interpreter {
                 std::sync::Arc::make_mut(&mut param_defs)[index].type_constraint = Some(key);
             }
         }
-        Value::sub_value(crate::gc::Gc::new(crate::value::SubData {
+        // The slot's shared parameter-name memo applies while the closure
+        // keeps the slot's own signature (a canonicalized or value-constrained
+        // `param_defs` is a fresh `Arc` and builds its own, #11482).
+        let shared_param_syms = std::ptr::eq(std::sync::Arc::as_ptr(&param_defs), slot_param_defs)
+            .then_some(spec.signature.param_syms);
+        let param_name_syms_cache = std::sync::OnceLock::new();
+        if let Some(syms) = shared_param_syms.as_ref().and_then(|shared| shared.get()) {
+            let _ = param_name_syms_cache.set(syms.clone());
+        }
+        let sub = crate::gc::Gc::new(crate::value::SubData {
             fixtures,
             package: self.lexical_closure_package_sym(),
             name: spec.name,
@@ -245,13 +255,19 @@ impl Interpreter {
                 .map(|unit| unit.resolve())
                 .or_else(|| self.executing_source_file()),
             captured_fatal_mode: self.module.lexical_fatal_mode,
-            param_name_syms_cache: std::sync::OnceLock::new(),
+            param_name_syms_cache,
             source_file_sym_cache: std::sync::OnceLock::new(),
             _state_scope_guard: state_scope_guard,
             captured_readonly,
             routine_cell: spec.routine_cell.unwrap_or_default(),
             routine_ctx: self.routine_context_handle(),
-        }))
+        });
+        if let Some(shared) = shared_param_syms
+            && shared.get().is_none()
+        {
+            let _ = shared.set(sub.param_name_syms().clone());
+        }
+        Value::sub_value(sub)
     }
 
     /// A bare block is not a routine boundary: its `$/` and `$!` belong to

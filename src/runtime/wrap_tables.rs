@@ -186,8 +186,12 @@ impl Interpreter {
         });
         let result = cell.edit_wrappers(f);
         // The name-keyed call caches bypass the chain: the next call
-        // re-resolves.
-        self.invalidate_fn_resolution();
+        // re-resolves. A chain edit moves no registry key, so the base-name
+        // key index stays (as for a wrap another thread made,
+        // `sync_world_wraps`): NativeCall binds each `is native` routine's
+        // `$!do`, and dropping the index there made the next lookup rescan
+        // every routine, once per native routine (#18003).
+        self.invalidate_fn_resolution_changing_keys(std::iter::empty());
         result
     }
 

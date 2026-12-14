@@ -87,7 +87,75 @@ struct CodeMetadata {
     /// ([`crate::unit_source_text::encoded_parsed_unit`]), from which a hit
     /// builds `$*CU` without parsing the source (#17558 plan B.5). A damaged
     /// one fails to decode, and `$*CU` falls back to the source conversion.
+    #[serde(with = "opt_byte_buf")]
     cu_tree: Option<Vec<u8>>,
+}
+
+/// An `Option<Vec<u8>>` written as one byte string instead of a sequence of
+/// `u8`s. The encoding is the same in bincode (a length, then the bytes), but
+/// serde's default `Vec<u8>` visitor decodes it one element at a time, which
+/// cost ~1.3M instructions per `use Test` for the `$*CU` tree (#11756).
+mod opt_byte_buf {
+    use serde::de::{Deserializer, Error, Visitor};
+    use serde::ser::Serializer;
+    use std::fmt;
+
+    // Cost: O(n), n = bytes.
+    pub(super) fn serialize<S: Serializer>(v: &Option<Vec<u8>>, s: S) -> Result<S::Ok, S::Error> {
+        match v {
+            Some(bytes) => s.serialize_some(&Bytes(bytes)),
+            None => s.serialize_none(),
+        }
+    }
+
+    struct Bytes<'a>(&'a [u8]);
+    impl serde::Serialize for Bytes<'_> {
+        // Cost: O(n), n = bytes.
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            s.serialize_bytes(self.0)
+        }
+    }
+
+    struct BufVisitor;
+    impl<'de> Visitor<'de> for BufVisitor {
+        type Value = Vec<u8>;
+        // Cost: O(1).
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a byte string")
+        }
+        // Cost: O(n), n = bytes.
+        fn visit_bytes<E: Error>(self, v: &[u8]) -> Result<Vec<u8>, E> {
+            Ok(v.to_vec())
+        }
+        // Cost: O(1).
+        fn visit_byte_buf<E: Error>(self, v: Vec<u8>) -> Result<Vec<u8>, E> {
+            Ok(v)
+        }
+    }
+
+    struct OptVisitor;
+    impl<'de> Visitor<'de> for OptVisitor {
+        type Value = Option<Vec<u8>>;
+        // Cost: O(1).
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("an optional byte string")
+        }
+        // Cost: O(1).
+        fn visit_none<E: Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        // Cost: O(n), n = bytes.
+        fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+            d.deserialize_byte_buf(BufVisitor).map(Some)
+        }
+    }
+
+    // Cost: O(n), n = bytes.
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<Vec<u8>>, D::Error> {
+        d.deserialize_option(OptVisitor)
+    }
 }
 
 /// A cached module entry, not yet decoded beyond its metadata.

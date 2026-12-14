@@ -1679,17 +1679,26 @@ impl Interpreter {
             // Nothing is readonly yet: skip the sigil-strip + `Symbol::intern` of
             // the bare name (this runs on every declaration).
             if !self.no_readonly_vars() {
-                let bare = name.trim_start_matches(['$', '@', '%', '&']);
-                // A scalar local is already stored sigil-less, so the strip is a
-                // no-op and the slot's pre-interned symbol IS the bare name's
-                // (equal strings intern to equal symbols) — the common case, and
-                // the one that runs per declaration (#7736).
-                match code.locals_sym.get(idx).copied() {
-                    Some(sym) if bare.len() == name.len() => self.unmark_readonly_sym(sym),
-                    _ => self.unmark_readonly(bare),
-                }
+                let sym = code.locals_sym.get(idx).copied();
                 if name.starts_with('&') {
-                    self.unmark_readonly(name);
+                    // A code variable is marked under its exact `&name` key,
+                    // never under the bare name (#18414): the bare key is a
+                    // same-named `$name`'s, whose readonly mark (a parameter
+                    // `$c`) a `my &c` declaration must leave alone.
+                    match sym {
+                        Some(sym) => self.unmark_readonly_sym(sym),
+                        None => self.unmark_readonly(name),
+                    }
+                } else {
+                    let bare = name.trim_start_matches(['$', '@', '%']);
+                    // A scalar local is already stored sigil-less, so the strip
+                    // is a no-op and the slot's pre-interned symbol IS the bare
+                    // name's (equal strings intern to equal symbols) — the
+                    // common case, and the one that runs per declaration (#7736).
+                    match sym {
+                        Some(sym) if bare.len() == name.len() => self.unmark_readonly_sym(sym),
+                        _ => self.unmark_readonly(bare),
+                    }
                 }
             }
             // A self-recursive closure declaration (`my $f = -> $n { $f($n-1) }`)
@@ -4099,6 +4108,22 @@ impl Interpreter {
                 let sym = code.locals_sym.get(idx).copied();
                 self.set_env_plain_lexical(name, sym, val.clone());
             }
+        } else if is_vardecl
+            && !is_bind
+            && !is_rebind
+            && !is_constant
+            && (code.is_routine || code.declared_in_routine)
+            && crate::env_key_names::is_plain_code_lexical_name(name)
+        {
+            // A routine's own `my &c = ...` declaration: a fresh binding of a
+            // plain code lexical, which no alias branch of the full mirror can
+            // apply to (no package qualifier, no twigil, no operator category,
+            // and the routine's own binding is never the compunit's, #19887).
+            // The one-Symbol insert a plain scalar declaration takes, instead
+            // of the by-name writer's intern and alias probes (~3k Ir per
+            // declaration in a closure-bearing light frame, #20479).
+            let sym = code.locals_sym.get(idx).copied();
+            self.set_env_plain_lexical(name, sym, val.clone());
         } else if skip_env_write && code.is_plain_container_local(idx) {
             // A plain `@`/`%` lexical is slot-authoritative on the same terms
             // as a plain scalar (ADR-0039 §4.2's third bullet): its readers

@@ -241,7 +241,7 @@ impl Interpreter {
         if code.needs_env_sync.get(idx).copied().unwrap_or(true)
             || code.dup_named_locals.get(idx).copied().unwrap_or(true)
             || code.needs_reflective_capture
-            || !code.stmt_pool.is_empty()
+            || code.stmt_pool_runs_by_name()
             || !code.our_locals.is_empty()
             || !code.state_locals.is_empty()
         {

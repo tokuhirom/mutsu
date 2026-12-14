@@ -8,14 +8,22 @@ plan 3;
 # native calls, so a thread inside a 240 ms `usleep` delays the process end
 # until the call returns. This pins mutsu's guarantee (ADR-12814, guarantee 2:
 # state the program cannot see stays sound), not a Raku-level behavior.
+#
+# The main thread waits for the worker to report that it is about to enter
+# the long call instead of sleeping a fixed time from `start`: on a starved
+# CPU (the nightly JIT-stress run, `prove -j4`) the worker could still be
+# spinning up after 100 ms, so `exit` found no call in flight (#21347).
 
 my $script = q:to/RAKU/;
     use NativeCall;
     sub usleep(uint32 --> int32) is native { * }
+    my $warm = Promise.new;
     start {
         usleep(1);               # warm the binding up
+        $warm.keep;
         usleep(240_000);         # still running when the main thread exits
     }
+    await $warm;
     sleep 0.1;
     say now.Rat;
     $*OUT.flush;

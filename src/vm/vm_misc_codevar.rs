@@ -547,6 +547,10 @@ impl Interpreter {
                     return;
                 }
             }
+            // `&::($name)` is a by-name read of the function table: a routine
+            // a cached unit deferred (ADR-21203) registers first, as a
+            // literal `&name` does (ProcStats' `&::('extract-' ~ ...)`).
+            self.materialize_pending_for_indirect(&format!("&{name}"));
             let mut val = loan_env!(self, resolve_code_var(&name));
             // An indirect name is also looked up in the package (`OUR::`), as
             // `::("x")` does in raku: an `our sub` whose declaring scope (an

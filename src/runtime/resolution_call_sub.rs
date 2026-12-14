@@ -915,11 +915,11 @@ impl Interpreter {
             // terminal through the normal wrap-dispatch frame.
             let token_terminal = data
                 .env
-                .get("__mutsu_token_method_wrapper_package")
+                .get_sym(crate::sym!("__mutsu_token_method_wrapper_package"))
                 .and_then(|pkg| pkg.as_str())
                 .zip(
                     data.env
-                        .get("__mutsu_token_method_wrapper_name")
+                        .get_sym(crate::sym!("__mutsu_token_method_wrapper_name"))
                         .and_then(|name| name.as_str()),
                 )
                 .map(|(pkg, name)| (pkg.to_string(), name.to_string()));
@@ -927,13 +927,13 @@ impl Interpreter {
                 // A wrapped `.parse` start rule: re-run the whole parse.
                 if let Some(method) = data
                     .env
-                    .get("__mutsu_token_method_wrapper_parse_method")
+                    .get_sym(crate::sym!("__mutsu_token_method_wrapper_parse_method"))
                     .and_then(|m| m.as_str())
                     .and_then(super::GrammarParse::of)
                 {
                     let (parse_args, cp_position): (Vec<Value>, Option<(usize, bool)>) = match data
                         .env
-                        .get("__mutsu_token_method_wrapper_parse_args")
+                        .get_sym(crate::sym!("__mutsu_token_method_wrapper_parse_args"))
                         .map(Value::view)
                     {
                         Some(ValueView::Array(items, _)) => {
@@ -1056,21 +1056,21 @@ impl Interpreter {
             // same-named declaration of the program.
             if let Some(ValueView::Str(core_name)) = data
                 .env
-                .get(crate::meta_ns::CORE_ROUTINE_KEY)
+                .get_sym(crate::sym!(crate::meta_ns::CORE_ROUTINE_KEY))
                 .map(Value::view)
             {
                 return self.call_core_routine(&core_name, call_args);
             }
             // Routine wrapper from .assuming() on a multi-dispatch sub
             if let Some(ValueView::Str(routine_name)) =
-                data.env.get("__mutsu_routine_name").map(Value::view)
+                data.env.get_sym(crate::sym!("__mutsu_routine_name")).map(Value::view)
             {
                 return self.call_function(&routine_name, call_args);
             }
             // Multi-dispatch dispatcher: captured multi candidates from resolve_code_var
             if let Some(candidates) = Self::captured_dispatch_candidates(&data) {
                 let func_for_family = func.clone();
-                let family_name = match data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
+                let family_name = match data.env.get_sym(crate::sym!("__mutsu_multi_dispatch_name")).map(Value::view)
                 {
                     Some(ValueView::Str(n)) => Some(n.to_string()),
                     _ => None,
@@ -1088,7 +1088,7 @@ impl Interpreter {
                 // dispatcher again.
                 if !Self::captured_candidate_wrapped(&candidates)
                     && let Some(ValueView::Str(name)) =
-                        data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
+                        data.env.get_sym(crate::sym!("__mutsu_multi_dispatch_name")).map(Value::view)
                 {
                     let exactly_live = self.captured_candidates_are_live_memo(&name, &candidates);
                     // The family grew since the capture (#15925); not again
@@ -1131,7 +1131,7 @@ impl Interpreter {
                         .get(&format!("&{}", name.as_str()))
                         .is_some_and(|bound| {
                             matches!(bound.view(), ValueView::Sub(d)
-                                if !d.env.contains_key("__mutsu_multi_dispatch_candidates")
+                                if !d.env.contains_key_sym(crate::sym!("__mutsu_multi_dispatch_candidates"))
                                     && !candidates.iter().any(|c| matches!(c.view(),
                                         ValueView::Sub(cd) if cd.id == d.id)))
                         });
@@ -1239,8 +1239,8 @@ impl Interpreter {
                 };
             }
             if let (Some(left), Some(right)) = (
-                data.env.get("__mutsu_compose_left").cloned(),
-                data.env.get("__mutsu_compose_right").cloned(),
+                data.env.get_sym(crate::sym!("__mutsu_compose_left")).cloned(),
+                data.env.get_sym(crate::sym!("__mutsu_compose_right")).cloned(),
             ) {
                 let right_result = self.call_sub_value(right, call_args)?;
                 // ADR-0058: `composed_result_to_args` spreads a `Seq` result
