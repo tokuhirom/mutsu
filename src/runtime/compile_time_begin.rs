@@ -1366,6 +1366,19 @@ impl Interpreter {
             } else {
                 value
             };
+            // A package body's scalar stays a copy (see `package_copies`),
+            // but the replay binds the variable to what is left here: a bare
+            // value would make the body's `$p = 3` an assignment through a
+            // binding to a value or type object, which dies. It gets a
+            // writable container of its own holding the value (#20022).
+            let value = if !name.starts_with(['@', '%', '&'])
+                && package_copies.contains(&name)
+                && !value.is_container_ref()
+            {
+                value.into_container_ref()
+            } else {
+                value
+            };
             // A bare `BEGIN my $x = EXPR` declares `$x` with the value `EXPR`
             // gave (ADR-18342 D5); every other variable keeps its pad
             // container, which the unit binds.
