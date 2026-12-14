@@ -24,18 +24,18 @@
   ],
   "file_parity": 99.7,
   "generated": "2026-12-14",
-  "generated_at": "2026-12-14T09:46:51Z",
+  "generated_at": "2026-12-14T12:35:45Z",
   "graded_distributions": 1349,
-  "green_distributions": 1339,
-  "mutsu_assertions": 198764,
-  "parity_files": 5095,
+  "green_distributions": 1340,
+  "mutsu_assertions": 198766,
+  "parity_files": 5097,
   "schema": 1,
   "status": {
     "blocked_dep": 3,
     "blocked_load": 14,
-    "green": 1342,
+    "green": 1343,
     "no_baseline": 332,
-    "partial": 9,
+    "partial": 8,
     "red": 6
   },
   "status_table": [
@@ -49,7 +49,7 @@
     ],
     [
       "green",
-      1339
+      1340
     ],
     [
       "no_baseline",
@@ -57,7 +57,7 @@
     ],
     [
       "partial",
-      9
+      8
     ],
     [
       "red",

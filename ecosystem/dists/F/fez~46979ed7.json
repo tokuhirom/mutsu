@@ -9,23 +9,22 @@
   "dist": "fez",
   "files": [
     {
-      "cmp": "partial",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Fez::CLI module can be use-d ok",
-        "nok": 1,
-        "ok": 22,
+        "nok": 0,
+        "ok": 23,
         "plan": 23,
-        "secs": 1.02,
+        "secs": 1.07,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       },
       "path": "t/00-use.t",
       "raku": {
         "nok": 0,
         "ok": 23,
         "plan": 23,
-        "secs": 2.36,
+        "secs": 2.03,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -47,30 +46,29 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 1.17,
+        "secs": 0.99,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Undeclared routine:",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.04,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.61,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/02-checkbuild.t",
       "raku": {
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 1.7,
+        "secs": 1.76,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -82,7 +80,7 @@
         "nok": 0,
         "ok": 27,
         "plan": 27,
-        "secs": 0.15,
+        "secs": 0.14,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -92,7 +90,7 @@
         "nok": 0,
         "ok": 27,
         "plan": 27,
-        "secs": 2.6,
+        "secs": 2.78,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -125,10 +123,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-13",
+    "date": "2026-12-14",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "373ebef0",
+    "mutsu_commit": "63bd8c49",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -139,13 +137,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/F/EZ/FEZ/8718f3d6fd2ed206c4e6b465034d447e687880db.tar.gz"
   },
-  "status": "partial",
+  "status": "green",
   "totals": {
     "baseline_assertions": 52,
     "baseline_files": 4,
-    "mutsu_assertions": 50,
-    "parity_files": 2,
-    "regressed_files": 2
+    "mutsu_assertions": 52,
+    "parity_files": 4,
+    "regressed_files": 0
   },
   "version": "100.0.2"
 }

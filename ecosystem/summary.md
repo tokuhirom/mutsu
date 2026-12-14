@@ -7,8 +7,8 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.3%** (1339/1349) |
-| file parity | 99.7% (5095/5110) |
+| **dist parity** (published headline) | **99.3%** (1340/1349) |
+| file parity | 99.7% (5097/5110) |
 | assertion parity | 100.0% |
 | accepted divergences (out of the KPI, ADR-0130) | 11 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 15 |
@@ -17,9 +17,9 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 |---|---|
 | `blocked_dep` | 3 |
 | `blocked_load` | 7 |
-| `green` | 1339 |
+| `green` | 1340 |
 | `no_baseline` | 332 |
-| `partial` | 9 |
+| `partial` | 8 |
 | `red` | 1 |
 | out of scope (`exclude.txt`, any status) | 15 |
 
@@ -29,8 +29,7 @@ Distributions measured at the same version in the ledger commit this
 rollup replaces that got a worse status, or a baseline file that
 lost parity (a file rakudo now fails is not counted).
 
-- `Hash::Util` 0.0.5: green → partial (4 files lost parity: `t/lock_hash.t`, `t/lock_hash_recurse.t`, `t/lock_keys.t`, …)
-- `Jupyter::Kernel` 1.0.5: green → partial (1 file lost parity: `t/05-autocomplete.rakutest`)
+_None._
 
 ## Distributions
 
@@ -534,7 +533,7 @@ lost parity (a file rakudo now fails is not counted).
 | `FDF` | 0.0.4 | no_baseline | — |
 | `FeiShuBot` | 0.0.1 | no_baseline | — |
 | `FEN::Grammar` | 0.0.7 | green | 4/4 |
-| `fez` | 100.0.2 | partial | 2/4 |
+| `fez` | 100.0.2 | green | 4/4 |
 | `FFmpegProgressBar` | 0.0.12 | no_baseline | — |
 | `FHIR` | 0.0.1 | no_baseline | — |
 | `File-Path-Copy` | 0.1.18 | green | 1/1 |
