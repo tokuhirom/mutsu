@@ -50,9 +50,9 @@
 //! `arith::sqrt_numeric`, and `~` through `str_prim::concat`
 //! (`vm_method_kernel_value`).
 
+use super::vm_method_kernel_value::NumCmp;
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
-use super::vm_method_kernel_value::NumCmp;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 
 /// Consecutive bails after which a kernel stops being tried.

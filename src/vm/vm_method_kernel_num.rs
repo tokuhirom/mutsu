@@ -48,9 +48,9 @@ pub(super) fn numeric_ops(ops: &[KOp]) -> bool {
                 | KOp::Sqrt
         )
     }) && matches!(
-            ops.last(),
-            Some(KOp::Add | KOp::Sub | KOp::Mul | KOp::PowConst(_) | KOp::Sqrt)
-        )
+        ops.last(),
+        Some(KOp::Add | KOp::Sub | KOp::Mul | KOp::PowConst(_) | KOp::Sqrt)
+    )
 }
 
 impl Interpreter {

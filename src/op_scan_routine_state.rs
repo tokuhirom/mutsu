@@ -69,7 +69,9 @@ impl CompiledCode {
     /// "0"`) is only a value, and the constant-pool scan does not apply.
     // Cost: O(ops + locals).
     fn reads_no_names(&self) -> bool {
-        self.locals.iter().all(|name| !names_routine_state(name.as_str()))
+        self.locals
+            .iter()
+            .all(|name| !names_routine_state(name.as_str()))
             && self.ops.iter().all(|op| match op {
                 OpCode::LoadConst(_)
                 | OpCode::LoadNil
