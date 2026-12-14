@@ -10,8 +10,56 @@
 //! after its own type.
 
 use super::*;
+use std::rc::Rc;
+
+thread_local! {
+    /// [`Interpreter::late_walk_owner_syms`] of a plain built-in value, by
+    /// its catalog type: the list only depends on the catalog then.
+    static BUILTIN_OWNERS: std::cell::RefCell<HashMap<&'static str, Rc<[Symbol]>>> =
+        std::cell::RefCell::new(HashMap::new());
+}
 
 impl Interpreter {
+    /// [`Self::late_walk_owners`] as symbols. A plain built-in value (an
+    /// `Array`, a `Str`, ...) whose type no user declaration touches has the
+    /// catalog's list, computed once per type: an `MRO_EARLY` call such as
+    /// `@x.tail(*-1)` walked the MRO and its roles afresh on every call.
+    // Cost: O(1) amortized for a plain built-in value; otherwise as
+    // `late_walk_owners` plus one intern per owner.
+    pub(crate) fn late_walk_owner_syms(&mut self, target: &Value) -> Rc<[Symbol]> {
+        let plain = !matches!(
+            target.view(),
+            ValueView::Package(_)
+                | ValueView::Instance { .. }
+                | ValueView::Mixin(..)
+                | ValueView::Enum { .. }
+                | ValueView::Bool(_)
+                | ValueView::RakuAst(_)
+                | ValueView::CustomType(_)
+                | ValueView::CustomTypeInstance(_)
+        );
+        let key = plain
+            .then(|| self.dispatch_owner_name(target))
+            .filter(|owner| {
+                !self.registry().classes.contains_key(owner)
+                    && self.registry().hidden_classes.is_empty()
+            });
+        if let Some(owner) = key
+            && let Some(hit) = BUILTIN_OWNERS.with(|m| m.borrow().get(owner).cloned())
+        {
+            return hit;
+        }
+        let owners: Rc<[Symbol]> = self
+            .late_walk_owners(target)
+            .iter()
+            .map(|name| Symbol::intern(name))
+            .collect();
+        if let Some(owner) = key {
+            BUILTIN_OWNERS.with(|m| m.borrow_mut().insert(owner, owners.clone()));
+        }
+        owners
+    }
+
     /// The owners of a late-row walk for `target`, most specific first.
     // Cost: O(m * r), m = MRO length, r = roles a catalog class composes (one
     // catalog hash probe per class).

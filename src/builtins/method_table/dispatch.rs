@@ -818,6 +818,19 @@ pub(crate) fn invoke_mro_late(
     walk_mro(interp, &owners, Symbol::intern(method), args, target, true)
 }
 
+/// [`invoke_mro_late`] for a caller that holds the owners and the method as
+/// symbols already (`Interpreter::late_walk_owner_syms`).
+// Cost: as [`invoke_mro`], without interning.
+pub(crate) fn invoke_mro_late_syms(
+    interp: &mut Interpreter,
+    owners: &[Symbol],
+    method: Symbol,
+    args: &[Value],
+    target: &Value,
+) -> Option<Result<Value, RuntimeError>> {
+    walk_mro(interp, owners, method, args, target, true)
+}
+
 // Cost: as [`invoke_mro`].
 fn walk_mro(
     interp: &mut Interpreter,
