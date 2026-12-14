@@ -152,6 +152,11 @@ pub(crate) fn type_object_row(
 }
 
 fn package(name: &str) -> Option<Result<Value, RuntimeError>> {
+    // A package-scoped enum is named by its declared name inside a
+    // parameterized type's name; the type object is the enum's own.
+    if let Some(key) = crate::value::unique_enum_key_for_declared_name(name) {
+        return Some(Ok(Value::package(Symbol::intern(&key))));
+    }
     Some(Ok(Value::package(Symbol::intern(name))))
 }
 

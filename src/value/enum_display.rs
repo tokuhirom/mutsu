@@ -30,6 +30,31 @@ fn declared_names() -> &'static RwLock<std::collections::HashSet<String>> {
     NAMES.get_or_init(|| RwLock::new(std::collections::HashSet::new()))
 }
 
+/// Each declared name's qualified key, or `None` once two packages declared
+/// an enum under the same name.
+fn keys_by_declared_name() -> &'static RwLock<HashMap<String, Option<String>>> {
+    static KEYS: OnceLock<RwLock<HashMap<String, Option<String>>>> = OnceLock::new();
+    KEYS.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+/// The qualified key of the one package-scoped enum declared as `name`, for
+/// a type argument read back out of a parameterized name (`Hash[Str,E].keyof`):
+/// [`type_arg_display_name`] wrote the declared name there, and the type
+/// object must be the enum itself, not a stub named after it. `None` when no
+/// such enum exists or the name is ambiguous.
+// Cost: O(1) -- a relaxed flag load, then one hash probe once any entry exists.
+pub(crate) fn unique_enum_key_for_declared_name(name: &str) -> Option<String> {
+    if !ANY_ENTRY.load(Ordering::Acquire) {
+        return None;
+    }
+    keys_by_declared_name()
+        .read()
+        .ok()?
+        .get(name)
+        .cloned()
+        .flatten()
+}
+
 fn table() -> &'static RwLock<HashMap<String, String>> {
     static TABLE: OnceLock<RwLock<HashMap<String, String>>> = OnceLock::new();
     TABLE.get_or_init(|| RwLock::new(HashMap::new()))
@@ -45,6 +70,17 @@ pub(crate) fn note_enum_display_name(key: &str, declared: &str) {
         map.insert(key.to_string(), declared.to_string());
         if let Ok(mut names) = declared_names().write() {
             names.insert(declared.to_string());
+        }
+        if let Ok(mut keys) = keys_by_declared_name().write() {
+            match keys.get(declared) {
+                Some(Some(prev)) if prev != key => {
+                    keys.insert(declared.to_string(), None);
+                }
+                Some(_) => {}
+                None => {
+                    keys.insert(declared.to_string(), Some(key.to_string()));
+                }
+            }
         }
         ANY_ENTRY.store(true, Ordering::Release);
     }
