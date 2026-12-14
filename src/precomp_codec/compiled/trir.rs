@@ -32,6 +32,7 @@ impl Encode for TrChunk {
             lexical_routines,
             closures,
             method_sites: _,
+            return_cache: _,
         } = self;
         ops.encode(encoder)?;
         constants.encode(encoder)?;
@@ -87,6 +88,7 @@ impl Decode<DecodeCtx> for TrChunk {
             },
             closures: Decode::decode(decoder)?,
             method_sites: Default::default(),
+            return_cache: Default::default(),
         })
     }
 }
