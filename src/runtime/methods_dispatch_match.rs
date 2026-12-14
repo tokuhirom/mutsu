@@ -109,10 +109,13 @@ impl Interpreter {
             || (method == "ACCEPTS"
                 && matches!(target.view(), ValueView::Mixin(_, m) if m.contains_key("Str")))
         {
-            let owner_names = self.late_walk_owners(&target);
-            let owners: Vec<&str> = owner_names.iter().map(String::as_str).collect();
-            if let Some(result) = crate::builtins::method_table::invoke_mro_late(
-                self, &owners, method, &args, &target,
+            let owners = self.late_walk_owner_syms(&target);
+            if let Some(result) = crate::builtins::method_table::invoke_mro_late_syms(
+                self,
+                &owners,
+                crate::symbol::Symbol::intern(method),
+                &args,
+                &target,
             ) {
                 return Some(result);
             }
