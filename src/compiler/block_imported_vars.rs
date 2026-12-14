@@ -358,6 +358,9 @@ impl Compiler {
     // Cost: O(s), s = listed symbols.
     fn emit_require_bindings(&mut self, symbols: &[String], set_idx: u32) {
         for symbol in symbols {
+            if Self::is_required_operator(symbol) {
+                continue;
+            }
             let Some(stmt) = Self::required_symbol_binding(symbol) else {
                 continue;
             };
@@ -366,6 +369,27 @@ impl Compiler {
             self.compile_stmt(&stmt);
             self.imported_var_source = None;
         }
+    }
+
+    /// Whether the listed `require` symbol is an operator routine
+    /// (`&infix:<->`). Its candidates are installed for operator dispatch at
+    /// run time, as a top-level `require`'s are, instead of being bound as a
+    /// lexical: a module's `multi infix:<->(Telemetry, Telemetry)` adds
+    /// candidates to the operator, and a lexical holding only the module's
+    /// candidates would hide the core ones (`3 - 1` died after
+    /// `try require ::('Telemetry') <&infix:<->>`, #22166).
+    // TODO: a block-scoped `require`'s operator candidates stay installed
+    // after the block; raku drops them with the block's lexical scope.
+    // Cost: O(1).
+    pub(crate) fn is_required_operator(symbol: &str) -> bool {
+        symbol.strip_prefix('&').is_some_and(Self::is_operator_routine_name)
+    }
+
+    /// Whether the routine name `name` (no sigil) is an operator's.
+    pub(crate) fn is_operator_routine_name(name: &str) -> bool {
+        ["infix:", "prefix:", "postfix:", "circumfix:", "postcircumfix:"]
+            .iter()
+            .any(|category| name.starts_with(category))
     }
 
     /// The statement form `try require M <&f>` (also inside an expression,
