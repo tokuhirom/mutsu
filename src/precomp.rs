@@ -218,7 +218,8 @@ pub(crate) fn interpreter_version() -> String {
     // 107: `TrInlineRegion` gained `line` (#22111).
     // 108: `CompiledAttrDecl` gained `handle_exprs` (#21992).
     // 109: `DocComment` (in `ParseEffects::decl_docs`) gained `line`.
-    const CACHE_FORMAT_VERSION: u32 = 109;
+    // 110: `CompiledCode` gained `return_spec_capture_free` (ADR-21102).
+    const CACHE_FORMAT_VERSION: u32 = 110;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

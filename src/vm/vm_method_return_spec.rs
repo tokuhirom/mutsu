@@ -71,6 +71,55 @@ impl Interpreter {
         None
     }
 
+    /// [`Self::method_effective_return_spec`] for the method compiled to
+    /// `cc`, through its per-routine cache when its spec can name nothing an
+    /// activation binds (ADR-21102 §2.1-§2.3, the method half). A fill also
+    /// reads, in the method's own scope, the instance memo's type key for
+    /// the resolved spec and whether it is a definite return, which
+    /// [`Self::finalize_method_result`] then takes from the entry instead of
+    /// re-reading the scope on every call.
+    // Cost: O(|spec|) and one lock on a hit in the same generation and
+    // owner; else as `method_effective_return_spec` plus the key's scope
+    // reads.
+    pub(super) fn method_effective_return_spec_in(
+        &mut self,
+        cc: &CompiledCode,
+        owner_sym: Symbol,
+        spec: &str,
+    ) -> String {
+        if !cc.return_spec_capture_free {
+            return self.method_effective_return_spec(owner_sym.as_str(), spec);
+        }
+        let generation = self.registry_write_generation();
+        if let Some(entry) = cc.return_spec_cache.get(generation, owner_sym, spec) {
+            // A resolution rule the cache does not know about shows up here
+            // in a debug build instead of silently diverging.
+            debug_assert_eq!(
+                &*entry.resolved,
+                self.method_effective_return_spec(owner_sym.as_str(), spec)
+                    .as_str(),
+                "ADR-21102: cached return type of a capture-free method diverged"
+            );
+            return entry.resolved.to_string();
+        }
+        let resolved = self.method_effective_return_spec(owner_sym.as_str(), spec);
+        let memo_type = self.return_spec_memo_type(&resolved);
+        let definite = self.is_definite_return_spec(&resolved);
+        // Resolution or the key's admission may have written the registry:
+        // the entry is only good for the generation it was computed in.
+        if self.registry_write_generation() == generation {
+            cc.return_spec_cache.set(crate::opcode::ReturnSpecEntry {
+                generation,
+                def_package: owner_sym,
+                spec: spec.into(),
+                resolved: resolved.as_str().into(),
+                memo_type,
+                definite,
+            });
+        }
+        resolved
+    }
+
     /// The spec a method's return value is checked against (see the module
     /// docs). Must run while the callee env is still live: a `--> T` names a
     /// capture this call bound (#7984).

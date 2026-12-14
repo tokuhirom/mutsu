@@ -43,13 +43,28 @@ impl Interpreter {
         // `LexImportCall` runs a routine (a bare word with no arguments) or
         // pushes a hook-bound term when one of the chain's import sets binds
         // the name; either may observe the topic. Only a chain that binds
-        // neither falls through to the `GetBareWord`.
+        // neither falls through to the `GetBareWord`. A miss that reads
+        // nothing but the import tables is remembered at the site for the
+        // tables' generation (#17876).
         if let Some(chain_idx) = chain_idx {
-            let chain = code.lexical_import_chains.get(chain_idx as usize)?;
-            if self.lexical_import_hook_term(chain, name).is_some()
-                || self.lexical_import_binding(chain, name).is_some()
+            let generation = self.module.lexical_imports.generation();
+            if !code
+                .bareword_sites
+                .lexical_import_miss(name_idx as usize, chain_idx, generation)
             {
-                return None;
+                let chain = code.lexical_import_chains.get(chain_idx as usize)?;
+                let (bound, tables_only) = self.lexical_import_binds_bare_word(chain, name);
+                if bound {
+                    return None;
+                }
+                if tables_only {
+                    code.bareword_sites.remember_lexical_import_miss(
+                        code.constants.len(),
+                        name_idx as usize,
+                        chain_idx,
+                        generation,
+                    );
+                }
             }
         }
         // The conditions `exec_get_bare_word_op` serves its memo under.
@@ -103,6 +118,8 @@ impl Interpreter {
         };
         // As the general op: the left side is read, so a `Proxy` FETCHes.
         let left = self.stack.pop().unwrap_or(Value::NIL);
+        // A FETCH runs code, which may leave caller state to write back.
+        let may_fetch = left.is_proxy_value() || left.is_container_ref();
         // A Proxy's `.VAR` object is matched as the Proxy itself (#17459).
         let left = if left.is_proxy_var_object() {
             left
@@ -110,16 +127,37 @@ impl Interpreter {
             self.auto_fetch_proxy(&left)?
         };
         self.coherence.pending_local_updates.clear();
-        let out = match self.direct_native_lhs_match(
-            lhs_var,
-            boxed_native,
-            native_declared,
-            &left,
-            &right,
-        ) {
+        // A native type or a remembered built-in scalar answer runs no code,
+        // so, unless a FETCH ran, it leaves no caller state for the epilogue
+        // below to write back.
+        let answered = self
+            .direct_native_lhs_match(lhs_var, boxed_native, native_declared, &left, &right)
+            .or_else(|| {
+                right
+                    .package_symbol()
+                    .and_then(|ty| self.remembered_scalar_type_match(&left, ty))
+            });
+        let out = match answered {
+            Some(matched) if !may_fetch => {
+                self.stack.push(Value::truth(matched != negate));
+                *ip = rhs_end;
+                return Ok(true);
+            }
             Some(matched) => Value::truth(matched != negate),
             None => {
-                self.eval_smartmatch_with_junctions_ex(left, right, negate, rhs_is_match_regex)?
+                let type_name = right.package_symbol();
+                let left_for_memo =
+                    (type_name.is_some() && left.is_builtin_scalar()).then(|| left.clone());
+                let out = self.eval_smartmatch_with_junctions_ex(
+                    left,
+                    right,
+                    negate,
+                    rhs_is_match_regex,
+                )?;
+                if let (Some(type_name), Some(left)) = (type_name, left_for_memo) {
+                    self.remember_scalar_type_match(&left, type_name);
+                }
+                out
             }
         };
         self.stack.push(out);

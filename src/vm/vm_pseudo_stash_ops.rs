@@ -288,9 +288,40 @@ impl Interpreter {
         name_idx: u32,
     ) -> Result<(), RuntimeError> {
         let key = self.stack.pop().unwrap_or(Value::NIL);
+        // A key an ordinary package holds is the read's whole answer: the
+        // one-entry `Stash` instance and its `AT-KEY` method dispatch cost
+        // ~45K instructions per `Pkg::<$x>` read. A missing key, and every
+        // pseudo-package, still builds the stash for `Index`.
+        if let Some(value) = self.package_stash_keyed_entry(code, name_idx, &key) {
+            self.stack.push(value);
+            return Ok(());
+        }
         self.push_pseudo_stash_for_key(code, name_idx, &key)?;
         self.stack.push(key);
         self.exec_index_op_with_positional(false)
+    }
+
+    /// The entry `key` names in the ordinary package `Name::`, when it holds
+    /// one: what `Index` on the stash `push_pseudo_stash_for_key` builds would
+    /// answer for it.
+    // Cost: as `package_stash_symbol`, O(k), k = interned qualified names
+    // ending in the key's bare name.
+    fn package_stash_keyed_entry(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        key: &Value,
+    ) -> Option<Value> {
+        let name = Self::const_str(code, name_idx);
+        if name == "DYNAMIC::" || name == "CALLERS::OUTERS::" || name.starts_with("CLIENT::") {
+            return None;
+        }
+        let key = key.deref_container();
+        let ValueView::Str(key_str) = key.view() else {
+            return None;
+        };
+        let target = self.named_pseudo_stash_target(name)?;
+        loan_env!(self, package_stash_symbol(&target, &key_str)).flatten()
     }
 
     /// Push the stash `Name::` names, as far as a one-key subscript by `key`

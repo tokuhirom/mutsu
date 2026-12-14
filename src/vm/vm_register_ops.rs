@@ -349,9 +349,12 @@ impl Interpreter {
             // (`sub f { $a }`, `our $a` at file scope) would read `Any`. Hand
             // the shared containers over, unless the capture already holds
             // that name (a nearer lexical of the same spelling).
-            // Cost: O(g), g = file-scope `our` variables declared so far.
+            // Constants (`\C`) are not handed over: a routine reads a term
+            // through the constant tables.
+            // Cost: O(g), g = file-scope `our` variables declared so far, not
+            // counting constants.
             let our_vars = self.lexicals.our_vars.snapshot();
-            for sym in our_vars.global_names().iter() {
+            for sym in our_vars.gather_handover_names().iter() {
                 if env.contains_key_sym(*sym) {
                     continue;
                 }

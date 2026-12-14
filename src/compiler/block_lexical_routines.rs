@@ -391,7 +391,7 @@ impl Compiler {
         if names.is_empty() {
             return;
         }
-        let final_refs: Vec<FrameLexicalRef> = names.iter().map(|n| refs[n]).collect();
+        let final_refs = super::frame_lexical_routines::sorted_refs(names.iter().map(|n| refs[n]));
 
         for plan in &mut self.code.sub_decl_plans[mark.plan_start..] {
             if names.contains(&plan.name) {

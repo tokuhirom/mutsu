@@ -223,7 +223,11 @@ BENCH_NOTES = {
 # five commits) and long enough that one bad runner does not move it.
 RECENT = 10
 # A series whose newest point is older than this many commits is no longer
-# measured (a renamed or retired benchmark): it has no standing.
+# measured (a renamed or retired benchmark): it has no standing, and a
+# benchmark none of whose series is measured any more gets no card at all.
+# A retired benchmark's card is a frozen line (bench-numbertheory-factor was
+# recorded at one commit before it left the suite) that reads like a live
+# measurement; its history stays on `bench-data`.
 STALE_AFTER = 30
 
 DEFAULT_TRACKING = os.path.join(
@@ -433,6 +437,18 @@ def merge_sections(benches):
     return entries
 
 
+def retired(entry, n_commits):
+    """True when no series of this benchmark (either lane, nor the whole-script
+    series behind a section headline) has a point within STALE_AFTER commits:
+    the benchmark left the suite, so the page does not draw it."""
+    groups = [entry]
+    if entry.get("whole"):
+        groups.append(entry["whole"])
+    newest = max((i for g in groups for lane in ("base", "jit") for i in g[lane]),
+                 default=-1)
+    return newest < n_commits - STALE_AFTER
+
+
 def build_model(rows, det_rows=(), tracking=None):
     # Chronological commit order: each distinct commit keyed by first-seen date.
     # Both series are appended by the same job on the same commit, so they share
@@ -507,6 +523,8 @@ def build_model(rows, det_rows=(), tracking=None):
     entries = merge_sections(benches)
     for name in sorted(entries):
         e = entries[name]
+        if retired(e, len(order)):
+            continue
         entry = {"name": name,
                  "base": [e["base"][k] for k in sorted(e["base"])],
                  "jit": [e["jit"][k] for k in sorted(e["jit"])],

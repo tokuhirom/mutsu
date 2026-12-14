@@ -88,10 +88,10 @@ pub(crate) struct ModuleVisibility {
     /// name (a class, role, enum, subset, package, `our` sub or term) its own
     /// body declared. A name the program or a module had published before
     /// is never attributed, so only a module's own GLOBAL merge is gated.
-    pub(crate) module_name_providers: std::sync::Arc<HashMap<Symbol, Symbol>>,
+    pub(crate) module_name_providers: std::sync::Arc<rustc_hash::FxHashMap<Symbol, Symbol>>,
     /// ADR-11136: the module whose load published each package-less
     /// `our sub` (`GLOBAL::name`), by bare name.
-    pub(crate) module_routine_providers: std::sync::Arc<HashMap<Symbol, Symbol>>,
+    pub(crate) module_routine_providers: std::sync::Arc<rustc_hash::FxHashMap<Symbol, Symbol>>,
     /// #17433: the core routine names the main program declared a routine of
     /// its own under (`sub item`); module code keeps the core one
     /// (`runtime::main_unit_routines`).

@@ -214,12 +214,30 @@ impl Interpreter {
                     && pd.type_constraint.as_deref().is_none_or(|tc| {
                         // The cache key records Array, not its element type:
                         // Positional[Int] may bind for one Array and fail for
-                        // another with the same key.
-                        !tc.contains('[')
+                        // another with the same key. A native `array[T]` is
+                        // keyed by its own declared type
+                        // (`multi_arg_type_keys`), so its verdict is the
+                        // key's (Array::Sorted::Util's `array[str] $a`
+                        // candidates, #15786).
+                        (!tc.contains('[') || Self::is_native_array_constraint(tc))
                             && !self.type_constraint_is_value_dependent(tc)
                             && self.try_resolved_type_capture_name(tc).is_none()
                     })
             })
+    }
+
+    /// Whether `tc` names a native array type, `array[T]` with a native
+    /// element type `T` (a `:D`/`:U` smiley allowed): an argument matches
+    /// it only through its own declared native-array type.
+    // Cost: O(n), n = the constraint's length.
+    fn is_native_array_constraint(tc: &str) -> bool {
+        let tc = tc
+            .strip_suffix(":D")
+            .or_else(|| tc.strip_suffix(":U"))
+            .unwrap_or(tc);
+        tc.strip_prefix("array[")
+            .and_then(|rest| rest.strip_suffix(']'))
+            .is_some_and(crate::native_types::is_core_native_type_name)
     }
 
     /// Whether `def` cannot bind `positionals` positional arguments (and no

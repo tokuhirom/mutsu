@@ -129,8 +129,7 @@ impl Interpreter {
             .into_iter()
             .flatten()
             .find_map(|candidate| {
-                Self::lookup_unit_lexical_chain(&table, candidate.as_str(), lane_name, owner)
-                    .cloned()
+                Self::lookup_unit_lexical_chain(&table, candidate, lane_name, owner).cloned()
             })
     }
 }
