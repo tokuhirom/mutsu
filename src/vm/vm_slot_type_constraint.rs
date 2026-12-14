@@ -289,7 +289,7 @@ impl Interpreter {
             return;
         }
         let name = name_sym.as_str();
-        if name.starts_with(['@', '%', '&']) || name.contains("::") {
+        if name.starts_with(['@', '%', '&']) || crate::qualified::is_qualified(name_sym) {
             return;
         }
         let bare = name.trim_start_matches('$');
