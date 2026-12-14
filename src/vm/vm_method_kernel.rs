@@ -307,21 +307,10 @@ impl MethodKernel {
                 _ => KOp::Jump(to),
             };
         }
-        // A kernel computes one value from what it reads, calls a leaf, or
-        // is a constant; a body that only forwards a parameter, an attribute
-        // or an accessor is not worth one.
-        let worth = ops.iter().any(|k| {
-            !matches!(
-                k,
-                KOp::Int(_)
-                    | KOp::Num(_)
-                    | KOp::Str(_)
-                    | KOp::Param(_)
-                    | KOp::Attr(_)
-                    | KOp::ParamAccessor(..)
-                    | KOp::SelfMethod(..)
-            )
-        }) || matches!(ops.as_slice(), [KOp::Int(_) | KOp::Num(_) | KOp::Str(_)]);
+        // Every shape the op list admits is worth a kernel, a body that only
+        // forwards an attribute (`method Str { $!text }`) included: a kernel
+        // run costs a fraction of the slot frame's setup either way.
+        let worth = !ops.is_empty();
         let concats = ops.iter().any(|k| matches!(k, KOp::ConcatN(_)));
         if depth != 1 || !worth || max_depth > KERNEL_STACK {
             return None;
