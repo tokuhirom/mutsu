@@ -3,7 +3,6 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 mod attr_per_owner;
-pub(crate) mod smartmatch_type_probe;
 pub(crate) mod block_routine_shadow;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
@@ -23,6 +22,7 @@ mod readonly_set;
 mod rw_writeback_slots;
 pub(crate) mod setting_subs;
 mod slot_coherence;
+pub(crate) mod smartmatch_type_probe;
 mod supply_derived_prewire;
 mod supply_interval;
 mod synth_closure;
