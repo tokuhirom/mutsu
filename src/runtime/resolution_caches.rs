@@ -11,7 +11,8 @@ pub(crate) type PrivateResolveKey = (Symbol, Symbol, Vec<Symbol>);
 pub(crate) type PrivateResolved = Option<(Symbol, Arc<MethodDef>)>;
 
 /// A `(class, method)` deferral expansion shared between callers.
-pub(crate) type SharedDeferralExpansion = std::sync::Arc<Vec<(Symbol, super::MethodDef)>>;
+pub(crate) type SharedDeferralExpansion =
+    std::sync::Arc<Vec<(Symbol, std::sync::Arc<super::MethodDef>)>>;
 
 /// `multi_light_cache`'s entry: a type-deterministic multi call's winning
 /// candidate and the compiled body the positional light path runs for it
@@ -427,6 +428,15 @@ pub(crate) struct ResolutionCaches {
         Option<Arc<crate::vm::vm_method_call_plan::MethodCallPlan>>,
     >,
     pub(crate) method_call_plans_generation: u64,
+    /// ADR-12875 D4: per deferred call into a candidate (`callsame` and
+    /// friends), the plan of the candidate's frame (`None`: unplannable),
+    /// valid for the registry write generation in
+    /// [`Self::deferred_call_plans_generation`]. See `vm_deferred_call_plan`.
+    pub(crate) deferred_call_plans: rustc_hash::FxHashMap<
+        crate::vm::vm_deferred_call_plan::DeferredPlanKey,
+        Option<Arc<crate::vm::vm_method_call_plan::MethodCallPlan>>,
+    >,
+    pub(crate) deferred_call_plans_generation: u64,
     /// `(user class, method)` pairs whose argument-less `.?method` on a plain
     /// instance was proven to miss (`vm_maybe_call_miss_lane`, #17987): the
     /// next such call answers `Nil` without the dispatch and its discarded
@@ -838,6 +848,15 @@ pub(crate) struct ResolutionCaches {
     /// The compiled callable a method `nextcallee` hands out, before its
     /// deferral chain is attached (`nextcallee_chain`). Built once.
     pub(crate) nextcallee_chain_template: Option<Value>,
+    /// The method candidate behind each callable `nextcallee` handed out,
+    /// by (its compiled body's address, its owner), so calling the callable
+    /// can enter the candidate's planned frame (ADR-12875 D4). Valid for
+    /// the registry write generation in
+    /// [`Self::nextcallee_candidates_generation`]; each entry holds the
+    /// declaration, so the address is not reused while it lives.
+    pub(crate) nextcallee_candidates:
+        rustc_hash::FxHashMap<(usize, Symbol), Arc<super::MethodDef>>,
+    pub(crate) nextcallee_candidates_generation: u64,
     /// The default-parameterization pun a method call on a role type object
     /// re-dispatches to, per `(role, method)`, with the registry write
     /// generation it was recorded under (`vm_role_default_pun.rs`).

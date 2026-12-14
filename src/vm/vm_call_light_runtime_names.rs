@@ -59,8 +59,7 @@ impl Interpreter {
     /// rebind of a caller's dynamic) is carried by
     /// [`Self::light_runtime_name_writes`]. The swap path restores the
     /// caller's env; a reused frame (the caller's overlay was the shared
-    /// empty singleton at entry) drops what the call wrote in place, through
-    /// the flatten's write log when the body flattened the env (#7630).
+    /// empty singleton at entry) drops what the call wrote in place.
     /// Shared by the normal completion and the panic-unwind recovery arm of
     /// both light paths (`news/2026-08/light-call-state-leak-on-panic-unwind.md`).
     // Cost: O(w + c), w = pending runtime-named writes, c = names the call
@@ -74,9 +73,7 @@ impl Interpreter {
         match caller_env {
             Some(caller_env) => *self.env_mut() = caller_env,
             None => {
-                if !self.env_mut().retain_frame_writes(|_| false)
-                    && !self.env().overlay_is_shared_empty()
-                {
+                if !self.env().overlay_is_shared_empty() {
                     self.env_mut().retain_overlay(|_, _| false);
                 }
             }

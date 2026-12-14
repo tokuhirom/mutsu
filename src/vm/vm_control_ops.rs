@@ -571,6 +571,24 @@ impl Interpreter {
             .then_some(op_ip)
     }
 
+    /// Pop a loop condition's value and test it (ADR-8819 D2). The
+    /// condition is a boolean context like `if`'s: a user `Bool` method
+    /// decides it (`while self`), and a Failure tested there is handled. A
+    /// plain `True` / `False`, which every comparison op leaves, is neither,
+    /// so it is answered by its word alone.
+    // Cost: O(1) for a plain Bool; otherwise as `eval_truthy`.
+    #[inline]
+    pub(super) fn pop_loop_condition(&mut self) -> bool {
+        let word = self.stack.last().map(Value::nanbox_bits);
+        if word == Some(Value::TRUE.nanbox_bits()) || word == Some(Value::FALSE.nanbox_bits()) {
+            self.stack.pop();
+            return word == Some(Value::TRUE.nanbox_bits());
+        }
+        Self::mark_failure_handled_on_stack(&mut self.stack);
+        let cond_val = self.stack.pop().unwrap();
+        self.eval_truthy(&cond_val)
+    }
+
     pub(super) fn exec_while_loop_op(
         &mut self,
         code: &CompiledCode,
@@ -669,6 +687,16 @@ impl Interpreter {
         let mut kernel_tried = release.is_some();
         #[cfg(feature = "jit")]
         let mut iterations: u32 = 0;
+        // ADR-8819 D1: the condition and the body run natively together,
+        // iteration after iteration, when nothing per iteration needs this
+        // loop (the same declines as the loop kernel's, plus `collect`).
+        #[cfg(feature = "jit")]
+        let mut driver = super::vm_jit_while_driver::WhileDriver::new(
+            release.is_none()
+                && !spec.collect
+                && !spec.isolate_topic
+                && code.state_locals.is_empty(),
+        );
         'while_loop: loop {
             #[cfg(feature = "jit")]
             if !kernel_tried
@@ -723,23 +751,43 @@ impl Interpreter {
                     crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL,
                 ));
             }
-            if std::mem::take(&mut resume_in_body) {
-                // Resuming part-way through an iteration: its condition was
-                // already checked.
+            // An iteration the native driver left on: its condition's or
+            // its body's outcome, handled below as if it ran here.
+            let mut driven_cond: Option<Result<(), RuntimeError>> = None;
+            let mut driven_body: Option<Result<(), RuntimeError>> = None;
+            #[cfg(feature = "jit")]
+            if !resume_in_body && body_entry.is_none() {
+                use super::vm_jit_while_driver::Driven;
+                let ranges = (cond_start, body_start, loop_end);
+                let tally = (&mut iterations, kernel_tried);
+                let frame = (stack_base, body_defer);
+                match self.drive_while(&mut driver, code, ranges, frame, tally, compiled_fns) {
+                    Driven::Interpreted => {}
+                    Driven::Done => break 'while_loop,
+                    Driven::Yield if self.is_halted() => break 'while_loop,
+                    Driven::Yield => continue 'while_loop,
+                    Driven::Cond(r) => driven_cond = Some(r),
+                    Driven::Body(r) => driven_body = Some(r),
+                }
+            }
+            if std::mem::take(&mut resume_in_body) || driven_body.is_some() {
+                // Resuming part-way through an iteration, or the driver ran
+                // this iteration's body: its condition was already checked.
             } else {
-                self.topic_state.loop_cond_active = true;
-                let cond_res = self.run_range_unpolled(code, cond_start, body_start, compiled_fns);
-                self.topic_state.loop_cond_active = false;
+                let cond_res = match driven_cond.take() {
+                    Some(r) => r,
+                    None => {
+                        self.topic_state.loop_cond_active = true;
+                        let r = self.run_range_unpolled(code, cond_start, body_start, compiled_fns);
+                        self.topic_state.loop_cond_active = false;
+                        r
+                    }
+                };
                 if let Err(e) = cond_res {
                     self.pop_loop_local_scope(code);
                     return Err(e);
                 }
-                // The loop condition is a boolean context like `if`'s: a user
-                // `Bool` method decides it (`while self`), and a Failure tested
-                // there is handled.
-                Self::mark_failure_handled_on_stack(&mut self.stack);
-                let cond_val = self.stack.pop().unwrap();
-                if !self.eval_truthy(&cond_val) {
+                if !self.pop_loop_condition() {
                     break;
                 }
             }
@@ -749,14 +797,20 @@ impl Interpreter {
                 None
             };
             'body_redo: loop {
-                self.async_state.lazy_take_boundary_defer = body_defer;
-                let body_res = self.run_range(
-                    code,
-                    body_entry.take().unwrap_or(body_start),
-                    loop_end,
-                    compiled_fns,
-                );
-                self.async_state.lazy_take_boundary_defer = true;
+                let body_res = match driven_body.take() {
+                    Some(r) => r,
+                    None => {
+                        self.async_state.lazy_take_boundary_defer = body_defer;
+                        let r = self.run_range(
+                            code,
+                            body_entry.take().unwrap_or(body_start),
+                            loop_end,
+                            compiled_fns,
+                        );
+                        self.async_state.lazy_take_boundary_defer = true;
+                        r
+                    }
+                };
                 // Sync state variables modified in this iteration so the next
                 // iteration's StateVarInit sees updated values. State mutations
                 // persist on every exit path (`next`/`redo`/`last`/exception),

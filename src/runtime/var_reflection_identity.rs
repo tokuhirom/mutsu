@@ -16,7 +16,21 @@ impl Interpreter {
     /// the per-frame reflection cache and its counter id).
     // Cost: O(c), c = binding cells chained in front of the value cell (1 in
     // practice).
+    ///
+    /// Only peeks: the cell can still adopt the id of a reflection minted
+    /// before it was boxed ([`Self::adopt_reflection_identity`]). A caller
+    /// that hands the id out calls [`Self::take_var_reflection_cell_id`].
     pub(crate) fn var_reflection_cell_id(&self, target_var: &str) -> Option<u64> {
+        match self.env.get(target_var)?.view() {
+            ValueView::ContainerRef(cell) => Some(Self::value_cell_of(&cell).peek_identity_id()),
+            _ => None,
+        }
+    }
+
+    /// [`Self::var_reflection_cell_id`], handing the id out: the cell keeps
+    /// it from now on.
+    // Cost: O(c), as `var_reflection_cell_id`.
+    pub(crate) fn take_var_reflection_cell_id(&self, target_var: &str) -> Option<u64> {
         match self.env.get(target_var)?.view() {
             ValueView::ContainerRef(cell) => Some(Self::value_cell_of(&cell).identity_id()),
             _ => None,
@@ -36,5 +50,28 @@ impl Interpreter {
             Some(_) => Value::container_ref(Self::value_cell_of(&cell)),
             None => held.clone(),
         })
+    }
+
+    /// Let the cell `target_var` was boxed into at run time adopt `cached_id`,
+    /// the counter id of the `.VAR` reflection taken while the name had no
+    /// cell (#22042). Only a name holding its value cell directly (a binding
+    /// cell means a `:=` moved the name to another container, ADR-21433 D2)
+    /// and a cell whose own address was never handed out qualify. Returns
+    /// whether the cell now reports `cached_id`.
+    // Cost: O(1).
+    pub(crate) fn adopt_reflection_identity(&self, target_var: &str, cached_id: u64) -> bool {
+        if !crate::value::is_counter_instance_id(cached_id) {
+            return false;
+        }
+        let Some(held) = self.env.get(target_var) else {
+            return false;
+        };
+        if Self::binding_cell_of(held).is_some() {
+            return false;
+        }
+        match held.view() {
+            ValueView::ContainerRef(cell) => cell.adopt_identity(cached_id),
+            _ => false,
+        }
     }
 }

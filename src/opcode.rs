@@ -13657,14 +13657,15 @@ impl CompiledCode {
         self.free_var_call_arg_syms = sorted_by_name(free_call_arg_syms);
         self.captured_mutated_locals = sorted_by_name(captured_mutated);
         self.needs_cell_locals = sorted_by_name(needs_cell);
-        // ADR-21433 D1: a slot a `.VAR` here reflects and a closure cell-ifies
-        // anyway is boxed at its declaration, so its `.VAR` identity is the
-        // cell's from the first statement on. Slot-addressed: a same-named
-        // local of a sibling block is a different declaration.
+        // ADR-21433 D1: a slot a `.VAR` here reflects is boxed at its
+        // declaration, so its `.VAR` identity is the cell's from the first
+        // statement on, and each activation of the declaration (a loop
+        // iteration, a call) is a fresh cell with an identity of its own
+        // (#22127): a name-keyed reflection cache cannot tell activations
+        // apart on a cell-less slot. Slot-addressed: a same-named local of a
+        // sibling block is a different declaration.
         for slot in std::mem::take(&mut self.var_reflected_slots) {
-            if needs_cell_slots.contains(&slot)
-                && !self.needs_cell_ref_capture_slots.contains(&slot)
-            {
+            if !self.needs_cell_ref_capture_slots.contains(&slot) {
                 self.needs_cell_ref_capture_slots.push(slot);
             }
         }

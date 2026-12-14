@@ -211,9 +211,11 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
                 name,
                 callable,
                 proto,
+                line,
                 ..
             } => {
                 let base = routine_key(s, name, *callable);
+                entry.line = *line;
                 entry.key = match multi_index.get(&s) {
                     Some(n) => format!("{base}/multi.{n}"),
                     None => base.clone(),

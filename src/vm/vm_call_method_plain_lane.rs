@@ -178,20 +178,15 @@ impl Interpreter {
     /// `method_dispatch_pure = false` is the Slice 6.3 seed (assume the
     /// dispatch dirties the caller env unless a proven-pure path clears it).
     ///
-    /// The stretch's other effect, `flatten_scoped_env`, is deliberately NOT
-    /// reproduced (#9494). It guards consumers that capture or iterate the
-    /// whole lexical view, and a lane hit reaches none of them before the
-    /// callee runs: the lane goes straight to `compiled_mut_resolved_dispatch`,
-    /// whose user-method arm runs a compiled body exactly the way a sub call
-    /// runs one -- a fresh `Env::scoped_child` over the caller's (possibly
-    /// scoped) env, with closure captures flattening at their own capture site
-    /// and the return merge reading the callee's overlay / frame-write log. Sub
-    /// calls have never flattened at the call. The tail's non-user fallbacks
-    /// (the native forks and the interpreter) are not covered by that argument,
-    /// so the tail flattens before reaching them. Flattening here cost a
-    /// whole-scope map clone per call and, worse, left the CALLER's frame flat
-    /// for the rest of its life, turning its own return merge scope-sized
-    /// (#7630, #7563).
+    /// The caller's env is not flattened (#9494): the lane goes straight to
+    /// `compiled_mut_resolved_dispatch`, whose user-method arm runs a compiled
+    /// body exactly the way a sub call runs one -- a fresh `Env::scoped_child`
+    /// over the caller's (possibly scoped) env, with closure captures
+    /// flattening at their own capture site and the return merge reading the
+    /// callee's overlay. Sub calls have never flattened at the call.
+    /// Flattening here cost a whole-scope map clone per call and, worse, left
+    /// the CALLER's frame flat for the rest of its life, turning its own
+    /// return merge scope-sized (#7630, #7563).
     pub(super) fn run_plain_method_lane(
         &mut self,
         code: &CompiledCode,

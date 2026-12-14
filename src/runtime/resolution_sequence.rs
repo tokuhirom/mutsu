@@ -788,7 +788,7 @@ impl Interpreter {
         method: &str,
         arg_values: &[Value],
         chosen_fp: Option<u64>,
-        real_remaining: &[(Symbol, MethodDef)],
+        real_remaining: &[(Symbol, std::sync::Arc<MethodDef>)],
     ) {
         if !crate::vm::vm_stats::enabled() {
             return;

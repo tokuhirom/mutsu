@@ -317,7 +317,9 @@ impl ArrayData {
     /// overwrite neither grows nor shrinks the array.
     // Cost: O(1) for a boxed array; a `NativeBacking` array first syncs its
     // decode cache (see `items_mut`).
-    pub(crate) fn live_mut(&mut self) -> &mut [Value] {
+    // Private to the value layer: a writer outside it uses a named store or
+    // raw writer (`array_nil_store.rs`, `array_raw_writes.rs`; ADR-19506).
+    pub(super) fn live_mut(&mut self) -> &mut [Value] {
         if let Some(nb) = &mut self.native {
             debug_assert_eq!(self.head, 0, "a native-backed array has no head offset");
             nb.sync_into_seed_mut(&mut self.items);

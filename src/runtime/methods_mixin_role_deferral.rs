@@ -50,7 +50,7 @@ impl Interpreter {
         &self,
         mixins: &crate::value::MixinOverrides,
         method: &str,
-        ranked: Vec<(Symbol, MethodDef)>,
+        ranked: Vec<(Symbol, std::sync::Arc<MethodDef>)>,
     ) -> Vec<super::DeferralEntry> {
         let mut remaining: Vec<super::DeferralEntry> = ranked
             .into_iter()
@@ -63,7 +63,7 @@ impl Interpreter {
             })
             .map(|(owner, def)| super::DeferralEntry::Candidate {
                 owner,
-                def: Box::new(def),
+                def,
                 wraps_spliced: false,
             })
             .collect();

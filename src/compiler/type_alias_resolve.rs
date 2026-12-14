@@ -28,6 +28,7 @@ impl Compiler {
         let Stmt::SubDecl {
             param_defs,
             signature_alternates,
+            return_type,
             ..
         } = stmt
         else {
@@ -38,18 +39,27 @@ impl Compiler {
             .iter()
             .map(|(_, defs)| self.param_defs_with_type_aliases_resolved(defs))
             .collect();
-        if main.is_none() && alternates.iter().all(Option::is_none) {
+        // The `--> T` return constraint is settled the same way (#21605).
+        let returns = return_type.as_deref().and_then(|tc| {
+            let resolved = self.declared_type_alias_target(tc);
+            (resolved != tc).then_some(resolved)
+        });
+        if main.is_none() && alternates.iter().all(Option::is_none) && returns.is_none() {
             return None;
         }
         let mut resolved = stmt.clone();
         if let Stmt::SubDecl {
             param_defs,
             signature_alternates,
+            return_type,
             ..
         } = &mut resolved
         {
             if let Some(defs) = main {
                 *param_defs = defs;
+            }
+            if let Some(returns) = returns {
+                *return_type = Some(returns);
             }
             for ((_, defs), alt) in signature_alternates.iter_mut().zip(alternates) {
                 if let Some(alt) = alt {
@@ -128,7 +138,7 @@ impl Compiler {
     /// exception: it names that class's registered key.
     // Cost: O(a + n), a = the alias chain's length (at most 16), n = the
     // resolved name's length.
-    fn declared_type_alias_target(&self, tc: &str) -> String {
+    pub(super) fn declared_type_alias_target(&self, tc: &str) -> String {
         let resolved = self.resolve_type_alias_constraint(tc);
         if resolved != tc && crate::qualified::is_qualified_str(&resolved) {
             // A compound name of a class this package scope declares

@@ -72,15 +72,6 @@ impl Interpreter {
             Some(sym) => *sym,
             None => Symbol::intern(code.locals.get(idx).map(|s| s.as_str()).unwrap_or("")),
         };
-        // A frame whose scoped env a full dispatch collapsed
-        // (`flatten_scoped_env`: a constructor lane, a method call) has every
-        // caller tier merged into its one map, so "the overlay" is no longer
-        // this frame's own. Only a name the frame wrote itself is its own
-        // container; a caller's same-named `:$xml` cell is not this frame's
-        // `my $xml` (#20424, DOM::Tiny's grammar action method).
-        if self.env().collapsed_frame_wrote(sym) == Some(false) {
-            return None;
-        }
         let env_hit = self.env().overlay_get_sym(sym)?;
         match env_hit.view() {
             ValueView::ContainerRef(arc) => Some(Value::container_ref(arc.clone())),

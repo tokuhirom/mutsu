@@ -1663,10 +1663,10 @@ impl Interpreter {
         args: &[Value],
         invocant: &Value,
         matched_winner: Option<(Symbol, u64)>,
-    ) -> Result<Vec<(Symbol, super::MethodDef)>, RuntimeError> {
+    ) -> Result<Vec<(Symbol, std::sync::Arc<super::MethodDef>)>, RuntimeError> {
         let role_bindings = self.registry().get_role_param_bindings(receiver_class);
         let expansion = self.deferral_expansion_shared(receiver_class, method_name);
-        let mut all_candidates: Vec<(Symbol, super::MethodDef)> = Vec::new();
+        let mut all_candidates: Vec<(Symbol, std::sync::Arc<super::MethodDef>)> = Vec::new();
         for (owner, def) in expansion.iter() {
             let owner = *owner;
             // Reuse only the resolved winner's successful applicability test;
@@ -1686,7 +1686,7 @@ impl Interpreter {
                     Some(invocant),
                 )?
             {
-                all_candidates.push((owner, def.clone()));
+                all_candidates.push((owner, std::sync::Arc::clone(def)));
             }
         }
         Ok(all_candidates)
@@ -1749,7 +1749,7 @@ impl Interpreter {
             }
             remaining.push(super::DeferralEntry::Candidate {
                 owner,
-                def: Box::new(def),
+                def,
                 wraps_spliced: false,
             });
         }
@@ -1776,7 +1776,7 @@ impl Interpreter {
         args: &[Value],
         invocant: Value,
         owner_class: Symbol,
-        method_def: &super::MethodDef,
+        method_def: &std::sync::Arc<super::MethodDef>,
         chain: &[(u64, Value)],
     ) -> Result<(), RuntimeError> {
         // The candidates after the wrapped one are the frame an unwrapped call
@@ -1819,7 +1819,7 @@ impl Interpreter {
         }
         remaining.push(super::DeferralEntry::Candidate {
             owner: owner_class,
-            def: Box::new(method_def.clone()),
+            def: std::sync::Arc::clone(method_def),
             wraps_spliced: true,
         });
         remaining.extend(mro_tail);

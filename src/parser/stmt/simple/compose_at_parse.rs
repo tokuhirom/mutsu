@@ -883,6 +883,7 @@ fn is_declarative(stmt: &Stmt) -> bool {
         }
         Stmt::HasDecl {
             default,
+            handles,
             handles_terms,
             hash_key_type_expr: None,
             where_constraint: None,
@@ -896,6 +897,12 @@ fn is_declarative(stmt: &Stmt) -> bool {
             ..
         } => {
             handles_terms.is_empty()
+                // A `handles` expression (`handles«"{CONST}"»`) that reads the
+                // unit runs where the unit registers the class (#21992).
+                && handles.iter().all(|spec| match spec {
+                    crate::ast::HandleSpec::Expr(expr) => is_closed(expr),
+                    _ => true,
+                })
                 && type_constraint.as_deref().is_none_or(type_resolves)
                 && hash_key_type.as_deref().is_none_or(type_resolves)
                 && is_type.as_deref().is_none_or(type_resolves)

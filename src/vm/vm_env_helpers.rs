@@ -68,23 +68,6 @@ impl Interpreter {
                 .is_some_and(|value| matches!(value.view(), crate::value::ValueView::Package(_)))
     }
 
-    /// Collapse the interpreter's env to a flat (`parent=None`) env if it is
-    /// currently a scoped overlay. No-op (O(1)) for a flat env. Used at every
-    /// boundary that would otherwise let a transient scoped env survive into code
-    /// that captures or iterates it overlay-only. See docs/vm-dual-store.md (Slice 6).
-    #[inline]
-    pub(super) fn flatten_scoped_env(&mut self) {
-        if self.env().is_scoped() {
-            // `flattened_for_frame`, not `flattened`: collapsing the tier
-            // otherwise erases the one thing the light-call return merge reads --
-            // which names this frame wrote by itself -- and leaves the unwind
-            // scanning the whole flattened scope for the rest of the frame's
-            // life (#7630). Carrying the log forward is O(overlay) to record.
-            let flat = self.env().flattened_for_frame();
-            *self.env_mut() = flat;
-        }
-    }
-
     /// Grab an argument buffer from the args-scratch pool. The named/spec light
     /// call paths drain `self.stack` into a contiguous `Vec<Value>` to bind
     /// from; `drain(..).collect()` was a malloc/free pair per call. Pair with
@@ -2616,7 +2599,16 @@ impl Interpreter {
             {
                 continue;
             }
-            self.set_env_with_main_alias(name, self.locals[i].clone());
+            // A variable this code declares itself is its own binding, never
+            // the compunit's same-named file-scope variable: a `my class` body
+            // run inside a routine (`my class A { my $y = 4 }`) must not store
+            // its `$y` into the file-scope `$y` the routine reads (#22043), as
+            // a routine's own declaration does not (#19887).
+            if code.declares_slot(i) {
+                self.set_env_routine_own(name, self.locals[i].clone());
+            } else {
+                self.set_env_with_main_alias(name, self.locals[i].clone());
+            }
         }
     }
 

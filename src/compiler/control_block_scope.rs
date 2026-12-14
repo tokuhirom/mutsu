@@ -104,6 +104,13 @@ impl Compiler {
         // Plan-only, like every other hoist site: the source-order compile
         // hands the plan its bodies and the free-variable slot bakes, which
         // only that textual position can resolve (#9911).
+        // A block's own `my constant Int = Str` rebinds the type name for
+        // the whole block, so the hoisted sub plans below must already
+        // resolve it (#21605). Restored at block exit.
+        let saved_type_aliases = self.type_aliases.clone();
+        for (name, target) in super::body_scans::type_aliases(stmts) {
+            self.type_aliases.insert(name, target);
+        }
         // ADR-20766: a mainline block's own routines may be frame lexicals.
         self.begin_block_lexical_routines(stmts);
         // A `proto` first: registering it clears its family (#20907).
@@ -133,6 +140,7 @@ impl Compiler {
         self.code.patch_block_post_start(idx);
         self.code.patch_loop_end(idx);
         self.lexically_in_block = saved_lexically_in_block;
+        self.type_aliases = saved_type_aliases;
     }
 
     /// Record, for the `BlockScope` at op index `idx`, the enclosing slots its

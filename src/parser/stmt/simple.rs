@@ -125,10 +125,11 @@ pub(in crate::parser) use compile_consts::{
     current_scope_anon_state_names_from, current_scope_is_routine_body, enable_experimental_cached,
     experimental_cached_enabled, finish_block_anon_states, is_test_assertion_callable,
     lookup_compile_time_constant, lookup_enum_value_text, lookup_export_tag_constant,
-    lookup_operator_constant, mark_current_scope_routine_body, mark_current_scope_self_available,
-    pop_scope, prepend_anon_state_decls, push_scope, push_scope_without_params, quoted_newline,
-    record_anon_state_name, register_compile_time_constant, register_enum_value_text,
-    register_export_tag_constant, register_loaded_use_exports, register_operator_constant,
+    lookup_operator_constant, lookup_static_list_constant, mark_current_scope_routine_body,
+    mark_current_scope_self_available, pop_scope, prepend_anon_state_decls, push_scope,
+    push_scope_without_params, quoted_newline, record_anon_state_name,
+    register_compile_time_constant, register_enum_value_text, register_export_tag_constant,
+    register_loaded_use_exports, register_operator_constant, register_static_list_constant,
     register_use_exports, register_use_exports_deferring_routines, restore_worries, self_available,
     set_quoted_newline, set_trace_pragma, suppress_worries, trace_pragma_active,
     truncate_current_scope_anon_states, worries_suppressed,
@@ -271,6 +272,11 @@ pub(in crate::parser) struct LexicalScope {
     /// Constants whose value is a list of colon pairs (`constant TAGS =
     /// |(:a, :b)`): name → the pair keys, for an `is export(TAGS)` trait.
     export_tag_constants: HashMap<String, Vec<String>>,
+    /// Constants whose initializer is a static word list (`constant @l =
+    /// <a b>`, `constant L = 'a'..'c'`): the name as an enum body spells it
+    /// (`@l`, `L`) → the words, which a computed enum body naming the
+    /// constant reads without running it (#22121).
+    static_list_constants: HashMap<String, Vec<String>>,
     /// Operator precedence levels. Key is full operator name (e.g. `infix:<add>`),
     /// value is numeric precedence level.
     op_precedence: HashMap<String, i32>,

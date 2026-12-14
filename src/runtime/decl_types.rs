@@ -493,7 +493,7 @@ pub(crate) enum DeferralEntry {
         // Boxed: MethodDef is ~300 bytes, which would otherwise make every
         // DeferralEntry (including the small Wrapper(Value) variant) pay that
         // size (clippy::large_enum_variant).
-        def: Box<MethodDef>,
+        def: std::sync::Arc<MethodDef>,
         /// Whether this entry's own method-level wrap chain (if any) has
         /// already been spliced into `remaining` as `Wrapper` prefix entries
         /// — `true` for the winner's own entry (built at frame-construction
@@ -699,5 +699,38 @@ impl crate::value::signature::SubsetBases for crate::runtime::Interpreter {
     // Cost: O(a) plus the parameterization method, a = type arguments.
     fn resolve_parameterized_type(&mut self, constraint: &str) -> Option<Value> {
         self.meta_parameterized_type(constraint)
+    }
+}
+
+/// The winner a method-wrap entry site hands to
+/// `Interpreter::enter_method_wrap_chain`: the resolver's shared `Arc` when
+/// the site has one, so the wrap-prefixed deferral frame holds that same def
+/// (no deep clone, and its memoized `frame_plan` stays warm, ADR-12875 D2),
+/// else a borrow that is cloned only when a chain is actually entered.
+#[derive(Clone, Copy)]
+pub(crate) enum MethodDefRef<'a> {
+    Shared(&'a std::sync::Arc<MethodDef>),
+    Borrowed(&'a MethodDef),
+}
+
+impl MethodDefRef<'_> {
+    /// The def as an `Arc` for a deferral entry.
+    // Cost: O(1) for `Shared`; a `MethodDef` clone for `Borrowed`.
+    pub(crate) fn to_arc(self) -> std::sync::Arc<MethodDef> {
+        match self {
+            MethodDefRef::Shared(def) => std::sync::Arc::clone(def),
+            MethodDefRef::Borrowed(def) => std::sync::Arc::new(def.clone()),
+        }
+    }
+}
+
+impl std::ops::Deref for MethodDefRef<'_> {
+    type Target = MethodDef;
+    // Cost: O(1).
+    fn deref(&self) -> &MethodDef {
+        match self {
+            MethodDefRef::Shared(def) => def,
+            MethodDefRef::Borrowed(def) => def,
+        }
     }
 }

@@ -564,6 +564,14 @@ impl Compiler {
         })
     }
 
+    /// Whether `stmts` declare a named `sub` at their top level.
+    // Cost: O(n), n = the statements.
+    pub(crate) fn stmts_declare_named_routines(stmts: &[Stmt]) -> bool {
+        stmts
+            .iter()
+            .any(|s| matches!(s, Stmt::SubDecl { name, .. } if !name.is_empty()))
+    }
+
     /// Position of a top-level `unit module`/`unit package` declaration in
     /// `stmts`, plus the constant-pool index of its qualified name. Used to
     /// emit the runtime package switch ahead of the sub-hoist pass, and to
@@ -642,6 +650,12 @@ impl Compiler {
     pub(super) fn hoist_sub_decls(&mut self, stmts: &[Stmt], lexical_hoist: bool) {
         if lexical_hoist {
             self.begin_block_lexical_routines(stmts);
+            // The scope's own `constant T = Type` aliases, which its hoisted
+            // routines' signatures see (#21605); the scope's exit restores
+            // the enclosing table (`pop_dynamic_scope_lexical`).
+            for (name, target) in super::body_scans::type_aliases(stmts) {
+                self.type_aliases.insert(name, target);
+            }
         }
         self.seed_user_listop_shadows(stmts);
         // Every scope entry that hoists its routines also declares the

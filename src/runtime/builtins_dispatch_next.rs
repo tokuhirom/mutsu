@@ -1563,7 +1563,7 @@ impl Interpreter {
                     )
                 };
                 let owner_class = owner_sym.resolve();
-                let method_def = *method_def;
+                let method_def: std::sync::Arc<crate::runtime::MethodDef> = method_def;
                 frame.remaining.remove(0);
                 let rw_params = frame.rw_params.clone();
                 let frame_wrap_arg_sources = frame.arg_sources.clone();
@@ -1634,7 +1634,7 @@ impl Interpreter {
             // keep their synthesized empty body uncompiled.
             if method_def.compiled_code.is_none() && method_def.delegation.is_none() {
                 let dist = self.resolve_package_distribution(&owner_class);
-                Self::compile_method_def_in_place_with_dist(&mut method_def, &owner_class, dist);
+                Self::compile_method_def_in_place_with_dist(std::sync::Arc::make_mut(&mut method_def), &owner_class, dist);
             }
             // ADR-0019 E9b-2: a candidate freshly reached right after a
             // Wrapper group (the former by-name "original" re-entry, or a
@@ -1718,17 +1718,36 @@ impl Interpreter {
                     id: target_id,
                 } => {
                     if let Some(cc) = method_def.compiled_code.clone() {
-                        self.call_compiled_method(
-                            &receiver_class,
-                            crate::symbol::Symbol::intern(&owner_class),
-                            crate::symbol::Symbol::intern(&method_name_for_dispatch),
-                            &method_def,
-                            &cc,
-                            crate::vm::vm_method_call_attrs::CallAttrs::Cell(&attributes),
-                            call_args,
-                            Some(invocant.clone()),
-                            fns_ref,
-                        )
+                        let owner_sym = crate::symbol::Symbol::intern(&owner_class);
+                        let method_sym = crate::symbol::Symbol::intern(&method_name_for_dispatch);
+                        // ADR-12875 D4: the candidate's planned frame, unless
+                        // an argument's writeback source rides along this call.
+                        let planned = if use_wrap_sources || have_rw_source {
+                            Err(call_args)
+                        } else {
+                            self.try_deferred_call_plan(
+                                &receiver_class,
+                                owner_sym,
+                                method_sym,
+                                &method_def,
+                                &invocant,
+                                call_args,
+                            )
+                        };
+                        match planned {
+                            Ok(result) => result,
+                            Err(call_args) => self.call_compiled_method(
+                                &receiver_class,
+                                owner_sym,
+                                method_sym,
+                                &method_def,
+                                &cc,
+                                crate::vm::vm_method_call_attrs::CallAttrs::Cell(&attributes),
+                                call_args,
+                                Some(invocant.clone()),
+                                fns_ref,
+                            ),
+                        }
                         .map(|(result, reconciled)| {
                             // Commit only an adjusted (`:=`-recovered) snapshot, exactly
                             // like `dispatch_compiled_method`: an unadjusted run already
@@ -1751,7 +1770,7 @@ impl Interpreter {
                         self.forward_resolved_delegation(
                             &receiver_class,
                             &owner_class,
-                            method_def,
+                            std::sync::Arc::unwrap_or_clone(method_def),
                             attributes.to_map(),
                             call_args,
                             Some(invocant.clone()),
@@ -1787,7 +1806,7 @@ impl Interpreter {
                         self.forward_resolved_delegation(
                             &receiver_class,
                             &owner_class,
-                            method_def,
+                            std::sync::Arc::unwrap_or_clone(method_def),
                             AttrMap::new(),
                             call_args,
                             Some(invocant.clone()),
@@ -2093,9 +2112,10 @@ impl Interpreter {
     fn nextcallee_method_callable(
         &mut self,
         owner: Symbol,
-        def: &MethodDef,
+        def: &std::sync::Arc<MethodDef>,
         method_name: &str,
     ) -> Value {
+        self.note_nextcallee_candidate(owner, def);
         // Shared per candidate, so the value call compiles the body once
         // rather than on every `nextcallee` (#12875).
         let (params, callable_param_defs) = self.nextcallee_method_signature(owner, def);
