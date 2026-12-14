@@ -45,6 +45,9 @@ pub(super) struct LexicalScopeSnapshot {
     lexical_types_in_scope: std::collections::HashSet<String>,
     constant_vars_current_scope: std::collections::HashSet<String>,
     constant_values: ValueMap,
+    /// The `constant T = Type` aliases: one the entered block declares is
+    /// its own (#21605).
+    type_aliases: std::collections::HashMap<String, String>,
     my_vars_current_scope: std::collections::HashSet<String>,
     /// The declared types of the enclosing scope's variables
     /// (`Compiler::local_types`), restored on exit so an inner block's
@@ -112,6 +115,7 @@ impl Compiler {
             // then reached as an `our`-scoped package symbol), and an inner
             // constant may shadow an outer one for the block's duration.
             constant_values: self.constant_values.clone(),
+            type_aliases: self.type_aliases.clone(),
             // The entered block starts with no `my` vars of its own, so a same-named
             // `my` inside it shadows (rather than redeclares) an outer one.
             my_vars_current_scope: std::mem::take(&mut self.my_vars_current_scope),
@@ -178,6 +182,7 @@ impl Compiler {
         self.lexical_types_in_scope = saved.lexical_types_in_scope;
         self.constant_vars_current_scope = saved.constant_vars_current_scope;
         self.constant_values = saved.constant_values;
+        self.type_aliases = saved.type_aliases;
         self.my_vars_current_scope = saved.my_vars_current_scope;
         if let Some(local_types) = saved.local_types {
             self.local_types = local_types;

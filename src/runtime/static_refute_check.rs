@@ -225,6 +225,13 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
                     .insert(name.trim_start_matches('&').to_string());
             }
             NameKind::VarDecl | NameKind::Param | NameKind::BlockParam => {
+                // A sigilless declaration (`my constant Int = Str`) may rebind
+                // a type name, which the binder then judges (#21605).
+                if kind == NameKind::VarDecl
+                    && name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                {
+                    self.type_decls.insert(name.to_string());
+                }
                 if let Some(code) = name.strip_prefix('&') {
                     self.code_vars.insert(code.to_string());
                 }
