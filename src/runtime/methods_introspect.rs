@@ -1124,6 +1124,16 @@ impl Interpreter {
         {
             return Ok(pod);
         }
+        // A sub of the running unit is documented by the comment on its own
+        // declaration: a same-named sub (or multi candidate) of a sibling
+        // block files its comment under the same key, so the key alone picks
+        // the wrong one (CommandLine::Usage's per-block `multi my-main`).
+        if let ValueView::Sub(sub_data) = target.view()
+            && declaring_unit == Some(crate::runtime::main_unit())
+            && let Some(pod) = self.declaration_line_why(&sub_data, target)
+        {
+            return Ok(pod);
+        }
         // Try to find matching doc comment, checking cache first for each key
         for key in keys.iter().cloned() {
             if let Some(cached) = self.declarator_docs.why_cache.get(&key) {
@@ -1165,6 +1175,50 @@ impl Interpreter {
         self.declarator_docs
             .why_cache
             .insert(cache_key, pod.clone());
+        Some(pod)
+    }
+
+    /// `.WHY` of a sub of the running unit, from the routine comment whose
+    /// declaration starts on the sub's own line, when more than one comment
+    /// is filed under its name. `None` when the name is documented once (the
+    /// keyed lookup answers that) or no comment starts on that line.
+    // Cost: O(c + |doc|), c = declarator comments of the unit.
+    fn declaration_line_why(
+        &mut self,
+        sub_data: &crate::value::SubData,
+        target: &Value,
+    ) -> Option<Value> {
+        let line = usize::try_from(sub_data.source_line?).ok()?;
+        if line == 0 || sub_data.name.is_empty() {
+            return None;
+        }
+        let wherefore = format!("&{}", sub_data.name.resolve());
+        let mut named = self.declarator_docs.doc_comment_list.iter().filter(|c| {
+            c.kind == crate::decl_doc::DocDeclKind::Sub
+                && !c.is_anonymous
+                && c.wherefore_name == wherefore
+        });
+        let first = named.next()?;
+        let mut others = named.peekable();
+        others.peek()?;
+        let comment = std::iter::once(first)
+            .chain(others)
+            .find(|c| c.line == line)?;
+        // A multi candidate's comment documents the candidate, not the
+        // family's dispatcher, which reads the same name and line.
+        let is_candidate = sub_data.env.get("__mutsu_multi_index").is_some()
+            || sub_data.env.get("__mutsu_lookup_candidate_idx").is_some();
+        if comment.key.contains("/multi.") != is_candidate {
+            return None;
+        }
+        let doc = comment.doc.clone();
+        if let Some(cached) = self.declarator_docs.why_object_cache.get(&sub_data.id) {
+            return Some(cached.clone());
+        }
+        let pod = Self::make_pod_declarator(&doc, target.clone());
+        self.declarator_docs
+            .why_object_cache
+            .insert(sub_data.id, pod.clone());
         Some(pod)
     }
 
