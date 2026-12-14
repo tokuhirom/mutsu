@@ -313,25 +313,50 @@ impl Compiler {
     /// run-time aliases.
     // Cost: O(s), s = listed symbols.
     pub(super) fn compile_block_require(&mut self, expr: &Expr, symbols: &[String]) {
+        let Some((call, set_idx)) = self.block_require_call(expr, symbols) else {
+            return;
+        };
+        let Expr::Call { name, .. } = &call else {
+            return;
+        };
+        let name = *name;
+        self.with_stmt_root(|c| c.compile_condition_expr(&call));
+        self.emit_sink_pop_call(name);
+        self.emit_require_bindings(symbols, set_idx);
+    }
+
+    /// `expr` with the `__mutsu_require_set` argument that makes the call
+    /// store the listed symbols' values in a hook-value set, and the set's
+    /// constant index for [`Self::emit_require_bindings`].
+    // Cost: O(a + s), a = the call's arguments, s = listed symbols.
+    fn block_require_call(&mut self, expr: &Expr, symbols: &[String]) -> Option<(Expr, u32)> {
         // The bindings read the set right after the call, so statements
         // listing the same names may share it.
         let set_id = format!("{REQUIRE_SET_MARK}{}", symbols.join(","));
         let set_idx = self.code.add_constant(Value::str(set_id.clone()));
         let Expr::Call { name, args, listop } = expr else {
-            return;
+            return None;
         };
         let mut args = args.clone();
         args.push(Expr::Literal(crate::ast::Literal::from(Value::pair(
             "__mutsu_require_set".to_string(),
             Value::str(set_id),
         ))));
-        let call = Expr::Call {
-            name: *name,
-            args,
-            listop: *listop,
-        };
-        self.with_stmt_root(|c| c.compile_condition_expr(&call));
-        self.emit_sink_pop_call(*name);
+        Some((
+            Expr::Call {
+                name: *name,
+                args,
+                listop: *listop,
+            },
+            set_idx,
+        ))
+    }
+
+    /// `my &f := ...; my $x := ...; my \T := ...` for each listed symbol,
+    /// bound to the value the `require` stored in the hook-value set
+    /// `set_idx` (`OpCode::GetHookExport`).
+    // Cost: O(s), s = listed symbols.
+    fn emit_require_bindings(&mut self, symbols: &[String], set_idx: u32) {
         for symbol in symbols {
             let Some(stmt) = Self::required_symbol_binding(symbol) else {
                 continue;
@@ -341,6 +366,51 @@ impl Compiler {
             self.compile_stmt(&stmt);
             self.imported_var_source = None;
         }
+    }
+
+    /// The statement form `try require M <&f>` (also inside an expression,
+    /// `(try require M <&f>) === Nil`): `try` takes a statement, not a block,
+    /// so the symbols it imports are bindings of the scope the `try` is in,
+    /// not of the `try` region. The call runs inside the region (a missing
+    /// module is trapped); the bindings follow it (#22150).
+    ///
+    /// Returns false, compiling nothing, for any other `try`.
+    // Cost: O(a + s), as `compile_block_require`.
+    pub(super) fn compile_try_statement_require(
+        &mut self,
+        body: &[Stmt],
+        catch: &Option<Vec<Stmt>>,
+    ) -> bool {
+        let [Stmt::Expr(expr)] = body else {
+            return false;
+        };
+        if catch.is_some() || Self::require_has_set(expr) {
+            return false;
+        }
+        let Some(symbols) = Self::static_require_import(expr) else {
+            return false;
+        };
+        let Some((call, set_idx)) = self.block_require_call(expr, &symbols) else {
+            return false;
+        };
+        self.compile_try(&[Stmt::Expr(call)], catch);
+        self.emit_require_bindings(&symbols, set_idx);
+        true
+    }
+
+    /// Whether the `require` call `expr` already carries its hook-value set
+    /// argument ([`Self::block_require_call`] added it).
+    // Cost: O(a), a = the call's arguments.
+    pub(super) fn require_has_set(expr: &Expr) -> bool {
+        let Expr::Call { args, .. } = expr else {
+            return false;
+        };
+        args.iter().any(|arg| match arg {
+            Expr::Literal(v) => {
+                matches!(v.view(), ValueView::Pair(k, _) if k == "__mutsu_require_set")
+            }
+            _ => false,
+        })
     }
 
     /// The binding declaration of the `require`d symbol `symbol` (`&f`,
