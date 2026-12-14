@@ -130,8 +130,11 @@ impl Interpreter {
         )
     }
 
-    /// `EnumHOW.enum_from_value`: the value object whose `.value` equals
-    /// `value`, or `Mu` when none does.
+    /// `EnumHOW.enum_from_value`: the value object whose `.value` stringifies
+    /// like `value`, or `Mu` when none does. Rakudo keys its value table by
+    /// the value's Str, so `Order.^enum_from_value("0")`, an `IntStr` `0`
+    /// (a `<--order 0>` word, Getopt::Long) and `0e0` all answer `Same`,
+    /// while `"00"` answers `Mu`.
     // Cost: O(n), n = number of enum values.
     pub(crate) fn enum_how_enum_from_value(
         &mut self,
@@ -141,9 +144,10 @@ impl Interpreter {
         let Some(members) = self.enum_how_value_list(first) else {
             return Err(Self::enum_how_method_missing("enum_from_value", first));
         };
+        let wanted = value.to_string_value();
         for member in members {
             let (_, member_value) = self.enum_member_key_value(&member)?;
-            if member_value.eqv(value) {
+            if member_value.eqv(value) || member_value.to_string_value() == wanted {
                 return Ok(member);
             }
         }
