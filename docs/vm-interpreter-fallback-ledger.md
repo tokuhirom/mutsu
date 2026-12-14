@@ -26,14 +26,20 @@ markers cover multiple paths. The tables below describe the dispatch families.
   chunks for the body and phasers at the statement that declares them.
 - Callable subscripts run their compiled chunk or use the shared compile cache
   for runtime-created routine objects.
+- Chained stores that end at a sequence use the existing sequence element
+  store, including the bounded pull for a gather-backed sequence.
 - Hyper leaf calls and delegated `is Array` operations enter the compiled
   mutating resolver with their temporary binding intact.
 - Declared caret methods resolve on the receiver's type and bind its HOW to
   `self`. Class-declarator `compose` calls use compiled method resolution.
-- Built-in instance calls can use owner rows for carried state. The residual
-  native method forks need coverage by the row table and the dispatch protocol
-  in [ADR-21132](adr/21132-method-rows-end-state.md). Reflection still delegates
-  to the receiver's HOW when a built-in HOW lane declines.
+- Built-in instance calls can use owner rows for carried state or the native
+  process-pipe implementation. Declined calls continue through the shared
+  resolver tail. Missing native rows and protocol steps are tracked in
+  [ADR-21132](adr/21132-method-rows-end-state.md).
+- Internal Match and regex-cursor calls can reach the late Match rows and
+  native cursor execution from the compiled resolver.
+- Method objects use the same name reader as the `Code.name` row. The
+  compiled resolver also accepts a guarded method-object invocation.
 
 ## §1 — True fallbacks in method dispatch (`call_method_with_values` / `_mut_`)
 

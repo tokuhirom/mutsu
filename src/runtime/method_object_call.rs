@@ -221,8 +221,8 @@ impl Interpreter {
 
     /// `$obj.$m(...)` / `$m($obj, ...)` from the value-call entry: the
     /// method-object call without the instance cascade in front of it, under
-    /// the conditions in the module docs. `None` leaves the call to the
-    /// cascade's `CALL-ME` path, which reaches the same function.
+    /// the conditions in the module docs. Match cursor methods can also call
+    /// their late rows directly when the method object belongs to Match.
     // Cost: O(1) guard, then `call_method_object_instance`.
     pub(crate) fn try_call_method_object_value(
         &mut self,
@@ -237,20 +237,35 @@ impl Interpreter {
         else {
             return None;
         };
-        // Only a method a user class declares: a core type's method object
-        // (`Mu.^find_method('perl')`) is answered by by-name arms of the
-        // cascade that run before `CALL-ME` is reached.
-        let user_owner = matches!(
-            attributes.as_map().get("__mutsu_lookup_class").map(Value::view),
-            Some(ValueView::Str(owner))
-                if self.has_class(owner.as_str()) && !Self::is_builtin_type(owner.as_str())
-        );
-        if !user_owner
-            || !crate::sym_in!(class_name, "Method" | "Submethod")
+        if !crate::sym_in!(class_name, "Method" | "Submethod")
             || self.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
             || self.has_user_method(class_name.as_str(), "CALL-ME")
         {
+            return None;
+        }
+        let attributes = attributes.as_map();
+        if matches!(attributes.get("package").map(Value::view), Some(ValueView::Package(owner)) if owner == crate::sym!("Match"))
+            && let Some((_, method, _)) = super::code_do_attr::method_instance_slot(&attributes)
+            && let Some((invocant, rest)) = args.split_first()
+        {
+            drop(attributes);
+            return crate::builtins::method_table::regex_match::late_answer(
+                self,
+                &invocant.deref_container(),
+                Symbol::intern(&method),
+                rest,
+            );
+        }
+        // Other core method objects keep the by-name arms that implement
+        // their specialized invocation conventions.
+        let user_owner = matches!(
+            attributes.get("__mutsu_lookup_class").map(Value::view),
+            Some(ValueView::Str(owner))
+                if self.has_class(owner.as_str()) && !Self::is_builtin_type(owner.as_str())
+        );
+        drop(attributes);
+        if !user_owner {
             return None;
         }
         self.call_method_object_instance(target, args)

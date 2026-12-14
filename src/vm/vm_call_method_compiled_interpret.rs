@@ -335,22 +335,18 @@ impl Interpreter {
                 // An internal method call can enter here without passing through
                 // CallMethod's native-row probe. Resolve a row for this built-in
                 // instance before entering the by-name interpreter carrier.
-                // A missing row (or one whose handler declines these arguments)
-                // still needs the class's native dispatcher below.
+                // A missing row or a declined argument shape continues to
+                // the shared resolver tail.
                 if let Some(native_result) = self.try_internal_shape_row(&target, method_sym, &args)
                 {
                     self.dispatch.method_dispatch_pure = true;
                     return native_result;
                 }
                 if let Some(native_result) =
-                    self.try_instance_native_owner_row(&target, class, method_sym, &args)
+                    self.try_internal_native_owner_method(&target, class, method_sym, &args)
                 {
-                    self.dispatch.method_dispatch_pure = true;
                     return native_result;
                 }
-                // TODO: compile to bytecode — Instance native-method fork (ledger §1).
-                crate::vm::vm_stats::record_method_fallback(method);
-                return loan_env!(self, call_method_with_values(target, method, args));
             }
         }
         // CARRIER: MOP pseudo-methods (reflection; no bytecode form). See ledger §C.
@@ -512,7 +508,10 @@ impl Interpreter {
             ValueView::Package(name) => Some(name),
             _ => None,
         };
-        if let Some(class_sym) = class_sym_opt {
+        let accessor_requires_dispatch = 'declared_methods: {
+            let Some(class_sym) = class_sym_opt else {
+                break 'declared_methods false;
+            };
             // ADR-0019 E1b: this site is already TypeId-classifier-authoritative
             // by construction, with no code change needed. `class_sym` here is
             // the receiver's own Instance/Package Symbol, which is *always*
@@ -651,7 +650,7 @@ impl Interpreter {
                     {
                         return result;
                     }
-                    return self.call_method_with_values(target, method, args);
+                    break 'declared_methods true;
                 }
                 if let Some(result) = self.check_method_wrap_chain(
                     cn,
@@ -717,12 +716,36 @@ impl Interpreter {
                     );
                 }
             }
-        }
+            false
+        };
         // Guard for the whole "lever A" native block below: a plain
         // Array/List/Hash/Str/... receiver has no Instance-branch user-method
         // check of its own, so an augmented native class must be checked here
         // once (see `native_lever_a_user_override`'s doc comment).
-        let lever_a_blocked = self.native_lever_a_user_override_sym(&target, method_sym);
+        let lever_a_blocked = accessor_requires_dispatch
+            || self.native_lever_a_user_override_sym(&target, method_sym);
+        if !lever_a_blocked
+            && method_sym == crate::sym!("name")
+            && args.is_empty()
+            && let Some(name) = self.code_name_value(&target)
+        {
+            return Ok(name);
+        }
+        if !lever_a_blocked
+            && let Some(result) = crate::builtins::method_table::regex_match::late_answer(
+                self, &target, method_sym, &args,
+            )
+        {
+            return result;
+        }
+        if !accessor_requires_dispatch
+            && method_sym == crate::sym!("CALL-ME")
+            && let Some(result) = self
+                .try_call_regex_on_cursor(&target, &args)
+                .or_else(|| self.try_call_method_object_value(&target, &args))
+        {
+            return result;
+        }
         if let Some(result) = self.try_closed_shape_sort(&target, method, &args, lever_a_blocked) {
             return result;
         }

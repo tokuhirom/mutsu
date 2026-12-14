@@ -4570,6 +4570,18 @@ impl Interpreter {
             })
             .flatten();
         drop(row_structure);
+        if !is_bind_value
+            && let Some(row) = &row
+            && self.try_chained_sequence_store(
+                row,
+                &outer_idx,
+                &val_unitemized,
+                outer_positional,
+            )?
+        {
+            self.stack.push(val);
+            return Ok(());
+        }
         let val = if let Some(cell) = &bound_leaf_cell {
             self.element_store_through_cell(cell, val)?
         } else if val.is_nil() && !is_bind_value {
@@ -6366,6 +6378,18 @@ impl Interpreter {
             })
             .flatten();
         drop(row_structure);
+        if !is_bind_value
+            && let Some(row) = &row
+            && self.try_chained_sequence_store(
+                row,
+                &indices_val[depth - 1],
+                &val_unitemized,
+                positional_flags[depth - 1],
+            )?
+        {
+            self.stack.push(val);
+            return Ok(());
+        }
         let val = if let Some(cell) = &bound_leaf_cell {
             self.element_store_through_cell(cell, val)?
         } else if val.is_nil() && !is_bind_value {

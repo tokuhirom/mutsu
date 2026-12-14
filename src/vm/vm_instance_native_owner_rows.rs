@@ -27,12 +27,11 @@ impl Interpreter {
     }
 
     /// Answer a built-in instance, or a subclass carrying its native state,
-    /// from the same owner rows its by-name native handler uses. The caller has
-    /// already rejected a user method; this entry also preserves wraps and
-    /// augments before taking a row.
+    /// using its existing owner implementation. The caller has already
+    /// rejected a user method, and this entry preserves wraps and augments.
     // Cost: O(m*c + a) plus the handler, m = MRO depth, c = candidates per
     // level in the user-override check, a = arguments.
-    pub(super) fn try_instance_native_owner_row(
+    pub(super) fn try_internal_native_owner_method(
         &mut self,
         target: &Value,
         class: &str,
@@ -41,6 +40,14 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if self.native_lever_a_user_override_sym(target, method) {
             return None;
+        }
+        // Process pipes inherit the IO::Handle protocol, but own their stream
+        // state outside the file-handle table. The native owner handles the
+        // inherited operations on that state.
+        if class == "IO::Pipe"
+            && crate::sym_in!(method, "slurp" | "slurp-rest" | "get" | "print" | "close")
+        {
+            return self.native_owner_call(target, method.as_str(), args.to_vec(), false);
         }
         let owners = self.carried_state_owners_of(target).or_else(|| {
             if target.receiver_shape().is_some() {

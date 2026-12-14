@@ -348,18 +348,14 @@ impl Interpreter {
             // class (via its MRO) provides its own method of this name.
             if self.is_native_method_sym(class_name, method_sym)
                 && !self.has_user_method_of(class_name, method_sym)
-            {
-                if let Some(native_result) = self.try_instance_native_owner_row(
+                && let Some(native_result) = self.try_internal_native_owner_method(
                     &target,
                     class_name.as_str(),
                     method_sym,
                     &args,
-                ) {
-                    return native_result;
-                }
-                // TODO: compile to bytecode — Instance native-method fork, mut (ledger §1).
-                crate::vm::vm_stats::record_method_fallback(method);
-                return self.vm_call_method_mut_with_values(target_name, target, method, args);
+                )
+            {
+                return native_result;
             }
         }
         // `WHICH` and `WHY` are ordinary methods in rakudo (the others are

@@ -477,6 +477,13 @@ impl Interpreter {
     // handle's name, n = its length.
     pub(crate) fn code_name_value(&self, target: &Value) -> Option<Value> {
         match target.view() {
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } if crate::sym_in!(class_name, "Method" | "Submethod") => {
+                attributes.as_map().get("name").cloned()
+            }
             ValueView::Routine { name, .. } => Some(Value::str(super::methods_instance_ops::format_operator_name(
                 crate::qualified::unqualified_part(name).as_str(),
             ))),
