@@ -37,18 +37,24 @@ enum SerValue {
     /// `Buf`/`Blob` element storage: the bytes plus the element type, so a
     /// precompiled `constant $CRLF = Buf.new(13, 10)` round-trips.
     BufStorage(Vec<u8>, u8, crate::value::ElemKind),
-    Hash(HashMap<String, SerValue>),
+    Hash(#[serde(serialize_with = "ser_sorted_map")] HashMap<String, SerValue>),
     Rat(i64, i64),
     FatRat(i64, i64),
     BigRat(NumBigInt, NumBigInt, bool),
     Complex(f64, f64),
     // `.WHICH`-keyed element stores + the recorded element objects
     // (`original_keys`) so a non-Str element survives the roundtrip.
-    Set(HashSet<String>, HashMap<String, Box<SerValue>>),
-    Bag(HashMap<String, NumBigInt>, HashMap<String, Box<SerValue>>),
+    Set(
+        #[serde(serialize_with = "ser_sorted_set")] HashSet<String>,
+        #[serde(serialize_with = "ser_sorted_map")] HashMap<String, Box<SerValue>>,
+    ),
+    Bag(
+        #[serde(serialize_with = "ser_sorted_map")] HashMap<String, NumBigInt>,
+        #[serde(serialize_with = "ser_sorted_map")] HashMap<String, Box<SerValue>>,
+    ),
     Mix(
-        HashMap<String, crate::value::MixWeight>,
-        HashMap<String, Box<SerValue>>,
+        #[serde(serialize_with = "ser_sorted_map")] HashMap<String, crate::value::MixWeight>,
+        #[serde(serialize_with = "ser_sorted_map")] HashMap<String, Box<SerValue>>,
     ),
     Package(Symbol),
     Routine {
@@ -120,6 +126,7 @@ enum SerValue {
     },
     Instance {
         class_name: Symbol,
+        #[serde(serialize_with = "ser_sorted_map")]
         attributes: HashMap<String, SerValue>,
         id: crate::ast::stable_hash::ProcessLocalId,
         /// A `Signature`'s structured parameter data. It normally lives in a
@@ -136,17 +143,23 @@ enum SerValue {
         #[serde(default)]
         sig_info: Option<crate::value::signature::SigInfo>,
     },
-    Mixin(Box<SerValue>, HashMap<String, SerValue>),
+    Mixin(
+        Box<SerValue>,
+        #[serde(serialize_with = "ser_sorted_map")] HashMap<String, SerValue>,
+    ),
     /// Current role-cell state for a Mixin. The two-field `Mixin` variant is
     /// retained so pre-cell serialized values continue to decode as seed-only
     /// compositions.
     MixinWithAttributes {
         inner: Box<SerValue>,
+        #[serde(serialize_with = "ser_sorted_map")]
         overrides: HashMap<String, SerValue>,
+        #[serde(serialize_with = "ser_sorted_map")]
         attributes: HashMap<String, SerValue>,
     },
     Capture {
         positional: Vec<SerValue>,
+        #[serde(serialize_with = "ser_sorted_map")]
         named: HashMap<String, SerValue>,
     },
     Uni {
@@ -172,9 +185,35 @@ enum SerValue {
     },
     /// A `Hash` (or `Map`) that carries container metadata.
     TypedHash {
+        #[serde(serialize_with = "ser_sorted_map")]
         map: HashMap<String, SerValue>,
         meta: Box<typed_containers::ContainerMeta>,
     },
+}
+
+/// `HashMap` fields serialize sorted by key: a std map iterates in a
+/// per-process random order, and a precompiled entry holding the value must
+/// encode to the same bytes as a fresh compile (`MUTSU_PRECOMP_VERIFY`,
+/// #21347). The wire format is the map's own, so decoding is unchanged.
+// Cost: O(k log k), k = entries.
+fn ser_sorted_map<K: Ord + Serialize, V: Serialize, S: Serializer>(
+    map: &HashMap<K, V>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let mut entries: Vec<(&K, &V)> = map.iter().collect();
+    entries.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    serializer.collect_map(entries)
+}
+
+/// [`ser_sorted_map`] for a `HashSet`.
+// Cost: O(k log k), k = elements.
+fn ser_sorted_set<T: Ord + Serialize, S: Serializer>(
+    set: &HashSet<T>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let mut items: Vec<&T> = set.iter().collect();
+    items.sort_unstable();
+    serializer.collect_seq(items)
 }
 
 #[derive(Serialize, Deserialize)]

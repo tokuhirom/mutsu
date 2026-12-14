@@ -40,6 +40,12 @@ impl DetachBits {
         }
     }
 
+    /// Whether `slot`'s bit is set, leaving it as it is.
+    // Cost: O(1).
+    pub(super) fn get(&self, slot: usize) -> bool {
+        slot < 64 && self.0.load(Ordering::Relaxed) & (1u64 << slot) != 0
+    }
+
     /// Clear `slot`'s bit and say whether it was set. Only a load when it is
     /// clear, which is nearly every slot of nearly every object.
     // Cost: O(1).
