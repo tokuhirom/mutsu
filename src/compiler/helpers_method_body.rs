@@ -309,6 +309,14 @@ impl Compiler {
             self.import_compiled_functions(&mut cc, method_compiler.take_compiled_functions());
 
         cc.method_fatal_pragma = self.fatal_pragma_active;
+        // ADR-21102 §2.1. The method compiler does not record its own
+        // signature's captures and sigilless names the way a sub's does, so
+        // a signature binding either (`method id(::T $x --> T)`) refuses the
+        // cache outright.
+        cc.return_spec_capture_free = return_type.is_some_and(|spec| {
+            !crate::ast::ParamDef::any_binds_per_activation_name(&effective_param_defs)
+                && method_compiler.return_spec_capture_free(spec)
+        });
         cc.package = Some(method_compiler.compile_time_package_sym());
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(cc),

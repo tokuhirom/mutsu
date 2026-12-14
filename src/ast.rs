@@ -364,6 +364,19 @@ pub(crate) struct ParamDef {
 }
 
 impl ParamDef {
+    /// Whether a signature binds a name per activation: a type capture or a
+    /// sigilless parameter, at any depth of its sub-signatures.
+    // Cost: O(p), p = parameters at every depth.
+    pub(crate) fn any_binds_per_activation_name(params: &[ParamDef]) -> bool {
+        params.iter().any(|p| {
+            p.type_capture.is_some()
+                || p.sigilless
+                || p.sub_signature
+                    .as_ref()
+                    .is_some_and(|sub| Self::any_binds_per_activation_name(sub))
+        })
+    }
+
     /// Whether rakudo binds this scalar parameter straight to the argument's
     /// value, with no `Scalar` of its own: a nominally typed (not `Any` / `Mu`),
     /// readonly (no `is copy` / `is rw` / `is raw`) positional or named scalar.
