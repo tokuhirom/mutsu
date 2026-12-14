@@ -725,12 +725,29 @@ impl Interpreter {
     /// values into ordinary method-name specs. A scalar value is one method
     /// name; a list-like value contributes one name per element.
     pub(crate) fn expand_handle_specs(&mut self, specs: &[HandleSpec]) -> Vec<HandleSpec> {
+        self.expand_handle_specs_with(specs, &[])
+    }
+
+    /// [`Self::expand_handle_specs`] for an attribute whose expression entries
+    /// were compiled in the declaring scope: `exprs` holds one chunk per
+    /// `HandleSpec::Expr`, in order, so a constant the expression names is
+    /// visible (#21992). An entry without a chunk is evaluated from its AST.
+    // Cost: O(s) plus the cost of each expression entry.
+    pub(crate) fn expand_handle_specs_with(
+        &mut self,
+        specs: &[HandleSpec],
+        exprs: &[crate::opcode::DeclTraitArg],
+    ) -> Vec<HandleSpec> {
         let mut expanded = Vec::new();
+        let mut exprs = exprs.iter();
         for spec in specs {
             match spec {
                 HandleSpec::Expr(expr) => {
-                    if let Ok(value) =
-                        self.eval_block_value(&[crate::ast::Stmt::Expr((**expr).clone())])
+                    let value = match exprs.next() {
+                        Some(arg) => self.eval_decl_trait_arg(arg),
+                        None => self.eval_block_value(&[crate::ast::Stmt::Expr((**expr).clone())]),
+                    };
+                    if let Ok(value) = value
                     {
                         // Each item reads as a `handles` thunk's value does: a
                         // name, a pair that renames (`handles«:exposed<target>»`),

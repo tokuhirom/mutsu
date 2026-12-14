@@ -216,7 +216,8 @@ pub(crate) fn interpreter_version() -> String {
     // 105: `Stmt` gained `DeclCompoundGroup` (ADR-21128 §6.10).
     // 106: `Stmt` gained `PackageHeaderGroup` (ADR-21128 slice 10).
     // 107: `TrInlineRegion` gained `line` (#22111).
-    const CACHE_FORMAT_VERSION: u32 = 107;
+    // 108: `CompiledAttrDecl` gained `handle_exprs` (#21992).
+    const CACHE_FORMAT_VERSION: u32 = 108;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
