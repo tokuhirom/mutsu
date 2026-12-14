@@ -5,7 +5,7 @@ use Test;
 # through the type-check memo (ADR-21102, the method half). Every answer
 # below must stay what a fresh resolution gives.
 
-plan 16;
+plan 18;
 
 class Node { has $.v }
 class Other { }
@@ -71,3 +71,8 @@ role R[::T] { method get($x --> T) { $x } }
 class RI does R[Int] { }
 throws-like { RI.new.get('str') }, X::TypeCheck::Return,
     'a type capture in the return spec is checked per role instance';
+
+# A capture of the method's own signature follows each call's argument.
+class Cap { method id(::T $x --> T) { $x } }
+is Cap.id(5), 5, 'a capture of the own signature, first type';
+is Cap.id("s"), 's', 'and a second type on the next call';

@@ -306,9 +306,14 @@ impl Compiler {
             self.import_compiled_functions(&mut cc, method_compiler.take_compiled_functions());
 
         cc.method_fatal_pragma = self.fatal_pragma_active;
-        // ADR-21102 §2.1, asked once the method's parameters are declared.
-        cc.return_spec_capture_free =
-            return_type.is_some_and(|spec| method_compiler.return_spec_capture_free(spec));
+        // ADR-21102 §2.1. The method compiler does not record its own
+        // signature's captures and sigilless names the way a sub's does, so
+        // a signature binding either (`method id(::T $x --> T)`) refuses the
+        // cache outright.
+        cc.return_spec_capture_free = return_type.is_some_and(|spec| {
+            !params_bind_per_activation_names(&effective_param_defs)
+                && method_compiler.return_spec_capture_free(spec)
+        });
         cc.package = Some(method_compiler.compile_time_package_sym());
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(cc),
@@ -1001,4 +1006,17 @@ mod d3_8a_byte_parity_tests {
         let (main_pass, runtime) = compiled_code_pair(source, "Passthru", "relay");
         assert_eq!(main_pass, runtime);
     }
+}
+
+/// Whether a signature binds a name per activation: a type capture or a
+/// sigilless parameter, at any depth of its sub-signatures.
+// Cost: O(p), p = parameters at every depth.
+fn params_bind_per_activation_names(params: &[crate::ast::ParamDef]) -> bool {
+    params.iter().any(|p| {
+        p.type_capture.is_some()
+            || p.sigilless
+            || p.sub_signature
+                .as_ref()
+                .is_some_and(|sub| params_bind_per_activation_names(sub))
+    })
 }
