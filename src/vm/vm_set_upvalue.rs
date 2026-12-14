@@ -147,9 +147,9 @@ impl Interpreter {
                 None => self.env().get_sym(sym).cloned(),
             },
         };
-        let same = binding.as_ref().is_some_and(|b| {
-            matches!(b.view(), ValueView::ContainerRef(c) if crate::gc::Gc::ptr_eq(&c, cell))
-        });
+        let same = binding.as_ref().is_some_and(
+            |b| matches!(b.view(), ValueView::ContainerRef(c) if crate::gc::Gc::ptr_eq(&c, cell)),
+        );
         debug_assert!(
             same,
             "SetUpvalue: the by-name binding of `{name}` is not the captured cell"

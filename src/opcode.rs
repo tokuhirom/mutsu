@@ -14099,8 +14099,7 @@ impl CompiledCode {
         // ops: rebound (`:=`), container-written, a by-name loop parameter's
         // or a captured raw container's, or loaded as a string (an atomic
         // helper addresses it by name).
-        let store_eligible: std::collections::HashSet<Symbol> = if self.free_var_writes.is_empty()
-        {
+        let store_eligible: std::collections::HashSet<Symbol> = if self.free_var_writes.is_empty() {
             std::collections::HashSet::new()
         } else {
             let mut set: std::collections::HashSet<Symbol> = self
