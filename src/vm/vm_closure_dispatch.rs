@@ -1871,6 +1871,10 @@ impl Interpreter {
         self.pop_caller_env_with_writeback(&mut restored_env);
         loan_env!(
             self,
+            drop_shared_aggregate_rw_bindings(&mut rw_bindings, &restored_env)
+        );
+        loan_env!(
+            self,
             apply_rw_bindings_to_env(&rw_bindings, &mut restored_env)
         );
         // Slice F: record the caller-source names this `is rw` writeback touched
