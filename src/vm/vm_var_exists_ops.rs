@@ -327,53 +327,10 @@ impl Interpreter {
                 }
                 match idx.view() {
                     ValueView::Array(items, ..) => {
-                        // Multi-dimensional hash path (%h{a;b;c}:exists): if we can
-                        // traverse through nested hashes, treat this as a single exists.
-                        // A Range index is never that -- `%h{'a'..'b'}` asks for two
-                        // keys of one hash, so it must not be read as a path into a
-                        // nested one (`my %h = a => {b => 1}` would otherwise answer a
-                        // single True instead of `(True, False)`).
-                        if items.len() > 1 && !idx_from_range {
-                            // `cur` is owned: a `&Value` obtained through a view
-                            // guard could not outlive the guard's borrow.
-                            let mut cur: Value = target.clone();
-                            let mut traversed_nested = false;
-                            let mut path_exists: Option<bool> = None;
-                            for (i, key) in items.iter().enumerate() {
-                                let next = if let ValueView::Hash(cur_map) = cur.view() {
-                                    let key_s = key.to_string_value();
-                                    cur_map.get(&key_s).cloned()
-                                } else if traversed_nested {
-                                    path_exists = Some(false);
-                                    break;
-                                } else {
-                                    break;
-                                };
-                                if let Some(next) = next {
-                                    if i + 1 == items.len() {
-                                        path_exists = Some(!matches!(next.view(), ValueView::Nil));
-                                    } else if matches!(next.view(), ValueView::Hash(_)) {
-                                        traversed_nested = true;
-                                        cur = next;
-                                    } else if traversed_nested {
-                                        path_exists = Some(false);
-                                        break;
-                                    } else {
-                                        break;
-                                    }
-                                } else {
-                                    if traversed_nested {
-                                        path_exists = Some(false);
-                                    }
-                                    break;
-                                }
-                            }
-                            if traversed_nested {
-                                let exists = path_exists.unwrap_or(false);
-                                self.stack.push(Value::truth(exists ^ effective_negated));
-                                return Ok(());
-                            }
-                        }
+                        // A list key is a slice, one answer per key, even when
+                        // the first key holds a hash (`$m<a b>:exists` with
+                        // `a => {...}`): a `%h{a;b}` path compiles to
+                        // `__mutsu_multidim_exists_adverb` and never gets here.
                         let is_obj_hash = self.is_object_hash(&target);
                         if is_obj_hash {
                             // Resolve user-defined `WHICH` identities before the

@@ -66,8 +66,6 @@ impl Interpreter {
                     | "is"
                     | "isnt"
                     | "is-deeply"
-                    | "is-approx"
-                    | "is_approx"
                     | "isa-ok"
                     | "does-ok"
                     | "can-ok"
