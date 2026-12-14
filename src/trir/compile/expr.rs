@@ -173,7 +173,7 @@ impl TrirCompiler<'_> {
                 is_bind,
             } => {
                 if *is_bind {
-                    return None;
+                    return self.compile_bind(name, expr);
                 }
                 self.compile_assign(name, expr)
             }
@@ -265,7 +265,11 @@ impl TrirCompiler<'_> {
                 self.ops.push(TrOp::ConstObj(idx));
                 Some(TrKind::Obj)
             }
-            _ => None,
+            _ => {
+                let what = if v.is_nil() { "Nil" } else { "composite" };
+                self.note_decline(|| format!("a {what} literal"));
+                None
+            }
         }
     }
 

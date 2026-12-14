@@ -27,6 +27,7 @@ impl TrirCompiler<'_> {
             bind,
             marks,
             where_constraint,
+            has_initializer,
             ..
         } = stmt
         else {
@@ -85,6 +86,8 @@ impl TrirCompiler<'_> {
         // assigns — for a fresh `my` in a TRIR frame the two are the same
         // thing, because nothing else can name the slot. Any trait declines.
         if !custom_traits.is_empty() || !marks.is_plain() {
+            let n = name.clone();
+            self.note_decline(|| format!("a trait or marked declaration of {n}"));
             return None;
         }
         let tc = type_constraint.as_deref();
@@ -99,7 +102,21 @@ impl TrirCompiler<'_> {
                 return None;
             }
         };
-        let init = self.compile_expr(expr)?;
+        // `my $s;` holds `Any` until assigned, which is what the untyped
+        // compiler stores for an untyped scalar with no initializer (the
+        // parser leaves a `Nil` literal there as a placeholder).
+        // A `:=` declaration has no initializer either, so the placeholder
+        // itself is checked too.
+        let placeholder =
+            matches!(expr, Expr::Literal(v) if v.value().is_nil()) && bind.is_none();
+        let init = if !*has_initializer && placeholder && tc.is_none() && kind == TrKind::Obj {
+            let idx = self.add_const(Value::package(crate::sym!("Any")));
+            self.ops.push(TrOp::ConstObj(idx));
+            self.nqp_sourced = false;
+            TrKind::Obj
+        } else {
+            self.compile_expr(expr)?
+        };
         let from_nqp = self.nqp_sourced;
         self.coerce_store(init, kind, width.map_or("int", |w| w.2))?;
         let slot = self.alloc(name, kind);
@@ -242,12 +259,85 @@ impl TrirCompiler<'_> {
     /// narrow, and a sized native one, which an increment or an `is rw`
     /// callee would write without the width's wrap.
     pub(super) fn check_not_bound(&mut self, slot: u16, kind: TrKind, name: &str) -> Option<()> {
-        if kind == TrKind::Obj && self.nqp_bound.contains(&slot) {
+        if self.slot_is_bound(slot, kind) {
             let n = name.to_string();
             self.note_decline(|| format!("a write to the `:=`-bound {n}"));
             return None;
         }
         Some(())
+    }
+
+    /// Whether boxed `slot` was bound (`:=`) rather than assigned, so that
+    /// nothing may write it again.
+    pub(super) fn slot_is_bound(&self, slot: u16, kind: TrKind) -> bool {
+        kind == TrKind::Obj && (self.nqp_bound.contains(&slot) || self.value_bound.contains(&slot))
+    }
+
+    /// `$s := EXPR` on one of this frame's own untyped scalars, leaving the
+    /// bound value on the object bank.
+    ///
+    /// A TRIR slot holds a value, not a container, so only a right-hand side
+    /// that cannot alias a container is admitted: a literal, a read-only
+    /// parameter (never written, so a copy of its value is exact), or an
+    /// expression with a native result, which is a fresh value. Binding to a
+    /// variable aliases it (`$s := $i` on a `my int $i` sees later writes to
+    /// `$i`, rakudo's `IntLexRef`), and an element or a call may hand back a
+    /// container, so those decline with their reason.
+    ///
+    /// The slot must not have been written since its declaration: inside a
+    /// loop, a write that comes textually before the bind runs after it on
+    /// the next iteration, and that write dies in Raku. Writes after it
+    /// decline through [`Self::check_not_bound`].
+    pub(super) fn compile_bind(&mut self, name: &str, expr: &Expr) -> Option<TrKind> {
+        let Some(Binding { slot, kind }) = self.binding_of(name) else {
+            let n = name.to_string();
+            self.note_decline(|| format!("a bind to {n}, which is not this frame's"));
+            return None;
+        };
+        if kind != TrKind::Obj
+            || self.slot_is_readonly_param(slot, kind)
+            || self.native_str_slots.contains(&slot)
+        {
+            let n = name.to_string();
+            self.note_decline(|| format!("a bind to the parameter or native variable {n}"));
+            return None;
+        }
+        if self.obj_slot_written(slot) {
+            let n = name.to_string();
+            self.note_decline(|| format!("a bind to {n}, which is also assigned"));
+            return None;
+        }
+        let mut rhs = expr;
+        while let Expr::Grouped(inner) = rhs {
+            rhs = inner;
+        }
+        let readonly_var = match rhs {
+            Expr::Var(v) => match self.binding_of(v) {
+                Some(Binding { slot: s, kind: k }) if self.slot_is_readonly_param(s, k) => true,
+                _ => {
+                    let v = v.clone();
+                    self.note_decline(|| format!("a bind to the variable {v}, which aliases it"));
+                    return None;
+                }
+            },
+            _ => false,
+        };
+        let literal = matches!(rhs, Expr::Literal(_));
+        let got = self.compile_expr(rhs)?;
+        let from_nqp = self.nqp_sourced;
+        if !(readonly_var || literal || got.is_native()) {
+            self.note_decline(|| "a bind to a value that may be a container".to_string());
+            return None;
+        }
+        self.coerce_store(got, TrKind::Obj, "int")?;
+        self.store(slot, TrKind::Obj);
+        if from_nqp {
+            self.nqp_bound.insert(slot);
+        } else {
+            self.value_bound.insert(slot);
+        }
+        self.load(slot, TrKind::Obj);
+        Some(TrKind::Obj)
     }
 
     /// The declared native integer type of `slot`, for a store's
