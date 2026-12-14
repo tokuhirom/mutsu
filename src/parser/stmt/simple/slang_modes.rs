@@ -11,11 +11,6 @@ use std::cell::Cell;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(crate) struct SlangModes {
-    /// `term:sym<identifier>` override: an identifier followed by
-    /// whitespace and `(` parses as a call with the parenthesized
-    /// arguments (Tuxic's `foo (42)`), except for control keywords and
-    /// known type names.
-    pub spaced_call: bool,
     /// `statement-control:sym<use>` override (the `if` pragma, ADR-0098): a
     /// `:if(EXPR)` adverb on a `use` statement is a load condition rather than
     /// part of the module spec — `use Foo:if($*DISTRO.is-win)` loads `Foo`
@@ -26,7 +21,6 @@ pub(crate) struct SlangModes {
 
 thread_local! {
     static SLANG_MODES: Cell<SlangModes> = const { Cell::new(SlangModes {
-        spaced_call: false,
         use_if_adverb: false,
     }) };
 }
@@ -58,10 +52,6 @@ pub(in crate::parser) fn restore_slang_modes(saved: SlangModes) {
     set_slang_modes(saved);
 }
 
-pub(crate) fn slang_spaced_call() -> bool {
-    slang_modes().spaced_call
-}
-
 pub(crate) fn slang_use_if_adverb() -> bool {
     slang_modes().use_if_adverb
 }
@@ -72,7 +62,6 @@ pub(crate) fn slang_use_if_adverb() -> bool {
 /// actions-role method naming no production is an inert helper, so a
 /// recognized name missing from that table would be silently ignored).
 pub(crate) const RECOGNIZED_PRODUCTION_OVERRIDES: &[&str] = &[
-    "term:sym<identifier>",
     "routine-declarator:sym<sub>",
     "routine_declarator:sym<sub>",
     "statement-control:sym<use>",
@@ -85,7 +74,6 @@ pub(crate) const RECOGNIZED_PRODUCTION_OVERRIDES: &[&str] = &[
 /// would be silently wrong), never ignore it.
 pub(crate) fn apply_slang_rule_override(modes: &mut SlangModes, rule: &str) -> Option<()> {
     match rule {
-        "term:sym<identifier>" => modes.spaced_call = true,
         // Tuxic's override re-states the stock sub-declarator rule so the
         // spaced form composes with sub declarations; stock mutsu already
         // accepts `sub foo ($x) { }`, so this maps to a no-op.
@@ -109,9 +97,8 @@ mod tests {
     use super::*;
     use crate::ast::{Expr, Stmt};
 
-    const TUXIC: SlangModes = SlangModes {
-        spaced_call: true,
-        use_if_adverb: false,
+    const IF_PRAGMA: SlangModes = SlangModes {
+        use_if_adverb: true,
     };
 
     fn parse_with_modes(modes: SlangModes, input: &str) -> Result<Vec<Stmt>, String> {
@@ -137,22 +124,6 @@ mod tests {
                 _ => None,
             })
             .expect("expected an expression statement")
-    }
-
-    #[test]
-    fn spaced_call_mode_parses_identifier_ws_paren_as_call() {
-        let stmts = parse_with_modes(TUXIC, "foo (1, 2);").unwrap();
-        match first_expr(&stmts) {
-            Expr::Call { name, args, .. } => {
-                assert_eq!(name.as_str(), "foo");
-                assert_eq!(
-                    args.len(),
-                    2,
-                    "spaced call must take the paren contents as an arg list, got {args:?}"
-                );
-            }
-            other => panic!("expected Call, got {other:?}"),
-        }
     }
 
     #[test]
@@ -188,17 +159,8 @@ mod tests {
     }
 
     #[test]
-    fn spaced_call_mode_excludes_control_keywords() {
-        let stmts = parse_with_modes(TUXIC, "if (1) { 2 }").unwrap();
-        assert!(
-            stmts.iter().any(|s| matches!(s, Stmt::If { .. })),
-            "`if (1) {{ }}` must stay an if statement under Tuxic mode, got {stmts:?}"
-        );
-    }
-
-    #[test]
     fn reset_user_subs_clears_slang_modes() {
-        set_slang_modes(TUXIC);
+        set_slang_modes(IF_PRAGMA);
         crate::parser::stmt::simple::reset_user_subs();
         assert_eq!(slang_modes(), SlangModes::default());
     }
@@ -206,12 +168,13 @@ mod tests {
     #[test]
     fn rule_override_map_matches_adr_0026() {
         let mut modes = SlangModes::default();
-        assert!(apply_slang_rule_override(&mut modes, "term:sym<identifier>").is_some());
-        // `methodop` is a lexeme hook the slang host runs, not a mode.
+        // `methodop` and `term:sym<identifier>` are lexeme hooks the slang host
+        // runs, not modes.
+        assert!(apply_slang_rule_override(&mut modes, "term:sym<identifier>").is_none());
         assert!(apply_slang_rule_override(&mut modes, "methodop").is_none());
         assert!(apply_slang_rule_override(&mut modes, "routine-declarator:sym<sub>").is_some());
         assert!(apply_slang_rule_override(&mut modes, "routine_declarator:sym<sub>").is_some());
-        assert_eq!(modes, TUXIC);
+        assert_eq!(modes, SlangModes::default());
         let mut fresh = SlangModes::default();
         assert!(apply_slang_rule_override(&mut fresh, "term:sym<colonpair>").is_none());
         assert_eq!(fresh, SlangModes::default());
@@ -224,13 +187,7 @@ mod tests {
     fn rule_override_maps_statement_control_use_to_the_if_adverb() {
         let mut modes = SlangModes::default();
         assert!(apply_slang_rule_override(&mut modes, "statement-control:sym<use>").is_some());
-        assert_eq!(
-            modes,
-            SlangModes {
-                use_if_adverb: true,
-                ..SlangModes::default()
-            }
-        );
+        assert_eq!(modes, IF_PRAGMA);
     }
 
     #[test]

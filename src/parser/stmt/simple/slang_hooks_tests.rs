@@ -1,6 +1,6 @@
 //! Tests of the hook prefilters read from a slang token's source.
 
-use super::{alternation_first_chars, leading_literal};
+use super::{alternation_first_chars, leading_literal, slang_hook_rule, slang_lexeme_rule};
 
 #[test]
 fn the_literal_after_regex_adverbs_is_the_prefix() {
@@ -71,7 +71,6 @@ fn an_alternation_of_literals_prefilters_on_first_characters() {
 
 #[test]
 fn identifier_and_name_are_lexeme_tokens_of_their_own_category() {
-    use super::{slang_hook_rule, slang_lexeme_rule};
     use crate::parser::stmt::simple::{SlangModes, apply_slang_rule_override};
     for rule in ["identifier", "name"] {
         assert!(slang_lexeme_rule(rule));
@@ -81,4 +80,16 @@ fn identifier_and_name_are_lexeme_tokens_of_their_own_category() {
     let mut modes = SlangModes::default();
     assert!(apply_slang_rule_override(&mut modes, "identifier").is_none());
     assert!(apply_slang_rule_override(&mut modes, "name").is_none());
+}
+
+#[test]
+fn term_identifier_is_a_lexeme_token_of_its_own_category() {
+    // Slang::Tuxic's bareword call answers only where it ends; it must not join
+    // the `term` category, whose candidates build a node at every term.
+    assert!(slang_lexeme_rule("term:sym<identifier>"));
+    assert_eq!(
+        slang_hook_rule("term:sym<identifier>"),
+        Some("term-identifier")
+    );
+    assert_eq!(slang_hook_rule("term:sym<foo>"), Some("term"));
 }

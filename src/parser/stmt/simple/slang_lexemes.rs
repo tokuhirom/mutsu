@@ -138,3 +138,34 @@ pub(crate) fn slang_methodop_takes_spaced_args(
         Some(Err(e)) => Err(e),
     }
 }
+
+/// Whether the slang's overriding `term:sym<identifier>` token, run where a
+/// bareword starts (`ident_start`), takes the parenthesized arguments at
+/// `paren` (the `(` after whitespace): Slang::Tuxic's lets `foo (42)` be a call
+/// with the arguments `42` rather than a listop over the list `(42)`. `false`
+/// with no override, which leaves the stock listop parse, and for `name` the
+/// token declines: a control keyword, or a type (its `$*R.is-identifier-type`,
+/// which the parser answers here before asking the host).
+// Cost: O(r), r = registered hook rules (none without a slang); plus
+// [`run_category`] when the token is overridden. Callers ask only at an
+// identifier followed by whitespace and `(`, and the per-position memo answers
+// a second ask at the same place.
+pub(crate) fn slang_identifier_takes_spaced_args(
+    ident_start: &str,
+    name: &str,
+    paren: &str,
+) -> Result<bool, PError> {
+    if !overrides("term:sym<identifier>")
+        || matches!(name, "sub" | "if" | "elsif" | "while" | "until" | "for")
+        || crate::known_types::is_known_type_constraint(name)
+        || is_user_declared_type(name)
+    {
+        return Ok(false);
+    }
+    let paren_at = ident_start.len() - paren.len();
+    match run_category(&["term-identifier"], ident_start) {
+        Some(Ok((after, _))) => Ok(ident_start.len() - after.len() > paren_at),
+        None => Ok(false),
+        Some(Err(e)) => Err(e),
+    }
+}

@@ -63,6 +63,10 @@ class Mutsu::Slang::Host::Resolver {
     # TODO: answer the declaration for the exact spelling too, once a host can
     # make one (an instance of `RakuAST::Declaration::External::Setting`).
     method resolve-lexical-constant-in-setting($name) { Nil }
+    # Slang::Tuxic's bareword call asks whether its identifier names a type:
+    # the parser has already declined the call for a known or declared type
+    # before it asks the host, so what reaches here is not one.
+    method is-identifier-type($name) { False }
     # A lexical the parser's open scopes declare, as a declaration; `Nil` when
     # none does. Its value is the one the unit's parse-time imports bound (a
     # routine a `use` imported); a name the unit declares itself has no value

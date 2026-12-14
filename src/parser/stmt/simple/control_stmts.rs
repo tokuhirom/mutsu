@@ -1100,11 +1100,12 @@ pub(crate) fn known_call_stmt(input: &str) -> PResult<'_, Stmt> {
 
     // In Raku, `foo(args)` (no space) = paren call, but `foo (expr)` (space) = listop call.
     // When there was whitespace before `(`, treat `(` as expression grouping, not call parens.
-    // Under the slang spaced-call mode (ADR-0026, Slang::Tuxic's
-    // `term:sym<identifier>` override) `is ($a, $b, $desc)` IS a paren call:
-    // the parenthesized contents bind as the argument list.
-    let spaced_paren_call =
-        had_ws && rest.starts_with('(') && crate::parser::stmt::simple::slang_spaced_call();
+    // Under a slang's `term:sym<identifier>` (Slang::Tuxic's, run on the slang
+    // host) `is ($a, $b, $desc)` IS a paren call when the token takes the
+    // parenthesized contents as the argument list.
+    let spaced_paren_call = had_ws
+        && rest.starts_with('(')
+        && crate::parser::stmt::simple::slang_identifier_takes_spaced_args(input, &name, rest)?;
     // `foo(1)` / `foo()` spell their parentheses; `foo 1`, `foo (1)` and a bare
     // `foo` do not (raku's `Call::Name::WithoutParentheses`).
     let listop = !(rest.starts_with('(') && (!had_ws || spaced_paren_call));
