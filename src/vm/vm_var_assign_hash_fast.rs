@@ -441,6 +441,22 @@ impl Interpreter {
         // cell is written only when the step rebound it (ADR-18356 D2).
         if slot.is_some_and(|slot| code.is_private_aggregate_attr_slot(slot as usize)) {
             let pre = self.attr_elem_op_prologue(code, name_idx, slot);
+            // The refreshed slot holds the attribute's own hash node: a plain
+            // `Int` element steps in place (`try_lean_attr_hash_incdec`).
+            if pre.refreshed_slot()
+                && !is_positional
+                && let Some(slot) = slot
+                && self.try_lean_attr_hash_incdec(
+                    code,
+                    slot as usize,
+                    name_idx,
+                    increment,
+                    return_new,
+                )
+            {
+                self.attr_elem_op_epilogue(code, name_idx, pre);
+                return Ok(());
+            }
             let result = self.exec_inc_dec_index_lanes(
                 code,
                 name_idx,

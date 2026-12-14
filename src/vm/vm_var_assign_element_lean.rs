@@ -18,7 +18,10 @@
 //!
 //! - the chunk (the slot is declared here, a plain user `@`/`%` lexical with
 //!   no attribute key, not `our` or `state`, and declared untyped -- or left
-//!   unrecorded, as a `:=` binding is, with no by-name constraint record);
+//!   unrecorded, as a `:=` binding is, with no by-name constraint record) --
+//!   or a private aggregate attribute slot the op's prologue has just
+//!   refreshed from the instance's cell (ADR-18356 D2,
+//!   `try_lean_attr_element_store`);
 //! - the process latches the place rule already uses (no cross-thread lane,
 //!   not a thread clone, no second mutator thread, no user `postcircumfix`
 //!   that could answer) and no `:=` pair recorded on the variable; a sigilless
@@ -80,13 +83,42 @@ impl Interpreter {
         index_first: bool,
     ) -> bool {
         let slot = slot as usize;
+        if slot >= self.locals.len() {
+            return false;
+        }
         if is_positional {
-            self.try_lean_local_array_store(code, slot, name_idx, index_first)
+            code.lean_element_store_slot(slot)
+                && self.try_lean_local_array_store(code, slot, name_idx, index_first)
         } else {
-            self.try_lean_local_hash_store(code, slot, name_idx, index_first)
+            code.lean_hash_store_slot(slot)
+                && self.try_lean_local_hash_store(code, slot, name_idx, index_first)
         }
     }
 
+    /// The same store into a private aggregate attribute's slot, which the
+    /// op's prologue has just refreshed from the instance's cell (ADR-18356
+    /// D2): the slot then holds the attribute's own node, and the store
+    /// writes into it in place as the general store does. The operands are
+    /// in the general store's order (value below index).
+    // Cost: as `try_lean_local_element_store`.
+    pub(super) fn try_lean_attr_element_store(
+        &mut self,
+        code: &CompiledCode,
+        slot: usize,
+        name_idx: u32,
+        is_positional: bool,
+    ) -> bool {
+        if slot >= self.locals.len() || !code.is_private_aggregate_attr_slot(slot) {
+            return false;
+        }
+        if is_positional {
+            self.try_lean_local_array_store(code, slot, name_idx, false)
+        } else {
+            self.try_lean_local_hash_store(code, slot, name_idx, false)
+        }
+    }
+
+    /// The array lane once the caller admitted the slot.
     // Cost: O(1) amortized.
     #[inline(always)]
     fn try_lean_local_array_store(
@@ -96,9 +128,6 @@ impl Interpreter {
         name_idx: u32,
         index_first: bool,
     ) -> bool {
-        if slot >= self.locals.len() || !code.lean_element_store_slot(slot) {
-            return false;
-        }
         let Some(ops) = self.lean_store_preamble(code, slot, name_idx, true, index_first) else {
             return false;
         };
@@ -142,6 +171,7 @@ impl Interpreter {
         true
     }
 
+    /// The hash lane once the caller admitted the slot.
     // Cost: O(1) expected, plus O(k) to copy a new key, k = key bytes.
     fn try_lean_local_hash_store(
         &mut self,
@@ -150,9 +180,6 @@ impl Interpreter {
         name_idx: u32,
         index_first: bool,
     ) -> bool {
-        if slot >= self.locals.len() || !code.lean_hash_store_slot(slot) {
-            return false;
-        }
         let Some(ops) = self.lean_store_preamble(code, slot, name_idx, false, index_first) else {
             return false;
         };

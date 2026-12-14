@@ -41,6 +41,15 @@ pub(super) enum AttrOpPre {
     },
 }
 
+impl AttrOpPre {
+    /// Whether the prologue refreshed an aggregate attribute slot, which then
+    /// holds the attribute's live container for the op.
+    // Cost: O(1).
+    pub(super) fn refreshed_slot(&self) -> bool {
+        matches!(self, Self::Slot { .. })
+    }
+}
+
 impl Interpreter {
     /// The private aggregate attribute slot of `target_slot`, if it is one.
     // Cost: O(1) (a memoized per-chunk table read).
