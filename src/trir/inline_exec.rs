@@ -170,6 +170,12 @@ impl Interpreter {
             outer_base,
             saved_pkg,
         });
+        // As a `CallTr` adopts its site's line: the callee's entry records
+        // the line it was called from, not the line the caller was entered
+        // from (#22111).
+        if r.line != 0 {
+            self.cur_source_line = i64::from(r.line);
+        }
         self.trir_defer_routine(&r.link.chunk);
         if !super::lazy_frames::lazy_frames_enabled() {
             self.trir_observe();
@@ -206,6 +212,12 @@ impl Interpreter {
         let Some(a) = self.trir_inline_leave() else {
             return false;
         };
+        // The caller is at the call's line again, as after a `CallTr`.
+        if let Some(r) = chunk.inline_regions.get(a.region as usize)
+            && r.line != 0
+        {
+            self.cur_source_line = i64::from(r.line);
+        }
         self.trir_inline_restore_pkg(&a);
         self.trir.ns.truncate(a.ns_mark as usize);
         self.trir.os.truncate(a.os_mark as usize);
