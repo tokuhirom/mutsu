@@ -1532,7 +1532,18 @@ impl Interpreter {
         // instance with a fresh Hash, losing its class identity — the
         // Associative twin of the positional block above).
         if !is_positional
-            && let Some(inst) = self.place_env_get_sym(place, var_sym).cloned()
+            && let Some(inst) = self.place_env_get_sym(place, var_sym).map(|held| {
+                // A `:=`-bound local's slot holds the instance in a container
+                // cell; storing past the cell kept the class (#21626).
+                match held.view() {
+                    ValueView::ContainerRef(_)
+                        if matches!(held.deref_container().view(), ValueView::Instance { .. }) =>
+                    {
+                        held.deref_container()
+                    }
+                    _ => held.clone(),
+                }
+            })
             && (matches!(inst.view(), ValueView::Instance { .. })
                 || Self::hash_pun_inner(&inst).is_some())
         {

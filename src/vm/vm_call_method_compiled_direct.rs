@@ -64,9 +64,14 @@ impl Interpreter {
                 Ok(resolved) => resolved?,
                 Err(e) => return Some(Err(e)),
             };
-        if let Some(result) =
-            self.check_method_wrap_chain(cn, owner_class, method, &method_def, target, args)
-        {
+        if let Some(result) = self.check_method_wrap_chain(
+            cn,
+            owner_class,
+            method,
+            crate::runtime::MethodDefRef::Shared(&method_def),
+            target,
+            args,
+        ) {
             return Some(result);
         }
         let (owner_class, method_def) = if method_def.compiled_code.is_some() {
@@ -152,9 +157,14 @@ impl Interpreter {
                 Ok(resolved) => resolved?,
                 Err(e) => return Some(Err(e)),
             };
-        if let Some(result) =
-            self.check_method_wrap_chain(cn, owner_class, method, &method_def, target, args)
-        {
+        if let Some(result) = self.check_method_wrap_chain(
+            cn,
+            owner_class,
+            method,
+            crate::runtime::MethodDefRef::Shared(&method_def),
+            target,
+            args,
+        ) {
             return Some(result);
         }
         let (owner_class, method_def) = if method_def.compiled_code.is_some() {

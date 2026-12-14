@@ -546,7 +546,19 @@ impl Interpreter {
         } else {
             format!("!{}", attr_name_str)
         };
-        self.apply_handle_specs(cx.name, &decl.handles, &attr_var_name, &mut cx.class_def);
+        // A hoisted shell runs before the mainline has stored what a
+        // `handles` expression reads (`handles«"{CONST}"»`); the real
+        // declaration evaluates it (#21992).
+        let handles = if cx.is_hoisted_shell.is_shell() {
+            decl.handles
+                .iter()
+                .filter(|spec| !matches!(spec, crate::ast::HandleSpec::Expr(_)))
+                .cloned()
+                .collect()
+        } else {
+            self.expand_handle_specs_with(&decl.handles, &decl.handle_exprs)
+        };
+        self.apply_handle_specs(cx.name, &handles, &attr_var_name, &mut cx.class_def);
         self.apply_class_body_attribute_traits(cx, &decl, &attr_name_str)?;
         Ok(ClassBodyFlow::RunTail)
     }

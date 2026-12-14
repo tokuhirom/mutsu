@@ -222,7 +222,7 @@ impl Interpreter {
             ));
         }
         // Identify the chosen candidate and skip exactly that one
-        let mut remaining: Vec<(Symbol, super::MethodDef)> = Vec::new();
+        let mut remaining: Vec<(Symbol, std::sync::Arc<super::MethodDef>)> = Vec::new();
         let mut skipped_chosen = false;
         for (owner, def) in all_candidates {
             let fp = self.method_def_fingerprint(&def);
@@ -262,7 +262,7 @@ impl Interpreter {
                 .into_iter()
                 .map(|(owner, def)| super::DeferralEntry::Candidate {
                     owner,
-                    def: Box::new(def),
+                    def,
                     wraps_spliced: false,
                 })
                 .collect();

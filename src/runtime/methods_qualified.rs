@@ -766,7 +766,7 @@ impl Interpreter {
                 &inst_cn_str,
                 actual_method,
                 owner,
-                &method_def,
+                crate::runtime::MethodDefRef::Borrowed(&method_def),
                 &args,
                 target.clone(),
             );

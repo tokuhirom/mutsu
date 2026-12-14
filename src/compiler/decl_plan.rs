@@ -37,6 +37,15 @@ impl Compiler {
         // literal folding in the unit's method bodies too (#9944).
         chunk_compiler.fold_ctx = std::sync::Arc::clone(&self.fold_ctx);
         chunk_compiler.fold_root = false;
+        // A constant visible at the declaration is known to its chunks, as it
+        // is to a sub body (`inherit_fold_ctx`): a hoisted registration runs
+        // a chunk before the mainline has stored the constant (#21992).
+        chunk_compiler.outer_constant_values = self
+            .outer_constant_values
+            .iter()
+            .chain(self.constant_values.iter())
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         chunk_compiler.is_routine = self.is_routine;
         chunk_compiler.lexically_in_routine = self.lexically_in_routine;
         chunk_compiler.in_closure_body = self.in_closure_body;

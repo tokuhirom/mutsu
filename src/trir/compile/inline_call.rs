@@ -272,6 +272,7 @@ impl TrirCompiler<'_> {
         self.inline_regions.push(TrInlineRegion {
             link: link.clone(),
             name,
+            line: self.cur_line,
         });
         self.readonly_slots.extend(readonly);
         self.ops.extend(setup);
