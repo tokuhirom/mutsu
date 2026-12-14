@@ -147,14 +147,22 @@ impl Interpreter {
         &mut self,
         class_name: &str,
         method_name: &str,
-    ) -> std::sync::Arc<Vec<(Symbol, MethodDef)>> {
+    ) -> super::resolution_caches::SharedDeferralExpansion {
         let key = (Symbol::intern(class_name), Symbol::intern(method_name));
         if self.caches.deferral_expansion_stamp == self.registry().type_stamp()
             && let Some(hit) = self.caches.deferral_expansion_shared.get(&key)
         {
             return std::sync::Arc::clone(hit);
         }
-        let built = std::sync::Arc::new(self.resolve_deferral_expansion(class_name, method_name));
+        // Each candidate is shared, not copied, into every deferral frame
+        // built from this entry, so a candidate's `frame_plan` and symbol
+        // memos are computed once per registry stamp (ADR-12875 D2).
+        let built = std::sync::Arc::new(
+            self.resolve_deferral_expansion(class_name, method_name)
+                .into_iter()
+                .map(|(owner, def)| (owner, std::sync::Arc::new(def)))
+                .collect::<Vec<_>>(),
+        );
         // The build may itself have touched the registry (an MRO memo): file
         // the entry under the stamp it is valid for now.
         let stamp = self.registry().type_stamp();

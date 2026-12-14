@@ -11,7 +11,8 @@ pub(crate) type PrivateResolveKey = (Symbol, Symbol, Vec<Symbol>);
 pub(crate) type PrivateResolved = Option<(Symbol, Arc<MethodDef>)>;
 
 /// A `(class, method)` deferral expansion shared between callers.
-pub(crate) type SharedDeferralExpansion = std::sync::Arc<Vec<(Symbol, super::MethodDef)>>;
+pub(crate) type SharedDeferralExpansion =
+    std::sync::Arc<Vec<(Symbol, std::sync::Arc<super::MethodDef>)>>;
 
 /// `multi_light_cache`'s entry: a type-deterministic multi call's winning
 /// candidate and the compiled body the positional light path runs for it
