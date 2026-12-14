@@ -268,6 +268,16 @@ impl Walker<'_> {
                         Stmt::RoleDecl { .. } if self.frames.is_empty() => {
                             self.walk_detached(member)
                         }
+                        // A type declared in code with a header (`my class
+                        // L:ver<4> { }`) is a type of its scope, as the bare
+                        // declaration is below (#22141). Its header's literal
+                        // adverbs are recorded when the parse composes it.
+                        Stmt::RoleDecl { .. }
+                        | Stmt::ClassDecl { .. }
+                        | Stmt::Package { is_unit: false, .. } => {
+                            self.walk_detached(member);
+                            self.declare_type_or_import(member);
+                        }
                         // A nested `will begin` trait is a BEGIN-time effect
                         // this slice does not lift. A top-level one is split
                         // by the unit partition itself.
