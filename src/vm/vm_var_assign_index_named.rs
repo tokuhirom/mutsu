@@ -621,6 +621,8 @@ impl Interpreter {
             .and_then(|slot| self.locals.get(slot as usize).cloned())
             .or_else(|| self.place_env_get_sym(place, var_sym).cloned())
             .map(|t| t.deref_container())
+            // A composed aggregate's roles serve the store (#21224).
+            .map(|t| Self::aggregate_current_view(&t).unwrap_or(t))
             && let ValueView::Mixin(_, mixins) = target.view()
             && self.mixin_composes_method(&target, assign_method)
             // A role that only `handles` the method forwards it to an
@@ -680,6 +682,8 @@ impl Interpreter {
             .and_then(|slot| self.locals.get(slot as usize).cloned())
             .or_else(|| self.place_env_get_sym(place, var_sym).cloned())
             .map(|t| t.deref_container())
+            // A composed aggregate's roles serve the store (#21224).
+            .map(|t| Self::aggregate_current_view(&t).unwrap_or(t))
             && let ValueView::Mixin(..) = target.view()
             && self.mixin_composes_method(&target, bind_method)
             && self.stack.last().is_some_and(Self::is_bind_index_value)
@@ -709,6 +713,8 @@ impl Interpreter {
             .and_then(|slot| self.locals.get(slot as usize).cloned())
             .or_else(|| self.place_env_get_sym(place, var_sym).cloned())
             .map(|t| t.deref_container())
+            // A composed aggregate's roles serve the store (#21224).
+            .map(|t| Self::aggregate_current_view(&t).unwrap_or(t))
             && let ValueView::Mixin(_, mixins) = target.view()
             && !matches!(
                 self.stack.last().map(Value::view),

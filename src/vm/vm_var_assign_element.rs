@@ -629,6 +629,31 @@ impl Interpreter {
             })
     }
 
+    /// Whether the variable named by constant `name_idx` (local `slot` when
+    /// known) holds an Array/Hash node `does` composed roles onto (#21224).
+    // Cost: O(1): one slot or env read and a null check.
+    fn named_target_is_composed(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+    ) -> bool {
+        let composed = |v: &Value| {
+            v.with_deref(|v| match v.view() {
+                ValueView::Hash(node) => node.composition.is_composed(),
+                ValueView::Array(node, _) => node.composition.is_composed(),
+                _ => false,
+            })
+        };
+        match slot.and_then(|slot| self.locals.get(slot as usize)) {
+            Some(v) => composed(v),
+            None => self
+                .env()
+                .get_sym(code.const_sym(name_idx))
+                .is_some_and(composed),
+        }
+    }
+
     fn exec_index_assign_expr_named_op_unseeded(
         &mut self,
         code: &CompiledCode,
@@ -729,7 +754,11 @@ impl Interpreter {
         // this function running exactly as it did before.
         // An `=`-element share is recorded by the full path below, which the
         // early lanes skip, so they are not consulted for one.
-        if !element_share
+        // Nor is a node `does` composed roles onto: its roles' `ASSIGN-KEY` /
+        // `AT-KEY` are the full path's (#21224).
+        let early_lanes =
+            !element_share && !self.named_target_is_composed(code, name_idx, target_slot);
+        if early_lanes
             && let Some(result) =
                 self.try_fast_array_element_assign_early(code, name_idx, is_positional, target_slot)
         {
@@ -740,7 +769,7 @@ impl Interpreter {
         // `%h{$k} = $v` has already been refused for. It was the LAST thing this
         // dispatch chain tried until now, which is why the hash store cost 3,642
         // instructions against the array store's 1,115 (#8069).
-        if !element_share
+        if early_lanes
             && let Some(result) =
                 self.try_fast_hash_element_assign_early(code, name_idx, is_positional, target_slot)
         {
@@ -748,7 +777,7 @@ impl Interpreter {
         }
         // The same store into a hash this frame reaches through a captured
         // cell (`vm_var_assign_hash_cell.rs`, #18055).
-        if !element_share
+        if early_lanes
             && let Some(result) = self.try_fast_captured_hash_element_assign(
                 code,
                 name_idx,
@@ -760,7 +789,7 @@ impl Interpreter {
         }
         // The `$`-held twin of the array lane above: `$d[$i] = $v` and
         // `$d[$i] := ...` on an Array living in the scalar's own slot (#17429).
-        if !element_share
+        if early_lanes
             && let Some(result) =
                 self.try_fast_slot_array_element_store(code, name_idx, is_positional, target_slot)
         {
@@ -1260,17 +1289,21 @@ impl Interpreter {
         // `%h{$k} = $v` / `@a[$i] = $v` inside a `start` block must write through
         // the shared cell so concurrent threads all land (snapshot semantics
         // otherwise lose updates).
-        if let Some(result) = self.try_shared_hash_element_assign(code, name_idx) {
+        // A node `does` composed roles onto stores through its roles'
+        // `ASSIGN-KEY` / `ASSIGN-POS`, which no lane below serves (#21224).
+        let composed = self.named_target_is_composed(code, name_idx, target_slot);
+        if !composed && let Some(result) = self.try_shared_hash_element_assign(code, name_idx) {
             return result;
         }
-        if let Some(result) = self.try_shared_array_element_assign(code, name_idx) {
+        if !composed && let Some(result) = self.try_shared_array_element_assign(code, name_idx) {
             return result;
         }
         // --- Fast path for simple hash element assignment ---
         // Handles the common case: %h{$key} = $val with no type constraints,
         // no binding, no special containers. Skips ~16 HashMap lookups.
-        if let Some(result) =
-            self.try_fast_hash_element_assign(code, name_idx, is_positional, target_slot)
+        if !composed
+            && let Some(result) =
+                self.try_fast_hash_element_assign(code, name_idx, is_positional, target_slot)
         {
             return result;
         }
@@ -1280,13 +1313,15 @@ impl Interpreter {
         // write, not a re-derivation of the variable's declaration (#8069 §2).
         // `elem_share_mark` is passed through because this lane cannot honour a
         // pending `=`-element share and must decline when one is set.
-        if let Some(result) = self.try_fast_array_element_assign(
-            code,
-            name_idx,
-            is_positional,
-            target_slot,
-            elem_share_mark.is_some(),
-        ) {
+        if !composed
+            && let Some(result) = self.try_fast_array_element_assign(
+                code,
+                name_idx,
+                is_positional,
+                target_slot,
+                elem_share_mark.is_some(),
+            )
+        {
             return result;
         }
         // Save type metadata and container default by pointer BEFORE the

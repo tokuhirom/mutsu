@@ -1154,7 +1154,12 @@ impl Interpreter {
     /// with no class or role mixed in.
     // Cost: O(1).
     fn is_plain_aggregate(val: &Value) -> bool {
-        val.with_deref(|v| matches!(v.view(), ValueView::Hash(_) | ValueView::Array(..)))
+        // A node `does` composed roles onto is mixed, not plain (#21224).
+        val.with_deref(|v| match v.view() {
+            ValueView::Hash(node) => !node.composition.is_composed(),
+            ValueView::Array(node, _) => !node.composition.is_composed(),
+            _ => false,
+        })
     }
 
     /// Whether `val` is a value a tie can be bound to: an instance, or the

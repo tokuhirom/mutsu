@@ -49,7 +49,10 @@ impl Interpreter {
                     && data.native_storage_address().is_none()
                     && matches!(data.nqp_elem, crate::value::NqpElemKind::Object)
                     && !data.bound_slice
-                    && !data.row_view;
+                    && !data.row_view
+                    // A node `does` composed roles onto answers by its
+                    // composition, not by its kind (#21224).
+                    && !data.composition.is_composed();
                 // An itemized container is also a `Scalar` to a type check,
                 // so it keys apart from the bare one.
                 plain.then(|| match kind {
@@ -63,7 +66,8 @@ impl Interpreter {
                 && data.key_type.is_none()
                 && data.declared_type.is_none()
                 && data.original_keys.is_none()
-                && data.default.is_none())
+                && data.default.is_none()
+                && !data.composition.is_composed())
             .then(|| {
                 if left.hash_is_itemized() {
                     crate::sym!("\u{0}item:Hash")
