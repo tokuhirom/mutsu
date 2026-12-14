@@ -174,9 +174,17 @@ impl Interpreter {
             Some(existing) if matches!(existing.view(), ValueView::ContainerRef(_)) => existing,
             Some(existing) if matches!(existing.view(), ValueView::Proxy { .. }) => return value,
             _ => {
-                let cell = Value::container_ref(crate::gc::Gc::new(
-                    crate::value::ContainerCell::new(value),
-                ));
+                let fresh = crate::gc::Gc::new(crate::value::ContainerCell::new(value));
+                // The caller's baked slot writes no type record for a later
+                // by-name check to find: the cell carries it (ADR-21148).
+                if let Some(constraint) = self.caller_baked_scalar_type(&source) {
+                    crate::value::register_container_constraint_named(
+                        &fresh,
+                        &constraint,
+                        &format!("${source}"),
+                    );
+                }
+                let cell = Value::container_ref(fresh);
                 // Installed under the caller's name, so a write the body makes
                 // to that name (an `is rw` callee's writeback, a `callsame`
                 // through a wrapper) and a write through the capture land in

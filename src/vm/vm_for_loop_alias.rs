@@ -478,7 +478,10 @@ impl Interpreter {
             return Some(raw);
         }
         let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(raw));
-        if let Some(ty) = self.var_type_constraint(bare) {
+        if let Some(ty) = self
+            .running_baked_scalar_type(bare)
+            .or_else(|| self.var_type_constraint(bare))
+        {
             // The tag spells a scalar source without its sigil; the message
             // spells the variable the way the source does.
             let display = format!("${bare}");

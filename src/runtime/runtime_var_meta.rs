@@ -540,7 +540,12 @@ impl Interpreter {
         let meta_key = self.type_meta_key_cached(name_sym);
         // A unit's own `@`/`%` lexical keeps its lane in the unit's record
         // once its load ended (#13086).
-        Self::type_record_constraint(&self.declared_meta_lane(meta_key)?)
+        let found = Self::type_record_constraint(&self.declared_meta_lane(meta_key)?);
+        #[cfg(debug_assertions)]
+        if found.is_some() {
+            self.debug_check_by_name_type_record(name_sym, "var_type_constraint_value_sym");
+        }
+        found
     }
 
     /// [`Self::var_type_constraint_value_sym`] for a variable the running code
@@ -549,6 +554,19 @@ impl Interpreter {
     // Cost: O(1) for a name no typed declaration has used; else O(d), d = the
     // running frame's tiers.
     pub(crate) fn own_var_type_constraint_value_sym(&self, name_sym: Symbol) -> Option<Value> {
+        let found = self.own_var_type_constraint_record(name_sym);
+        #[cfg(debug_assertions)]
+        if found.is_some() {
+            self.debug_check_by_name_type_record(name_sym, "own_var_type_constraint_value_sym");
+        }
+        found
+    }
+
+    /// [`Self::own_var_type_constraint_value_sym`] for the declared slot's own
+    /// store path, which ADR-21148 stage 2 moves off the record itself: it is
+    /// exempt from the reading-side check (§2.0).
+    // Cost: as `own_var_type_constraint_value_sym`.
+    pub(crate) fn own_var_type_constraint_record(&self, name_sym: Symbol) -> Option<Value> {
         if !Self::env_type_constraint_seen_for(name_sym) {
             return None;
         }

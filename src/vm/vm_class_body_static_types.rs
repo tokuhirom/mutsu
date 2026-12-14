@@ -52,7 +52,13 @@ impl Interpreter {
         if bare.starts_with('&') {
             return;
         }
-        if let Some(constraint) = self.var_type_constraint_sym(sym) {
+        // The body's own record first: the code running at the body's exit
+        // can be the enclosing chunk, whose same-named baked slot is another
+        // variable (`my Str $typed; class C { my Int $typed }`).
+        if let Some(constraint) = self
+            .var_type_constraint_sym(sym)
+            .or_else(|| self.running_baked_scalar_type(bare))
+        {
             self.lexicals.class_body_static_types.write(|t| {
                 t.entry(class.to_string())
                     .or_default()

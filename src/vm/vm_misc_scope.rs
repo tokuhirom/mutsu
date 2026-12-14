@@ -413,14 +413,7 @@ impl Interpreter {
         };
         let scalar_type_constraint: Option<String> =
             (!name.starts_with('@') && !name.starts_with('%') && Self::env_type_constraint_seen())
-                .then(|| {
-                    self.var_type_constraint_sym(name_sym).or_else(|| {
-                        let bare = name.trim_start_matches('$');
-                        (bare.len() != name.len())
-                            .then(|| self.var_type_constraint(bare))
-                            .flatten()
-                    })
-                })
+                .then(|| self.held_slot_scalar_type(code, slot_idx, name))
                 .flatten()
                 .filter(|t| t != "Mu");
         let type_constrained_scalar = scalar_type_constraint.as_deref().is_some_and(|t| {
@@ -530,8 +523,15 @@ impl Interpreter {
                 // an untyped `state $s` has no constraint and stays Nil (read
                 // back as `Any`); `state Int @a` / `%h` are handled by the
                 // container tagging below, which this arm does not reach.
+                // The slot's own type is the seed's base (ADR-21148).
                 let tc = tc.clone();
-                self.typed_scalar_nil_seed_value(name, &tc)
+                if !self.constraint_is_user_subset(&tc)
+                    && let Some(native) = Self::native_nil_seed_value(&tc)
+                {
+                    native
+                } else {
+                    self.typed_scalar_nil_seed_value_with_base(&tc, Some(&tc))
+                }
             } else {
                 // The cell is this `$` holder's `Scalar`: the initializer is
                 // itemized exactly as a later `$x = %h` write through it is

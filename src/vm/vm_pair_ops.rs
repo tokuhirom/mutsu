@@ -154,7 +154,7 @@ impl Interpreter {
         slot_hint: Option<u32>,
     ) -> Value {
         let cell = self.capture_rw_arg_cell(code, source_name, inner, slot_hint);
-        self.register_container_cell_constraint_for_name(&cell, source_name);
+        self.register_slot_cell_constraint(code, slot_hint, &cell, source_name);
         cell
     }
 }
