@@ -5,6 +5,33 @@ use crate::symbol::Symbol;
 use crate::value::ValueView;
 
 impl Interpreter {
+    /// Run a caret method declared by the type using its HOW as the invocant.
+    /// The first explicit argument is the type object supplied by the caller.
+    // Cost: method resolution and execution, plus the HOW lookup.
+    pub(crate) fn call_user_caret_method(
+        &mut self,
+        class_sym: Symbol,
+        target: &Value,
+        method: &str,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let how = self
+            .dispatch_how(target, &[])
+            .unwrap_or_else(|_| Value::package(class_sym));
+        if let Some(result) = self.try_dispatch_compiled_method_direct_as(class_sym, &how, method, &args) {
+            return result;
+        }
+        let (result, _) = self.run_instance_method_at(
+            "generalcalldispatch",
+            class_sym.as_str(),
+            AttrMap::new(),
+            method,
+            args,
+            Some(how),
+        )?;
+        Ok(result)
+    }
+
     /// The internal entry's dispatch of `method` on one eigenstate of a
     /// junction invocant (the dispatch protocol's `junction-invocant` step,
     /// ADR-21132 D2): the entry calls itself on the eigenstate.
@@ -778,39 +805,7 @@ impl Interpreter {
             if let Some(class_sym) = class_sym
                 && self.has_user_method(class_sym.as_str(), method)
             {
-                // ADR-0019 F6: VM-level direct-dispatch path first (see
-                // `try_dispatch_compiled_method_direct_as`'s doc comment).
-                // A metamethod's `self` is never the receiver: `method ^foo`
-                // is added to the type's METACLASS, so Rakudo binds `self` to
-                // the HOW (`Perl6::Metamodel::ClassHOW+{<anon>}`) and passes
-                // the type object separately as `args[0]` (prepended by the VM
-                // caller). Binding the HOW here is what makes the documented
-                // `method ^parameterize` shape work — its body calls
-                // `self.name($this)` / `self.mixin(...)` on the metaobject
-                // (`Language/mop.rakudoc`). Resolution still happens against
-                // the declaring class (`class_sym`), which is where the
-                // metamethod body is registered.
-                let dispatch_target = self
-                    .dispatch_how(&target, &[])
-                    .unwrap_or_else(|_| Value::package(class_sym));
-                if let Some(result) = self.try_dispatch_compiled_method_direct_as(
-                    class_sym,
-                    &dispatch_target,
-                    method,
-                    &args,
-                ) {
-                    return result;
-                }
-                let attrs = AttrMap::new();
-                let (result, _) = self.run_instance_method_at(
-                    "generalcalldispatch",
-                    class_sym.as_str(),
-                    attrs,
-                    method,
-                    args,
-                    Some(dispatch_target),
-                )?;
-                return Ok(result);
+                return self.call_user_caret_method(class_sym, &target, method, args);
             }
         }
         // `Exception`'s and `Failure`'s control methods (`throw`, `rethrow`,

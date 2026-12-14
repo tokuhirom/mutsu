@@ -1,6 +1,6 @@
 use Test;
 
-plan 3;
+plan 4;
 
 # A proto whose body answers the call itself (no `{*}`) is an ordinary
 # routine, also when spelled as an operator (mutsu#10696).
@@ -18,4 +18,10 @@ plan 3;
     proto sub infix:<qux>($a, $b) {*}
     multi sub infix:<qux>(Int $a, Int $b) { 9 }
     is (1 qux 2), 9, 'dispatching proto still reaches its candidate';
+}
+
+{
+    proto sub infix:<with-state>($a, $b) { state $calls = 0; ++$calls }
+    is-deeply (1 with-state 2, 3 with-state 4), (1, 2),
+        'an infix proto body retains its state across calls';
 }

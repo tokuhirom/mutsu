@@ -349,6 +349,14 @@ impl Interpreter {
             if self.is_native_method_sym(class_name, method_sym)
                 && !self.has_user_method_of(class_name, method_sym)
             {
+                if let Some(native_result) = self.try_instance_native_owner_row(
+                    &target,
+                    class_name.as_str(),
+                    method_sym,
+                    &args,
+                ) {
+                    return native_result;
+                }
                 // TODO: compile to bytecode — Instance native-method fork, mut (ledger §1).
                 crate::vm::vm_stats::record_method_fallback(method);
                 return self.vm_call_method_mut_with_values(target_name, target, method, args);
@@ -385,18 +393,17 @@ impl Interpreter {
         // method lives.
         if method.starts_with('^') && method.len() > 1 {
             let class_name = match target.view() {
-                ValueView::Instance { class_name, .. } => Some(class_name.as_str()),
-                ValueView::Package(name) => Some(name.as_str()),
+                ValueView::Instance { class_name, .. } => Some(class_name),
+                ValueView::Package(name) => Some(name),
                 _ => None,
             };
-            if let Some(cn) = class_name
-                && self.has_user_method(cn, method)
+            if let Some(class_sym) = class_name
+                && self.has_user_method_of(class_sym, method_sym)
             {
                 let mut user_args = Vec::with_capacity(args.len() + 1);
                 user_args.push(target.clone());
                 user_args.extend(args);
-                crate::vm::vm_stats::record_method_fallback(method);
-                return loan_env!(self, call_method_with_values(target, method, user_args));
+                return self.call_user_caret_method(class_sym, &target, method, user_args);
             }
         }
         // `Foo.^bar` is otherwise dispatched as `Foo.HOW.bar(Foo, ...)`.
@@ -422,9 +429,7 @@ impl Interpreter {
             ) {
                 return result;
             }
-            // CARRIER: MOP dispatch through the receiver's HOW, mut (MOP). See ledger §C.
-            crate::vm::vm_stats::record_method_fallback(method);
-            return loan_env!(self, call_method_with_values(how, meta_method, how_args));
+            return self.try_compiled_method_or_interpret(how, meta_method, how_args);
         }
         if method.starts_with('!')
             && let Some(result) =

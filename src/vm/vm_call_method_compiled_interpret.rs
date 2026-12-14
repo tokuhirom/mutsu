@@ -337,18 +337,7 @@ impl Interpreter {
                 // instance before entering the by-name interpreter carrier.
                 // A missing row (or one whose handler declines these arguments)
                 // still needs the class's native dispatcher below.
-                let positional_arity = args
-                    .iter()
-                    .filter(|arg| !arg.is_string_pair_value())
-                    .count();
-                if let Some(shape) = target.receiver_shape()
-                    && crate::builtins::method_table::resolve(
-                        crate::builtins::method_table::Receiver::instance(shape),
-                        method_sym,
-                        positional_arity,
-                    )
-                    .is_some()
-                    && let Some(native_result) = self.try_native_method(&target, method_sym, &args)
+                if let Some(native_result) = self.try_internal_shape_row(&target, method_sym, &args)
                 {
                     self.dispatch.method_dispatch_pure = true;
                     return native_result;
@@ -484,18 +473,17 @@ impl Interpreter {
         // method lives.
         if method.starts_with('^') && method.len() > 1 {
             let class_name = match target.view() {
-                ValueView::Instance { class_name, .. } => Some(class_name.as_str()),
-                ValueView::Package(name) => Some(name.as_str()),
+                ValueView::Instance { class_name, .. } => Some(class_name),
+                ValueView::Package(name) => Some(name),
                 _ => None,
             };
-            if let Some(cn) = class_name
-                && self.has_user_method(cn, method)
+            if let Some(class_sym) = class_name
+                && self.has_user_method_of(class_sym, method_sym)
             {
                 let mut user_args = Vec::with_capacity(args.len() + 1);
                 user_args.push(target.clone());
                 user_args.extend(args);
-                crate::vm::vm_stats::record_method_fallback(method);
-                return loan_env!(self, call_method_with_values(target, method, user_args));
+                return self.call_user_caret_method(class_sym, &target, method, user_args);
             }
         }
         // `Foo.^bar` is otherwise dispatched as `Foo.HOW.bar(Foo, ...)`.
@@ -513,9 +501,7 @@ impl Interpreter {
             ) {
                 return result;
             }
-            // CARRIER: MOP dispatch through the receiver's HOW. See ledger §C.
-            crate::vm::vm_stats::record_method_fallback(method);
-            return loan_env!(self, call_method_with_values(how, meta_method, how_args));
+            return self.try_compiled_method_or_interpret(how, meta_method, how_args);
         }
         // Only attempt compiled path for Instance or Package targets. Reuse the
         // receiver's already-interned class Symbol and borrow its string
@@ -660,6 +646,11 @@ impl Interpreter {
                         Some(crate::runtime::UserMethodOrAccessor::Accessor)
                     )
                 {
+                    if args.is_empty()
+                        && let Some(result) = self.try_plain_accessor_value(&target, method_sym)
+                    {
+                        return result;
+                    }
                     return self.call_method_with_values(target, method, args);
                 }
                 if let Some(result) = self.check_method_wrap_chain(
@@ -736,6 +727,13 @@ impl Interpreter {
             return result;
         }
         if let Some(result) = self.try_lazy_pipe_stage(&target, method, &args, lever_a_blocked) {
+            return result;
+        }
+        if !lever_a_blocked
+            && !target.is_junction_value()
+            && !args.iter().any(Value::is_junction_value)
+            && let Some(result) = self.try_internal_shape_row(&target, method_sym, &args)
+        {
             return result;
         }
         // TODO: compile to bytecode — native/Buf/Failure method fork (ledger §1).

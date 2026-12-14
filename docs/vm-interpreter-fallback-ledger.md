@@ -16,8 +16,24 @@ Individual fallback eliminations are now understood as preliminary steps toward 
   It is a reference through which the Interpreter owns shared registries and execution state, not a tree-walk
   (to be "separated or made explicit" in ④). Marked in code with `// CARRIER:`. Once env/registry ownership moves to the VM in ③, these become mere shared references.
 
-Current state of the visualization: `grep -rn "TODO: compile to bytecode" src/vm/` = 18 markers, `grep -rn "// CARRIER:" src/vm/` = 8 markers.
-(Some markers bundle multiple adjacent sites. The tables below are canonical.)
+Run `scripts/check-slow-path.py` for the static counts and
+`scripts/slow-path-survey.sh --sites` for observed by-name traffic. Some
+markers cover multiple paths. The tables below describe the dispatch families.
+
+## #20195 — Shared dispatch entries
+
+- `whenever` callbacks use the ordinary closure entry. The compiler supplies
+  chunks for the body and phasers at the statement that declares them.
+- Callable subscripts run their compiled chunk or use the shared compile cache
+  for runtime-created routine objects.
+- Hyper leaf calls and delegated `is Array` operations enter the compiled
+  mutating resolver with their temporary binding intact.
+- Declared caret methods resolve on the receiver's type and bind its HOW to
+  `self`. Class-declarator `compose` calls use compiled method resolution.
+- Built-in instance calls can use owner rows for carried state. The residual
+  native method forks need coverage by the row table and the dispatch protocol
+  in [ADR-21132](adr/21132-method-rows-end-state.md). Reflection still delegates
+  to the receiver's HOW when a built-in HOW lane declines.
 
 ## §1 — True fallbacks in method dispatch (`call_method_with_values` / `_mut_`)
 

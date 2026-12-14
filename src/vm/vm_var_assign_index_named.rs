@@ -5171,8 +5171,6 @@ impl Interpreter {
     ///   that; the refusal belongs at the inner element store, which is
     ///   separate work.
     ///
-    /// TODO: compile to bytecode — see the two paragraphs above for the rows
-    /// this predicate cannot decide.
     /// The `Pair` rule, shared by the chained-store walk above and by the
     /// COMPUTED-target store (`f(){key} = v`, `OpCode::IndexAssignGeneric`).
     ///

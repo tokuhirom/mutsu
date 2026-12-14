@@ -9,11 +9,8 @@ impl Interpreter {
     /// present, is the triggering value.
     ///
     /// A `whenever` body and its phasers are closures compiled at the
-    /// `whenever` site (#12872) and run as such. A callback built at run time
-    /// from bare AST is still compiled here — as a *block*, which is what a
-    /// `whenever` body and a phaser are in raku. A routine compile would give
-    /// the body its own fresh `$_` (`Any`) instead of the enclosing lexical
-    /// topic.
+    /// `whenever` site (#12872). They use the same closure entry as other
+    /// callbacks.
     ///
     /// How the value reaches the body depends on the signature:
     ///
@@ -78,33 +75,6 @@ impl Interpreter {
             let topic = args.first().cloned();
             (args, topic)
         };
-        // A `whenever` body and its phasers are closures compiled at their
-        // definition site (`exec_whenever_scope_op`), as is any user code
-        // object handed to a supply helper.
-        if data.compiled_code.is_some() || data.compiled_routine.is_some() || data.body.is_empty() {
-            return self.vm_call_map_block(cb, args, topic, false);
-        }
-        let data = data.clone();
-        // TODO: compile to bytecode where the callback is built. A code object
-        // made from bare AST at run time has no compile-time code object, so it
-        // is compiled per dispatch here.
-        let (cc, fns) = {
-            let mut compiler = crate::compiler::Compiler::new();
-            // A `return` in the body is a non-local return to the routine that
-            // encloses the `react` (it still becomes X::ControlFlow::Return when
-            // no routine is on the dynamic call stack). The body's lexical
-            // context is not known here, so assume one may exist.
-            compiler.lexically_in_routine = true;
-            let mut cc = compiler.compile_closure_body(&data.params, &data.param_defs, &data.body);
-            cc.is_pointy_block = true;
-            (cc, compiler.take_compiled_functions())
-        };
-        self.call_compiled_closure_with_topic(
-            &data,
-            &cc,
-            args,
-            super::vm_closure_dispatch::ClosureTopic::from_loop(topic, false),
-            &fns,
-        )
+        self.vm_call_map_block(cb, args, topic, false)
     }
 }

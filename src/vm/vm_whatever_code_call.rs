@@ -48,19 +48,10 @@ impl Interpreter {
             let fns = cf.compiled_fns.as_deref().unwrap_or(&empty_fns);
             return self.call_compiled_closure(data, &cf.code, args, fns);
         }
-        // TODO: compile to bytecode. A `Sub` with neither bytecode form has no
-        // compiled body to run, so its AST is evaluated in its captured
-        // environment with the parameters bound to `len`. The compiler attaches
-        // `compiled_code` to every closure it emits (including WhateverCode), so
-        // this is reached only by a Sub value constructed without one.
-        let mut sub_env = data.env.clone();
-        for p in data.params.iter() {
-            sub_env.insert(p.to_string(), Value::int(len));
-        }
-        let saved_env = std::mem::replace(self.env_mut(), sub_env);
-        let result = self.eval_block_value(&data.body);
-        *self.env_mut() = saved_env;
-        result
+        // Runtime-created routine objects can carry only an AST body. Share
+        // the cached compilation used by ordinary value calls to those objects.
+        let (code, fns) = self.value_call_compiled_body(data);
+        self.call_compiled_closure(data, &code, args, &fns)
     }
 
     /// `$buf.subbuf($from, $len)` / `.subbuf-rw(...)` with a `Callable` offset

@@ -807,15 +807,19 @@ impl Interpreter {
     ) -> Result<(Value, Value), RuntimeError> {
         let temp_name = format!("__mutsu_hyper_target_{slot}");
         self.env_mut().insert(temp_name.clone(), item.clone());
-        // TODO: compile to bytecode — hyper method call over a temp-bound item (ledger §1).
-        let result = self.vm_call_method_mut_with_values(&temp_name, item.clone(), method, args)?;
+        let result = self.try_compiled_method_mut_or_interpret_sym(
+            &temp_name,
+            item.clone(),
+            Symbol::intern(method),
+            args,
+        );
         let updated = self
             .env()
             .get(&temp_name)
             .cloned()
             .unwrap_or_else(|| item.clone());
         self.env_mut().remove(&temp_name);
-        Ok((result, updated))
+        result.map(|value| (value, updated))
     }
 
     pub(super) fn call_method_all_with_temp_target(

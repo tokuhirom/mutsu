@@ -1630,10 +1630,7 @@ impl Interpreter {
                             self.stack.push(r?);
                             return Ok(());
                         }
-                        // Perform the operation on the backing array
-                        // TODO: compile to bytecode — Array-backed instance method
-                        // (non-simple methods on `is Array` storage). See ledger §1.
-                        crate::vm::vm_stats::record_method_fallback(method);
+                        // Dispatch the operation on the backing array.
                         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "user");
                         // Seed the synthetic binding with the current storage
                         // BEFORE dispatching: methods like `ASSIGN-POS`/`BIND-POS`/
@@ -1648,25 +1645,28 @@ impl Interpreter {
                         // mutation silently no-op'd.
                         self.env_mut()
                             .insert("__mutsu_array_tmp".to_string(), storage.clone());
-                        let result = loan_env!(
-                            self,
-                            call_method_mut_with_values(
+                        let result = self
+                            .try_compiled_method_mut_or_interpret_sym(
                                 "__mutsu_array_tmp",
                                 storage.clone(),
-                                method,
+                                method_sym,
                                 args,
                             )
-                        )
-                        .or_else(|_| {
-                            // Try non-mut dispatch for read-only methods
-                            self.try_compiled_method_or_interpret(storage.clone(), method, vec![])
-                        })?;
+                            .or_else(|_| {
+                                // Try non-mut dispatch for read-only methods
+                                self.try_compiled_method_or_interpret(
+                                    storage.clone(),
+                                    method,
+                                    vec![],
+                                )
+                            });
                         // Read back the (potentially mutated) storage
                         if let Some(updated_storage) = self.env().get("__mutsu_array_tmp").cloned()
                         {
                             storage = updated_storage;
                         }
                         self.env_mut().remove("__mutsu_array_tmp");
+                        let result = result?;
                         // Update the instance with the new storage
                         self.write_back_array_storage_instance(
                             target_name,

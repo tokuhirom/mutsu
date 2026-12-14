@@ -284,6 +284,14 @@ impl Interpreter {
         if let Some(op_name) = infix_name
             && let Some(proto) = self.resolve_proto_function(op_name)
         {
+            if let Some(result) = self.vm_try_run_nontrivial_proto_body(
+                op_name,
+                call_args.clone(),
+                compiled_fns,
+                &crate::runtime::CallSite::none(),
+            ) {
+                return result;
+            }
             return self.call_proto_function(
                 op_name,
                 &proto,

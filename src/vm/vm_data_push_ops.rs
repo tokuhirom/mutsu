@@ -369,11 +369,6 @@ impl Interpreter {
         self.check_push_element_type(decl, target_name, target_sym, &val)?;
         let val = self.wrap_native_int_push_value(decl, target_name, val);
 
-        // TODO: compile to bytecode — non-simple-target push, blocked-by:
-        // first-class container identity Phase 2 (closure-captured ContainerRef
-        // arrays). See ledger §1.
-        // Check the target exists as a simple Array in env.
-        // If not (e.g., captured closure var, or non-Array), fall back to interpreter.
         // The reference-push path above may replace a plain env value with a
         // shared cell. Re-read that live target before choosing the native
         // array path, while retaining the declaration-slot target when it is

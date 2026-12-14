@@ -176,6 +176,19 @@ impl Interpreter {
                 );
             }
         }
+        // Plain arrays can use the same place-based row as CallMethodMut.
+        // A thread-shared name goes through the atomic-store lane.
+        if matches!(target.view(), ValueView::Array(..))
+            && !args.iter().any(Value::is_junction_value)
+            && !(self.threads.shared_vars_active && self.container_lane_applies(target_name))
+        {
+            let mut place = crate::builtins::method_table::ReceiverPlace::var(target_name, &target);
+            if let Some(result) =
+                crate::builtins::method_table::invoke_mut(self, &mut place, method_sym, &args)
+            {
+                return result;
+            }
+        }
         // Full method dispatch runs on the frame's env as it is, scoped or not:
         // a closure built from it captures up to its frame root
         // (`layered_capture`), and the callee chains its own frame over it
