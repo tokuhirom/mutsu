@@ -1743,7 +1743,7 @@ impl Interpreter {
             // A subset's `where` runs user code, which no memo answers for;
             // an exception it throws escapes the smartmatch, as in rakudo.
             (_, ValueView::Package(type_name))
-                if self.constraint_is_user_subset(type_name.as_str()) =>
+                if self.smartmatch_type_probe(type_name).user_subset =>
             {
                 let mut why = None;
                 let matched = self.type_object_accepts_uncached_why(left, type_name, &mut why);

@@ -3,6 +3,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 mod attr_per_owner;
+pub(crate) mod smartmatch_type_probe;
 pub(crate) mod block_routine_shadow;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;

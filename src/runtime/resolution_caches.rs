@@ -832,6 +832,11 @@ pub(crate) struct ResolutionCaches {
     /// unconditionally; one entry suffices because a hot loop stores to the
     /// same variable every iteration.
     pub(crate) type_meta_key_cache: std::cell::Cell<Option<(Symbol, Symbol)>>,
+    /// Whether a smartmatch's type-object matcher is a native type or a user
+    /// subset, by type symbol, valid for the registry decl generation in the
+    /// first field (`Interpreter::smartmatch_type_probe`).
+    pub(crate) smartmatch_type_probe:
+        std::cell::RefCell<crate::runtime::smartmatch_type_probe::TypeProbeMemo>,
     /// One-entry memo of `Interpreter::is_opaque_iteration_buffer_class_sym`:
     /// `(registry decl generation, class, answer)`. Every positional `nqp::`
     /// op on an instance asks it (`nqp_repr_check`), and a hot loop asks it of
