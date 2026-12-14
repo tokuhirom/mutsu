@@ -289,6 +289,7 @@ pub(crate) mod vm_user_new_forward;
 pub(crate) mod vm_user_new_lane;
 pub(crate) use vm_operator_values::StrCmp;
 mod vm_cell_scalar_store;
+mod vm_set_upvalue;
 mod vm_compile_diagnostics;
 mod vm_concat_assign;
 mod vm_cond_loop_take_resume;

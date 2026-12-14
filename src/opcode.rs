@@ -1411,6 +1411,15 @@ pub(crate) enum OpCode {
     /// array), execution falls back to a `GetGlobal(name_idx)` env lookup. Env is
     /// retained as the capture source, so the fallback is always correct.
     GetUpvalue { index: u32, name_idx: u32 },
+    /// Assign the value on top of the stack to a captured plain-scalar free
+    /// variable through the shared cell this frame's upvalue array holds at
+    /// `index` (ADR-18244 stage B, #18274). Emitted in place of
+    /// `SetGlobal(name_idx)` by `CompiledCode::compute_upvalues`. When the
+    /// entry is not a cell, or the store needs any of the by-name store's
+    /// special handling (a bind, a typed or aliased name, a non-inert
+    /// payload), it runs exactly as `SetGlobal(name_idx)`. Stack:
+    /// `[value] → []`.
+    SetUpvalue { index: u32, name_idx: u32 },
     /// A named sub's read of a free variable its declaring scope aliases per
     /// activation (ADR-0114), through a hidden local `slot` of the sub's own
     /// frame (ADR-18244 stage B, #18274).
@@ -9450,6 +9459,7 @@ impl CompiledCode {
                 | OpCode::GetLexFree { name_idx: idx, .. }
                 | OpCode::GetGlobalDeferred(idx)
                 | OpCode::SetGlobal(idx)
+                | OpCode::SetUpvalue { name_idx: idx, .. }
                 | OpCode::SetGlobalRaw { name_idx: idx, .. }
                 | OpCode::PostIncrement(idx, _)
                 | OpCode::PostDecrement(idx, _)
@@ -10400,6 +10410,7 @@ impl CompiledCode {
                 | OpCode::GetLexFree { name_idx: idx, .. }
                 | OpCode::GetGlobalDeferred(idx)
                 | OpCode::SetGlobal(idx)
+                | OpCode::SetUpvalue { name_idx: idx, .. }
                 | OpCode::SetGlobalRaw { name_idx: idx, .. }
                 | OpCode::PostIncrement(idx, _)
                 | OpCode::PostDecrement(idx, _)
@@ -11343,6 +11354,7 @@ impl CompiledCode {
                 | OpCode::GetLexFree { name_idx: idx, .. }
                 | OpCode::GetGlobalDeferred(idx)
                 | OpCode::SetGlobal(idx)
+                | OpCode::SetUpvalue { name_idx: idx, .. }
                 | OpCode::SetGlobalRaw { name_idx: idx, .. }
                 // A `++`/`--` that carries its slot reads and writes that
                 // slot (`exec_scalar_incdec_op`); only a slotless one resolves
@@ -12257,6 +12269,7 @@ impl CompiledCode {
             | OpCode::GetGlobalDeferred(idx)
             | OpCode::GetScalarContainer { name_idx: idx, .. }
             | OpCode::SetGlobal(idx)
+            | OpCode::SetUpvalue { name_idx: idx, .. }
             | OpCode::SetGlobalRaw { name_idx: idx, .. }
             | OpCode::PostIncrement(idx, _)
             | OpCode::PostDecrement(idx, _)
@@ -12366,6 +12379,7 @@ impl CompiledCode {
         match op {
             OpCode::GetScalarContainer { name_idx: idx, .. }
             | OpCode::SetGlobal(idx)
+            | OpCode::SetUpvalue { name_idx: idx, .. }
             | OpCode::SetGlobalRaw { name_idx: idx, .. }
             | OpCode::PostIncrement(idx, _)
             | OpCode::PostDecrement(idx, _)
@@ -14077,7 +14091,49 @@ impl CompiledCode {
                 }
             }
         }
-        if eligible.is_empty() && eligible_code.is_empty() {
+        // A free plain scalar this chunk assigns with `=` (ADR-18244 stage B):
+        // its creator boxed it into a shared cell, which the upvalue array
+        // freezes, so the store writes through that cell
+        // (`OpCode::SetUpvalue`) and the reads read it, instead of resolving
+        // the name. A name with any other binding traffic keeps its by-name
+        // ops: rebound (`:=`), container-written, a by-name loop parameter's
+        // or a captured raw container's, or loaded as a string (an atomic
+        // helper addresses it by name).
+        let store_eligible: std::collections::HashSet<Symbol> = if self.free_var_writes.is_empty()
+        {
+            std::collections::HashSet::new()
+        } else {
+            let mut set: std::collections::HashSet<Symbol> = self
+                .free_var_writes
+                .iter()
+                .copied()
+                .filter(|sym| !runtime_bound.contains(sym))
+                .filter(|sym| !self.free_var_rebinds.contains(sym))
+                .filter(|sym| !self.free_var_container_writes.contains(sym))
+                .filter(|sym| !self.container_ref_capture_syms.contains(sym))
+                .filter(|sym| !self.for_loop_param_syms.contains(sym))
+                .filter(|sym| {
+                    sym.with_str(|s| {
+                        !s.starts_with(['@', '%', '&', '$', '\\'])
+                            && crate::env::is_plain_user_lexical(s)
+                            && !own.contains(s)
+                    })
+                })
+                .collect();
+            if !set.is_empty() {
+                for op in &self.ops {
+                    if let OpCode::LoadConst(idx) = op
+                        && let Some(ValueView::Str(name)) =
+                            self.constants.get(*idx as usize).map(Value::view)
+                    {
+                        let bare = name.strip_prefix('$').unwrap_or(&name);
+                        set.retain(|sym| sym.with_str(|s| s != bare));
+                    }
+                }
+            }
+            set
+        };
+        if eligible.is_empty() && eligible_code.is_empty() && store_eligible.is_empty() {
             return;
         }
         // Assign indices in first-read order so the rewrite and the captured
@@ -14086,15 +14142,33 @@ impl CompiledCode {
         let mut index_of: std::collections::HashMap<Symbol, u32> = std::collections::HashMap::new();
         let mut syms: Vec<Symbol> = Vec::new();
         let mut rewrites: Vec<(usize, u32, u32)> = Vec::new();
+        let mut store_rewrites: Vec<(usize, u32, u32)> = Vec::new();
         let mut code_rewrites: Vec<(usize, u32)> = Vec::new();
         let mut code_var_reads: Vec<(u32, u32)> = Vec::new();
         for (op_pos, op) in self.ops.iter().enumerate() {
+            if !store_eligible.is_empty()
+                && let OpCode::SetGlobal(idx) = op
+                && let Some(ValueView::Str(name)) =
+                    self.constants.get(*idx as usize).map(Value::view)
+            {
+                let sym = Symbol::intern(&name);
+                if store_eligible.contains(&sym) {
+                    let uv = *index_of.entry(sym).or_insert_with(|| {
+                        let n = syms.len() as u32;
+                        syms.push(sym);
+                        n
+                    });
+                    store_rewrites.push((op_pos, uv, *idx));
+                }
+            }
             if let Some(idx) = Self::op_upvalue_read_const_idx(op)
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(idx as usize).map(Value::view)
             {
                 let sym = Symbol::intern(&name);
-                if eligible.contains(&sym) {
+                if eligible.contains(&sym)
+                    || (store_eligible.contains(&sym) && matches!(op, OpCode::GetGlobal(_)))
+                {
                     let uv = *index_of.entry(sym).or_insert_with(|| {
                         let n = syms.len() as u32;
                         syms.push(sym);
@@ -14179,6 +14253,12 @@ impl CompiledCode {
         let any_rewrite = !rewrites.is_empty();
         for (op_pos, uv, name_idx) in rewrites {
             self.ops[op_pos] = OpCode::GetUpvalue {
+                index: uv,
+                name_idx,
+            };
+        }
+        for (op_pos, uv, name_idx) in store_rewrites {
+            self.ops[op_pos] = OpCode::SetUpvalue {
                 index: uv,
                 name_idx,
             };
@@ -14428,6 +14508,7 @@ impl CompiledCode {
                     // caller's named-capture key directly.
                     | OpCode::SmartMatchExpr { .. }
                     | OpCode::SetGlobal(_)
+                    | OpCode::SetUpvalue { .. }
                     | OpCode::SetGlobalRaw { .. }
                     | OpCode::SetCallTemp(_)
                     | OpCode::AssignExpr(..)

@@ -88,6 +88,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::GetLexFree { .. }
             // Variable writes / declarations
             | OpCode::SetGlobal(_)
+            | OpCode::SetUpvalue { .. }
             | OpCode::SetGlobalRaw { .. }
             | OpCode::SetCallTemp(_)
             | OpCode::GetCallTempRaw(_)
