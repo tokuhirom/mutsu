@@ -177,6 +177,7 @@ impl Interpreter {
             signature: crate::opcode::ClosureSignature {
                 params: crate::value::empty_params(),
                 param_defs: crate::value::empty_param_defs(),
+                param_syms: crate::opcode::empty_signature_param_syms(),
             },
             empty_sig: false,
             is_rw: false,

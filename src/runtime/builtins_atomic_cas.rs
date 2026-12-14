@@ -19,6 +19,8 @@ impl Interpreter {
             ));
         }
         let (name, slot) = self.atomic_target_arg(&args[0]);
+        // Interned once: the env writes below run on every attempt (#11482).
+        let name_sym = Symbol::intern(&name);
         self.check_readonly_for_modify(&name)?;
         // Phase 3 cell-CAS: an instance attribute target operates directly on
         // the receiver's shared attribute cell — its write lock is the atomic
@@ -64,7 +66,7 @@ impl Interpreter {
                 );
                 // Keep the frame's env copy coherent for legacy env readers.
                 let env_val = if swapped { coerced } else { current.clone() };
-                self.env.insert(name, env_val);
+                self.env.insert_sym_noting(name_sym, env_val);
                 return Ok(current);
             }
             if let Some(cell) = scalar_cell {
@@ -93,13 +95,13 @@ impl Interpreter {
                 break current;
             };
             if did_swap {
-                self.env.insert(name.clone(), coerced);
+                self.env.insert_sym_noting(name_sym, coerced);
                 if let Ok(mut dirty) = self.threads.shared_vars_dirty.write() {
                     dirty.insert(value_key);
                     dirty.insert(name.clone());
                 }
             } else {
-                self.env.insert(name.clone(), current.clone());
+                self.env.insert_sym_noting(name_sym, current.clone());
             }
             Ok(current)
         } else {
@@ -208,19 +210,19 @@ impl Interpreter {
                     let shared = atomic_root.own_map().read().unwrap();
                     self.atomic_current_value(&shared, &name, &value_key)
                 };
-                self.env.insert(name.clone(), current.clone());
+                self.env.insert_sym_noting(name_sym, current.clone());
                 let new_val = {
                     let bind_dollar_topic =
                         matches!(code.view(), ValueView::Sub(sub) if sub.params.is_empty());
-                    let saved_topic = self.env.get("_").cloned();
+                    let saved_topic = self.env.get_sym(crate::sym!("_")).cloned();
                     let saved_dollar_topic = if bind_dollar_topic {
-                        self.env.get("$_").cloned()
+                        self.env.get_sym(crate::sym!("$_")).cloned()
                     } else {
                         None
                     };
-                    self.env.insert("_".to_string(), current.clone());
+                    self.env.insert_sym(crate::sym!("_"), current.clone());
                     if bind_dollar_topic {
-                        self.env.insert("$_".to_string(), current.clone());
+                        self.env.insert_sym(crate::sym!("$_"), current.clone());
                     }
                     // A parameter-less block takes the current value as its
                     // implicit `$_` (the compiled-closure path binds `$_` from
@@ -287,19 +289,19 @@ impl Interpreter {
                     }
                     match saved_topic {
                         Some(v) => {
-                            self.env.insert("_".to_string(), v);
+                            self.env.insert_sym(crate::sym!("_"), v);
                         }
                         None => {
-                            self.env.remove("_");
+                            self.env.remove_sym(crate::sym!("_"));
                         }
                     }
                     if bind_dollar_topic {
                         match saved_dollar_topic {
                             Some(v) => {
-                                self.env.insert("$_".to_string(), v);
+                                self.env.insert_sym(crate::sym!("$_"), v);
                             }
                             None => {
-                                self.env.remove("$_");
+                                self.env.remove_sym(crate::sym!("$_"));
                             }
                         }
                     }
@@ -333,7 +335,7 @@ impl Interpreter {
                 // `cas_retry_matches` falls back to `==` for them.
                 let effective_new =
                     if Self::cas_retry_matches(&new_val, &current) || new_val.is_nil() {
-                        self.env.get(&name).cloned().unwrap_or(new_val)
+                        self.env.get_sym(name_sym).cloned().unwrap_or(new_val)
                     } else {
                         new_val
                     };
@@ -341,7 +343,7 @@ impl Interpreter {
                 // Restore the env variable to `current` before the CAS comparison,
                 // so that atomic_current_value (which falls back to env) reads the
                 // pre-block snapshot rather than the value the block may have modified.
-                self.env.insert(name.clone(), current.clone());
+                self.env.insert_sym_noting(name_sym, current.clone());
 
                 let updated = if let Some((attrs, key)) = &attr_cell {
                     let (seen, swapped) = attrs.compare_and_swap(
@@ -350,7 +352,7 @@ impl Interpreter {
                         coerced.clone(),
                     );
                     if !swapped {
-                        self.env.insert(name.clone(), seen);
+                        self.env.insert_sym_noting(name_sym, seen);
                     }
                     swapped
                 } else {
@@ -370,12 +372,12 @@ impl Interpreter {
                         true
                     } else {
                         drop(shared);
-                        self.env.insert(name.clone(), seen);
+                        self.env.insert_sym_noting(name_sym, seen);
                         false
                     }
                 };
                 if updated {
-                    self.env.insert(name.clone(), coerced.clone());
+                    self.env.insert_sym_noting(name_sym, coerced.clone());
                     if attr_cell.is_none()
                         && let Ok(mut dirty) = self.threads.shared_vars_dirty.write()
                     {

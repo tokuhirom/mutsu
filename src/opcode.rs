@@ -9120,7 +9120,24 @@ pub(crate) type StmtPoolBodies = Box<[std::sync::OnceLock<std::sync::Arc<Vec<Stm
 pub(crate) struct ClosureSignature {
     pub(crate) params: std::sync::Arc<Vec<String>>,
     pub(crate) param_defs: std::sync::Arc<Vec<crate::ast::ParamDef>>,
+    /// The [`crate::value::ParamNameSyms`] every closure built from this
+    /// slot shares while it keeps these exact `params`/`param_defs` (#11482).
+    /// A closure created per call (`cas $!head, -> $n { ... }` in a method)
+    /// otherwise rebuilt the memo on its first call, every time.
+    pub(crate) param_syms: SharedParamSyms,
 }
+
+/// The [`SharedParamSyms`] of the empty signature (a bare block's): one per
+/// process, since that memo is the same for every such closure.
+pub(crate) fn empty_signature_param_syms() -> SharedParamSyms {
+    static EMPTY: std::sync::OnceLock<SharedParamSyms> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(SharedParamSyms::default).clone()
+}
+
+/// The lazily-filled, slot-shared [`crate::value::ParamNameSyms`] of a
+/// [`ClosureSignature`].
+pub(crate) type SharedParamSyms =
+    std::sync::Arc<std::sync::OnceLock<std::sync::Arc<crate::value::ParamNameSyms>>>;
 
 /// The per-`stmt_pool`-slot shared signature table of a chunk; see
 /// [`CompiledCode::closure_signature`].
@@ -10132,14 +10149,17 @@ impl CompiledCode {
                 }) => ClosureSignature {
                     params: std::sync::Arc::new(params.clone()),
                     param_defs: std::sync::Arc::new(param_defs.clone()),
+                    param_syms: SharedParamSyms::default(),
                 },
                 Some(Stmt::Block(body)) => ClosureSignature {
                     params: std::sync::Arc::new(crate::ast::collect_placeholders_shallow(body)),
                     param_defs: crate::value::empty_param_defs(),
+                    param_syms: SharedParamSyms::default(),
                 },
                 _ => ClosureSignature {
                     params: crate::value::empty_params(),
                     param_defs: crate::value::empty_param_defs(),
+                    param_syms: SharedParamSyms::default(),
                 },
             }
         };
