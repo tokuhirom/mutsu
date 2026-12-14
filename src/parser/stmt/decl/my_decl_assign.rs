@@ -984,13 +984,16 @@ fn handle_binding(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
     // to `HashVar(var)` so it takes the same `:=` cell-sharing path the array form
     // (`@a := @$n`, parsed as `ArrayVar`) already uses (mirrors #3268). Only the
     // plain-scalar case is rewritten; `%$/`, `%$_`, etc. keep their `.hash`
-    // coercion since they are not value-aliases of a user container.
+    // coercion since they are not value-aliases of a user container. A written
+    // `$o.hash` call (not the `%$o` spelling) calls the method, which a class
+    // may define itself (#22157).
     if bound_name.starts_with('%')
         && let Expr::MethodCall {
             target,
             name,
             args,
             modifier: None,
+            sugar: true,
             ..
         } = &expr
         && name.resolve() == "hash"
