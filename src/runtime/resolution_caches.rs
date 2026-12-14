@@ -63,7 +63,7 @@ pub(crate) enum NominalAdmission {
 /// name with any admitted `:D` removed.
 pub(crate) type NominalAdmissionEntry = (NominalAdmission, Symbol);
 
-/// Which check a memo entry answers: `~~` (`type_object_accepts`) or a
+/// Which check a memo entry answers: `~~` (`type_object_accepts_resolved`) or a
 /// declared-type check (`type_matches_value`), which differ on the edges
 /// (smileys, enums, `Any`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -734,7 +734,7 @@ pub(crate) struct ResolutionCaches {
     /// role walk of `dispatch_mixin_method_call`.
     /// `$obj ~~ T` and declared-type checks for an instance of a user class
     /// against a nominal user type, by `(class, type, check)`, valid for the registry write generation in
-    /// the first field (`Interpreter::type_object_accepts`, #17331).
+    /// the first field (`Interpreter::type_object_accepts_resolved`, #17331).
     pub(crate) instance_type_accepts: (
         u64,
         rustc_hash::FxHashMap<(Symbol, Symbol, MemoCheck), bool>,

@@ -424,6 +424,12 @@ impl Interpreter {
             {
                 continue;
             }
+            // A core type name the unit redeclares further down (`my constant
+            // Int = Str` in a later block) is still the setting's type here
+            // (#21606).
+            if pending.contains(arg) && crate::known_types::is_known_type_constraint(arg) {
+                continue;
+            }
             return Some(arg.to_string());
         }
         None

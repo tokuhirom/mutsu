@@ -1427,6 +1427,13 @@ pub(crate) struct Compiler {
     /// it learns its target name too late to be answered any other way. Empty for a
     /// compilation unit's own compiler. See [`lex_scope::LexScopeChain`].
     enclosing_scopes: Vec<std::rc::Rc<lex_scope::ScopeFrame>>,
+    /// The `&name` bindings a bare `name(...)` call reaches at the site that
+    /// declares the routine owning a precompiled signature chunk
+    /// ([`Compiler::compile_param_chunk`]). The chunk is compiled with no
+    /// scope frames of its own, so without this a default `= h()` under a
+    /// `my &h` compiled as a registry call and reached the unit's `sub h`
+    /// whenever the by-name view of `&h` was stale (#22041).
+    param_chunk_visible_amps: std::collections::HashSet<String>,
     /// Names the compilation unit writes through `OUTER::` (`$OUTER::x = 1`,
     /// `$OUTER::x := $y`, `$OUTER::x++`, any mention of `@OUTER::a` /
     /// `%OUTER::h`), each with whether one of those
@@ -2476,6 +2483,7 @@ impl Compiler {
             static_half_amp: std::collections::HashSet::new(),
             prologue_ended: false,
             enclosing_scopes: Vec::new(),
+            param_chunk_visible_amps: std::collections::HashSet::new(),
             outer_write_names: Default::default(),
             role_param_scope: None,
             in_role_body: false,
@@ -3367,6 +3375,9 @@ impl Compiler {
                 .any(|frame| frame.contains_key(&key));
         let sym = Symbol::intern(name);
         if !bound {
+            if self.param_chunk_visible_amps.contains(&key) {
+                return AmpBinding::Visible;
+            }
             // An `EVAL`'s caller's `&name` (`seed_eval_caller_code_vars`) is
             // not a scope frame here, but the unit's own `sub name` shadows it
             // all the same (#13855).

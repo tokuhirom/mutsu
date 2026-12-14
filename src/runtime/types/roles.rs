@@ -737,7 +737,28 @@ impl Interpreter {
         }
     }
 
+    // Cost: O(r), r = the cost of composing the role (its candidate
+    // resolution runs once per mixin, not once per composition step).
     pub(crate) fn compose_role_on_value(
+        &mut self,
+        left: Value,
+        role_name: &str,
+        role_args: &[Value],
+        is_parameterisation: bool,
+    ) -> Result<Value, RuntimeError> {
+        if !is_parameterisation || role_args.is_empty() {
+            return self.compose_role_on_value_in_scope(left, role_name, role_args, false);
+        }
+        // The mixin, its pun class and the pun's parent composition each
+        // resolve `role_name[role_args]`: scope one resolution to this mixin
+        // (`TypeState::role_mixin_resolutions`).
+        let outer = self.types.role_mixin_resolutions.replace(Vec::new());
+        let result = self.compose_role_on_value_in_scope(left, role_name, role_args, true);
+        self.types.role_mixin_resolutions = outer;
+        result
+    }
+
+    fn compose_role_on_value_in_scope(
         &mut self,
         left: Value,
         role_name: &str,

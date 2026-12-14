@@ -60,7 +60,12 @@ pub(super) enum ForElementAlias {
     /// rather than captured so that each iteration re-resolves it: a body that
     /// assigns the array wholesale (`@a = 7, 8`) must have the remaining
     /// iterations alias the container it left behind.
-    ArrayIndex(String),
+    ///
+    /// The second field is the running code's local slot of that name, found
+    /// once per loop: the per-iteration re-resolution reads the slot first
+    /// (as the VM's own reads of the variable do), and only falls back to the
+    /// by-name lookup when the slot holds no array (#19578).
+    ArrayIndex(String, Option<usize>),
     /// A `$`-tagged deref'd-container source (`for @$s` / `for $s.list`), keyed
     /// by iteration index into the array **resolved once, at loop entry**.
     ///
@@ -219,7 +224,10 @@ impl Interpreter {
             let arr = Some(arr);
             return match arr {
                 Some(arr) if source.starts_with('$') => ForElementAlias::ArrayValue(arr),
-                _ => ForElementAlias::ArrayIndex(source.to_string()),
+                _ => ForElementAlias::ArrayIndex(
+                    source.to_string(),
+                    self.find_local_slot(code, source),
+                ),
             };
         }
         // A plain `$`-scalar source. `TagContainerRef` spells such a source with
@@ -421,8 +429,15 @@ impl Interpreter {
     ) -> Option<Value> {
         match plan {
             ForElementAlias::None => None,
-            ForElementAlias::ArrayIndex(source) => {
-                let arr = self.resolve_for_source_array(code, source)?;
+            ForElementAlias::ArrayIndex(source, slot) => {
+                let arr = match slot
+                    .and_then(|s| self.locals.get(s))
+                    .map(Value::deref_container)
+                    .filter(|v| matches!(v.view(), ValueView::Array(..)))
+                {
+                    Some(arr) => arr,
+                    None => self.resolve_for_source_array(code, source)?,
+                };
                 // The aliasability probe and the slot promotion read and write
                 // the live node (ADR-0068, #13016); both are leaves.
                 let _structure =

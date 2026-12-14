@@ -2867,6 +2867,14 @@ impl Interpreter {
             if variants.len() == 1 && variants[0].0 == "__DYNAMIC__" && variants[0].1.is_some() {
                 let expr = variants[0].1.as_ref().unwrap();
                 let v = self.eval_block_value(&[Stmt::Expr(expr.clone())])?;
+                // A lazy list (`(^3).map({ ... })`, a gather) yields its
+                // elements only once iterated: reify it, as rakudo's enum
+                // does with its list (#22053).
+                let v = if matches!(v.view(), ValueView::Seq(_) | ValueView::LazyList(_)) {
+                    self.call_method_with_values(v, "eager", vec![])?
+                } else {
+                    v
+                };
                 let raw_items: Vec<Value> = match v.view() {
                     ValueView::Array(items, _) => items.as_ref().clone().into_items(),
                     ValueView::Seq(items) => items.to_vec(),

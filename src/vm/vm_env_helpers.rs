@@ -2616,7 +2616,16 @@ impl Interpreter {
             {
                 continue;
             }
-            self.set_env_with_main_alias(name, self.locals[i].clone());
+            // A variable this code declares itself is its own binding, never
+            // the compunit's same-named file-scope variable: a `my class` body
+            // run inside a routine (`my class A { my $y = 4 }`) must not store
+            // its `$y` into the file-scope `$y` the routine reads (#22043), as
+            // a routine's own declaration does not (#19887).
+            if code.declares_slot(i) {
+                self.set_env_routine_own(name, self.locals[i].clone());
+            } else {
+                self.set_env_with_main_alias(name, self.locals[i].clone());
+            }
         }
     }
 
