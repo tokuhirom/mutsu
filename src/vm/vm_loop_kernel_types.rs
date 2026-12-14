@@ -375,6 +375,12 @@ pub(super) fn carried_slots(
                 | OpCode::Add
                 | OpCode::Sub
                 | OpCode::Mul
+                | OpCode::NativeIntArithmetic {
+                    op: crate::opcode::CompoundBaseOp::Add
+                        | crate::opcode::CompoundBaseOp::Sub
+                        | crate::opcode::CompoundBaseOp::Mul,
+                    unsigned: false,
+                }
                 | OpCode::IntDiv
                 | OpCode::IntMod
                 | OpCode::Mod
@@ -424,10 +430,20 @@ pub(super) fn carried_slots(
     // skip: only untyped slots are written or declared. A carried slot the
     // region only reads (an enclosing loop's parameter, whose constraint is
     // `Unrecorded`) is never stored into, so any constraint it has holds.
-    let untyped = |s: &u32| {
-        code.declared_constraint(*s as usize) == crate::binding_desc::DeclaredConstraint::Untyped
+    // A carried `int` / `int64` slot is written too (#8819): the region
+    // stores only the `Int` words its typing proved (`SetLocal` keeps a
+    // slot's kind), any `i64` is in range for it, and its store's wrap is the
+    // identity at that width. The narrow widths (`int8`, `uint`, ...) wrap
+    // and stay `NonNative`.
+    use crate::binding_desc::DeclaredConstraint;
+    let untyped = |s: &u32| code.declared_constraint(*s as usize) == DeclaredConstraint::Untyped;
+    let writable = |s: &u32| {
+        matches!(
+            code.declared_constraint(*s as usize),
+            DeclaredConstraint::Untyped | DeclaredConstraint::NativeInt
+        )
     };
-    if !out.iter().filter(|s| written.contains(s)).all(untyped) || !declared.iter().all(untyped) {
+    if !out.iter().filter(|s| written.contains(s)).all(writable) || !declared.iter().all(untyped) {
         return None;
     }
     Some((out, elems))

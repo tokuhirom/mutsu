@@ -1461,10 +1461,13 @@ impl Interpreter {
         let gather_scope = self.enter_gather_defining_unit(list);
         let mut ip = 0;
         let mut run_result = Ok(());
+        // A gather handles an unlabeled `last` that leaves its body (#22015).
+        let gather_last_guard = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
         let polls = crate::vm::vm_poll::DispatchPolls::enter(&cc);
         while ip < cc.ops.len() {
             match self.exec_one_backedge_polled(&cc, &mut ip, run_fns, polls) {
                 Ok(()) => {}
+                Err(e) if e.is_last() && e.label.is_none() => break,
                 Err(e) if e.is_warn() => {
                     if !self.warning_suppressed() {
                         self.write_warn_to_stderr(&e.message);
@@ -1485,6 +1488,7 @@ impl Interpreter {
             }
         }
 
+        drop(gather_last_guard);
         self.leave_gather_defining_unit(gather_scope);
         // Collect gather items
         let items = self.pop_gather_items().unwrap_or_default();

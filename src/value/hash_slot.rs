@@ -140,7 +140,8 @@ impl Value {
     /// element. `f` must not touch this hash (the map is mutably borrowed while
     /// it runs). `None` on a non-hash.
     // Cost: O(n), n = number of elements (at most one cell allocation each,
-    // none for an already-promoted element).
+    // none for an already-promoted element), plus one stripe lock when a
+    // second mutator thread exists.
     pub(crate) fn hash_element_cells<T>(
         &self,
         mut f: impl FnMut(&str, Value) -> T,
@@ -148,9 +149,15 @@ impl Value {
         let ValueView::Hash(arc) = self.view() else {
             return None;
         };
+        // Another thread can insert into a shared hash (`has %!h` written by
+        // `start` blocks) while this walks it: hold the container's stripe,
+        // as its writers do, for the pass (#22040). A no-op until a second
+        // mutator thread exists, and when this thread already holds a stripe.
+        let _guard = crate::value::container_lock::ContainerStructGuard::acquire_for(None, self);
         // SAFETY: aliased in-place mutation of a shared container; see
         // `gc_contents_mut`. Promotion replaces values in place and never
-        // changes the map's structure, so the iteration is undisturbed.
+        // changes the map's structure, and the stripe above keeps other
+        // threads' writers out, so the iteration is undisturbed.
         let data = unsafe { crate::value::gc_contents_mut(&arc) };
         let tag = PromotionTag::of(data);
         Some(

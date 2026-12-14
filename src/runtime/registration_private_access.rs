@@ -200,7 +200,16 @@ impl<'ast> Visit<'ast> for PrivateAccess<'_> {
                                 owner_class,
                             ),
                         };
-                    if !trusted {
+                    // An owner that is still a stub (`class Owner { ... }`
+                    // before this class) has not declared its `trusts` yet:
+                    // the run-time check decides once it is complete (#21511).
+                    let owner_stubbed = || {
+                        self.interp
+                            .registry()
+                            .class_stubs
+                            .contains(canonical_owner.as_str())
+                    };
+                    if !trusted && !owner_stubbed() {
                         self.err = Some(make_private_permission_error(
                             method_name,
                             &canonical_owner,
