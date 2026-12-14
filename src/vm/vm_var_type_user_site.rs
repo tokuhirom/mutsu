@@ -165,6 +165,60 @@ impl Interpreter {
                 && !self.decl_type_name_rebound_in_env(constraint)
     }
 
+    /// The slot and seed of a `SetVarTypeScoped` at `ip` that declares a
+    /// native-typed (`int`/`num`/`str` family) scalar whose slot is baked
+    /// and env-free: the general op would write no record (ADR-21148
+    /// stage 2), resolve the plain constraint to itself, and seed only the
+    /// slot with the native zero. `None` sends the op down the general path.
+    ///
+    /// A per-iteration `my int $x = ...` in a hot loop body runs this op on
+    /// every iteration; the general path re-derived the bake, the env-free
+    /// lane and the seed each time (~1.3K instructions, #18034).
+    // Cost: O(1): the preceding op, the slot's descriptor, the per-site
+    // plain-builtin memo and the env-free lane's per-slot memo.
+    pub(super) fn baked_native_decl_seed(
+        &self,
+        code: &CompiledCode,
+        ip: usize,
+        name_idx: u32,
+        tc_idx: u32,
+        constraint: &str,
+    ) -> Option<(usize, Value)> {
+        let previous = ip.checked_sub(1)?;
+        let OpCode::SetVarDynamic {
+            name_idx: preceding_name,
+            dynamic,
+            local_slot: Some(slot),
+            type_follows: true,
+            bind_declaration,
+            ..
+        } = code.ops.get(previous)?
+        else {
+            return None;
+        };
+        if *preceding_name != name_idx || constraint.starts_with("atomic") {
+            return None;
+        }
+        let slot = *slot as usize;
+        // The slot's own bake is this very constant: the general path's
+        // `slot_type_record_retired` asks the same plain-builtin memo of it.
+        if !code.declares_slot(slot) || code.local_constraint(slot) != Some(tc_idx) {
+            return None;
+        }
+        let seed = Self::native_nil_seed_value(constraint)?;
+        let name = Self::const_str(code, name_idx);
+        if name.starts_with(['@', '%', '&'])
+            // A plain builtin is one no subset, enum or role of the same name
+            // shadows, so the native zero is the seed `decl_nil_seed` gives.
+            || !self.type_decl_constraint_is_plain_builtin(code, tc_idx, constraint)
+        {
+            return None;
+        }
+        let slot =
+            self.env_free_decl_slot(code, name, *dynamic, *bind_declaration, Some(slot as u32))?;
+        Some((slot, seed))
+    }
+
     /// The value a `SetVarType*` op seeds a Nil-valued typed scalar with:
     /// the type object of the constant's own name when the site resolved as
     /// written ([`Self::decl_site_seeds_as_written`]; `site` is its
@@ -231,7 +285,8 @@ impl Interpreter {
     /// (#12151).
     // Cost: O(1).
     pub(crate) fn native_nil_seed_value(constraint: &str) -> Option<Value> {
-        if crate::runtime::native_types::is_native_int_type(constraint) {
+        // `int` itself, by far the commonest spelling, skips the set's hash.
+        if constraint == "int" || crate::runtime::native_types::is_native_int_type(constraint) {
             Some(Value::int(0))
         } else if matches!(constraint, "num" | "num32" | "num64") {
             Some(Value::num(0.0))
