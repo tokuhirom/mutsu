@@ -196,9 +196,7 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     pub(super) fn fast_return_spec_ok(cf: &CompiledFunction) -> bool {
-        cf.return_spec_capture_free
-            && !cf.package.is_empty()
-            && !cf.package_is_routine_scoped()
+        cf.return_spec_capture_free && !cf.package.is_empty() && !cf.package_is_routine_scoped()
     }
 
     /// Check if a compiled function is eligible for the light call path.

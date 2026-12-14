@@ -395,9 +395,10 @@ impl Interpreter {
         // env as the full call path does (ADR-21102 §2.5): only a
         // capture-free spec reaches here (`fast_return_spec_ok`), so this is
         // the routine's cache probe.
-        let return_spec = cf.return_type.as_deref().map(|spec| {
-            self.resolve_routine_return_spec(cf, &cf.package, cf.package_sym(), spec)
-        });
+        let return_spec = cf
+            .return_type
+            .as_deref()
+            .map(|spec| self.resolve_routine_return_spec(cf, &cf.package, cf.package_sym(), spec));
 
         self.cur_source_line = saved_line;
         // Sync state variables back to persistent storage. Prefer the env
