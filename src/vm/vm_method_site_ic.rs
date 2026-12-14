@@ -112,9 +112,9 @@ pub(super) fn site_key(code: &CompiledCode, ip: usize) -> (usize, u32) {
 // Cost: O(1).
 fn site_is_optional_call(code: &CompiledCode, ip: usize) -> bool {
     let modifier_idx = match code.ops.get(ip) {
-        Some(OpCode::CallMethodMut { modifier_idx, .. } | OpCode::CallMethod { modifier_idx, .. }) => {
-            *modifier_idx
-        }
+        Some(
+            OpCode::CallMethodMut { modifier_idx, .. } | OpCode::CallMethod { modifier_idx, .. },
+        ) => *modifier_idx,
         _ => None,
     };
     modifier_idx.is_some_and(|idx| code.const_sym(idx) == crate::sym!("?"))
@@ -299,8 +299,8 @@ impl Interpreter {
         // An optional call (`.?name`) keeps its miss rule on a hit: a
         // method-not-found for this receiver answers `Nil`, exactly as the
         // full path's `.?` arm does.
-        let optional_receiver = site_is_optional_call(code, ip)
-            .then(|| self.stack[target_idx].clone());
+        let optional_receiver =
+            site_is_optional_call(code, ip).then(|| self.stack[target_idx].clone());
         let hit = self.method_site_ic_hit(code, ip, key, (method, arity, mutating));
         if hit.is_some() {
             self.caches.method_site_ic_site = None;
