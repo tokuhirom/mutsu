@@ -408,6 +408,7 @@ impl Interpreter {
             method_def,
             cc,
             compiled_fns,
+            role_context,
             ..
         } = call;
         self.pending_skip_constraint_recheck = false;
@@ -460,7 +461,8 @@ impl Interpreter {
                     LocalInit::Param(idx) => param_value(self, idx as usize),
                     LocalInit::Invocant => base.clone(),
                     LocalInit::Class => class_val.clone(),
-                    LocalInit::Role | LocalInit::Nil => Value::NIL,
+                    LocalInit::Role => role_context.map_or(Value::NIL, Value::package),
+                    LocalInit::Nil => Value::NIL,
                     LocalInit::Topic => Value::package(crate::symbol::wk::any()),
                     // An attribute slot is never read from the slot in a slot
                     // frame: a scalar one is read from the receiver's cell
@@ -491,7 +493,7 @@ impl Interpreter {
             crate::runtime::routine_stack::FrameFixtures {
                 invocant: Some(base.clone()),
                 class: Some(class_val),
-                role: None,
+                role: role_context,
             },
             true,
         );

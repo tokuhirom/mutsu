@@ -104,9 +104,13 @@ pub(crate) fn lean_frame_eligible_with(
             .return_type
             .as_deref()
             .is_none_or(|spec| matches!(spec, "Nil" | "True" | "False" | "Empty"))
+        // A method composed from a role (`original_role` / `role_origin`, a
+        // mixin's included) is admitted: the one role fact its frame needs
+        // is the composing role, `?ROLE`, which the frame seeds from
+        // `LeanMethodCall::role_context` (#21833). A role's own method, a
+        // composition binding (`::?CLASS` of a mixin, a parametric role's
+        // type parameters) and one the body observes keep the full binder.
         && def.role_param_bindings.is_none()
-        && def.original_role.is_none()
-        && def.role_origin.is_none()
         && !interp.is_role(owner_name)
         && !interp.method_has_role_bindings(def, owner_name, receiver.as_str())
         // A planned call registers attribute defaults on entry
@@ -254,6 +258,10 @@ pub(super) struct LeanMethodCall<'a> {
     pub(super) compiled_fns: &'a CompiledFns,
     /// The plan's `method_body_package` answer (#18267 D1a), or `None` to ask.
     pub(super) body_package: Option<Option<Symbol>>,
+    /// The role the body was written in (`?ROLE`): the composing role of a
+    /// role-composed method, `None` for a class's own
+    /// ([`super::vm_method_call_plan::MethodFrameFacts::role_context_of`]).
+    pub(super) role_context: Option<Symbol>,
     /// The body neither calls nor writes the env by name, so the exit drops
     /// the overlay; otherwise it carries the frame's pending runtime-name
     /// writes out, as the fast binder's non-skip exit does.
@@ -347,6 +355,7 @@ impl Interpreter {
             cc,
             compiled_fns,
             body_package,
+            role_context,
             can_skip_merge,
             // The lean frame runs the method's own code.
             slot_body: _,
@@ -508,7 +517,8 @@ impl Interpreter {
                 self.locals[i] = match init {
                     LocalInit::Invocant => base.clone(),
                     LocalInit::Class => class_val.clone(),
-                    LocalInit::Role | LocalInit::Nil | LocalInit::Param(_) => Value::NIL,
+                    LocalInit::Role => role_context.map_or(Value::NIL, Value::package),
+                    LocalInit::Nil | LocalInit::Param(_) => Value::NIL,
                     LocalInit::Topic => Value::package(crate::symbol::wk::any()),
                     LocalInit::AttrPrivate { qualified, bare } => attr_get(qualified)
                         .or_else(|| attr_get(bare))
@@ -548,7 +558,7 @@ impl Interpreter {
             crate::runtime::routine_stack::FrameFixtures {
                 invocant: Some(base.clone()),
                 class: Some(class_val),
-                role: None,
+                role: role_context,
             },
             false,
         );
