@@ -503,8 +503,13 @@ fn verify_same(
     cached: &(CompiledCode, CompiledFns),
     fresh: &(CompiledCode, CompiledFns),
 ) {
+    // Parameters' compiled chunks are left out: BEGIN-time code can fill a
+    // shared slot before the entry is written (#22186), and they derive from
+    // the parameter expressions the encoding still compares.
     let encode = |pair: &(CompiledCode, CompiledFns)| {
-        crate::precomp_codec::encode_compiled(&pair.0, &pair.1)
+        crate::precomp_codec::without_param_chunks(|| {
+            crate::precomp_codec::encode_compiled(&pair.0, &pair.1)
+        })
     };
     match (encode(cached), encode(fresh)) {
         (Ok(a), Ok(b)) if a == b => {}
