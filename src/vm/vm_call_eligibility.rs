@@ -1021,7 +1021,7 @@ impl Interpreter {
                     _ => None,
                 });
             return match supplied {
-                Some(v) => plan.accepts(&v),
+                Some(v) => plan.accepts(&plan.supplied_value(pd, v)),
                 None => plan.fill.is_some() || plan.binds_type_object_when_omitted(pd),
             };
         }

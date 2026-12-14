@@ -356,4 +356,29 @@ impl NamedFast {
     pub(crate) fn accepts(&self, value: &crate::value::Value) -> bool {
         Self::check_admits(self.check, value)
     }
+
+    /// The value a supplied argument is checked and bound as. A typed `$`
+    /// parameter is read-only, so a variable passed as `:$flag` (or
+    /// `:flag($v)`) contributes the value its container holds, as the light
+    /// sub binder reads a named argument (`vm_call_light_typed`). Checking
+    /// the container itself refused every such call, which then paid the
+    /// general binder (~17k instructions; ML::TriesWithFrequencies passes
+    /// `:$merge-clones` on every recursive `merge`, #15235). An untyped
+    /// parameter's argument is left as it is, and so is anything that is
+    /// not a variable reference or a container: the check refuses a Proxy
+    /// or an element reference, which the general binder fetches.
+    // Cost: O(1).
+    pub(crate) fn supplied_value(
+        &self,
+        pd: &crate::ast::ParamDef,
+        value: crate::value::Value,
+    ) -> crate::value::Value {
+        if matches!(self.check, crate::opcode::FastParamCheck::Fast { .. })
+            && !pd.name.starts_with(['@', '%', '&'])
+        {
+            crate::runtime::types::unwrap_varref_value(value).into_deref()
+        } else {
+            value
+        }
+    }
 }
