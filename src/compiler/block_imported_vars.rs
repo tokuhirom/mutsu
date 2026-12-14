@@ -406,7 +406,9 @@ impl Compiler {
             return false;
         };
         args.iter().any(|arg| match arg {
-            Expr::Literal(v) => matches!(v.view(), ValueView::Pair(k, _) if k == "__mutsu_require_set"),
+            Expr::Literal(v) => {
+                matches!(v.view(), ValueView::Pair(k, _) if k == "__mutsu_require_set")
+            }
             _ => false,
         })
     }
