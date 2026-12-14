@@ -133,7 +133,15 @@ pub(crate) fn native_function_variadic(
             } else {
                 args.to_vec()
             };
-            let lists: Vec<Vec<Value>> = raw_inputs.iter().map(runtime::value_to_list).collect();
+            // A mutable Array column hands out its element containers, so a
+            // row element aliases `@a[i]` as in Rakudo (#21208).
+            let lists: Vec<Vec<Value>> = raw_inputs
+                .iter()
+                .map(|c| {
+                    crate::runtime::Interpreter::zip_column_element_cells(c)
+                        .unwrap_or_else(|| runtime::value_to_list(c))
+                })
+                .collect();
             let min_len = lists.iter().map(|l| l.len()).min().unwrap_or(0);
             let mut result = Vec::with_capacity(min_len);
             for i in 0..min_len {

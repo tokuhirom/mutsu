@@ -766,6 +766,11 @@ pub(crate) fn scanned_module_value_terms(path: &std::path::Path) -> Option<Vec<S
 // Cost: O(1) on a cache hit; the module's scan otherwise.
 fn peek_module_scan(module: &str) -> Option<Rc<ModuleScanResult>> {
     if LOADING_MODULES.with(|m| m.borrow().contains(module)) {
+        // The answer here depends on the cycle being scanned: the scan that
+        // asked is truncated like one whose `use` the guard skipped, so it is
+        // not cached as complete (a `sub EXPORT` that defines its slang
+        // through this module would read as defining none, #22188).
+        note_scan_guard_skip(module);
         return None;
     }
     find_and_scan_module(module)

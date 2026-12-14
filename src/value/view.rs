@@ -753,6 +753,13 @@ impl Value {
         self.0.as_int()
     }
 
+    /// The `(numerator, denominator)` if this is exactly a machine-sized
+    /// `Rat` (a `FatRat` or `BigRat` is not). No coercion.
+    #[inline]
+    pub(crate) fn as_rat_parts(&self) -> Option<(i64, i64)> {
+        self.0.as_rat_parts()
+    }
+
     /// The payload if this is exactly a `Num`. No coercion.
     #[inline]
     pub fn as_num(&self) -> Option<f64> {

@@ -615,6 +615,42 @@ pub(crate) struct ClosedImportRegion {
 /// deep recursion ever hits it, paying one O(env) flatten per this many frames.
 const MAX_OVERLAY_DEPTH: u16 = 16;
 
+thread_local! {
+    /// The last chain [`Env::rebased_on_flat_ancestors`] collapsed, with its
+    /// flat copy. Holding the source `Arc` keeps it shared, so no tier of it
+    /// can be changed in place (`Arc::make_mut` copies a shared tier) and the
+    /// flat copy stays exactly its flattening. One entry: a frame that calls
+    /// in a loop repeats the same chain back to back, and a chain that misses
+    /// it is nearly always one never collapsed before (eight entries caught
+    /// no more on Audio::Hydrogen's song test).
+    static FLAT_ANCESTORS: std::cell::RefCell<Option<(Arc<Env>, Arc<Env>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// `ancestors` flattened ([`Env::flattened_recording_program_scope`]), built
+/// once while the same chain keeps being called over.
+// Cost: O(1) on a hit; otherwise one flatten, O(d + n), d = chain depth, n =
+// visible names.
+fn flat_ancestors_memo(ancestors: &Arc<Env>) -> Arc<Env> {
+    let hit = FLAT_ANCESTORS.with(|memo| {
+        memo.borrow()
+            .as_ref()
+            .filter(|(source, _)| Arc::ptr_eq(source, ancestors))
+            .map(|(_, flat)| Arc::clone(flat))
+    });
+    if let Some(flat) = hit {
+        return flat;
+    }
+    let flat = Arc::new(ancestors.flattened_recording_program_scope());
+    let replaced = FLAT_ANCESTORS.with(|memo| {
+        memo.borrow_mut()
+            .replace((Arc::clone(ancestors), Arc::clone(&flat)))
+    });
+    // Dropped outside the borrow: releasing a chain can run destructors.
+    drop(replaced);
+    flat
+}
+
 /// The capacity a frame overlay is given on its first write (see
 /// `Env::cow_mut`): room for a method frame's usual writes without regrowing
 /// (7 is the most eight buckets hold).
@@ -881,6 +917,35 @@ impl Env {
     /// chain from growing unbounded under deep recursion, the parent is flattened
     /// to a single tier once it reaches [`MAX_OVERLAY_DEPTH`]. See
     /// docs/vm-dual-store.md.
+    /// This env kept as it is, over its tiers below collapsed into one flat
+    /// tier ([`Self::flattened_recording_program_scope`]): what
+    /// [`Self::scoped_child`] chains a call over once the caller's chain has
+    /// reached [`MAX_OVERLAY_DEPTH`].
+    ///
+    /// Collapsing only the tiers below the caller's own lets the flat tier be
+    /// shared: every call a deep frame makes chains over the same parent
+    /// `Arc`, so the flat copy is built once for it
+    /// ([`flat_ancestors_memo`]) instead of once per call. The caller's own
+    /// tier, with its frame-root marks, stays a tier of its own.
+    // Cost: O(1) when the parent chain is the memoized one; otherwise one
+    // flatten, O(d + n), d = chain depth, n = visible names.
+    fn rebased_on_flat_ancestors(mut self) -> Env {
+        let Some(ancestors) = self.parent.take() else {
+            return self;
+        };
+        let flat = flat_ancestors_memo(&ancestors);
+        drop(ancestors);
+        self.depth = flat.depth + 1;
+        // The chain flags only say a walk has to look for a fallback, a
+        // static link or a routine owner; one that finds none answers as the
+        // plain walk does, so keeping a flag the collapsed tiers set is safe.
+        self.chain_has_fallback |= flat.chain_has_fallback;
+        self.chain_has_static_link |= flat.chain_has_static_link;
+        self.chain_has_routine_owner |= flat.chain_has_routine_owner;
+        self.parent = Some(flat);
+        self
+    }
+
     pub(crate) fn scoped_child(mut parent: Env) -> Self {
         stats::record_scoped_overlay();
         // A fresh overlay is empty with no tombstones, so the child's visible
@@ -983,7 +1048,7 @@ impl Env {
             };
         }
         let parent = if parent.depth >= MAX_OVERLAY_DEPTH {
-            parent.flattened_recording_program_scope()
+            parent.rebased_on_flat_ancestors()
         } else {
             parent
         };
@@ -3201,7 +3266,7 @@ impl Env {
     // Cost: O(t + d), t = tiers in the chain, d = their dynamic keys (each
     // tier caches its key list, built once in O(e), e = its entries).
     pub(crate) fn tier_dynamic_entries(&self) -> Vec<(Symbol, Value)> {
-        let mut keys: HashSet<Symbol> = HashSet::new();
+        let mut keys: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         let mut cur = self;
         loop {
             keys.extend(cur.inner.dynamic_keys().iter().copied());
@@ -3209,7 +3274,7 @@ impl Env {
             // overlay tier does: a pull no longer scans every captured name
             // for the few `$*` ones (#19680).
             if let Some(fb) = &cur.fallback {
-                keys.extend(fb.merged().dynamic_keys().iter().copied());
+                keys.extend(fb.dynamic_keys());
             }
             match &cur.parent {
                 Some(parent) => cur = parent,

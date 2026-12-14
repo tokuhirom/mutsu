@@ -65,6 +65,11 @@ impl Interpreter {
             };
             entries.insert(display.to_string(), value);
         }
+        if routines == LexicalStashRoutines::Keyed {
+            let stash = self.pseudo_stash_hash(entries);
+            self.stack.push(stash);
+            return;
+        }
         // Imported type/package aliases are lexical names too, but they are
         // maintained in the runtime environment rather than in a compiler
         // scope frame. Preserve those visible package bindings while keeping
@@ -111,7 +116,7 @@ impl Interpreter {
         // block's pad holds only what its own `use`s imported (#10626).
         let own_imports = match routines {
             LexicalStashRoutines::All => None,
-            LexicalStashRoutines::None => Some(None),
+            LexicalStashRoutines::None | LexicalStashRoutines::Keyed => Some(None),
             LexicalStashRoutines::OwnImports { skip } => {
                 // EVAL's carrier has an import region even when this package
                 // block opened none. It is not part of the block's MY:: pad.

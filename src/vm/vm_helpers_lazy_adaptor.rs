@@ -141,6 +141,38 @@ impl Interpreter {
         Ok(out)
     }
 
+    /// [`Self::zip_rows_bounded`] for a plain `Z` / `zip`: an operand that is
+    /// a mutable Array hands out its element containers, as Rakudo's `Z`
+    /// builds each row from what the operands' iterators produce, so a row
+    /// element aliases `@a[i]` (`for @a Z @b -> ($x is rw, $y) { $x = 0 }`,
+    /// #21208). Other operands (a List, a Range, a lazy list) keep their values.
+    // Cost: as `zip_rows_bounded`, plus O(e) to promote an Array operand's
+    // e slots once (promotion is idempotent).
+    pub(crate) fn zip_rows_with_element_containers(
+        &mut self,
+        columns: &[Value],
+    ) -> Result<Vec<Vec<Value>>, RuntimeError> {
+        let columns: Vec<Value> = columns
+            .iter()
+            .map(|c| match Self::zip_column_element_cells(c) {
+                Some(cells) => Value::array(cells),
+                None => c.clone(),
+            })
+            .collect();
+        self.zip_rows_bounded(&columns)
+    }
+
+    /// The element containers a zip column hands out: those of a mutable,
+    /// non-itemized Array. An itemized Array (`$[1, 2]`, an element of
+    /// `@m`) is one item of its column, not a list of elements.
+    // Cost: O(e) the first time an Array's e slots are promoted.
+    pub(crate) fn zip_column_element_cells(c: &Value) -> Option<Vec<Value>> {
+        match c.view() {
+            ValueView::Array(_, kind) if !kind.is_itemized() => Self::array_element_cells(c),
+            _ => None,
+        }
+    }
+
     /// The elements of a finite cross-product operand (a finite lazy list is
     /// reified).
     // Cost: O(e), e = elements of the operand.

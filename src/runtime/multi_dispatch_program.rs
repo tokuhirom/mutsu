@@ -130,6 +130,14 @@ impl Interpreter {
             if !has_named && Self::arity_excludes(def, args.len()) {
                 continue;
             }
+            // The key records every named argument's name, so a candidate
+            // with a required named parameter none of them supplies never
+            // binds, whatever its other constraints read (Array::Sorted::Util's
+            // `inserts(\haystack, $needle, NotFound :$pos!)` beside the
+            // `:&cmp`/`:$force` candidate, #15786).
+            if Self::required_named_unsupplied(def, args) {
+                continue;
+            }
             // A placeholder-signature block (`params` of `^a` with no
             // `param_defs`) is matched by arity alone in the general walk.
             let simple = !has_named
@@ -208,8 +216,10 @@ impl Interpreter {
                     && !pd.double_slurpy
                     && pd.no_traits()
                     // `Int @a` checks the array's declared element type,
-                    // which the type key does not record.
-                    && !pd.name.starts_with(['@', '%'])
+                    // which the type key does not record; an untyped `@a` /
+                    // `%h` asks only whether the argument's type does
+                    // Positional / Associative.
+                    && !(pd.name.starts_with(['@', '%']) && pd.type_constraint.is_some())
                     && !(pd.name.starts_with('&') && pd.type_constraint.is_some())
                     && pd.type_constraint.as_deref().is_none_or(|tc| {
                         // The cache key records Array, not its element type:
@@ -238,6 +248,26 @@ impl Interpreter {
         tc.strip_prefix("array[")
             .and_then(|rest| rest.strip_suffix(']'))
             .is_some_and(crate::native_types::is_core_native_type_name)
+    }
+
+    /// Whether `def` has a required named parameter (a plain `:$name!`,
+    /// `:@name!`, `:%name!` or `:&name!`, no alias) that no named argument
+    /// in `args` supplies: such a candidate never binds this call.
+    // Cost: O(p·a), p = parameters, a = arguments.
+    fn required_named_unsupplied(def: &FunctionDef, args: &[Value]) -> bool {
+        def.param_defs.iter().any(|pd| {
+            pd.named
+                && pd.required
+                && !pd.slurpy
+                && !pd.double_slurpy
+                && !pd.named_alias
+                && pd.sub_signature.is_none()
+                && !args.iter().any(|arg| {
+                    let arg = arg.unwrap_varref();
+                    matches!(arg.view(), ValueView::Pair(key, _)
+                        if Self::named_arg_consumed(std::slice::from_ref(pd), key))
+                })
+        })
     }
 
     /// Whether `def` cannot bind `positionals` positional arguments (and no
