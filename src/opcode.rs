@@ -72,6 +72,18 @@ static NON_EVAL_REFLECTIVE_SEEN: AtomicBool = AtomicBool::new(false);
 /// [`NON_EVAL_REFLECTIVE_SEEN`].
 static CALLER_FRAME_READ_SEEN: AtomicBool = AtomicBool::new(false);
 
+/// Process-global latch: some compiled code calls `callframe` and names a
+/// `my` method (#21699). A TRIR frame keeps its lexicals in registers, so
+/// `callframe(N).my` cannot read them. While this is set every TRIR door
+/// declines and routines run as bytecode.
+static CALLFRAME_SEEN: AtomicBool = AtomicBool::new(false);
+
+/// See [`CALLFRAME_SEEN`].
+#[inline]
+pub(crate) fn callframe_possible() -> bool {
+    CALLFRAME_SEEN.load(Ordering::Relaxed)
+}
+
 /// See [`CALLER_FRAME_READ_SEEN`].
 #[inline]
 pub(crate) fn caller_frame_read_possible() -> bool {
@@ -155,7 +167,11 @@ pub(crate) fn replay_compile_latches(
     caller_frame_read: bool,
     deep_caller_read: bool,
     dispatcher: bool,
+    callframe: bool,
 ) {
+    if callframe {
+        CALLFRAME_SEEN.store(true, Ordering::Relaxed);
+    }
     if reflective {
         REFLECTIVE_NAME_ACCESS_SEEN.store(true, Ordering::Relaxed);
     }
@@ -11897,6 +11913,27 @@ impl CompiledCode {
         if deep_caller_read {
             DEEP_CALLER_READ_SEEN.store(true, Ordering::Relaxed);
         }
+        // `callframe(N)` reads the frame N levels out, so every call must
+        // record the frame it is made from, the light calls included, and a
+        // `.my` reader needs bytecode frames (#21699). Recording defers copying
+        // the frame's slot-only locals until a reader asks
+        // (`CallFrameEntry::flush_deferred`).
+        if self.calls_callframe() {
+            if !caller_read {
+                CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
+            }
+            // Only `.my` needs a bytecode frame: a TRIR frame's routine-stack
+            // entry answers `.code`, `.file` and `.line`. (`Test` reads
+            // `.line` and `.file` of every frame on a failure, and must not
+            // keep every test program off TRIR.)
+            if self
+                .constants
+                .iter()
+                .any(|c| matches!(c.view(), ValueView::Str(s) if s.as_str() == "my"))
+            {
+                CALLFRAME_SEEN.store(true, Ordering::Relaxed);
+            }
+        }
         if caller_read {
             CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
             // Reached through `push_caller_env`, never the light paths.
@@ -12096,6 +12133,18 @@ impl CompiledCode {
         self.closure_compiled_codes
             .iter()
             .any(|c| c.needs_reflective_capture)
+    }
+
+    /// Whether this chunk calls `callframe` by name.
+    // Cost: O(n), n = ops in the chunk.
+    fn calls_callframe(&self) -> bool {
+        self.ops.iter().any(|op| match op {
+            OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => matches!(
+                self.constants.get(*name_idx as usize).map(Value::view),
+                Some(ValueView::Str(name)) if name.as_str() == "callframe"
+            ),
+            _ => false,
+        })
     }
 
     /// The constant-pool index naming the variable an op reads/writes by name,
