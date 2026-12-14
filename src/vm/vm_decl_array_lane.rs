@@ -165,18 +165,7 @@ impl Interpreter {
         self.stack.pop();
         self.mark_ctx.consume_for_store();
         // The declaration steps the general store runs unconditionally.
-        self.clear_var_default(name);
-        if !self.no_readonly_vars() {
-            self.unmark_readonly_sym(sym);
-        }
-        if !self.lexicals.constant_var_names_seen.is_empty()
-            && self
-                .lexicals
-                .constant_var_names_seen
-                .contains(name.as_str())
-        {
-            self.clear_constant_marker(name);
-        }
+        self.clear_decl_name_markers(name, Some(sym));
         // `my @copy = @src` shares `@src`'s payload until here: the stored
         // container is detached from every other holder, as the general
         // store's own list assignment detaches it.

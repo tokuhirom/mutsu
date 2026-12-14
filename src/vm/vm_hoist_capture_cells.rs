@@ -115,14 +115,21 @@ impl Interpreter {
     // Cost: O(p), p = pending hoist cells.
     pub(super) fn pending_hoist_cell_at(&self, slot: usize) -> Option<Value> {
         let cur = self.locals.get(slot)?;
-        let ValueView::ContainerRef(cell) = cur.view() else {
-            return None;
+        self.cell_is_hoist_pending_at(cur).then(|| cur.clone())
+    }
+
+    /// Whether `cur` is a container cell on the pending hoist list: a tag
+    /// probe first, so a slot holding a plain value costs no view decode.
+    // Cost: O(1) unless `cur` is a container, else O(p), p = pending cells.
+    #[inline]
+    fn cell_is_hoist_pending_at(&self, cur: &Value) -> bool {
+        let Some(cell) = cur.as_container_ref() else {
+            return false;
         };
         self.lexicals
             .hoist_pending_cells
             .iter()
             .any(|p| Gc::ptr_eq(&p.cell, &cell))
-            .then(|| cur.clone())
     }
 
     /// Whether `slot` holds a cell a hoisted sub seeded for a declaration
@@ -139,7 +146,11 @@ impl Interpreter {
     // else O(p), p = pending hoist cells.
     #[inline]
     pub(super) fn slot_holds_hoist_pending_cell(&self, slot: usize) -> bool {
-        !self.lexicals.hoist_pending_cells.is_empty() && self.pending_hoist_cell_at(slot).is_some()
+        !self.lexicals.hoist_pending_cells.is_empty()
+            && self
+                .locals
+                .get(slot)
+                .is_some_and(|cur| self.cell_is_hoist_pending_at(cur))
     }
 
     /// Whether `cell` is one a hoisted sub seeded for a declaration that has

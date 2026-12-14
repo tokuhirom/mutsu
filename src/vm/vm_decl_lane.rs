@@ -279,6 +279,24 @@ impl Interpreter {
     /// Declines (`false`, nothing consumed) for anything else, and the caller
     /// falls through to the full path.
     // Cost: O(1).
+    /// The name-keyed steps the general store runs for every `my` of `name`
+    /// (`name_sym` its slot symbol): drop an inherited `is default(...)`, the
+    /// readonly mark and a `constant` marker an earlier same-named
+    /// declaration left in scope.
+    // Cost: O(1) when the program has none of that metadata for the name.
+    #[inline]
+    pub(super) fn clear_decl_name_markers(&mut self, name: &str, name_sym: Option<Symbol>) {
+        self.clear_var_default_for(name, name_sym);
+        if !self.no_readonly_vars()
+            && let Some(sym) = name_sym
+        {
+            self.unmark_readonly_sym(sym);
+        }
+        if self.constant_name_seen(name, name_sym) {
+            self.clear_constant_marker(name);
+        }
+    }
+
     pub(super) fn exec_set_local_decl_fast(&mut self, code: &CompiledCode, idx: u32) -> bool {
         let idx = idx as usize;
         if code.lean_readonly_term_slot(idx) {
@@ -330,20 +348,7 @@ impl Interpreter {
         };
         self.mark_ctx.consume_for_store();
         // The declaration steps the generic store runs unconditionally.
-        self.clear_var_default(name);
-        if !self.no_readonly_vars()
-            && let Some(sym) = code.locals_sym.get(idx).copied()
-        {
-            self.unmark_readonly_sym(sym);
-        }
-        if !self.lexicals.constant_var_names_seen.is_empty()
-            && self
-                .lexicals
-                .constant_var_names_seen
-                .contains(name.as_str())
-        {
-            self.clear_constant_marker(name);
-        }
+        self.clear_decl_name_markers(name, code.locals_sym.get(idx).copied());
         self.locals[idx] = v;
         true
     }
@@ -400,18 +405,7 @@ impl Interpreter {
         self.stack.pop();
         self.mark_ctx.consume_for_store();
         self.clear_lean_term_alias(code, idx);
-        self.clear_var_default(name);
-        if !self.no_readonly_vars() {
-            self.unmark_readonly_sym(term_sym);
-        }
-        if !self.lexicals.constant_var_names_seen.is_empty()
-            && self
-                .lexicals
-                .constant_var_names_seen
-                .contains(name.as_str())
-        {
-            self.clear_constant_marker(name);
-        }
+        self.clear_decl_name_markers(name, Some(term_sym));
         self.locals[idx] = v;
         true
     }
@@ -450,20 +444,7 @@ impl Interpreter {
         let v = self.stack.pop().unwrap_or(Value::NIL);
         self.mark_ctx.consume_for_store();
         self.clear_lean_term_alias(code, idx);
-        self.clear_var_default(name);
-        if !self.no_readonly_vars()
-            && let Some(sym) = code.locals_sym.get(idx).copied()
-        {
-            self.unmark_readonly_sym(sym);
-        }
-        if !self.lexicals.constant_var_names_seen.is_empty()
-            && self
-                .lexicals
-                .constant_var_names_seen
-                .contains(name.as_str())
-        {
-            self.clear_constant_marker(name);
-        }
+        self.clear_decl_name_markers(name, code.locals_sym.get(idx).copied());
         self.locals[idx] = v;
         true
     }
