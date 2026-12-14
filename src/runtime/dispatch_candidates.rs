@@ -184,7 +184,13 @@ impl Interpreter {
             );
             return fast;
         }
-        let answer = self.nominal_type_conforms_general(sub, sup);
+        // Two core types nothing in the program redefines: the walk's answer
+        // is remembered (`builtin_conformance`). Still an answer the fast
+        // path declined, so it is noted as one.
+        let answer = match self.builtin_type_conforms(sub, sup) {
+            Some(answer) => answer,
+            None => self.nominal_type_conforms_general(sub, sup),
+        };
         self.caches
             .type_conformance
             .note_opaque_answer(sub, sup, answer);
