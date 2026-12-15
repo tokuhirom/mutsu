@@ -53,32 +53,6 @@
 use super::*;
 
 impl Interpreter {
-    /// Finish the native default constructor with the same exception message
-    /// preparation as ordinary construction. BUILD, TWEAK and a user message
-    /// can write to the caller's environment.
-    // Cost: the constructor, the BUILD/TWEAK MRO probe and any message call.
-    pub(super) fn try_vm_default_construct(
-        &mut self,
-        class: Symbol,
-        args: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
-        let result = loan_env!(self, try_native_default_construct(class, args))?;
-        let runs_message = self.ctor_may_run_exception_message(class);
-        let result = if runs_message {
-            self.materialize_exception_message_in_result(result)
-        } else {
-            result
-        };
-        self.dispatch.method_dispatch_pure = !runs_message && !self.mro_has_build_or_tweak(class);
-        Some(result)
-    }
-
-    fn ctor_may_run_exception_message(&mut self, class: Symbol) -> bool {
-        let name = class.as_str();
-        (name == "Exception" || name.starts_with("X::") || name.starts_with("CX::"))
-            && self.has_user_method(name, "message")
-    }
-
     /// A built-in RakuAST type builds its node directly. User declarations,
     /// metamodel hooks and junction arguments keep ordinary method dispatch.
     // Cost: O(a + n), a = arguments, n = node constructor input.
@@ -446,9 +420,6 @@ impl Interpreter {
     // generation.
     pub(crate) fn install_ctor_lane(&mut self, class_sym: crate::symbol::Symbol) {
         self.caches.ctor_lane_candidate = None;
-        if self.ctor_may_run_exception_message(class_sym) {
-            return;
-        }
         let plan = self.native_ctor_plan(class_sym);
         // A class whose user `new` declined these arguments installs too: the
         // replay runs the same `try_native_default_construct`, which re-asks

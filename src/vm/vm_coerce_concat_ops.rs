@@ -693,6 +693,8 @@ impl Interpreter {
         if storage_backed
             || self.has_user_method(&cn, "Str")
             || self.is_native_method(&cn, "Str")
+            // A user exception's inherited Str reads its message on demand.
+            || (v.instance_is_exception_by_name() && self.has_user_method(&cn, "message"))
             || (!is_type_object
                 && crate::builtins::method_table::composed_roles::role_declares(
                     self,
