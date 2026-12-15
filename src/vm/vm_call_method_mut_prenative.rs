@@ -1,6 +1,24 @@
 use super::*;
 
 impl Interpreter {
+    /// Whether `target` is an immutable core scalar -- a `Str`, `Int`, `Num`,
+    /// `Bool` or `Rat` value, not an instance of a subclass -- so a
+    /// no-argument native method on it neither writes back to the variable
+    /// that held it nor depends on how it was reached. The receivers
+    /// [`Self::try_env_pure_scalar_native_dispatch`] answers.
+    // Cost: O(1).
+    pub(crate) fn is_pure_scalar_receiver(target: &Value) -> bool {
+        !target.is_lazy_match_value()
+            && matches!(
+                target.view(),
+                ValueView::Str(_)
+                    | ValueView::Int(_)
+                    | ValueView::Num(_)
+                    | ValueView::Bool(_)
+                    | ValueView::Rat(..)
+            )
+    }
+
     /// Method names either `CallMethod` or `CallMethodMut` gives a dedicated
     /// branch ahead of its general native probe that
     /// can apply to a plain scalar receiver: the undeclared-type `.new` check on
@@ -213,10 +231,7 @@ impl Interpreter {
         if modifier.is_some() || quoted || target.is_lazy_match_value() {
             return None;
         }
-        if !matches!(
-            target.view(),
-            ValueView::Str(_) | ValueView::Int(_) | ValueView::Num(_) | ValueView::Bool(_)
-        ) {
+        if !Self::is_pure_scalar_receiver(target) {
             return None;
         }
         if Self::dispatch_branches_before_native_probe(method)

@@ -841,7 +841,13 @@ impl Interpreter {
         let ValueView::Instance { class_name, attributes, .. } = target.view() else {
             return None;
         };
-        let value = attributes.as_map().get(name).cloned()?;
+        let value = {
+            let map = attributes.as_map();
+            // A cursor stores the subject under `orig`; `target` exposes it too.
+            map.get(name)
+                .or_else(|| (name == "target").then(|| map.get("orig")).flatten())
+                .cloned()?
+        };
         let cached;
         let declared = if let Some(attrs) = declared {
             attrs

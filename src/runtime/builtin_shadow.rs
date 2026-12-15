@@ -92,6 +92,17 @@ impl Interpreter {
             ValueView::Package(class_name) => {
                 return self.package_shadows_builtin(target, class_name, method, args);
             }
+            // The `.VAR` object of a `Proxy` subclass (`class P is Proxy`) is
+            // an instance of that class: its own methods come first, as an
+            // instance's do (#14855). A plain read of the Proxy is not: the
+            // call goes to the value it FETCHes.
+            ValueView::Proxy {
+                subclass: Some((class_sym, _)),
+                var_object: true,
+                ..
+            } if self.instance_class_shadows_builtin(*class_sym, method, args) => {
+                return Ok(true);
+            }
             // A role mixed into a built-in value (`42 but R`, `my @a is R`):
             // its own `augment`ed type comes first too.
             ValueView::Mixin(..) => {

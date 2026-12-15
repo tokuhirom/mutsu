@@ -6305,7 +6305,8 @@ fn class_own_attribute_names(body: &[Stmt]) -> Vec<Symbol> {
 
 /// Names a class (or role) body `my`/`state`-declares at its own top level (ADR-0019
 /// D6-1), mirroring `persist_class_body_statics`'s `declared_statics` scan:
-/// a top-level `Stmt::VarDecl` that is neither `our` nor `dynamic`. A bound
+/// a top-level `Stmt::VarDecl` that is neither `our` nor `dynamic`, plus every
+/// sigil-less `constant` under its term key (`\kk`), `our` or not. A bound
 /// `@`/`%` declaration (`my %h := ...`) is wrapped in a parser
 /// `SyntheticBlock`, which is not a scope: its declaration is the body's own,
 /// so the synthetic blocks are opened (a missed one left the name out of the
@@ -6314,9 +6315,42 @@ fn class_own_attribute_names(body: &[Stmt]) -> Vec<Symbol> {
 /// re-walked on every registration.
 // Cost: O(n), n = statements of the body plus those in its synthetic blocks.
 fn class_declared_static_names(body: &[Stmt]) -> Vec<Symbol> {
+    // A sigilless `my \x` and a `constant x` live under their term key
+    // (`\x`): two classes of one package that each declare `constant type`
+    // must each keep their own, or the later class's methods read whichever
+    // body ran last through the package's lexicals (Avro's `Map`/`Fixed`).
+    let term_names: Vec<&str> = body_term_decl_names(body);
     crate::ast::scope_statements(body)
         .into_iter()
         .filter_map(|stmt| match stmt {
+            // A sigil-less `constant` (`our`-scoped by default) is a lexical
+            // term of the body too, stored under its term key. Without it, a
+            // second class body's `constant kk` found the first one's leaked
+            // `\kk` in the enclosing package block's env, wrote through it,
+            // and was never persisted as its own static: every class's
+            // methods then read the last body's value (#21956).
+            Stmt::VarDecl {
+                name,
+                is_dynamic: false,
+                constant: Some(crate::ast::ConstantSigil::Term),
+                ..
+            } => Some(crate::term_names::term_key_sym(Symbol::intern(name))),
+            Stmt::VarDecl {
+                name,
+                is_dynamic: false,
+                constant: Some(_),
+                ..
+            } if !name.starts_with(['$', '@', '%', '&']) => {
+                Some(Symbol::intern(&crate::term_names::term_key(name)))
+            }
+            Stmt::VarDecl {
+                name,
+                is_our: false,
+                is_dynamic: false,
+                ..
+            } if term_names.contains(&name.as_str()) => {
+                Some(Symbol::intern(&crate::term_names::term_key(name)))
+            }
             Stmt::VarDecl {
                 name,
                 is_our: false,
@@ -6326,6 +6360,31 @@ fn class_declared_static_names(body: &[Stmt]) -> Vec<Symbol> {
             _ => None,
         })
         .collect()
+}
+
+/// The names of the sigilless `my \x` declarations at a body's top level
+/// (their `VarDecl`s sit in a `TermDeclGroup`).
+// Cost: O(n), n = statements of the body plus those in its synthetic blocks.
+fn body_term_decl_names(body: &[Stmt]) -> Vec<&str> {
+    use crate::ast_visit::{Visit, walk_stmt};
+    struct TermDecls<'ast>(Vec<&'ast str>, bool);
+    impl<'ast> Visit<'ast> for TermDecls<'ast> {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            match stmt {
+                Stmt::TermDeclGroup(_) => {
+                    let outer = std::mem::replace(&mut self.1, true);
+                    walk_stmt(self, stmt);
+                    self.1 = outer;
+                }
+                Stmt::VarDecl { name, .. } if self.1 => self.0.push(name.as_str()),
+                _ if matches!(stmt, crate::ast::sequence!(_)) => walk_stmt(self, stmt),
+                _ => {}
+            }
+        }
+    }
+    let mut v = TermDecls(Vec::new(), false);
+    crate::ast_visit::walk_stmts(&mut v, body);
+    v.0
 }
 
 /// Names declared inside the loops (`for`/`while`/`loop`) at a class body's
@@ -9506,6 +9565,44 @@ impl CompiledCode {
         }
     }
 
+    /// Mark the slots the ops in `start..end` declare: a `my`/`our`
+    /// declaration's own slot, and every slot carrying a name a
+    /// `SetVarDynamic` there declares.
+    // Cost: O(r * l), r = ops in the range, l = locals of the chunk.
+    fn mark_declared_slots(&self, start: usize, end: usize, slots: &mut [bool]) {
+        let end = end.min(self.ops.len());
+        for op in &self.ops[start.min(end)..end] {
+            match op {
+                OpCode::SetLocalDecl { slot, .. } | OpCode::DeclareOurScalar { slot, .. } => {
+                    if let Some(needed) = slots.get_mut(*slot as usize) {
+                        *needed = true;
+                    }
+                }
+                OpCode::SetVarDynamic {
+                    name_idx,
+                    local_slot,
+                    ..
+                } => {
+                    if let Some(needed) = local_slot.and_then(|slot| slots.get_mut(slot as usize)) {
+                        *needed = true;
+                    }
+                    let Some(ValueView::Str(name)) =
+                        self.constants.get(*name_idx as usize).map(Value::view)
+                    else {
+                        continue;
+                    };
+                    let bare = name.strip_prefix('$').unwrap_or(name.as_str());
+                    for (slot, local) in self.locals.iter().enumerate() {
+                        if local == name.as_str() || local == bare {
+                            slots[slot] = true;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn mark_local_access_slots(&self, start: usize, end: usize, slots: &mut [bool]) {
         let end = end.min(self.ops.len());
         for op in &self.ops[start.min(end)..end] {
@@ -11234,7 +11331,11 @@ impl CompiledCode {
                         *body_end as usize,
                         &mut block_local_scope_slots,
                     );
-                    self.mark_local_access_slots(
+                    // Only the branch's own declarations (and, below, their
+                    // same-named peers) meet the exit restore by name; an
+                    // enclosing local the branch merely reads or writes
+                    // through its slot is never reconciled from the env.
+                    self.mark_declared_slots(
                         op_idx + 1,
                         *body_end as usize,
                         &mut block_local_scope_slots,
@@ -11762,18 +11863,26 @@ impl CompiledCode {
     // Cost: O(n), n = ops of the chunk.
     pub(crate) fn ignores_role_context(&self) -> bool {
         self.closure_compiled_codes.is_empty()
-            && self.ops.iter().all(|op| match op {
-                OpCode::GetLocal(slot) => self
-                    .locals
-                    .get(*slot as usize)
-                    .is_some_and(|name| !matches!(name.as_str(), "?CLASS" | "?ROLE")),
-                OpCode::NqpOp { id, .. } => !nqp_op_names_lexical(*id, false),
-                OpCode::NqpIsTypeC(_) => true,
-                // A non-rw routine decontainerizes a tail call's result
-                // (`compile_tail_expr`); that reads the stack top only.
-                OpCode::DerefContainer => true,
-                _ => false,
-            })
+            && self.ops.iter().all(|op| self.op_ignores_role_context(op))
+    }
+
+    /// Whether `op` is one a [`Self::ignores_role_context`] body may hold: a
+    /// read of a local other than `?CLASS` / `?ROLE`, an `nqp::` op that names
+    /// no lexical, or a decontainerization of the stack top.
+    // Cost: O(1).
+    pub(crate) fn op_ignores_role_context(&self, op: &OpCode) -> bool {
+        match op {
+            OpCode::GetLocal(slot) => self
+                .locals
+                .get(*slot as usize)
+                .is_some_and(|name| !matches!(name.as_str(), "?CLASS" | "?ROLE")),
+            OpCode::NqpOp { id, .. } => !nqp_op_names_lexical(*id, false),
+            OpCode::NqpIsTypeC(_) => true,
+            // A non-rw routine decontainerizes a tail call's result
+            // (`compile_tail_expr`); that reads the stack top only.
+            OpCode::DerefContainer => true,
+            _ => false,
+        }
     }
 
     /// Whether the local named `name` is mirrored into `env` on store

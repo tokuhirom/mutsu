@@ -32,10 +32,10 @@ impl Interpreter {
     /// lexically rolled back.
     // Cost: O(1) when the table is unchanged; else O(n), n = entries of `now`.
     pub(crate) fn keep_foreign_unit_infix_ops(
-        snapshot: std::sync::Arc<HashMap<String, HashSet<Symbol>>>,
-        now: &std::sync::Arc<HashMap<String, HashSet<Symbol>>>,
+        snapshot: std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate>,
+        now: &std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate>,
         scope_unit: Symbol,
-    ) -> std::sync::Arc<HashMap<String, HashSet<Symbol>>> {
+    ) -> std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate> {
         if std::sync::Arc::ptr_eq(&snapshot, now) {
             return snapshot;
         }

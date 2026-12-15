@@ -463,6 +463,27 @@ impl Registry {
             .collect()
     }
 
+    /// [`Self::user_method_rows_for_owner`] for every owner that has user
+    /// rows and whose name `keep` accepts, keyed by the owner's name.
+    ///
+    /// An owner left out has no rows, which is what a caller reading the map
+    /// with `unwrap_or_default` gets anyway; walking the owners that do have
+    /// rows skips the (mostly built-in, row-less) rest of the class table.
+    // Cost: O(owners with rows + their rows).
+    pub(crate) fn user_method_rows_by_owner_name(
+        &self,
+        keep: impl Fn(&str) -> bool,
+    ) -> std::collections::HashMap<String, Vec<(Symbol, Vec<MethodDef>)>> {
+        self.owner_method_names
+            .keys()
+            .filter(|owner| keep(owner.as_str()))
+            .filter_map(|owner| {
+                let rows = self.user_method_rows_for_owner(*owner);
+                (!rows.is_empty()).then(|| (owner.as_str().to_string(), rows))
+            })
+            .collect()
+    }
+
     /// Inverse of [`Self::user_method_rows_for_owner`](Self::
     /// user_method_rows_for_owner): replaces `owner`'s entire user-owned row
     /// set with `rows`, clearing anything not present in `rows` first.

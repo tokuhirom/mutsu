@@ -10,12 +10,14 @@
 use super::vm_kernel_compile::MAX_KERNEL_PARAMS;
 use super::*;
 
-/// Whether `cf`'s signature is one a kernel can bind: 1..=6 mandatory
-/// positional `$` scalars, untyped or `Int`, with nothing else attached.
+/// Whether `cf`'s signature is one a kernel can bind: 0..=6 mandatory
+/// positional `$` scalars, untyped or `Int`, with nothing else attached. A
+/// parameterless routine (`sub answer() { 42 }`) binds nothing; its call
+/// site sets the parser's callsite-line marker aside for it.
 // Cost: O(p), p = parameters.
 pub(super) fn admit_signature(cf: &CompiledFunction) -> Option<Vec<usize>> {
     let n = cf.param_defs.len();
-    if n == 0 || n > MAX_KERNEL_PARAMS {
+    if n > MAX_KERNEL_PARAMS {
         return None;
     }
     if cf.is_cached
@@ -58,6 +60,10 @@ pub(super) fn admit_signature(cf: &CompiledFunction) -> Option<Vec<usize>> {
         if !plain {
             return None;
         }
+    }
+    // A parameterless routine records no slot table.
+    if n == 0 {
+        return Some(Vec::new());
     }
     let slots = cf.param_local_slots.as_ref()?.clone();
     if slots.len() != n {

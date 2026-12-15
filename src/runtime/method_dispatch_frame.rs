@@ -274,7 +274,10 @@ impl Interpreter {
                 remaining.push(super::DeferralEntry::Accessor {
                     owner,
                     name: method_name.to_string(),
-                    want_container: false,
+                    // An lvalue call (`$obj.v = 4` through `method v() is rw
+                    // { callsame }`) wants the attribute's Scalar back from
+                    // the deferral, so the rw method can hand it on (#22266).
+                    want_container: self.in_lvalue_assignment,
                 });
             }
             // The bridge, in the order the former advance-time probe tried them.

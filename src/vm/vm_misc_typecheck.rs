@@ -37,6 +37,11 @@ impl Interpreter {
         {
             return Ok(());
         }
+        if matches!(mode, TypeCheckMode::Binding)
+            && self.type_check_bind_builtin_exact(code, tc_idx, var_name)
+        {
+            return Ok(());
+        }
         // A `use variables :D/:U` smiley is already part of the constraint:
         // the compiler applies the (lexical) pragma to the declaration.
         let effective_constraint =
@@ -786,6 +791,30 @@ impl Interpreter {
             *top = int;
         }
         true
+    }
+
+    /// `my Str $x := @a[$i]` (#17874): a scalar bound to a value (or a
+    /// container holding one) of exactly the plain builtin type the
+    /// declaration names passes the binding check with nothing to coerce.
+    /// Anything else -- another constraint, a subtype, a Proxy, a shadowed
+    /// type name -- is left to the full check.
+    // Cost: O(1) (the plain-builtin answer is memoized per site).
+    fn type_check_bind_builtin_exact(
+        &mut self,
+        code: &CompiledCode,
+        tc_idx: u32,
+        var_name: Option<&str>,
+    ) -> bool {
+        if !var_name.is_some_and(|n| n.starts_with('$')) {
+            return false;
+        }
+        let constraint = Self::const_str(code, tc_idx);
+        let Some(top) = self.stack.last() else {
+            return false;
+        };
+        let value = top.unwrap_varref().deref_container();
+        super::vm_var_assign_set_local::builtin_value_type_exact_named(constraint, &value)
+            && self.type_decl_constraint_is_plain_builtin(code, tc_idx, constraint)
     }
 
     fn type_check_plain_scalar_fast(

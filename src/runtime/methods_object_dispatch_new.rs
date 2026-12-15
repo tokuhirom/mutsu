@@ -2139,6 +2139,12 @@ impl Interpreter {
                 // has its native body, so a native call can take it (#20178).
                 self.install_cstruct_storage(&inv);
                 self.push_build_write_frame(&inv);
+                self.stage_ancestor_attr_defaults(
+                    class_key,
+                    *class_name,
+                    &inv,
+                    &deferred_defaults,
+                );
                 let build_result = if ctor_plan.new_skips_phases {
                     Ok(Ok(()))
                 } else {

@@ -337,7 +337,9 @@ impl Interpreter {
         &self,
         spec: &NamedRegexLookupSpec,
     ) -> Option<std::sync::Arc<NamedRegexLookupSpec>> {
+        // A dotted `<.name>` is a method call: never a lexical (#22244).
         if spec.token_lookup
+            || spec.silent
             || spec.interp_call.is_some()
             || spec.lookup_name.starts_with(['$', '{', '&', '.', ':'])
         {

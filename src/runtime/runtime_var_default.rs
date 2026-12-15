@@ -70,10 +70,10 @@ impl Interpreter {
     // Cost: O(1) expected.
     pub(crate) fn attr_var_defaults_are_current(
         &self,
-        owner_class: &str,
-        receiver_class: &str,
+        owner_class: Symbol,
+        receiver_class: Symbol,
     ) -> bool {
-        let key = (Symbol::intern(owner_class), Symbol::intern(receiver_class));
+        let key = (owner_class, receiver_class);
         self.types.attr_var_defaults_current.get(&key)
             == Some(&(
                 self.types.attr_var_defaults_epoch,
@@ -86,10 +86,10 @@ impl Interpreter {
     // Cost: O(1) expected.
     pub(crate) fn note_attr_var_defaults_current(
         &mut self,
-        owner_class: &str,
-        receiver_class: &str,
+        owner_class: Symbol,
+        receiver_class: Symbol,
     ) {
-        let key = (Symbol::intern(owner_class), Symbol::intern(receiver_class));
+        let key = (owner_class, receiver_class);
         let stamp = (
             self.types.attr_var_defaults_epoch,
             self.registry().method_generation,

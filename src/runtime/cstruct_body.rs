@@ -298,6 +298,30 @@ impl Interpreter {
         attributes.insert(address_key(), Value::int(base as i64));
     }
 
+    /// Give a struct handle (an instance viewing C memory it does not own, as
+    /// `nativecast(Foo, $ptr)` makes) its class's field layout, so `$!x = v`
+    /// in a method writes the field at its address, as it does for an object
+    /// that owns a body. The handle gets no `BODY_ATTR`: the memory stays C's
+    /// (or its Raku owner's).
+    // Cost: O(1) when the value is no handle of a struct class; O(f) the first
+    // time a class's layout is computed, f = fields.
+    pub(crate) fn attach_handle_layout(&mut self, handle: &Value) {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = handle.view()
+        else {
+            return;
+        };
+        if attributes.contains_key(layout_key()) || !attributes.contains_key(address_key()) {
+            return;
+        }
+        if let Some(layout) = self.cstruct_body_layout(class_name) {
+            attributes.insert(layout_key(), layout.encoded);
+        }
+    }
+
     /// Whether `value` is a defined object of a struct, union or C++ struct class
     /// that has no C storage: it never got a body (no field NativeCall can lay
     /// out), and no C pointer handed it back. Passing one to C would be passing
@@ -344,6 +368,37 @@ impl Interpreter {
         // allocated with, so the field is in bounds.
         unsafe { store_owned_field(attributes, base, &field, value) };
     }
+}
+
+/// `$!name = value` on a struct object whose cell has no `name` entry: a
+/// handle (`nativecast(Foo, $ptr)`) reached without the method-entry seeding,
+/// such as an `our method` called as a routine with the handle as its first
+/// argument (Cairo's PNG stream callback). Store the field in C memory and the
+/// cell. `false` when the object has no layout or no such field.
+// Cost: O(f), f = fields of the struct.
+pub(crate) fn store_unseeded_field(
+    attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
+    key: Symbol,
+    value: &Value,
+) -> bool {
+    let (base, field) = {
+        let map = attributes.as_map();
+        let Some(encoded) = map.get(layout_key()) else {
+            return false;
+        };
+        let Some(ValueView::Int(base)) = map.get(address_key()).map(Value::view) else {
+            return false;
+        };
+        let Some(field) = lookup_field(encoded, field_name_of_key(key.as_str())) else {
+            return false;
+        };
+        (base as usize, field)
+    };
+    attributes.insert(key, value.clone());
+    // SAFETY: `base` is the address the object views, laid out by the layout
+    // `field` came from (its own body, or C memory its handle was cast to).
+    unsafe { store_owned_field(attributes, base, &field, value) };
+    true
 }
 
 /// The hidden attribute keeping alive what the reference field `name` points

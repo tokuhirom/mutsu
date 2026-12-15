@@ -434,8 +434,8 @@ impl Interpreter {
     // Cost: O(a), a = number of arguments for the multi-argument form.
     pub(super) fn builtin_item(args: &[Value]) -> Value {
         match args {
-            [] => Value::NIL.item(),
             [value] => value.clone().item(),
+            // An empty argument list also produces an itemized List (#22282).
             _ => Value::array(args.to_vec()).item(),
         }
     }

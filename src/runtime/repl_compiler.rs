@@ -81,7 +81,7 @@ pub(crate) struct UnitCapture {
 /// The routine table and the user-operator table, as one unit started.
 type CaptureBase = (
     Arc<crate::runtime::function_table::FunctionTable>,
-    Arc<HashMap<String, HashSet<Symbol>>>,
+    Arc<crate::runtime::dispatch_state::InfixOpGate>,
 );
 
 #[derive(Default)]

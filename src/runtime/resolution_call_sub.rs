@@ -742,7 +742,9 @@ impl Interpreter {
         })
     }
 
-    fn call_sub_value_container(
+    /// [`Self::call_sub_value`] without the Block decont: the container a
+    /// Block's tail denotes comes back as it is.
+    pub(crate) fn call_sub_value_container(
         &mut self,
         func: Value,
         args: Vec<Value>,
@@ -793,6 +795,15 @@ impl Interpreter {
             ..
         } = func.view()
         {
+            // A plain builtin operator's routine value (`&[cmp]` handed to
+            // `min`/`max`/`sort` as a comparator) runs the operator body
+            // directly when nothing overrides it, instead of re-resolving
+            // the name on every call (~11k Ir per comparison).
+            if !is_regex
+                && let Some(res) = self.try_plain_infix_routine_value(package, name, &args)
+            {
+                return res;
+            }
             // A token/rule method value called with a cursor (`$meth($c)`,
             // e.g. from a custom grammar HOW's `find_method` wrapper) runs
             // the token at the cursor position and returns a Match.
@@ -1307,6 +1318,15 @@ impl Interpreter {
             // Every code object carries compiled bytecode: a routine its
             // `compiled_routine`, a block or closure its `compiled_code`
             // (ADR-0055 §8.3, #14572). One without either has no body to run.
+            // A code object that carries only its AST body (an `our method`'s
+            // sub form taken as `&Pkg::name`) compiles it once, as
+            // `vm_call_on_value` does for the same value: a NativeCall
+            // callback reaches it through here (Cairo's PNG stream writer).
+            if !data.body.is_empty() {
+                let (cc, own_fns) = self.value_call_compiled_body(&data);
+                self.dispatch.suppress_binding_error_enhance = true;
+                return self.call_compiled_closure(&data, &cc, sanitized_args, &own_fns);
+            }
             return Err(RuntimeError::new(
                 "Code object has no compiled body",
             ));

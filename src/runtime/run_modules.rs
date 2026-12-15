@@ -2371,6 +2371,16 @@ impl Interpreter {
             let exported_here: HashSet<String> =
                 facts.exported_type_names.iter().cloned().collect();
             let unit_prefix = unit_name.as_deref().map(|n| format!("{n}::"));
+            // The types this compunit's own body declared (a nested load
+            // records its declarations under its own name).
+            let declared_here: HashSet<String> = self
+                .module
+                .world
+                .module_owned_types
+                .read()
+                .get(module)
+                .map(|owned| owned.declared.clone())
+                .unwrap_or_default();
             let owned_types = new_types.iter().filter(|qualified| {
                 if *qualified == module || qualified.starts_with(&format!("{module}::")) {
                     return true;
@@ -2392,6 +2402,21 @@ impl Interpreter {
                 // its full name in this compunit's own export list.
                 if crate::qualified::is_qualified(crate::symbol::Symbol::intern(qualified))
                     && exported_here.contains(qualified.as_str())
+                {
+                    return true;
+                }
+                // `package Avro { class BlobStream is export { } }` in a
+                // `unit`-less `Avro/Auxiliary.pm`: a type this compunit itself
+                // declared in a package block of its own, exported by its
+                // short name.
+                // A top-level type of that short name is the export itself
+                // (`class Line is export` beside a private `class Style::Line`).
+                let short = crate::qualified::unqualified_part(crate::symbol::Symbol::intern(
+                    qualified,
+                ));
+                if declared_here.contains(qualified.as_str())
+                    && exported_here.contains(short.as_str())
+                    && !declared_here.contains(short.as_str())
                 {
                     return true;
                 }

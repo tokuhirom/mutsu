@@ -91,7 +91,7 @@ impl Interpreter {
             return None;
         }
         let candidates =
-            self.resolve_parsed_token_candidates_in_pkg(&spec.lookup_name, spec.lookup_sym, pkg)?;
+            self.resolve_parsed_spec_candidates_in_pkg(&spec, pkg)?;
         // Empty means no token/regex/rule answers to this name here: a builtin
         // assertion, or a grammar method. Neither is a body to walk.
         if candidates.is_empty() {
@@ -109,7 +109,8 @@ impl Interpreter {
             return None;
         }
         Some(ResolvedSubrule {
-            node: (pkg, spec.lookup_sym),
+            // A dotted call resolves apart from `<name>` (#22244).
+            node: (pkg, Self::spec_resolution_key(&spec).0),
             candidates,
         })
     }

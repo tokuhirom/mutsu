@@ -1,0 +1,111 @@
+//! The parameter and type shapes the lean method frame
+//! (`vm_method_lean_frame`) binds, asked once when a method-call plan is
+//! installed (`lean_frame_eligible_with`) and by the phase-step and return
+//! checks that share them.
+
+use super::*;
+
+/// A builtin value type a lean positional parameter may be constrained to,
+/// checked per call with `type_matches_value` exactly as the general binder
+/// checks it. Native types (coercing binds) and `Positional` (bind
+/// failover) keep the general binder.
+// Cost: O(k), k = length of `tc`.
+pub(super) fn lean_type_ok(tc: &str) -> bool {
+    let (base, smiley) = crate::runtime::types::strip_type_smiley(tc);
+    matches!(smiley, None | Some(":D") | Some(":U"))
+        && matches!(
+            base,
+            "Int" | "Str" | "Num" | "Bool" | "Rat" | "Real" | "Numeric" | "Cool" | "Any" | "Mu"
+        )
+}
+
+/// Whether `tc` is spelled like a plain nominal class name: no smiley, no
+/// parameterization, no coercion, no definiteness or native lower-case form.
+/// `lean_frame_eligible` then requires it to name a registered user class.
+// Cost: O(k), k = length of `tc`.
+pub(super) fn plain_class_name(tc: &str) -> bool {
+    tc.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+        && tc
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':'))
+        && !tc.ends_with(':')
+        && !tc.contains(":D")
+        && !tc.contains(":U")
+}
+
+/// A parameter the lean binder binds: the plain invocant, the implicit
+/// `*%_`, or an untyped, trait-less, required positional `$` scalar.
+// Cost: O(1).
+pub(super) fn lean_param_ok(pd: &crate::ast::ParamDef) -> bool {
+    if pd.is_invocant {
+        return pd.implicit_invocant
+            && pd.type_constraint.is_none()
+            && pd.type_capture.is_none()
+            && pd.traits.is_empty()
+            && !pd.sigilless
+            && !crate::runtime::raw_invocant::param_is_raw_invocant(pd);
+    }
+    if pd.slurpy && pd.name == "%_" {
+        return true;
+    }
+    // A plain `@x`/`%x` binds the caller's container, admitted per call by
+    // `lean_args_ok` (`light_aggregate_arg_admitted`).
+    if crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some() {
+        return true;
+    }
+    !pd.name.is_empty()
+        && !pd
+            .name
+            .starts_with(['@', '%', '&', '!', '.', '^', ':', '$'])
+        && !pd.declares_self_lexical()
+        && !pd.named
+        && !pd.slurpy
+        && !pd.double_slurpy
+        && !pd.sigilless
+        && !pd.onearg
+        && !pd.optional_marker
+        && !pd.does_target
+        && !pd.block_param
+        && pd.default.is_none()
+        && pd
+            .type_constraint
+            .as_deref()
+            .is_none_or(|tc| lean_type_ok(tc) || plain_class_name(tc))
+        && !pd.is_type_only()
+        && pd.type_capture.is_none()
+        && pd.literal_value.is_none()
+        && pd.sub_signature.is_none()
+        && pd.outer_sub_signature.is_none()
+        && pd.code_signature.is_none()
+        && pd.where_constraint.is_none()
+        && pd.shape_constraints.is_none()
+        && pd.traits.is_empty()
+        && pd.trait_args.is_empty()
+}
+
+/// An optional, untyped, trait-less, default-less attributive named
+/// parameter (`:$!x`, `:@!x`, `:%!x`, or the public `.` twigil): the shape
+/// the fast-path gate admits on every call (`named_param_fast_eligible`)
+/// and the fast binders' shared named arm binds (`bind_named_param_fast`).
+// Cost: O(1).
+pub(crate) fn lean_attributive_named_ok(pd: &crate::ast::ParamDef) -> bool {
+    pd.named
+        && crate::value::attr_twigil_base(&pd.name).is_some()
+        && Interpreter::named_param_fast_match_key(pd).is_some()
+        && !pd.required
+        && pd.default.is_none()
+        && pd.type_constraint.is_none()
+        && pd.type_capture.is_none()
+        && pd.where_constraint.is_none()
+        && pd.sub_signature.is_none()
+        && pd.outer_sub_signature.is_none()
+        && pd.code_signature.is_none()
+        && pd.literal_value.is_none()
+        && pd.shape_constraints.is_none()
+        && pd.traits.is_empty()
+        && pd.trait_args.is_empty()
+        && !pd.slurpy
+        && !pd.double_slurpy
+        && !pd.sigilless
+        && !pd.is_invocant
+}

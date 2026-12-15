@@ -1,0 +1,47 @@
+# The fixed set scripts/cross-profile.py measures: one test file per
+# distribution, chosen 2026-12-15 from `cross-profile.py select` (green,
+# pure-Raku, 1-12 s on mutsu in the ledger) and curated by hand to drop files
+# that use the clock, randomness, threads, processes, the network or a native
+# library. Varied on purpose: grammars, OO, numerics, text, data munging,
+# module loading. Change it deliberately: a comparison needs the same set.
+# dist<TAB>test file
+EC	t/secp256k1.t
+ML::SparseMatrixRecommender	t/01-creation.rakutest
+ANTLR4::Grammar	t/03-corpus-compile.t
+FunctionalParsers	t/08-ebnf-parsing.rakutest
+CSS::TagSet	t/tag-set-pdf.t
+ML::AssociationRuleLearning	t/04-correct-support.rakutest
+Manifesto	t/040-synopsis.t
+Math::NumberTheory	t/21-numbers-of-different-kinds.rakutest
+Text::SubParsers	t/01-basic-usage.t
+Terminal::ANSIParser	t/05-incomplete.rakutest
+lemmatize	t/lemmatize.rakutest
+Data::MessagePack	t/304-stream-unpack-string.rakutest
+App::ByWord	t/03-by-word.rakutest
+Template::HAML	t/0730-direct-emit-control-flow.rakutest
+Property::Text::Controls	t/contracts.rakutest
+Data::Reshapers	t/03-to-wide-format-over-arrays.rakutest
+Grammar::Extractor	t/01-basic.rakutest
+Cooklang	t/roundtrip.t
+Uxmal	t/build-order.t
+Timezone::Simple	t/01-basic.rakutest
+Graph	t/24-vertex-component.rakutest
+Fortran::Grammar	t/FortranBasic.rakutest
+Timezones::ZoneInfo	t/99-former-bugs.rakutest
+Digest	t/rfc4231.t
+Audio::Hydrogen	t/030-song.t
+DSL::Entity::Jobs	t/01-Job-skills-parsing.rakutest
+Needle::Compile	t/02-single.rakutest
+Math::NIntegrate	t/20-nintegrate-easy-integrals.rakutest
+App::Unicode::Mangle	t/combo.rakutest
+Lingua::EN::Stem::Porter	t/01-wordlist.rakutest
+Math::Wavelet	t/01-dwt.t
+Qwiratry::Format::JSON	t/10-conformance.rakutest
+Intl::CLDR	t/01-spot-check.rakutest
+LIVR	t/01-livr-test-suite.t
+Template::Mustache	t/92-specs-file.rakutest
+Data::Summarizers	t/02-summarize-over-groups.rakutest
+License::SPDX	t/020-methods.t
+CSS::Grammar	t/compat.t
+Template::Jinja2	t/09-huggingface.rakutest
+SBOM::CycloneDX	t/11-license.rakutest

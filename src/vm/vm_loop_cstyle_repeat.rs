@@ -365,23 +365,33 @@ impl Interpreter {
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        // Condition-driven loop: see exec_cstyle_loop_op.
+        // Condition-driven loop: see exec_cstyle_loop_op. As there, only the
+        // condition keeps the boundary defer; a `take` in the body suspends
+        // at the take and resumes right after it.
         let saved_defer = std::mem::replace(&mut self.async_state.lazy_take_boundary_defer, true);
-        let r = self.exec_repeat_loop_op_inner(code, cond_end, body_end, label, ip, compiled_fns);
+        let spec = RepeatLoopSpec {
+            cond_end,
+            body_end,
+            body_defer: saved_defer,
+        };
+        let r = self.exec_repeat_loop_op_inner(code, spec, label, ip, compiled_fns);
         self.async_state.lazy_take_boundary_defer = saved_defer;
         r
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn exec_repeat_loop_op_inner(
         &mut self,
         code: &CompiledCode,
-        cond_end: u32,
-        body_end: u32,
+        spec: RepeatLoopSpec,
         label: &Option<String>,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        let RepeatLoopSpec {
+            cond_end,
+            body_end,
+            body_defer,
+        } = spec;
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
@@ -401,7 +411,41 @@ impl Interpreter {
         // execution — see `reset_state_locals_in_range`). Skipped while a
         // gather-coroutine resume marker is pending (the re-entry continues
         // the same statement execution).
-        if self.async_state.gather_for_loop_resume.is_none() && !code.state_locals.is_empty() {
+        let loop_ip = *ip;
+        // Resuming a gather coroutine that suspended inside this loop
+        // (`gather { repeat { take ... } until ... }` pulled lazily): the
+        // marker says whether it stopped at an iteration boundary (just
+        // before the condition) or part-way through the body. The loop's own
+        // state lives in locals/env, so either way re-entering continues it.
+        // Without this a lazy pull left the loop at its first suspension and
+        // the gather ended early.
+        let mut first = true;
+        let mut body_entry: Option<usize> = None;
+        if matches!(
+            self.async_state.gather_for_loop_resume,
+            Some(crate::value::ForLoopResumeState::CStyleLoop { site, .. })
+                if site == (code.ops.as_ptr() as usize, loop_ip)
+        ) {
+            if let Some(crate::value::ForLoopResumeState::CStyleLoop {
+                inner,
+                in_body,
+                site,
+                resume_body_ip,
+                body_stack,
+            }) = self.async_state.gather_for_loop_resume.take()
+            {
+                self.async_state.gather_for_loop_resume = inner.map(|b| *b);
+                body_entry = self.nested_loop_entry(code, in_body, body_start, cond_start);
+                if let Some(body_ip) =
+                    self.cond_loop_resume_entry(code, loop_ip, site, resume_body_ip, body_stack)
+                {
+                    body_entry = Some(body_ip);
+                }
+                // Stopped before the condition: check it first. Stopped in
+                // the body: finish the body, then check it.
+                first = body_entry.is_some();
+            }
+        } else if !code.state_locals.is_empty() {
             self.reset_state_locals_in_range(code, body_start, loop_end);
         }
 
@@ -411,8 +455,26 @@ impl Interpreter {
         // See `vm_loop_body_release`.
         let release = Self::loop_body_release_slots(code, body_start, cond_start);
 
-        let mut first = true;
         'repeat_loop: loop {
+            // Deferred lazy-pull suspension (see `gather_suspend_pending`):
+            // the boundary before the condition is where re-entering the
+            // loop on resume continues correctly.
+            if !first && self.gather_suspend_boundary_reached() {
+                self.async_state.gather_suspend_pending = false;
+                let nested = self.async_state.gather_for_loop_resume.take();
+                self.async_state.gather_for_loop_resume =
+                    Some(crate::value::ForLoopResumeState::CStyleLoop {
+                        inner: nested.map(Box::new),
+                        in_body: false,
+                        site: (code.ops.as_ptr() as usize, loop_ip),
+                        resume_body_ip: None,
+                        body_stack: Vec::new(),
+                    });
+                self.suspend_loop_local_scope(code);
+                return Err(RuntimeError::new(
+                    crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL,
+                ));
+            }
             if !first {
                 self.topic_state.loop_cond_active = true;
                 let cond_res = self.run_range_unpolled(code, cond_start, loop_end, compiled_fns);
@@ -427,7 +489,14 @@ impl Interpreter {
             }
             first = false;
             'body_redo: loop {
-                let body_res = self.run_range(code, body_start, cond_start, compiled_fns);
+                self.async_state.lazy_take_boundary_defer = body_defer;
+                let body_res = self.run_range(
+                    code,
+                    body_entry.take().unwrap_or(body_start),
+                    cond_start,
+                    compiled_fns,
+                );
+                self.async_state.lazy_take_boundary_defer = true;
                 // State mutations persist on every exit path (`next`/`redo`/
                 // `last`/exception), not just normal completion.
                 if !code.state_locals.is_empty() {
@@ -462,6 +531,32 @@ impl Interpreter {
                         self.stack.truncate(stack_base);
                         break 'body_redo;
                     }
+                    Err(e)
+                        if e.message
+                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
+                    {
+                        // A gather coroutine suspends inside this body: at a
+                        // `take` here (resume right after it) or inside a
+                        // loop nested in the body (resume into that loop).
+                        // Anything else suspended at the end of the body, so
+                        // the resume checks the condition next.
+                        let mut e = e;
+                        let (resume_body_ip, body_stack) = self.cond_loop_take_resume(
+                            &mut e, code, stack_base, body_start, cond_start,
+                        );
+                        let nested = self.async_state.gather_for_loop_resume.take();
+                        let in_body = nested.is_some() || resume_body_ip.is_some();
+                        self.async_state.gather_for_loop_resume =
+                            Some(crate::value::ForLoopResumeState::CStyleLoop {
+                                inner: nested.map(Box::new),
+                                in_body,
+                                site: (code.ops.as_ptr() as usize, loop_ip),
+                                resume_body_ip,
+                                body_stack,
+                            });
+                        self.suspend_loop_local_scope(code);
+                        return Err(e);
+                    }
                     Err(e) => {
                         self.pop_loop_local_scope(code);
                         return Err(e);
@@ -477,4 +572,14 @@ impl Interpreter {
         *ip = loop_end;
         Ok(())
     }
+}
+
+/// The shape of one `repeat` loop op, bundled for its inner driver.
+#[derive(Clone, Copy)]
+struct RepeatLoopSpec {
+    cond_end: u32,
+    body_end: u32,
+    /// The take-boundary defer the enclosing construct set, which the body
+    /// runs under (see [`Interpreter::exec_cstyle_loop_op`]).
+    body_defer: bool,
 }

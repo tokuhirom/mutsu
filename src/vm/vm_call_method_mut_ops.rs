@@ -564,10 +564,7 @@ impl Interpreter {
             && !Self::scalar_early_lane_skips(name.raw)
             && !crate::runtime::find_method_intercept::any_user_find_method()
             && let Some(target) = self.stack.last()
-            && matches!(
-                target.view(),
-                ValueView::Str(_) | ValueView::Int(_) | ValueView::Num(_) | ValueView::Bool(_)
-            )
+            && Self::is_pure_scalar_receiver(target)
         {
             let target = target.clone();
             if let Some(result) = self.try_env_pure_scalar_native_dispatch(

@@ -654,6 +654,7 @@ impl Interpreter {
             && chain
                 .iter()
                 .all(|(_, w)| Self::wrapper_declares_container_return(w));
+        let wants_container = *want_container;
         self.push_method_samewith_context(receiver_class, method, &args, Some(target.clone()));
         self.push_wrapped_accessor_dispatch_frame(
             receiver_class,
@@ -666,7 +667,15 @@ impl Interpreter {
         let mut call_args = vec![target];
         call_args.extend(args);
         self.shift_arg_sources_for_wrap_invocant();
-        let result = self.call_sub_value(outermost.1.clone(), call_args);
+        // A pointy-block wrapper (`-> | { callsame }`) hands back the
+        // container its tail denotes; `call_sub_value` would read the value
+        // out of it for a native caller, so an lvalue entry takes the
+        // container as it comes (#22267).
+        let result = if wants_container {
+            self.call_sub_value_container(outermost.1.clone(), call_args)
+        } else {
+            self.call_sub_value(outermost.1.clone(), call_args)
+        };
         self.pop_method_samewith_context();
         self.dispatch.method_dispatch_stack.pop();
         result

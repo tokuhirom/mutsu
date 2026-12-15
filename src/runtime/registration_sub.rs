@@ -195,6 +195,18 @@ fn is_outer_amp_name(code_var_key: &str) -> bool {
 /// through the memoized `RoutineBodyFacts`: a plan-derived def carries the
 /// value computed at plan lowering (so it survives the `legacy_body` drop,
 /// ADR-0019 C6e-3), and any other def computes it lazily from its body.
+/// Whether `trait_name` on a routine is offered to a user `trait_mod:<is>`
+/// (the built-in routine traits are not; see the handler loop below).
+// Cost: O(1).
+fn is_user_routine_trait(trait_name: &str) -> bool {
+    !trait_name.starts_with("__")
+        && !trait_name.starts_with("DEPRECATED")
+        && !matches!(
+            trait_name,
+            "default" | "hidden-from-USAGE" | "cached" | "implementation-detail" | "test-assertion"
+        )
+}
+
 fn registration_identity(def: &FunctionDef) -> u64 {
     Interpreter::routine_body_facts(def).registration_identity
 }
@@ -2210,9 +2222,29 @@ impl Interpreter {
                 self.role_body_sub_trait_key(name, registration_identity(&def))
             })
             .flatten();
-        let replayed = role_trait_key
-            .as_ref()
-            .is_some_and(|key| self.replay_role_body_sub_traits(key, name));
+        // A nested routine's traits run once, at BEGIN time: the unit
+        // prologue declares a copy of it there (`begin_prologue`'s trait
+        // lift), and each later registration -- every entry to its block --
+        // replays what they left (#22290).
+        let nested_trait_key = (role_trait_key.is_none()
+            && has_trait_mod
+            && custom_traits.iter().any(|(t, _)| is_user_routine_trait(t)))
+        .then(|| {
+            let def = self
+                .routines()
+                .functions
+                .get(&Symbol::intern(self.current_package_qualified(name)))
+                .cloned()?;
+            Some(self.nested_sub_trait_key(name, registration_identity(&def)))
+        })
+        .flatten();
+        let at_begin = self.in_begin_time();
+        let replayed = match &nested_trait_key {
+            Some(key) if !at_begin => self.replay_nested_sub_traits(key, name),
+            _ => role_trait_key
+                .as_ref()
+                .is_some_and(|key| self.replay_role_body_sub_traits(key, name)),
+        };
         if !replayed {
             // `is hidden-from-USAGE` on a `MAIN` candidate keeps it dispatchable
             // but drops it from the generated usage message. Record its body
@@ -2394,6 +2426,11 @@ impl Interpreter {
             {
                 self.record_role_body_sub_traits(key, name);
             }
+            if let Some(key) = nested_trait_key
+                && at_begin
+            {
+                self.record_nested_sub_traits(key, name);
+            }
         }
         if imported_routine_alias {
             self.remove_imported_routine_alias(&package, name);
@@ -2460,7 +2497,13 @@ impl Interpreter {
         source_line: Option<i64>,
     ) -> Result<(), RuntimeError> {
         let package = self.current_package();
-        self.register_token_decl_in(&package, name, params, param_defs, body, multi, source_line)
+        let resolved = self.resolve_deferred_decl_name(name)?;
+        let name = resolved.as_deref().unwrap_or(name);
+        let def = self.token_function_def(&package, name, params, param_defs, body, source_line);
+        // A composed role's rule sees the role body's lexical rules (#22244).
+        self.note_rule_decl_scope(&package, &def);
+        self.insert_token_def_in(&package, name, def, multi);
+        Ok(())
     }
 
     /// [`Self::register_token_decl`] into an explicit `package`: the

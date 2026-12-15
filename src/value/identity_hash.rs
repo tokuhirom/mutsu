@@ -53,11 +53,18 @@
 //! and the `Debug` rendering of one walks everything it reaches — a `Sub`
 //! renders its whole body. Hashing those made the main program's term-origin
 //! pass ([`crate::parser::term_origins`]) 62% of a `-c` run of an EEL test
-//! (#17530). So the fallback hashes at most [`DEBUG_FALLBACK_BUDGET`] bytes of
-//! the rendering and stops the formatter there. The hash stays a pure
-//! function of the rendering (its first bytes), so it is just as stable as
-//! before; two live objects whose renderings share that whole prefix hash the
-//! same, which a hash is allowed to do.
+//! (#17530).
+//!
+//! Several callers compare these hashes *as* equality (a candidate's
+//! `ParamDef`s, a phaser body, a `where` clause), so a weaker hash would let
+//! two different declarations pass for one. The full rendering stays the
+//! default. Only a caller that tolerates a collision opts into
+//! [`crate::ast::origin_hash::with_bounded_debug_fallback`], under which the fallback hashes at most
+//! [`crate::ast::origin_hash::DEBUG_FALLBACK_BUDGET`] bytes of the rendering and stops the formatter.
+//! The origin passes do: a fingerprint there only pairs a term with the range
+//! it was read from, and a collision can at worst leave an origin absent or
+//! give a term the range of an identical-looking sibling, which only changes
+//! what a `.AST` rendering shows for it.
 
 use super::{Value, ValueView};
 use std::hash::{Hash, Hasher};
@@ -72,9 +79,6 @@ struct HashWrite<'a, H: Hasher> {
     state: &'a mut H,
     remaining: usize,
 }
-
-/// How many bytes of a live object's `Debug` rendering the fallback hashes.
-const DEBUG_FALLBACK_BUDGET: usize = 512;
 
 impl<H: Hasher> std::fmt::Write for HashWrite<'_, H> {
     // Cost: O(min(|s|, remaining)).
@@ -179,12 +183,13 @@ impl Hash for Value {
             // Unit variants: the discriminant above is the whole identity.
             ValueView::Nil | ValueView::Whatever | ValueView::HyperWhatever => {}
             // Live-object / `Gc`-backed variants — see the module docs.
-            // Cost: O(DEBUG_FALLBACK_BUDGET) plus the formatter's setup.
+            // Cost: O(r), r = size of the rendering; O(DEBUG_FALLBACK_BUDGET)
+            // inside `ast::origin_hash::with_bounded_debug_fallback`.
             _ => {
                 use std::fmt::Write as _;
                 let mut sink = HashWrite {
                     state,
-                    remaining: DEBUG_FALLBACK_BUDGET,
+                    remaining: crate::ast::origin_hash::debug_fallback_budget(),
                 };
                 let _ = write!(sink, "{self:?}");
             }
@@ -211,10 +216,10 @@ mod tests {
         let mut h = DefaultHasher::new();
         let mut sink = HashWrite {
             state: &mut h,
-            remaining: DEBUG_FALLBACK_BUDGET,
+            remaining: crate::ast::origin_hash::DEBUG_FALLBACK_BUDGET,
         };
         assert!(
-            sink.write_str(&"a".repeat(DEBUG_FALLBACK_BUDGET - 1))
+            sink.write_str(&"a".repeat(crate::ast::origin_hash::DEBUG_FALLBACK_BUDGET - 1))
                 .is_ok()
         );
         assert!(sink.write_str("bc").is_err());

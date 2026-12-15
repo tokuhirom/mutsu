@@ -109,10 +109,30 @@ impl Interpreter {
         // GLOBAL family for a bare-file module, but do not shadow a
         // package-qualified proto merely because the source has one.
         let mut function_entries: Vec<(Symbol, Arc<FunctionDef>)> = Vec::new();
+        // `MOD::name` can also be a routine the export is not: a `sub name`
+        // in the body of a class named like the module (IConv's `class
+        // IConv { sub iconv(...) is native }` beside the unit's exported
+        // `sub iconv`). The export's own `MOD::EXPORT::ALL::name` alias names
+        // the exported routine; when it names another one, import that.
+        let export_alias = self
+            .routines()
+            .functions
+            .get(&Symbol::intern(&format!("{module}::EXPORT::ALL::{name}")))
+            .cloned();
         if !exported_method_candidates
             && let Some(def) = self.routines().functions.get(&source_single_sym)
         {
-            function_entries.push((Symbol::intern(&target_single), def.clone()));
+            let def = match &export_alias {
+                Some(exported)
+                    if !Arc::ptr_eq(exported, def)
+                        && def.package.as_str() == module
+                        && exported.package != def.package =>
+                {
+                    exported.clone()
+                }
+                _ => def.clone(),
+            };
+            function_entries.push((Symbol::intern(&target_single), def));
         }
         self.rebase_family_entries(
             source_single,

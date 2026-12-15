@@ -1262,6 +1262,8 @@ pub(crate) enum ConstructionPhaseStep {
     Role {
         role_name: String,
         defs: Vec<MethodDef>,
+        /// The MRO class this step composes into.
+        owner: crate::symbol::Symbol,
     },
     /// The class's own candidate at this MRO level, dispatched with
     /// `mro_class` as the receiver. `pinned` carries the single simple
@@ -1612,6 +1614,10 @@ pub(crate) struct BuildWriteFrame {
     pub(crate) cell_addr: usize,
     /// Attribute cell keys written while this frame was live.
     pub(crate) written: HashSet<crate::symbol::Symbol>,
+    /// Initializers of ancestor classes' attributes, waiting for the BUILD
+    /// step of a class after their owner in the MRO
+    /// (`Interpreter::stage_ancestor_attr_defaults`).
+    pub(crate) staged: Option<Box<attr_build_defaults::StagedAncestorDefaults>>,
 }
 
 /// A registered `END` phaser, held until program exit.
@@ -2531,9 +2537,9 @@ pub(crate) type RoutineRegistrySnapshot = (
     Arc<crate::runtime::registry::TokenDefsMap>,
     Arc<rustc_hash::FxHashSet<String>>,
     Arc<rustc_hash::FxHashMap<Symbol, Arc<FunctionDef>>>, // our-scoped functions snapshot
-    std::sync::Arc<std::collections::HashMap<String, HashSet<Symbol>>>, // user_declared_infix_ops snapshot
-    Arc<HashSet<Symbol>>,                  // imported routine aliases snapshot
-    Arc<HashMap<Symbol, HashSet<String>>>, // imported exported-proto tags snapshot
+    std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate>, // user_declared_infix_ops snapshot
+    Arc<HashSet<Symbol>>,                                 // imported routine aliases snapshot
+    Arc<HashMap<Symbol, HashSet<String>>>,                // imported exported-proto tags snapshot
 );
 
 /// One routine-registry write an import made inside an import scope, with the

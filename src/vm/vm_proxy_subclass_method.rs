@@ -77,7 +77,10 @@ impl Interpreter {
         }
         // `self` is the Proxy as a container: reading it FETCHes, its `.VAR`
         // is the Proxy object again (#17459).
+        // The site's next call with a Proxy of this subclass comes straight
+        // here (`vm_method_site_ic_proxy`).
+        self.note_proxy_var_site(class_sym, method_sym, args.len());
         let invocant = target.proxy_container_of_var_object();
-        self.try_dispatch_compiled_method_direct_as(class_sym, &invocant, method, args)
+        self.try_dispatch_compiled_method_direct_as_sym(class_sym, &invocant, method_sym, args)
     }
 }

@@ -855,14 +855,32 @@ impl Interpreter {
                         // arguments, so a junction or a callsite-line marker
                         // never enters; a decline (or a bail) leaves the stack
                         // as it was for the chain below.
-                        if !call_has_slip
-                            && !call_has_named
-                            && let Some(result) =
-                                self.try_call_kernel(cf, name_sym, cur_pkg_sym, arity_usize)
-                        {
-                            self.stack.push(result);
-                            self.drain_and_reconcile_after_cached_call(code);
-                            return Ok(());
+                        //
+                        // A parenthesized zero-argument call (`f()`) carries
+                        // the parser's callsite-line marker as its only
+                        // argument: the kernel takes the call without it. A
+                        // kernel reports no line (it bails instead of
+                        // throwing), so the marker is only set aside, and put
+                        // back for the chain below on a decline.
+                        if !call_has_slip && !call_has_named && !has_junction {
+                            let marker_only = arity_usize == 1
+                                && cl.is_some()
+                                && cf.param_defs.is_empty()
+                                && !Self::kernel_known_absent(cf);
+                            let marker = if marker_only { self.stack.pop() } else { None };
+                            if let Some(result) = self.try_call_kernel(
+                                cf,
+                                name_sym,
+                                cur_pkg_sym,
+                                arity_usize - marker.is_some() as usize,
+                            ) {
+                                self.stack.push(result);
+                                self.drain_and_reconcile_after_cached_call(code);
+                                return Ok(());
+                            }
+                            if let Some(marker) = marker {
+                                self.stack.push(marker);
+                            }
                         }
                         // Slice 2d: array/hash into a plain `$` param must share the
                         // caller's container -> fall through to the slow path.
@@ -1278,6 +1296,15 @@ impl Interpreter {
             named: call_has_named,
             slip: call_has_slip,
         } = arg_kinds;
+        // `$obj.attr = v` through a plain generated `is rw` accessor
+        // (`vm_accessor_write_lane.rs`).
+        if !skip_name_caches
+            && !call_has_slip
+            && !call_has_named
+            && let Some(result) = self.try_plain_accessor_assign(code, name_idx, arity)
+        {
+            return result;
+        }
         // A built-in routine this site already reached through the whole
         // ladder below (#18028).
         if !skip_name_caches
@@ -2483,24 +2510,20 @@ impl Interpreter {
             // of bouncing through interpreter `call_proto_dispatch` + `run_block`.
             return self.vm_call_proto_dispatch(code, compiled_fns, site);
         }
-        // The value adverbs of a subscript (`%h<a>:p`) lower to this compiler-
-        // internal builtin. No user routine can carry the name, so the
-        // resolution ladder below could only conclude what the name already
-        // says: it ends at the interpreter terminal. The one thing the ladder
-        // does on the way is `try_native_function`'s argument preparation (a
-        // deferred `.map` Seq index such as `EXPORT::all::{ @a.map(..) }:p` is
-        // pulled there, and the terminal receives the pulled value), so that
-        // preparation runs here too.
-        if call_me_override.is_none() && name_sym == crate::symbol::wk::subscript_adverb() {
-            let mut args = args;
-            if Self::has_builtin_seq_read(&args) {
-                args = self.builtin_gather_args(name, &args)?.into_owned();
-            }
-            if let Some(leaves) = Self::shaped_routine_args(name, &args) {
-                args = leaves;
-            }
-            self.reify_map_grep_seq_args(&args)?;
-            return self.dispatch_interpreter_terminal(code, name, args, arg_sources, site);
+        // A name that can only end at the interpreter terminal (the subscript
+        // adverb builtin, an unshadowed `callwith`/`callsame`/...) skips the
+        // ladder (`vm_call_terminal_front`).
+        let mut arg_sources = arg_sources;
+        if call_me_override.is_none()
+            && let Some(result) = self.try_terminal_only_call(
+                code,
+                (name, name_sym),
+                &mut args,
+                &mut arg_sources,
+                site,
+            )
+        {
+            return result;
         }
         // Shared from here on: every arm below hands the names to the binder
         // (`set_pending_call_arg_sources_shared`), which used to copy the
@@ -3302,7 +3325,7 @@ impl Interpreter {
     /// Out of line so the compiler-internal builtins that can only ever end
     /// here (`__mutsu_subscript_adverb`) enter it without asking the ladder.
     // Cost: O(1) beyond the selected builtin's own cost.
-    fn dispatch_interpreter_terminal(
+    pub(super) fn dispatch_interpreter_terminal(
         &mut self,
         code: &CompiledCode,
         name: &str,

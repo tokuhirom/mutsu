@@ -166,4 +166,127 @@ impl Interpreter {
             None => self.set_var_type_constraint_for(name, Some(sym), None),
         }
     }
+
+    /// True when
+    /// an array/hash *variable* argument is passed into a plain readonly scalar
+    /// `$` param of a method. Raku binds the same mutable container, so such a
+    /// call must take the slow `bind_function_args_values` path (which promotes
+    /// the param to a shared cell and writes it back) instead of the slot-only
+    /// fast path that detaches a copy. The alignment differs from the sub case:
+    /// a method's `param_defs` include the invocant, but `args` do not — so we
+    /// skip invocant (and named) params and align positional params to `args`
+    /// by an independent counter.
+    ///
+    /// An untyped `Array`/`Hash` argument is the exception, as for a plain
+    /// `@`/`%` parameter above: the fast binder binds the container itself,
+    /// which every mutation through the parameter reaches in place.
+    // Cost: O(p + a), p = parameters, a = arguments; one type-metadata probe
+    // per container argument.
+    pub(super) fn method_shares_container_into_scalar_param(
+        &self,
+        method_def: &crate::runtime::MethodDef,
+        args: &[Value],
+    ) -> bool {
+        // Unlike the sub path, method-call arguments are NOT wrapped in varref
+        // captures — the source variable name lives in the separate
+        // `arg_sources` table (`set_pending_call_arg_sources`). So a plain
+        // `Array`/`Hash` value paired with an `@`/`%` source name in that table
+        // is the method-call equivalent of the sub path's varref container arg.
+        let arg_sources = self.pending_call_arg_sources();
+        let mut arg_idx = 0usize;
+        for pd in method_def.param_defs.iter() {
+            if pd.is_invocant || pd.named {
+                continue;
+            }
+            // Skip named (string-keyed Pair) arguments when aligning positional
+            // params to args — the binder does not consume them positionally.
+            // (Reached with Pair args now that the fast path accepts simple
+            // named-param methods, S6.)
+            while args
+                .get(arg_idx)
+                .is_some_and(|a| a.unwrap_varref().is_string_pair_value())
+            {
+                arg_idx += 1;
+            }
+            let Some(arg) = args.get(arg_idx) else {
+                break;
+            };
+            let src = arg_sources
+                .and_then(|s| s.get(arg_idx))
+                .and_then(|n| n.as_ref());
+            arg_idx += 1;
+            let eligible_scalar_param = Self::is_plain_scalar_param_name(&pd.name)
+                && !pd.slurpy
+                && !pd.double_slurpy
+                && !pd.sigilless
+                && pd.no_traits()
+                && pd.sub_signature.is_none();
+            if !eligible_scalar_param {
+                continue;
+            }
+            // A varref capture carries its own `@`/`%` source name; a plain
+            // container value needs the source name from `arg_sources`. Either
+            // way the binder promotes the bound value to a shared cell.
+            let varref_container = Self::arg_is_container_value(arg);
+            // An untyped `Array`/`Hash` with no element or key type is shared
+            // by reference and mutated in place (`$n.push`, `$n<k> = v`), so
+            // binding it as it is already is the sharing the promotion buys
+            // (`vm_light_aggregate_params`); only a typed one, whose
+            // constraint the binder carries over, still needs the binder.
+            let sigil = match arg.view() {
+                ValueView::Array(..) => Some('@'),
+                ValueView::Hash(..) => Some('%'),
+                _ => None,
+            };
+            let plain_container_with_source = sigil.is_some_and(|sigil| {
+                src.is_some_and(|n| n.starts_with('@') || n.starts_with('%'))
+                    && !(Self::light_aggregate_arg_admitted(sigil, arg)
+                        && !self.has_container_type_metadata(arg))
+            });
+            if varref_container || plain_container_with_source {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The argument a plain `@x`/`%x` method parameter
+    /// ([`crate::opcode::FastParamCheck::light_aggregate_sigil`]) binds on
+    /// the fast and lean frames: the caller's container itself, de-itemized
+    /// like the general binder's `@`/`%` bind. Records the bind in `binds`
+    /// (its index in the frame's parameter values, and the argument's source
+    /// variable name) for [`Self::finish_light_aggregate_binds`].
+    // Cost: O(1).
+    pub(super) fn light_aggregate_param_value(
+        &self,
+        val: Value,
+        arg_idx: usize,
+        param_idx: usize,
+        binds: &mut Vec<(usize, Option<String>)>,
+    ) -> Value {
+        let source = self
+            .pending_call_arg_sources()
+            .and_then(|sources| sources.get(arg_idx))
+            .and_then(|name| name.clone());
+        binds.push((param_idx, source));
+        crate::runtime::types::unwrap_varref_value(val).deitemize_for_sigil_bind()
+    }
+
+    /// A light-bound plain `@x`/`%x` carries its constraint in the callee's
+    /// scope, which exists only once the frame's parameters are in its env:
+    /// run after `insert_fast_param_values_by_name`.
+    // Cost: O(b), b = light-bound aggregate parameters, plus
+    // `bind_light_aggregate_constraint` for each.
+    pub(super) fn finish_light_aggregate_binds(
+        &mut self,
+        param_values: &super::vm_param_values::ParamValues<'_>,
+        binds: &[(usize, Option<String>)],
+    ) {
+        for (i, source) in binds {
+            let (name, sym, ref val) = param_values[*i];
+            let mut val = val.clone();
+            self.bind_light_aggregate_constraint(name, sym, &val);
+            val.name_attribute_container(source.as_deref());
+        }
+    }
 }

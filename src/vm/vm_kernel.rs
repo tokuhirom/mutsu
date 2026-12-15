@@ -122,6 +122,18 @@ impl Interpreter {
         Some(Value::int(r))
     }
 
+    /// Whether `cf` is known to have no kernel: its compile was tried and
+    /// declined, or bails disabled it. A call site skips setting its
+    /// arguments up for [`Self::try_call_kernel`] then.
+    // Cost: O(1).
+    #[cfg(feature = "jit")]
+    #[inline]
+    pub(super) fn kernel_known_absent(cf: &CompiledFunction) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        let slot = &cf.code.jit.kernel;
+        matches!(slot.info.get(), Some(None)) || slot.disabled.load(Relaxed)
+    }
+
     /// `cf`'s kernel, when a call to it under `name_sym` from package
     /// `cur_pkg_sym` with `arity` arguments may enter it: compiled (once hot,
     /// or at once when `eager`, for a caller that is itself a hot kernel),
@@ -177,6 +189,13 @@ impl Interpreter {
             return None;
         }
         Some(info)
+    }
+
+    /// JIT-less builds have no kernels.
+    #[cfg(not(feature = "jit"))]
+    #[inline(always)]
+    pub(super) fn kernel_known_absent(_cf: &CompiledFunction) -> bool {
+        true
     }
 
     /// JIT-less builds have no kernels.

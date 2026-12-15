@@ -43,6 +43,7 @@ mod nested_exports;
 mod package_body;
 mod package_phasers;
 mod parameterizations;
+mod trait_begins;
 mod use_if;
 
 use crate::ast::{Expr, PhaserKind, Stmt};
@@ -65,6 +66,8 @@ pub(crate) fn take_unit_prologue(stmts: &mut Vec<Stmt>, is_eval: bool) -> Vec<St
 /// runs at the end of the module's compilation, when every type it declares
 /// exists (#21909).
 fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> Vec<Stmt> {
+    // A nested routine's user traits run at BEGIN time (#22290).
+    trait_begins::add_trait_begins(stmts);
     // A class declared in term position is a BEGIN-time declaration too.
     expr_type_decls::lift_expr_type_decls(stmts);
     // So is the parameterization of a class with its own `^parameterize`.
@@ -496,7 +499,7 @@ fn partition_stmt(stmt: Stmt, prologue: &mut Vec<Stmt>, rest: &mut Vec<Stmt>) {
             .is_some_and(|tc| tc.starts_with(|c: char| c.is_ascii_lowercase()))
     {
         prologue.push(static_bind_decl(name, type_constraint.clone(), *is_dynamic));
-        rest.push(stmt);
+        rest.push(bind_remainder(stmt));
         return;
     }
     let stmt = match stmt {
@@ -521,6 +524,35 @@ fn partition_stmt(stmt: Stmt, prologue: &mut Vec<Stmt>, rest: &mut Vec<Stmt>) {
         return;
     }
     rest.push(stmt);
+}
+
+/// The run-time half of the binding declaration `stmt`, whose static half the
+/// prologue declared: a bind of that variable (`$x := …`), as rakudo binds at
+/// run time the container it declared at compile time. Re-running the whole
+/// declaration gave the slot a fresh container, so a routine or class method
+/// the prologue had already set up kept the static half's empty one (#22174).
+/// A dynamic or sigilless declaration keeps the whole declaration.
+// Cost: O(n), n = size of the bound expression (cloned).
+fn bind_remainder(stmt: Stmt) -> Stmt {
+    let Some(Stmt::VarDecl {
+        name,
+        expr,
+        is_dynamic: false,
+        marks,
+        ..
+    }) = crate::ast::bind_decl::declared(&stmt)
+    else {
+        return stmt;
+    };
+    if marks.sigilless_decl || name.starts_with('\\') {
+        return stmt;
+    }
+    Stmt::Assign {
+        name: name.clone(),
+        expr: expr.clone(),
+        op: crate::ast::AssignOp::Bind,
+        target_is_sigilless: false,
+    }
 }
 
 /// The static half of the binding declaration of `name`: the declaration with

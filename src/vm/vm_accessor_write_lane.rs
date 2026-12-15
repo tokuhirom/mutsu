@@ -1,0 +1,211 @@
+//! The fast lane for `$obj.attr = value` through a plain generated `is rw`
+//! accessor of a `$` attribute.
+//!
+//! The assignment compiles to `CallFunc __mutsu_assign_method_lvalue` with the
+//! invocant, the method name, its (empty) argument list, the value and the
+//! target variable's name. The general call ladder resolves that name as a
+//! routine (light-call caches, lexical overrides, the native routine table,
+//! the carrier bookkeeping) before it reaches the builtin, and the builtin
+//! then walks some twenty lvalue shapes (type-object lvalues, wrapped and
+//! private methods, raw invocants, CStruct fields, `AT-POS`/`AT-KEY`, built-in
+//! `rw` rows, class-level attributes, Proxy subclasses, delegation, FALLBACK)
+//! before the accessor store. Together that is ~30k instructions for one
+//! attribute write (Timezones::ZoneInfo's `$tmp.year = ...`), where Rakudo
+//! assigns into the attribute's container.
+//!
+//! For an instance whose class's generated public accessor wins dispatch for
+//! the name, with nothing wrapped and a plain value to store, every one of
+//! those shapes declines, so this lane checks exactly that and stores the
+//! value with the same type check and itemization the builtin's accessor
+//! branch uses (`assign_method_lvalue_with_values`). Anything else falls
+//! through to the general call unchanged.
+
+use crate::opcode::CompiledCode;
+use crate::runtime::Interpreter;
+use crate::symbol::Symbol;
+use crate::value::{RuntimeError, Value, ValueView};
+
+/// Method names the builtin answers before it ever looks at an accessor:
+/// element accessors, aggregate views, `substr-rw` and the built-in `rw`
+/// method rows (`method_table::lvalue`).
+// Cost: O(r), r = built-in lvalue rows (a fixed handful).
+fn assign_lane_excluded_name(method: &str) -> bool {
+    matches!(
+        method,
+        "AT-POS" | "AT-KEY" | "hash" | "list" | "array" | "substr-rw"
+    ) || method.starts_with('!')
+        || method.starts_with('^')
+        || crate::qualified::is_qualified_str(method)
+        || crate::builtins::method_table::has_lvalue_row(method)
+}
+
+/// Whether `value` is a plain item the accessor store keeps as it is: no
+/// container, Proxy, aggregate, lazy list or `Nil` (each of which the
+/// builtin treats specially on the way in).
+// Cost: O(1).
+fn plain_store_value(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Int(_)
+        | ValueView::BigInt(_)
+        | ValueView::Num(_)
+        | ValueView::Str(_)
+        | ValueView::Bool(_)
+        | ValueView::Rat(..)
+        | ValueView::FatRat(..)
+        | ValueView::BigRat(..)
+        | ValueView::Complex(..) => true,
+        ValueView::Instance { .. } => !value.is_proxy_value(),
+        _ => false,
+    }
+}
+
+impl Interpreter {
+    /// Whether `method` on an instance of `class` is a generated public
+    /// accessor of an `is rw` `$` attribute that full dispatch would run
+    /// (the fast accessor read's gate, `accessor_read_is_plain`, plus the
+    /// attribute's own shape), and if so whether the attribute declares a
+    /// type or `where` constraint (`attr_store_has_constraint`). `None` when
+    /// the lane does not apply. Memoized per registry generation.
+    // Cost: O(1) on a memo hit; a miss costs the probes, each O(d),
+    // d = MRO depth.
+    fn accessor_write_plain(&mut self, class: Symbol, method: Symbol) -> Option<bool> {
+        if !self.accessor_read_is_plain(class, method) {
+            return None;
+        }
+        self.accessor_write_plain_memo(class, method, |this| {
+            let cn = class.as_str();
+            let name = method.as_str();
+            if assign_lane_excluded_name(name) || crate::sym_in!(class, "Date" | "DateTime") {
+                return None;
+            }
+            let rw_scalar = this
+                .find_public_class_attribute(cn, name)
+                .is_some_and(|attr| attr.is_public && attr.is_rw && attr.sigil == '$');
+            rw_scalar.then(|| this.attr_store_has_constraint(cn, name))
+        })
+    }
+
+    /// `CallFunc __mutsu_assign_method_lvalue` for a plain `$obj.attr = v`
+    /// (see the module docs). `None` leaves the stack as it was and lets the
+    /// general call run.
+    // Cost: O(1) plus the attribute's type check, on a memo hit.
+    pub(super) fn try_plain_accessor_assign(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        arity: u32,
+    ) -> Option<Result<(), RuntimeError>> {
+        if code.const_sym(name_idx).as_str() != crate::lvalue_call::ASSIGN_METHOD
+            || arity != 5
+            || self.has_any_wrap_chains()
+            || crate::runtime::find_method_intercept::any_user_find_method()
+        {
+            return None;
+        }
+        let base = self.stack.len().checked_sub(5)?;
+        let args = &self.stack[base..];
+        // The invocant arrives as the variable's VarRef (`WrapVarRef`).
+        let target = match args[0].as_varref() {
+            Some((_, inner, _)) => inner.clone(),
+            None => args[0].clone(),
+        };
+        let target = if target.is_container_ref() {
+            target.deref_container()
+        } else {
+            target
+        };
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = target.view()
+        else {
+            return None;
+        };
+        if target.is_proxy_value() {
+            return None;
+        }
+        let ValueView::Str(method) = args[1].view() else {
+            return None;
+        };
+        // Every declared accessor name was interned at its declaration.
+        let method_sym = Symbol::lookup(method.as_str())?;
+        let method = method_sym.as_str();
+        if !matches!(args[2].view(), ValueView::Array(items, ..) if items.is_empty()) {
+            return None;
+        }
+        // The builtin stores an rvalue: a variable's own (non-itemized) cell
+        // is read through; an itemized share keeps its cell (ADR-0097) and
+        // takes the general path.
+        let value = &args[3];
+        let value = match value.view() {
+            ValueView::ContainerRef(_) if !value.container_ref_is_itemized() => {
+                value.deref_container()
+            }
+            _ => value.clone(),
+        };
+        if !plain_store_value(&value) {
+            return None;
+        }
+        let target_var = args[4].clone();
+        if !matches!(target_var.view(), ValueView::Str(_) | ValueView::Nil) {
+            return None;
+        }
+        let constrained = self.accessor_write_plain(class_name, method_sym)?;
+        let cn = class_name.as_str();
+        if self.has_class_level_attr(cn, method) {
+            return None;
+        }
+        // A slot bound to a container (`:=`, `.VAR` mixin) or a Proxy is
+        // written through, which the builtin does.
+        match attributes.as_map().get(method) {
+            Some(current) if !current.is_container_ref() && !current.is_proxy_value() => {}
+            _ => return None,
+        }
+        if let ValueView::Str(var) = target_var.view()
+            && let var = var.as_str()
+            && !var.is_empty()
+        {
+            // A deep-readonly binding refuses the write (the builtin's first
+            // check); `self` is rebound by the builtin, and a bound attribute
+            // variable (`$!attr`/`$.attr` inside a method) is refreshed by it.
+            if var == "self"
+                || var.starts_with("__")
+                || self.readonly_kind(var) == Some(crate::ast::ReadonlyKind::ImmutableDeep)
+                || self.attribute_variable_bound(method)
+            {
+                return None;
+            }
+        }
+        let attributes = attributes.clone();
+        // An attribute with neither a type nor a `where` constraint has
+        // nothing to check: `check_attr_store_type` would return the value.
+        let checked = if constrained {
+            match self.check_attr_store_type(cn, method, '$', value) {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            }
+        } else {
+            value
+        };
+        let stored = Self::itemize_attr_store_value('$', checked);
+        attributes.write_keys(vec![(method_sym, Some(stored.clone()))]);
+        self.stack.truncate(base);
+        self.stack.push(stored);
+        Some(Ok(()))
+    }
+
+    /// Whether an attribute variable of this name (`$!name` / `$.name`) is
+    /// bound in the env, which the builtin's accessor store refreshes.
+    // Cost: O(n), n = name length, plus two env probes.
+    fn attribute_variable_bound(&self, name: &str) -> bool {
+        let mut key = String::with_capacity(name.len() + 1);
+        key.push('!');
+        key.push_str(name);
+        if self.env().contains_key(&key) {
+            return true;
+        }
+        key.replace_range(..1, ".");
+        self.env().contains_key(&key)
+    }
+}

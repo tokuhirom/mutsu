@@ -65,6 +65,9 @@ pub(crate) enum MethodSiteIcAction {
     /// A `CallMethod` site whose call was found unplannable: the full path
     /// runs, without deciding the plan again.
     Unplanned,
+    /// A user method of a `Proxy` subclass called on its `.VAR` object
+    /// (`vm_method_site_ic_proxy`).
+    ProxyVar,
 }
 
 /// One site's recorded answer.
@@ -95,10 +98,10 @@ pub(crate) struct KernelSiteEntry {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct MethodSiteIcArm {
     key: (usize, u32),
-    method: Symbol,
-    arity: usize,
+    pub(super) method: Symbol,
+    pub(super) arity: usize,
     /// A `CallMethod` (not a `CallMethodMut`) site.
-    call_method: bool,
+    pub(super) call_method: bool,
 }
 
 /// The key of the site at `code.ops[ip]`.
@@ -164,49 +167,6 @@ fn site_name_excluded(method: Symbol) -> bool {
 }
 
 impl Interpreter {
-    /// The entries of the sites at `code.ops[start..end]` that answer with a
-    /// planned call whose plan carries a method kernel, current under the
-    /// registry generations now: what a JIT arm may replay.
-    // Cost: O(t), t = site-table entries (at most METHOD_SITE_IC_CAPACITY);
-    // once per JIT compilation.
-    #[cfg(feature = "jit")]
-    pub(super) fn method_site_ic_kernel_entries(
-        &self,
-        code: &CompiledCode,
-        start: usize,
-        end: usize,
-    ) -> Vec<KernelSiteEntry> {
-        let addr = code as *const CompiledCode as usize;
-        let method_generation = self.registry().method_generation;
-        let write_generation = self.registry_write_generation();
-        let mut out = Vec::new();
-        for (&(site, ip, _), entry) in &self.caches.method_site_ic {
-            let at = ip as usize;
-            if site != addr
-                || at < start
-                || at >= end
-                || entry.method_generation != method_generation
-                || entry.write_generation != write_generation
-            {
-                continue;
-            }
-            if let MethodSiteIcAction::Plan { arg_keys, plan } = &entry.action
-                && plan.kernel.is_some()
-                && site_shape(code, at).is_some_and(|(method, _, _)| method == entry.method)
-            {
-                out.push(KernelSiteEntry {
-                    ip,
-                    class: entry.class,
-                    method_generation,
-                    write_generation,
-                    arg_keys: std::sync::Arc::clone(arg_keys),
-                    plan: std::sync::Arc::clone(plan),
-                });
-            }
-        }
-        out
-    }
-
     /// The process-wide gates every skipped layer tests per call.
     // Cost: O(1).
     #[inline]
@@ -290,10 +250,11 @@ impl Interpreter {
         if self.caches.method_site_ic.is_empty() {
             return None;
         }
-        // Only an instance receiver can hit: refuse every other call before
+        // Only an instance receiver (or a Proxy subclass's `.VAR` object,
+        // `vm_method_site_ic_proxy`) can hit: refuse every other call before
         // hashing the site.
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
-        if !self.stack[target_idx].is_instance_value() {
+        if !self.stack[target_idx].is_instance_value() && !self.stack[target_idx].is_proxy_value() {
             return None;
         }
         // An optional call (`.?name`) keeps its miss rule on a hit: a
@@ -372,9 +333,17 @@ impl Interpreter {
         (method, arity, mutating): (Symbol, usize, bool),
     ) -> Option<Result<(), RuntimeError>> {
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
-        let crate::value::InstancePeek { class_name, .. } = self.stack[target_idx].as_instance()?;
+        let (class_name, proxy) =
+            super::vm_method_site_ic_proxy::site_ic_receiver_class(&self.stack[target_idx])?;
         let (action, write_generation) = self.method_site_ic_entry(key, class_name, method)?;
         match action {
+            // Only for the `.VAR` object of a Proxy (`vm_method_site_ic_proxy`);
+            // every other entry only for an instance.
+            MethodSiteIcAction::ProxyVar if proxy && !mutating => {
+                self.run_method_site_ic_proxy(code, ip, method, arity)
+            }
+            _ if proxy => None,
+            MethodSiteIcAction::ProxyVar => None,
             MethodSiteIcAction::Accessor(slot) => {
                 // The receiver is moved off the stack for the read (no count
                 // changes) and put back if the lane declines; an answer
