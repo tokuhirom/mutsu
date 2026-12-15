@@ -719,6 +719,28 @@ impl Interpreter {
     /// name that merely happens to start with `*`/`$*` but was never seeded
     /// as a dynamic var's twin (e.g. a sigilless positional alias) must not
     /// get a fresh, disconnected alias entry planted here.
+    /// Write an `is rw`/`is raw` writeback's final `value` back to
+    /// `source_name` in `target_env`: through the shared cell the name is
+    /// bound to, if any (a closure's captured outer `$x`, whose upvalue reads
+    /// and writes that cell), else as a new binding. Replacing the cell with
+    /// a bare value split the name from the closure's captured cell, so a
+    /// later `$x = ...` in the closure went unseen (Stomp's `$buffer .=
+    /// substr(...)` after `Grammar.subparse($buffer)` with a `|c` method).
+    // Cost: O(1).
+    pub(crate) fn insert_rw_writeback(
+        target_env: &mut crate::env::Env,
+        source_name: &str,
+        value: &Value,
+    ) {
+        if let Some(ValueView::ContainerRef(arc)) = target_env.get(source_name).map(Value::view)
+            && !value.is_container_ref()
+        {
+            arc.store(value.clone());
+        } else {
+            target_env.insert(source_name.to_string(), value.clone());
+        }
+    }
+
     pub(crate) fn mirror_twigil_alias_writeback(
         target_env: &mut crate::env::Env,
         source_name: &str,

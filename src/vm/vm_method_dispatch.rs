@@ -1189,7 +1189,7 @@ impl Interpreter {
                 if is_attr_twigil_shaped(source_name) {
                     continue;
                 }
-                merged_env.insert(source_name.clone(), val.clone());
+                Self::insert_rw_writeback(&mut merged_env, source_name, val);
                 Self::mirror_twigil_alias_writeback(&mut merged_env, source_name, val);
             }
             // Slice F: record the caller-source names this `is rw` method writeback
