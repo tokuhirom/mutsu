@@ -1645,13 +1645,30 @@ impl Compiler {
                 let defer_type_constraint = has_default_trait || marks.begin_static_definite;
                 let shadows_by_name = !self.local_map.contains_key(name.as_str())
                     && self.by_name_for_params.iter().any(|p| p == name);
+                // `my Str $x := @a[0]`: the declared type checks the bound
+                // value only. The name then holds the bound container, whose
+                // own constraint governs a later store (rakudo stores `5`
+                // into the element), so the declaration registers no
+                // constraint for the slot (#22306). A native type has no
+                // container to bind and keeps its constraint.
+                let bound_scalar_container = (bind_vardecl
+                    || *bind == Some(crate::ast::bind_decl::BindKind::Scalar))
+                    && !name.starts_with(['@', '%', '&'])
+                    && !marks.sigilless_decl
+                    && !*is_our
+                    && !is_constant_decl
+                    && type_constraint
+                        .as_ref()
+                        .is_some_and(|tc| !self.is_native_type_constraint(tc.as_str()));
                 let set_var_dynamic_idx = self.code.emit(OpCode::SetVarDynamic {
                     name_idx,
                     dynamic: is_dynamic,
                     local_slot: None,
                     reset,
                     // The early registration below is the very next op.
-                    type_follows: !defer_type_constraint && type_constraint.is_some(),
+                    type_follows: !defer_type_constraint
+                        && !bound_scalar_container
+                        && type_constraint.is_some(),
                     bind_declaration: bind_vardecl
                         || *bind == Some(crate::ast::bind_decl::BindKind::Scalar),
                     shadows_by_name,
@@ -1687,7 +1704,9 @@ impl Compiler {
                 // Register type constraint early (for assignment checking) unless
                 // `is default` trait is present — in that case defer until after
                 // the trait is applied so the default value can be set first.
-                if !defer_type_constraint && let Some(tc) = type_constraint {
+                if bound_scalar_container {
+                    self.note_untyped_local_declaration(name);
+                } else if !defer_type_constraint && let Some(tc) = type_constraint {
                     let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                     self.emit_set_var_type(name, name_idx, tc_idx, *is_our);
                 }
@@ -1707,7 +1726,9 @@ impl Compiler {
                     }
                 }
                 // Record type constraint for compile-time literal type checks
-                if let Some(tc) = type_constraint {
+                if let Some(tc) = type_constraint
+                    && !bound_scalar_container
+                {
                     self.local_types
                         .insert(name.clone(), self.resolve_type_alias_constraint(tc));
                 } else if !*is_our {
