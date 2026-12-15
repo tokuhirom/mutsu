@@ -669,12 +669,8 @@ impl Interpreter {
         // Rakudo's method reads it (ADR-11678 §8.3).
         let mut args = self.method_gather_args(&target, method, args)?;
         self.coerce_assoc_key_arg(&target, method, &mut args)?;
-        // `.AT-KEY(k)` on a missing element's vivification token extends the
-        // token instead of reading `Any` (`deferred_token_at_key`, #21875).
-        if method == "AT-KEY"
-            && modifier_idx.is_none()
-            && let [key] = args.as_slice()
-            && let Some(deeper) = Self::deferred_token_at_key(&target, key)
+        if modifier_idx.is_none()
+            && let Some(deeper) = Self::classify_deferred_key_call(&target, method_sym, &args)
         {
             self.stack.push(deeper);
             return Ok(());
@@ -1093,15 +1089,6 @@ impl Interpreter {
         } else {
             target
         };
-        // .hyper/.race with named arguments (batch, degree): validated and
-        // remembered for `.configuration` (ADR-11276 §9.137).
-        if !skip_native && matches!(method, "hyper" | "race") && !args.is_empty() {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "hyper-race-config");
-            let result = self.hyperize_with_config(&target, method, &args)?;
-            self.stack.push(result);
-            // Pure value wrap (no env write): no env_dirty mark needed.
-            return Ok(());
-        }
         // HyperSeq/RaceSeq: the methods they declare are their rows
         // (ADR-11276 §9.137); every other method reads the sequence as its
         // `List`, below.

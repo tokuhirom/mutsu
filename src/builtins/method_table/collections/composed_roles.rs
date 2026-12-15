@@ -45,8 +45,8 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("Positional", "of", value_type),
     row!("Associative", "of", value_type),
     row!("Associative", "keyof", key_type),
-    row!("Iterable", "hyper", hyper),
-    row!("Iterable", "race", race),
+    super::lazy::hyper_row("Iterable", "hyper", Handler::Interp(hyper), ROLE),
+    super::lazy::hyper_row("Iterable", "race", Handler::Interp(race), ROLE),
     row!("Iterable", "lazy", lazy),
 ];
 
@@ -77,10 +77,14 @@ pub(crate) fn answer(
         _ => return None,
     }
     let method_sym = Symbol::intern(method);
+    let arity = args
+        .iter()
+        .filter(|arg| !arg.is_string_pair_value())
+        .count();
     let owners: Vec<&str> = OWNERS
         .into_iter()
         .zip(owner_syms())
-        .filter(|&(_, &owner)| super::super::owner_row(owner, method_sym, args.len()).is_some())
+        .filter(|&(_, &owner)| super::super::owner_row(owner, method_sym, arity).is_some())
         .map(|(owner, _)| owner)
         .collect();
     if owners.is_empty() {
@@ -200,43 +204,49 @@ fn key_type(
 }
 
 macro_rules! iterable_row {
-    ($fn:ident, $name:literal) => {
-        // Cost: see `iterate`.
+    ($fn:ident) => {
+        // Cost: O(e + a), e = iterator elements and a = named arguments.
         fn $fn(
             interp: &mut Interpreter,
             target: &Value,
             _args: &[Value],
-            _named: Named<'_>,
+            named: Named<'_>,
         ) -> Answer {
-            iterate(interp, target, $name)
+            match iterable_list(interp, target)? {
+                Ok(list) => super::lazy::$fn(&list, &[], named),
+                Err(error) => Some(Err(error)),
+            }
         }
     };
 }
 
-iterable_row!(hyper, "hyper");
-iterable_row!(race, "race");
-iterable_row!(lazy, "lazy");
+iterable_row!(hyper);
+iterable_row!(race);
+
+// Cost: O(e), e = iterator elements.
+fn lazy(interp: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    Some(
+        iterable_list(interp, target)?
+            .and_then(|list| interp.call_method_with_values(list, "lazy", Vec::new())),
+    )
+}
 
 /// `Iterable.hyper`/`race`/`lazy` of an `Iterable` instance with its own
-/// `iterator` (a user class's, or a built-in's like `IO::Path::Parts`): the elements it yields, as a `List`, hyperized or made lazy.
-// Cost: O(n), n = elements the iterator yields (one `pull-one` call each),
-// plus the list's own `method`.
-fn iterate(interp: &mut Interpreter, target: &Value, method: &str) -> Answer {
+/// `iterator` (a user class's, or a built-in's like `IO::Path::Parts`): the
+/// elements it yields, as a `List`.
+// Cost: O(n), n = elements the iterator yields (one `pull-one` call each).
+fn iterable_list(interp: &mut Interpreter, target: &Value) -> Answer {
     let ValueView::Instance { class_name, .. } = target.view() else {
         return None;
     };
     // A built-in `Iterable` with an `iterator` of its own (`IO::Path::Parts`
     // iterates its three pairs) yields those elements.
     if let Some(pairs) = crate::builtins::method_table::io_path_parts_pairs(target) {
-        return Some(interp.call_method_with_values(Value::array(pairs), method, Vec::new()));
+        return Some(Ok(Value::array(pairs)));
     }
     let class = class_name.resolve();
     if !interp.class_does_role(&class, "Iterable") || !interp.has_user_method(&class, "iterator") {
         return None;
     }
-    Some(
-        interp
-            .list_via_user_iterator(target)
-            .and_then(|list| interp.call_method_with_values(list, method, Vec::new())),
-    )
+    Some(interp.list_via_user_iterator(target))
 }

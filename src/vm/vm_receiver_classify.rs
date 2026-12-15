@@ -75,6 +75,22 @@ fn asks_reflected_container_type(method: &str) -> bool {
 }
 
 impl Interpreter {
+    /// A direct `.AT-KEY(k)` on a missing hash entry extends its deferred
+    /// path before ordinary method resolution reads the receiver as a value.
+    // Cost: O(d), d = depth of the deferred hash-entry path.
+    pub(super) fn classify_deferred_key_call(
+        target: &Value,
+        method: Symbol,
+        args: &[Value],
+    ) -> Option<Value> {
+        if method == crate::sym!("AT-KEY")
+            && let [key] = args
+        {
+            return Self::deferred_token_at_key(target, key);
+        }
+        None
+    }
+
     /// The receiver a `CallMethod` call is made on, from the raw `target`:
     /// a `.VAR` view describes `Scalar` or reads through to its cell, an
     /// element cell or deferred hash-entry token reads as its value, and an
