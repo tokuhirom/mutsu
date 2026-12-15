@@ -681,6 +681,24 @@ impl Interpreter {
         }
         let mirror_name = name.clone();
         let mirror_tags = tags.clone();
+        // A declaration in a package block of the module (`package Pkg {
+        // constant CC is export = 5 }`) keeps its value in that package,
+        // not in the loading module's: point the module's export at its
+        // owner, as a re-export does (#22295).
+        if let Some(owner) = self.module.module_load_stack.last().cloned()
+            && package != owner
+            && package != "GLOBAL"
+            && self
+                .declared_unit_module_here()
+                .is_none_or(|unit| *unit != package)
+        {
+            let mut owners = self.module.world.reexported_var_owners.write_guard();
+            let owners = crate::runtime::cow_table_mut(&mut owners);
+            if let Some(unit) = self.declared_unit_module_here().cloned() {
+                owners.insert((unit, name.clone()), package.clone());
+            }
+            owners.insert((owner, name.clone()), package.clone());
+        }
         let mut exported_vars_w = self.module.world.exported_vars.write_guard();
         let entry = crate::runtime::cow_table_mut(&mut exported_vars_w)
             .entry(package)
