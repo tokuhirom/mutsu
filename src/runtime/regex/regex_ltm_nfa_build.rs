@@ -482,11 +482,7 @@ impl<'a> NfaBuilder<'a> {
                 next,
             });
         }
-        let Some(candidates) = self.interp.resolve_parsed_token_candidates_in_pkg(
-            &spec.lookup_name,
-            spec.lookup_sym,
-            pkg,
-        ) else {
+        let Some(candidates) = self.interp.resolve_parsed_spec_candidates_in_pkg(&spec, pkg) else {
             return self.push(NfaNode::DynCall {
                 atom: Box::new(atom.clone()),
                 pkg,

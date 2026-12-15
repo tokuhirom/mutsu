@@ -369,7 +369,8 @@ impl Interpreter {
         }
         let generation =
             crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
-        let key = (spec.lookup_sym, pkg);
+        let (memo_sym, _) = Self::spec_resolution_key(spec);
+        let key = (memo_sym, pkg);
         if let Some(hit) = TARGETS.with(|c| {
             c.borrow()
                 .get(&key)
@@ -381,7 +382,7 @@ impl Interpreter {
         let target = self.resolve_call_target(name, pkg);
         // A target from the executing method's lexical rule (#21432) is this
         // call site's, not the name's in `pkg`.
-        if Self::parsed_candidates_are_memoized(spec.lookup_sym, pkg)
+        if Self::parsed_candidates_are_memoized(memo_sym, pkg)
             && self.frame_lexical_spec(spec).is_none()
         {
             TARGETS.with(|c| {

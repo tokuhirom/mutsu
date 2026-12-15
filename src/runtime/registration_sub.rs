@@ -2460,7 +2460,13 @@ impl Interpreter {
         source_line: Option<i64>,
     ) -> Result<(), RuntimeError> {
         let package = self.current_package();
-        self.register_token_decl_in(&package, name, params, param_defs, body, multi, source_line)
+        let resolved = self.resolve_deferred_decl_name(name)?;
+        let name = resolved.as_deref().unwrap_or(name);
+        let def = self.token_function_def(&package, name, params, param_defs, body, source_line);
+        // A composed role's rule sees the role body's lexical rules (#22244).
+        self.note_rule_decl_scope(&package, &def);
+        self.insert_token_def_in(&package, name, def, multi);
+        Ok(())
     }
 
     /// [`Self::register_token_decl`] into an explicit `package`: the
