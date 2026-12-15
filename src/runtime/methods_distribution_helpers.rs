@@ -161,8 +161,18 @@ pub(super) fn parse_json_number(s: &str) -> Result<(Value, &str), String> {
 /// nothing (#21074).
 pub(super) fn value_to_json_string(val: &Value) -> String {
     let val = val.clone().deref_container();
+    // Look through a mixin only to a list or hash (a META that a plugin mixed
+    // a role into): an allomorph such as `:ver<1.10>` is a mixin too, and its
+    // `Str` face (`1.10`) is what is recorded, not its numeric one (`1.1`).
     let val = match val.view() {
-        ValueView::Mixin(inner, _) => inner.as_ref().clone().deref_container(),
+        ValueView::Mixin(inner, _)
+            if matches!(
+                inner.as_ref().clone().deref_container().view(),
+                ValueView::Hash(_) | ValueView::Array(..)
+            ) =>
+        {
+            inner.as_ref().clone().deref_container()
+        }
         _ => val,
     };
     match val.view() {
