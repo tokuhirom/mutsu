@@ -201,6 +201,90 @@ impl Interpreter {
         true
     }
 
+    /// The `SetLocal` store of `my $x := @a[EXPR]` / `my $x := %h{EXPR}`
+    /// (#17874) whose subscript has already run: the stack holds the
+    /// per-site `__mutsu_bind_index_ref_N` tag around the element's own
+    /// promoted cell. This is the tail of
+    /// [`Self::try_fused_element_bind_decl`] for a subscript the fused step
+    /// does not take (a computed key, `@ch[$i]`): the tag names no source
+    /// (`scalar_index_bind_names_no_source`), so on an env-free untyped slot
+    /// the general store's whole effect is the declaration steps and seating
+    /// the cell.
+    ///
+    /// Declines (`false`, nothing consumed) for anything else: another store
+    /// flavour, a non-builtin typed or env-visible target, or a result that is not a
+    /// plain element cell (a deferred missing-key entry, an immutable
+    /// element, a binding cell).
+    // Cost: O(1).
+    pub(super) fn exec_set_local_bind_decl_elem_fast(
+        &mut self,
+        code: &CompiledCode,
+        idx: u32,
+    ) -> bool {
+        let idx = idx as usize;
+        if !self.mark_ctx.only_scalar_var_bind_declaration_marks()
+            || self.array_share_source_pending()
+        {
+            return false;
+        }
+        let Some(top) = self.stack.last() else {
+            return false;
+        };
+        let Some((tag, cell, _)) = top.as_varref() else {
+            return false;
+        };
+        // The tag is no variable of this frame (`WrapVarRef`'s `u32::MAX`).
+        if top.varref_slot().is_some_and(|slot| slot != u32::MAX)
+            || !tag.as_str().starts_with("__mutsu_bind_index_ref_")
+            || !cell.is_container_ref()
+            || cell.container_ref_is_itemized()
+            || Self::binding_cell_of(cell).is_some()
+        {
+            return false;
+        }
+        let (Some(name), Some(desc)) = (code.locals.get(idx), code.simple_scalar_local_desc(idx))
+        else {
+            return false;
+        };
+        match code.declared_constraint(idx) {
+            crate::binding_desc::DeclaredConstraint::Untyped => {}
+            // `my Str $chunk := @ch[$i]`: a baked builtin constraint whose
+            // type the element's current value has exactly; anything else
+            // (a subtype, a failing check) takes the general binder.
+            crate::binding_desc::DeclaredConstraint::NonNative => {
+                if !self.baked_slot_constraint(code, idx).is_some_and(|tc| {
+                    super::vm_var_assign_set_local::builtin_value_type_exact(
+                        &tc,
+                        &cell.deref_container(),
+                    )
+                }) {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        if self.env_free_bind_decl_slot(code, name, idx).is_none()
+            || !self.set_local_plain_cell_metadata_lanes_clear(code, idx, desc)
+            || !self
+                .locals
+                .get(idx)
+                .is_some_and(Value::is_plain_scalar_store_slot)
+        {
+            return false;
+        }
+        // -- committed: from here the store cannot fall back --
+        let cell = match self.stack.pop().and_then(|v| v.as_varref().map(|(_, c, _)| c.clone())) {
+            Some(cell) => cell,
+            None => return false,
+        };
+        self.mark_ctx.consume_for_store();
+        self.bind_decl_clear_steps(code, idx);
+        if self.locals[idx].nanbox_bits() != cell.nanbox_bits() {
+            self.locals[idx] = cell;
+        }
+        true
+    }
+
     /// The checks [`Self::exec_set_local_bind_decl_var_fast`] and
     /// [`Self::try_fused_scalar_alias_bind_decl`] share for binding slot
     /// `idx` to slot `src`'s container: `None` declines; `Some(true)` reuses

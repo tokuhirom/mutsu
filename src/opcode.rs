@@ -9506,6 +9506,44 @@ impl CompiledCode {
         }
     }
 
+    /// Mark the slots the ops in `start..end` declare: a `my`/`our`
+    /// declaration's own slot, and every slot carrying a name a
+    /// `SetVarDynamic` there declares.
+    // Cost: O(r * l), r = ops in the range, l = locals of the chunk.
+    fn mark_declared_slots(&self, start: usize, end: usize, slots: &mut [bool]) {
+        let end = end.min(self.ops.len());
+        for op in &self.ops[start.min(end)..end] {
+            match op {
+                OpCode::SetLocalDecl { slot, .. } | OpCode::DeclareOurScalar { slot, .. } => {
+                    if let Some(needed) = slots.get_mut(*slot as usize) {
+                        *needed = true;
+                    }
+                }
+                OpCode::SetVarDynamic {
+                    name_idx,
+                    local_slot,
+                    ..
+                } => {
+                    if let Some(needed) = local_slot.and_then(|slot| slots.get_mut(slot as usize)) {
+                        *needed = true;
+                    }
+                    let Some(ValueView::Str(name)) =
+                        self.constants.get(*name_idx as usize).map(Value::view)
+                    else {
+                        continue;
+                    };
+                    let bare = name.strip_prefix('$').unwrap_or(name.as_str());
+                    for (slot, local) in self.locals.iter().enumerate() {
+                        if local == name.as_str() || local == bare {
+                            slots[slot] = true;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn mark_local_access_slots(&self, start: usize, end: usize, slots: &mut [bool]) {
         let end = end.min(self.ops.len());
         for op in &self.ops[start.min(end)..end] {
@@ -11234,7 +11272,11 @@ impl CompiledCode {
                         *body_end as usize,
                         &mut block_local_scope_slots,
                     );
-                    self.mark_local_access_slots(
+                    // Only the branch's own declarations (and, below, their
+                    // same-named peers) meet the exit restore by name; an
+                    // enclosing local the branch merely reads or writes
+                    // through its slot is never reconciled from the env.
+                    self.mark_declared_slots(
                         op_idx + 1,
                         *body_end as usize,
                         &mut block_local_scope_slots,
