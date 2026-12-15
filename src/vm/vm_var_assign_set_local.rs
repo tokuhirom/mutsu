@@ -647,9 +647,18 @@ impl Interpreter {
             DeclaredConstraint::NativeStr => return matches!(value.view(), ValueView::Str(_)),
             DeclaredConstraint::NativeNum => return matches!(value.view(), ValueView::Num(_)),
             // A narrow width wraps and a class constraint type-checks, so the
-            // typed branch is never the identity — the same verdict the probe
-            // reached, for one load instead of an env walk.
-            DeclaredConstraint::NonNative => return false,
+            // typed branch is the identity only when the check is a tag test:
+            // a builtin value type the slot's declaration baked
+            // (`baked_slot_constraint`: the spelling still names the builtin,
+            // nothing shadows it) given a value of exactly that type
+            // (`my Int $i; $i = $i + 1`). Anything else -- a class, a
+            // subset, a narrow width, a subclass or allomorph value, a `Nil`
+            // that resets the slot -- takes the typed branch.
+            DeclaredConstraint::NonNative => {
+                return self
+                    .baked_slot_constraint(code, idx)
+                    .is_some_and(|tc| builtin_value_type_exact(&tc, value));
+            }
             DeclaredConstraint::Untyped => return true,
             DeclaredConstraint::Unrecorded
             | DeclaredConstraint::Declared
@@ -4641,4 +4650,18 @@ impl Interpreter {
 
 fn name_is_attr_twigil(name: &str) -> bool {
     name.len() > 1 && name.starts_with(['!', '.'])
+}
+
+/// Whether `value` is exactly of the builtin value type `tc` names (`Int`,
+/// `Str`, `Num`, `Bool`), by a tag test: an allomorph, a big integer or
+/// any other value answers `false`.
+// Cost: O(1).
+fn builtin_value_type_exact(tc: &Value, value: &Value) -> bool {
+    match tc.as_str() {
+        Some("Int") => value.as_int().is_some(),
+        Some("Str") => value.is_str_value(),
+        Some("Num") => value.as_num().is_some(),
+        Some("Bool") => value.as_bool().is_some(),
+        _ => false,
+    }
 }
