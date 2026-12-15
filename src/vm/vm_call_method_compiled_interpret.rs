@@ -340,7 +340,8 @@ impl Interpreter {
                 // instance before entering the by-name interpreter carrier.
                 // A missing row or a declined argument shape continues to
                 // the shared resolver tail.
-                if let Some(native_result) = self.try_internal_shape_row(&target, method_sym, &args)
+                if let Some(native_result) =
+                    self.try_internal_shape_row(&target, method_sym, &args, None)
                 {
                     self.dispatch.method_dispatch_pure = true;
                     return native_result;
@@ -746,13 +747,6 @@ impl Interpreter {
         if !lever_a_blocked && let Some(result) = self.grammar_row(&target, method_sym, &args) {
             return self.settle_native_warning(result);
         }
-        if !lever_a_blocked
-            && let Some(result) = crate::builtins::method_table::regex_match::late_answer(
-                self, &target, method_sym, &args,
-            )
-        {
-            return result;
-        }
         // Mu.Stringy forwards to Str, including a grammar's ordinary Str
         // override. The Match receiver can stay on the compiled method entry.
         if !lever_a_blocked
@@ -767,11 +761,7 @@ impl Interpreter {
             );
         }
         if !lever_a_blocked
-            && target.is_match_instance()
-            && let Some(result) =
-                crate::builtins::method_table::invoke_owner(self, &["Match"], method, &args, || {
-                    target.clone()
-                })
+            && let Some(result) = self.try_internal_match_row(&target, method_sym, &args)
         {
             return result;
         }
@@ -804,7 +794,7 @@ impl Interpreter {
         if !lever_a_blocked
             && !target.is_junction_value()
             && !args.iter().any(Value::is_junction_value)
-            && let Some(result) = self.try_internal_shape_row(&target, method_sym, &args)
+            && let Some(result) = self.try_internal_shape_row(&target, method_sym, &args, None)
         {
             return result;
         }
@@ -812,6 +802,11 @@ impl Interpreter {
             && let Some(result) = self.try_internal_grammar_token(&target, method_sym, &args)?
         {
             return Ok(result);
+        }
+        if !lever_a_blocked
+            && let Some(result) = self.try_internal_default_new(&target, method_sym, &args)
+        {
+            return result;
         }
         // TODO: compile to bytecode — unresolved native methods (ledger §1).
         // User-defined Instance methods now always run as bytecode (compiled at

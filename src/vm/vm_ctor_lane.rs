@@ -53,6 +53,40 @@
 use super::*;
 
 impl Interpreter {
+    /// A plain class can use the shared default constructor after the native
+    /// plan declines its arguments. Leave custom lookup, wrappers and user
+    /// constructors to ordinary method resolution.
+    // Cost: O(a + m), a = arguments, m = MRO depth, plus construction.
+    pub(super) fn try_internal_default_new(
+        &mut self,
+        target: &Value,
+        method: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if method != crate::symbol::wk::new_method() {
+            return None;
+        }
+        let ValueView::Package(class) = target.view() else {
+            return None;
+        };
+        if !self.types.user_declared_classes.contains(class.as_str())
+            || self.registry().class_has_custom_how(class.as_str())
+            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.has_any_wrap_chains()
+            || self.accessor_ref().get()
+            || !args.iter().all(
+                |arg| matches!(arg.view(), ValueView::Pair(_, value) if !value.is_junction_value()),
+            )
+            || self.mro_declares_user_new(class)
+            || self
+                .lookup_proto_method(class.as_str(), method.as_str())
+                .is_some()
+        {
+            return None;
+        }
+        Some(self.dispatch_new(target.clone(), args.to_vec()))
+    }
+
     /// The class this dispatch is eligible to replay or install, or `None`
     /// when the call shape is outside the lane.
     ///

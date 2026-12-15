@@ -3,6 +3,30 @@
 use super::*;
 
 impl Interpreter {
+    /// The Match rows used by internal calls, including grammar cursors.
+    // Cost: row lookup, plus the Match-family check and the handler's cost.
+    pub(super) fn try_internal_match_row(
+        &mut self,
+        target: &Value,
+        method: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        use crate::builtins::method_table;
+        if !method_table::owner_declares_sym(crate::sym!("Match"), method) {
+            return None;
+        }
+        let answer =
+            method_table::regex_match::late_answer(self, target, method, args).or_else(|| {
+                if !target.is_match_instance() {
+                    return None;
+                }
+                method_table::invoke_owner(self, &["Match"], method.as_str(), args, || {
+                    target.clone()
+                })
+            })?;
+        Some(self.settle_native_warning(answer))
+    }
+
     /// Reach a grammar token from the compiled method tail after an ordinary
     /// method declined. A custom lookup must see the original call.
     // Cost: receiver and method guards, plus token resolution and the parse.
@@ -18,7 +42,9 @@ impl Interpreter {
         else {
             return Ok(None);
         };
-        if crate::runtime::find_method_intercept::any_user_find_method()
+        if method.as_str().starts_with('!')
+            || crate::qualified::is_qualified(method)
+            || crate::runtime::find_method_intercept::any_user_find_method()
             || self.has_any_wrap_chains()
             || args.iter().any(Value::is_junction_value)
             || self.has_user_method_of(class_name, method)
@@ -72,13 +98,15 @@ impl Interpreter {
     }
 
     /// A method with a shape row can use the VM native entry from an internal
-    /// call that did not pass through a CallMethod opcode.
-    // Cost: O(a) before dispatch, a = the number of arguments.
+    /// call. For a named receiver, leave calls that need the receiver place
+    /// or argument containers to the writeback dispatcher.
+    // Cost: O(a), a = arguments, plus any named-receiver shadow check and the row.
     pub(super) fn try_internal_shape_row(
         &mut self,
         target: &Value,
         method: Symbol,
         args: &[Value],
+        target_name: Option<&str>,
     ) -> Option<Result<Value, RuntimeError>> {
         use crate::builtins::method_table;
         let shape = target.receiver_shape()?;
@@ -86,11 +114,36 @@ impl Interpreter {
             .iter()
             .filter(|arg| !arg.is_string_pair_value())
             .count();
-        method_table::resolve(
+        let row = method_table::resolve(
             method_table::Receiver::instance(shape),
             method,
             positional_arity,
         )?;
+        if let Some(target_name) = target_name {
+            let row = method_table::row(row);
+            if row.flags.contains(method_table::RowFlags::EFFECTS)
+                || !matches!(
+                    row.handler,
+                    method_table::Handler::Pure(_)
+                        | method_table::Handler::Narrow(_)
+                        | method_table::Handler::Named(_)
+                )
+                || args.iter().any(|arg| {
+                    arg.is_proxy_value()
+                        || arg.is_container_ref()
+                        || arg.is_varref()
+                        || arg.is_junction_value()
+                        || arg.is_instance_value()
+                })
+            {
+                return None;
+            }
+            match self.mut_call_skips_rows(target_name, target, method, args, false) {
+                Ok(true) => return None,
+                Ok(false) => {}
+                Err(error) => return Some(Err(error)),
+            }
+        }
         self.try_native_method(target, method, args)
     }
 

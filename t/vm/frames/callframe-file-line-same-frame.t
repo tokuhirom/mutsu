@@ -21,7 +21,7 @@ use FileVarFixture;
 # a failure got reported at the test file's name but a line number that
 # belonged to Test.rakumod itself.
 
-plan 4;
+plan 7;
 
 my $module = 't/lib/FileVarFixture.rakumod';
 my $script = 'callframe-file-line-same-frame.t';
@@ -42,3 +42,8 @@ is $cf.line, 46, 'callframe(0).line agrees with the SAME frame .file names';
 # each side of the call boundary.
 ok $cf.file.contains($module) && $cf.line == 46,
     '.file and .line describe the same actual source position';
+
+my $member = 'file';
+is $cf."$member"(), $cf.annotations<file>, 'a runtime method name reads the same file annotation';
+is $cf.line, $cf.annotations<line>, '.line reads the line from the same frame snapshot';
+is CallFrame.^can('file')[0]($cf), $cf.file, 'the reflected file method reads the same snapshot';

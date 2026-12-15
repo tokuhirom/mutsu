@@ -51,6 +51,10 @@ markers cover multiple paths. The tables below describe the dispatch families.
   Named setting routines use their compiled code objects, and routine aliases
   whose role composition has changed enter the composition-aware dispatcher.
   The site survey also counts entries into the by-name mutating dispatcher.
+- CallFrame accessors are rows of the opaque frame shape. A plain user
+  class whose native constructor plan declines can use the shared default
+  constructor directly. Named receivers use the same read-only shape rows
+  as expression receivers when the writeback and shadow checks allow it.
 - Internal Failure calls use the same ordered protocol as method opcodes,
   and buffer mutations use rows with a named or detached receiver place.
 

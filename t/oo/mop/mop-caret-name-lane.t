@@ -6,7 +6,7 @@ use Test;
 # leave to the general path: a `method ^name`, an inherited or role-supplied
 # one, a mixin, a renamed type and a metaclass instance.
 
-plan 13;
+plan 14;
 
 class A { has @.args = 1, 2; method who { self.^name } }
 my $a = A.new;
@@ -38,6 +38,9 @@ is E.new.^name, 'E', 'a subclass of a core class';
 
 my @names = (^50).map({ A.new.^name });
 is @names.unique.join, 'A', 'repeated calls agree';
+my $constructor = 'new';
+is-deeply A."$constructor"().args.List, (1, 2),
+    'a runtime constructor name keeps the array attribute default';
 
 is $a.HOW.name($a), 'A', 'the HOW answers the same name';
 

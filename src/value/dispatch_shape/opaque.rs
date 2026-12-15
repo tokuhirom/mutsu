@@ -56,6 +56,7 @@ pub(super) const fn opaque(
         S::ValueObjAt => ("ValueObjAt", &["ObjAt"]),
         S::WrapHandle => ("Routine::WrapHandle", &["Routine::WrapHandle"]),
         S::HyperConfiguration => ("HyperConfiguration", &["HyperConfiguration"]),
+        S::CallFrame => ("CallFrame", &["CallFrame"]),
         S::PodDeclarator => ("Pod::Block::Declarator", &["Pod::Block::Declarator"]),
         S::Archetypes => ("Metamodel::Archetypes", &["Metamodel::Archetypes"]),
         S::CompUnit => ("CompUnit", &["CompUnit"]),
