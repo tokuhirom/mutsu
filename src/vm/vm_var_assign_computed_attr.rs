@@ -857,6 +857,7 @@ impl Interpreter {
     ) {
         // The key is resolved under the read guard, which is released before
         // the store takes the write lock.
+        let struct_self = self_val.clone();
         if let Some(self_val) = self_val
             && let Some((attributes, key, owns_body)) = self.with_self_attr(
                 &self_val,
@@ -882,6 +883,14 @@ impl Interpreter {
             } else {
                 attributes.store_through_container(key, val);
             }
+            return;
+        }
+        // A struct handle the method entry did not seed: the field lives in C
+        // memory (ADR-11209).
+        if let Some(struct_self) = struct_self
+            && let ValueView::Instance { attributes, .. } = struct_self.view()
+            && crate::runtime::cstruct_body::store_unseeded_field(&attributes, bare, &val)
+        {
             return;
         }
         // Class-level attribute fallback: see `read_class_level_attr_cell`'s

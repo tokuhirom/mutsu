@@ -88,12 +88,17 @@ impl Interpreter {
         // (`MoarVM::Guts::REPRs`' hand-written `MVMArrayB.realstart` was
         // unreachable) nor raku's `.^name`. The shortening still applies to the
         // *parameter* forms above, which is what it was introduced for.
-        let tag = match self.cstruct_class_name(target) {
-            Some(registered) => registered,
-            None if self.registry().classes.contains_key(target) => target.to_string(),
-            None => short.to_string(),
+        let (tag, is_struct) = match self.cstruct_class_name(target) {
+            Some(registered) => (registered, true),
+            None if self.registry().classes.contains_key(target) => (target.to_string(), false),
+            None => (short.to_string(), false),
         };
-        crate::runtime::nativecall::make_native_handle(&tag, addr)
+        let handle = crate::runtime::nativecall::make_native_handle(&tag, addr);
+        if is_struct {
+            // `$!x = v` in a method of the handle writes C memory.
+            self.attach_handle_layout(&handle);
+        }
+        handle
     }
 
     /// `$ptr.of` — what a typed `Pointer[T]` points at, `void` for an untyped

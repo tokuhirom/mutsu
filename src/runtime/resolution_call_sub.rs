@@ -1316,6 +1316,15 @@ impl Interpreter {
             // Every code object carries compiled bytecode: a routine its
             // `compiled_routine`, a block or closure its `compiled_code`
             // (ADR-0055 §8.3, #14572). One without either has no body to run.
+            // A code object that carries only its AST body (an `our method`'s
+            // sub form taken as `&Pkg::name`) compiles it once, as
+            // `vm_call_on_value` does for the same value: a NativeCall
+            // callback reaches it through here (Cairo's PNG stream writer).
+            if !data.body.is_empty() {
+                let (cc, own_fns) = self.value_call_compiled_body(&data);
+                self.dispatch.suppress_binding_error_enhance = true;
+                return self.call_compiled_closure(&data, &cc, sanitized_args, &own_fns);
+            }
             return Err(RuntimeError::new(
                 "Code object has no compiled body",
             ));
