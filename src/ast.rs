@@ -4151,6 +4151,18 @@ pub(crate) use virtual_call::first_virtual_call_in_expr;
 pub(crate) const ONLYSTAR_DISPATCH: &str = "__PROTO_DISPATCH__";
 
 impl Expr {
+    /// The constant value of a source literal ([`Expr::Literal`]) or of a value
+    /// the host put into the tree ([`Expr::Host`]), for readers that treat both
+    /// as "a constant" (a parameter default rendered or bound as a value).
+    #[inline]
+    pub(crate) fn constant_value(&self) -> Option<&Value> {
+        match self {
+            Expr::Literal(lit) => Some(lit.value()),
+            Expr::Host(host) => Some(host.value()),
+            _ => None,
+        }
+    }
+
     /// What the onlystar term `{*}` parses to: the `{*}` dispatch, resolved
     /// from the callers at run time (`Interpreter::resolve_onlystar`, #10746).
     pub(crate) fn onlystar_dispatch() -> Expr {
