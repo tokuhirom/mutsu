@@ -129,7 +129,8 @@ impl Interpreter {
         // (once; `Mu` accepts anything without a FETCH, as in rakudo) and
         // stays the container the store installs; a Nil binds only where the
         // type accepts Nil itself.
-        if matches!(mode, TypeCheckMode::Binding) && var_name.is_some_and(|name| name.starts_with('$'))
+        if matches!(mode, TypeCheckMode::Binding)
+            && var_name.is_some_and(|name| name.starts_with('$'))
         {
             let bound = value.unwrap_varref().clone();
             if bound.is_proxy_value() || bound.is_nil() {
