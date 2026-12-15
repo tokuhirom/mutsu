@@ -301,9 +301,7 @@ impl Interpreter {
         // Code-variable calls (e.g. a callback invoking a proto passed as
         // `&name`) arrive here rather than through `exec_call_func_op`'s
         // bytecode-first proto dispatch. Keep non-trivial proto bodies on the
-        // same compiled path for both call forms; falling through to
-        // `call_function_fallback` tree-walks the body's `my` declarations and
-        // merges them by name into the caller's env.
+        // same compiled path for both call forms, before runtime name lookup.
         if let Some(result) = self.vm_try_run_nontrivial_proto_body(
             name,
             args.clone(),
@@ -312,8 +310,9 @@ impl Interpreter {
         ) {
             return result;
         }
-        // CARRIER (EVAL/pseudo-package) vs TODO: compile to bytecode (else branch =
-        // true tree-walk function fallback). See ledger §2/§C.
+        // CARRIER: the runtime entry answers native routines and resolves
+        // dynamic names such as EVAL and pseudo-packages. Once it selects a
+        // Raku routine, that routine runs through the compiled call entry.
         if Self::is_interpreter_carrier_function(name) {
             crate::vm::vm_stats::record_function_carrier(name);
         } else {

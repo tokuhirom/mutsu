@@ -4,7 +4,7 @@ use Test;
 # from the `Match` method table unless the grammar declares the method
 # itself. Each call is repeated so a memoized verdict is exercised too.
 
-plan 14;
+plan 16;
 
 grammar G {
     token TOP { <a> <b> }
@@ -33,8 +33,10 @@ grammar Base { token TOP { 'y' }; method Str { 'base-str' } }
 grammar Derived is Base { }
 my $d = Derived.parse('y');
 is $d.Str, 'base-str', 'an inherited grammar method shadows Match.Str';
+is "$d", 'base-str', 'interpolation follows the inherited Str override';
 is $d.from, 0, 'an unshadowed method still answers';
 
 my $p = 'ab' ~~ /a/;
 is $p.Str, 'a', 'a plain match is unaffected';
+is "{$m<b>}", 'b', 'interpolation reads the text of a lazy child cursor';
 is G.parse('ab').^name, 'G', 'a cursor still reports its grammar';

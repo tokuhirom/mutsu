@@ -555,6 +555,35 @@ impl Interpreter {
         }
     }
 
+    /// A chained subscript can reach a sequence as its final receiver.
+    /// Dispatch the store after releasing the root's structure guard, since
+    /// pulling the addressed element can run code.
+    pub(super) fn try_chained_sequence_store(
+        &mut self,
+        row: &Value,
+        idx: &Value,
+        value: &Value,
+        positional: bool,
+    ) -> Result<bool, RuntimeError> {
+        let row = row.deref_container();
+        let target = row.descalarize();
+        if !matches!(target.view(), ValueView::Seq(_) | ValueView::LazyList(_)) {
+            return Ok(false);
+        }
+        if let Some(error) = self.scalar_subscript_protocol_error(target, positional) {
+            return Err(error);
+        }
+        if let Some(result) = self.try_seq_element_cell_assign(target, idx, value, positional) {
+            return result.map(|()| true);
+        }
+        if let Some(result) =
+            self.try_lazylist_element_cell_assign(target, idx, value, positional)?
+        {
+            return result.map(|()| true);
+        }
+        Ok(false)
+    }
+
     // Cost: O(1) for a single in-range or autovivifying `Int` index on a plain array
     // (growing past the end is O(g) amortized, g = new slots); O(k) for a slice
     // assignment, k = indices. Shaped targets pay `assign_array_multidim`'s O(E).

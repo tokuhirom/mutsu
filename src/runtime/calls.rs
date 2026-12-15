@@ -52,46 +52,6 @@ impl Interpreter {
         super::deprecation::record_deprecation("Method", name, package, message, &file, line);
     }
 
-    pub(crate) fn routine_writeback_excluded_names(
-        def: &FunctionDef,
-    ) -> std::collections::HashSet<String> {
-        let mut names: std::collections::HashSet<String> = def
-            .param_defs
-            .iter()
-            .filter_map(|pd| {
-                if pd.name.is_empty() {
-                    None
-                } else if pd.name.starts_with('@') || pd.name.starts_with('%') {
-                    // An `@`/`%` parameter is normally the caller's own container,
-                    // so the return merge propagates the callee's mutations back
-                    // under that name. A *slurpy* one never is: the binder builds
-                    // a fresh Array/Hash out of the leftover arguments
-                    // (`bind_function_args_values`), so writing it back only
-                    // clobbers a same-named lexical of the caller. That is how
-                    // `Test.rakumod`'s `throws-like(..., *%matcher)` came back
-                    // from a nested `fails-like(..., *%matcher)` holding the
-                    // callee's matcher and then called `.instead` on the wrong
-                    // exception (roast S24-testing/fails-like.t).
-                    (pd.slurpy || pd.double_slurpy).then(|| pd.name.clone())
-                } else if let Some(name) = pd.name.strip_prefix(':') {
-                    Some(name.to_string())
-                } else {
-                    Some(pd.name.clone())
-                }
-            })
-            .collect();
-        // Also exclude sub_signature parameter names (array unpacking) so that
-        // recursive calls don't write back inner-scope values to the caller.
-        for pd in def.param_defs.iter() {
-            Self::collect_sub_signature_names(&pd.sub_signature, &mut names);
-        }
-        // Collect for-loop parameters and *nested* `my` declarations (not just
-        // top-level VarDecls) so a callee's body-local binding never leaks into a
-        // same-named caller lexical on the return env merge.
-        crate::ast::collect_routine_body_local_names(&def.body, &mut names);
-        names
-    }
-
     /// Recursively collect variable names from sub_signature parameters.
     pub(crate) fn collect_sub_signature_names(
         sub_sig: &Option<Vec<crate::ast::ParamDef>>,

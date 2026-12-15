@@ -581,8 +581,6 @@ struct CarrierCompileCtxKey {
     /// `self.current_package()`), so no separate `enclosing_package` field is
     /// needed.
     scope: String,
-    sigilless: Vec<String>,
-    placeholder_params: Vec<String>,
     /// The import sets a regex code block compiles under (empty for every
     /// other body): they change which routines its calls reach.
     import_chain: Vec<Symbol>,

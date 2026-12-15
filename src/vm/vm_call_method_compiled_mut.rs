@@ -46,6 +46,9 @@ impl Interpreter {
         // (rather than read) so the flag can never outlive one dispatch.
         let target = self.new_on_builtin_instance_target(target, method_sym);
         let target = self.resource_split_target(target, method_sym.as_str())?;
+        if let Some(result) = self.dispatch_internal_failure_method(&target, method_sym, &args)? {
+            return Ok(result);
+        }
         if std::mem::take(&mut self.caches.plain_method_lane_active) {
             // A private call's lane was installed by its own dispatch arm
             // below, not by the tail; replay that arm.
@@ -348,10 +351,14 @@ impl Interpreter {
             // class (via its MRO) provides its own method of this name.
             if self.is_native_method_sym(class_name, method_sym)
                 && !self.has_user_method_of(class_name, method_sym)
+                && let Some(native_result) = self.try_internal_native_owner_method(
+                    &target,
+                    class_name.as_str(),
+                    method_sym,
+                    &args,
+                )
             {
-                // TODO: compile to bytecode — Instance native-method fork, mut (ledger §1).
-                crate::vm::vm_stats::record_method_fallback(method);
-                return self.vm_call_method_mut_with_values(target_name, target, method, args);
+                return native_result;
             }
         }
         // `WHICH` and `WHY` are ordinary methods in rakudo (the others are
@@ -385,18 +392,17 @@ impl Interpreter {
         // method lives.
         if method.starts_with('^') && method.len() > 1 {
             let class_name = match target.view() {
-                ValueView::Instance { class_name, .. } => Some(class_name.as_str()),
-                ValueView::Package(name) => Some(name.as_str()),
+                ValueView::Instance { class_name, .. } => Some(class_name),
+                ValueView::Package(name) => Some(name),
                 _ => None,
             };
-            if let Some(cn) = class_name
-                && self.has_user_method(cn, method)
+            if let Some(class_sym) = class_name
+                && self.has_user_method_of(class_sym, method_sym)
             {
                 let mut user_args = Vec::with_capacity(args.len() + 1);
                 user_args.push(target.clone());
                 user_args.extend(args);
-                crate::vm::vm_stats::record_method_fallback(method);
-                return loan_env!(self, call_method_with_values(target, method, user_args));
+                return self.call_user_caret_method(class_sym, &target, method, user_args);
             }
         }
         // `Foo.^bar` is otherwise dispatched as `Foo.HOW.bar(Foo, ...)`.
@@ -422,9 +428,7 @@ impl Interpreter {
             ) {
                 return result;
             }
-            // CARRIER: MOP dispatch through the receiver's HOW, mut (MOP). See ledger §C.
-            crate::vm::vm_stats::record_method_fallback(method);
-            return loan_env!(self, call_method_with_values(how, meta_method, how_args));
+            return self.try_compiled_method_or_interpret(how, meta_method, how_args);
         }
         if method.starts_with('!')
             && let Some(result) =

@@ -5,6 +5,29 @@
 use super::*;
 
 impl Interpreter {
+    /// Iteration of a named Hash exposes pairs backed by the original element
+    /// containers. An immutable Map and a bare-value Hash use ordinary
+    /// iteration.
+    // Cost: O(e), e = pairs materialized from the hash.
+    pub(crate) fn named_hash_iteration_source(
+        target_name: &str,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Value> {
+        if !matches!(method, "map" | "grep" | "first") || !target_name.starts_with('%') || args.is_empty()
+        {
+            return None;
+        }
+        let ValueView::Hash(data) = target.view() else {
+            return None;
+        };
+        if data.declared_type.as_deref() == Some("Map") || data.bare_values {
+            return None;
+        }
+        crate::builtins::method_table::hash_element_pairs(target).map(Value::seq_element_containers)
+    }
+
     /// `.map` on a named array (`@a.map(...)`, `@!attr.map(...)`): the
     /// deferred map whose pull writes a callback's `$_` mutation back into the
     /// source array in place (`MapGrepMode::MapRw`). The one implementation

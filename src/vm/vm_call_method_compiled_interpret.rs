@@ -61,6 +61,9 @@ impl Interpreter {
         let target = self.new_on_builtin_instance_target(target, method_sym);
         let method: &str = method_sym.as_str();
         let target = self.resource_split_target(target, method)?;
+        if let Some(result) = self.dispatch_internal_failure_method(&target, method_sym, &args)? {
+            return Ok(result);
+        }
         // A deferred Seq (`Seq.new($iterator)`, `IO::Handle.lines`) whose
         // source has not been pulled yet (ADR-0034 §2.3). Several native
         // interceptors below (`.Seq`/`.Map` coercions, ...)
@@ -335,33 +338,19 @@ impl Interpreter {
                 // An internal method call can enter here without passing through
                 // CallMethod's native-row probe. Resolve a row for this built-in
                 // instance before entering the by-name interpreter carrier.
-                // A missing row (or one whose handler declines these arguments)
-                // still needs the class's native dispatcher below.
-                let positional_arity = args
-                    .iter()
-                    .filter(|arg| !arg.is_string_pair_value())
-                    .count();
-                if let Some(shape) = target.receiver_shape()
-                    && crate::builtins::method_table::resolve(
-                        crate::builtins::method_table::Receiver::instance(shape),
-                        method_sym,
-                        positional_arity,
-                    )
-                    .is_some()
-                    && let Some(native_result) = self.try_native_method(&target, method_sym, &args)
+                // A missing row or a declined argument shape continues to
+                // the shared resolver tail.
+                if let Some(native_result) =
+                    self.try_internal_shape_row(&target, method_sym, &args, None)
                 {
                     self.dispatch.method_dispatch_pure = true;
                     return native_result;
                 }
                 if let Some(native_result) =
-                    self.try_instance_native_owner_row(&target, class, method_sym, &args)
+                    self.try_internal_native_owner_method(&target, class, method_sym, &args)
                 {
-                    self.dispatch.method_dispatch_pure = true;
                     return native_result;
                 }
-                // TODO: compile to bytecode — Instance native-method fork (ledger §1).
-                crate::vm::vm_stats::record_method_fallback(method);
-                return loan_env!(self, call_method_with_values(target, method, args));
             }
         }
         // CARRIER: MOP pseudo-methods (reflection; no bytecode form). See ledger §C.
@@ -484,18 +473,17 @@ impl Interpreter {
         // method lives.
         if method.starts_with('^') && method.len() > 1 {
             let class_name = match target.view() {
-                ValueView::Instance { class_name, .. } => Some(class_name.as_str()),
-                ValueView::Package(name) => Some(name.as_str()),
+                ValueView::Instance { class_name, .. } => Some(class_name),
+                ValueView::Package(name) => Some(name),
                 _ => None,
             };
-            if let Some(cn) = class_name
-                && self.has_user_method(cn, method)
+            if let Some(class_sym) = class_name
+                && self.has_user_method_of(class_sym, method_sym)
             {
                 let mut user_args = Vec::with_capacity(args.len() + 1);
                 user_args.push(target.clone());
                 user_args.extend(args);
-                crate::vm::vm_stats::record_method_fallback(method);
-                return loan_env!(self, call_method_with_values(target, method, user_args));
+                return self.call_user_caret_method(class_sym, &target, method, user_args);
             }
         }
         // `Foo.^bar` is otherwise dispatched as `Foo.HOW.bar(Foo, ...)`.
@@ -513,9 +501,13 @@ impl Interpreter {
             ) {
                 return result;
             }
-            // CARRIER: MOP dispatch through the receiver's HOW. See ledger §C.
-            crate::vm::vm_stats::record_method_fallback(method);
-            return loan_env!(self, call_method_with_values(how, meta_method, how_args));
+            return self.try_compiled_method_or_interpret(how, meta_method, how_args);
+        }
+        if method_sym == crate::sym!("^name")
+            && args.is_empty()
+            && self.can_answer_builtin_caret_name(&target)
+        {
+            return self.answer_builtin_caret_name(&target);
         }
         // Only attempt compiled path for Instance or Package targets. Reuse the
         // receiver's already-interned class Symbol and borrow its string
@@ -526,7 +518,10 @@ impl Interpreter {
             ValueView::Package(name) => Some(name),
             _ => None,
         };
-        if let Some(class_sym) = class_sym_opt {
+        let accessor_requires_dispatch = 'declared_methods: {
+            let Some(class_sym) = class_sym_opt else {
+                break 'declared_methods false;
+            };
             // ADR-0019 E1b: this site is already TypeId-classifier-authoritative
             // by construction, with no code change needed. `class_sym` here is
             // the receiver's own Instance/Package Symbol, which is *always*
@@ -660,7 +655,12 @@ impl Interpreter {
                         Some(crate::runtime::UserMethodOrAccessor::Accessor)
                     )
                 {
-                    return self.call_method_with_values(target, method, args);
+                    if args.is_empty()
+                        && let Some(result) = self.try_plain_accessor_value(&target, method_sym)
+                    {
+                        return result;
+                    }
+                    break 'declared_methods true;
                 }
                 if let Some(result) = self.check_method_wrap_chain(
                     cn,
@@ -726,19 +726,89 @@ impl Interpreter {
                     );
                 }
             }
-        }
+            false
+        };
         // Guard for the whole "lever A" native block below: a plain
         // Array/List/Hash/Str/... receiver has no Instance-branch user-method
         // check of its own, so an augmented native class must be checked here
         // once (see `native_lever_a_user_override`'s doc comment).
-        let lever_a_blocked = self.native_lever_a_user_override_sym(&target, method_sym);
+        let lever_a_blocked = accessor_requires_dispatch
+            || self.native_lever_a_user_override_sym(&target, method_sym);
+        if !lever_a_blocked
+            && let Some(result) = self.exception_rows_by_owner(&target, method, &args)
+        {
+            return result;
+        }
+        if !lever_a_blocked
+            && let Some(result) = self.try_internal_code_row(&target, method_sym, &args)
+        {
+            return result;
+        }
+        if !lever_a_blocked && let Some(result) = self.grammar_row(&target, method_sym, &args) {
+            return self.settle_native_warning(result);
+        }
+        // Mu.Stringy forwards to Str, including a grammar's ordinary Str
+        // override. The Match receiver can stay on the compiled method entry.
+        if !lever_a_blocked
+            && method_sym == crate::symbol::wk::stringy_method()
+            && args.is_empty()
+            && target.is_match_instance()
+        {
+            return self.try_compiled_method_or_interpret_sym(
+                target,
+                crate::symbol::wk::str_method(),
+                args,
+            );
+        }
+        if !lever_a_blocked
+            && let Some(result) = self.try_internal_match_row(&target, method_sym, &args)
+        {
+            return result;
+        }
+        if !accessor_requires_dispatch
+            && method_sym == crate::sym!("CALL-ME")
+            && let Some(result) = self
+                .try_call_regex_on_cursor(&target, &args)
+                .or_else(|| self.try_call_method_object_value(&target, &args))
+        {
+            return result;
+        }
         if let Some(result) = self.try_closed_shape_sort(&target, method, &args, lever_a_blocked) {
             return result;
         }
         if let Some(result) = self.try_lazy_pipe_stage(&target, method, &args, lever_a_blocked) {
             return result;
         }
-        // TODO: compile to bytecode — native/Buf/Failure method fork (ledger §1).
+        if !lever_a_blocked
+            && target.receiver_shape() == Some(crate::value::DispatchShape::Buf)
+            && !args.iter().any(Value::is_junction_value)
+        {
+            let mut detached = target.clone();
+            let mut place = crate::builtins::method_table::ReceiverPlace::detached(&mut detached);
+            if let Some(result) =
+                crate::builtins::method_table::invoke_mut(self, &mut place, method_sym, &args)
+            {
+                return result;
+            }
+        }
+        if !lever_a_blocked
+            && !target.is_junction_value()
+            && !args.iter().any(Value::is_junction_value)
+            && let Some(result) = self.try_internal_shape_row(&target, method_sym, &args, None)
+        {
+            return result;
+        }
+        if !lever_a_blocked
+            && let Some(result) = self.try_internal_grammar_token(&target, method_sym, &args)?
+        {
+            return Ok(result);
+        }
+        if !lever_a_blocked
+            && let Some(result) = self.try_internal_default_new(&target, method_sym, &args)
+        {
+            return result;
+        }
+        // TODO: compile to bytecode — unresolved native methods (ledger §1).
         // User-defined Instance methods now always run as bytecode (compiled at
         // registration, or on demand above via `populate_uncompiled_method`), so
         // what remains here is native receiver dispatch (Buf/Blob/Failure/IO and

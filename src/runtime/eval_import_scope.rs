@@ -113,7 +113,7 @@ impl Interpreter {
     ) -> Result<T, RuntimeError> {
         self.push_import_scope();
         // The unit's scope is a region the unit's own routines are compiled
-        // inside (`compile_block_value_opts_under`).
+        // inside (`compile_block_value_opts`).
         static EVAL_REGIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let region = Symbol::intern(&format!(
             "EVAL-unit\u{1}{}",

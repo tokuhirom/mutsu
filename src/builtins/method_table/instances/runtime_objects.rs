@@ -1,7 +1,6 @@
 //! The rows of the objects the runtime mints (ADR-11276 §9.160):
-//! `Routine::WrapHandle` (what `.wrap` answers), `HyperConfiguration`
-//! (what `HyperSeq.configuration` answers, and its `.new`) and `Pod::Block::Declarator`
-//! (what a `#|` / `#=` comment builds; its `gist`, ADR-11276 §9.235).
+//! `Routine::WrapHandle`, `HyperConfiguration`, `CallFrame` and
+//! `Pod::Block::Declarator`.
 //!
 //! Each has an opaque dispatch shape (`DispatchShape::is_opaque`), as
 //! `WalkList` does (§9.140), so every call entry reaches the rows through the
@@ -14,7 +13,26 @@ use crate::value::{RuntimeError, Value, ValueView};
 
 type Answer = Option<Result<Value, RuntimeError>>;
 
+// Cost: O(1), one attribute lookup.
+macro_rules! frame_accessor {
+    ($name:literal) => {
+        MethodRow {
+            owner: "CallFrame",
+            name: $name,
+            arity: 0,
+            handler: Handler::Narrow(|target, _| attribute(target, $name)),
+            flags: RowFlags::NONE,
+            named: &[],
+        }
+    };
+}
+
 pub(super) static ROWS: &[MethodRow] = &[
+    frame_accessor!("annotations"),
+    frame_accessor!("code"),
+    frame_accessor!("file"),
+    frame_accessor!("line"),
+    frame_accessor!("my"),
     MethodRow {
         owner: "Routine::WrapHandle",
         name: "restore",

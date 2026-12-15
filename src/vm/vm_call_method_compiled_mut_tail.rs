@@ -176,11 +176,92 @@ impl Interpreter {
                 );
             }
         }
+        if !accessor_wins
+            && let Some(result) = self.try_internal_code_row(&target, method_sym, &args)
+        {
+            return result;
+        }
+        if !accessor_wins
+            && target.instance_is_exception_by_name()
+            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.native_lever_a_user_override_sym(&target, method_sym)
+            && let Some(result) = self.exception_rows_by_owner(&target, method, &args)
+        {
+            return self.settle_native_warning(result);
+        }
+        if !accessor_wins
+            && crate::builtins::method_table::owner_declares_sym(crate::sym!("Grammar"), method_sym)
+            && !self.native_lever_a_user_override_sym(&target, method_sym)
+            && let Some(result) = self.grammar_row(&target, method_sym, &args)
+        {
+            return self.settle_native_warning(result);
+        }
+        if !accessor_wins
+            && !method.starts_with('!')
+            && crate::builtins::method_table::owner_declares_sym(crate::sym!("Match"), method_sym)
+            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.native_lever_a_user_override_sym(&target, method_sym)
+            && !args.iter().any(Value::is_junction_value)
+            && let Some(result) = self.try_internal_match_row(&target, method_sym, &args)
+        {
+            return result;
+        }
+        // Arrays and buffers can use the same place-based row as CallMethodMut.
+        // A thread-shared name goes through the atomic-store lane.
+        if (matches!(target.view(), ValueView::Array(..))
+            || target.receiver_shape() == Some(crate::value::DispatchShape::Buf))
+            && !args.iter().any(Value::is_junction_value)
+            && !(self.threads.shared_vars_active && self.container_lane_applies(target_name))
+        {
+            let mut place = crate::builtins::method_table::ReceiverPlace::var(target_name, &target);
+            if let Some(result) =
+                crate::builtins::method_table::invoke_mut(self, &mut place, method_sym, &args)
+            {
+                return result;
+            }
+        }
+        if !accessor_wins
+            && let Some(result) = self.try_internal_grammar_token(&target, method_sym, &args)?
+        {
+            return Ok(result);
+        }
+        if !accessor_wins
+            && let Some(result) =
+                self.try_internal_shape_row(&target, method_sym, &args, Some(target_name))
+        {
+            return result;
+        }
+        if !accessor_wins
+            && args.is_empty()
+            && Self::is_cursor_state_attribute(method)
+            && let Some(class) = target.plain_instance_class()
+            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.has_user_method_of(class, method_sym)
+            && !self.native_lever_a_user_override_sym(&target, method_sym)
+            && let Some(value) = self.cursor_state_accessor(&target, method, None)
+        {
+            return Ok(value);
+        }
+        if !accessor_wins
+            && let Some(result) = self.try_internal_default_new(&target, method_sym, &args)
+        {
+            return result;
+        }
+        if !accessor_wins
+            && matches!(method, "map" | "grep" | "first")
+            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.native_lever_a_user_override_sym(&target, method_sym)
+            && !args.iter().any(Value::is_junction_value)
+            && let Some(source) =
+                Self::named_hash_iteration_source(target_name, &target, method, &args)
+        {
+            return self.try_compiled_method_or_interpret_sym(source, method_sym, args);
+        }
         // Full method dispatch runs on the frame's env as it is, scoped or not:
         // a closure built from it captures up to its frame root
         // (`layered_capture`), and the callee chains its own frame over it
         // (#12882).
-        // TODO: compile to bytecode — native/Buf/Failure method fork, mut (ledger §1).
+        // TODO: compile to bytecode — unresolved native mutating methods (ledger §1).
         // User-defined methods run as bytecode (compiled at registration or on
         // demand above); what remains is native receiver dispatch blocked on
         // ③ state ownership / first-class container Phase 2.

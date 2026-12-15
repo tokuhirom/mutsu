@@ -5,7 +5,7 @@ use Test;
 # resolves a Callable index still sees the element count, its captured
 # lexicals, and a fresh value of a changing lexical on every iteration.
 
-plan 16;
+plan 17;
 
 my @a = 1..5;
 is @a[*-1], 5, 'read @a[*-1]';
@@ -41,6 +41,11 @@ is @c.elems, 2, ':delete @c[*-1]';
 
 is (1, 2, 3).Seq[*-1], 3, 'Seq[*-1]';
 is (1..10)[*-2], 9, 'Range[*-2]';
+
+sub index-from-end($length) {
+    return $length - 2;
+}
+is @a[&index-from-end], 4, 'a named routine receives the length and returns an index';
 
 my @m = [1, 2], [3, 4];
 is @m[*-1; *-1], 4, 'multi-dimensional [*-1; *-1]';

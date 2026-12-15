@@ -6,7 +6,7 @@ use Test;
 # Red's `model` declarator makes such types, and `Red::Column.gist` calls
 # `$model.^as` for every column it renders.
 
-plan 7;
+plan 8;
 
 my $count = 0;
 class MyHOW is Metamodel::ClassHOW {
@@ -23,4 +23,5 @@ is $t.^tag, 'tag', 'another metaclass method';
 my $o = $t.new;
 is $o.^as, 'as:T', 'from an instance';
 is $count, 3, 'which runs the same method';
+is ($o, $o)[0].^tag, 'tag', 'an expression receiver dispatches through the HOW too';
 nok $t.^can('as'), 'a metaclass method is not a method of the type';

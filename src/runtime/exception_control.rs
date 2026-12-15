@@ -64,7 +64,7 @@ impl Interpreter {
     /// whose message the interpreter must compute, keeps its ordinary dispatch.
     // Cost: O(1) to decline a method with no row; otherwise one class-registry
     // probe plus the row's handler.
-    pub(super) fn exception_rows_by_owner(
+    pub(crate) fn exception_rows_by_owner(
         &mut self,
         target: &Value,
         method: &str,

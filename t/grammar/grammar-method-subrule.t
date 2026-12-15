@@ -1,7 +1,7 @@
 use v6;
 use Test;
 
-plan 5;
+plan 7;
 
 # A subrule that names a plain grammar method calls it; an exception thrown
 # inside the method propagates out of the parse instead of being swallowed.
@@ -38,3 +38,13 @@ is in-sub(), 7, 'outer lexical write works from a sub-local scope';
 # phrased the Rakudo way ("already has a regex").
 try { EVAL 'grammar Dup { token a { ... }; token a { ... } }' };
 ok ~$! ~~ /:i 'already has a regex' /, 'duplicate token errors sanely';
+
+grammar TokenArgs {
+    token TOP { 'a' <part> }
+    method part() { self.piece('xy') }
+    token piece($wanted) { $wanted }
+}
+
+is TokenArgs.parse('axy')<part>.Str, 'xy',
+    'a method forwards a token argument at the current cursor position';
+nok TokenArgs.parse('axz'), 'a delegated token can reject the remaining subject';

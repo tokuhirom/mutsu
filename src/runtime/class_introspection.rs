@@ -825,6 +825,44 @@ impl Interpreter {
         matches!(name, "pos" | "orig" | "target" | "from" | "to")
     }
 
+    /// Read the built-in position of a cursor after ordinary method lookup
+    /// declines. An attribute declared on the grammar takes precedence.
+    // Cost: O(a + m), a = declared attributes, m = classes in the MRO,
+    // plus building the cached attribute list if it is absent.
+    pub(crate) fn cursor_state_accessor(
+        &mut self,
+        target: &Value,
+        name: &str,
+        declared: Option<&[ClassAttributeDef]>,
+    ) -> Option<Value> {
+        if !Self::is_cursor_state_attribute(name) {
+            return None;
+        }
+        let ValueView::Instance { class_name, attributes, .. } = target.view() else {
+            return None;
+        };
+        let value = {
+            let map = attributes.as_map();
+            // A cursor stores the subject under `orig`; `target` exposes it too.
+            map.get(name)
+                .or_else(|| (name == "target").then(|| map.get("orig")).flatten())
+                .cloned()?
+        };
+        let cached;
+        let declared = if let Some(attrs) = declared {
+            attrs
+        } else {
+            cached = self.class_attributes_shared(class_name.as_str());
+            cached.as_slice()
+        };
+        if declared.iter().any(|attr| attr.name == name)
+            || !self.mro_readonly(class_name.as_str()).iter().any(|class| class == "Grammar")
+        {
+            return None;
+        }
+        Some(value)
+    }
+
     /// [`Self::collect_class_attributes`] without the per-call clone of every
     /// attribute definition: the merged list is built once per class and
     /// registry `type_stamp`, and handed out shared. For a caller that only

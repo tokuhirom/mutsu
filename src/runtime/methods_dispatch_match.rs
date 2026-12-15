@@ -138,7 +138,9 @@ impl Interpreter {
             "WHY" if args.is_empty() && !quoted_pseudo => Some(self.dispatch_why(&target)),
             "^name" if args.is_empty() => Some(self.dispatch_caret_name(&target)),
             _ => {
-                if let Some(result) = self.grammar_row(&target, method, &args) {
+                if let Some(result) =
+                    self.grammar_row(&target, crate::symbol::Symbol::intern(method), &args)
+                {
                     return Some(result);
                 }
                 self.text_method_by_mro(target, method, &args)
@@ -152,13 +154,12 @@ impl Interpreter {
     /// is not a grammar, or a method `Grammar` has no row for, is `None`.
     // Cost: O(k) for the row lookup, k = rows named `method`, plus the
     // receiver's class check and the row's own cost.
-    fn grammar_row(
+    pub(crate) fn grammar_row(
         &mut self,
         target: &Value,
-        method: &str,
+        method_sym: crate::symbol::Symbol,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        let method_sym = crate::symbol::Symbol::intern(method);
         if !crate::builtins::method_table::owner_declares_sym(crate::sym!("Grammar"), method_sym)
         {
             return None;
@@ -174,7 +175,7 @@ impl Interpreter {
         let mut full = Vec::with_capacity(args.len() + 1);
         full.push(target.clone());
         full.extend_from_slice(args);
-        crate::builtins::method_table::invoke_owner_raw(self, &["Grammar"], method, &full)
+        crate::builtins::method_table::invoke_owner_raw(self, &["Grammar"], method_sym.as_str(), &full)
     }
 
     /// `Str`'s, `Cool`'s and `Any`'s text methods for a call no

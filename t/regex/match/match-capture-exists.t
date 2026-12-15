@@ -22,6 +22,11 @@ nok  $/<bar>:exists,    '$/<bar>:exists is False';
 ok   $/.EXISTS-KEY("foo"), '$/.EXISTS-KEY("foo")';
 nok  $/.EXISTS-KEY("bar"), '$/.EXISTS-KEY("bar")';
 
+my $exists-key = 'EXISTS-KEY';
+my $at-key = 'AT-KEY';
+ok $/."$exists-key"('foo'), 'a runtime method name checks the named capture';
+is $/."$at-key"('foo').Str, 'a', 'a runtime method name reads the named capture';
+
 # positional captures
 "xy" ~~ /(.)(.)/;
 ok   $/[0]:exists, '$/[0]:exists (positional in range)';

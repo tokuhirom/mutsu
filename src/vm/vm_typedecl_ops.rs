@@ -1307,8 +1307,11 @@ impl Interpreter {
                         // accessors are not yet in `.^method_table` — see
                         // `classes_composing_accessors`'s doc comment (#8836).
                         self.types.classes_composing_accessors.insert(cname.clone());
-                        let result =
-                            self.call_method_with_values(how_val, "compose", vec![type_obj]);
+                        let result = self.try_compiled_method_or_interpret(
+                            how_val,
+                            "compose",
+                            vec![type_obj],
+                        );
                         self.types.classes_composing_accessors.remove(&cname);
                         result?;
                     }

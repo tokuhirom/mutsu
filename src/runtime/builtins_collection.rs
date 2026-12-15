@@ -404,7 +404,7 @@ impl Interpreter {
     }
 
     /// VM-native dispatch for the pure list/coercion builtin *functions*
-    /// (`val`/`list`/`slip`/`hash`) — collection constructors that reached the
+    /// (`val`/`list`/`slip`/`hash`/`item`) — collection constructors that reached the
     /// interpreter only via the generic `call_function` name-match fallback. They are
     /// pure / `&self` (no tree-walk, no mutable interpreter state beyond reading
     /// `self`), so the VM dispatches them straight to the existing `builtin_*` impls.
@@ -423,10 +423,21 @@ impl Interpreter {
             "list" | "__mutsu_word_list" => self.builtin_list(args),
             "slip" | "Slip" => self.builtin_slip(args),
             "hash" => self.builtin_hash(args),
+            "item" => Ok(Self::builtin_item(args)),
             "__object_hash" => self.builtin_object_hash(args),
             _ => return None,
         };
         Some(r)
+    }
+
+    /// The routine form of itemization. A list of arguments is one item.
+    // Cost: O(a), a = number of arguments for the multi-argument form.
+    pub(super) fn builtin_item(args: &[Value]) -> Value {
+        match args {
+            [value] => value.clone().item(),
+            // An empty argument list also produces an itemized List (#22282).
+            _ => Value::array(args.to_vec()).item(),
+        }
     }
 
     // Cost: O(n), n = total number of nested items.

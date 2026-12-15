@@ -7,7 +7,7 @@ use Test;
 # their captures, never a same-named lexical of the frame that runs them.
 # Every expectation was checked against rakudo.
 
-plan 7;
+plan 9;
 
 {
     my @seen;
@@ -46,6 +46,17 @@ plan 7;
     }
     $outer.tap({ @got.push: $_ });
     is @got.join(','), '10,20', 'a whenever body without a signature binds its topic';
+}
+
+{
+    my $source = Supply.from-list((a => 42),);
+    my ($implicit, $explicit);
+    react {
+        whenever $source { $implicit = $_ }
+        whenever $source -> $value { $explicit = $value }
+    }
+    is-deeply $implicit, (a => 42), 'the topic receives an emitted Pair';
+    is-deeply $explicit, (a => 42), 'a declared parameter receives the Pair positionally';
 }
 
 {

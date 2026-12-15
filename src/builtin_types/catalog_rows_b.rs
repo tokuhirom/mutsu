@@ -146,6 +146,8 @@ static CATALOG_B: &[BuiltinTypeInfo] = &[
         roles: [],
         owner: "",
     ),
+    // rakudo: `CallFrame.^mro` is `(CallFrame Any Mu)` and it does no role.
+    row!("CallFrame", mro: ["CallFrame", "Any", "Mu"], roles: [], owner: ""),
     // raku: `Label.^mro` is `(Label Any Mu)`; it does no role.
     row!("Label", mro: ["Label", "Any", "Mu"], roles: [], owner: ""),
     row!("Collation", mro: ["Collation", "Any", "Mu"], roles: [], owner: ""),

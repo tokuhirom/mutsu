@@ -5,7 +5,20 @@ use Test;
 # invocation making the call, and when that rule returns the cursor is its
 # Match. Every expectation below was measured against raku.
 
-plan 23;
+plan 24;
+
+{
+    grammar CursorPos {
+        has $.seen;
+        token TOP { 'a' <.mark-position> 'b' }
+        method mark-position() {
+            my $method = 'pos';
+            $!seen = self."$method"();
+            self
+        }
+    }
+    is CursorPos.parse('ab').seen, 1, 'a runtime method name reads the live cursor position';
+}
 
 # The repro from the issue.
 {

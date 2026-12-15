@@ -561,22 +561,8 @@ impl Interpreter {
         {
             return self.map_rw_writeback_seq(&target, &args);
         }
-        // `%h.map`/`.grep`/`.first` iterate the hash's Pairs, each holding the
-        // element's own container, so `.value = X` in the callback writes the
-        // hash, as `%h.pairs.map` and `for %h` do (#21876).
-        if matches!(method, "map" | "grep" | "first")
-            && target_var.starts_with('%')
-            && !args.is_empty()
-            && let ValueView::Hash(data) = target.view()
-            && data.declared_type.as_deref() != Some("Map")
-            && !data.bare_values
-            && let Some(pairs) = crate::builtins::method_table::hash_element_pairs(&target)
-        {
-            return self.call_method_with_values(
-                Value::seq_element_containers(pairs),
-                method,
-                args,
-            );
+        if let Some(source) = Self::named_hash_iteration_source(target_var, &target, method, &args) {
+            return self.call_method_with_values(source, method, args);
         }
 
         // SharedPromise/SharedChannel are internally mutable — delegate to immutable dispatch

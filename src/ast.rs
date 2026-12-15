@@ -4127,7 +4127,7 @@ pub(crate) mod scope_scan;
 mod tail;
 mod virtual_call;
 
-pub(crate) use body_local_names::{collect_all_my_decl_names, collect_routine_body_local_names};
+pub(crate) use body_local_names::collect_all_my_decl_names;
 pub(crate) use lvalue::{LvaluePeel, LvalueRoot, decl_target_var_name};
 pub(crate) use placeholder_kind::ArgSupply;
 pub(crate) use placeholders::{

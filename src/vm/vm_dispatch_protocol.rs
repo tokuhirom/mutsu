@@ -129,6 +129,31 @@ pub(crate) struct ProtocolCall<'a> {
 }
 
 impl Interpreter {
+    /// Internal method calls do not necessarily pass through a method-call
+    /// opcode. Run the same Failure protocol before choosing their method.
+    // Cost: one receiver tag probe, plus the protocol step for a Failure.
+    pub(super) fn dispatch_internal_failure_method(
+        &mut self,
+        target: &Value,
+        method_sym: Symbol,
+        args: &[Value],
+    ) -> Result<Option<Value>, RuntimeError> {
+        if !crate::builtins::method_table::failure::is_failure(target) {
+            return Ok(None);
+        }
+        self.dispatch_protocol_steps(
+            ProtocolEntry::Runtime,
+            &ProtocolCall {
+                target,
+                method: method_sym.as_str(),
+                method_sym,
+                args,
+                modifier: None,
+                quoted: false,
+            },
+        )
+    }
+
     /// Run the dispatch protocol steps ([`ProtocolStep`]) for one
     /// method call: `Some(answer)` when a step answered it, `None` when the
     /// call goes on to method lookup.

@@ -1,5 +1,5 @@
 use Test;
-plan 12;
+plan 14;
 
 # `Code.Str` is a method-table row (ADR-12523 slice 6): the routine's name,
 # with the warning Rakudo's `Code.Str` emits. Checked against raku.
@@ -39,3 +39,10 @@ my $renamed = sub { };
 $renamed.set_name("renamed");
 is-deeply str-of($renamed)[0], "renamed", 'Str follows set_name';
 ok str-of(&foo)[0] ~~ Str, 'the answer is a Str';
+
+class NamedMethod { method answer { 42 } }
+my $method = NamedMethod.^lookup('answer');
+is-deeply str-of($method),
+    ('answer', 'Method object coerced to string (please use .gist or .raku to do that)'),
+    'a Method object renders the name stored on its method-table entry';
+is $method(NamedMethod.new), 42, 'the same Method object is callable';

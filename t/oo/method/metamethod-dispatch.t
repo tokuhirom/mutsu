@@ -1,16 +1,10 @@
 use v6;
 use Test;
 
-# User-defined metamethods (`method ^foo(Mu) {...}`) dispatch through a
-# dedicated fallback in `call_method_with_values`
-# (`src/runtime/methods_call_dispatch.rs`, the "generalcalldispatch" site
-# guarded by `method.starts_with('^')`). The VM prepends the type object as
-# a plain leading positional argument (NOT bound as `self`/invocant) before
-# reaching this fallback -- confirmed against `raku`. This file pins that
-# calling convention, since it previously had zero coverage in the local
-# `t/` corpus (see ADR-0019 F6's general-call-dispatch progress notes).
+# The VM passes the receiver as the first positional argument and binds
+# the receiver's HOW to self when it invokes a declared caret method.
 
-plan 6;
+plan 8;
 
 class Base {
     method ^describe(Mu \type) {
@@ -47,5 +41,15 @@ class Counter {
 
 is Counter.^bump, 1, 'metamethod body executes (first call)';
 is Counter.^bump, 2, 'metamethod body executes and retains state (second call)';
+
+class WithHOW {
+    method ^bound-to-how(Mu \type) {
+        self =:= type.HOW;
+    }
+}
+
+ok WithHOW.^bound-to-how, 'an expression receiver binds the HOW as self';
+my $with-how = WithHOW.new;
+ok $with-how.^bound-to-how, 'a variable receiver binds the HOW as self';
 
 done-testing;

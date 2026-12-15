@@ -16,8 +16,47 @@ Individual fallback eliminations are now understood as preliminary steps toward 
   It is a reference through which the Interpreter owns shared registries and execution state, not a tree-walk
   (to be "separated or made explicit" in ④). Marked in code with `// CARRIER:`. Once env/registry ownership moves to the VM in ③, these become mere shared references.
 
-Current state of the visualization: `grep -rn "TODO: compile to bytecode" src/vm/` = 18 markers, `grep -rn "// CARRIER:" src/vm/` = 8 markers.
-(Some markers bundle multiple adjacent sites. The tables below are canonical.)
+Run `scripts/check-slow-path.py` for the static counts and
+`scripts/slow-path-survey.sh --sites` for observed by-name traffic. Some
+markers cover multiple paths. The tables below describe the dispatch families.
+
+## #20195 — Shared dispatch entries
+
+- `whenever` callbacks use the ordinary closure entry. The compiler supplies
+  chunks for the body and phasers at the statement that declares them.
+- Callable subscripts run their compiled chunk or use the shared compile cache
+  for runtime-created routine objects.
+- Chained stores that end at a sequence use the existing sequence element
+  store, including the bounded pull for a gather-backed sequence.
+- Hyper leaf calls and delegated `is Array` operations enter the compiled
+  mutating resolver with their temporary binding intact.
+- Declared caret methods resolve on the receiver's type and bind its HOW to
+  `self`. Class-declarator `compose` calls use compiled method resolution.
+- Built-in instance calls can use owner rows for carried state or the native
+  process-pipe implementation. Declined calls continue through the shared
+  resolver tail. Missing native rows and protocol steps are tracked in
+  [ADR-21132](adr/21132-method-rows-end-state.md).
+- Internal Match and regex-cursor calls can reach the late Match rows and
+  native cursor execution from the compiled resolver. Match interpolation
+  uses the receiver's compiled `Str` dispatch. A grammar method calling a
+  token uses the same cursor subparse and action bookkeeping as by-name
+  dispatch.
+- Method objects use the same name reader as the `Code.name` row. The
+  compiled resolver also accepts a guarded method-object invocation.
+- Runtime code bindings and resolved proto bodies share the VM call entry.
+  The function terminal resolves dynamic names and built-ins. A selected
+  routine uses the common compiled binder, including on-demand compilation
+  when it has no attached plan.
+- Both internal method entries can invoke code and grammar owner rows.
+  Named setting routines use their compiled code objects, and routine aliases
+  whose role composition has changed enter the composition-aware dispatcher.
+  The site survey also counts entries into the by-name mutating dispatcher.
+- CallFrame accessors are rows of the opaque frame shape. A plain user
+  class whose native constructor plan declines can use the shared default
+  constructor directly. Named receivers use the same read-only shape rows
+  as expression receivers when the writeback and shadow checks allow it.
+- Internal Failure calls use the same ordered protocol as method opcodes,
+  and buffer mutations use rows with a named or detached receiver place.
 
 ## §1 — True fallbacks in method dispatch (`call_method_with_values` / `_mut_`)
 

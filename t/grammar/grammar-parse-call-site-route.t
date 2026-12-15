@@ -5,13 +5,15 @@
 # own code. Values are rakudo's.
 use Test;
 
-plan 16;
+plan 18;
 
 grammar G { token TOP { \w+ } }
 is ~G.parse('abc'), 'abc', 'a type object';
 is ~G.new.parse('abc'), 'abc', 'an instance';
 nok G.parse('a b'), 'a failed parse';
 is ~G.subparse('ab cd'), 'ab', 'subparse';
+my $parse = 'parse';
+is ~G."$parse"('abc'), 'abc', 'a runtime method name reaches the grammar row';
 
 class Holder {
     has $.text;
@@ -66,3 +68,4 @@ ok $j ~~ Junction, 'a Junction argument autothreads';
 grammar Wr { token TOP { \w+ } }
 Wr.^find_method('parse').wrap(-> |c { 'wrapped' });
 is Wr.parse('a'), 'wrapped', 'a wrapped parse is called';
+is Wr."$parse"('a'), 'wrapped', 'a runtime method name respects the wrap';
