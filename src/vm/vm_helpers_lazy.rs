@@ -938,30 +938,31 @@ impl Interpreter {
     /// pipe (over a `gather` or a finite source) reifies, or `.List` would
     /// answer its unpulled cache. Which method is which is its role
     /// (`method_table::lazy_role`); the forcing set is the lazy step's reify
-    /// table (`method_table::lazy_pull::reifies`, ADR-13891 §3). On an
+    /// table (`method_table::lazy_pull::reification`, ADR-13891 §3). On an
     /// infinite pipe/sequence the caller throws X::Cannot::Lazy instead.
     /// `skip`, `rotor`, `batch`, `unique`, `repeated`, `squish`, `flat` and
     /// `produce` over an infinite list never get here: `lazy_stream` streams
     /// them first (#9159).
     // Cost: O(n), n = names in the reify table.
-    pub(super) fn lazy_lane_reifies(
+    pub(super) fn lazy_lane_reification(
         list: &crate::value::LazyList,
         target: &Value,
         method: &str,
-    ) -> bool {
+    ) -> Option<crate::builtins::method_table::lazy_pull::ReifyEnv> {
+        let policy = crate::builtins::method_table::lazy_pull::reification(method)?;
         use crate::builtins::method_table::lazy_role::{LazyRole, lazy_role};
         let role = lazy_role(target, method);
-        list.needs_vm_lazy_dispatch()
+        (list.needs_vm_lazy_dispatch()
             // `sink` reifies in the lazy step, which also marks a sunk gather
             // consumed (`reify_lazy_receiver`); this lane's force does not, so
             // it leaves `sink` to the step.
             && role != Some(LazyRole::Sink)
-            && crate::builtins::method_table::lazy_pull::reifies(method)
             && !(role == Some(LazyRole::Join) && crate::builtins::is_join_lazy(target))
             && !(role == Some(LazyRole::Stage) && list.map_grep_appends_stage())
             && !((list.lazy_pipe.is_some() || list.is_infinite_spec())
                 && role == Some(LazyRole::Coercion)
-                && list.coercion_keeps_pipe_lazy())
+                && list.coercion_keeps_pipe_lazy()))
+        .then_some(policy)
     }
 
     /// `.AT-POS($i)` / `.EXISTS-POS($i)` on a plain gather pull only the

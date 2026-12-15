@@ -2,7 +2,7 @@
 //! lazy step (ADR-13891, ADR-21132 D3).
 //!
 //! Most methods on a `LazyList` either have a pull (`lazy_pull`), are reified
-//! whole first (`lazy_pull::reifies`), or go on unchanged. A few of the
+//! whole first (`lazy_pull::reification`), or go on unchanged. A few of the
 //! reifying ones keep the receiver lazy under a condition the receiver
 //! decides, and `sink` reifies through the lazy step only. Those are
 //! registered here by the owner Rakudo declares the method on, and found by

@@ -163,3 +163,10 @@ literal call-site lane, retaining the source Array until consumption. Named
 Hash callbacks continue to use Pairs backed by the original element containers.
 The receiver classification declines proxies, wrapped calls and user
 overrides so ordinary resolution retains their dispatch semantics.
+
+## 7. Environment policy for whole lazy reification
+
+The whole-receiver reification table now carries the existing environment
+policy. Both VM method opcodes and the runtime lazy receiver step read that
+policy from the same table. Lazy VM pipelines continue to retain their
+callback writes regardless of the force policy.

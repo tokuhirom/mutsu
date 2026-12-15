@@ -93,9 +93,16 @@ pub(crate) static PULLS: &[LazyPull] = pulls![
     "Any"."tail" => super::lazy_refusal::tail,
 ];
 
+/// How a whole-receiver force treats writes to the caller's environment.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReifyEnv {
+    Restore,
+    Preserve,
+}
+
 /// The methods that reify a lazy receiver whole before they run, when no
 /// pull answered: the lazy step's step 2 and the VM's forcing lanes
-/// (`lazy_lane_reifies`) read this one table.
+/// (`lazy_lane_reification`) read this one table.
 ///
 /// It is a table, not "every method the reported type has a row for": on an
 /// infinite sequence Rakudo answers `Bool`, `is-lazy` and `lazy` without
@@ -125,73 +132,19 @@ pub(crate) static PULLS: &[LazyPull] = pulls![
 ///   junction held only the reified prefix (#22276). Rakudo never finishes
 ///   one over an infinite sequence; the force throws `X::Cannot::Lazy`.
 // Cost: O(n), n = names in the table.
-pub(crate) fn reifies(method: &str) -> bool {
-    matches!(
-        method,
-        "list"
-            | "Array"
-            | "Numeric"
-            | "Int"
-            | "elems"
-            | "end"
-            | "hyper"
-            | "race"
-            | "first"
-            | "grep"
-            | "map"
-            | "sort"
-            | "reverse"
-            | "join"
-            | "head"
-            | "tail"
-            | "min"
-            | "max"
-            | "minmax"
-            | "sum"
-            | "flat"
-            | "unique"
-            | "repeated"
-            | "squish"
-            | "classify"
-            | "categorize"
-            | "produce"
-            | "skip"
-            | "rotor"
-            | "batch"
-            | "reduce"
-            | "Supply"
-            | "combinations"
-            | "permutations"
-            | "values"
-            | "List"
-            | "Str"
-            | "Stringy"
-            | "gist"
-            | "raku"
-            | "Seq"
-            | "cache"
-            | "pick"
-            | "roll"
-            | "keys"
-            | "kv"
-            | "pairs"
-            | "antipairs"
-            | "sink"
-            | "Set"
-            | "SetHash"
-            | "Bag"
-            | "BagHash"
-            | "Mix"
-            | "MixHash"
-            | "hash"
-            | "Hash"
-            | "Map"
-            | "Slip"
-            | "any"
-            | "all"
-            | "one"
-            | "none"
-    )
+pub(crate) fn reification(method: &str) -> Option<ReifyEnv> {
+    match method {
+        "elems" | "hyper" | "race" => Some(ReifyEnv::Preserve),
+        "list" | "Array" | "Numeric" | "Int" | "end" | "first" | "grep" | "map" | "sort"
+        | "reverse" | "join" | "head" | "tail" | "min" | "max" | "minmax" | "sum" | "flat"
+        | "unique" | "repeated" | "squish" | "classify" | "categorize" | "produce" | "skip"
+        | "rotor" | "batch" | "reduce" | "Supply" | "combinations" | "permutations" | "values"
+        | "List" | "Str" | "Stringy" | "gist" | "raku" | "Seq" | "cache" | "pick" | "roll"
+        | "keys" | "kv" | "pairs" | "antipairs" | "sink" | "Set" | "SetHash" | "Bag"
+        | "BagHash" | "Mix" | "MixHash" | "hash" | "Hash" | "Map" | "Slip" | "any" | "all"
+        | "one" | "none" => Some(ReifyEnv::Restore),
+        _ => None,
+    }
 }
 
 /// The owners a lazy receiver's methods are looked up on: the MRO of the type

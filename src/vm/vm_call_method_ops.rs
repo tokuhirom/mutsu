@@ -1054,7 +1054,7 @@ impl Interpreter {
         }
         let target = if !target.is_lazy_match_value()
             && let ValueView::LazyList(ll) = target.view()
-            && Self::lazy_lane_reifies(&ll, &target, method)
+            && let Some(env_policy) = Self::lazy_lane_reification(&ll, &target, method)
         {
             let saved_env = self.env().clone();
             // `.head(n)` only needs the first `n` elements: pull them lazily so
@@ -1076,7 +1076,9 @@ impl Interpreter {
             // from gather coroutine forcing. A lazy map/grep pipeline runs its
             // callback via `vm_call_on_value` in this Interpreter, so its side effects on
             // enclosing variables are legitimate and must persist.
-            if !matches!(method, "elems" | "hyper" | "race") && ll.lazy_pipe.is_none() {
+            if env_policy == crate::builtins::method_table::lazy_pull::ReifyEnv::Restore
+                && ll.lazy_pipe.is_none()
+            {
                 *self.env_mut() = saved_env;
             }
             let reified = ll.reified_value(items);

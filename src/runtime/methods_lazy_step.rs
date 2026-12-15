@@ -7,7 +7,7 @@
 //! 1. The method has a *pull* on the type the receiver reports
 //!    (`method_table::lazy_pull`): it answers from what it pulls (`AT-POS`,
 //!    `cache`, the placeholders of `gist`/`Str`/`raku`/`join`).
-//! 2. The method needs every element (`method_table::lazy_pull::reifies`): the receiver is
+//! 2. The method needs every element (`method_table::lazy_pull::reification`): the receiver is
 //!    reified and the call re-dispatched on a settled `Seq` of its elements,
 //!    whose rows answer it.
 //! 3. Neither: the call goes on to the later steps unchanged.
@@ -84,19 +84,16 @@ impl Interpreter {
         if role == Some(LazyRole::Sink) && list.in_list_context() {
             return Some(Ok(Value::NIL));
         }
-        if !crate::builtins::method_table::lazy_pull::reifies(method)
-            // A `.map`/`.grep` on a lazy map/grep pipeline, an infinite
-            // sequence/closure spec, OR a gather coroutine appends another lazy
-            // stage (`dispatch_map_method`/`dispatch_grep` via
-            // `is_lazy_pipe_source`); a laziness-preserving coercion returns the
-            // list unchanged. Neither reifies the (possibly infinite) sequence (L2b).
-            || (role == Some(LazyRole::Stage) && list.map_grep_appends_stage())
+        let env_policy = crate::builtins::method_table::lazy_pull::reification(method)?;
+        // A streaming stage or laziness-preserving coercion leaves the
+        // (possibly infinite) receiver unforced.
+        if (role == Some(LazyRole::Stage) && list.map_grep_appends_stage())
             || ((list.lazy_pipe.is_some() || list.is_infinite_spec())
                 && role == Some(LazyRole::Coercion))
         {
             return None;
         }
-        Some(self.reify_lazy_receiver(list, method, args))
+        Some(self.reify_lazy_receiver(list, method, args, env_policy))
     }
 
     /// Step 1 alone: the answer of `method`'s pull on the lazy receiver
@@ -122,6 +119,7 @@ impl Interpreter {
         list: &crate::gc::Gc<crate::value::LazyList>,
         method: &str,
         args: &[Value],
+        env_policy: crate::builtins::method_table::lazy_pull::ReifyEnv,
     ) -> Result<Value, RuntimeError> {
         // A single-pass `.lazy` Seq throws on a second consuming touch
         // (`claim_lazy_seq_touch`'s doc comment, #9789); the table also names
@@ -139,7 +137,7 @@ impl Interpreter {
         if method == "sink" && list.is_from_gather() {
             crate::value::lazylist_consume(list);
         }
-        if !matches!(method, "elems" | "hyper" | "race") {
+        if env_policy == crate::builtins::method_table::lazy_pull::ReifyEnv::Restore {
             self.env = saved_env;
         }
         self.call_method_with_values(Value::seq(items), method, args.to_vec())
