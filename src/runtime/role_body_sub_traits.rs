@@ -186,8 +186,21 @@ impl Interpreter {
     /// Record what a nested `sub`'s BEGIN-time traits left (#22290). Each
     /// compilation of the declaration (a unit run, an `EVAL`) records afresh.
     // Cost: as [`Self::record_role_body_sub_traits`].
+    ///
+    /// A trait that wrapped the routine or rebound its body (NativeCall's
+    /// `is native` binds `$!do`) leaves no record: the chain sits on the
+    /// BEGIN-time copy's own cell, which a fresh routine does not share, so
+    /// each registration runs the traits itself.
     pub(crate) fn record_nested_sub_traits(&mut self, key: (String, String), name: &str) {
         self.registry_mut().role_body_traited_subs.remove(&key);
+        if self
+            .env
+            .get(&format!("&{name}"))
+            .and_then(Self::routine_cell_of)
+            .is_some_and(|cell| cell.has_wrappers())
+        {
+            return;
+        }
         self.record_role_body_sub_traits(key, name);
     }
 

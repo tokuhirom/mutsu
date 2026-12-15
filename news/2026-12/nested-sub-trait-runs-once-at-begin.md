@@ -9,3 +9,5 @@ closes over that frame, with any role the trait mixed in.
 
 A trait that wraps the routine, and a trait on an anonymous `sub`, still run
 at run time.
+So does a trait that rebinds the routine's body, such as NativeCall's
+`is native`: each entry runs it for its own routine.
