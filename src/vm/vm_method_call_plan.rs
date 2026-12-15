@@ -170,8 +170,8 @@ impl MethodFastHints {
     }
 }
 
-pub(super) use super::vm_method_plan_arg_kinds::{type_object_marker, want_ref_marker};
 use super::vm_method_plan_arg_kinds::plan_arg_kind_ok;
+pub(super) use super::vm_method_plan_arg_kinds::{type_object_marker, want_ref_marker};
 
 impl Interpreter {
     /// The plan table entry for `key`: `Some(Some(plan))` to replay,

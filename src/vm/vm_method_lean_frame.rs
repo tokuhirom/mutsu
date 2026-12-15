@@ -29,11 +29,11 @@
 //! checks it before anything is set up; a refusal hands the call to the
 //! general binder untouched.
 
-use super::*;
-use crate::vm::vm_method_frame_plan::LocalInit;
 pub(crate) use super::vm_method_lean_shapes::lean_attributive_named_ok;
 use super::vm_method_lean_shapes::lean_param_ok;
 pub(super) use super::vm_method_lean_shapes::{lean_type_ok, plain_class_name};
+use super::*;
+use crate::vm::vm_method_frame_plan::LocalInit;
 
 /// Whether `def` (compiled as `cc`, declared by `owner`, called on
 /// `receiver`) can run in the lean frame. Reads the method, its code and the
@@ -364,9 +364,9 @@ impl Interpreter {
             // a named argument binds by name.
             let next_positional = args_iter.by_ref().find(|(_, a)| !a.is_string_pair_value());
             if let Some((arg_idx, val)) = next_positional {
-                let val = if pd
-                    .is_some_and(|pd| crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some())
-                {
+                let val = if pd.is_some_and(|pd| {
+                    crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
+                }) {
                     self.light_aggregate_param_value(
                         val.clone(),
                         arg_idx,

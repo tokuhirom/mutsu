@@ -3,9 +3,9 @@
 //! the markers a key carries, and the key itself
 //! ([`Interpreter::plain_lane_arg_keys_into`]).
 
-use super::*;
 #[cfg(doc)]
 use super::vm_method_call_plan::MethodCallPlan;
+use super::*;
 
 /// An argument whose fast-path gate reading is fixed by its type key.
 // Cost: O(1).
