@@ -119,7 +119,11 @@ pub(crate) static PULLS: &[LazyPull] = pulls![
 /// - `hyper` and `race` are pulls (they keep an unbounded sequence lazy,
 ///   marked `HyperSeq`/`RaceSeq`); only a sequence that ends reifies here,
 ///   into the settled `HyperSeq`;
-/// - `item` is not here: it itemizes the receiver as it is (its pull).
+/// - `item` is not here: it itemizes the receiver as it is (its pull);
+/// - the junction constructors (`any`, `all`, `one`, `none`) read every
+///   element: a finite `.keys`/`.map` over a gather is forced first, or the
+///   junction held only the reified prefix (#22276). Rakudo never finishes
+///   one over an infinite sequence; the force throws `X::Cannot::Lazy`.
 // Cost: O(n), n = names in the table.
 pub(crate) fn reifies(method: &str) -> bool {
     matches!(
@@ -183,6 +187,10 @@ pub(crate) fn reifies(method: &str) -> bool {
             | "Hash"
             | "Map"
             | "Slip"
+            | "any"
+            | "all"
+            | "one"
+            | "none"
     )
 }
 
