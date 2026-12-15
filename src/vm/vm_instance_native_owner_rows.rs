@@ -3,9 +3,34 @@
 use super::*;
 
 impl Interpreter {
+    /// Reach a grammar token from the compiled method tail after an ordinary
+    /// method declined. A custom lookup must see the original call.
+    // Cost: receiver and method guards, plus token resolution and the parse.
+    pub(super) fn try_internal_grammar_token(
+        &mut self,
+        target: &Value,
+        method: Symbol,
+        args: &[Value],
+    ) -> Result<Option<Value>, RuntimeError> {
+        let Some(class_name) = target
+            .match_lazy_class_sym()
+            .or_else(|| target.plain_instance_class())
+        else {
+            return Ok(None);
+        };
+        if crate::runtime::find_method_intercept::any_user_find_method()
+            || self.has_any_wrap_chains()
+            || args.iter().any(Value::is_junction_value)
+            || self.has_user_method_of(class_name, method)
+        {
+            return Ok(None);
+        }
+        self.call_grammar_token_as_method(target, method, args)
+    }
+
     /// A code object carries its state independently of the receiver binding.
     /// Both internal method entries can use its owner rows.
-    // Cost: O(a), a = arguments, plus routine receiver preparation and the row.
+    // Cost: O(1) to check the receiver, O(a) to check a arguments, plus the row.
     pub(super) fn try_internal_code_row(
         &mut self,
         target: &Value,
@@ -28,8 +53,12 @@ impl Interpreter {
             ValueView::WeakSub(_) | ValueView::Regex(_) | ValueView::RegexWithAdverbs(..) => target,
             ValueView::Instance { class_name, .. }
                 if method == crate::sym!("signature")
-                    || crate::sym_in!(class_name, "Method" | "Submethod") =>
+                    || (crate::sym_in!(class_name, "Method" | "Submethod")
+                        && crate::sym_in!(method, "name" | "Str")) =>
             {
+                // Other Method metadata can come from the instance's stored
+                // accessors before Code's inherited rows (for example, of and
+                // package).
                 target
             }
             _ => return None,

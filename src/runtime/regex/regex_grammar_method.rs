@@ -9,6 +9,64 @@
 use super::super::*;
 
 impl Interpreter {
+    /// Invoke a token or rule as a method on a grammar instance. A live
+    /// cursor supplies its subject and position. A fresh instance starts on
+    /// an empty subject.
+    // Cost: O(a + s), a = arguments, s = bytes of the cursor's subject,
+    // plus token resolution and the subparse.
+    pub(crate) fn call_grammar_token_as_method(
+        &mut self,
+        target: &Value,
+        method: Symbol,
+        args: &[Value],
+    ) -> Result<Option<Value>, RuntimeError> {
+        let Some(class_name) = target
+            .match_lazy_class_sym()
+            .or_else(|| target.plain_instance_class())
+        else {
+            return Ok(None);
+        };
+        let qualified = crate::qualified::qualified(class_name, method);
+        if self
+            .resolve_token_defs(qualified.as_str())
+            .is_none_or(|defs| defs.is_empty())
+        {
+            return Ok(None);
+        }
+        let cursor_position = Self::cursor_call_position(target)
+            .or_else(|| Self::subrule_invocant_position(target));
+        let subject = match &cursor_position {
+            Some((orig, _, _)) => Value::str(orig.clone()),
+            None => Value::str_from(""),
+        };
+        let mut call_args = vec![subject, Value::pair("rule".into(), Value::str_from(method.as_str()))];
+        if !args.is_empty() {
+            call_args.push(Value::pair("args".into(), Value::array(args.to_vec())));
+        }
+        let result = match cursor_position {
+            Some((_, pos, anchored)) => self.dispatch_package_parse_at_cp(
+                class_name.as_str(),
+                crate::runtime::GrammarParse::Subparse,
+                &call_args,
+                pos,
+                anchored,
+            )?,
+            None => self.dispatch_package_parse(
+                class_name.as_str(),
+                crate::runtime::GrammarParse::Subparse,
+                &call_args,
+            )?,
+        };
+        // A method-shaped start rule returning this cursor fires the token's
+        // action under the token name.
+        if let (Some(from), Some(to)) = (result.match_from(), result.match_to())
+            && let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to))
+        {
+            super::regex_token_method::record_token_delegate(method.as_str(), from, to);
+        }
+        Ok(Some(result))
+    }
+
     /// Capture the Match returned by a plain grammar method. A method
     /// delegating to its own rule still files the rule's captures so its
     /// action fires under the delegated rule name (#17179).

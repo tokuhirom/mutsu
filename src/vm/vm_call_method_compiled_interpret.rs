@@ -753,6 +753,19 @@ impl Interpreter {
         {
             return result;
         }
+        // Mu.Stringy forwards to Str, including a grammar's ordinary Str
+        // override. The Match receiver can stay on the compiled method entry.
+        if !lever_a_blocked
+            && method_sym == crate::symbol::wk::stringy_method()
+            && args.is_empty()
+            && target.is_match_instance()
+        {
+            return self.try_compiled_method_or_interpret_sym(
+                target,
+                crate::symbol::wk::str_method(),
+                args,
+            );
+        }
         if !lever_a_blocked
             && target.is_match_instance()
             && let Some(result) =
@@ -794,6 +807,11 @@ impl Interpreter {
             && let Some(result) = self.try_internal_shape_row(&target, method_sym, &args)
         {
             return result;
+        }
+        if !lever_a_blocked
+            && let Some(result) = self.try_internal_grammar_token(&target, method_sym, &args)?
+        {
+            return Ok(result);
         }
         // TODO: compile to bytecode — unresolved native methods (ledger §1).
         // User-defined Instance methods now always run as bytecode (compiled at

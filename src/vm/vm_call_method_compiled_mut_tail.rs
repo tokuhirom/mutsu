@@ -182,6 +182,14 @@ impl Interpreter {
             return result;
         }
         if !accessor_wins
+            && target.instance_is_exception_by_name()
+            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.native_lever_a_user_override_sym(&target, method_sym)
+            && let Some(result) = self.exception_rows_by_owner(&target, method, &args)
+        {
+            return self.settle_native_warning(result);
+        }
+        if !accessor_wins
             && crate::builtins::method_table::owner_declares_sym(crate::sym!("Grammar"), method_sym)
             && !self.native_lever_a_user_override_sym(&target, method_sym)
             && let Some(result) = self.grammar_row(&target, method_sym, &args)
@@ -201,6 +209,11 @@ impl Interpreter {
             {
                 return result;
             }
+        }
+        if !accessor_wins
+            && let Some(result) = self.try_internal_grammar_token(&target, method_sym, &args)?
+        {
+            return Ok(result);
         }
         // Full method dispatch runs on the frame's env as it is, scoped or not:
         // a closure built from it captures up to its frame root

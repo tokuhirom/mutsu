@@ -1979,70 +1979,8 @@ impl Interpreter {
                     }
                     return self.dispatch_classhow_method(method, how_args);
                 }
-                // A grammar token/rule called as an instance method
-                // (`G.new.tok`, URI's `IETF::RFC_Grammar::URI.new()
-                // .TOP-non-empty`): rakudo runs the token against an
-                // empty-string cursor and returns the resulting Match cursor —
-                // falsy when the token cannot match the empty string. Run
-                // `subparse("", rule => method)`; a failed subparse yields a
-                // falsy value that smartmatches False like a failed cursor.
-                //
-                // When `target` is ITSELF a live cursor bound to a real parse
-                // in progress — a grammar's own `method TOP` delegating to
-                // `self.some-rule` (issue #8752) — restarting on `""` would
-                // throw away the actual text and position. Continue from the
-                // cursor's own `orig`/position instead.
-                //
-                // The arguments of a rule with a signature (`token t($kw)`,
-                // `self."$name"($kw)`) travel as the start rule's `:args`.
-                if let ValueView::Instance { class_name, .. } = target.view() {
-                    let cn = class_name.resolve();
-                    let qualified = crate::qualified::qualified_text(&cn, method)
-                        .as_str()
-                        .to_string();
-                    if self
-                        .resolve_token_defs(&qualified)
-                        .map(|d| !d.is_empty())
-                        .unwrap_or(false)
-                    {
-                        let cursor_position = Interpreter::cursor_call_position(&target)
-                            .or_else(|| Interpreter::subrule_invocant_position(&target));
-                        let mut call_args = match &cursor_position {
-                            Some((orig, _, _)) => vec![Value::str(orig.clone())],
-                            None => vec![Value::str_from("")],
-                        };
-                        call_args.push(Value::pair(
-                            "rule".to_string(),
-                            Value::str(method.to_string()),
-                        ));
-                        if !args.is_empty() {
-                            call_args.push(Value::pair(
-                                "args".to_string(),
-                                Value::array(args.to_vec()),
-                            ));
-                        }
-                        let result = match cursor_position {
-                            Some((_, pos, anchored)) => self.dispatch_package_parse_at_cp(
-                                &cn,
-                                super::GrammarParse::Subparse,
-                                &call_args,
-                                pos,
-                                anchored,
-                            )?,
-                            None => self.dispatch_package_parse(&cn, super::GrammarParse::Subparse, &call_args)?,
-                        };
-                        // Remember which rule produced this Match, so a
-                        // method-shaped start rule that returns it fires that
-                        // rule's action (`method TOP { self.rule }`).
-                        if let (Some(from), Some(to)) = (result.match_from(), result.match_to())
-                            && let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to))
-                        {
-                            crate::runtime::regex::regex_token_method::record_token_delegate(
-                                method, from, to,
-                            );
-                        }
-                        return Ok(result);
-                    }
+                if let Some(result) = self.call_grammar_token_as_method(&target, Symbol::intern(method), &args)? {
+                    return Ok(result);
                 }
                 // ADR-0019 E1b: authoritative TypeId classifier owner (was
                 // `value_type_name`) in the fallback arm — see

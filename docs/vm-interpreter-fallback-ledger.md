@@ -37,7 +37,10 @@ markers cover multiple paths. The tables below describe the dispatch families.
   resolver tail. Missing native rows and protocol steps are tracked in
   [ADR-21132](adr/21132-method-rows-end-state.md).
 - Internal Match and regex-cursor calls can reach the late Match rows and
-  native cursor execution from the compiled resolver.
+  native cursor execution from the compiled resolver. Match interpolation
+  uses the receiver's compiled `Str` dispatch. A grammar method calling a
+  token uses the same cursor subparse and action bookkeeping as by-name
+  dispatch.
 - Method objects use the same name reader as the `Code.name` row. The
   compiled resolver also accepts a guarded method-object invocation.
 - Runtime code bindings and resolved proto bodies share the VM call entry.
