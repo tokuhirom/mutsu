@@ -2563,8 +2563,8 @@ impl Interpreter {
         let has_defaults = self.attr_default_classes(owner_class, receiver_class_name);
         if let Some(cell) = &attrs_cell {
             self.register_method_attr_var_defaults(
-                owner_class,
-                receiver_class_name,
+                owner_sym,
+                Symbol::intern(receiver_class_name),
                 has_defaults,
                 cell,
             );

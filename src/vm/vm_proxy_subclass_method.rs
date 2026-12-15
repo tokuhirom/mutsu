@@ -78,6 +78,6 @@ impl Interpreter {
         // `self` is the Proxy as a container: reading it FETCHes, its `.VAR`
         // is the Proxy object again (#17459).
         let invocant = target.proxy_container_of_var_object();
-        self.try_dispatch_compiled_method_direct_as(class_sym, &invocant, method, args)
+        self.try_dispatch_compiled_method_direct_as_sym(class_sym, &invocant, method_sym, args)
     }
 }

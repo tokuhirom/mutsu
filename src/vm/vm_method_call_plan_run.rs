@@ -215,12 +215,7 @@ impl Interpreter {
             // The fast binder's attribute-default registration, for the
             // frames below (`vm_method_attr_defaults`).
             if let Some(cell) = attrs_cell {
-                self.register_method_attr_var_defaults(
-                    owner.as_str(),
-                    class_sym.as_str(),
-                    plan.attr_defaults,
-                    cell,
-                );
+                self.register_method_attr_var_defaults(owner, class_sym, plan.attr_defaults, cell);
             }
             let call = super::vm_method_lean_frame::LeanMethodCall {
                 receiver_class: class_sym,

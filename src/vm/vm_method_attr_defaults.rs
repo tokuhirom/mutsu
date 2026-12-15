@@ -27,16 +27,17 @@ impl Interpreter {
     // otherwise O(n), n = attributes of the instance.
     pub(super) fn register_method_attr_var_defaults(
         &mut self,
-        owner_class: &str,
-        receiver_class: &str,
+        owner_sym: Symbol,
+        receiver_sym: Symbol,
         has_defaults: (bool, bool),
         attrs: &crate::value::InstanceAttrs,
     ) {
         if !(has_defaults.0 || has_defaults.1)
-            || self.attr_var_defaults_are_current(owner_class, receiver_class)
+            || self.attr_var_defaults_are_current(owner_sym, receiver_sym)
         {
             return;
         }
+        let (owner_class, receiver_class) = (owner_sym.as_str(), receiver_sym.as_str());
         let attr_names: Vec<&'static str> = attrs
             .as_map()
             .keys()
@@ -50,6 +51,6 @@ impl Interpreter {
                 self.set_attr_var_defaults(attr_name, def);
             }
         }
-        self.note_attr_var_defaults_current(owner_class, receiver_class);
+        self.note_attr_var_defaults_current(owner_sym, receiver_sym);
     }
 }
