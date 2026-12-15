@@ -42,3 +42,33 @@ The workflow may shard by distribution-name prefix and should expose a manual sc
 - The exact REA index format and download locations must be validated against live and archived snapshots before implementation.
 - The existing `ecosystem_common.Index` currently represents the merged index; implementation needs an explicit source-membership view so it can select REA-only names without changing existing fez sweep behavior.
 - Issue #20334 describes `provides`-only module resolution blind spots. This sweep shares that limitation until the harness's identical `-I` view is expanded from `META6.provides` on both interpreter sides; REA-only selection does not itself fix that measurement defect.
+
+## Amendment, 2026-12-15: nightly, kept on `rea-data`, shown on the site
+
+The maintainer decided (2026-12-15) that the REA-only sweep should run as
+often as it takes to catch regressions, and that its results belong on the
+site. The REA-only pass rate is above 96%, so the value of the dataset has
+moved from exploring coverage to noticing which merge broke a distribution
+that used to pass; with two runs a week and artifacts as the only record, that
+was hard to tell. This changes three parts of the decision above:
+
+- **Cadence.** Once a day at 14:23 UTC (23:23 JST) instead of Monday and
+  Thursday. Not twice a day like the fez sweep: hosted-runner concurrency is
+  shared with PR CI, and the nominal time keeps the run clear of the fez
+  sweeps (06:20 and 18:20 UTC), the stress run and the nightly.
+- **Storage.** A complete run on `main` (every REA-only target, sweep job
+  green) is committed to its own orphan branch, `rea-data`, by a separate
+  `publish` job; the sweep job keeps no write token. Not `ecosystem-data`:
+  the fez sweep's `collect` job refuses to rebase a rejected push by design,
+  so a second writer on that branch could cost it a landing. The branch holds
+  the latest run's records under `rea/dists/` (replaced wholesale),
+  `rea/summary.json` and `rea/history.tsv`, written by
+  `scripts/rea-rollup.py`. The records keep their `rea-only-v1` dataset
+  marker. A prefix/only dispatch measures a subset and publishes nothing.
+- **Site.** `site/ecosystem.html` shows the REA-only figures in their own
+  section, below and separate from the fez KPI, with the regressions (not
+  green now, green in an earlier published run, with the date and mutsu
+  commit of the last green run) and the list of distributions that do not
+  pass. The fez KPI, its history and the canonical ledger are unchanged: the
+  REA-only figures are still a companion dataset and are never added into
+  them.

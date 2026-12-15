@@ -113,9 +113,20 @@ jobs:
         # that disagrees with the ledger's own summary.json, and publishing
         # zeros (or a wrong figure) would be worse than keeping the previous
         # deploy live until that is fixed.
+        #
+        # The REA-only companion dataset (ADR-20342, 2026-12-15 amendment) is
+        # read from its own `rea-data` branch and shown in its own section of
+        # the same page. Best-effort as well: no branch yet means no section.
         run: |
+          rea=()
+          if git fetch -q --depth 1 origin rea-data 2>/dev/null \
+             && git show FETCH_HEAD:rea/summary.json > /tmp/rea-summary.json 2>/dev/null; then
+            rea=(--rea /tmp/rea-summary.json)
+          else
+            echo "no REA-only summary on rea-data yet; the page shows no REA section"
+          fi
           if scripts/ecosystem-ledger.sh pull; then
-            python3 scripts/gen-ecosystem-manifest.py
+            python3 scripts/gen-ecosystem-manifest.py "${rea[@]}"
           else
             echo "no ecosystem ledger to fetch; publishing the page as not measured yet"
             echo '{"distributions":[],"counts":{"green":0,"graded":0},"dist_parity":0,"file_parity":0,"measured":{}}' \

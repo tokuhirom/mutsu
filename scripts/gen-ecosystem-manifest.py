@@ -18,6 +18,7 @@ reason to be worth reading. Anyone who wants the detail reads the record.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -103,7 +104,30 @@ def check_against_summary(numbers: dict) -> None:
                  + ", ".join(f"{k}={v}" for k, v in diff.items()))
 
 
+# What the page shows of the REA-only companion dataset (scripts/rea-rollup.py's
+# summary.json on the `rea-data` branch). The per-distribution `statuses` and
+# `last_green` maps are bookkeeping for the next rollup, not for readers.
+REA_KEYS = ("generated_at", "run_url", "measured", "distributions", "by_status",
+            "dist_parity", "file_parity", "graded", "green", "failing",
+            "regressions", "fixed")
+
+
+def load_rea(path: str | None) -> dict | None:
+    """The REA-only sweep's summary, projected for the page, or None."""
+    if not path or not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as fh:
+        summary = json.load(fh)
+    if summary.get("dataset") != "rea-only-v1":
+        sys.exit(f"{path} is not an REA-only summary (dataset={summary.get('dataset')!r})")
+    return {k: summary.get(k) for k in REA_KEYS}
+
+
 def main() -> int:
+    ap = argparse.ArgumentParser(description="Generate site/content/ecosystem.json")
+    ap.add_argument("--rea", help="the REA-only sweep's rea/summary.json (optional; "
+                                  "pages.yml reads it from the rea-data branch)")
+    args = ap.parse_args()
     if not os.path.isdir(DISTS_DIR):
         sys.exit(f"no records at {DISTS_DIR} — run scripts/ecosystem-ledger.sh pull first")
 
@@ -183,6 +207,9 @@ def main() -> int:
         "file_parity": numbers["file_parity"],
         "distributions": rows,
     }
+    rea = load_rea(args.rea)
+    if rea is not None:
+        manifest["rea"] = rea
     os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
     with open(OUT_PATH, "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=1, sort_keys=True, ensure_ascii=False)
