@@ -1162,10 +1162,17 @@ impl Interpreter {
                 // attribute is excluded here.
                 if Self::is_cursor_state_attribute(method)
                     && !class_attrs.iter().any(|attr| attr.name == method)
-                    && let Some(val) = attributes.as_map().get(method)
+                    // `target` is the subject as a Str, the same text as
+                    // `orig` here; a cursor only stores `orig`.
+                    && let Some(val) = {
+                        let map = attributes.as_map();
+                        map.get(method)
+                            .or_else(|| if method == "target" { map.get("orig") } else { None })
+                            .cloned()
+                    }
                     && self.mro_readonly(&cn).iter().any(|c| c == "Grammar")
                 {
-                    return Ok(val.clone());
+                    return Ok(val);
                 }
                 // For a *user-declared* class the collected public-attribute list is
                 // authoritative: a `.name` accessor resolves ONLY for a declared

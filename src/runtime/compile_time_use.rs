@@ -609,11 +609,16 @@ impl Interpreter {
     }
 
     /// Whether the bare package name `head` names a package that exists
-    /// outside any module: one of CORE's exception namespaces (`X`, `CX`) or a
-    /// global type.
-    // Cost: O(1) expected: one registry probe.
+    /// outside any module: one of CORE's exception namespaces (`X`, `CX`), a
+    /// global type, or a global package stub. The stub counts because rakudo
+    /// installs into whatever the first segment resolves to: in `unit module
+    /// GraphQL::Types`, `class GraphQL::Enum` goes into the `GraphQL` stub the
+    /// module's own name created, and the importer writes `GraphQL::Enum`.
+    // Cost: O(1) expected: two registry probes.
     fn names_outer_package(&self, head: &str) -> bool {
-        matches!(head, "X" | "CX") || self.has_type_direct(head)
+        matches!(head, "X" | "CX")
+            || self.has_type_direct(head)
+            || self.registry().package_kinds.contains_key(head)
     }
 
     /// Whether a `use` importing `import_tags` (`None`: every tag) imports an

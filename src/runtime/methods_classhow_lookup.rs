@@ -251,6 +251,25 @@ impl Interpreter {
                         augment_epoch: 0,
                     }]
                 } else {
+                    // An ancestor's public attribute accessor (`has $.name` on
+                    // a parent) is found at its declaring level, as rakudo's
+                    // MRO walk finds the generated method there.
+                    // The receiver's own accessor is built after this walk.
+                    if registry.classes.get(owner_str).is_some_and(|def| {
+                        def.attributes
+                            .iter()
+                            .any(|attr| attr.is_public && attr.name == method_name)
+                    }) {
+                        drop(registry);
+                        if level == 0 {
+                            break;
+                        }
+                        return self.classhow_lookup_impl(
+                            &Value::package(*owner_sym),
+                            method_name,
+                            include_ancestor_submethods,
+                        );
+                    }
                     continue;
                 }
             };
