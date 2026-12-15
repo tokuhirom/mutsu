@@ -4476,8 +4476,15 @@ impl Compiler {
                     let lexical_scope = self.push_dynamic_scope_lexical();
                     self.hoist_sub_decls(body, true);
                     self.hoist_type_decl_shells(body);
-                    for s in body {
-                        self.compile_stmt_discarding_value(s);
+                    // A body `CATCH`/`CONTROL` handles the body's own
+                    // exceptions, as a block's does (#22352).
+                    if Self::has_catch_or_control(body) {
+                        self.compile_implicit_try_sunk(body);
+                        self.code.emit(OpCode::Pop);
+                    } else {
+                        for s in body {
+                            self.compile_stmt_discarding_value(s);
+                        }
                     }
                     self.pop_dynamic_scope_lexical(lexical_scope);
                     let (_, decls) = self.block_decl_tracker.pop().unwrap_or_default();
