@@ -270,8 +270,10 @@ impl Interpreter {
                 // `require "Foo.rakumod"` runs the file with the package set to
                 // `Foo` before `class Foo` is declared; only a class that is
                 // already registered (we are inside its body) makes a same-named
-                // declaration a nested `Foo::Foo`.
-                || (resolved_name == current_package && !self.has_class(current_package))
+                // declaration a nested `Foo::Foo`, as does a declared
+                // `module`/`package` of that name (`module Dn { class Dn {} }`
+                // declares `Dn::Dn`, #22311).
+                || (resolved_name == current_package && !self.is_known_package(current_package))
             {
                 resolved_name.clone()
             } else {
@@ -1642,7 +1644,9 @@ impl Interpreter {
             let qualified_name = if let Some(stripped) = name_str.strip_prefix("GLOBAL::") {
                 stripped.to_string()
             } else if current_package_sym == crate::symbol::wk::global_package()
-                || name_str == current_package
+                // A same-named declared package around it makes the role a
+                // nested `R::R`, as for a class (#22311).
+                || (name_str == current_package && !self.is_known_package(&current_package))
                 || *name_is_prequalified
             {
                 name_str.clone()
