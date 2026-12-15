@@ -533,7 +533,6 @@ impl Interpreter {
             role_context,
             ..
         } = call;
-        self.pending_skip_constraint_recheck = false;
         let _mark_context_guard = crate::vm::vm_call_state_guard::MarkContextGuard::new(self);
 
         // The slim record (ADR-18393 D1). No env overlay: the body reads and

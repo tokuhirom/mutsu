@@ -275,8 +275,6 @@ impl Interpreter {
             slot_body: _,
             attr_slots,
         } = call;
-        // A non-multi winner: nothing to skip (see the general binder).
-        self.pending_skip_constraint_recheck = false;
         let owner_class: &str = owner_sym.as_str();
         let (role_attrs_cell, inner_attrs_cell) =
             Self::method_attr_cells_for(&base, owner_class, false);

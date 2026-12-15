@@ -1681,7 +1681,9 @@ impl Interpreter {
             // A candidate whose match runs a predicate joined the frame
             // unmatched: match it now, against the arguments it is called
             // with, and defer past it when it does not bind (#20076).
-            if self.deferral_match_runs_predicate(&method_def)
+            // A match made here lets the candidate's bind trust it.
+            let deferral_matched = self.deferral_match_runs_predicate(&method_def);
+            if deferral_matched
                 && !self.deferred_method_candidate_binds(
                     &receiver_class,
                     &method_def,
@@ -1746,6 +1748,7 @@ impl Interpreter {
                                 call_args,
                                 Some(invocant.clone()),
                                 fns_ref,
+                                deferral_matched,
                             ),
                         }
                         .map(|(result, reconciled)| {
@@ -1800,6 +1803,7 @@ impl Interpreter {
                             call_args,
                             Some(invocant.clone()),
                             fns_ref,
+                            deferral_matched,
                         )
                         .map(|(result, _)| (result, None))
                     } else {
@@ -1980,7 +1984,7 @@ impl Interpreter {
                 // subset predicates against `call_args`: the bind trusts that
                 // verdict, as a resolved winner's does, so a `where` runs once
                 // per deferral, as in rakudo (#20064).
-                self.pending_skip_constraint_recheck = next_def
+                let trusted = next_def
                     .param_defs
                     .iter()
                     .any(|pd| self.param_runs_constraint_predicate(pd));
@@ -1990,7 +1994,7 @@ impl Interpreter {
                     fns,
                     next_def.package,
                     next_def.name,
-                    &crate::runtime::call_site::CallSite::none(),
+                    &crate::runtime::call_site::CallSite::none().trusting_constraints(trusted),
                 )
             };
             if have_rw_source {

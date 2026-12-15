@@ -270,6 +270,7 @@ impl Interpreter {
                             reads: Some((true, cf.code.reads_args_hash)),
                             is_block: false,
                             caller_topic_readonly,
+                            skip_constraint_recheck: site.skip_constraint_recheck,
                         },
                         &cf.param_name_syms,
                         &[]
