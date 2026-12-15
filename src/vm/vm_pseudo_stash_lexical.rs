@@ -49,6 +49,13 @@ impl Interpreter {
                 && let Some(routine) = name.strip_prefix('&')
             {
                 // A routine the frame declares (`Compiler::scope_routine_decls`).
+                // Reading it is a lookup of its name, as a `&name` read is
+                // (ADR-21203): a warm load defers its registration (#22191).
+                self.materialize_pending_base(
+                    crate::runtime::function_table_pending::pending_base_of(Symbol::intern(
+                        routine,
+                    )),
+                );
                 self.resolve_code_var(routine)
             } else if depth == 0 {
                 if slot >= 0 {
