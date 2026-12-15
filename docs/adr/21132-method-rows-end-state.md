@@ -178,3 +178,7 @@ method rows. The composed `Iterable` rows use the source's iterator and
 forward those arguments to the same List handlers. Lazy sources keep
 their existing lazy-pull handlers. The VM opcodes no longer select a
 configured call by name before checking that the receiver has the method.
+
+Direct `.AT-KEY` calls on deferred hash entries extend the pending path in
+receiver classification (D5). Its call site still runs after key coercion
+and still declines modified calls.
