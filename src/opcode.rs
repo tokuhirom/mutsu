@@ -6305,7 +6305,8 @@ fn class_own_attribute_names(body: &[Stmt]) -> Vec<Symbol> {
 
 /// Names a class (or role) body `my`/`state`-declares at its own top level (ADR-0019
 /// D6-1), mirroring `persist_class_body_statics`'s `declared_statics` scan:
-/// a top-level `Stmt::VarDecl` that is neither `our` nor `dynamic`. A bound
+/// a top-level `Stmt::VarDecl` that is neither `our` nor `dynamic`, plus every
+/// sigil-less `constant` under its term key (`\kk`), `our` or not. A bound
 /// `@`/`%` declaration (`my %h := ...`) is wrapped in a parser
 /// `SyntheticBlock`, which is not a scope: its declaration is the body's own,
 /// so the synthetic blocks are opened (a missed one left the name out of the
@@ -6317,6 +6318,18 @@ fn class_declared_static_names(body: &[Stmt]) -> Vec<Symbol> {
     crate::ast::scope_statements(body)
         .into_iter()
         .filter_map(|stmt| match stmt {
+            // A sigil-less `constant` (`our`-scoped by default) is a lexical
+            // term of the body too, stored under its term key. Without it, a
+            // second class body's `constant kk` found the first one's leaked
+            // `\kk` in the enclosing package block's env, wrote through it,
+            // and was never persisted as its own static: every class's
+            // methods then read the last body's value (#21956).
+            Stmt::VarDecl {
+                name,
+                is_dynamic: false,
+                constant: Some(crate::ast::ConstantSigil::Term),
+                ..
+            } => Some(crate::term_names::term_key_sym(Symbol::intern(name))),
             Stmt::VarDecl {
                 name,
                 is_our: false,
