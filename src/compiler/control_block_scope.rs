@@ -90,9 +90,20 @@ impl Compiler {
                     && !name.contains("::")
                     && let Some(&slot) = self.local_map.get(name.as_str())
                     && !constant.is_some()
+                    // A name an enclosing, still-active scope declared maps to
+                    // THAT scope's slot: the block's own `my` gets a fresh one
+                    // when it is compiled (`declare_local`), so resetting this
+                    // slot would clobber the outer variable, or die storing
+                    // through its readonly binding (`my $a := 1; { sub f {};
+                    // my $a = 5 }`).
+                    && !(shadow_slots_active()
+                        && self.local_scopes.iter().any(|f| f.contains_key(name.as_str())))
                 {
+                    // A fresh binding replaces the slot: a container a
+                    // sibling scope's same-named binding left there (`my $c
+                    // := "lit"` in an earlier block) is not written through.
                     self.code.emit(OpCode::LoadNil);
-                    self.code.emit(OpCode::SetLocal(slot));
+                    self.code.emit(OpCode::SetLocalRaw(slot));
                 }
             }
         }

@@ -94,7 +94,13 @@ pub(super) unsafe fn release_nested(kind: Kind, bits: u64) {
     };
     if depth >= MAX_NESTED_RELEASES {
         // SAFETY: forwarded from the caller.
-        unsafe { park(bits) };
+        if !unsafe { park(bits) } {
+            // The work list is gone (thread teardown): release directly, as
+            // when the locals are gone. Dropping the word instead would come
+            // back here at the same depth and park it again, forever.
+            // SAFETY: `park` handed the word's ownership back.
+            unsafe { release_unguarded(kind, bits) };
+        }
         return;
     }
     let _ = DEPTH.try_with(|d| d.set(depth + 1));
@@ -121,22 +127,28 @@ unsafe fn release_unguarded(kind: Kind, bits: u64) {
 /// Park `bits` on the work list: [`MAX_NESTED_RELEASES`] releases are already
 /// in progress on this thread.
 ///
+/// Whether it was parked: `false` when the work list is already torn down
+/// (thread teardown), and the caller keeps the word's ownership.
+///
 /// # Safety
-/// As for [`release_nested`]: the parked word takes over `bits`' ownership.
+/// As for [`release_nested`]: once parked, the word takes over `bits`'
+/// ownership.
 // Cost: O(1) amortized (a work-list push).
 #[cold]
 #[inline(never)]
-unsafe fn park(bits: u64) {
-    // SAFETY: the caller hands over this word's ownership; the parked
-    // `NanBox` now owns it and releases it when the work list drops it.
-    let word = NanBox(unsafe { std::num::NonZeroU64::new_unchecked(bits) });
-    // If the work list is already torn down the closure is dropped
-    // uncalled, which drops (releases) `word` there: never a leak or a
-    // double release.
-    let parked = DEFERRED.try_with(|q| q.borrow_mut().push(word)).is_ok();
+unsafe fn park(bits: u64) -> bool {
+    let parked = DEFERRED
+        .try_with(|q| {
+            // SAFETY: the caller hands over this word's ownership; the parked
+            // `NanBox` now owns it and releases it when the work list drops it.
+            let word = NanBox(unsafe { std::num::NonZeroU64::new_unchecked(bits) });
+            q.borrow_mut().push(word);
+        })
+        .is_ok();
     if parked {
         let _ = PARKED.try_with(|n| n.set(n.get() + 1));
     }
+    parked
 }
 
 /// Release every parked word, each from depth 1 so the drain itself never

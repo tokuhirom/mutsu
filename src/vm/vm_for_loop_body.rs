@@ -1011,6 +1011,22 @@ impl Interpreter {
                 // from the per-iteration `item` before it's ever bound.
                 // (todo/tickets/for-loop-multi-param-types-unenforced.md)
                 let mut item = item;
+                // An `@` parameter binds as a signature's `@` does: the
+                // itemization of an element the loop yields belongs to the
+                // source, not to the binding, and a Seq binds through
+                // `PositionalBindFailover` (`.cache`), so `for @it` in the
+                // body iterates its elements, not the Seq as one item.
+                if param_name.as_deref().is_some_and(|name| name.starts_with('@'))
+                    && !spec.is_rw
+                {
+                    let deref = item.deref_container();
+                    let bare = deref.descalarize();
+                    if let ValueView::Seq(body) = bare.view() {
+                        let body = std::sync::Arc::clone(&body);
+                        body.mark_cache_requested();
+                        item = Value::seq_list_view(&body);
+                    }
+                }
                 if let Some(ref name) = param_name {
                     // A coercion type (`-> Int() $o`) coerces the item as a
                     // signature parameter does, rather than only checking it.

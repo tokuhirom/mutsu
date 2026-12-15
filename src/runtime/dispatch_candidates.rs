@@ -885,6 +885,18 @@ impl Interpreter {
     }
 
     pub(crate) fn type_hierarchy_distance(&self, constraint: &str, value: &Value) -> usize {
+        // A variable keeps holding the plain Array/Hash node `does` composed
+        // roles onto (ADR-20967 §3.2): it ranks as the node's composed view,
+        // as its type check does (`type_matching`).
+        if let Some(view) = Self::aggregate_current_view(value) {
+            return self.type_hierarchy_distance_of_view(constraint, &view);
+        }
+        self.type_hierarchy_distance_of_view(constraint, value)
+    }
+
+    /// [`Self::type_hierarchy_distance`] of `value` as it stands: a view of a
+    /// composed node ranks by its layers, then by the plain node it wraps.
+    fn type_hierarchy_distance_of_view(&self, constraint: &str, value: &Value) -> usize {
         let value_type = super::value_type_name(value);
         // Strip :D/:U smiley
         let base = if constraint.ends_with(":D") || constraint.ends_with(":U") {
@@ -1040,7 +1052,7 @@ impl Interpreter {
                 return 1;
             }
             return self
-                .type_hierarchy_distance(constraint, inner.as_ref())
+                .type_hierarchy_distance_of_view(constraint, inner.as_ref())
                 .saturating_add(1)
                 .min(UNRELATED_DISTANCE);
         }
