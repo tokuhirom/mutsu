@@ -3,7 +3,7 @@ use Test;
 # A `.map` block's `$_` is the source element: passing it to an `is rw`,
 # `is raw` or sigilless parameter writes the element (#20826).
 
-plan 8;
+plan 11;
 
 sub r($x is rw) { $x = 9 }
 sub w($x is raw) { $x = 8 }
@@ -35,3 +35,10 @@ my @g = 1, 2, 3;
 my @seen;
 for @g.map({ r($_) if $_ == 2; $_ }) { @seen.push($_) }
 is-deeply @g, [1, 9, 3], 'only the element passed to the rw call changes';
+
+my @dynamic = 1, 2;
+my $method = 'map';
+my $pending = @dynamic."$method"({ r($_) });
+is-deeply @dynamic, [1, 2], 'a runtime method name still defers the callback';
+is-deeply $pending.List, (9, 9), 'the deferred map returns the callee results';
+is-deeply @dynamic, [9, 9], 'consumption writes back to the named receiver';

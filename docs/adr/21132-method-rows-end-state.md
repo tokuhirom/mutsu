@@ -154,3 +154,12 @@ closing keyword next to it).
   reached through the table and the inline cache.
 - The protocol steps (G2) and receiver classification (G5) are named as permanent parts of
   dispatch, so a reviewer can tell a protocol step from a regressed cascade arm.
+
+## 6. Named callbacks in compiled dispatch
+
+The compiled mutable resolver can build the deferred writeback map for a named
+plain Array after user-method resolution. It uses the same builder as the
+literal call-site lane, retaining the source Array until consumption. Named
+Hash callbacks continue to use Pairs backed by the original element containers.
+The receiver classification declines proxies, wrapped calls and user
+overrides so ordinary resolution retains their dispatch semantics.

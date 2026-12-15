@@ -19,7 +19,7 @@ use super::*;
 /// must see the call (ADR-11276 §9.60).
 // Cost: O(1).
 #[inline]
-fn writes_back_through_callback(method: &str) -> bool {
+pub(super) fn writes_back_through_callback(method: &str) -> bool {
     matches!(method, "map" | "grep" | "first")
 }
 
