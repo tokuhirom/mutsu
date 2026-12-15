@@ -28,9 +28,10 @@
 //! enclosing routine, no alias of a routine-nested sub binds it, and the
 //! store holds a `ContainerRef` cell for it. Every probe of
 //! `get_env_with_main_alias_sym` ahead of `unit_scope_lexical` is then
-//! excluded by the name's shape (`self`, a dynamic, an `@`/`%` name, a
-//! qualified one) or by these tests. A debug build checks each fill against
-//! the by-name read.
+//! excluded by the name's shape (a dynamic, an `@`/`%` name, a qualified
+//! one), by these tests, or by the store itself (the frame's fixed names,
+//! answered from the frame record first, are never file-scope lexicals). A
+//! debug build checks each fill against the by-name read.
 //!
 //! The memo is a small direct-mapped table keyed by (invocation id, code
 //! address, name constant). An invocation id is unique among live frames,
@@ -164,9 +165,6 @@ impl Interpreter {
     fn unit_read_cell(&self, name: &str, sym: crate::symbol::Symbol) -> Option<Value> {
         if name.is_empty()
             || name.starts_with(['@', '%', '&', '*', '?', '!', '.', '^', '=', '~'])
-            || sym == crate::symbol::wk::self_()
-            || sym == crate::symbol::wk::class_decl()
-            || sym == crate::symbol::wk::role_decl()
             || crate::qualified::is_qualified(sym)
             || !self.lexicals.unit_lexicals.read().contains_name(name)
             || self.running_code_routine_scoped(name, Some(sym))
