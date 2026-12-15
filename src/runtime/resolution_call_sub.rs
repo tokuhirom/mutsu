@@ -742,7 +742,9 @@ impl Interpreter {
         })
     }
 
-    fn call_sub_value_container(
+    /// [`Self::call_sub_value`] without the Block decont: the container a
+    /// Block's tail denotes comes back as it is.
+    pub(crate) fn call_sub_value_container(
         &mut self,
         func: Value,
         args: Vec<Value>,
