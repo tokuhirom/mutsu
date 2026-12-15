@@ -271,7 +271,14 @@ fn invoke(data: &CallbackData, args: *const *const std::ffi::c_void) -> Option<V
                 .and_then(|c| {
                     let built = interp.native_object_of_type(&c.0, addr).or_else(|| {
                         let name = crate::runtime::registration_class::type_value_name(&c.0);
-                        interp.native_pointer_of_declared(&name, addr, false)
+                        interp.native_pointer_of_declared(&name, addr, false).or_else(|| {
+                            // A CStruct/CUnion parameter is the struct at the
+                            // address, as `nativecast(T, $ptr)` gives it: the
+                            // closure argument of `write_to_png_stream` (Cairo).
+                            interp
+                                .cstruct_class_name(&name)
+                                .map(|tag| Ok(interp.nativecast_address(&tag, addr)))
+                        })
                     })?;
                     // NULL stays the type object, as for a native return.
                     Some(built.map(|b| if addr == 0 { c.0.clone() } else { b }))
