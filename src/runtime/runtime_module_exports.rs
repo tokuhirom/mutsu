@@ -687,7 +687,7 @@ impl Interpreter {
         // owner, as a re-export does (#22295).
         if let Some(owner) = self.module.module_load_stack.last().cloned()
             && package != owner
-            && package != "GLOBAL"
+            && !crate::qualified::is_global_name(package.as_str())
             && self
                 .declared_unit_module_here()
                 .is_none_or(|unit| *unit != package)
