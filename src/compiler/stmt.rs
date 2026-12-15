@@ -1167,6 +1167,15 @@ impl Compiler {
                     // FETCHed, and a fresh value it answers runs its user
                     // `sink` (#17500).
                     self.code.emit(OpCode::SinkPopKeepProxy(true, true));
+                } else if matches!(expr, Expr::MethodCall { .. }) {
+                    // A sunk method call's Proxy is not FETCHed: a plain
+                    // method already FETCHed what it returned, and an
+                    // rw-capable one hands back a container that rakudo
+                    // leaves alone in sink context (#22297).
+                    self.code.emit(OpCode::SinkPopKeepProxy(
+                        Self::stmt_value_may_user_sink(expr),
+                        !Self::stmt_value_is_bare_container_read(expr),
+                    ));
                 } else {
                     self.code.emit(OpCode::SinkPop(
                         Self::stmt_value_may_user_sink(expr),
@@ -1310,6 +1319,13 @@ impl Compiler {
                     .map(Some);
                 let smiley_from_pragma = pragma_type_constraint.is_some();
                 let type_constraint = pragma_type_constraint.as_ref().unwrap_or(type_constraint);
+                // A lexical class spelled like a core type (`my class Int`)
+                // names the declared class, not the core one (#22286).
+                let shadowed_core_constraint = type_constraint
+                    .as_deref()
+                    .and_then(|tc| self.shadowed_core_type_constraint(tc))
+                    .map(Some);
+                let type_constraint = shadowed_core_constraint.as_ref().unwrap_or(type_constraint);
                 // ADR-0061: `my $self` declares the reserved lexical key, unless
                 // this routine's signature already declares a `$self` parameter
                 // (a redeclaration, which then shares that parameter's binding).
@@ -1645,13 +1661,30 @@ impl Compiler {
                 let defer_type_constraint = has_default_trait || marks.begin_static_definite;
                 let shadows_by_name = !self.local_map.contains_key(name.as_str())
                     && self.by_name_for_params.iter().any(|p| p == name);
+                // `my Str $x := @a[0]`: the declared type checks the bound
+                // value only. The name then holds the bound container, whose
+                // own constraint governs a later store (rakudo stores `5`
+                // into the element), so the declaration registers no
+                // constraint for the slot (#22306). A native type has no
+                // container to bind and keeps its constraint.
+                let bound_scalar_container = (bind_vardecl
+                    || *bind == Some(crate::ast::bind_decl::BindKind::Scalar))
+                    && !name.starts_with(['@', '%', '&'])
+                    && !marks.sigilless_decl
+                    && !*is_our
+                    && !is_constant_decl
+                    && type_constraint
+                        .as_ref()
+                        .is_some_and(|tc| !self.is_native_type_constraint(tc.as_str()));
                 let set_var_dynamic_idx = self.code.emit(OpCode::SetVarDynamic {
                     name_idx,
                     dynamic: is_dynamic,
                     local_slot: None,
                     reset,
                     // The early registration below is the very next op.
-                    type_follows: !defer_type_constraint && type_constraint.is_some(),
+                    type_follows: !defer_type_constraint
+                        && !bound_scalar_container
+                        && type_constraint.is_some(),
                     bind_declaration: bind_vardecl
                         || *bind == Some(crate::ast::bind_decl::BindKind::Scalar),
                     shadows_by_name,
@@ -1687,7 +1720,9 @@ impl Compiler {
                 // Register type constraint early (for assignment checking) unless
                 // `is default` trait is present — in that case defer until after
                 // the trait is applied so the default value can be set first.
-                if !defer_type_constraint && let Some(tc) = type_constraint {
+                if bound_scalar_container {
+                    self.note_untyped_local_declaration(name);
+                } else if !defer_type_constraint && let Some(tc) = type_constraint {
                     let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                     self.emit_set_var_type(name, name_idx, tc_idx, *is_our);
                 }
@@ -1707,7 +1742,9 @@ impl Compiler {
                     }
                 }
                 // Record type constraint for compile-time literal type checks
-                if let Some(tc) = type_constraint {
+                if let Some(tc) = type_constraint
+                    && !bound_scalar_container
+                {
                     self.local_types
                         .insert(name.clone(), self.resolve_type_alias_constraint(tc));
                 } else if !*is_our {
@@ -4439,8 +4476,15 @@ impl Compiler {
                     let lexical_scope = self.push_dynamic_scope_lexical();
                     self.hoist_sub_decls(body, true);
                     self.hoist_type_decl_shells(body);
-                    for s in body {
-                        self.compile_stmt_discarding_value(s);
+                    // A body `CATCH`/`CONTROL` handles the body's own
+                    // exceptions, as a block's does (#22352).
+                    if Self::has_catch_or_control(body) {
+                        self.compile_implicit_try_sunk(body);
+                        self.code.emit(OpCode::Pop);
+                    } else {
+                        for s in body {
+                            self.compile_stmt_discarding_value(s);
+                        }
                     }
                     self.pop_dynamic_scope_lexical(lexical_scope);
                     let (_, decls) = self.block_decl_tracker.pop().unwrap_or_default();

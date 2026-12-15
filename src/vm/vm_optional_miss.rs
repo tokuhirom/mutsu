@@ -1,7 +1,7 @@
 //! Deciding whether a `.?method` call missed on its own receiver.
 
 use crate::runtime::Interpreter;
-use crate::value::{RuntimeError, Value};
+use crate::value::{RuntimeError, Value, ValueView};
 
 impl Interpreter {
     /// Whether `error` is the optional call's own miss on `receiver`, which
@@ -19,6 +19,9 @@ impl Interpreter {
         name: &str,
         receiver: &Value,
     ) -> bool {
+        if self.receiver_class_declares_missed_method(error, name, receiver) {
+            return false;
+        }
         if error.is_method_not_found_for_receiver(name, receiver) {
             return true;
         }
@@ -26,5 +29,31 @@ impl Interpreter {
             && error
                 .method_not_found_typename()
                 .is_some_and(|typename| self.type_matches_value(&typename, receiver))
+    }
+
+    /// Whether the miss names another type than the receiver's own class
+    /// while that class declares `name`: the receiver's lookup then found the
+    /// method, so the miss came from inside its body (`class C { method
+    /// close { Any.close } }; C.new.?close`, #22258) and is not `.?`'s to
+    /// answer, even though the receiver also smartmatches the missed type.
+    // Cost: O(1) amortized (the per-`(class, method)` user-method memo); a
+    // memo miss walks the receiver class's MRO, O(m).
+    fn receiver_class_declares_missed_method(
+        &mut self,
+        error: &RuntimeError,
+        name: &str,
+        receiver: &Value,
+    ) -> bool {
+        if !error.is_method_not_found_for(name) {
+            return false;
+        }
+        let class = match receiver.descalarize().view() {
+            ValueView::Instance { class_name, .. } => class_name,
+            _ => return false,
+        };
+        error
+            .method_not_found_typename()
+            .is_some_and(|typename| typename != class.as_str())
+            && self.has_user_method_of(class, crate::symbol::Symbol::intern(name))
     }
 }

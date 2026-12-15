@@ -172,6 +172,28 @@ impl Compiler {
         }
     }
 
+    /// The registered name of a lexical type that shadows a core type's
+    /// spelling in the scopes around this point (`my class Int { }; my Int
+    /// $x`), with the constraint's smiley kept. The run-time lexical type
+    /// lookup leaves core spellings alone (`bound_lexical_type_storage`), so
+    /// such a constraint is resolved here, where the declaration is known.
+    /// `None` for any other constraint, including an undeclared core type.
+    ///
+    /// Cost: O(s), s = scope frames, after an O(1) core-type probe.
+    pub(super) fn shadowed_core_type_constraint(&self, constraint: &str) -> Option<String> {
+        let (base, smiley) = crate::runtime::types::strip_type_smiley(constraint);
+        crate::builtin_types::catalog::builtin_type_info(base)?;
+        let registered = self
+            .local_scopes
+            .iter()
+            .rev()
+            .chain(self.enclosing_scopes.iter().rev())
+            .find_map(|frame| frame.declared_type(base))?;
+        registered
+            .contains('\u{0}')
+            .then(|| format!("{registered}{}", smiley.unwrap_or("")))
+    }
+
     /// The type an `OUTER::` lookup of `bare` at `depth` names, when the
     /// scope it reaches declares one of that spelling.
     ///

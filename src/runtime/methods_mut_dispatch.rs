@@ -727,7 +727,7 @@ impl Interpreter {
                     let written =
                         Value::write_back_sharing(&attributes, class_name, updated, target_id);
                     if !self.store_invocant_by_name(target_var, &written) {
-                        self.env.insert(target_var.to_string(), written);
+                        self.env.insert_through(target_var.to_string(), written);
                     }
                 }
                 // Restore skip_pseudo for the outer caller.
@@ -773,7 +773,7 @@ impl Interpreter {
                         // of a whole map, which is what lost concurrent updates).
                         let shared = Value::instance_sharing_cell(&attributes, class_name, target_id);
                         if !self.store_invocant_by_name(target_var, &shared) {
-                            self.env.insert(target_var.to_string(), shared);
+                            self.env.insert_through(target_var.to_string(), shared);
                         }
                         return Ok(result);
                     }
@@ -878,7 +878,7 @@ impl Interpreter {
                 attributes.commit_attrs(updated);
                 let shared = Value::instance_sharing_cell(&attributes, class_name, target_id);
                 if !self.store_invocant_by_name(target_var, &shared) {
-                    self.env.insert(target_var.to_string(), shared);
+                    self.env.insert_through(target_var.to_string(), shared);
                 }
                 // Auto-FETCH if the method returned a Proxy
                 if result.is_proxy_value()

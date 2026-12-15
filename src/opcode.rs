@@ -6343,12 +6343,15 @@ fn class_declared_static_names(body: &[Stmt]) -> Vec<Symbol> {
             } if !name.starts_with(['$', '@', '%', '&']) => {
                 Some(Symbol::intern(&crate::term_names::term_key(name)))
             }
+            // A sigilless `my \x` also by its mark: a class body's
+            // declaration need not sit in a `TermDeclGroup` (#22295).
             Stmt::VarDecl {
                 name,
                 is_our: false,
                 is_dynamic: false,
+                marks,
                 ..
-            } if term_names.contains(&name.as_str()) => {
+            } if term_names.contains(&name.as_str()) || marks.sigilless_decl => {
                 Some(Symbol::intern(&crate::term_names::term_key(name)))
             }
             Stmt::VarDecl {

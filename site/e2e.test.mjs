@@ -594,6 +594,46 @@ try {
            : ecoProv.includes(`measured: ${ecoManifest.measured?.date ?? '?'}`),
          'the English measurement time is UTC first, with JST beside it (or an older ledger\'s bare date)');
 
+  // The REA-only section follows the manifest's `rea` block: hidden without
+  // one, and with one it lists exactly its regressions and failing rows. The
+  // committed manifest may predate the first REA publish, so the shown case is
+  // exercised with a `rea` block injected into the served manifest.
+  console.log('Test: ecosystem page REA-only section');
+  assert(await page.locator('#rea').isVisible() === !!ecoManifest.rea,
+         `the REA section follows the manifest's rea block (${!!ecoManifest.rea})`);
+  {
+    const rea = {
+      generated_at: '2026-12-15T16:30:00+00:00', run_url: 'https://example.invalid/run/1',
+      measured: { date: '2026-12-15', mutsu_commit: 'abc12345', mutsu_version: '1.0.0', raku_version: '2026.11' },
+      dist_parity: 98.4, file_parity: 99.1, graded: 569, green: 560, fixed: ['Fixed::One'],
+      regressions: [{ dist: 'Was::Green', version: '1', status: 'partial', passed: 1, baseline: 2,
+                      reason: 'boom', new: true,
+                      last_green: { date: '2026-12-14', mutsu_commit: 'def67890' } }],
+      failing: [{ dist: 'Was::Green', version: '1', status: 'partial', passed: 1, baseline: 2, reason: 'boom' },
+                { dist: 'Never::Green', version: '2', status: 'blocked_load', passed: 0, baseline: 0, reason: 'x' }],
+    };
+    await page.route('**/content/ecosystem.json', async route => {
+      const res = await route.fetch();
+      const body = await res.json();
+      await route.fulfill({ response: res, json: { ...body, rea } });
+    });
+    await page.goto(`${BASE}/ecosystem.html?lang=en`, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => document.body.dataset.ready === '1', { timeout: 15000 });
+    assert(await page.locator('#rea').isVisible(), 'a manifest with a rea block shows the REA section');
+    assert(await page.locator('tr.rea-reg-row').count() === 1, 'one regression row');
+    assert((await page.textContent('tr.rea-reg-row')).includes('def67890'),
+           'the regression row names its last green commit');
+    assert(await page.locator('tr.rea-fail-row').count() === 2, 'one row per failing distribution');
+    assert(await page.locator('table.eco tbody tr.eco-row').count() === ecoExpected,
+           'the zef table is unchanged by the REA section');
+    await page.unroute('**/content/ecosystem.json');
+    // Load the page once more unrouted: the cache-mode test at the end reads
+    // the last recorded request for each data file, and a routed one carries
+    // no Cache-Control of its own.
+    await page.goto(`${BASE}/ecosystem.html?lang=en`, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => document.body.dataset.ready === '1', { timeout: 15000 });
+  }
+
   /* =============================================================== *
    * Manual — mutsu's own user documentation (no WASM needed)
    * =============================================================== */

@@ -47,7 +47,12 @@
   .s-no_baseline  { background: rgba(107,114,128,0.14); color: #6b7280; }
   .s-excluded     { background: rgba(107,114,128,0.14); color: #6b7280; }
   .s-skipped      { background: rgba(107,114,128,0.14); color: #6b7280; }
+  .rea { margin: 2.5rem 0 1.5rem; }
+  .rea h2 { margin-bottom: 0.25rem; }
+  .rea h3 { margin: 1.5rem 0 0.5rem; font-size: 1.05rem; }
+  .rea-new { font-weight: 700; color: #be123c; }
   @media (prefers-color-scheme: dark) {
+    .rea-new { color: #fb7185; }
     table.eco th { background: var(--bg, #0d1117); }
     .s-green { color: #4ade80; } .s-partial { color: #f0b429; }
     .s-red { color: #fb7185; }   .s-blocked_load { color: #c4b5fd; }
@@ -73,6 +78,30 @@
   <section class="eco-chart" id="eco-chart" hidden>
     <img src="history.svg" alt="mutsu ecosystem parity against rakudo, over time" loading="lazy">
   </section>
+
+  <section class="rea" id="rea" hidden>
+    <h2 id="rea-title"></h2>
+    <p class="install-note" id="rea-intro"></p>
+    <div class="eco-kpis" id="rea-kpis"></div>
+    <p class="bat-count" id="rea-provenance"></p>
+    <h3 id="rea-reg-title"></h3>
+    <p class="bat-count" id="rea-reg-none" hidden></p>
+    <div class="eco-table-wrap" id="rea-reg-wrap">
+      <table class="eco">
+        <thead><tr id="rea-reg-head"></tr></thead>
+        <tbody id="rea-reg-rows"></tbody>
+      </table>
+    </div>
+    <h3 id="rea-fail-title"></h3>
+    <div class="eco-table-wrap">
+      <table class="eco">
+        <thead><tr id="rea-fail-head"></tr></thead>
+        <tbody id="rea-fail-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <h2 id="fez-list-title"></h2>
 
   <div class="eco-controls">
     <input type="search" id="eco-search" autocomplete="off">
@@ -126,6 +155,17 @@ const EN = {
   none: 'No distribution matches.',
   loading: 'Loading…',
   empty: 'No measurements yet — the corpus sweep has not run.',
+  fezList: 'zef distributions',
+  reaTitle: 'REA-only distributions',
+  reaIntro: 'Distributions that are only in the Raku Ecosystem Archive (REA), not in zef, measured the same way ' +
+            'by a separate nightly sweep. They are a companion dataset and are not part of the figures above.',
+  reaRun: 'sweep run',
+  reaRegTitle: 'Regressions: green in an earlier run, not now',
+  reaRegNone: 'None — every distribution that was ever green still is.',
+  reaFailTitle: 'Not passing',
+  colLastGreen: 'Last green',
+  reaNew: 'new',
+  reaFixed: (n) => `${n} fixed since the previous run`,
   status: {
     green: 'works', partial: 'partly works', red: 'fails',
     blocked_load: 'does not load', blocked_dep: 'dependency missing',
@@ -158,6 +198,17 @@ const JA = {
   none: '該当するディストリビューションはありません。',
   loading: '読み込み中…',
   empty: 'まだ計測がありません — コーパススイープが未実行です。',
+  fezList: 'zef のディストリビューション',
+  reaTitle: 'REA のみのディストリビューション',
+  reaIntro: 'zef にはなく Raku Ecosystem Archive (REA) にだけあるディストリビューションを、別の夜間スイープで同じ方法で計測した結果です。' +
+            '参考用のデータセットで、上の数値には含まれません。',
+  reaRun: 'スイープの実行',
+  reaRegTitle: '退行: 以前の実行で green だったが今は通らないもの',
+  reaRegNone: 'なし — 一度 green になったディストリビューションはすべて green のままです。',
+  reaFailTitle: '通らないもの',
+  colLastGreen: '最後に green',
+  reaNew: '新規',
+  reaFixed: (n) => `前回の実行から ${n} 件が直りました`,
   status: {
     green: '動作', partial: '一部動作', red: '失敗',
     blocked_load: 'ロード不可', blocked_dep: '依存が不足',
@@ -180,6 +231,7 @@ const els = {
   shown: document.getElementById('eco-shown'),
   head: document.getElementById('eco-head'),
   rows: document.getElementById('eco-rows'),
+  fezList: document.getElementById('fez-list-title'),
 };
 
 let DATA = null;
@@ -204,6 +256,7 @@ function paintChrome() {
   els.intro.textContent = l.intro;
   els.method.textContent = l.method;
   els.search.placeholder = l.search;
+  els.fezList.textContent = l.fezList;
 
   els.head.innerHTML = '';
   for (const label of [l.colDist, l.colVersion, l.colStatus, l.colFiles, l.colReason]) {
@@ -335,6 +388,108 @@ function paintRows() {
   els.rows.appendChild(frag);
 }
 
+/* ---- REA-only companion dataset ----------------------------------------
+ * `DATA.rea` is scripts/rea-rollup.py's summary of the latest nightly REA-only
+ * sweep (the `rea-data` branch), embedded by gen-ecosystem-manifest.py --rea.
+ * Absent until that sweep has published once, and then the section stays
+ * hidden. */
+function cell(text, cls) {
+  const td = document.createElement('td');
+  if (cls) td.className = cls;
+  td.textContent = text;
+  return td;
+}
+
+function badgeCell(l, status) {
+  const td = document.createElement('td');
+  const badge = document.createElement('span');
+  badge.className = `eco-badge s-${status}`;
+  badge.textContent = l.status[status] ?? status;
+  td.appendChild(badge);
+  return td;
+}
+
+function head(tr, labels) {
+  tr.innerHTML = '';
+  for (const label of labels) {
+    const th = document.createElement('th');
+    th.textContent = label;
+    tr.appendChild(th);
+  }
+}
+
+function paintRea() {
+  const l = L();
+  const rea = DATA && DATA.rea;
+  const section = document.getElementById('rea');
+  section.hidden = !rea;
+  if (!rea) return;
+  document.getElementById('rea-title').textContent = l.reaTitle;
+  document.getElementById('rea-intro').textContent = l.reaIntro;
+  const kpis = document.getElementById('rea-kpis');
+  kpis.innerHTML = '';
+  kpis.append(
+    kpi(`${rea.dist_parity}%`, `${l.distParity} (${rea.green}/${rea.graded})`),
+    kpi(`${rea.file_parity}%`, l.fileParity),
+  );
+  const m = rea.measured || {};
+  const prov = document.getElementById('rea-provenance');
+  prov.textContent =
+    `${l.measured}: ${formatInstant(rea.generated_at, currentLang()) ?? m.date ?? '?'}` +
+    ` · mutsu ${m.mutsu_version ?? '?'} (${m.mutsu_commit ?? '?'}) · rakudo ${m.raku_version ?? '?'}` +
+    ((rea.fixed || []).length ? ` · ${l.reaFixed(rea.fixed.length)}` : '');
+  if (rea.run_url) {
+    prov.append(' · ');
+    const a = document.createElement('a');
+    a.href = rea.run_url;
+    a.textContent = l.reaRun;
+    prov.appendChild(a);
+  }
+
+  const regs = rea.regressions || [];
+  document.getElementById('rea-reg-title').textContent = `${l.reaRegTitle} (${regs.length})`;
+  const none = document.getElementById('rea-reg-none');
+  none.hidden = regs.length > 0;
+  none.textContent = l.reaRegNone;
+  document.getElementById('rea-reg-wrap').hidden = regs.length === 0;
+  head(document.getElementById('rea-reg-head'),
+       [l.colDist, l.colStatus, l.colFiles, l.colLastGreen, l.colReason]);
+  const regRows = document.getElementById('rea-reg-rows');
+  regRows.innerHTML = '';
+  for (const r of regs) {
+    const tr = document.createElement('tr');
+    tr.className = 'rea-reg-row';
+    const name = cell(r.dist, 'eco-dist');
+    if (r.new) {
+      const tag = document.createElement('span');
+      tag.className = 'rea-new';
+      tag.textContent = ` ${l.reaNew}`;
+      name.appendChild(tag);
+    }
+    const lg = r.last_green || {};
+    tr.append(name, badgeCell(l, r.status),
+              cell(r.baseline ? `${r.passed}/${r.baseline}` : '—'),
+              cell(`${lg.date ?? '?'} (${lg.mutsu_commit ?? '?'})`),
+              cell(r.reason || '', 'eco-reason'));
+    regRows.appendChild(tr);
+  }
+
+  const failing = rea.failing || [];
+  document.getElementById('rea-fail-title').textContent = `${l.reaFailTitle} (${failing.length})`;
+  head(document.getElementById('rea-fail-head'),
+       [l.colDist, l.colVersion, l.colStatus, l.colFiles, l.colReason]);
+  const failRows = document.getElementById('rea-fail-rows');
+  failRows.innerHTML = '';
+  for (const r of failing) {
+    const tr = document.createElement('tr');
+    tr.className = 'rea-fail-row';
+    tr.append(cell(r.dist, 'eco-dist'), cell(r.version), badgeCell(l, r.status),
+              cell(r.baseline ? `${r.passed}/${r.baseline}` : '—'),
+              cell(r.reason || '', 'eco-reason'));
+    failRows.appendChild(tr);
+  }
+}
+
 /* ---- URL state ----------------------------------------------------------
  * The search box and the status filter are the page's whole state, so they
  * belong in the URL: "look at the blocked_load ones" should be a link, and a
@@ -391,7 +546,7 @@ window.addEventListener('hashchange', () => {
 });
 // paintChrome rebuilds the status <select>, which drops its selection, so the
 // hash is re-applied after it rather than the value being read back out.
-window.addEventListener('langchange', () => { paintChrome(); applyHash(); paintRows(); });
+window.addEventListener('langchange', () => { paintChrome(); applyHash(); paintRows(); paintRea(); });
 
 paintChrome();
 applyHash();
@@ -410,6 +565,7 @@ fetchData('content/ecosystem.json')
     // selected -- and one this corpus does not have can be dropped.
     adoptHash();
     paintRows();
+    paintRea();
     // The KPI chart only exists once a full sweep has appended to history.tsv.
     // The manifest says whether it does, so the page never requests a file that
     // is not there.

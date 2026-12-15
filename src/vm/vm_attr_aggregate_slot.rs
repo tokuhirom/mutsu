@@ -79,7 +79,7 @@ impl Interpreter {
         if crate::value::is_attr_twigil_sym(sym)
             && !Self::is_array_hash_attr_twigil(Self::const_str(code, name_idx))
             && self
-                .read_self_attr_cell(Self::const_str(code, name_idx))
+                .read_self_attr_cell_for_op(code, name_idx, target_slot)
                 .is_some_and(|v| {
                     matches!(
                         v.deref_container().descalarize().view(),
@@ -90,6 +90,29 @@ impl Interpreter {
             return AttrOpPre::NamedScalarContainer(self.attr_elem_env_snapshot(code, name_idx));
         }
         AttrOpPre::Named(self.attr_env_snapshot(code, name_idx))
+    }
+
+    /// The scalar attribute `name_idx` names, read from `self`'s cell: through
+    /// the chunk's slot table and its site cache when `target_slot` is the
+    /// local of that same attribute (`$!right.rank`), by name otherwise.
+    // Cost: O(1) on a site-cache hit; `read_self_attr_cell` otherwise.
+    fn read_self_attr_cell_for_op(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target_slot: Option<u32>,
+    ) -> Option<Value> {
+        let name = Self::const_str(code, name_idx);
+        if let Some(slot) = target_slot.map(|s| s as usize)
+            && code
+                .locals
+                .get(slot)
+                .is_some_and(|local| local.as_str() == name)
+            && code.local_attr_key(slot).is_some()
+        {
+            return self.read_self_attr_cell_slot(code, slot);
+        }
+        self.read_self_attr_cell(name)
     }
 
     /// Prologue of an element op (`IndexAssignLocal`, `IndexElemAutoviv`) on

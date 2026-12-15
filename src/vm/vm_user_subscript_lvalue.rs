@@ -193,6 +193,225 @@ impl Interpreter {
             )
     }
 
+    /// Whether the positional subscript of `target` skips the user
+    /// `postcircumfix:<[ ]>` resolution, `None` until the memo that answers
+    /// it is computed ([`Self::plain_list_skips_user_subscript_filled`]).
+    /// With a lexically imported family in scope (`use NativeCall`), that
+    /// family alone is consulted, so it skips when none of its candidates
+    /// takes `target` ([`Self::lexical_family_rejects_list_cached`]).
+    /// Otherwise no `sub EXPORT` hook or unit-visible captured family may hand
+    /// out the operator, so the function table is the only place a candidate
+    /// could come from, and [`Self::user_subscript_list_rejected`] must say
+    /// none there takes it.
+    // Cost: O(s) with s = open operator scopes, once the memo is filled.
+    #[inline]
+    pub(super) fn plain_list_skips_user_subscript(&self, target: &Value) -> Option<bool> {
+        let bit = plain_list_gate_bit(target)?;
+        if let Some(dispatcher) =
+            self.lexical_operator_dispatcher(positional_subscript_sym().as_str())
+        {
+            return self.lexical_family_rejects_list_cached(dispatcher, bit);
+        }
+        if self.module.export_amp_overrides_subscript {
+            return Some(false);
+        }
+        let answer = self.user_subscript_list_rejected_cached(target)?;
+        Some(
+            answer
+                && self
+                    .unit_visible_captured_family(positional_subscript_sym())
+                    .is_none(),
+        )
+    }
+
+    /// [`Self::plain_list_skips_user_subscript`], computing the memo entry
+    /// when it is missing.
+    // Cost: O(1) once the memo is filled.
+    pub(super) fn plain_list_skips_user_subscript_filled(&mut self, target: &Value) -> bool {
+        if let Some(answer) = self.plain_list_skips_user_subscript(target) {
+            return answer;
+        }
+        let Some(bit) = plain_list_gate_bit(target) else {
+            return false;
+        };
+        if let Some(dispatcher) = self
+            .lexical_operator_dispatcher(positional_subscript_sym().as_str())
+            .cloned()
+        {
+            return self.lexical_family_rejects_list(&dispatcher, target, bit);
+        }
+        self.unit_visible_captured_family(positional_subscript_sym())
+            .is_none()
+            && self.user_subscript_list_rejected(target)
+    }
+
+    /// The memo key of a lexically bound operator family: its dispatcher's
+    /// identity, `None` for one that cannot be remembered (not a captured
+    /// family, one grown by `add_dispatchee`, or one whose `proto` shadows
+    /// CORE, where a declined call is an error rather than the CORE answer).
+    // Cost: O(1).
+    fn lexical_family_memo_id(dispatcher: &Value) -> Option<u64> {
+        let ValueView::Sub(data) = dispatcher.view() else {
+            return None;
+        };
+        if data
+            .env
+            .contains_key_sym(crate::symbol::wk::multi_dispatch_proto_shadows_core())
+            || !data.routine_cell.added_dispatchees().is_empty()
+        {
+            return None;
+        }
+        Some(data.id)
+    }
+
+    /// Read-only half of [`Self::lexical_family_rejects_list`].
+    // Cost: O(1).
+    fn lexical_family_rejects_list_cached(&self, dispatcher: &Value, bit: u8) -> Option<bool> {
+        let id = Self::lexical_family_memo_id(dispatcher)?;
+        self.caches
+            .lexical_subscript_list_gate
+            .borrow()
+            .get(&(id, bit))
+            .map(|(_, rejects)| *rejects)
+    }
+
+    /// Whether every candidate of the lexically bound `postcircumfix:<[ ]>`
+    /// family `dispatcher` rejects `target`, a plain list of kind `bit`, by
+    /// the nominal type of its first positional parameter (as
+    /// [`Self::user_subscript_list_rejected`] decides for the function
+    /// table). Memoized per (family, list kind); the entry keeps the
+    /// dispatcher alive so its id is not reused.
+    // Cost: O(1) once known; O(c * t) once per family and list kind.
+    fn lexical_family_rejects_list(&mut self, dispatcher: &Value, target: &Value, bit: u8) -> bool {
+        let Some(id) = Self::lexical_family_memo_id(dispatcher) else {
+            return false;
+        };
+        if let Some(answer) = self.lexical_family_rejects_list_cached(dispatcher, bit) {
+            return answer;
+        }
+        let candidates = match dispatcher.view() {
+            ValueView::Sub(data) => Self::captured_dispatch_candidates(&data),
+            _ => None,
+        };
+        let rejects = match candidates {
+            Some(candidates) if !candidates.is_empty() => candidates.iter().all(|candidate| {
+                let ValueView::Sub(data) = candidate.view() else {
+                    return false;
+                };
+                let params = data.param_defs.clone();
+                self.first_param_rejects_list(&params, target)
+            }),
+            _ => false,
+        };
+        self.caches
+            .lexical_subscript_list_gate
+            .borrow_mut()
+            .insert((id, bit), (dispatcher.clone(), rejects));
+        rejects
+    }
+
+    /// Whether the positional subscript of `target`, a plain built-in list,
+    /// is known to be answered by CORE although the function table holds user
+    /// `postcircumfix:<[ ]>` routines: the first positional parameter of every
+    /// one of them is typed with a nominal type that a plain list of that kind
+    /// does not match (`Math::SparseMatrix:D $mat`, `Pretty::Table $n`), so
+    /// none can accept it and the multi resolution would only rediscover that
+    /// (#21074). A `where` clause or sub-signature only narrows a candidate,
+    /// so it does not change the answer; an untyped, slurpy, capture,
+    /// parameterized, coercion or subset-typed first parameter answers "may
+    /// accept". Read-only: `None` until [`Self::user_subscript_list_rejected`]
+    /// computed it for this table version.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn user_subscript_list_rejected_cached(&self, target: &Value) -> Option<bool> {
+        let bit = plain_list_gate_bit(target)?;
+        let (version, known, reject) = self.caches.user_subscript_list_gate.get();
+        (version == self.routines().functions.version() && known & bit != 0)
+            .then_some(reject & bit != 0)
+    }
+
+    /// [`Self::user_subscript_list_rejected_cached`], computing the answer
+    /// for this table version when it is not known yet. `false` for a target
+    /// that is not a plain built-in list.
+    // Cost: O(1) once known; O(f + c * t) once per table version and list
+    // kind, f = registered routines, c = candidates of the family, t = a type
+    // check.
+    pub(super) fn user_subscript_list_rejected(&mut self, target: &Value) -> bool {
+        let Some(bit) = plain_list_gate_bit(target) else {
+            return false;
+        };
+        if let Some(answer) = self.user_subscript_list_rejected_cached(target) {
+            return answer;
+        }
+        let version = self.routines().functions.version();
+        let op_name = crate::lexical_builtin_op::postcircumfix_of_subscript(true);
+        let mut defs = Vec::new();
+        let mut unknown = false;
+        {
+            let functions = &self.routines().functions;
+            for key in functions.keys_including_pending() {
+                if !key.as_str().contains(op_name) {
+                    continue;
+                }
+                match functions.get_materialized(*key) {
+                    Some(def) => defs.push(def.clone()),
+                    None => unknown = true,
+                }
+            }
+        }
+        let representative = target.clone();
+        let rejected = !unknown
+            && !defs.is_empty()
+            && defs
+                .iter()
+                .all(|def| self.first_param_rejects_list(&def.param_defs, &representative));
+        let (cached_version, known, reject) = self.caches.user_subscript_list_gate.get();
+        let (known, reject) = if cached_version == version {
+            (known, reject)
+        } else {
+            (0, 0)
+        };
+        self.caches.user_subscript_list_gate.set((
+            version,
+            known | bit,
+            if rejected {
+                reject | bit
+            } else {
+                reject & !bit
+            },
+        ));
+        rejected
+    }
+
+    /// Whether the first positional parameter of `params` rejects `list` by
+    /// nominal type alone (see [`Self::user_subscript_list_rejected`]).
+    // Cost: O(p + t), p = parameters, t = one type check.
+    fn first_param_rejects_list(&mut self, params: &[crate::ast::ParamDef], list: &Value) -> bool {
+        let Some(param) = params.iter().find(|p| !p.named && !p.is_invocant) else {
+            return false;
+        };
+        if param.slurpy
+            || param.double_slurpy
+            || param.literal_value.is_some()
+            || param.type_capture.is_some()
+            || param.name.starts_with('|')
+        {
+            return false;
+        }
+        let Some(constraint) = param.type_constraint.as_deref() else {
+            return false;
+        };
+        let (base, _smiley) = crate::runtime::types::strip_type_smiley(constraint);
+        if base.is_empty()
+            || base.contains(['[', '(', '|', '&'])
+            || matches!(base, "Mu" | "Any")
+            || self.is_subset_type_name(base)
+        {
+            return false;
+        }
+        !self.type_matches_value(base, list)
+    }
+
     /// Whether the function table holds a routine named `op_name` (the
     /// `postcircumfix` of the subscript kind), memoized per table version.
     // Cost: O(1) with an unchanged function table; O(f) once per
@@ -296,4 +515,34 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// The bit of [`crate::runtime::resolution_caches`]'s
+/// `user_subscript_list_gate` for `target`'s list kind, when `target` is a
+/// plain built-in list: an untyped, unshaped, eager `List`/`Array` (or its
+/// itemized form) with no declared container type and no native storage.
+// Cost: O(1).
+#[inline]
+pub(super) fn plain_list_gate_bit(target: &Value) -> Option<u8> {
+    let ValueView::Array(data, kind) = target.view() else {
+        return None;
+    };
+    if data.value_type.is_some() || data.declared_type.is_some() || data.has_native_backing() {
+        return None;
+    }
+    match kind {
+        crate::value::ArrayKind::List => Some(1),
+        crate::value::ArrayKind::Array => Some(2),
+        crate::value::ArrayKind::ItemList => Some(4),
+        crate::value::ArrayKind::ItemArray => Some(8),
+        _ => None,
+    }
+}
+
+/// The interned `postcircumfix:<[ ]>`.
+// Cost: O(1).
+fn positional_subscript_sym() -> Symbol {
+    static OP_SYM: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+    *OP_SYM
+        .get_or_init(|| Symbol::intern(crate::lexical_builtin_op::postcircumfix_of_subscript(true)))
 }

@@ -247,6 +247,9 @@ fn is_runtime_stmt(stmt: &Stmt) -> bool {
         _ if is_var_trait_stmt(stmt) => true,
         // A body's own block phasers run with the body.
         _ if is_block_phaser(stmt) => true,
+        // A body's `CATCH`/`CONTROL` handles the statements that run with
+        // the body (#22352).
+        Stmt::Catch(_) | Stmt::Control(_) => true,
         // An anonymous method (`method { $!x }`) is validated against the
         // class's attributes while the class composes.
         Stmt::Expr(Expr::AnonSubParams { params, .. }) => {

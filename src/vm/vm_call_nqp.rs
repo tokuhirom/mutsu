@@ -112,6 +112,9 @@ impl Interpreter {
         if self.exec_nqp_identity_op(id, arity) {
             return Ok(());
         }
+        if arity == 1 && self.exec_nqp_unbox_op(id) {
+            return Ok(());
+        }
         if self.exec_nqp_istype_op(id, arity) {
             return Ok(());
         }
@@ -408,6 +411,54 @@ impl Interpreter {
         let start = self.stack.len() - arity;
         self.stack.truncate(start);
         self.stack.push(result);
+        true
+    }
+
+    /// `nqp::decont`, and `nqp::unbox_i` / `nqp::unbox_n` on an operand that
+    /// already is the native type's box (an `Int`, a `Num`): the table arm's
+    /// answer without the argument vector, the `Proxy` normalization and the
+    /// name-keyed table walk. NativeCall's `CArray` methods are bodies of
+    /// exactly these ops (`nqp::bindpos(self, nqp::unbox_i($pos),
+    /// nqp::decont(value))`), run once per element store. An `unbox_*`
+    /// operand of any other shape (a `Proxy`, a subclass instance, a
+    /// `Pointer`, a type object) declines, so the general path still owes it
+    /// its coercion or its error. As [`Self::exec_nqp_pure_op`], the one-shot
+    /// callsite-line clear and the dispatch tally are kept.
+    // Cost: O(1).
+    fn exec_nqp_unbox_op(&mut self, id: u16) -> bool {
+        static IDS: std::sync::OnceLock<(Option<u16>, Option<u16>, Option<u16>)> =
+            std::sync::OnceLock::new();
+        let (decont_id, unbox_i_id, unbox_n_id) = *IDS.get_or_init(|| {
+            (
+                crate::runtime::nqp_op_ids::nqp_op_id("decont"),
+                crate::runtime::nqp_op_ids::nqp_op_id("unbox_i"),
+                crate::runtime::nqp_op_ids::nqp_op_id("unbox_n"),
+            )
+        });
+        let Some(top) = self.stack.last() else {
+            return false;
+        };
+        let result = if Some(id) == decont_id {
+            // The general path hands `decont` its operand unFETCHed
+            // (`nqp_op_keeps_proxy_operands`), so a `Proxy` is answered here too.
+            crate::runtime::nqp_positional_read::nqp_decont(top.clone())
+        } else if Some(id) == unbox_i_id || Some(id) == unbox_n_id {
+            if top.is_proxy_value() {
+                return false;
+            }
+            let v = crate::runtime::nqp_positional_read::nqp_decont(top.clone());
+            match v.view() {
+                ValueView::Int(i) if Some(id) == unbox_i_id => Value::int(i),
+                ValueView::Num(n) if Some(id) == unbox_n_id => Value::num(n),
+                _ => return false,
+            }
+        } else {
+            return false;
+        };
+        loan_env!(self, set_pending_callsite_line(None));
+        crate::vm::vm_stats::record_function_dispatch();
+        let last = self.stack.len() - 1;
+        self.stack[last] = result;
         true
     }
 

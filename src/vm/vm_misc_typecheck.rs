@@ -122,14 +122,31 @@ impl Interpreter {
                 *top = value.clone();
             }
         }
-        // The following bind store checks a Proxy's FETCH value and installs
-        // the Proxy container. Leave that check to the store so FETCH runs
-        // once, including when the RHS is wrapped in a VarRef.
-        if bind_mode
+        // A scalar bind declaration (`my Str $x := ...`) is checked here and
+        // only here: the name then holds the bound container, whose own
+        // constraint governs every later store, so the declaration registers
+        // none for its slot (#22306). A Proxy is checked by its FETCH value
+        // (once; `Mu` accepts anything without a FETCH, as in rakudo) and
+        // stays the container the store installs; a Nil binds only where the
+        // type accepts Nil itself.
+        if matches!(mode, TypeCheckMode::Binding)
             && var_name.is_some_and(|name| name.starts_with('$'))
-            && value.unwrap_varref().is_proxy_value()
         {
-            return Ok(());
+            let bound = value.unwrap_varref().clone();
+            if bound.is_proxy_value() || bound.is_nil() {
+                if bound.is_proxy_value() && base_constraint == "Mu" {
+                    return Ok(());
+                }
+                let check_val = if bound.is_proxy_value() {
+                    self.auto_fetch_proxy(&bound)?
+                } else {
+                    bound
+                };
+                if !self.type_matches_value_checked(constraint, &check_val)? {
+                    return Err(self.type_check_binding_failure(constraint, &check_val));
+                }
+                return Ok(());
+            }
         }
         // A *non-lazy* lazy-positional RHS (e.g. a plain `gather` coroutine, whose
         // view is `LazyList`, not `Array`/`Seq`) is reified here so both native and

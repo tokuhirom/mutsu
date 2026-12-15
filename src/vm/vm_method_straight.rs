@@ -160,6 +160,7 @@ impl Interpreter {
                 false,
             )?);
         }
+        let no_receiver_calls = call_results.is_empty();
         let mut call_results = call_results.into_iter();
 
         if self.stack_check_due() {
@@ -168,33 +169,21 @@ impl Interpreter {
                 return Some(Err(e));
             }
         }
+        if no_receiver_calls
+            && let Some(outcome) =
+                self.run_straight_line_frameless(method_def, cc, target, args, invocant_name)
+        {
+            super::vm_stats_method_lanes::record_straight_line_method();
+            return Some(self.finalize_method_result_fast(cc, outcome, None, None, None));
+        }
         let unit = self.unit_of_source_sym(cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let saved_stack_depth = self.stack.len();
         let caller_frame = self.locals.push_frame(cc.locals.len());
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         for (i, local) in cc.locals.iter().enumerate() {
-            let name = local.as_str();
-            let value = if matches!(name, "self" | "__ANON_STATE#" | "?CLASS" | "?ROLE" | "%_")
-                || invocant_name.is_some_and(|n| n.as_str() == name)
-            {
-                target.clone()
-            } else {
-                // The n-th positional parameter takes the n-th argument.
-                let mut arg = 0usize;
-                let mut found = Value::NIL;
-                for (idx, (pd, n)) in method_def.param_defs.iter().zip(names.iter()).enumerate() {
-                    if pd.is_invocant || pd.slurpy {
-                        continue;
-                    }
-                    if n.as_str() == name {
-                        found = self.itemize_method_param(method_def, idx, args[arg].clone());
-                        break;
-                    }
-                    arg += 1;
-                }
-                found
-            };
+            let value =
+                self.straight_line_local_value(method_def, invocant_name, local, target, args);
             self.locals[i] = value;
         }
 
@@ -249,6 +238,118 @@ impl Interpreter {
         self.current_unit = saved_unit;
         super::vm_stats_method_lanes::record_straight_line_method();
         Some(self.finalize_method_result_fast(cc, outcome, None, None, None))
+    }
+
+    /// The value [`Self::run_straight_line_method`] puts in the local
+    /// `name`: the target for `self` and the frame fixtures, the n-th
+    /// argument (itemized as the binder would) for the n-th positional
+    /// parameter, `Nil` otherwise.
+    // Cost: O(p), p = parameters.
+    fn straight_line_local_value(
+        &mut self,
+        method_def: &crate::runtime::MethodDef,
+        invocant_name: Option<&String>,
+        name: &str,
+        target: &Value,
+        args: &[Value],
+    ) -> Value {
+        if matches!(name, "self" | "__ANON_STATE#" | "?CLASS" | "?ROLE" | "%_")
+            || invocant_name.is_some_and(|n| n.as_str() == name)
+        {
+            return target.clone();
+        }
+        let names = method_def.param_storage_names();
+        let mut arg = 0usize;
+        for (idx, (pd, n)) in method_def.param_defs.iter().zip(names.iter()).enumerate() {
+            if pd.is_invocant || pd.slurpy {
+                continue;
+            }
+            if n.as_str() == name {
+                return self.itemize_method_param(method_def, idx, args[arg].clone());
+            }
+            arg += 1;
+        }
+        Value::NIL
+    }
+
+    /// [`Self::run_straight_line_method`]'s body run without a locals frame,
+    /// for a body of nothing but local reads, `nqp::` ops and container
+    /// derefs -- NativeCall's `CArray` `ASSIGN-POS` / `AT-POS`
+    /// (`nqp::bindpos(self, nqp::unbox_i($pos), nqp::decont(value))`), run
+    /// once per element access. Each local read pushes the value the lane
+    /// would have stored in that local; each op runs as its opcode does. The
+    /// frame, the unit switch and the op loop's polls have nothing to do for
+    /// such a body: it reads no local by name, opens no scope and has no
+    /// back edge. `None` (nothing touched) for any other body, or when a local
+    /// it reads would not be a plain slot read (a container cell), which the
+    /// general `GetLocal` handles.
+    // Cost: O(n + p), n = ops of the body, p = parameters; the ops dominate.
+    fn run_straight_line_frameless(
+        &mut self,
+        method_def: &crate::runtime::MethodDef,
+        cc: &crate::opcode::CompiledCode,
+        target: &Value,
+        args: &[Value],
+        invocant_name: Option<&String>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        const MAX_LOCALS: usize = 8;
+        if cc.locals.len() > MAX_LOCALS || cc.ops.len() > 16 {
+            return None;
+        }
+        let mut read = [false; MAX_LOCALS];
+        for op in &cc.ops {
+            match op {
+                OpCode::GetLocal(slot) => *read.get_mut(*slot as usize)? = true,
+                OpCode::NqpOp { id, .. } if !Self::nqp_op_binds_lexical(*id) => {}
+                OpCode::DerefContainer => {}
+                _ => return None,
+            }
+        }
+        let mut values: [Value; MAX_LOCALS] = std::array::from_fn(|_| Value::NIL);
+        for (slot, name) in cc.locals.iter().enumerate() {
+            if !read[slot] {
+                continue;
+            }
+            let v = self.straight_line_local_value(method_def, invocant_name, name, target, args);
+            if !v.is_plain_local_read() {
+                return None;
+            }
+            values[slot] = v;
+        }
+        let unit = self.unit_of_source_sym(cc.source_file);
+        let saved_unit = std::mem::replace(&mut self.current_unit, unit);
+        let saved_stack_depth = self.stack.len();
+        let mut raised = None;
+        for (ip, op) in cc.ops.iter().enumerate() {
+            match op {
+                OpCode::GetLocal(slot) => self.stack.push(values[*slot as usize].clone()),
+                OpCode::NqpOp { id, arity } => {
+                    self.sync_source_line(cc, ip);
+                    if let Err(e) = self.exec_nqp_op(*id, *arity as usize) {
+                        raised = Some(e);
+                        break;
+                    }
+                }
+                _ => {
+                    let val = self.stack.pop().unwrap_or(Value::NIL);
+                    self.stack.push(val.into_deref());
+                }
+            }
+        }
+        let outcome = match raised {
+            Some(e) if e.is_fail() && e.fail_target_callable_id().is_none() => {
+                Ok(self.fail_error_to_failure_value(&e))
+            }
+            Some(e) => Err(e),
+            None => Ok(if self.stack.len() > saved_stack_depth {
+                self.stack.pop().unwrap_or(Value::NIL)
+            } else {
+                Value::NIL
+            }),
+        };
+        self.stack.truncate(saved_stack_depth);
+        self.current_unit = saved_unit;
+        Some(outcome)
     }
 
     /// The straight-line lane for a call whose caller has already decided

@@ -826,6 +826,18 @@ pub(crate) struct ResolutionCaches {
     /// associative known, bit3 associative answer)`. Version 0 is "never
     /// computed" (table versions start at 1).
     pub(crate) user_subscript_routine_gate: std::cell::Cell<(u64, u8)>,
+    /// Whether every user `postcircumfix:<[ ]>` routine in the function table
+    /// rejects a plain built-in list by the nominal type of its first
+    /// positional parameter, per list kind, valid for the table version it was
+    /// computed from: `(version, known bits, reject bits)`, one bit per
+    /// `plain_list_gate_bit` (`vm_user_subscript_lvalue.rs`) kind (#21074).
+    pub(crate) user_subscript_list_gate: std::cell::Cell<(u64, u8, u8)>,
+    /// The same answer for a lexically imported `postcircumfix:<[ ]>` family
+    /// (`use NativeCall`'s): (dispatcher id, list-kind bit) -> (the
+    /// dispatcher, kept alive so its id is not reused; whether every candidate
+    /// rejects that list kind).
+    pub(crate) lexical_subscript_list_gate:
+        std::cell::RefCell<rustc_hash::FxHashMap<(u64, u8), (crate::value::Value, bool)>>,
     /// One-entry memo for a name symbol's `__mutsu_type::<name>` env key, the
     /// probe every typed store makes (`var_type_constraint_value_sym`). The
     /// mapping is a pure function of the name, so caching it is sound

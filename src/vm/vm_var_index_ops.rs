@@ -945,7 +945,10 @@ impl Interpreter {
         // A user `postcircumfix:<[ ]>`/`<{ }>` candidate (`Int @a, Int $p`)
         // outranks the CORE subscript for the arrays and hashes it accepts:
         // leave the read to the general path, which resolves it.
-        if self.user_subscript_routine_may_answer(is_positional) {
+        if self.user_subscript_routine_may_answer(is_positional)
+            && !(is_positional
+                && self.plain_list_skips_user_subscript(&self.stack[n - 2]) == Some(true))
+        {
             return None;
         }
         Some(elem)
@@ -1429,6 +1432,9 @@ impl Interpreter {
                 crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional),
                 is_positional,
             )
+            // A plain list that no user candidate in the table can take by
+            // type (#21074).
+            && !(is_positional && self.plain_list_skips_user_subscript_filled(&target))
         {
             let op_name = crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional);
             let args = vec![target.clone(), index.clone()];

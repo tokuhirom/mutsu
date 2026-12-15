@@ -357,7 +357,11 @@ def fetch_tarball(url: str, cache_dir: str) -> str:
     # full URL keeps two same-named tarballs from sharing a cache slot.
     cache_path = os.path.join(cache_dir, f"{hashlib.sha256(url.encode()).hexdigest()[:12]}-{safe}")
     if not os.path.exists(cache_path):
-        with urllib.request.urlopen(url, timeout=120) as response:
+        # REA's `source-url` carries a non-ASCII dist name unescaped
+        # (Acme::ಠ_ಠ), which http.client refuses to put on the request line;
+        # percent-encode it, leaving the already-escaped parts alone.
+        fetch_url = urllib.parse.quote(url, safe=":/?#[]@!$&'()*+,;=%~")
+        with urllib.request.urlopen(fetch_url, timeout=120) as response:
             data = response.read()
         # A per-writer temporary name: the sweep fetches in a thread pool, and
         # two distributions sharing a dependency used to race on one fixed
