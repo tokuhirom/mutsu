@@ -484,14 +484,14 @@ impl Interpreter {
         {
             self.call_compiled_function_light(cf, &args, compiled_fns, name, name_sym, site)?
         } else {
-            self.set_pending_call_arg_sources(arg_sources);
+            self.discard_pending_call_arg_sources();
             let result = self.call_compiled_function_named(
                 cf,
                 args,
                 compiled_fns,
                 target.package,
                 name_sym,
-                site,
+                &site.with_arg_sources(arg_sources.map(std::sync::Arc::new)),
             );
             self.set_pending_call_arg_sources(None);
             result?

@@ -1545,16 +1545,16 @@ impl Interpreter {
                                 self,
                                 push_multi_dispatch_frame_sym(name_str, name_sym, &args, site)
                             );
-                            // The named-share writeback reads the arg sources;
-                            // make them available to bind_function_args_values.
-                            self.set_pending_call_arg_sources(decoded_sources);
+                            // The named-share writeback reads the arg sources:
+                            // the call site hands them to the bind.
+                            self.discard_pending_call_arg_sources();
                             let r = self.call_compiled_function_named(
                                 &cf,
                                 std::mem::take(&mut args),
                                 compiled_fns,
                                 def_pkg_sym,
                                 name_sym,
-                                site,
+                                &site.with_arg_sources(decoded_sources.map(std::sync::Arc::new)),
                             );
                             self.set_pending_call_arg_sources(None);
                             self.pop_samewith_context();
@@ -2399,14 +2399,14 @@ impl Interpreter {
         {
             let cf_auto_fetch = cf.fetches_returned_proxy();
             let pkg_sym = self.current_package_sym();
-            self.set_pending_call_arg_sources_shared(arg_sources);
+            self.discard_pending_call_arg_sources();
             let result = self.call_compiled_function_named(
                 cf,
                 args,
                 compiled_fns,
                 pkg_sym,
                 name_sym,
-                &CallSite::none(),
+                &CallSite::none().with_arg_sources(arg_sources),
             );
             self.set_pending_call_arg_sources(None);
             let result = result?;
@@ -2819,7 +2819,7 @@ impl Interpreter {
                         site,
                     );
                 }
-                self.set_pending_call_arg_sources_shared(arg_sources);
+                self.discard_pending_call_arg_sources();
                 // Hand over the winner this call already resolved (via
                 // `find_compiled_function_memo` above) instead of letting the
                 // frame resolve the identical call a second time. For a
@@ -2906,12 +2906,10 @@ impl Interpreter {
                         .iter()
                         .any(|pd| self.param_runs_constraint_predicate(pd))
                 }) && self.has_multi_candidates_cached_sym(name_sym);
-                let trusted_site;
-                let site = if trusted {
-                    trusted_site = site.trusting_constraints(true);
-                    &trusted_site
-                } else {
-                    site
+                let site = CallSite {
+                    arg_sources: Some(arg_sources),
+                    skip_constraint_recheck: trusted,
+                    ..site.clone()
                 };
                 let result = self.call_compiled_function_named(
                     cf,
@@ -2919,7 +2917,7 @@ impl Interpreter {
                     compiled_fns,
                     pkg_sym,
                     name_sym,
-                    site,
+                    &site,
                 );
                 self.set_pending_call_arg_sources(None);
                 self.pop_samewith_context();
