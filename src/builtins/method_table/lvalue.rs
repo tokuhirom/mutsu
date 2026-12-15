@@ -95,6 +95,12 @@ pub(crate) static ROWS: &[LvalueRow] = &[
 /// does.
 // Cost: O(r) to decline a name no row has, r = lvalue rows (a handful);
 // otherwise one owner walk and O(d * r), d = owners, plus the store's own cost.
+/// Whether some built-in `rw` method row answers `method` (for some owner).
+// Cost: O(r), r = rows (a fixed handful).
+pub(crate) fn has_lvalue_row(method: &str) -> bool {
+    ROWS.iter().any(|row| row.name == method)
+}
+
 pub(crate) fn invoke_lvalue(
     interp: &mut Interpreter,
     method: &str,

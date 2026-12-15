@@ -1278,6 +1278,15 @@ impl Interpreter {
             named: call_has_named,
             slip: call_has_slip,
         } = arg_kinds;
+        // `$obj.attr = v` through a plain generated `is rw` accessor
+        // (`vm_accessor_write_lane.rs`).
+        if !skip_name_caches
+            && !call_has_slip
+            && !call_has_named
+            && let Some(result) = self.try_plain_accessor_assign(code, name_idx, arity)
+        {
+            return result;
+        }
         // A built-in routine this site already reached through the whole
         // ladder below (#18028).
         if !skip_name_caches

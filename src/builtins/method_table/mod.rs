@@ -62,7 +62,7 @@ pub(crate) use instances::rakuast_node::children as rakuast_children;
 mod io_concurrency;
 pub(crate) mod lazy_pull;
 mod lvalue;
-pub(crate) use lvalue::{LvalueCall, invoke_lvalue};
+pub(crate) use lvalue::{LvalueCall, has_lvalue_row, invoke_lvalue};
 mod lazy_pull_hyper;
 mod lazy_pull_truth;
 mod lazy_refusal;

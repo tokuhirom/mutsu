@@ -41,6 +41,7 @@ pub(crate) struct UserMethodProbeMemo {
     all_outranked_by_builtin: FxHashMap<(Symbol, Symbol), bool>,
     method_return_fast: FxHashMap<(Symbol, Symbol), Option<(FastParamType, Symbol)>>,
     accessor_read_plain: FxHashMap<(Symbol, Symbol), bool>,
+    accessor_write_plain: FxHashMap<(Symbol, Symbol), Option<bool>>,
     class_may_declare: FxHashMap<(Symbol, Symbol), bool>,
 }
 
@@ -118,6 +119,14 @@ impl ProbeTable for AccessorReadPlain {
     }
 }
 
+struct AccessorWritePlain;
+impl ProbeTable for AccessorWritePlain {
+    type Answer = Option<bool>;
+    fn table(memo: &mut UserMethodProbeMemo) -> &mut FxHashMap<(Symbol, Symbol), Option<bool>> {
+        &mut memo.accessor_write_plain
+    }
+}
+
 struct ClassMayDeclare;
 impl ProbeTable for ClassMayDeclare {
     type Answer = bool;
@@ -180,6 +189,7 @@ impl Interpreter {
             memo.all_outranked_by_builtin.clear();
             memo.method_return_fast.clear();
             memo.accessor_read_plain.clear();
+            memo.accessor_write_plain.clear();
             memo.class_may_declare.clear();
         } else if let Some(answer) = T::table(memo).get(&(class, method)) {
             return answer.clone();
@@ -322,6 +332,21 @@ impl Interpreter {
         compute: impl FnOnce(&mut Self) -> bool,
     ) -> bool {
         self.probe_memo::<AccessorReadPlain>(class, method, compute)
+    }
+
+    /// Whether `$obj.method = v` on an instance of `class` is a store through
+    /// the plain generated `is rw` accessor of a `$` attribute (the VM's
+    /// accessor-assignment lane, `compute`), and if so whether the attribute
+    /// declares a type or `where` constraint to check, memoized per
+    /// `(class, method)`: every input of that gate lives in the registry.
+    // Cost: O(1) on a hit; a miss costs `compute`.
+    pub(crate) fn accessor_write_plain_memo(
+        &mut self,
+        class: Symbol,
+        method: Symbol,
+        compute: impl FnOnce(&mut Self) -> Option<bool>,
+    ) -> Option<bool> {
+        self.probe_memo::<AccessorWritePlain>(class, method, compute)
     }
 
     /// [`Self::first_public_accessor_owner_uncached`], memoized per
