@@ -646,10 +646,11 @@ impl Interpreter {
             // List operations
             "join" => self.builtin_join(&args),
             "item" => {
-                if args.len() <= 1 {
-                    let val = args.first().cloned().unwrap_or(Value::NIL);
-                    Ok(val.item())
+                if let [val] = args.as_slice() {
+                    Ok(val.clone().item())
                 } else {
+                    // `item()` is rakudo's `multi sub item(*@a)` with nothing
+                    // in it: an itemized empty List, `$( )` (#22282).
                     // Multiple args become a single itemized list (`item(1,2,3)`
                     // is `(1 2 3)` as ONE element, not three flattened elements).
                     Ok(Value::array(args.clone()).item())
