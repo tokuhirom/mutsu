@@ -92,6 +92,23 @@ impl Interpreter {
         }
     }
 
+    /// The error a plain assignment to the current package's block lexical
+    /// `name` raises when its store holds a readonly binding cell; `None`
+    /// for a writable one, and for a name the store does not hold.
+    // Cost: O(1) (one probe of the package store; none while it is empty).
+    pub(super) fn package_scope_lexical_readonly_error(&self, name: &str) -> Option<RuntimeError> {
+        let table = self.lexicals.package_lexicals.read();
+        if table.is_empty() {
+            return None;
+        }
+        let bound = table.get(self.current_package_sym().as_str())?.get(name)?;
+        let ValueView::ContainerRef(cell) = bound.view() else {
+            return None;
+        };
+        let kind = cell.readonly_kind()?;
+        Some(Self::readonly_binding_error(kind, &bound.deref_container()))
+    }
+
     /// Rebind companion of [`Self::writeback_package_scope_var`]: a `:=` of the
     /// package-block `my` lexical `name` to a value installs a fresh container
     /// in the package store instead of writing through the cell that every
