@@ -99,11 +99,19 @@ impl Compiler {
                     && !(shadow_slots_active()
                         && self.local_scopes.iter().any(|f| f.contains_key(name.as_str())))
                 {
-                    // A fresh binding replaces the slot: a container a
-                    // sibling scope's same-named binding left there (`my $c
-                    // := "lit"` in an earlier block) is not written through.
+                    // Stored as a declaration (`my $x;`), not an assignment:
+                    // a readonly container a sibling scope's same-named
+                    // binding left there (`my $c := "lit"` in an earlier
+                    // block) is replaced rather than written through, while a
+                    // hoisted routine of the block still shares the slot's
+                    // cell (a raw store detached it: roast
+                    // S02-names-vars/variables-and-packages.t).
                     self.code.emit(OpCode::LoadNil);
-                    self.code.emit(OpCode::SetLocalRaw(slot));
+                    self.code.emit(OpCode::SetLocalDecl {
+                        slot,
+                        explicit_init: false,
+                        typechecked: false,
+                    });
                 }
             }
         }
