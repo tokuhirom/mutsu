@@ -46,6 +46,32 @@ impl Interpreter {
         has_return_check: bool,
     ) -> Result<Value, RuntimeError> {
         result?;
+        // A plain method decontainerizes its result as a plain `sub` does: a
+        // Proxy it hands back is FETCHed here, on every method path, so a
+        // caller (and a sunk call) never sees it. An rw-capable method
+        // (`is rw`, `is raw`, `return-rw`) returns the container, and an
+        // assignment to the call keeps it for its STORE (#22297).
+        let explicit_return = match explicit_return {
+            Some(value)
+                if value.is_proxy_value()
+                    && !value.is_proxy_var_object()
+                    && !self.in_lvalue_assignment
+                    && !Self::method_returns_unfetched_proxy(method_def) =>
+            {
+                Some(self.auto_fetch_proxy(&value)?)
+            }
+            other => other,
+        };
+        let ret_val = if !has_return_check
+            && ret_val.is_proxy_value()
+            && !ret_val.is_proxy_var_object()
+            && !self.in_lvalue_assignment
+            && !Self::method_returns_unfetched_proxy(method_def)
+        {
+            self.auto_fetch_proxy(&ret_val)?
+        } else {
+            ret_val
+        };
         if let Some(value) = explicit_return {
             // A nested `return` or a `.return` stays a return signal, so the
             // return-spec check reads how it was spelled (#20539).
@@ -62,6 +88,25 @@ impl Interpreter {
             return self.fetch_checked_proxy_return(ret_val, returns_container);
         }
         Ok(ret_val)
+    }
+
+    /// Whether a Proxy `method_def` hands back stays un-FETCHed: an
+    /// rw-capable method returns the container, and a body that ends in a
+    /// bare `self` returns the invocant object itself (rakudo does not
+    /// decontainerize `self`: a Proxy subclass's `method mark { ...; self }`
+    /// called on `.VAR` answers the Proxy object, #22297).
+    // Cost: O(b) for a Proxy result only, b = the body (the `return-rw` scan).
+    fn method_returns_unfetched_proxy(method_def: &crate::runtime::MethodDef) -> bool {
+        let tail_is_self = method_def
+            .body
+            .iter()
+            .rev()
+            .find(|stmt| !stmt.is_marker())
+            .is_some_and(|stmt| {
+                matches!(stmt, Stmt::Expr(crate::ast::Expr::BareWord(name)) if name == "self")
+                    || matches!(stmt, Stmt::Return(crate::ast::Expr::BareWord(name)) if name == "self")
+            });
+        tail_is_self || Self::method_is_rw_capable(method_def)
     }
 
     /// Turn the outcome of a finished method body into the call's result.

@@ -1167,6 +1167,15 @@ impl Compiler {
                     // FETCHed, and a fresh value it answers runs its user
                     // `sink` (#17500).
                     self.code.emit(OpCode::SinkPopKeepProxy(true, true));
+                } else if matches!(expr, Expr::MethodCall { .. }) {
+                    // A sunk method call's Proxy is not FETCHed: a plain
+                    // method already FETCHed what it returned, and an
+                    // rw-capable one hands back a container that rakudo
+                    // leaves alone in sink context (#22297).
+                    self.code.emit(OpCode::SinkPopKeepProxy(
+                        Self::stmt_value_may_user_sink(expr),
+                        !Self::stmt_value_is_bare_container_read(expr),
+                    ));
                 } else {
                     self.code.emit(OpCode::SinkPop(
                         Self::stmt_value_may_user_sink(expr),
