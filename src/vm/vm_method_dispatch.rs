@@ -67,6 +67,7 @@ impl Interpreter {
         args: Vec<Value>,
         invocant: Option<Value>,
         compiled_fns: &CompiledFns,
+        skip_constraint_recheck: bool,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         let unit = self.unit_of_source_sym(cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
@@ -87,6 +88,7 @@ impl Interpreter {
             args,
             invocant,
             compiled_fns,
+            skip_constraint_recheck,
         );
         if scopes_lexical_types {
             self.pop_lexical_class_scope();
@@ -115,6 +117,7 @@ impl Interpreter {
         args: Vec<Value>,
         invocant: Option<Value>,
         compiled_fns: &CompiledFns,
+        skip_constraint_recheck: bool,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         // The owner and the method name arrive interned: the callers resolved
         // them as `Symbol`s, and re-interning their text here cost a
@@ -125,8 +128,6 @@ impl Interpreter {
         // ADR-0100: refuse the call while there is still stack left to raise
         // with, so deep recursion becomes a catchable exception instead of a
         // guard-page abort. Same boundary as this path's `Call` GC safepoint.
-        // Ahead of the flag taken below, so a call continued on a fresh stack
-        // segment (ADR-17392) finds it still set.
         crate::guard_native_stack!(
             self,
             self.call_compiled_method_in_unit(
@@ -139,12 +140,9 @@ impl Interpreter {
                 args,
                 invocant,
                 compiled_fns,
+                skip_constraint_recheck,
             )
         );
-        // Taken at entry so it describes only THIS method's own parameter
-        // bind below, never a nested call made before it (#10986; see
-        // `pending_skip_constraint_recheck`).
-        let skip_constraint_recheck = std::mem::take(&mut self.pending_skip_constraint_recheck);
         crate::alloc_scope!("call-compiled-method");
         // Slice F: the rw-writeback source list is drained by the CallMethod /
         // CallMethodMut op right after this dispatch returns, so it must hold
@@ -207,9 +205,6 @@ impl Interpreter {
             }
             // An explicit `*%h`'s leftover arguments (`vm_method_named_slurpy`).
             self.promote_method_named_slurpy_args(method_def, &mut args);
-            // The fast binder below checks the parameter types itself;
-            // hand it this call's #10986 trust.
-            self.pending_skip_constraint_recheck = skip_constraint_recheck;
             return self.call_compiled_method_fast(
                 receiver_class_name,
                 owner_sym,
@@ -219,7 +214,7 @@ impl Interpreter {
                 args,
                 base,
                 compiled_fns,
-                MethodFastHints::unplanned(can_skip_merge),
+                MethodFastHints::unplanned(can_skip_merge).trusting(skip_constraint_recheck),
             );
         }
 
@@ -726,10 +721,14 @@ impl Interpreter {
         );
 
         // Bind method parameters
-        self.pending_skip_constraint_recheck = skip_constraint_recheck;
         let rw_bindings = match loan_env!(
             self,
-            bind_method_function_args_values(&bind_param_defs, &bind_params, &args)
+            bind_method_function_args_values(
+                &bind_param_defs,
+                &bind_params,
+                &args,
+                skip_constraint_recheck
+            )
         ) {
             Ok(bindings) => bindings,
             Err(e) => {
@@ -1675,14 +1674,9 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         hints: MethodFastHints,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
-        // #10986: a multi winner's subset predicates already ran in dispatch
-        // (`pending_skip_constraint_recheck`); taken at entry so it describes
-        // only this method's own parameter checks below.
         // ADR-0100: refuse the call while there is still stack left to raise
         // with, so deep recursion becomes a catchable exception instead of a
         // guard-page abort. Same boundary as this path's `Call` GC safepoint.
-        // Ahead of the flag taken below, so a call continued on a fresh stack
-        // segment (ADR-17392) finds it still set.
         crate::guard_native_stack!(
             self,
             self.call_compiled_method_fast_in_unit(
@@ -1699,7 +1693,8 @@ impl Interpreter {
         );
         let can_skip_merge = hints.can_skip_merge;
         let facts = hints.facts;
-        let skip_constraint_recheck = std::mem::take(&mut self.pending_skip_constraint_recheck);
+        // #10986: a multi winner's subset predicates already ran in dispatch.
+        let skip_constraint_recheck = hints.skip_constraint_recheck;
         // See `call_compiled_method`: interned by the caller (#10961).
         let owner_class: &str = owner_sym.as_str();
         let method_name: &str = method_sym.as_str();

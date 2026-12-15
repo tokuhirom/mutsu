@@ -1013,6 +1013,7 @@ impl Interpreter {
         target: Value,
         args: Vec<Value>,
         can_skip_merge: Option<bool>,
+        skip_constraint_recheck: bool,
     ) -> Result<Value, RuntimeError> {
         let cn: &str = class_sym.as_str();
         // A `Proxy` subclass instance (`class AP is Proxy { has $!x }`) is
@@ -1033,6 +1034,7 @@ impl Interpreter {
                 target,
                 &attrs_cell,
                 args,
+                skip_constraint_recheck,
             );
         }
         let target_id = match target.view() {
@@ -1076,7 +1078,7 @@ impl Interpreter {
                 args,
                 target,
                 fns_ref,
-                MethodFastHints::unplanned(csm),
+                MethodFastHints::unplanned(csm).trusting(skip_constraint_recheck),
             );
             if pushed_dispatch {
                 self.pop_method_dispatch();
@@ -1110,6 +1112,7 @@ impl Interpreter {
                 args,
                 invocant,
                 fns_ref,
+                skip_constraint_recheck,
             );
             if pushed_dispatch {
                 self.pop_method_dispatch();
@@ -1173,6 +1176,7 @@ impl Interpreter {
         target: Value,
         attrs_cell: &crate::gc::Gc<crate::value::InstanceAttrs>,
         args: Vec<Value>,
+        skip_constraint_recheck: bool,
     ) -> Result<Value, RuntimeError> {
         let empty_fns = CompiledFns::default();
         let fns_ref = method_def.compiled_fns.as_deref().unwrap_or(&empty_fns);
@@ -1197,6 +1201,7 @@ impl Interpreter {
             args,
             invocant,
             fns_ref,
+            skip_constraint_recheck,
         );
         if pushed_dispatch {
             self.pop_method_dispatch();

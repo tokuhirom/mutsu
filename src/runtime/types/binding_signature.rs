@@ -116,6 +116,12 @@ pub(crate) struct CalleeArgsUsage {
     /// cleared the mark: an `is rw` parameter refuses the bare topic value a
     /// call site hands over for it (#20827).
     pub(crate) caller_topic_readonly: bool,
+    /// The dispatch that chose this callee already ran its `where` clauses
+    /// and subset predicates against these arguments (a multi winner, a
+    /// deferral's matched candidate), so the bind trusts that verdict instead
+    /// of running each predicate again (#8697, #10986). The call site's
+    /// [`CallSite::skip_constraint_recheck`](crate::runtime::call_site::CallSite).
+    pub(crate) skip_constraint_recheck: bool,
 }
 
 struct FunctionBindingOptions<'a> {
@@ -131,6 +137,8 @@ struct FunctionBindingOptions<'a> {
     is_block: bool,
     /// See [`CalleeArgsUsage::caller_topic_readonly`].
     caller_topic_readonly: bool,
+    /// See [`CalleeArgsUsage::skip_constraint_recheck`].
+    skip_constraint_recheck: bool,
 }
 
 
@@ -317,7 +325,7 @@ impl Interpreter {
     /// value-dependent `multi` whose resolution just ran this exact predicate
     /// against this exact value, a few lines up in the same call
     /// ([#8697](https://github.com/tokuhirom/mutsu/issues/8697)) -- see
-    /// `pending_skip_constraint_recheck`'s doc comment for why that verdict may be
+    /// `CallSite::skip_constraint_recheck`'s doc comment for why that verdict may be
     /// trusted instead of re-running the constraint.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::runtime) fn check_positional_param_where_constraint(
@@ -610,7 +618,7 @@ impl Interpreter {
     ///
     /// `predicate_verified` is `true` only when multi dispatch has just
     /// matched this exact value against this parameter to pick the winning
-    /// candidate (`pending_skip_constraint_recheck`): a user `subset`
+    /// candidate (`CallSite::skip_constraint_recheck`): a user `subset`
     /// constraint is then trusted instead of running its predicate a second
     /// time (#10986).
     pub(super) fn check_and_coerce_param_type(
@@ -1035,6 +1043,7 @@ impl Interpreter {
                 reads: reads_args_array.zip(reads_args_hash),
                 is_block: false,
                 caller_topic_readonly: false,
+                skip_constraint_recheck: false,
             },
             &[],
             &[],
@@ -1093,6 +1102,7 @@ impl Interpreter {
             reads: args_usage,
             is_block,
             caller_topic_readonly,
+            skip_constraint_recheck,
         } = usage;
         self.bind_function_args_values_inner(
             param_defs,
@@ -1106,6 +1116,7 @@ impl Interpreter {
                 bind_self_lexical: false,
                 is_block,
                 caller_topic_readonly,
+                skip_constraint_recheck,
             },
         )
     }
@@ -1130,11 +1141,15 @@ impl Interpreter {
     /// invocant under the plain `self` binding. An ordinary parameter spelled
     /// `$self` is a separate lexical in a method and therefore uses the
     /// reserved [`crate::env::LEX_SELF`] key.
+    ///
+    /// `skip_constraint_recheck`: the dispatch already ran this winner's
+    /// predicates against `args` ([`CalleeArgsUsage::skip_constraint_recheck`]).
     pub(crate) fn bind_method_function_args_values(
         &mut self,
         param_defs: &[ParamDef],
         params: &[String],
         args: &[Value],
+        skip_constraint_recheck: bool,
     ) -> Result<Vec<(String, String)>, RuntimeError> {
         self.bind_function_args_values_inner(
             param_defs,
@@ -1148,6 +1163,7 @@ impl Interpreter {
                 bind_self_lexical: true,
                 is_block: false,
                 caller_topic_readonly: false,
+                skip_constraint_recheck,
             },
         )
     }
@@ -1182,12 +1198,6 @@ impl Interpreter {
         } else {
             args
         };
-        // #8697: taken (cleared) immediately, so it describes only THIS bind
-        // call -- a nested call made while evaluating a default expression or
-        // running the routine's own body sees the flag already back at
-        // `false`, exactly like the other `pending_*` one-shot signals this
-        // struct carries (see its doc comment on `pending_skip_constraint_recheck`).
-        let skip_constraint_recheck = std::mem::take(&mut self.pending_skip_constraint_recheck);
         // Same discipline: taken at entry, armed only by the winner's own call
         // (`call_compiled_closure_in_unit`).
         let nominal_verified = std::mem::take(&mut self.dispatch.pending_nominal_verified);
@@ -1198,6 +1208,7 @@ impl Interpreter {
             params_syms,
             bind_self_lexical,
             is_block,
+            skip_constraint_recheck,
             caller_topic_readonly,
         } = options;
         let owns_args_array = !is_block

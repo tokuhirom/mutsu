@@ -430,6 +430,7 @@ impl Interpreter {
                             args,
                             invocant,
                             fns_ref,
+                            false,
                         );
                         if pushed_dispatch {
                             self.pop_method_dispatch();
@@ -603,6 +604,7 @@ impl Interpreter {
                         target,
                         args,
                         Some(can_skip_merge),
+                        false,
                     );
                 }
             }
@@ -713,7 +715,7 @@ impl Interpreter {
                         self.try_populate_fast_cache(cache_key, cn, owner_class, &method_def, &cc);
                     }
 
-                    self.arm_multi_method_winner_trust(&method_def);
+                    let trusted = self.multi_method_winner_trust(&method_def);
                     return self.dispatch_compiled_method(
                         class_sym,
                         owner_class,
@@ -723,6 +725,7 @@ impl Interpreter {
                         target,
                         args,
                         None,
+                        trusted,
                     );
                 }
             }

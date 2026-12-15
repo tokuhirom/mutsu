@@ -224,7 +224,6 @@ impl Interpreter {
             routine_stack: crate::runtime::routine_stack::RoutineStack::default(),
             callframe_stack: crate::runtime::callframe_stack::CallFrameStack::new(),
             pending_call_arg_sources: None,
-            pending_skip_constraint_recheck: false,
             pending_raw_invocant: None,
             pending_call_arg_source_slots: rustc_hash::FxHashMap::default(),
             test_pending_callsite_line: None,

@@ -2899,14 +2899,20 @@ impl Interpreter {
                 // an optimisation but a safety property, since it guarantees
                 // the positional light-call fast paths above (gated on
                 // `pd.where_constraint.is_none()` and a fast nominal type for
-                // every param) could never have fired instead and left the
-                // flag unconsumed.
-                self.pending_skip_constraint_recheck =
-                    multi_def_memo.as_deref().is_some_and(|def| {
-                        def.param_defs
-                            .iter()
-                            .any(|pd| self.param_runs_constraint_predicate(pd))
-                    }) && self.has_multi_candidates_cached_sym(name_sym);
+                // every param) could never have fired instead and taken the
+                // call without the bind this verdict is for.
+                let trusted = multi_def_memo.as_deref().is_some_and(|def| {
+                    def.param_defs
+                        .iter()
+                        .any(|pd| self.param_runs_constraint_predicate(pd))
+                }) && self.has_multi_candidates_cached_sym(name_sym);
+                let trusted_site;
+                let site = if trusted {
+                    trusted_site = site.trusting_constraints(true);
+                    &trusted_site
+                } else {
+                    site
+                };
                 let result = self.call_compiled_function_named(
                     cf,
                     args,

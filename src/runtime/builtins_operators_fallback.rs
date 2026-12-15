@@ -670,15 +670,13 @@ impl Interpreter {
             // from a type-keyed cache), so its bind may trust that verdict,
             // as `dispatch_func_call_inner` does (#8697). A lone sub's
             // resolution runs no candidate matching, so it is not armed.
-            self.pending_skip_constraint_recheck = pushed_dispatch
+            let trusted = pushed_dispatch
                 && def
                     .param_defs
                     .iter()
                     .any(|pd| self.param_runs_constraint_predicate(pd));
-            let result = self.call_routine_def_at(&def, args.to_vec(), site);
-            // Not consumed (no general bind ran): it must not reach an
-            // unrelated later bind.
-            self.pending_skip_constraint_recheck = false;
+            let result =
+                self.call_routine_def_at(&def, args.to_vec(), &site.trusting_constraints(trusted));
             self.pop_samewith_context();
             if pushed_dispatch {
                 self.dispatch.multi_dispatch_stack.pop();

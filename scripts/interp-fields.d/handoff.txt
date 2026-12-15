@@ -8,7 +8,6 @@ pending_call_topic_bare
 pending_call_topic_source
 pending_dispatch_error
 pending_raw_invocant
-pending_skip_constraint_recheck
 recorded_free_var_writes
 shaped_decl_context
 subset_where_fail

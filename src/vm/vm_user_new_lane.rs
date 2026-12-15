@@ -289,9 +289,7 @@ impl Interpreter {
         };
         // While the caller's frame is still current (`vm_method_named_slurpy`).
         self.promote_method_named_slurpy_args(def, &mut args);
-        // `arm_multi_method_winner_trust` for a non-multi winner, and
         // `call_compiled_method_in_unit`'s entry.
-        self.pending_skip_constraint_recheck = false;
         self.coherence.pending_rw_writeback_sources.clear();
         let empty_fns = CompiledFns::default();
         let fns_ref = def.compiled_fns.as_deref().unwrap_or(&empty_fns);
@@ -307,6 +305,7 @@ impl Interpreter {
             MethodFastHints {
                 can_skip_merge: plan.can_skip_merge,
                 facts: plan.facts,
+                skip_constraint_recheck: false,
             },
         );
         if pushed_dispatch {

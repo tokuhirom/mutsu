@@ -106,7 +106,7 @@ impl Interpreter {
     /// clause, or a type constraint naming a user `subset` (whose predicate
     /// is the subset's `where`). Multi dispatch already ran exactly these
     /// checks to pick a winner, so the binder may trust that verdict
-    /// (`pending_skip_constraint_recheck`, #8697 / #10986).
+    /// (`CallSite::skip_constraint_recheck`, #8697 / #10986).
     // Cost: O(1) — one registry lookup of the constraint's base name.
     pub(crate) fn param_runs_constraint_predicate(&self, pd: &crate::ast::ParamDef) -> bool {
         pd.where_constraint.is_some()
