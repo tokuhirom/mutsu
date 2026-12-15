@@ -243,6 +243,11 @@ impl Interpreter {
             return Ok(value);
         }
         if !accessor_wins
+            && let Some(result) = self.try_internal_rakuast_new(&target, method_sym, &args)
+        {
+            return result;
+        }
+        if !accessor_wins
             && let Some(result) = self.try_internal_default_new(&target, method_sym, &args)
         {
             return result;
