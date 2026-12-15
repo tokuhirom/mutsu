@@ -356,7 +356,8 @@ pub(crate) fn straight_line_body(cc: &crate::opcode::CompiledCode) -> bool {
 /// The no-argument method calls a straight-line body makes on its locals, in
 /// op order, as (local slot, method name): `Some(vec![])` for a body of local
 /// reads and `nqp::` ops alone, `None` when an op is neither those nor such a
-/// call (a modifier, an argument, a quoted name or a frame-fixture receiver).
+/// call (a modifier, an argument or a quoted name). Whether the receiver local
+/// is a parameter is the lane's call to decide, per call.
 // Cost: O(n), n = ops of the chunk.
 pub(crate) fn straight_line_receiver_calls(
     cc: &crate::opcode::CompiledCode,
@@ -376,11 +377,7 @@ pub(crate) fn straight_line_receiver_calls(
                 arg_sources_idx: None,
                 named_spec_idx: None,
                 ..
-            } if cc
-                .locals
-                .get(*slot as usize)
-                .is_some_and(|name| !matches!(name.as_str(), "?CLASS" | "?ROLE")) =>
-            {
+            } => {
                 calls.push((*slot, cc.const_sym(*name_idx)));
             }
             op if cc.op_ignores_role_context(op) => {}
