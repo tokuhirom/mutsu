@@ -8,6 +8,7 @@
 src/ast.rs                                                     23
 src/ast/anon_state.rs                                           2
 src/ast/fingerprint_tests.rs                                    1
+src/ast/host_value.rs                                           1
 src/ast/literal.rs                                              1
 src/ast/lvalue.rs                                               2
 src/ast/method_assign_decl.rs                                   1
@@ -397,4 +398,3 @@ src/token_kind.rs                                               1
 src/unit_source_text.rs                                         1
 src/unit_source_text/fingerprint.rs                             1
 src/unit_source_text/parsed.rs                                  3
-src/var_trait_lift.rs                                           1
