@@ -36,4 +36,22 @@ my @a = ^10;
     ok $c.degree > 0, 'Iterable.hyper.configuration.degree has a positive default';
 }
 
+throws-like { (42).hyper(:2batch) }, X::Method::NotFound,
+    'configured hyper is a method of the receiver';
+my $text = 'text';
+throws-like { $text.race(:2batch) }, X::Method::NotFound,
+    'configured race on a named Str has no method';
+
+class Source does Iterable {
+    method iterator { (7, 8).iterator }
+}
+my $sequence = Source.new.hyper(:2batch, :3degree);
+is $sequence.configuration.batch, 2, 'a composed Iterable forwards batch';
+is $sequence.configuration.degree, 3, 'a composed Iterable forwards degree';
+is-deeply $sequence.list, (7, 8), 'a composed Iterable uses its iterator';
+
+my $original = (1, 2).hyper(:3batch);
+is $original.race(:2batch).configuration.batch, 3,
+    'rewrapping a sequence retains its existing configuration';
+
 done-testing;

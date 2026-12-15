@@ -164,26 +164,13 @@ impl Interpreter {
     /// `.hyper(:$batch, :$degree)` / `.race(...)` on a list: the adverbs
     /// validated (a non-positive one is `X::Invalid::Value`) and remembered
     /// for `.configuration`.
-    // Cost: O(n), n = elements of the receiver.
+    // Cost: O(n + a), n = elements of the receiver, a = named arguments.
     pub(crate) fn hyperize_with_config(
-        &mut self,
         target: &Value,
         method: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let (batch, degree) = Self::hyper_adverbs(method, args)?;
-        if let ValueView::LazyList(ll) = target.view()
-            && ll.renders_lazy_placeholder()
-        {
-            let kind = if method == "hyper" {
-                crate::value::HyperKind::Hyper
-            } else {
-                crate::value::HyperKind::Race
-            };
-            return Ok(Value::lazy_list(crate::gc::Gc::new(
-                ll.with_hyper_kind(kind, Some((batch, degree))),
-            )));
-        }
         // The invocant of a method call is its value: `$r.hyper(:4degree)`
         // over `my $r = ^3` batches the range's elements, not one item.
         let source = target.deref_container().deitemize_for_sigil_bind();

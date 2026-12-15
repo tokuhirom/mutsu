@@ -1093,15 +1093,6 @@ impl Interpreter {
         } else {
             target
         };
-        // .hyper/.race with named arguments (batch, degree): validated and
-        // remembered for `.configuration` (ADR-11276 §9.137).
-        if !skip_native && matches!(method, "hyper" | "race") && !args.is_empty() {
-            crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "hyper-race-config");
-            let result = self.hyperize_with_config(&target, method, &args)?;
-            self.stack.push(result);
-            // Pure value wrap (no env write): no env_dirty mark needed.
-            return Ok(());
-        }
         // HyperSeq/RaceSeq: the methods they declare are their rows
         // (ADR-11276 §9.137); every other method reads the sequence as its
         // `List`, below.

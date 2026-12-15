@@ -60,8 +60,18 @@ pub(super) static ROWS: &[MethodRow] = &[
     pure!("end", list::end),
     pure!("Bool", list::bool),
     narrow!("item", lazy::item, RowFlags::LAZY_OK),
-    narrow!("hyper", lazy::hyper, RowFlags::CONSUMES),
-    narrow!("race", lazy::race, RowFlags::CONSUMES),
+    lazy::hyper_row(
+        "Seq",
+        "hyper",
+        Handler::Named(lazy::hyper),
+        RowFlags::CONSUMES,
+    ),
+    lazy::hyper_row(
+        "Seq",
+        "race",
+        Handler::Named(lazy::race),
+        RowFlags::CONSUMES,
+    ),
     narrow!("lazy", lazy::lazy, RowFlags::CONSUMES),
     MethodRow {
         owner: "Seq",

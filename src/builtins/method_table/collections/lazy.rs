@@ -3,7 +3,9 @@
 //! `Range` (an `Array` reaches `List`'s, a `Hash` `Map`'s).
 
 use super::{Handler, MethodRow, RowFlags};
+use crate::builtins::method_table::Named;
 use crate::builtins::methods_0arg::{is_infinite_range, is_value_lazy};
+use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
 
 macro_rules! row {
@@ -57,12 +59,12 @@ pub(super) static ROWS: &[MethodRow] = &[
         any_lazy_if,
         RowFlags::TYPE_OBJECT_OK.or(RowFlags::ANY_ARGS)
     ),
-    row!("List", "hyper", hyper),
-    row!("Map", "hyper", hyper),
-    row!("Range", "hyper", hyper),
-    row!("List", "race", race),
-    row!("Map", "race", race),
-    row!("Range", "race", race),
+    hyper_row("List", "hyper", Handler::Named(hyper), RowFlags::NONE),
+    hyper_row("Map", "hyper", Handler::Named(hyper), RowFlags::NONE),
+    hyper_row("Range", "hyper", Handler::Named(hyper), RowFlags::NONE),
+    hyper_row("List", "race", Handler::Named(race), RowFlags::NONE),
+    hyper_row("Map", "race", Handler::Named(race), RowFlags::NONE),
+    hyper_row("Range", "race", Handler::Named(race), RowFlags::NONE),
     // A `List`/`Array`/`Hash` type object lists as itself: `Array.lazy` is
     // `(Array).lazy.Seq`.
     row!("List", "lazy", lazy, RowFlags::TYPE_OBJECT_OK),
@@ -73,22 +75,62 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("Range", "is-lazy", is_lazy),
 ];
 
+pub(super) const fn hyper_row(
+    owner: &'static str,
+    name: &'static str,
+    handler: Handler,
+    flags: RowFlags,
+) -> MethodRow {
+    MethodRow {
+        owner,
+        name,
+        arity: 0,
+        handler,
+        flags,
+        named: &["batch", "degree"],
+    }
+}
+
 /// `.hyper`: the elements as a `HyperSeq` (single-threaded: materialized).
-// Cost: O(e), e = elements.
-pub(crate) fn hyper(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+// Cost: O(e + a), e = elements, a = named arguments.
+pub(super) fn hyper(
+    target: &Value,
+    _args: &[Value],
+    named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
     if matches!(target.view(), ValueView::LazyList(_)) {
         return None;
     }
-    Some(Ok(Value::hyper_seq(crate::runtime::value_to_list(target))))
+    if named.pairs().is_empty() {
+        Some(Ok(Value::hyper_seq(crate::runtime::value_to_list(target))))
+    } else {
+        Some(Interpreter::hyperize_with_config(
+            target,
+            "hyper",
+            named.pairs(),
+        ))
+    }
 }
 
 /// `.race`: the elements as a `RaceSeq` (single-threaded: materialized).
-// Cost: O(e), e = elements.
-pub(crate) fn race(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+// Cost: O(e + a), e = elements, a = named arguments.
+pub(super) fn race(
+    target: &Value,
+    _args: &[Value],
+    named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
     if matches!(target.view(), ValueView::LazyList(_)) {
         return None;
     }
-    Some(Ok(Value::race_seq(crate::runtime::value_to_list(target))))
+    if named.pairs().is_empty() {
+        Some(Ok(Value::race_seq(crate::runtime::value_to_list(target))))
+    } else {
+        Some(Interpreter::hyperize_with_config(
+            target,
+            "race",
+            named.pairs(),
+        ))
+    }
 }
 
 /// `.lazy`: an already-lazy value stays itself (an unbounded range becomes a
