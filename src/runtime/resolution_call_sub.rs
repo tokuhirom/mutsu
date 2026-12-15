@@ -793,6 +793,15 @@ impl Interpreter {
             ..
         } = func.view()
         {
+            // A plain builtin operator's routine value (`&[cmp]` handed to
+            // `min`/`max`/`sort` as a comparator) runs the operator body
+            // directly when nothing overrides it, instead of re-resolving
+            // the name on every call (~11k Ir per comparison).
+            if !is_regex
+                && let Some(res) = self.try_plain_infix_routine_value(package, name, &args)
+            {
+                return res;
+            }
             // A token/rule method value called with a cursor (`$meth($c)`,
             // e.g. from a custom grammar HOW's `find_method` wrapper) runs
             // the token at the cursor position and returns a Match.
