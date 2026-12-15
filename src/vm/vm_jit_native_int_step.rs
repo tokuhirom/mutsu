@@ -56,3 +56,52 @@ pub(super) unsafe extern "C" fn native_int_step(
     // SAFETY: the same pointers, passed on unchanged.
     unsafe { super::vm_jit_helpers::step(interp, code, op_idx, fns) }
 }
+
+/// Whether the op after the `++`/`--` at `i` is a `SinkPop` the JIT may fuse
+/// into [`native_int_step_sunk`]: a statement `$i++;` whose value nobody
+/// reads. A `SinkPop` of either flavour pops a plain `Int` and does nothing
+/// else (`exec_sink_pop_at`'s payload-free arm), which is all a stepped slot
+/// can have pushed.
+// Cost: O(1).
+pub(super) fn sunk_step_at(code: &CompiledCode, i: usize, end: usize) -> bool {
+    i + 1 < end && matches!(code.ops.get(i + 1), Some(OpCode::SinkPop(_, _)))
+}
+
+/// `extern "C"` shim: the `++`/`--` at `op_idx` and the `SinkPop` after it.
+/// On the narrow arm the slot is stepped and nothing is pushed, then the
+/// `SinkPop`'s line is synced as its arm would; otherwise both ops run
+/// generically, one `step` each.
+///
+/// # Safety
+/// As [`native_int_step`].
+// Cost: O(1) on the narrow arm; the two generic ops' cost otherwise.
+pub(super) unsafe extern "C" fn native_int_step_sunk(
+    interp: *mut Interpreter,
+    code: *const CompiledCode,
+    op_idx: u32,
+    fns: *const CompiledFns,
+) -> u32 {
+    {
+        // SAFETY: see the function's safety contract; the borrows end before
+        // `step` re-derives its own.
+        let (vm, chunk) = unsafe { (&mut *interp, &*code) };
+        if let Some((slot, k)) = chunk
+            .ops
+            .get(op_idx as usize)
+            .and_then(native_int_step_operands)
+            && vm
+                .native_int_step_in_place(chunk, slot as usize, k)
+                .is_some()
+        {
+            vm.sync_source_line(chunk, op_idx as usize + 1);
+            return JIT_STATUS_OK;
+        }
+    }
+    // SAFETY: the same pointers, passed on unchanged.
+    let status = unsafe { super::vm_jit_helpers::step(interp, code, op_idx, fns) };
+    if status != JIT_STATUS_OK {
+        return status;
+    }
+    // SAFETY: as above.
+    unsafe { super::vm_jit_helpers::step(interp, code, op_idx + 1, fns) }
+}
