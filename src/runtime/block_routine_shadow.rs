@@ -93,7 +93,16 @@ impl Interpreter {
         let Some(block_def) = self.routines().function_def(key) else {
             return;
         };
-        if Arc::ptr_eq(&block_def, &unit_def) {
+        // A routine whose own body is unit-level is no block's routine: a
+        // `module N { sub g ... }` body registers its subs again at run time
+        // over the earlier registration of the same declaration, and taking
+        // that for a shadow made every unit-level call see the earlier,
+        // pre-trait definition (a trait's `.wrap`, NativeCall's `is native`).
+        if Arc::ptr_eq(&block_def, &unit_def)
+            || block_def
+                .compiled_fn()
+                .is_some_and(|cf| Self::is_unit_level_routine(&cf.code))
+        {
             return;
         }
         let shadows = &mut self.lexicals.block_routine_shadows;
