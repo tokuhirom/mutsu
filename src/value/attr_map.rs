@@ -582,9 +582,25 @@ impl AttrMap {
     }
 
     /// Whether any attribute lives outside the layout's declared slots.
+    ///
+    /// The `__mutsu_bound_attr::<name>` marker a `$!name := VALUE` leaves
+    /// (`nqp::isrwcont` state) is not an attribute: no access can resolve to
+    /// it in place of a declared slot's key, so it does not count. Without
+    /// this, one bind turned every per-site attribute cache of the instance
+    /// off for good.
+    // Cost: O(1) when nothing lives outside the slots; O(e) otherwise,
+    // e = undeclared keys.
     #[inline]
     pub(crate) fn has_undeclared(&self) -> bool {
-        !self.extra.is_empty()
+        !self.extra.is_empty() && self.has_undeclared_attr_key()
+    }
+
+    #[inline(never)]
+    fn has_undeclared_attr_key(&self) -> bool {
+        let marker = crate::meta_ns::MetaNs::BoundAttr.prefix();
+        self.extra
+            .keys()
+            .any(|key| !key.as_str().starts_with(marker))
     }
 
     /// The value in declared slot `slot`, `None` when absent. A caller that
