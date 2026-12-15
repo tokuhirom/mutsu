@@ -1501,9 +1501,12 @@ impl Interpreter {
     /// What a light call does with its body's outcome before returning: a
     /// definite constant return spec (`--> Nil`, `--> True`) answers its
     /// constant (`Some`), and a declared fast return type is checked against
-    /// the value (`X::TypeCheck::Return` on a mismatch). Shared by the
-    /// positional-light and named-light paths so they cannot drift.
-    // Cost: O(1) for a fast return type or a constant spec.
+    /// the value (`X::TypeCheck::Return` on a mismatch). A body that completes
+    /// on a `Proxy` answers its FETCHed value (`Some`) once the check passes.
+    /// Shared by the positional-light and named-light paths so they cannot
+    /// drift.
+    // Cost: O(1) for a fast return type or a constant spec, plus a returned
+    // Proxy's FETCH.
     pub(super) fn light_finish_return(
         &mut self,
         cf: &CompiledFunction,
@@ -1551,6 +1554,21 @@ impl Interpreter {
             && let Some(ref rt) = cf.return_type
         {
             let check_val = explicit_return.as_ref().unwrap_or(ret_val);
+            // A routine that returns no container checks a returned `Proxy`
+            // by its FETCH, as the full call path does
+            // (`fetch_checked_proxy_return`, #20782, #22236). A natural
+            // completion hands the fetched value back, so the caller does not
+            // FETCH again; an explicit `return` keeps the Proxy, and rakudo
+            // FETCHes it once more at the call site too.
+            if check_val.is_proxy_value() && !cf.returns_container() && !fail_bypass {
+                let fetched = self.auto_fetch_proxy(check_val)?;
+                self.light_check_return_type(rt, cf.return_fast_type, cf.return_smiley, &fetched)?;
+                return Ok(if explicit_return.is_none() {
+                    Some(fetched)
+                } else {
+                    definite_value
+                });
+            }
             self.light_check_return_type(rt, cf.return_fast_type, cf.return_smiley, check_val)?;
         }
         Ok(definite_value)
