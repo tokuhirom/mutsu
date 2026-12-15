@@ -1264,6 +1264,8 @@ pub(crate) enum ConstructionPhaseStep {
     Role {
         role_name: String,
         defs: Vec<MethodDef>,
+        /// The MRO class this step composes into.
+        owner: crate::symbol::Symbol,
     },
     /// The class's own candidate at this MRO level, dispatched with
     /// `mro_class` as the receiver. `pinned` carries the single simple
@@ -1614,6 +1616,10 @@ pub(crate) struct BuildWriteFrame {
     pub(crate) cell_addr: usize,
     /// Attribute cell keys written while this frame was live.
     pub(crate) written: HashSet<crate::symbol::Symbol>,
+    /// Initializers of ancestor classes' attributes, waiting for the BUILD
+    /// step of a class after their owner in the MRO
+    /// (`Interpreter::stage_ancestor_attr_defaults`).
+    pub(crate) staged: Option<Box<attr_build_defaults::StagedAncestorDefaults>>,
 }
 
 /// A registered `END` phaser, held until program exit.

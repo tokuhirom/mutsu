@@ -80,6 +80,7 @@ impl Interpreter {
                 !deferred.is_empty() || class_attrs.iter().any(|a| a.is_required.is_some());
             if track_writes {
                 self.push_build_write_frame(&inv);
+                self.stage_ancestor_attr_defaults(cn_resolved, class_name, &inv, deferred);
             }
             let build_result = self.run_build_phase(class_name, &inv, args);
             let build_writes = if track_writes {

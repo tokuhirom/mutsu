@@ -145,6 +145,8 @@ pub(crate) fn to_int(v: &Value) -> i64 {
         ValueView::Scalar(inner) => to_int(inner),
         ValueView::Mixin(inner, _) => to_int(inner),
         ValueView::Int(i) => i,
+        // `+True` is 1: `pack("C", True)` packs byte 1 (Avro's boolean).
+        ValueView::Bool(b) => i64::from(b),
         ValueView::BigInt(n) => {
             use num_traits::ToPrimitive;
             n.as_ref()

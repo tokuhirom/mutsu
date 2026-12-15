@@ -60,6 +60,7 @@ impl<'a> AttrDeclScope<'a> {
 }
 
 /// An attribute whose initializer was postponed until after the BUILD phase.
+#[derive(Clone)]
 pub(crate) struct DeferredAttrDefault {
     pub(crate) name: String,
     pub(crate) sigil: char,
@@ -85,6 +86,17 @@ pub(crate) struct DeferredAttrDefault {
     /// default is then read from, and memoized into, `seed_defaults` instead
     /// of being evaluated again (see `apply_post_build_attr_defaults`).
     pub(crate) plan_index: Option<usize>,
+}
+
+/// Ancestor-attribute initializers waiting for a later class's BUILD step
+/// (`Interpreter::stage_ancestor_attr_defaults`).
+pub(crate) struct StagedAncestorDefaults {
+    class_key: String,
+    class_name: Symbol,
+    /// The constructed class's MRO, base first, without `Any`/`Mu`.
+    mro: Vec<Symbol>,
+    /// Each initializer with the MRO position of the class that owns it.
+    entries: Vec<(usize, DeferredAttrDefault)>,
 }
 
 impl DeferredAttrDefault {
@@ -155,6 +167,147 @@ impl Interpreter {
             .is_some_and(|smiley| smiley == "D")
     }
 
+    /// Arrange for the deferred initializers of an ANCESTOR class's attributes
+    /// to run as soon as that ancestor's own BUILD step is over, before the
+    /// BUILD of any class after it in the MRO. Rakudo's BUILDALL works class
+    /// by class, base first: a class's BUILD, then that class's attribute
+    /// initializers. So a subclass's BUILD already sees the parent's
+    /// `has $.a = 5` as 5 (Avro's `NamedComplex` / `Aliased`), where the single
+    /// post-BUILD pass left the seed there. Call it right after
+    /// [`Self::push_build_write_frame`]; whatever is still staged when the
+    /// phase ends is left to the caller's post-BUILD pass, which skips the
+    /// ones applied here (they are marked written).
+    // Cost: O(1) when every deferred attribute belongs to the class itself;
+    // otherwise O(d * m), d = deferred attributes, m = MRO length.
+    pub(crate) fn stage_ancestor_attr_defaults(
+        &self,
+        class_key: &str,
+        class_name: Symbol,
+        inv: &Value,
+        deferred: &[DeferredAttrDefault],
+    ) {
+        let own = |d: &DeferredAttrDefault| {
+            d.declaring_package
+                .is_none_or(|p| p == class_name || p.as_str() == class_key)
+        };
+        if deferred.iter().all(own) {
+            return;
+        }
+        let Some(cell) = Self::self_instance_attrs(inv) else {
+            return;
+        };
+        let mro: Vec<Symbol> = self
+            .class_mro(class_key)
+            .iter()
+            .rev()
+            .filter(|c| !matches!(c.as_str(), "Any" | "Mu"))
+            // The MRO lists composed roles too; a role has no BUILD step of
+            // its own level (its submethods run at the composing class's).
+            .filter(|c| {
+                let registry = self.registry();
+                !registry.roles.contains_key(c.as_str()) || registry.classes.contains_key(c.as_str())
+            })
+            .copied()
+            .collect();
+        let Some(last) = mro.len().checked_sub(1) else {
+            return;
+        };
+        let mut entries = Vec::new();
+        for d in deferred.iter().filter(|d| !own(d)) {
+            let Some(pkg) = d.declaring_package else {
+                continue;
+            };
+            // A class declares it at its own MRO level; a role's attribute
+            // belongs to the first (most basal) class that composes the role.
+            let rank = mro.iter().position(|c| *c == pkg).or_else(|| {
+                mro.iter()
+                    .position(|c| self.class_does_role(c.as_str(), pkg.as_str()))
+            });
+            if let Some(rank) = rank
+                && rank < last
+            {
+                entries.push((rank, d.clone()));
+            }
+        }
+        if entries.is_empty() {
+            return;
+        }
+        let addr = crate::gc::Gc::as_ptr(&cell) as usize;
+        let mut frames = self.types.build_attr_writes.borrow_mut();
+        if let Some(frame) = frames.iter_mut().rev().find(|f| f.cell_addr == addr) {
+            frame.staged = Some(Box::new(StagedAncestorDefaults {
+                class_key: class_key.to_string(),
+                class_name,
+                mro,
+                entries,
+            }));
+        }
+    }
+
+    /// Whether `cell`'s BUILD phase has ancestor initializers staged.
+    pub(crate) fn has_staged_ancestor_attr_defaults(
+        &self,
+        cell: &crate::gc::Gc<crate::value::InstanceAttrs>,
+    ) -> bool {
+        let addr = crate::gc::Gc::as_ptr(cell) as usize;
+        self.types
+            .build_attr_writes
+            .borrow()
+            .iter()
+            .rev()
+            .find(|f| f.cell_addr == addr)
+            .is_some_and(|f| f.staged.is_some())
+    }
+
+    /// Before the BUILD step of MRO class `owner`, apply the staged
+    /// initializers of every class before it (see
+    /// [`Self::stage_ancestor_attr_defaults`]).
+    pub(crate) fn apply_staged_ancestor_attr_defaults(
+        &mut self,
+        inv: &Value,
+        cell: &crate::gc::Gc<crate::value::InstanceAttrs>,
+        owner: Symbol,
+    ) -> Result<(), RuntimeError> {
+        let addr = crate::gc::Gc::as_ptr(cell) as usize;
+        let (class_key, class_name, due, written) = {
+            let mut frames = self.types.build_attr_writes.borrow_mut();
+            let Some(frame) = frames.iter_mut().rev().find(|f| f.cell_addr == addr) else {
+                return Ok(());
+            };
+            let Some(staged) = frame.staged.as_mut() else {
+                return Ok(());
+            };
+            let Some(rank) = staged.mro.iter().position(|c| *c == owner) else {
+                return Ok(());
+            };
+            let (due, rest): (Vec<_>, Vec<_>) =
+                std::mem::take(&mut staged.entries).into_iter().partition(|(r, _)| *r < rank);
+            staged.entries = rest;
+            if due.is_empty() {
+                return Ok(());
+            }
+            let due: Vec<DeferredAttrDefault> = due.into_iter().map(|(_, d)| d).collect();
+            (
+                staged.class_key.clone(),
+                staged.class_name,
+                due,
+                frame.written.clone(),
+            )
+        };
+        self.apply_post_build_attr_defaults(&class_key, class_name, inv, &due, &written, None)?;
+        // The post-BUILD pass must not run these initializers a second time.
+        let class_attrs = self.class_attributes_shared(&class_key);
+        let keys: Vec<Symbol> = due
+            .iter()
+            .map(|d| super::attribute_storage_key(&class_attrs, &d.name, d.sigil))
+            .collect();
+        let mut frames = self.types.build_attr_writes.borrow_mut();
+        if let Some(frame) = frames.iter_mut().rev().find(|f| f.cell_addr == addr) {
+            frame.written.extend(keys);
+        }
+        Ok(())
+    }
+
     /// Start recording attribute writes against `inv`'s shared cell for the
     /// duration of its BUILD phase. Paired with [`Self::pop_build_write_frame`].
     pub(crate) fn push_build_write_frame(&self, inv: &Value) {
@@ -167,6 +320,7 @@ impl Interpreter {
             .push(super::BuildWriteFrame {
                 cell_addr: crate::gc::Gc::as_ptr(&cell) as usize,
                 written: HashSet::new(),
+                staged: None,
             });
     }
 

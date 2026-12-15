@@ -858,6 +858,26 @@ impl Interpreter {
             Some(sigil @ ('$' | '@' | '%' | '&')) => (Some(sigil), &name[1..]),
             _ => (None, name),
         };
+        // A type the module declared in a package block of its own and
+        // exported by its short name (`package Avro { class BlobStream is
+        // export }` in a `unit`-less `Avro/Auxiliary.pm`): its load filed the
+        // alias `BlobStream -> Avro::BlobStream` under the module's name.
+        if sigil.is_none()
+            && let Some(target) = self
+                .types
+                .package_type_aliases
+                .get(module)
+                .and_then(|aliases| aliases.get(name))
+            && self
+                .module
+                .world
+                .module_owned_types
+                .read()
+                .get(module)
+                .is_some_and(|owned| owned.exported.contains(target))
+        {
+            return Some(Value::package(crate::symbol::Symbol::intern(target)));
+        }
         let qualified = match sigil {
             Some(sigil) => format!("{sigil}{module}::{bare}"),
             None => crate::qualified::qualified_text(module, name)
