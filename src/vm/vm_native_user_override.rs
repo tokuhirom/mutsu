@@ -7,6 +7,12 @@ impl Interpreter {
         target: &Value,
         method_sym: crate::symbol::Symbol,
     ) -> bool {
+        // A live `Proxy` subclass read (`$p.elems` on `my $p := P.new(...)`)
+        // calls the method on the value the Proxy FETCHes, as in Rakudo: only
+        // its `.VAR` object reaches the subclass's own methods (#22279).
+        if target.is_live_proxy_subclass() {
+            return false;
+        }
         let type_name = crate::runtime::utils::value_type_name(target);
         self.refresh_method_caches_for_generation();
         let key = (type_name.as_ptr() as usize, method_sym);

@@ -836,6 +836,23 @@ impl Value {
         self.0.is_proxy()
     }
 
+    /// Whether this is a `Proxy` subclass instance read as a container (not
+    /// its `.VAR` object, not decontainerized): a method call on it FETCHes.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn is_live_proxy_subclass(&self) -> bool {
+        self.is_proxy_value()
+            && matches!(
+                self.view(),
+                ValueView::Proxy {
+                    subclass: Some(_),
+                    decontainerized: false,
+                    var_object: false,
+                    ..
+                }
+            )
+    }
+
     /// Whether this is a `Proxy` that `.VAR` produced: the container object
     /// itself, which a store lands as a value instead of FETCHing it.
     // Cost: O(1).
