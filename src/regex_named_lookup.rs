@@ -118,7 +118,13 @@ pub(crate) fn action_rule_symbol(lookup_name: &str) -> crate::symbol::Symbol {
     if lookup_name.contains('<') {
         sym
     } else {
-        crate::qualified::unqualified_part(sym)
+        let rule = crate::qualified::unqualified_part(sym);
+        // A bound body-lexical call (`Pkg::&name`, see
+        // `lexical_tokens::bind_lexical_subrule_refs`) reduces as `name`.
+        match rule.as_str().strip_prefix('&') {
+            Some(bare) if rule != sym => crate::symbol::Symbol::intern(bare),
+            _ => rule,
+        }
     }
 }
 

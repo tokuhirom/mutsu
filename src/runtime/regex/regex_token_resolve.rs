@@ -117,6 +117,42 @@ impl Interpreter {
     ) -> Option<std::sync::Arc<TokenCandidates>> {
         // `lookup`, not `intern` -- see `baked_param_name_sym` (#7766).
         debug_assert_eq!(Symbol::lookup(name), Some(name_sym));
+        self.resolve_parsed_token_candidates_keyed(name, name_sym, false, pkg)
+    }
+
+    /// [`Self::resolve_parsed_token_candidates_in_pkg`] for a written
+    /// `<subrule>` call: a dotted `<.name>` resolves without the body-lexical
+    /// rules, under its own memo key (see [`Self::spec_resolution_key`]).
+    pub(super) fn resolve_parsed_spec_candidates_in_pkg(
+        &mut self,
+        spec: &NamedRegexLookupSpec,
+        pkg: Symbol,
+    ) -> Option<std::sync::Arc<TokenCandidates>> {
+        let (key, hide) = Self::spec_resolution_key(spec);
+        self.resolve_parsed_token_candidates_keyed(&spec.lookup_name, key, hide, pkg)
+    }
+
+    /// The memo key a spec's candidates are cached under, and whether its
+    /// resolution hides the body-lexical rules. A dotted `<.name>` is a method
+    /// call in rakudo and never reaches a `my token name` (#22244), so once a
+    /// lexical rule exists it resolves apart from `<name>`, keyed by its
+    /// silent marker (a spelling no rule name produces).
+    // Cost: one relaxed load.
+    pub(super) fn spec_resolution_key(spec: &NamedRegexLookupSpec) -> (Symbol, bool) {
+        if spec.silent && crate::runtime::lexical_tokens::lexical_tokens_exist() {
+            (spec.silent_marker_sym, true)
+        } else {
+            (spec.lookup_sym, false)
+        }
+    }
+
+    fn resolve_parsed_token_candidates_keyed(
+        &mut self,
+        name: &str,
+        name_sym: Symbol,
+        hide_lexicals: bool,
+        pkg: Symbol,
+    ) -> Option<std::sync::Arc<TokenCandidates>> {
         let tok_gen =
             crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
         let cache_key = (pkg, name_sym);
@@ -128,8 +164,10 @@ impl Interpreter {
         }) {
             return Some(hit);
         }
-        let (raw, dispatch_failed) =
-            self.resolve_raw_token_candidates_in_pkg(name, pkg, cache_key, tok_gen);
+        let (raw, dispatch_failed) = {
+            let _hidden = crate::runtime::lexical_tokens::hide_lexical_tokens(hide_lexicals);
+            self.resolve_raw_token_candidates_in_pkg(name, pkg, cache_key, tok_gen)
+        };
         let mut parsed_list = Vec::with_capacity(raw.len());
         let mut all_static = !dispatch_failed;
         for (sub_pat, sub_pkg, owner_pkg, sym_key) in raw.iter() {
@@ -290,10 +328,10 @@ impl Interpreter {
         {
             return (hit, false);
         }
+        let (memo_sym, _) = Self::spec_resolution_key(spec);
         if arg_values.is_empty()
             && !self.argless_call_needs_binding(&spec.lookup_name, pkg)
-            && let Some(hit) =
-                self.resolve_parsed_token_candidates_in_pkg(&spec.lookup_name, spec.lookup_sym, pkg)
+            && let Some(hit) = self.resolve_parsed_spec_candidates_in_pkg(spec, pkg)
         {
             let raw_empty = hit.is_empty();
             return (hit, raw_empty);
@@ -322,7 +360,7 @@ impl Interpreter {
         if let Some(fp) = &args_fp
             && let Some(hit) = PARSED_TOKEN_ARG_CANDIDATES.with(|c| {
                 c.borrow()
-                    .get(&(pkg, spec.lookup_sym))
+                    .get(&(pkg, memo_sym))
                     .and_then(|by_args| by_args.get(fp.as_str()))
                     .filter(|(cached_gen, _)| *cached_gen == tok_gen)
                     .map(|(_, v)| std::sync::Arc::clone(v))
@@ -363,7 +401,7 @@ impl Interpreter {
                 // `REGEX_SUBPATTERN_PARSE_CACHE` is bounded, for the same
                 // reason and at the same cost — dropping the memo buys back
                 // re-resolutions and nothing else.
-                let by_args = cache.entry((pkg, spec.lookup_sym)).or_default();
+                let by_args = cache.entry((pkg, memo_sym)).or_default();
                 if by_args.len() >= crate::runtime::regex_parse::SUBPATTERN_PARSE_CACHE_MAX {
                     by_args.clear();
                 }
@@ -443,12 +481,29 @@ impl Interpreter {
             // A scope's body-lexical rule (`my token name`) comes before its
             // own rules of that name (`crate::runtime::lexical_tokens`).
             let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+            // Only the package's own lexical is in scope here; see
+            // `resolve_unqualified_token_patterns_in_pkg`.
             for scope in self.mro_readonly(pkg.as_str()) {
-                self.collect_lexical_token_defs(&scope, name, &mut out, &mut seen);
+                if scope.as_str() == pkg.as_str()
+                    && crate::runtime::lexical_tokens::lexical_is_packages_own(&scope, name)
+                {
+                    self.collect_lexical_token_defs(&scope, name, &mut out, &mut seen);
+                }
                 self.collect_token_defs_for_scope_dedup(&scope, name, &mut out, &mut seen);
             }
             if !out.is_empty() {
                 return out;
+            }
+            let lexical_ancestors = if crate::runtime::lexical_tokens::lexical_tokens_exist() {
+                self.mro_readonly(pkg.as_str())
+            } else {
+                Vec::new()
+            };
+            for scope in lexical_ancestors.iter().skip(1) {
+                self.collect_lexical_token_defs(scope, name, &mut out, &mut seen);
+                if !out.is_empty() {
+                    return out;
+                }
             }
             // Namespace nesting is lexical visibility, but it is not
             // represented in a role/class MRO. A method in `X::RR` must be
@@ -729,6 +784,8 @@ impl Interpreter {
         pkg: Symbol,
         arg_values: &[Value],
     ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
+        let _hidden =
+            crate::runtime::lexical_tokens::hide_lexical_tokens(Self::spec_resolution_key(spec).1);
         if arg_values.is_empty() && !self.argless_call_needs_binding(&spec.lookup_name, pkg) {
             let list = self.resolve_token_patterns_static_in_pkg(&spec.lookup_name, pkg);
             match self.narrow_protoless_static(&spec.lookup_name, pkg, &list) {

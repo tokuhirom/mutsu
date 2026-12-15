@@ -182,6 +182,8 @@ impl Interpreter {
         def: &FunctionDef,
         pattern: &str,
     ) -> String {
+        let bound = crate::runtime::lexical_tokens::bind_lexical_subrule_refs(def, pattern);
+        let pattern = bound.as_deref().unwrap_or(pattern);
         let Some(sym) = Self::extract_sym_adverb(&def.name.resolve()) else {
             return pattern.to_string();
         };
@@ -472,9 +474,16 @@ impl Interpreter {
                 if scope.as_str() != pkg.as_str() && own.is_none() {
                     own = Some(out.len());
                 }
-                // A scope's body-lexical rule comes before its own rules of
-                // that name (`crate::runtime::lexical_tokens`).
-                self.collect_lexical_token_patterns(&scope, name, &mut out, &mut seen);
+                // The package's own body-lexical rule comes before its rules
+                // of that name (`crate::runtime::lexical_tokens`). A composed
+                // role's or a parent's lexical is not in scope of the other
+                // rules: their `<name>` reaches it through the bound reference
+                // (`bind_lexical_subrule_refs`), and only the fallback below.
+                if scope.as_str() == pkg.as_str()
+                    && crate::runtime::lexical_tokens::lexical_is_packages_own(&scope, name)
+                {
+                    self.collect_lexical_token_patterns(&scope, name, &mut out, &mut seen);
+                }
                 self.collect_token_patterns_for_scope_dedup(&scope, name, &mut out, &mut seen);
             }
             // Ancestors dispatch virtually; their declaration package stays put.
@@ -484,6 +493,19 @@ impl Interpreter {
             }
             if !out.is_empty() {
                 return out;
+            }
+            // No rule of the name anywhere: an ancestor's lexical, for a
+            // reference the binding does not rewrite (a char-class item).
+            let lexical_ancestors = if crate::runtime::lexical_tokens::lexical_tokens_exist() {
+                self.mro_readonly(pkg.as_str())
+            } else {
+                Vec::new()
+            };
+            for scope in lexical_ancestors.iter().skip(1) {
+                self.collect_lexical_token_patterns(scope, name, &mut out, &mut seen);
+                if !out.is_empty() {
+                    return out;
+                }
             }
             // A nested role/class sees token declarations from its enclosing
             // package. Namespace nesting is lexical visibility, but it is not
