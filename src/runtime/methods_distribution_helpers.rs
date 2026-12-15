@@ -153,12 +153,33 @@ pub(super) fn parse_json_number(s: &str) -> Result<(Value, &str), String> {
     }
 }
 
+/// Serialize an installed distribution's META to JSON. A META that zef or a
+/// builder assembled holds its lists in item containers (`depends`,
+/// `resources`), so look through containers and mixins: a list written as
+/// its `.Str` (`"libraries/DistanceFunctions"`) loses every resource, and
+/// `%?RESOURCES<libraries/...>` of the installed module then resolves to
+/// nothing (#21074).
 pub(super) fn value_to_json_string(val: &Value) -> String {
+    let val = val.clone().deref_container();
+    // Look through a mixin only to a list or hash (a META that a plugin mixed
+    // a role into): an allomorph such as `:ver<1.10>` is a mixin too, and its
+    // `Str` face (`1.10`) is what is recorded, not its numeric one (`1.1`).
+    let val = match val.view() {
+        ValueView::Mixin(inner, _)
+            if matches!(
+                inner.as_ref().clone().deref_container().view(),
+                ValueView::Hash(_) | ValueView::Array(..)
+            ) =>
+        {
+            inner.as_ref().clone().deref_container()
+        }
+        _ => val,
+    };
     match val.view() {
         ValueView::Hash(map) => {
             let parts: Vec<String> = map
                 .iter()
-                .map(|(k, v)| format!("  {:?}: {}", k, value_to_json_string(v)))
+                .map(|(k, v)| format!("  {}: {}", json_quote(k), value_to_json_string(v)))
                 .collect();
             format!("{{\n{}\n}}", parts.join(",\n"))
         }
@@ -166,12 +187,16 @@ pub(super) fn value_to_json_string(val: &Value) -> String {
             let parts: Vec<String> = arr.iter().map(value_to_json_string).collect();
             format!("[{}]", parts.join(", "))
         }
-        ValueView::Str(s) => format!("{:?}", s.to_string()),
+        ValueView::Str(s) => json_quote(&s.to_string()),
         ValueView::Int(i) => format!("{i}"),
         ValueView::Bool(b) => format!("{b}"),
         ValueView::Nil => "null".to_string(),
-        _ => format!("{:?}", val.to_string_value()),
+        _ => json_quote(&val.to_string_value()),
     }
+}
+
+fn json_quote(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
 }
 
 /// Identity tuple of a distribution, used to detect duplicate installs.
