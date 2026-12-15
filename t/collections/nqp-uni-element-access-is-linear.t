@@ -21,11 +21,17 @@ my $wide := "\c[LATIN SMALL LETTER E WITH ACUTE]x".NFD;
 is nqp::elems($wide), 3, 'a decomposed codepoint counts as its NFD elements';
 is nqp::atpos_i($wide, 2), 120, 'nqp::atpos_i indexes past a decomposition';
 
-# The scan itself, timed at two sizes. Use the median of five paired ratios so
-# one scheduling interruption during the full suite cannot decide the verdict.
-# Quadratic would be ~16x for a 4x longer input;
-# linear is ~4x. Assert well below the quadratic figure and well above the
-# linear one, so only a genuine complexity regression trips it.
+# The scan itself, timed at two sizes. Quadratic would be ~16x for a 4x longer
+# input; linear is ~4x. Assert well below the quadratic figure and well above
+# the linear one, so only a genuine complexity regression trips it.
+#
+# Each size is timed several times, interleaved, and the fastest run of each
+# is compared. Contention under `prove -j8` only ever adds time to a run (a
+# preempted scan is slower, never faster), so the minimum is the estimate of
+# the scan's own cost; a median of paired ratios still failed 10/20 times
+# under CPU burners because the longer scan is the one more likely to be
+# preempted in every pair (#22326). The sizes keep each scan around a
+# millisecond or less, shorter than a scheduler slice.
 sub scan-time(int $n --> Num) {
     my $codes := ('x' x $n).NFD;
     my $t0 = now;
@@ -38,17 +44,17 @@ sub scan-time(int $n --> Num) {
     (now - $t0).Num;
 }
 
-scan-time(2000);   # warm up, so the first timed run pays no one-off cost
-my $small = scan-time(2000);
-my $large = scan-time(8000);
+scan-time(1000);   # warm up, so the first timed run pays no one-off cost
+my @small;
+my @large;
+for ^15 {
+    @small.push: scan-time(1000);
+    @large.push: scan-time(4000);
+}
+my $small = @small.min;
+my $large = @large.min;
 
 # Guard against a clock so coarse the ratio is meaningless.
 ok $small > 0, 'the short scan took measurable time';
-my @ratios = $large / ($small || 1e-9);
-for ^4 {
-    my $s = scan-time(2000);
-    my $l = scan-time(8000);
-    @ratios.push($l / ($s || 1e-9));
-}
-my $ratio = @ratios.sort[2];
+my $ratio = $large / ($small || 1e-9);
 ok $ratio < 9, "scanning 4x the codepoints costs ~4x, not ~16x (ratio $ratio.fmt('%.2f'))";
