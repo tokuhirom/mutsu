@@ -98,6 +98,19 @@ real flow and needs a Docker daemon the sweep sandbox does not have. Hiding the 
 from `require` would not be a fix (user decision 2026-11-03, #15525)."""
 
 [[divergence]]
+dist = "Documentable"
+file = "t/200-documentable.t"
+shape = { verdict = "die", ok = 0, nok = 0, first_failure = "No such method 'new' for invocant of type 'Documentable'" }
+issue = 21935
+reason = """lib/Documentable.pm6 is `unit module Documentable` holding a `class Documentable` and a \
+`role Documentable::DocPage`, and the test calls `Documentable.new`. Under rakudo the role \
+declaration resolves `Documentable` lexically to the inner class and, as a side effect of \
+install_package, rebinds the unit's GLOBAL::Documentable to that class, which the precomp merge \
+hands to the importer; without the role line rakudo also dies here. That is an implementation \
+artefact, not specified behaviour, so mutsu keeps `Documentable` the module (user decision \
+2026-12-15, #21935)."""
+
+[[divergence]]
 dist = "DSL::Shared"
 file = "t/Array-of-regexes-matches.rakutest"
 shape = { verdict = "fail", ok = 6, nok = 1, plan = 7, first_failure = "not ok 6 -" }
