@@ -38,7 +38,7 @@ impl Interpreter {
     /// dispatcher has looked for user methods. The array retains its live
     /// source and the hash exposes its element containers through Pairs.
     // Cost: O(1) for unrelated calls. A named callback costs O(a) to inspect a
-    // arguments, plus O(e) preparation for a shaped Array or Hash with e elements.
+    // arguments, plus the array callback row or preparation of e Hash pairs.
     pub(super) fn try_compiled_named_callback(
         &mut self,
         target_name: &str,
@@ -58,13 +58,18 @@ impl Interpreter {
             return None;
         }
         if target_name.starts_with('@') {
-            if name == "map"
-                && matches!(args, [arg] if matches!(arg.view(), ValueView::Sub(_)))
-                && matches!(target.view(), ValueView::Array(_, kind) if !kind.is_lazy())
+            if !matches!(args, [arg] if matches!(arg.view(), ValueView::Sub(_)))
+                || !matches!(target.view(), ValueView::Array(_, kind) if !kind.is_lazy())
             {
+                return None;
+            }
+            if name == "map" {
                 return Some(self.map_rw_writeback_seq(target, args));
             }
-            return None;
+            // The grep and first rows already read the live Array contents.
+            return crate::builtins::method_table::invoke_owner(self, &["Any"], name, args, || {
+                target.clone()
+            });
         }
         if args.iter().any(Value::is_junction_value) {
             return None;
