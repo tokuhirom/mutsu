@@ -9,9 +9,16 @@ use crate::ast_visit::{Visit, VisitMut, walk_expr, walk_expr_mut, walk_stmt, wal
 /// not itself a declaration (that shape is `BEGIN my $x = EXPR`'s).
 // Cost: O(n), n = statements of `body`.
 pub(crate) fn sole_statement(body: &[Stmt]) -> Option<&Stmt> {
-    let mut statements = body.iter().filter(|stmt| !matches!(stmt, Stmt::SetLine(..)));
+    let mut statements = body
+        .iter()
+        .filter(|stmt| !matches!(stmt, Stmt::SetLine(..)));
     match (statements.next(), statements.next()) {
-        (Some(Stmt::VarDecl { .. } | Stmt::Ast(_)), _) => None,
+        (Some(Stmt::VarDecl { .. }), _) => None,
+        (Some(Stmt::Ast(node)), _)
+            if matches!(node.as_ref(), super::parsed::ParsedStmt::SignatureDecl(_)) =>
+        {
+            None
+        }
         (Some(stmt), None) => Some(stmt),
         _ => None,
     }
@@ -33,7 +40,11 @@ pub(crate) fn expression_declared_scalars(body: &[Stmt]) -> Option<Vec<&Stmt>> {
     if finder.unsupported || finder.decls.is_empty() {
         return None;
     }
-    let mut names: Vec<&str> = finder.decls.iter().filter_map(|decl| decl_name(decl)).collect();
+    let mut names: Vec<&str> = finder
+        .decls
+        .iter()
+        .filter_map(|decl| decl_name(decl))
+        .collect();
     names.sort_unstable();
     let count = names.len();
     names.dedup();
