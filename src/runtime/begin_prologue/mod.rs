@@ -43,6 +43,7 @@ mod nested_exports;
 mod package_body;
 mod package_phasers;
 mod parameterizations;
+mod trait_begins;
 mod use_if;
 
 use crate::ast::{Expr, PhaserKind, Stmt};
@@ -65,6 +66,8 @@ pub(crate) fn take_unit_prologue(stmts: &mut Vec<Stmt>, is_eval: bool) -> Vec<St
 /// runs at the end of the module's compilation, when every type it declares
 /// exists (#21909).
 fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> Vec<Stmt> {
+    // A nested routine's user traits run at BEGIN time (#22290).
+    trait_begins::add_trait_begins(stmts);
     // A class declared in term position is a BEGIN-time declaration too.
     expr_type_decls::lift_expr_type_decls(stmts);
     // So is the parameterization of a class with its own `^parameterize`.
