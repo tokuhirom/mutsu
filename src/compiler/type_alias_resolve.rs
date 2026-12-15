@@ -22,9 +22,6 @@ impl Compiler {
     /// a caller's same-named sigilless `my \T` answered (#13728).
     // Cost: O(p), p = parameters of the declaration's signatures.
     pub(super) fn with_param_type_aliases_resolved(&self, stmt: &Stmt) -> Option<Stmt> {
-        if self.type_aliases.is_empty() && self.outer_type_aliases.is_empty() {
-            return None;
-        }
         let Stmt::SubDecl {
             param_defs,
             signature_alternates,
@@ -40,10 +37,9 @@ impl Compiler {
             .map(|(_, defs)| self.param_defs_with_type_aliases_resolved(defs))
             .collect();
         // The `--> T` return constraint is settled the same way (#21605).
-        let returns = return_type.as_deref().and_then(|tc| {
-            let resolved = self.declared_type_alias_target(tc);
-            (resolved != tc).then_some(resolved)
-        });
+        let returns = return_type
+            .as_deref()
+            .and_then(|tc| self.signature_type_resolved(tc));
         if main.is_none() && alternates.iter().all(Option::is_none) && returns.is_none() {
             return None;
         }
@@ -79,13 +75,8 @@ impl Compiler {
         &self,
         defs: &[crate::ast::ParamDef],
     ) -> Option<Vec<crate::ast::ParamDef>> {
-        if self.type_aliases.is_empty() && self.outer_type_aliases.is_empty() {
-            return None;
-        }
         let resolved_at = |pd: &crate::ast::ParamDef| {
-            let tc = pd.type_constraint.as_deref()?;
-            let resolved = self.declared_type_alias_target(tc);
-            (resolved != tc).then_some(resolved)
+            self.signature_type_resolved(pd.type_constraint.as_deref()?)
         };
         if !defs.iter().any(|pd| resolved_at(pd).is_some()) {
             return None;
@@ -101,6 +92,25 @@ impl Compiler {
                 })
                 .collect(),
         )
+    }
+
+    /// The type a signature's constraint `tc` names once it is settled at
+    /// compile time, or `None` when `tc` stays as written: a `constant` type
+    /// alias names its target ([`Self::declared_type_alias_target`]), and a
+    /// core type's spelling that a lexical class shadows (`my class Int { };
+    /// sub g(Int $p)`) names that class's registered key, as a `my Int $x`
+    /// declaration's does ([`Self::shadowed_core_type_constraint`], #22349).
+    // Cost: O(a) for an alias, a = the alias chain's length (at most 16);
+    // O(1) when no alias is declared, plus O(s) for a core type's spelling,
+    // s = scope frames.
+    pub(super) fn signature_type_resolved(&self, tc: &str) -> Option<String> {
+        if !(self.type_aliases.is_empty() && self.outer_type_aliases.is_empty()) {
+            let resolved = self.declared_type_alias_target(tc);
+            if resolved != tc {
+                return Some(resolved);
+            }
+        }
+        self.shadowed_core_type_constraint(tc)
     }
 
     /// The constant index of the type constraint text at `tc_idx` with a

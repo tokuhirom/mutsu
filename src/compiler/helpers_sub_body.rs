@@ -754,8 +754,12 @@ impl Compiler {
         let return_spec_env_free = return_spec_capture_free
             && return_type.is_some_and(|spec| sub_compiler.return_spec_env_free(spec));
         // A `--> T` naming a `constant T = Type` alias is its target, settled
-        // here as rakudo settles it at compile time (#21605).
-        let resolved_return_type = return_type.map(|spec| self.declared_type_alias_target(spec));
+        // here as rakudo settles it at compile time (#21605); a core type's
+        // spelling that a lexical class shadows names that class (#22349).
+        let resolved_return_type = return_type.map(|spec| {
+            self.signature_type_resolved(spec)
+                .unwrap_or_else(|| spec.clone())
+        });
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(sub_compiler.code),
             source_file: None,
