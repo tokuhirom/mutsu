@@ -103,13 +103,17 @@ pub(crate) fn begin(keep: bool) -> Recording {
 // Cost: O(n), n = size of `expr` (twice when it holds a marker).
 fn fingerprint(expr: &Expr) -> u64 {
     let mut hasher = FxHasher::default();
-    if HasMarker::in_expr(expr) {
-        let mut plain = expr.clone();
-        Uncurry.visit_expr_mut(&mut plain);
-        plain.hash(&mut hasher);
-    } else {
-        expr.hash(&mut hasher);
-    }
+    // A collision only costs an origin (see `identity_hash`), so a live
+    // object literal is not rendered in full (#17530).
+    crate::ast::origin_hash::with_bounded_debug_fallback(|| {
+        if HasMarker::in_expr(expr) {
+            let mut plain = expr.clone();
+            Uncurry.visit_expr_mut(&mut plain);
+            plain.hash(&mut hasher);
+        } else {
+            expr.hash(&mut hasher);
+        }
+    });
     hasher.finish()
 }
 

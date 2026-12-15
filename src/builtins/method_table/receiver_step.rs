@@ -50,7 +50,7 @@ pub(crate) enum Why {
 
 /// The methods of a `$`-container that observe the container itself.
 // Cost: O(1).
-fn observes_container(method: &str) -> bool {
+pub(crate) fn observes_container(method: &str) -> bool {
     matches!(method, "raku" | "perl" | "item" | "self")
 }
 

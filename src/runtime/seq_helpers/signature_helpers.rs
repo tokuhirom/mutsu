@@ -360,7 +360,6 @@ impl Interpreter {
     ) -> bool {
         let mut pos_idx = 0usize;
         let mut consumed_named: HashSet<String> = HashSet::new();
-        let has_capture = signature.params.iter().any(|p| p.is_capture);
         let has_slurpy_positional = signature
             .params
             .iter()
@@ -370,11 +369,11 @@ impl Interpreter {
             .iter()
             .any(|p| p.slurpy && (p.named || p.sigil == '%'));
 
-        if has_capture {
-            return true;
-        }
-
         for param in &signature.params {
+            // A capture parameter (`|`, `|c`) takes whatever the parameters
+            // before it left, so the match is decided once they bound: the
+            // ones before it still have to (`%h ~~ :(:$A!, :$B!, |)` is
+            // False without a `B`, ProblemSolver's constraint selection).
             if param.is_capture {
                 return true;
             }

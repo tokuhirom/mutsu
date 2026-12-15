@@ -121,7 +121,7 @@ impl Interpreter {
     /// `binding`: a readonly kind anywhere on it wins, else a writable
     /// decision, else `None`.
     // Cost: O(c), c = cells on the chain, bounded by `MAX_BINDING_CHAIN`.
-    fn binding_chain_decision(binding: Value) -> Option<FreeVarBinding> {
+    pub(super) fn binding_chain_decision(binding: Value) -> Option<FreeVarBinding> {
         // A binding cell (ADR-0097 §14) holds the variable's container: the
         // kind is on whichever cell of the chain was seated for the bind.
         // Bounded: no Raku container contains itself, but a cell cycle left by

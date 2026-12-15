@@ -696,8 +696,19 @@ impl Interpreter {
             // length (0 for other names), a = aliases recorded for this variable (the
             // reverse-alias propagation probes each candidate from
             // `sigilless_alias_index`; 0 in a program that never binds one); plus O(e)
-            // when an `@`/`%` target copies its container.
-            OpCode::SetGlobalRaw { name_idx, .. } | OpCode::SetGlobal(name_idx) => {
+            // when an `@`/`%` target copies its container. `SetUpvalue`'s
+            // cell store is O(1).
+            OpCode::SetGlobalRaw { name_idx, .. }
+            | OpCode::SetGlobal(name_idx)
+            | OpCode::SetUpvalue { name_idx, .. } => {
+                // A captured scalar's store through its cell (ADR-18244 stage
+                // B); anything that lane declines is the by-name store below.
+                if let OpCode::SetUpvalue { index, .. } = code.ops[*ip]
+                    && self.exec_set_upvalue_cell_store(code, index, *name_idx)?
+                {
+                    *ip += 1;
+                    return Ok(());
+                }
                 let (raw_mode, constant_decl) = match code.ops[*ip] {
                     OpCode::SetGlobalRaw { constant, .. } => (true, constant),
                     _ => (false, false),
