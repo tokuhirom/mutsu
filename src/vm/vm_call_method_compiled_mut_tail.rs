@@ -232,9 +232,30 @@ impl Interpreter {
             return result;
         }
         if !accessor_wins
+            && args.is_empty()
+            && Self::is_cursor_state_attribute(method)
+            && let Some(class) = target.plain_instance_class()
+            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.has_user_method_of(class, method_sym)
+            && !self.native_lever_a_user_override_sym(&target, method_sym)
+            && let Some(value) = self.cursor_state_accessor(&target, method, None)
+        {
+            return Ok(value);
+        }
+        if !accessor_wins
             && let Some(result) = self.try_internal_default_new(&target, method_sym, &args)
         {
             return result;
+        }
+        if !accessor_wins
+            && matches!(method, "map" | "grep" | "first")
+            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.native_lever_a_user_override_sym(&target, method_sym)
+            && !args.iter().any(Value::is_junction_value)
+            && let Some(source) =
+                Self::named_hash_iteration_source(target_name, &target, method, &args)
+        {
+            return self.try_compiled_method_or_interpret_sym(source, method_sym, args);
         }
         // Full method dispatch runs on the frame's env as it is, scoped or not:
         // a closure built from it captures up to its frame root

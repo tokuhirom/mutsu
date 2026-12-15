@@ -1160,12 +1160,8 @@ impl Interpreter {
                 // declares a method or an attribute of the same name still
                 // wins: the method lookup already failed above, and a declared
                 // attribute is excluded here.
-                if Self::is_cursor_state_attribute(method)
-                    && !class_attrs.iter().any(|attr| attr.name == method)
-                    && let Some(val) = attributes.as_map().get(method)
-                    && self.mro_readonly(&cn).iter().any(|c| c == "Grammar")
-                {
-                    return Ok(val.clone());
+                if let Some(value) = self.cursor_state_accessor(&target, method, Some(&class_attrs)) {
+                    return Ok(value);
                 }
                 // For a *user-declared* class the collected public-attribute list is
                 // authoritative: a `.name` accessor resolves ONLY for a declared

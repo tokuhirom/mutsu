@@ -12,6 +12,20 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         use crate::builtins::method_table;
+        // Match inherits associative capture lookup from Any. A string key
+        // needs no user-key coercion before it reaches these rows.
+        if crate::sym_in!(method, "AT-KEY" | "EXISTS-KEY")
+            && matches!(args, [key] if key.is_str_value())
+            && target.is_match_instance()
+        {
+            return method_table::invoke_mro_late_syms(
+                self,
+                &[crate::sym!("Any")],
+                method,
+                args,
+                target,
+            );
+        }
         if !method_table::owner_declares_sym(crate::sym!("Match"), method) {
             return None;
         }

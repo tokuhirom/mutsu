@@ -4,11 +4,15 @@ use Test;
 # `%h.map`/`.grep`/`.first` give the callback Pairs that hold the hash's own
 # element containers: assigning `.value` writes the hash (#21876).
 
-plan 7;
+plan 8;
 
 my %m = a => 1, b => 2;
 %m.map({ .value = 9 });
 is-deeply %m, {a => 9, b => 9}, 'map writes through .value';
+
+my $map = 'map';
+%m."$map"({ .value = 4 }).sink;
+is-deeply %m, {a => 4, b => 4}, 'runtime method names keep the element containers';
 
 my %n;
 %n{<x y>} = '' xx *;
