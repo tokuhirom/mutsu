@@ -1,6 +1,6 @@
 # ADR-21711: End state of the remaining `handoff` fields
 
-- **Status**: Accepted (2026-12-13, by the maintainer)
+- **Status**: Accepted (2026-12-13, by the maintainer); Amendment 1 Proposed (2026-12-16)
 - **Issue**: [#21711](https://github.com/tokuhirom/mutsu/issues/21711)
 - **Amends**: [ADR-10779](10779-interpreter-subsystems-and-upward-call-traits.md) D3 for the 23
   fields listed below. D1, D2, D4-D7 and the rest of D3 are unchanged.
@@ -249,3 +249,51 @@ ADR-21711" in the same PR that changes this ADR's Status.
 - Built-ins that read argument names (`dd`, `map`, `grep`, `classify`, `=:=`) need the
   `CallSite` from the built-in dispatcher. If that dispatcher's signature turns out to be too
   wide to change in one slice, a narrower interim form is to pass only `arg_sources` to it.
+
+## Amendment 1 (Proposed, 2026-12-16): `pending_raw_invocant` is dispatch extent state
+
+E1 lists `raw_invocant` as a `CallSite` member and states its own precondition: "Only facts
+whose every reader runs before the callee's body qualify." Working the E1 slice for it found
+that `pending_raw_invocant` does not meet that precondition, so E1 cannot carry it.
+
+**Why it is not a call-site fact.** The channel (`src/vm/vm_raw_invocant_arrival.rs`) is armed
+by `CallMethodMut` and consumed by the binder of the method that finally binds the invocant.
+On three arming paths user code runs between the two, and a fourth reaches the binder through
+the generic method-call entry:
+
+- a non-transparent `proto method` (`vm_call_method_mut_ops.rs`, `try_proto_method_body`): the
+  proto's own body runs, and its `{*}` binds the candidate;
+- a dispatcher wrap chain (`run_dispatcher_wrap_chain`), which runs the wrappers first;
+- a user `method ^find_method` (`arm_raw_invocant_for_found_method`): the found method is
+  invoked through the general call;
+- a `but`-mixed role method (`raw_invocant.rs`), armed around a `call_method_with_values`
+  re-entry.
+
+A parameter cannot cross the proto body's bytecode to its `{*}` op. The other route E1 names for
+a re-dispatch, a saved copy in the dispatch context as `call_arg_sources` has, would still have
+to reach the binder through `call_method_with_values` (520 call sites) and the mixin, straight
+lane and compiled-direct entries, which read the channel only as a gate
+(`pending_raw_invocant.is_none()`) on their fast paths. That threads an argument through the
+whole generic method-call surface for a fact that is armed on few calls.
+
+What already makes the channel safe across that user code is its consumer, not its lifetime:
+`take_raw_invocant_arrival` binds only for a matching method name and a parameter that really is
+a raw invocant (`param_is_raw_invocant`), and the arming site disarms it when the dispatch
+returns. A nested dispatch made in between cannot mis-bind it.
+
+**Decision.** `pending_raw_invocant` is refiled as extent state of the `dispatch` subsystem, in
+the form E4 gives the other fields that span user code: it moves unchanged into `DispatchState`
+(`self.dispatch.raw_invocant_arrival`), with its arm/disarm pairs and its two `take_*`
+consumers. It leaves `handoff.txt`. No call path changes, so the slice is behavior-preserving
+and needs no `bench-det` A/B beyond confirming the move adds no instructions on the
+`CallMethodMut` gate (one field load at a new offset).
+
+**Effect on E5.** Step 5 becomes: `static_call_args` + `literal_native_args` +
+`skip_constraint_recheck` (done: #21939, #22055, #22361); `arg_sources` + `arg_source_slots`.
+`raw_invocant` moves to step 2 (E4).
+
+**Alternative rejected.** Keep `raw_invocant` in E1 and add a `CallSite` argument to
+`call_method_with_values` and its 520 callers, plus a saved copy in the proto and wrap dispatch
+contexts. It removes no hazard the name and parameter checks do not already remove, and it
+costs every method call a wider signature.
+
