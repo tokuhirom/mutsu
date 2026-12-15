@@ -10,6 +10,12 @@ pub(crate) use super::wrap_tables::{WrapTables, handle_routine_name, next_wrap_h
 pub(crate) type RegisteredMultiTwins =
     rustc_hash::FxHashMap<(usize, u64, Symbol), Vec<(Symbol, std::sync::Arc<FunctionDef>)>>;
 
+/// The user-declared infix operator gate: operator name -> the units that
+/// declared it. Fx-hashed because `user_infix_override_probe` probes it on
+/// every arithmetic op once any user infix exists, where SipHash showed up
+/// across the cross-profile set.
+pub(crate) type InfixOpGate = rustc_hash::FxHashMap<String, HashSet<Symbol>>;
+
 /// A built-in operator's user candidates in scope for one op
 /// (`DispatchState::lexical_operator_scopes`): the operator name, the
 /// dispatcher holding them, and the routine-stack depth the op runs at, so a
@@ -44,7 +50,7 @@ pub(crate) struct DispatchState {
     /// arithmetic is the motivating case), and must still apply inside a
     /// main-script block even when a module routine is what invokes that block.
     /// See `Interpreter::user_infix_override`.
-    pub(crate) user_declared_infix_ops: std::sync::Arc<HashMap<String, HashSet<Symbol>>>,
+    pub(crate) user_declared_infix_ops: std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate>,
     /// The user candidates of built-in operators a block-scoped `use`
     /// imported, in scope for the op `OpCode::LexImportBuiltinOp` is running
     /// (ADR-8751 stage 2): `try_user_infix` answers from them first.

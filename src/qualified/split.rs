@@ -101,7 +101,9 @@ pub(crate) fn has_separator(text: &str) -> bool {
 // Cost: O(|b|).
 #[inline]
 fn find_double_colon(b: &[u8]) -> Option<usize> {
-    b.windows(2).position(|w| w == b"::")
+    // Most names asked about have no `:` at all, so one `memchr` pass
+    // answers them; a `:` found is then checked against its successor.
+    memchr::memchr_iter(b':', b).find(|&i| b.get(i + 1) == Some(&b':'))
 }
 
 /// The offset of the last `::` in `b`, as `str::rfind("::")` answers it.
@@ -264,6 +266,9 @@ mod tests {
             ":",
             "::",
             ":::",
+            "a:b::c",
+            "a:",
+            ":a::",
             "a::b::c",
             "Foo::Bar<x::y>",
             "term:<A::B>",

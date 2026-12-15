@@ -2539,7 +2539,7 @@ pub(crate) type RoutineRegistrySnapshot = (
     Arc<crate::runtime::registry::TokenDefsMap>,
     Arc<rustc_hash::FxHashSet<String>>,
     Arc<rustc_hash::FxHashMap<Symbol, Arc<FunctionDef>>>, // our-scoped functions snapshot
-    std::sync::Arc<std::collections::HashMap<String, HashSet<Symbol>>>, // user_declared_infix_ops snapshot
+    std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate>, // user_declared_infix_ops snapshot
     Arc<HashSet<Symbol>>,                  // imported routine aliases snapshot
     Arc<HashMap<Symbol, HashSet<String>>>, // imported exported-proto tags snapshot
 );
