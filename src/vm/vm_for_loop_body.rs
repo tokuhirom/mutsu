@@ -1016,7 +1016,9 @@ impl Interpreter {
                 // source, not to the binding, and a Seq binds through
                 // `PositionalBindFailover` (`.cache`), so `for @it` in the
                 // body iterates its elements, not the Seq as one item.
-                if param_name.as_deref().is_some_and(|name| name.starts_with('@'))
+                if param_name
+                    .as_deref()
+                    .is_some_and(|name| name.starts_with('@'))
                     && !spec.is_rw
                 {
                     let deref = item.deref_container();

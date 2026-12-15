@@ -343,8 +343,7 @@ impl Interpreter {
             // A variable keeps holding the plain Array/Hash node `does`
             // composed roles onto (ADR-20967 §3.2): it keys by the node's
             // composed view, as it dispatches, never as the plain kind.
-            let composed: Option<Value> =
-                crate::runtime::Interpreter::aggregate_current_view(a);
+            let composed: Option<Value> = crate::runtime::Interpreter::aggregate_current_view(a);
             let a: &Value = composed.as_ref().unwrap_or(a);
             let key = match a.view() {
                 _ if let Some(native) = native_array_key => native,
