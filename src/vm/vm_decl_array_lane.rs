@@ -123,6 +123,11 @@ impl Interpreter {
                     if body.unpulled_iterator().is_some() {
                         return Ok(false);
                     }
+                    // The declaration copies the values out and holds the
+                    // only handle on the Seq, so a not-yet-run array
+                    // `.grep` need not alias its matches to the source's
+                    // slots, as in the general store (#22291).
+                    crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
                     let body = std::sync::Arc::clone(&body);
                     self.reify_seq_body(&body)?;
                 }
