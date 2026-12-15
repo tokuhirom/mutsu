@@ -324,32 +324,45 @@ impl Interpreter {
             || arity != 0
             || quoted
             || arg_sources_idx.is_some()
-            || self.accessor_ref().get()
             || modifier_idx.map(|idx| Self::const_str(code, idx)) != Some("^")
-            // Only a wrap of a `name` method can change the answer (a module
-            // that `.wrap`s some other method keeps the lane).
-            || self.registry().method_name_ever_wrapped("name")
         {
             return None;
         }
         let target = self.stack.last()?.clone();
+        if !self.can_answer_builtin_caret_name(&target) {
+            return None;
+        }
+        self.pending_call_arg_source_slots.clear();
+        self.set_pending_call_arg_sources(None);
+        self.stack.pop();
+        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "caret-name");
+        Some(self.answer_builtin_caret_name(&target))
+    }
+
+    /// Whether a bare, zero-argument caret-name call can ask for the built-in
+    /// reflection result directly. Shared by the opcode and internal calls.
+    // Cost: O(1) amortized, plus a cold method or class lookup.
+    pub(super) fn can_answer_builtin_caret_name(&mut self, target: &Value) -> bool {
+        if self.accessor_ref().get() || self.registry().method_name_ever_wrapped("name") {
+            return false;
+        }
         // A plain built-in value names its type, which only `.^set_name` (the
         // interpreter's type state, read by `dispatch_caret_name`) renames
         // (#20195). An object, a mixin, a junction, a code object or a
         // container keeps the general entry.
-        if !target.is_lazy_match_value() && Self::caret_name_is_plain_value(&target) {
-            return Some(self.take_caret_name(&target));
+        if !target.is_lazy_match_value() && Self::caret_name_is_plain_value(target) {
+            return true;
         }
         let class = match target.view() {
             ValueView::Instance { class_name, .. } => class_name,
             ValueView::Package(name) => name,
-            _ => return None,
+            _ => return false,
         };
         {
             let registry = self.registry();
             if registry.classes.contains_key(class.as_str()) {
                 if registry.class_has_custom_how(class.as_str()) {
-                    return None;
+                    return false;
                 }
             } else if !(matches!(target.view(), ValueView::Package(_))
                 && Self::is_builtin_type(class.as_str()))
@@ -358,25 +371,20 @@ impl Interpreter {
                 // its values; any other unregistered package (a role, a
                 // subset, an enum, a parameterization) keeps the general
                 // entry.
-                return None;
+                return false;
             }
         }
-        if Self::is_metamodel_how(&class)
-            || self.is_metamodel_how_class(class.as_str())
-            || self.has_user_method_sym(class.as_str(), crate::symbol::Symbol::intern("^name"))
-        {
-            return None;
-        }
-        Some(self.take_caret_name(&target))
+        !Self::is_metamodel_how(&class)
+            && !self.is_metamodel_how_class(class.as_str())
+            && !self.has_user_method_of(class, crate::sym!("^name"))
     }
 
-    /// Pop the receiver `try_caret_name_lane` peeked and answer its `.^name`.
+    /// Answer a receiver admitted by `can_answer_builtin_caret_name`.
     // Cost: O(1) plus `dispatch_caret_name`'s.
-    fn take_caret_name(&mut self, target: &Value) -> Result<Value, RuntimeError> {
-        self.pending_call_arg_source_slots.clear();
-        self.set_pending_call_arg_sources(None);
-        self.stack.pop();
-        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "caret-name");
+    pub(super) fn answer_builtin_caret_name(
+        &mut self,
+        target: &Value,
+    ) -> Result<Value, RuntimeError> {
         // A raw VM collection (`nqp::list_i`, an `IterationBuffer` view) names
         // its `BOOT*` type, as the general entry asks first.
         if let Some(answer) = Interpreter::vm_collection_method(target, "^name") {

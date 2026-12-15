@@ -1,11 +1,11 @@
 use Test;
 
 # Pin for the ledger §D(b) slice that dispatches the pure list/coercion builtin
-# *functions* (val / list / slip / hash) straight to their native builtin_* impls
+# *functions* (val / list / slip / hash / item) straight to their native implementations
 # instead of recording a tree-walk function fallback. User subs resolve first, so a
 # (block-scoped) user `sub list` still wins.
 
-plan 14;
+plan 16;
 
 # val() — allomorph coercion
 is val("42").^name, 'IntStr', 'val("42") is IntStr';
@@ -30,6 +30,10 @@ is slip(2, 3).^name, 'Slip', 'slip returns a Slip';
     my @a = 1, slip(2, 3), 4;
     is-deeply @a, [1, 2, 3, 4], 'slip flattens into surrounding list';
 }
+
+my @itemized = 1, item(2, 3), 4;
+is @itemized.elems, 3, 'item groups its arguments as one element';
+is-deeply @itemized[1].List, (2, 3), 'the grouped item contains both arguments';
 
 # user-defined sub wins over native dispatch
 {

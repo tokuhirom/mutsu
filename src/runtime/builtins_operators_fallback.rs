@@ -8,8 +8,7 @@ use crate::value::ValueView;
 /// `Test`'s `proto sub plan`) whose own `(package, name)` offers nothing new
 /// to try beyond re-searching `name` under the SAME unqualified/`GLOBAL`
 /// package that just failed to resolve it. Redispatching such a value via
-/// `eval_call_on_value` re-enters `call_sub_value` -> `call_function` ->
-/// `call_function_fallback` with the identical bare name, which finds the
+/// value-call dispatch resolves the identical bare name and finds the
 /// identical `env["&name"]` binding again -- an unbounded cycle that
 /// stack-overflows instead of raising a catchable error (see
 /// `todo/tickets/routine-value-self-recursion-after-import-scope-pop.md`,
@@ -40,7 +39,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         match self.unit_late_import(name)? {
             crate::runtime::lexical_imports::LexicalImport::Code(value) => {
-                Some(self.eval_call_on_value(value, args.to_vec()))
+                Some(self.vm_call_on_value(value, args.to_vec(), None))
             }
             crate::runtime::lexical_imports::LexicalImport::Routine(def) => {
                 Some(self.call_routine_def(&def, args.to_vec()))
@@ -599,6 +598,17 @@ impl Interpreter {
             {
                 return result;
             }
+            if proto_def.compiled_fn().is_some()
+                && let Some(result) = self.vm_try_run_resolved_proto_body(
+                    &proto_name,
+                    &proto_def,
+                    args.to_vec(),
+                    &crate::opcode::CompiledFns::default(),
+                    site,
+                )
+            {
+                return result;
+            }
             return self.call_proto_function(&proto_name, &proto_def, args, site);
         }
         // Check wrap chain for named function calls
@@ -671,7 +681,7 @@ impl Interpreter {
             // propagates non-local returns targeting outer callables, and
             // finalizes the return-type spec; only the multi/samewith frames
             // (for callsame/nextsame) and the is-raw/rw Proxy tail stay here.
-            if Self::def_module_single_sig_body_ok_ignoring_state(&def) {
+            if def.compiled_fn().is_some() || Self::def_module_single_sig_body_ok_ignoring_state(&def) {
                 let fold_is_rw = !Self::routine_is_rw_capable(&def);
                 // #13183: a multi winner's `where` clauses and subset
                 // predicates already ran against these exact arguments to make
@@ -970,7 +980,7 @@ impl Interpreter {
                     .family_dispatchers_in_flight
                     .push(Symbol::intern(name));
             }
-            let result = self.eval_call_on_value(callable, args.to_vec());
+            let result = self.vm_call_on_value(callable, args.to_vec(), None);
             if through_dispatcher {
                 self.dispatch.family_dispatchers_in_flight.pop();
             }
@@ -1343,12 +1353,12 @@ impl Interpreter {
             let our_def = self.our_scoped_routine(Symbol::intern(name));
             if let Some(def) = our_def {
                 let sub_val = self.sub_value_from_function_def((*def).clone());
-                return self.eval_call_on_value(sub_val, args.to_vec());
+                return self.vm_call_on_value(sub_val, args.to_vec(), None);
             }
             // A code object a routine or closure assigned to `&Pkg::name`
             // lives in the package stash, the `our` store (#20580).
             if let Some(code) = self.package_code_stash_entry(name) {
-                return self.eval_call_on_value(code, args.to_vec());
+                return self.vm_call_on_value(code, args.to_vec(), None);
             }
             return Err(self.no_such_qualified_symbol(package.as_str(), short_name.as_str()));
         }
@@ -1366,14 +1376,14 @@ impl Interpreter {
             )))
             .cloned()
         {
-            return self.eval_call_on_value(sub_val, args.to_vec());
+            return self.vm_call_on_value(sub_val, args.to_vec(), None);
         }
 
         // A routine a `sub EXPORT` hook handed the running unit's top-level
         // `use`, called from a closure that outlived the frame holding its env
         // alias (a lazy `map` callback, #14385).
         if let Some(sub_val) = self.unit_hook_routine(name) {
-            return self.eval_call_on_value(sub_val, args.to_vec());
+            return self.vm_call_on_value(sub_val, args.to_vec(), None);
         }
 
         // A routine a top-level `use` BELOW this call imports: Raku binds the

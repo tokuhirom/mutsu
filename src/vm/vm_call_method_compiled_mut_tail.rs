@@ -176,9 +176,10 @@ impl Interpreter {
                 );
             }
         }
-        // Plain arrays can use the same place-based row as CallMethodMut.
+        // Arrays and buffers can use the same place-based row as CallMethodMut.
         // A thread-shared name goes through the atomic-store lane.
-        if matches!(target.view(), ValueView::Array(..))
+        if (matches!(target.view(), ValueView::Array(..))
+            || target.receiver_shape() == Some(crate::value::DispatchShape::Buf))
             && !args.iter().any(Value::is_junction_value)
             && !(self.threads.shared_vars_active && self.container_lane_applies(target_name))
         {
@@ -193,7 +194,7 @@ impl Interpreter {
         // a closure built from it captures up to its frame root
         // (`layered_capture`), and the callee chains its own frame over it
         // (#12882).
-        // TODO: compile to bytecode — native/Buf/Failure method fork, mut (ledger §1).
+        // TODO: compile to bytecode — unresolved native mutating methods (ledger §1).
         // User-defined methods run as bytecode (compiled at registration or on
         // demand above); what remains is native receiver dispatch blocked on
         // ③ state ownership / first-class container Phase 2.

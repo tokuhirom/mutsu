@@ -645,16 +645,7 @@ impl Interpreter {
             "snitch" => self.builtin_snitch(&args),
             // List operations
             "join" => self.builtin_join(&args),
-            "item" => {
-                if args.len() <= 1 {
-                    let val = args.first().cloned().unwrap_or(Value::NIL);
-                    Ok(val.item())
-                } else {
-                    // Multiple args become a single itemized list (`item(1,2,3)`
-                    // is `(1 2 3)` as ONE element, not three flattened elements).
-                    Ok(Value::array(args.clone()).item())
-                }
-            }
+            "item" => Ok(Self::builtin_item(&args)),
             // See `make_list_expr`: the word-quoting literal's reserved
             // spelling, so a user's own `sub list` cannot capture it.
             "list" | "__mutsu_word_list" => self.builtin_list(&args),

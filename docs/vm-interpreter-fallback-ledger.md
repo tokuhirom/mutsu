@@ -40,6 +40,11 @@ markers cover multiple paths. The tables below describe the dispatch families.
   native cursor execution from the compiled resolver.
 - Method objects use the same name reader as the `Code.name` row. The
   compiled resolver also accepts a guarded method-object invocation.
+- Runtime code bindings and resolved proto bodies share the VM call entry.
+  The legacy function terminal still serves dynamic definitions that lack a
+  compiled plan and need the runtime binder.
+- Internal Failure calls use the same ordered protocol as method opcodes,
+  and buffer mutations use rows with a named or detached receiver place.
 
 ## §1 — True fallbacks in method dispatch (`call_method_with_values` / `_mut_`)
 

@@ -19,6 +19,5 @@ todo src/runtime/wrapper_role_gist.rs              1
 todo src/vm/vm_call_dispatch.rs                    1
 todo src/vm/vm_call_method_compiled_interpret.rs   1
 todo src/vm/vm_call_method_compiled_mut_tail.rs    1
-todo src/vm/vm_infix_fallback.rs                   1
 vm   src/vm/vm_call_method_compiled_interpret.rs   1
 vmw  src/vm/vm_call_method_compiled_interpret.rs   1

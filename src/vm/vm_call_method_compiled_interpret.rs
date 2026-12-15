@@ -61,6 +61,9 @@ impl Interpreter {
         let target = self.new_on_builtin_instance_target(target, method_sym);
         let method: &str = method_sym.as_str();
         let target = self.resource_split_target(target, method)?;
+        if let Some(result) = self.dispatch_internal_failure_method(&target, method_sym, &args)? {
+            return Ok(result);
+        }
         // A deferred Seq (`Seq.new($iterator)`, `IO::Handle.lines`) whose
         // source has not been pulled yet (ADR-0034 §2.3). Several native
         // interceptors below (`.Seq`/`.Map` coercions, ...)
@@ -499,6 +502,12 @@ impl Interpreter {
             }
             return self.try_compiled_method_or_interpret(how, meta_method, how_args);
         }
+        if method_sym == crate::sym!("^name")
+            && args.is_empty()
+            && self.can_answer_builtin_caret_name(&target)
+        {
+            return self.answer_builtin_caret_name(&target);
+        }
         // Only attempt compiled path for Instance or Package targets. Reuse the
         // receiver's already-interned class Symbol and borrow its string
         // (`as_str`) instead of the old `resolve()` String allocation plus
@@ -732,9 +741,30 @@ impl Interpreter {
             return Ok(name);
         }
         if !lever_a_blocked
+            && let Some(result) = self.exception_rows_by_owner(&target, method, &args)
+        {
+            return result;
+        }
+        if !lever_a_blocked
+            && method_sym == crate::sym!("signature")
+            && let Some(result) =
+                crate::builtins::method_table::code::answer(self, &target, method, &args)
+        {
+            return result;
+        }
+        if !lever_a_blocked
             && let Some(result) = crate::builtins::method_table::regex_match::late_answer(
                 self, &target, method_sym, &args,
             )
+        {
+            return result;
+        }
+        if !lever_a_blocked
+            && target.is_match_instance()
+            && let Some(result) =
+                crate::builtins::method_table::invoke_owner(self, &["Match"], method, &args, || {
+                    target.clone()
+                })
         {
             return result;
         }
@@ -753,13 +783,25 @@ impl Interpreter {
             return result;
         }
         if !lever_a_blocked
+            && target.receiver_shape() == Some(crate::value::DispatchShape::Buf)
+            && !args.iter().any(Value::is_junction_value)
+        {
+            let mut detached = target.clone();
+            let mut place = crate::builtins::method_table::ReceiverPlace::detached(&mut detached);
+            if let Some(result) =
+                crate::builtins::method_table::invoke_mut(self, &mut place, method_sym, &args)
+            {
+                return result;
+            }
+        }
+        if !lever_a_blocked
             && !target.is_junction_value()
             && !args.iter().any(Value::is_junction_value)
             && let Some(result) = self.try_internal_shape_row(&target, method_sym, &args)
         {
             return result;
         }
-        // TODO: compile to bytecode — native/Buf/Failure method fork (ledger §1).
+        // TODO: compile to bytecode — unresolved native methods (ledger §1).
         // User-defined Instance methods now always run as bytecode (compiled at
         // registration, or on demand above via `populate_uncompiled_method`), so
         // what remains here is native receiver dispatch (Buf/Blob/Failure/IO and

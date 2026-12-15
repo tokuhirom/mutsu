@@ -280,12 +280,12 @@ impl Interpreter {
         // (no `{*}` dispatch) is an ordinary routine (mutsu#10696); neither
         // the direct routine lookup above nor the by-name call below resolves
         // a proto, so run it here.
-        // TODO: compile to bytecode (reuses the interpreter's proto runner).
         if let Some(op_name) = infix_name
             && let Some(proto) = self.resolve_proto_function(op_name)
         {
-            if let Some(result) = self.vm_try_run_nontrivial_proto_body(
+            if let Some(result) = self.vm_try_run_resolved_proto_body(
                 op_name,
+                &proto,
                 call_args.clone(),
                 compiled_fns,
                 &crate::runtime::CallSite::none(),

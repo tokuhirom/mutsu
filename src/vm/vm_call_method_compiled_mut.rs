@@ -46,6 +46,9 @@ impl Interpreter {
         // (rather than read) so the flag can never outlive one dispatch.
         let target = self.new_on_builtin_instance_target(target, method_sym);
         let target = self.resource_split_target(target, method_sym.as_str())?;
+        if let Some(result) = self.dispatch_internal_failure_method(&target, method_sym, &args)? {
+            return Ok(result);
+        }
         if std::mem::take(&mut self.caches.plain_method_lane_active) {
             // A private call's lane was installed by its own dispatch arm
             // below, not by the tail; replay that arm.
