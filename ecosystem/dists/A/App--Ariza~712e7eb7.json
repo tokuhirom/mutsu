@@ -14,7 +14,7 @@
   "dist": "App::Ariza",
   "files": [],
   "load": {
-    "App::Ariza": "raku_also_fails",
+    "App::Ariza": "Runtime error: Failed to parse module 'App::Ariza': Failed to parse module 'App::Ariza::Bundle': Failed to parse module 'App::Ariza::Config': MUTSU_RAKUAST: this compilation unit does not round-trip t",
     "App::Ariza::Bundle": "Runtime error: Failed to parse module 'App::Ariza::Bundle': Failed to parse module 'App::Ariza::Config': MUTSU_RAKUAST: this compilation unit does not round-trip through RakuAST: RakuAST: `.AST` does ",
     "App::Ariza::CI": "Runtime error: Failed to parse module 'App::Ariza::CI': Failed to parse module 'App::Ariza::Config': MUTSU_RAKUAST: this compilation unit does not round-trip through RakuAST: RakuAST: `.AST` does not ",
     "App::Ariza::Config": "Runtime error: Failed to parse module 'App::Ariza::Config': MUTSU_RAKUAST: this compilation unit does not round-trip through RakuAST: RakuAST: `.AST` does not yet support this construct: literal Regex",
@@ -35,10 +35,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-14",
+    "date": "2026-12-15",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "63bd8c49",
+    "mutsu_commit": "35aa1f9c",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
