@@ -210,6 +210,7 @@ fn call_args(stmts: &[crate::ast::Stmt]) -> Option<Vec<Expr>> {
 fn print(expr: &Expr) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = rustc_hash::FxHasher::default();
-    expr.hash(&mut hasher);
+    // A collision only costs an origin (see `identity_hash`).
+    crate::ast::origin_hash::with_bounded_debug_fallback(|| expr.hash(&mut hasher));
     hasher.finish()
 }

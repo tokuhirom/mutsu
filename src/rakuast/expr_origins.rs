@@ -99,7 +99,8 @@ impl Drop for Scope {
 // Cost: O(n), n = size of `expr`.
 fn fingerprint(expr: &Expr) -> u64 {
     let mut hasher = FxHasher::default();
-    expr.hash(&mut hasher);
+    // A collision only costs an origin (see `identity_hash`).
+    crate::ast::origin_hash::with_bounded_debug_fallback(|| expr.hash(&mut hasher));
     hasher.finish()
 }
 
