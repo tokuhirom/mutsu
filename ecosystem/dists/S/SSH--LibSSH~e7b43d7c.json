@@ -10,40 +10,17 @@
     "unresolved": []
   },
   "dist": "SSH::LibSSH",
-  "files": [
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 2,
-        "plan": 2,
-        "secs": 0.51,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/01-load.t",
-      "raku": {
-        "nok": 0,
-        "ok": 2,
-        "plan": 2,
-        "secs": 0.71,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    }
-  ],
+  "files": [],
   "load": {
-    "SSH::LibSSH": "ok",
-    "SSH::LibSSH::Raw": "ok"
+    "SSH::LibSSH": "An exception occurred while evaluating a BEGIN",
+    "SSH::LibSSH::Raw": "An exception occurred while evaluating a BEGIN"
   },
   "measured": {
     "attempts": 3,
     "date": "2026-12-15",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "35aa1f9c",
+    "mutsu_commit": "83ea6df2",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -54,12 +31,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/S/SH/SSH_LIBSSH/133d235adcf6a9ad5b9df25bca1af86142e5210d.tar.gz"
   },
-  "status": "green",
+  "status": "blocked_load",
   "totals": {
-    "baseline_assertions": 2,
-    "baseline_files": 1,
-    "mutsu_assertions": 2,
-    "parity_files": 1,
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
     "regressed_files": 0
   },
   "version": "0.10.2"
