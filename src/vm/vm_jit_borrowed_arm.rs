@@ -111,7 +111,10 @@ pub(super) unsafe extern "C" fn get_local_or_borrowed_arm(
         let Some(&OpCode::GetLocal(idx)) = code.ops.get(ip) else {
             return JIT_STATUS_ERR;
         };
-        if interp.locals.frame_slot(idx as usize).is_some_and(Value::is_instance_value)
+        if interp
+            .locals
+            .frame_slot(idx as usize)
+            .is_some_and(Value::is_instance_value)
             && (interp.try_borrowed_direct_arm(code, ip, arm).is_some()
                 || interp.borrowed_call(code, ip).is_some())
         {

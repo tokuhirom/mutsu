@@ -120,7 +120,8 @@ impl Interpreter {
         let Some((old, new)) = self.native_int_step_in_place(code, slot, k) else {
             return false;
         };
-        self.stack.push(Value::int(if k.prefix { new } else { old }));
+        self.stack
+            .push(Value::int(if k.prefix { new } else { old }));
         true
     }
 
