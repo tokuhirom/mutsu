@@ -821,7 +821,8 @@ pub(crate) use method_site::MethodSiteCaches;
 pub(in crate::value) use nanbox::NanBox;
 use native_backing::NativeBacking;
 pub(crate) use seq_body::{
-    is_regex_comb_iterator, MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken, SeqView,
+    MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken, SeqView,
+    is_regex_comb_iterator,
 };
 pub(crate) use sub_decl_index::SubDeclNameIndex;
 pub(crate) use type_decl_site::TypeDeclSiteCaches;
