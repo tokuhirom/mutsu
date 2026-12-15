@@ -328,6 +328,18 @@ impl Interpreter {
         // The address-to-value half is shared with `Pointer[T].deref`, which
         // Rakudo defines as `nativecast(self.of, self)` — see
         // `runtime::nativecall_cast`.
-        Ok(self.nativecast_address(&target, addr))
+        let cast = self.nativecast_address(&target, addr);
+        // A handle onto the native body of a Raku-allocated struct views
+        // memory that object owns: keep the object alive with the handle.
+        // `nativecast(N-GObject, N-GdkRGBA.new(...))` in a BUILD is all the
+        // Gnome modules keep of the struct (Gnome::Gdk3::RGBA).
+        if addr != 0
+            && let ValueView::Instance { attributes, .. } = source.view()
+            && crate::runtime::cstruct_body::owns_body(&attributes)
+            && attributes.contains_key(crate::runtime::cstruct_body::BODY_ATTR)
+        {
+            crate::runtime::keep_cast_source(&cast, source);
+        }
+        Ok(cast)
     }
 }
