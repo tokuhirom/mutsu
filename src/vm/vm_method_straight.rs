@@ -8,6 +8,13 @@
 //! winner memo has already proved every parameter's built-in type constraint)
 //! it is run here: `self` and the positional arguments go straight into the
 //! locals, the ops run, the locals frame is popped (#16215).
+//!
+//! A body may also call a no-argument method on one of its parameters
+//! (`nqp::unbox_n($value.Num)`, the `Any:D` candidate of the same
+//! `ASSIGN-POS`) when the argument is an immutable core scalar and the method
+//! is answered natively: such a call has no effect but its result, so the
+//! lane evaluates it on entry and the op takes that result
+//! ([`straight_line_receiver_calls`]).
 
 use super::*;
 
@@ -119,6 +126,41 @@ impl Interpreter {
         if !cc.locals.iter().all(|name| local_ok(name.as_str())) {
             return None;
         }
+        // The body's receiver calls, answered now (see the module doc). One
+        // that is not answered natively leaves the call to the general path,
+        // with nothing touched.
+        let receiver_calls = straight_line_receiver_calls(cc)?;
+        let mut call_results: Vec<Result<Value, RuntimeError>> =
+            Vec::with_capacity(receiver_calls.len());
+        for (slot, method_sym) in receiver_calls {
+            let local = cc.locals.get(slot as usize)?.as_str();
+            let mut arg = 0usize;
+            let mut receiver = None;
+            for (idx, (pd, n)) in method_def.param_defs.iter().zip(names.iter()).enumerate() {
+                if pd.is_invocant || pd.slurpy {
+                    continue;
+                }
+                if n.as_str() == local {
+                    receiver = Some(self.itemize_method_param(method_def, idx, args[arg].clone()));
+                    break;
+                }
+                arg += 1;
+            }
+            let receiver = receiver?.unwrap_varref().deref_container();
+            if !self.receiver_call_is_native_and_pure(&receiver, method_sym) {
+                return None;
+            }
+            call_results.push(self.try_env_pure_scalar_native_dispatch(
+                "straight-line",
+                &receiver,
+                method_sym.as_str(),
+                method_sym,
+                &[],
+                None,
+                false,
+            )?);
+        }
+        let mut call_results = call_results.into_iter();
 
         if self.stack_check_due() {
             crate::grow_and_reenter!(self.run_straight_line_method(method_def, target, args));
@@ -164,7 +206,27 @@ impl Interpreter {
         let mut ip = 0;
         let mut raised: Option<Result<Value, RuntimeError>> = None;
         while ip < cc.ops.len() {
-            if let Err(e) = self.exec_one_backedge_polled(cc, &mut ip, compiled_fns, polls) {
+            let step = if matches!(cc.ops[ip], OpCode::CallMethodMut { .. }) {
+                // A receiver call: its receiver read is on the stack, its
+                // result was computed on entry.
+                self.stack.pop();
+                self.pending_call_arg_source_slots.clear();
+                self.set_pending_call_arg_sources(None);
+                ip += 1;
+                match call_results.next() {
+                    Some(Ok(value)) => {
+                        self.stack.push(value);
+                        Ok(())
+                    }
+                    Some(Err(e)) => Err(e),
+                    None => Err(RuntimeError::new(
+                        "straight-line method: receiver call without a result",
+                    )),
+                }
+            } else {
+                self.exec_one_backedge_polled(cc, &mut ip, compiled_fns, polls)
+            };
+            if let Err(e) = step {
                 raised = Some(if e.is_fail() && e.fail_target_callable_id().is_none() {
                     Ok(self.fail_error_to_failure_value(&e))
                 } else {
@@ -252,14 +314,75 @@ impl Interpreter {
             .ok()??;
         let straight = !self.dispatch.dispatch_ambiguous
             && def.is_multi
-            && def
-                .compiled_code
-                .as_deref()
-                .is_some_and(|cc| cc.ignores_role_context())
+            && def.compiled_code.as_deref().is_some_and(straight_line_body)
             && self.multi_dispatch_type_cacheable(class_sym, method_sym, cn, method)
             && !self
                 .builtin_candidate_outranks_user(target, cn, method, args)
                 .unwrap_or(true);
         straight.then_some(def)
     }
+
+    /// Whether a no-argument call of `method_sym` on `receiver` is answered
+    /// by [`Self::try_env_pure_scalar_native_dispatch`] with no effect but its
+    /// result: an immutable core scalar receiver, and none of the things the
+    /// `CallMethodMut` early lane refuses -- a wrapped method name, a name
+    /// with a dedicated branch ahead of the native probe, a user
+    /// `^find_method`, an augmented core method.
+    // Cost: O(1) plus the memoized user-override probe.
+    fn receiver_call_is_native_and_pure(
+        &mut self,
+        receiver: &Value,
+        method_sym: crate::symbol::Symbol,
+    ) -> bool {
+        let method = method_sym.as_str();
+        Self::is_pure_scalar_receiver(receiver)
+            && !self.accessor_ref().get()
+            && !self.registry().method_name_ever_wrapped(method)
+            && !Self::scalar_early_lane_skips(method)
+            && !Self::dispatch_branches_before_native_probe(method)
+            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.native_lever_a_user_override_sym(receiver, method_sym)
+    }
+}
+
+/// Whether `cc` is a body the straight-line lane can run: one that
+/// [`CompiledCode::ignores_role_context`], or one that also makes
+/// [`straight_line_receiver_calls`].
+// Cost: O(n), n = ops of the chunk.
+pub(crate) fn straight_line_body(cc: &crate::opcode::CompiledCode) -> bool {
+    cc.ignores_role_context() || straight_line_receiver_calls(cc).is_some()
+}
+
+/// The no-argument method calls a straight-line body makes on its locals, in
+/// op order, as (local slot, method name): `Some(vec![])` for a body of local
+/// reads and `nqp::` ops alone, `None` when an op is neither those nor such a
+/// call (a modifier, an argument or a quoted name). Whether the receiver local
+/// is a parameter is the lane's call to decide, per call.
+// Cost: O(n), n = ops of the chunk.
+pub(crate) fn straight_line_receiver_calls(
+    cc: &crate::opcode::CompiledCode,
+) -> Option<Vec<(u32, crate::symbol::Symbol)>> {
+    if !cc.closure_compiled_codes.is_empty() {
+        return None;
+    }
+    let mut calls = Vec::new();
+    for op in &cc.ops {
+        match op {
+            OpCode::CallMethodMut {
+                name_idx,
+                arity: 0,
+                target_slot: Some(slot),
+                modifier_idx: None,
+                quoted: false,
+                arg_sources_idx: None,
+                named_spec_idx: None,
+                ..
+            } => {
+                calls.push((*slot, cc.const_sym(*name_idx)));
+            }
+            op if cc.op_ignores_role_context(op) => {}
+            _ => return None,
+        }
+    }
+    Some(calls)
 }

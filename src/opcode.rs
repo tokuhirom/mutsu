@@ -11821,18 +11821,26 @@ impl CompiledCode {
     // Cost: O(n), n = ops of the chunk.
     pub(crate) fn ignores_role_context(&self) -> bool {
         self.closure_compiled_codes.is_empty()
-            && self.ops.iter().all(|op| match op {
-                OpCode::GetLocal(slot) => self
-                    .locals
-                    .get(*slot as usize)
-                    .is_some_and(|name| !matches!(name.as_str(), "?CLASS" | "?ROLE")),
-                OpCode::NqpOp { id, .. } => !nqp_op_names_lexical(*id, false),
-                OpCode::NqpIsTypeC(_) => true,
-                // A non-rw routine decontainerizes a tail call's result
-                // (`compile_tail_expr`); that reads the stack top only.
-                OpCode::DerefContainer => true,
-                _ => false,
-            })
+            && self.ops.iter().all(|op| self.op_ignores_role_context(op))
+    }
+
+    /// Whether `op` is one a [`Self::ignores_role_context`] body may hold: a
+    /// read of a local other than `?CLASS` / `?ROLE`, an `nqp::` op that names
+    /// no lexical, or a decontainerization of the stack top.
+    // Cost: O(1).
+    pub(crate) fn op_ignores_role_context(&self, op: &OpCode) -> bool {
+        match op {
+            OpCode::GetLocal(slot) => self
+                .locals
+                .get(*slot as usize)
+                .is_some_and(|name| !matches!(name.as_str(), "?CLASS" | "?ROLE")),
+            OpCode::NqpOp { id, .. } => !nqp_op_names_lexical(*id, false),
+            OpCode::NqpIsTypeC(_) => true,
+            // A non-rw routine decontainerizes a tail call's result
+            // (`compile_tail_expr`); that reads the stack top only.
+            OpCode::DerefContainer => true,
+            _ => false,
+        }
     }
 
     /// Whether the local named `name` is mirrored into `env` on store
