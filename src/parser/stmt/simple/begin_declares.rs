@@ -26,7 +26,17 @@ pub(super) fn note_declared_var(
             }
             _ => return false,
         },
-        _ => return false,
+        // `BEGIN EXPR` whose expression declares plain scalars (#20166).
+        body => match crate::ast::begin_expr_decls::expression_declared_scalars(body) {
+            Some(decls) => decls
+                .into_iter()
+                .filter_map(|decl| match decl {
+                    Stmt::VarDecl { name, .. } => Some(name),
+                    _ => None,
+                })
+                .collect(),
+            None => return false,
+        },
     };
     let values: Option<Vec<_>> = names
         .iter()
@@ -97,7 +107,16 @@ pub(super) fn declared_var_names(body: &[Stmt]) -> Vec<String> {
             }
             _ => Vec::new(),
         },
-        _ => Vec::new(),
+        // `BEGIN EXPR` whose expression declares plain scalars (#20166).
+        body => crate::ast::begin_expr_decls::expression_declared_scalars(body)
+            .map(|decls| {
+                decls
+                    .into_iter()
+                    .filter_map(crate::ast::begin_expr_decls::decl_name)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 

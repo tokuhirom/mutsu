@@ -361,6 +361,17 @@ impl Interpreter {
                 }
                 _ => Vec::new(),
             },
+            // `BEGIN EXPR` whose expression declares plain scalars (`(my $f =
+            // ...)`), on the program's own parse (#20166).
+            body if uninitialized_ok => crate::ast::begin_expr_decls::expression_declared_scalars(body)
+                .map(|decls| {
+                    decls
+                        .into_iter()
+                        .filter_map(crate::ast::begin_expr_decls::decl_name)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
             _ => Vec::new(),
         }
     }
@@ -450,6 +461,21 @@ impl Interpreter {
             return lowered;
         }
         if let [Stmt::Phaser { bare, body, .. }] = lowered.as_mut_slice() {
+            // Declarations in the expression of a `BEGIN EXPR` (#20166): each
+            // becomes an assignment where it stands, or the body is left as
+            // it is (and its declarations then keep it in the prologue).
+            if crate::ast::begin_expr_decls::sole_statement(body).is_some() {
+                let mut rewritten = body.clone();
+                if crate::ast::begin_expr_decls::declarations_as_assignments(
+                    &mut rewritten,
+                    declares,
+                    &|name| Self::declared_run_name(name),
+                ) {
+                    *body = rewritten;
+                    *bare = false;
+                }
+                return lowered;
+            }
             let statements = match body.as_mut_slice() {
                 [crate::ast::sequence!(parts)] => std::mem::take(parts),
                 _ => std::mem::take(body),
