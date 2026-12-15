@@ -1,0 +1,158 @@
+//! The argument side of a method-call plan's lane key
+//! (`vm_method_call_plan`): which argument kinds a plan may be decided for,
+//! the markers a key carries, and the key itself
+//! ([`Interpreter::plain_lane_arg_keys_into`]).
+
+use super::*;
+#[cfg(doc)]
+use super::vm_method_call_plan::MethodCallPlan;
+
+/// An argument whose fast-path gate reading is fixed by its type key.
+// Cost: O(1).
+pub(super) fn plan_arg_kind_ok(arg: &Value) -> bool {
+    // A named argument: a string-keyed Pair (not an internal `__mutsu_*` one,
+    // which the gate refuses) whose value is itself scalar-like. The lane key
+    // holds its name and its value's type key; the gate's named-parameter
+    // reading (`named_param_fast_eligible`'s type check, `named_args_all_land`)
+    // depends on nothing else for such a value, and container sharing into a
+    // named parameter only arises for an Array/Hash value.
+    if arg.is_string_pair_value()
+        && let ValueView::Pair(key, value) = arg.view()
+    {
+        return !key.starts_with("__mutsu_") && plan_scalar_kind_ok(value);
+    }
+    // A shared cell (a caller variable an `is raw` / sigilless parameter
+    // promoted, relayed onward: AttrX::Mooish's `Mu $instance is raw`). The
+    // lane key marks its position (`plain_lane_arg_keys_into`) and keys its
+    // contents, so a plan decided for a cell is replayed only for a cell in
+    // the same position holding the same kind of value. Only a plain cell
+    // holding a scalar-like value: an itemized or native-typed cell carries
+    // a reading of its own.
+    // A positional `Proxy` (AttrX::Mooish's `AttrProxy` handed to
+    // `build-attr` / `store-with-cb`, #18321): the lane key holds a marker in
+    // its position, never what it FETCHes. The gate's reading of it is fixed
+    // by the parameter it binds -- a `Mu` container parameter keeps the Proxy
+    // (`MethodContainerBind::Proxy`, re-classified on every replay of a plan
+    // with container parameters), any other parameter FETCHes it on each call
+    // in the binder -- and the lean frame refuses it per call
+    // (`lean_args_ok`).
+    if arg.is_proxy_value() {
+        return true;
+    }
+    if arg.is_container_ref() {
+        return !arg.container_ref_is_itemized()
+            && arg.native_container_type().is_none()
+            && plan_scalar_kind_ok(&arg.deref_container());
+    }
+    plan_scalar_kind_ok(arg) || plan_aggregate_kind_ok(arg)
+}
+
+/// A positional `Array`/`List` or `Hash` argument whose gate reading is fixed
+/// by its type key: a plain `@x`/`%x` parameter shares it as it is
+/// (`light_aggregate_arg_admitted`), and a `$` parameter binds the container
+/// itself, whatever variable it came from (`method_shares_container_into_scalar_param`).
+/// A typed container (`my Int %h`), whose reading depends on its source, has
+/// no lane key ([`Interpreter::plain_lane_arg_keys_into`]).
+// Cost: O(1).
+fn plan_aggregate_kind_ok(arg: &Value) -> bool {
+    match arg.view() {
+        ValueView::Array(..) => Interpreter::light_aggregate_arg_admitted('@', arg),
+        ValueView::Hash(..) => Interpreter::light_aggregate_arg_admitted('%', arg),
+        _ => false,
+    }
+}
+
+/// The marker a lane key carries when the call asked for a container
+/// (`want_ref`, see `plain_method_lane_key`).
+// Cost: O(1) after the first call.
+pub(super) fn want_ref_marker() -> Symbol {
+    static MARKER: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+    // A NUL cannot occur in a Raku type name (see `container_arg_marker`).
+    *MARKER.get_or_init(|| Symbol::intern("\u{0}want-ref"))
+}
+
+/// The marker a lane key carries when the receiver is a type object (a
+/// private call, see `plain_method_lane_key`), so it never shares a key with
+/// the same call on an instance.
+// Cost: O(1) after the first call.
+pub(super) fn type_object_marker() -> Symbol {
+    static MARKER: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+    // A NUL cannot occur in a Raku type name (see `container_arg_marker`).
+    *MARKER.get_or_init(|| Symbol::intern("\u{0}type-object"))
+}
+
+/// The marker a lane key carries for a shared-cell argument, one symbol per
+/// argument position (see [`Interpreter::plain_lane_arg_keys_into`]).
+// Cost: O(1) after the first call per position.
+fn container_arg_marker(position: usize) -> Option<Symbol> {
+    const POSITIONS: usize = 8;
+    static MARKERS: [std::sync::OnceLock<Symbol>; POSITIONS] =
+        [const { std::sync::OnceLock::new() }; POSITIONS];
+    let cell = MARKERS.get(position)?;
+    // A NUL cannot occur in a Raku type name, so the marker never reads as
+    // the key of an argument.
+    Some(*cell.get_or_init(|| Symbol::intern(&format!("\u{0}container-arg\u{0}{position}"))))
+}
+
+/// A positional value whose gate reading is fixed by its type key.
+// Cost: O(1).
+fn plan_scalar_kind_ok(arg: &Value) -> bool {
+    matches!(
+        arg.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Str(_)
+            | ValueView::Rat(..)
+            | ValueView::Bool(_)
+            | ValueView::Nil
+            | ValueView::Package(_)
+            | ValueView::Instance { .. }
+            // A Capture argument is keyed as the class `Capture`
+            // (`multi_arg_type_keys_impl`); the fast binder type-checks it
+            // per call like any instance, and no gate reading looks inside
+            // it (AttrX::Mooish's `store-with-cb(..., \( :builder ))`).
+            | ValueView::Capture { .. }
+    )
+}
+
+impl Interpreter {
+    /// The plain-method lane's argument key: the arguments' type keys
+    /// ([`Self::multi_arg_type_keys_into_with_named`], which keys a shared
+    /// cell by its contents), then one marker per argument that is a shared
+    /// cell. `false` when an argument has no key, or a cell sits past the
+    /// eighth position.
+    ///
+    /// The marker is what lets a [`MethodCallPlan`] be decided for a call
+    /// that relays a cell: without it a cell and a plain value of the same
+    /// type share a key, so the plan one of them installed would replay for
+    /// the other, whose fast-path gate reading may differ.
+    // Cost: O(a), a = arguments.
+    pub(super) fn plain_lane_arg_keys_into(
+        &mut self,
+        args: &[Value],
+        keys: &mut Vec<Symbol>,
+    ) -> bool {
+        if !self.multi_arg_type_keys_into_with_named(args, keys) {
+            return false;
+        }
+        for (position, arg) in args.iter().enumerate() {
+            // An `Array`/`Hash` is keyed by its type alone, so one whose gate
+            // reading differs from a plain one's has no key: a typed
+            // container (its element type binds with it), an object hash, a
+            // shaped array (`plan_aggregate_kind_ok`).
+            if matches!(arg.view(), ValueView::Array(..) | ValueView::Hash(..))
+                && (!plan_aggregate_kind_ok(arg) || self.has_container_type_metadata(arg))
+            {
+                return false;
+            }
+            if arg.is_container_ref() {
+                let Some(marker) = container_arg_marker(position) else {
+                    return false;
+                };
+                keys.push(marker);
+            }
+        }
+        true
+    }
+}

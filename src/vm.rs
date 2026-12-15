@@ -531,6 +531,8 @@ mod vm_method_kernel_run;
 mod vm_method_kernel_value;
 pub(crate) mod vm_method_lean_frame;
 mod vm_method_lean_return;
+mod vm_method_lean_shapes;
+mod vm_method_plan_arg_kinds;
 mod vm_method_named_slurpy;
 mod vm_method_object_plan;
 mod vm_method_param_type_cache;

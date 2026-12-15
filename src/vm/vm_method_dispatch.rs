@@ -2004,13 +2004,12 @@ impl Interpreter {
                 if pd.is_some_and(|pd| {
                     crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
                 }) {
-                    val =
-                        crate::runtime::types::unwrap_varref_value(val).deitemize_for_sigil_bind();
-                    let source = self
-                        .pending_call_arg_sources()
-                        .and_then(|sources| sources.get(arg_idx))
-                        .and_then(|name| name.clone());
-                    light_aggregate_binds.push((param_values.len(), source));
+                    val = self.light_aggregate_param_value(
+                        val,
+                        arg_idx,
+                        param_values.len(),
+                        &mut light_aggregate_binds,
+                    );
                     param_values.push((binding_name, binding_sym, val));
                     arg_idx += 1;
                     continue;
@@ -2296,12 +2295,7 @@ impl Interpreter {
         }
         // A light-bound plain `@x`/`%x` carries its constraint in the callee's
         // scope, which exists only now.
-        for (i, source) in &light_aggregate_binds {
-            let (name, sym, ref val) = param_values[*i];
-            let mut val = val.clone();
-            self.bind_light_aggregate_constraint(name, sym, &val);
-            val.name_attribute_container(source.as_deref());
-        }
+        self.finish_light_aggregate_binds(&param_values, &light_aggregate_binds);
         if let Some(i) = named_slurpy_bind {
             let (name, sym, ref val) = param_values[i];
             let val = val.clone();

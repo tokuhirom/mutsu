@@ -31,6 +31,9 @@
 
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
+pub(crate) use super::vm_method_lean_shapes::lean_attributive_named_ok;
+use super::vm_method_lean_shapes::lean_param_ok;
+pub(super) use super::vm_method_lean_shapes::{lean_type_ok, plain_class_name};
 
 /// Whether `def` (compiled as `cc`, declared by `owner`, called on
 /// `receiver`) can run in the lean frame. Reads the method, its code and the
@@ -154,106 +157,6 @@ fn lean_frame_owns_name(s: &str, def: &crate::runtime::MethodDef, cc: &CompiledC
         || super::vm_method_dispatch::dynamic_decl_local(&cc.locals, s)
 }
 
-/// A builtin value type a lean positional parameter may be constrained to,
-/// checked per call with `type_matches_value` exactly as the general binder
-/// checks it. Native types (coercing binds) and `Positional` (bind
-/// failover) keep the general binder.
-// Cost: O(k), k = length of `tc`.
-pub(super) fn lean_type_ok(tc: &str) -> bool {
-    let (base, smiley) = crate::runtime::types::strip_type_smiley(tc);
-    matches!(smiley, None | Some(":D") | Some(":U"))
-        && matches!(
-            base,
-            "Int" | "Str" | "Num" | "Bool" | "Rat" | "Real" | "Numeric" | "Cool" | "Any" | "Mu"
-        )
-}
-
-/// Whether `tc` is spelled like a plain nominal class name: no smiley, no
-/// parameterization, no coercion, no definiteness or native lower-case form.
-/// `lean_frame_eligible` then requires it to name a registered user class.
-// Cost: O(k), k = length of `tc`.
-pub(super) fn plain_class_name(tc: &str) -> bool {
-    tc.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-        && tc
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':'))
-        && !tc.ends_with(':')
-        && !tc.contains(":D")
-        && !tc.contains(":U")
-}
-
-/// A parameter the lean binder binds: the plain invocant, the implicit
-/// `*%_`, or an untyped, trait-less, required positional `$` scalar.
-// Cost: O(1).
-fn lean_param_ok(pd: &crate::ast::ParamDef) -> bool {
-    if pd.is_invocant {
-        return pd.implicit_invocant
-            && pd.type_constraint.is_none()
-            && pd.type_capture.is_none()
-            && pd.traits.is_empty()
-            && !pd.sigilless
-            && !crate::runtime::raw_invocant::param_is_raw_invocant(pd);
-    }
-    if pd.slurpy && pd.name == "%_" {
-        return true;
-    }
-    !pd.name.is_empty()
-        && !pd
-            .name
-            .starts_with(['@', '%', '&', '!', '.', '^', ':', '$'])
-        && !pd.declares_self_lexical()
-        && !pd.named
-        && !pd.slurpy
-        && !pd.double_slurpy
-        && !pd.sigilless
-        && !pd.onearg
-        && !pd.optional_marker
-        && !pd.does_target
-        && !pd.block_param
-        && pd.default.is_none()
-        && pd
-            .type_constraint
-            .as_deref()
-            .is_none_or(|tc| lean_type_ok(tc) || plain_class_name(tc))
-        && !pd.is_type_only()
-        && pd.type_capture.is_none()
-        && pd.literal_value.is_none()
-        && pd.sub_signature.is_none()
-        && pd.outer_sub_signature.is_none()
-        && pd.code_signature.is_none()
-        && pd.where_constraint.is_none()
-        && pd.shape_constraints.is_none()
-        && pd.traits.is_empty()
-        && pd.trait_args.is_empty()
-}
-
-/// An optional, untyped, trait-less, default-less attributive named
-/// parameter (`:$!x`, `:@!x`, `:%!x`, or the public `.` twigil): the shape
-/// the fast-path gate admits on every call (`named_param_fast_eligible`)
-/// and the fast binders' shared named arm binds (`bind_named_param_fast`).
-// Cost: O(1).
-pub(crate) fn lean_attributive_named_ok(pd: &crate::ast::ParamDef) -> bool {
-    pd.named
-        && crate::value::attr_twigil_base(&pd.name).is_some()
-        && Interpreter::named_param_fast_match_key(pd).is_some()
-        && !pd.required
-        && pd.default.is_none()
-        && pd.type_constraint.is_none()
-        && pd.type_capture.is_none()
-        && pd.where_constraint.is_none()
-        && pd.sub_signature.is_none()
-        && pd.outer_sub_signature.is_none()
-        && pd.code_signature.is_none()
-        && pd.literal_value.is_none()
-        && pd.shape_constraints.is_none()
-        && pd.traits.is_empty()
-        && pd.trait_args.is_empty()
-        && !pd.slurpy
-        && !pd.double_slurpy
-        && !pd.sigilless
-        && !pd.is_invocant
-}
-
 /// The resolved, planned call a lean frame runs.
 pub(super) struct LeanMethodCall<'a> {
     /// The receiver's class (a metamethod's `state` is keyed by it).
@@ -311,6 +214,9 @@ impl Interpreter {
             };
             if a.is_proxy_value() {
                 return false;
+            }
+            if let Some(sigil) = crate::opcode::FastParamCheck::light_aggregate_sigil(pd) {
+                return Self::light_aggregate_arg_admitted(sigil, a);
             }
             match pd.type_constraint.as_deref() {
                 None => self.light_arg_is_any(a),
@@ -414,12 +320,14 @@ impl Interpreter {
         });
 
         // Bind: the invocant, then each positional argument in order (every
-        // parameter is a plain positional `$` scalar, `lean_param_ok`). The
-        // gate admitted only arities that match.
+        // parameter is a plain positional `$` scalar or a plain `@`/`%`
+        // aggregate, `lean_param_ok`). The gate admitted only arities that
+        // match.
         let mut param_values = super::vm_param_values::ParamValues::new();
         let param_syms = method_def.param_syms();
         let param_storage = method_def.param_storage_names();
-        let mut args_iter = args.iter();
+        let mut args_iter = args.iter().enumerate();
+        let mut light_aggregate_binds: Vec<(usize, Option<String>)> = Vec::new();
         for (idx, param_name) in param_storage.iter().enumerate() {
             let pd = method_def.param_defs.get(idx);
             if pd.is_some_and(|pd| pd.is_invocant) {
@@ -454,13 +362,21 @@ impl Interpreter {
             }
             // Positional parameters take the positional arguments in order;
             // a named argument binds by name.
-            let next_positional = args_iter.by_ref().find(|a| !a.is_string_pair_value());
-            if let Some(val) = next_positional {
-                param_values.push((
-                    param_name.as_str(),
-                    param_syms[idx],
-                    self.itemize_method_param(method_def, idx, val.clone()),
-                ));
+            let next_positional = args_iter.by_ref().find(|(_, a)| !a.is_string_pair_value());
+            if let Some((arg_idx, val)) = next_positional {
+                let val = if pd
+                    .is_some_and(|pd| crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some())
+                {
+                    self.light_aggregate_param_value(
+                        val.clone(),
+                        arg_idx,
+                        param_values.len(),
+                        &mut light_aggregate_binds,
+                    )
+                } else {
+                    self.itemize_method_param(method_def, idx, val.clone())
+                };
+                param_values.push((param_name.as_str(), param_syms[idx], val));
             }
         }
 
@@ -472,6 +388,7 @@ impl Interpreter {
             cc,
             cc.static_name_lookup || cc.needs_reflective_capture,
         );
+        self.finish_light_aggregate_binds(&param_values, &light_aggregate_binds);
         self.discard_pending_call_arg_sources();
         self.mark_fast_method_params_readonly(method_def);
 
