@@ -276,7 +276,7 @@ impl Interpreter {
     /// parameter shadowing a captured name), the fast path's condition holds,
     /// and the word is not a cell (which the fast path reads through).
     // Cost: O(1).
-    fn get_local_reads_plain_clone(&self, code: &CompiledCode, idx: usize) -> bool {
+    pub(super) fn get_local_reads_plain_clone(&self, code: &CompiledCode, idx: usize) -> bool {
         self.get_local_fast_slot(code, idx)
             .is_some_and(|val| val.is_plain_local_read())
     }

@@ -387,6 +387,8 @@ mod vm_jit_bareword_step;
 #[cfg(feature = "jit")]
 mod vm_jit_bind_decl_step;
 #[cfg(feature = "jit")]
+mod vm_jit_borrowed_arm;
+#[cfg(feature = "jit")]
 mod vm_jit_block_local_step;
 #[cfg(feature = "jit")]
 mod vm_jit_call_count;
