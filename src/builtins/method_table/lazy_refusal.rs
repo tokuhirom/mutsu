@@ -6,7 +6,7 @@
 //! method and the type it would have reified onto (`.sum` onto a `Seq`),
 //! and `tail` and a counted `roll` die with it. A receiver that is not
 //! lazy (a plain `gather`, a pipe over a finite source) goes on to the
-//! reify rule (`lazy_pull::reifies`) and is answered from its elements.
+//! reify rule (`lazy_pull::reification`) and is answered from its elements.
 
 use crate::runtime::Interpreter;
 use crate::runtime::utils::{cannot_lazy_exception, cannot_lazy_failure_onto};

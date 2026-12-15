@@ -1151,7 +1151,7 @@ impl Interpreter {
             return Ok(());
         }
         let target = if let ValueView::LazyList(ll) = target.view()
-            && Self::lazy_lane_reifies(&ll, &target, method)
+            && let Some(env_policy) = Self::lazy_lane_reification(&ll, &target, method)
         {
             let saved_env = self.env().clone();
             // `.head(n)` only needs the first `n` elements: pull them lazily so
@@ -1175,7 +1175,9 @@ impl Interpreter {
             // in this Interpreter, so its side effects on enclosing variables are
             // legitimate and must persist (unlike gather coroutine corruption,
             // which the env restore undoes).
-            if !matches!(method, "elems" | "hyper" | "race") && ll.lazy_pipe.is_none() {
+            if env_policy == crate::builtins::method_table::lazy_pull::ReifyEnv::Restore
+                && ll.lazy_pipe.is_none()
+            {
                 *self.env_mut() = saved_env;
             }
             // A list-context view (`(gather {...}).List`, `.cache`) records
