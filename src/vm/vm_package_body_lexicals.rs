@@ -121,7 +121,13 @@ impl Interpreter {
         }
         let scalar = !name.starts_with(['@', '%', '&']);
         let (container, decision) = Self::rebound_container(val.clone(), scalar, source_kind);
-        if scalar && let ValueView::ContainerRef(fresh) = container.view() {
+        // A `:=` of an immutable value seated a readonly binding cell, whose
+        // kind is the decision: recording the writable one over it let a
+        // later assignment through (#22110).
+        if scalar
+            && let ValueView::ContainerRef(fresh) = container.view()
+            && !fresh.is_readonly()
+        {
             fresh.set_binding_decision(decision);
         }
         let rebound = self.lexicals.package_lexicals.write(|table| {
