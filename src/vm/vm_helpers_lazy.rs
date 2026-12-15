@@ -858,7 +858,9 @@ impl Interpreter {
         // `.pairs` / `.antipairs` / `.rotor` / ... on a `Seq.new($iterator)`
         // nothing has pulled are lazy stages over it as well (#16132): the
         // iterator is pulled by the stage's consumer, not by the call.
-        if body.unpulled_iterator().is_some()
+        if body
+            .unpulled_iterator()
+            .is_some_and(|it| !crate::value::is_regex_comb_iterator(&it))
             && crate::builtins::method_table::lazy_stream::stream_of(&target, method).is_some()
         {
             return Ok(target);

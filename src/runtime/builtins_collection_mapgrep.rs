@@ -29,7 +29,7 @@ impl Interpreter {
         } else {
             None
         };
-        if args.len() == 2 && Self::is_lazy_pipe_source(&args[1]) {
+        if args.len() == 2 && Self::routes_to_method_form(&args[1]) {
             let method_args: Vec<Value> = func.into_iter().collect();
             return self.call_method_with_values(args[1].clone(), "map", method_args);
         }
@@ -182,7 +182,7 @@ impl Interpreter {
                 "Cannot use Bool as Matcher with '.match'. Did you mean to use $_ ~~ ... instead?",
             ));
         }
-        if args.len() == 2 && Self::is_lazy_pipe_source(&args[1]) {
+        if args.len() == 2 && Self::routes_to_method_form(&args[1]) {
             let mut method_args: Vec<Value> = func.into_iter().collect();
             if has_k {
                 method_args.push(Value::pair("k".to_string(), Value::TRUE));
@@ -527,7 +527,7 @@ impl Interpreter {
         // below, whose `_ => list_items.push(arg.clone())` catch-all pushed
         // the un-pulled `LazyList` as a single opaque item and matched the
         // predicate against the pipe itself instead of its elements.
-        if positional.len() == 2 && Self::is_lazy_pipe_source(&positional[1]) {
+        if positional.len() == 2 && Self::routes_to_method_form(&positional[1]) {
             // The matcher, then the adverbs (`:k`, `:end`, ...), as the
             // method form takes them.
             let method_args: Vec<Value> = func

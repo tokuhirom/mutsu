@@ -104,8 +104,12 @@ impl Interpreter {
             }
             // A lazy Seq over a not-yet-pulled iterator (`Seq.new($lazy-iter)`,
             // `Seq.from-loop`): the stage pulls it through
-            // `SeqBody::extend_from_iterator` (#10891).
-            ValueView::Seq(body) => body.unpulled_iterator().is_some(),
+            // `SeqBody::extend_from_iterator` (#10891). A lazy
+            // `comb(Regex)` is not: `.map`/`.grep` read its matches in one
+            // scan (`settle_regex_comb_seq`, #9929).
+            ValueView::Seq(body) => body
+                .unpulled_iterator()
+                .is_some_and(|it| !crate::value::is_regex_comb_iterator(&it)),
             _ => false,
         }
     }

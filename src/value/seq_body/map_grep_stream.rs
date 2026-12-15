@@ -165,10 +165,21 @@ impl SeqBody {
                 state.source,
                 SeqSource::MapGrep { .. } | SeqSource::Iterator(_)
             )
+            || matches!(&state.source, SeqSource::Iterator(it) if is_regex_comb_iterator(it))
         {
             return None;
         }
         let source = std::mem::replace(&mut state.source, SeqSource::Taken);
         Some((self.live_generation().to_vec(), source))
     }
+}
+
+/// Whether `iterator` is a lazy `Str.comb(Regex)`'s (#9929). Its matches
+/// have no side effects to interleave with a loop body, so a `for` or a
+/// `.map` reads them in one scan rather than streaming them one pull at a
+/// time.
+// Cost: O(1).
+pub(crate) fn is_regex_comb_iterator(iterator: &Value) -> bool {
+    matches!(iterator.view(), crate::value::ValueView::Instance { class_name, .. }
+        if class_name == crate::sym!("RegexCombIterator"))
 }

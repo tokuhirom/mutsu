@@ -4,7 +4,7 @@ use Test;
 # pulled, so a prefix (`.head`, `.first`, an iterator's `pull-one`) does not
 # scan the whole subject. Every expectation was checked against rakudo.
 
-plan 17;
+plan 25;
 
 my $s = "a" x 10_000;
 is-deeply $s.comb(/a/).head(2), ("a", "a").Seq, '.head(2) takes two matches';
@@ -34,3 +34,14 @@ for $s.comb(/a/, 2) { @got.push($_) }
 is-deeply @got, ["a", "a"], 'a for loop';
 
 is ("é" x 5000).comb(/:m e/).elems, 5000, ':ignoremark';
+
+# A walk over every match reads them all; these went through other paths.
+my $w = "ab" x 3_000;
+is $w.comb(/b/).map(*.uc).elems, 3000, '.map';
+is-deeply $w.comb(/b/).map(*.uc).head(2), ("B", "B").Seq, '.map then .head';
+is $w.comb(/b/).grep(* eq 'b').elems, 3000, '.grep';
+is (map { .uc }, $w.comb(/b/)).elems, 3000, 'map routine';
+is (grep { $_ eq 'b' }, $w.comb(/b/)).elems, 3000, 'grep routine';
+is $w.comb(/b/).first(* eq 'b', :k), 0, '.first with :k';
+is $w.comb(/b/).rotor(2).elems, 1500, '.rotor';
+is $w.comb(/b/)[2999], 'b', 'a subscript';
