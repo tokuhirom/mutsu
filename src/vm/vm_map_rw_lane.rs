@@ -34,6 +34,45 @@
 use super::*;
 
 impl Interpreter {
+    /// Resolve a native callback on a named receiver after the compiled
+    /// dispatcher has looked for user methods. The array retains its live
+    /// source and the hash exposes its element containers through Pairs.
+    // Cost: O(1) for unrelated calls. A named callback costs O(a) to inspect a
+    // arguments, plus O(e) preparation for a shaped Array or Hash with e elements.
+    pub(super) fn try_compiled_named_callback(
+        &mut self,
+        target_name: &str,
+        target: &Value,
+        method: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let name = method.as_str();
+        if !super::vm_row_skip::writes_back_through_callback(name)
+            || args.is_empty()
+            || !matches!(target_name.as_bytes().first(), Some(b'@' | b'%'))
+            || self.accessor_ref().get()
+            || self.has_any_wrap_chains()
+            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.native_lever_a_user_override_sym(target, method)
+        {
+            return None;
+        }
+        if target_name.starts_with('@') {
+            if name == "map"
+                && matches!(args, [arg] if matches!(arg.view(), ValueView::Sub(_)))
+                && matches!(target.view(), ValueView::Array(_, kind) if !kind.is_lazy())
+            {
+                return Some(self.map_rw_writeback_seq(target, args));
+            }
+            return None;
+        }
+        if args.iter().any(Value::is_junction_value) {
+            return None;
+        }
+        let source = Self::named_hash_iteration_source(target_name, target, name, args)?;
+        Some(self.try_compiled_method_or_interpret_sym(source, method, args.to_vec()))
+    }
+
     /// Answer `@a.map(&f)` at a `CallMethodMut` site from its deferred map,
     /// popping the receiver and the callback. `None`: the call keeps the
     /// dispatch chain, and nothing was changed.

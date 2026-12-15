@@ -248,14 +248,10 @@ impl Interpreter {
             return result;
         }
         if !accessor_wins
-            && matches!(method, "map" | "grep" | "first")
-            && !crate::runtime::find_method_intercept::any_user_find_method()
-            && !self.native_lever_a_user_override_sym(&target, method_sym)
-            && !args.iter().any(Value::is_junction_value)
-            && let Some(source) =
-                Self::named_hash_iteration_source(target_name, &target, method, &args)
+            && let Some(result) =
+                self.try_compiled_named_callback(target_name, &target, method_sym, &args)
         {
-            return self.try_compiled_method_or_interpret_sym(source, method_sym, args);
+            return result;
         }
         // Full method dispatch runs on the frame's env as it is, scoped or not:
         // a closure built from it captures up to its frame root
