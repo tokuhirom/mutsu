@@ -128,6 +128,12 @@ impl Interpreter {
             out.produced.extend(items);
             return Ok(());
         }
+        // A lazy `Str.comb(Regex)` (#9929): resume the regex scan.
+        if crate::runtime::comb_regex_lazy::is_regex_comb_iterator(iterator) {
+            let items = self.pull_regex_comb(iterator, limit)?;
+            out.produced.extend(items);
+            return Ok(());
+        }
         // A lazy `Seq.new($iterator).head(n)`: pull the wrapped iterator only
         // while the shared remaining-count allows, as rakudo's head iterator
         // does, so nothing is pulled before the result is consumed.
