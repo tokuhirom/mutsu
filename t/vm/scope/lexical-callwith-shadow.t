@@ -1,7 +1,7 @@
 use v6;
 use Test;
 
-plan 4;
+plan 6;
 
 # A lexically-bound `&callwith` / `&callsame` / `&nextwith` / `&nextsame` /
 # `&samewith` shadows the built-in dispatcher routine of the same name
@@ -28,3 +28,15 @@ plan 4;
     fmt(5);
     is $log, 'int any ', 'unshadowed callsame still dispatches to the next candidate';
 }
+
+# A `my &callsame` of a block around a class reaches the class's methods,
+# where the binding is a captured (shared) cell (#22307). rakudo 2026.11.
+class CSBase { method m($x) { "base:$x" } }
+my $kept;
+{
+    my &callsame = -> { "lexical callsame" };
+    class CSDerived is CSBase { method m($x) { callsame() } }
+    is CSDerived.new.m(2), 'lexical callsame', 'a block-lexical &callsame shadows it in a method';
+    $kept = CSDerived.new;
+}
+is $kept.m(3), 'lexical callsame', 'also when the method runs after the block';

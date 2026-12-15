@@ -1731,6 +1731,10 @@ impl Interpreter {
             if let Some(callable) = self
                 .locals_get_by_name(code, &ampname)
                 .or_else(|| self.env().get(&ampname).cloned())
+                // A binding a closure captured is a shared cell (ADR-0055
+                // §7.3): a `my &callsame` of a block around a class whose
+                // method calls it (#22307). Classify the callable, not the cell.
+                .map(Value::into_deref)
                 .filter(|v| matches!(v.view(), ValueView::Sub(_) | ValueView::WeakSub(_)))
             {
                 let result = self.vm_call_sub_value(callable, args)?;
