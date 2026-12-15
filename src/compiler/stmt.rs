@@ -1319,6 +1319,13 @@ impl Compiler {
                     .map(Some);
                 let smiley_from_pragma = pragma_type_constraint.is_some();
                 let type_constraint = pragma_type_constraint.as_ref().unwrap_or(type_constraint);
+                // A lexical class spelled like a core type (`my class Int`)
+                // names the declared class, not the core one (#22286).
+                let shadowed_core_constraint = type_constraint
+                    .as_deref()
+                    .and_then(|tc| self.shadowed_core_type_constraint(tc))
+                    .map(Some);
+                let type_constraint = shadowed_core_constraint.as_ref().unwrap_or(type_constraint);
                 // ADR-0061: `my $self` declares the reserved lexical key, unless
                 // this routine's signature already declares a `$self` parameter
                 // (a redeclaration, which then shares that parameter's binding).
