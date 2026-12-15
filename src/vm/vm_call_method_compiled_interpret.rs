@@ -734,23 +734,17 @@ impl Interpreter {
         let lever_a_blocked = accessor_requires_dispatch
             || self.native_lever_a_user_override_sym(&target, method_sym);
         if !lever_a_blocked
-            && method_sym == crate::sym!("name")
-            && args.is_empty()
-            && let Some(name) = self.code_name_value(&target)
-        {
-            return Ok(name);
-        }
-        if !lever_a_blocked
             && let Some(result) = self.exception_rows_by_owner(&target, method, &args)
         {
             return result;
         }
         if !lever_a_blocked
-            && method_sym == crate::sym!("signature")
-            && let Some(result) =
-                crate::builtins::method_table::code::answer(self, &target, method, &args)
+            && let Some(result) = self.try_internal_code_row(&target, method_sym, &args)
         {
             return result;
+        }
+        if !lever_a_blocked && let Some(result) = self.grammar_row(&target, method_sym, &args) {
+            return self.settle_native_warning(result);
         }
         if !lever_a_blocked
             && let Some(result) = crate::builtins::method_table::regex_match::late_answer(

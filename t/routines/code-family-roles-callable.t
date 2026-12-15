@@ -5,7 +5,7 @@ use Test;
 # `.^roles` and their role-mixed values' list it. Expectations are rakudo
 # 2026.11's (each asked in a fresh process; see docs/rakudo-divergences.md C8).
 
-plan 14;
+plan 15;
 
 sub names(@roles) { @roles.map(*.^name).List }
 
@@ -22,6 +22,13 @@ my $s = sub { };
 $s does R;
 is-deeply names($s.^roles), <R Callable>, '... and a Sub a role was done to';
 is-deeply names((-> { } but R).^roles), <R Callable>, '... and a mixed Block';
+
+role Named { method name { 'mixed' } }
+my sub ordinary($x) { $x }
+my $alias = &ordinary;
+&ordinary does Named;
+is-deeply ($alias,).».name, ('mixed',),
+    'hyper dispatch sees the role composed into an existing routine alias';
 
 # Last: on rakudo a `:!transitive` call grows the list a later `.^roles` reads
 # (docs/rakudo-divergences.md C8).

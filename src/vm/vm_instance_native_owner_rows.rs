@@ -3,6 +3,45 @@
 use super::*;
 
 impl Interpreter {
+    /// A code object carries its state independently of the receiver binding.
+    /// Both internal method entries can use its owner rows.
+    // Cost: O(a), a = arguments, plus routine receiver preparation and the row.
+    pub(super) fn try_internal_code_row(
+        &mut self,
+        target: &Value,
+        method: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if target.is_lazy_match_value() || args.iter().any(Value::is_junction_value) {
+            return None;
+        }
+        let setting_sub;
+        let target = match target.view() {
+            ValueView::Routine { .. } => {
+                setting_sub = match self.setting_sub_of_handle(target.clone()) {
+                    Ok(value) => value,
+                    Err(error) => return Some(Err(error)),
+                };
+                &setting_sub
+            }
+            ValueView::Sub(_) if Self::routine_current_view(target).is_none() => target,
+            ValueView::WeakSub(_) | ValueView::Regex(_) | ValueView::RegexWithAdverbs(..) => target,
+            ValueView::Instance { class_name, .. }
+                if method == crate::sym!("signature")
+                    || crate::sym_in!(class_name, "Method" | "Submethod") =>
+            {
+                target
+            }
+            _ => return None,
+        };
+        if self.native_lever_a_user_override_sym(target, method) {
+            return None;
+        }
+        let result =
+            crate::builtins::method_table::code::answer(self, target, method.as_str(), args)?;
+        Some(self.settle_native_warning(result))
+    }
+
     /// A method with a shape row can use the VM native entry from an internal
     /// call that did not pass through a CallMethod opcode.
     // Cost: O(a) before dispatch, a = the number of arguments.

@@ -3929,8 +3929,8 @@ impl Interpreter {
     ///   - The single largest dispatch arm never consulted it. Ordinary module/
     ///     dynamic single subs are gated by `def_is_otf_compilable_module_single`,
     ///     which has admitted `start`-containing bodies since ADR-0019 C6e-2c —
-    ///     the compiled caller-env merge excludes the callee's own params
-    ///     (`routine_writeback_excluded_names`), so a recursive sub's param
+    ///     the compiled caller-env merge excludes the callee's own params,
+    ///     so a recursive sub's param
     ///     re-bind can no longer clobber a spawned closure's capture
     ///     (t/start-body-param-compiled.t). Only the *multi* candidate, proto
     ///     and builtin-shadow gates still saw this predicate, so identical
@@ -3965,7 +3965,7 @@ impl Interpreter {
     /// start closure captured a param used to get its capture clobbered by the
     /// recursive call's param re-bind under OTF (t/start-block-return-value.t
     /// test 3). The compiled caller-env merge now excludes the callee's own
-    /// params (`routine_writeback_excluded_names`), so each invocation's binding
+    /// params, so each invocation's binding
     /// stays isolated from the thread env the closure reads — verified by A/B
     /// (full `t/` + all whitelisted S17/S07-hyperrace/integration roast files,
     /// zero failures; pinned by t/start-body-param-compiled.t). The *other*

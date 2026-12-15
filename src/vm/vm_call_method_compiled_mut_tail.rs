@@ -176,6 +176,18 @@ impl Interpreter {
                 );
             }
         }
+        if !accessor_wins
+            && let Some(result) = self.try_internal_code_row(&target, method_sym, &args)
+        {
+            return result;
+        }
+        if !accessor_wins
+            && crate::builtins::method_table::owner_declares_sym(crate::sym!("Grammar"), method_sym)
+            && !self.native_lever_a_user_override_sym(&target, method_sym)
+            && let Some(result) = self.grammar_row(&target, method_sym, &args)
+        {
+            return self.settle_native_warning(result);
+        }
         // Arrays and buffers can use the same place-based row as CallMethodMut.
         // A thread-shared name goes through the atomic-store lane.
         if (matches!(target.view(), ValueView::Array(..))

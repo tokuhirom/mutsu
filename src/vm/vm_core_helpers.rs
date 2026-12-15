@@ -253,6 +253,7 @@ impl Interpreter {
     }
 
     #[inline]
+    #[track_caller]
     pub(crate) fn vm_call_method_mut_with_values(
         &mut self,
         target_var: &str,
@@ -260,6 +261,7 @@ impl Interpreter {
         method: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        crate::vm::vm_stats_slow_path_sites::record(std::panic::Location::caller(), method);
         self.loan_env_for(|i| i.call_method_mut_with_values(target_var, target, method, args))
     }
 

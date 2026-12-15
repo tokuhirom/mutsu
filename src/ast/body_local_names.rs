@@ -10,16 +10,13 @@ use std::collections::HashSet;
 /// Collects every `my`-declared name and every block-parameter name (`for`
 /// / `whenever` parameters, an `if`/`with` binding) in a routine's own frame.
 struct LocalNames<'a> {
-    scalars_only: bool,
     out: &'a mut HashSet<String>,
 }
 
 impl LocalNames<'_> {
     fn add(&mut self, name: &str) {
         let bare = name.strip_prefix('\\').unwrap_or(name);
-        if bare.is_empty()
-            || (self.scalars_only && (bare.starts_with('@') || bare.starts_with('%')))
-        {
+        if bare.is_empty() {
             return;
         }
         self.out.insert(bare.to_string());
@@ -68,31 +65,7 @@ impl<'ast> Visit<'ast> for LocalNames<'_> {
 /// and does not leak it into a same-named caller lexical across (self-)recursion.
 // Cost: O(n), n = size of `stmts`' subtree outside nested routines and closures.
 pub(crate) fn collect_all_my_decl_names(stmts: &[Stmt], out: &mut HashSet<String>) {
-    let mut v = LocalNames {
-        scalars_only: false,
-        out,
-    };
-    for stmt in stmts {
-        v.visit_stmt(stmt);
-    }
-}
-
-/// Collect the scalar names a routine body binds *locally* — `for`/`whenever`
-/// pointy parameters, `if`/`with` bindings and every nested `my` declaration,
-/// including one in a condition (`if (my $d = ...)`) — so the interpreter's
-/// return env merge does not write them back over a same-named *caller*
-/// lexical. Without this, a routine that recurses into a same-named `for` loop
-/// and early-returns (e.g. Zef's `system-collapse`) leaks its inner loop
-/// parameter's last value into the caller, and Text::CSV's `csv()`, whose
-/// `if (my $file = %args<file>:delete)` clobbered the caller's `$file`.
-/// Scalar names only (matching the caller's scalar-writeback filter); `@`/`%`
-/// binders are handled by the Array/Hash writeback path.
-// Cost: O(n), n = size of `stmts`' subtree outside nested routines and closures.
-pub(crate) fn collect_routine_body_local_names(stmts: &[Stmt], out: &mut HashSet<String>) {
-    let mut v = LocalNames {
-        scalars_only: true,
-        out,
-    };
+    let mut v = LocalNames { out };
     for stmt in stmts {
         v.visit_stmt(stmt);
     }

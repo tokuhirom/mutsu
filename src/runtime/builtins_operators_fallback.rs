@@ -1,5 +1,4 @@
 use super::*;
-use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 use crate::value::ValueView;
 
@@ -663,264 +662,31 @@ impl Interpreter {
                 ));
             }
             self.push_samewith_context(name, None, None);
-            // ADR-0019 C6d-5: a compiled-eligible routine runs its plan-attached
-            // (or memoized OTF) bytecode through the shared compiled entry
-            // instead of the per-call `eval_block_value_with_pre_post` compile
-            // below. The gate is the same signature assessment the OTF
-            // dispatch uses (`def_module_single_sig_body_ok_ignoring_state`):
-            // since C6e-3c no parameter shape or trait keeps a def on the
-            // interpreter arm anymore (sigilless scalars, sub-signatures,
-            // `start` bodies, and NativeCall marshalling traits all run
-            // compiled — C6e-2a/2b/2c/3c). `state`
-            // is fine here: `call_routine_def` runs one stable body identity
-            // (the plan's, or one memoized compile), so cells are not severed
-            // the way a per-call OTF recompile severs them. The compiled entry
-            // enforces empty_sig, merges where-constraint capture env, binds
-            // parameters (keeping this by-name call's enhanced binding error),
-            // performs the caller-env writeback merge, converts `fail`,
-            // propagates non-local returns targeting outer callables, and
-            // finalizes the return-type spec; only the multi/samewith frames
-            // (for callsame/nextsame) and the is-raw/rw Proxy tail stay here.
-            if def.compiled_fn().is_some() || Self::def_module_single_sig_body_ok_ignoring_state(&def) {
-                let fold_is_rw = !Self::routine_is_rw_capable(&def);
-                // #13183: a multi winner's `where` clauses and subset
-                // predicates already ran against these exact arguments to make
-                // it the winner (a value-dependent candidate is never served
-                // from a type-keyed cache), so its bind may trust that verdict,
-                // as `dispatch_func_call_inner` does (#8697). A lone sub's
-                // resolution runs no candidate matching, so it is not armed.
-                self.pending_skip_constraint_recheck = pushed_dispatch
-                    && def
-                        .param_defs
-                        .iter()
-                        .any(|pd| self.param_runs_constraint_predicate(pd));
-                let result = self.call_routine_def_at(&def, args.to_vec(), site);
-                // Not consumed (no general bind ran): it must not reach an
-                // unrelated later bind.
-                self.pending_skip_constraint_recheck = false;
-                self.pop_samewith_context();
-                if pushed_dispatch {
-                    self.dispatch.multi_dispatch_stack.pop();
-                }
-                return result.and_then(|v| {
-                    let v = if Self::routine_is_rw_capable(&def) {
-                        // Mark Proxy as decontainerized so the VM's auto-FETCH
-                        // doesn't strip it (mirrors the interpreter arm's tail).
-                        if matches!(v.view(), ValueView::Proxy { .. }) {
-                            let (fetcher, storer, subclass, _) = v.into_proxy_parts().unwrap();
-                            Value::proxy_parts(fetcher, storer, subclass, true)
-                        } else {
-                            v
-                        }
-                    } else {
-                        v
-                    };
-                    self.maybe_fetch_rw_proxy(v, fold_is_rw)
-                });
-            }
-            if def.empty_sig && !args.is_empty() {
-                self.pop_samewith_context();
-                return Err(Self::reject_args_for_empty_sig(args));
-            }
-            let routine_is_rw = !Self::routine_is_rw_capable(&def);
-            let return_spec = self.routine_return_spec_by_name(&def.name.resolve());
-            let saved_env = self.env.clone();
-            let saved_readonly = self.enter_readonly_frame();
-            if let Some(line) = self.test_pending_callsite_line {
-                self.cur_source_line = line;
-            }
-            self.push_caller_env();
-            // When the function has where constraints and there is a &name Sub
-            // in env (which carries closure env), merge the Sub's captured
-            // variables so where-constraint expressions can access them.
-            let fn_name = def.name.resolve();
-            if def
-                .param_defs
-                .iter()
-                .any(|pd| pd.where_constraint.is_some())
-            {
-                let ampname = format!("&{}", fn_name);
-                if let Some(sub_val) = self.env.get(&ampname).cloned()
-                    && let ValueView::Sub(sub_data) = sub_val.view()
-                {
-                    for (k, v) in &sub_data.env {
-                        if !k.starts_with("__mutsu_")
-                            && !k.starts_with("?")
-                            && !k.starts_with("!")
-                            && *k != crate::sym!("_")
-                            && *k != crate::sym!("@_")
-                            && *k != crate::sym!("%_")
-                        {
-                            self.env.insert_sym(*k, v.clone());
-                        }
-                    }
-                }
-            }
-            let rw_bindings =
-                match self.bind_function_args_values(&def.param_defs, &def.params, args) {
-                    Ok(bindings) => bindings,
-                    Err(e) => {
-                        self.pop_caller_env();
-                        self.env = saved_env;
-                        self.exit_readonly_frame(saved_readonly);
-                        self.pop_samewith_context();
-                        return Err(self.enhance_binding_error_at_site(
-                            e,
-                            site,
-                            def.package,
-                            &def.name.resolve(),
-                            &def.param_defs,
-                            args,
-                        ));
-                    }
-                };
-            let sub_val = Value::make_sub_for_routine(
-                def.package,
-                def.name,
-                def.params.clone(),
-                def.param_defs.clone(),
-                def.body.clone(),
-                def.is_rw,
-                self.env.clone(),
-                def.compiled_fn().cloned(),
-            );
-            self.block_stack
-                .push(crate::runtime::CodeFrame::Ready(sub_val));
-            let pushed_assertion = self.push_test_assertion_context(def.is_test_assertion);
-            let invocation_id = self.take_invocation_id();
-            let frame = RoutineFrame {
-                package: def.package,
-                lexical_package: None,
-                name: def.name,
-                line: None,
-                file: None,
-                is_method: false,
-                is_submethod: false,
-                is_block: false,
-                is_inlined_block: false,
-                is_hidden_from_backtrace: false,
-                def_file: None,
-                invocation_id,
-                callable_id: 0,
-                code: 0,
-                fixtures: 0,
-                unit_scoped: false,
-                fixtures_floor: 0,
-                value_only_result: false,
-            };
-            self.record_profile_routine_frame(&frame);
-            self.routine_stack.push(frame);
-            // Set the frame's callable id so blocks defined inside this routine
-            // capture the correct target for non-local return.
-            let callable_key = MetaNs::CallableId.key_pair(def.package, def.name);
-            let mut registration_id: Option<u64> = None;
-            if let Some(id) = self.registration_callable_id(callable_key) {
-                registration_id = Some(id as u64);
-                self.env.set_callable_id(id);
-            }
-            // Set current_package to the function's defining package so that
-            // unqualified function lookups inside the body resolve correctly
-            // (e.g., imported functions from `use` inside a module).
-            let saved_package = self.current_package();
-            if !crate::qualified::is_global_package(def.package) {
-                self.set_current_package_sym(def.package);
-            }
-            self.prepare_definite_return_slot(return_spec.as_deref());
-            // The fresh body compiler needs these definition-site parameter
-            // names for nested captures and placeholder checks. Pass them with
-            // this call, including to its compile-cache key.
-            let compile_seeds = super::resolution_eval::CarrierCompileSeeds {
-                sigilless: def
+            // The named definition uses its attached bytecode or the cached compile entry.
+            let fold_is_rw = !Self::routine_is_rw_capable(&def);
+            // #13183: a multi winner's `where` clauses and subset
+            // predicates already ran against these exact arguments to make
+            // it the winner (a value-dependent candidate is never served
+            // from a type-keyed cache), so its bind may trust that verdict,
+            // as `dispatch_func_call_inner` does (#8697). A lone sub's
+            // resolution runs no candidate matching, so it is not armed.
+            self.pending_skip_constraint_recheck = pushed_dispatch
+                && def
                     .param_defs
                     .iter()
-                    .filter(|pd| pd.sigilless && !pd.name.is_empty())
-                    .map(|pd| pd.name.clone())
-                    .collect(),
-                placeholder_params: def
-                    .params
-                    .iter()
-                    .filter(|p| p.trim_start_matches(['$', '@', '%', '&']).starts_with('^'))
-                    .cloned()
-                    .collect(),
-            };
-            // Key the body's `state` variables by the registration clone id,
-            // matching the compiled named path's `state_scope_id`: the body
-            // runs via `run_nested`, whose register reset would otherwise
-            // clear the scope, so hand it across (consumed by
-            // `with_nested_registers`).
-            self.lexicals.pending_nested_state_scope = registration_id.map(Into::into);
-            let result = self.eval_block_value_with_pre_post(&def.body, &compile_seeds);
-            self.lexicals.pending_nested_state_scope = None;
-            self.set_current_package(saved_package);
-            self.routine_stack.pop();
-            self.block_stack.pop();
-            self.pop_test_assertion_context(pushed_assertion);
-            self.pop_caller_env();
-            let mut restored_env = saved_env;
-            self.pop_caller_env_with_writeback(&mut restored_env);
-            let excluded_names = Self::routine_writeback_excluded_names(&def);
-            for (k, v) in self.env.iter() {
-                let k_str = k.resolve();
-                let scalar_writeback = restored_env.contains_key_sym(*k)
-                    && !excluded_names.contains(&k_str)
-                    && !matches!(
-                        v.view(),
-                        ValueView::Array(..)
-                            | ValueView::Hash(..)
-                            | ValueView::Sub(..)
-                            | ValueView::WeakSub(..)
-                            | ValueView::Routine { .. }
-                    );
-                if *k != crate::sym!("_")
-                    && *k != crate::sym!("@_")
-                    && *k != crate::sym!("%_")
-                    && ((restored_env.contains_key_sym(*k)
-                        && !excluded_names.contains(&k_str)
-                        && matches!(v.view(), ValueView::Array(..) | ValueView::Hash(..)))
-                        || scalar_writeback
-                        || k.starts_with("__mutsu_var_meta::"))
-                {
-                    restored_env.insert_sym(*k, v.clone());
-                }
-                if k.starts_with("__mutsu_var_meta::") {
-                    restored_env.insert_sym(*k, v.clone());
-                }
-            }
-            self.apply_rw_bindings_to_env(&rw_bindings, &mut restored_env);
-            self.merge_sigilless_alias_writes(&mut restored_env, &self.env);
-            let effective_return_spec = return_spec
-                .as_deref()
-                .map(|spec| self.resolved_type_capture_name(spec));
-            self.env = restored_env;
-            self.exit_readonly_frame(saved_readonly);
+                    .any(|pd| self.param_runs_constraint_predicate(pd));
+            let result = self.call_routine_def_at(&def, args.to_vec(), site);
+            // Not consumed (no general bind ran): it must not reach an
+            // unrelated later bind.
+            self.pending_skip_constraint_recheck = false;
             self.pop_samewith_context();
             if pushed_dispatch {
                 self.dispatch.multi_dispatch_stack.pop();
             }
-            // Convert fail errors to Failure values (same as closure call path)
-            if let Err(e) = &result
-                && e.is_fail()
-            {
-                return Ok(self.fail_error_to_failure_value(e));
-            }
-            // Non-local return targeting a different callable: propagate
-            if let Err(ref e) = result
-                && e.return_value.is_some()
-                && e.return_target_callable_id().is_some()
-            {
-                let my_id = self.env.get_sym(callable_key).and_then(|v| match v.view() {
-                    ValueView::Int(i) => Some(i as u64),
-                    _ => None,
-                });
-                if my_id != e.return_target_callable_id() {
-                    return result;
-                }
-            }
-            let finalized =
-                self.finalize_return_with_spec(result, effective_return_spec.as_deref());
-            return finalized.and_then(|v| {
+            return result.and_then(|v| {
                 let v = if Self::routine_is_rw_capable(&def) {
-                    // Mark Proxy as decontainerized so the VM's auto-FETCH doesn't strip it
+                    // Preserve a writable Proxy for the caller instead of
+                    // letting the VM fetch it as a plain value.
                     if matches!(v.view(), ValueView::Proxy { .. }) {
                         let (fetcher, storer, subclass, _) = v.into_proxy_parts().unwrap();
                         Value::proxy_parts(fetcher, storer, subclass, true)
@@ -930,7 +696,7 @@ impl Interpreter {
                 } else {
                     v
                 };
-                self.maybe_fetch_rw_proxy(v, routine_is_rw)
+                self.maybe_fetch_rw_proxy(v, fold_is_rw)
             });
         }
         // Check for callable in env (e.g. &name) before proto dispatch failure.

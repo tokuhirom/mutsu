@@ -41,8 +41,13 @@ markers cover multiple paths. The tables below describe the dispatch families.
 - Method objects use the same name reader as the `Code.name` row. The
   compiled resolver also accepts a guarded method-object invocation.
 - Runtime code bindings and resolved proto bodies share the VM call entry.
-  The legacy function terminal still serves dynamic definitions that lack a
-  compiled plan and need the runtime binder.
+  The function terminal resolves dynamic names and built-ins. A selected
+  routine uses the common compiled binder, including on-demand compilation
+  when it has no attached plan.
+- Both internal method entries can invoke code and grammar owner rows.
+  Named setting routines use their compiled code objects, and routine aliases
+  whose role composition has changed enter the composition-aware dispatcher.
+  The site survey also counts entries into the by-name mutating dispatcher.
 - Internal Failure calls use the same ordered protocol as method opcodes,
   and buffer mutations use rows with a named or detached receiver place.
 

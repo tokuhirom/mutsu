@@ -1,5 +1,6 @@
 //! `MUTSU_VM_STATS` counter of the call sites that entered the by-name method
-//! dispatcher (`Interpreter::call_method_with_values`), kept out of
+//! dispatchers (`Interpreter::call_method_with_values` and its mutating
+//! counterpart), kept out of
 //! `vm_stats.rs` so that file does not grow. Reported as one untruncated line:
 //!
 //! `slow-path-sites: N file:line/method=count …`
