@@ -182,27 +182,8 @@ impl Interpreter {
         let caller_frame = self.locals.push_frame(cc.locals.len());
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         for (i, local) in cc.locals.iter().enumerate() {
-            let name = local.as_str();
-            let value = if matches!(name, "self" | "__ANON_STATE#" | "?CLASS" | "?ROLE" | "%_")
-                || invocant_name.is_some_and(|n| n.as_str() == name)
-            {
-                target.clone()
-            } else {
-                // The n-th positional parameter takes the n-th argument.
-                let mut arg = 0usize;
-                let mut found = Value::NIL;
-                for (idx, (pd, n)) in method_def.param_defs.iter().zip(names.iter()).enumerate() {
-                    if pd.is_invocant || pd.slurpy {
-                        continue;
-                    }
-                    if n.as_str() == name {
-                        found = self.itemize_method_param(method_def, idx, args[arg].clone());
-                        break;
-                    }
-                    arg += 1;
-                }
-                found
-            };
+            let value =
+                self.straight_line_local_value(method_def, invocant_name, local, target, args);
             self.locals[i] = value;
         }
 
