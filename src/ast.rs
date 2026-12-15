@@ -4074,6 +4074,7 @@ pub(crate) enum AssignOp {
 
 pub(crate) mod anon_state;
 pub(crate) mod literal;
+pub(crate) mod origin_hash;
 pub(crate) use literal::Literal;
 pub(crate) mod atomic_op;
 pub(crate) mod attr_trait;
