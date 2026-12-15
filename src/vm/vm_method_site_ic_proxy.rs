@@ -95,9 +95,10 @@ impl Interpreter {
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
         let mut decoded = None;
         if arity > 0 {
-            if !self.stack[target_idx + 1..].iter().all(|a| {
-                a.is_plain_argument() && !a.is_varref() && !a.needs_hllize_for_binding()
-            }) {
+            if !self.stack[target_idx + 1..]
+                .iter()
+                .all(|a| a.is_plain_argument() && !a.is_varref() && !a.needs_hllize_for_binding())
+            {
                 return None;
             }
             decoded = self.decode_arg_sources_shared(code, arg_sources_idx);

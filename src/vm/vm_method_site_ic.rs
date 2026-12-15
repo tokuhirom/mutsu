@@ -254,8 +254,7 @@ impl Interpreter {
         // `vm_method_site_ic_proxy`) can hit: refuse every other call before
         // hashing the site.
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
-        if !self.stack[target_idx].is_instance_value() && !self.stack[target_idx].is_proxy_value()
-        {
+        if !self.stack[target_idx].is_instance_value() && !self.stack[target_idx].is_proxy_value() {
             return None;
         }
         // An optional call (`.?name`) keeps its miss rule on a hit: a
