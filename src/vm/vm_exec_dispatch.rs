@@ -2281,6 +2281,17 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                // A plain assignment to a package-block lexical whose store
+                // holds a readonly binding (`our sub f { $r := 7 }; f(); $r = 2`
+                // in a body a `BEGIN` split): the body's own slot for the name
+                // is stale, so the `CheckReadOnly` before this store found
+                // nothing to refuse (#22353).
+                if !is_rebind
+                    && !is_bind_ctx
+                    && let Some(err) = self.package_scope_lexical_readonly_error(&name)
+                {
+                    return Err(err);
+                }
                 // A `:=` of an outer lexical this code captured (not one of its
                 // own locals) whose binding cell it shares with the declaring
                 // frame: a method rebinding a class-body `my $b := 42` while the
