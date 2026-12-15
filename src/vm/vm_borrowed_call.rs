@@ -191,7 +191,7 @@ impl Interpreter {
                     .is_some_and(|k| !k.disabled.load(std::sync::atomic::Ordering::Relaxed))
                     && (arity > 0 || super::vm_method_kernel_run::kernels_on())
             }
-            MethodSiteIcAction::Unplanned => false,
+            MethodSiteIcAction::Unplanned | MethodSiteIcAction::ProxyVar => false,
         };
         if !borrows {
             // An armed profiler turns kernels off only while it runs, so a
@@ -244,7 +244,7 @@ impl Interpreter {
                 self.method_site_ic_kernel_value(arity, &arg_keys, &plan, operands)
                     .map(BorrowedAnswer::Kernel)
             }
-            MethodSiteIcAction::Unplanned => None,
+            MethodSiteIcAction::Unplanned | MethodSiteIcAction::ProxyVar => None,
         }
     }
 

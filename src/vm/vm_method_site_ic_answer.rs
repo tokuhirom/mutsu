@@ -7,9 +7,54 @@
 //! them, so either caller may lend operands it owns elsewhere.
 
 use super::vm_method_site_ic::MethodSiteIcAction;
+#[cfg(feature = "jit")]
+use super::vm_method_site_ic::{KernelSiteEntry, site_shape};
 use super::*;
 
 impl Interpreter {
+    /// The entries of the sites at `code.ops[start..end]` that answer with a
+    /// planned call whose plan carries a method kernel, current under the
+    /// registry generations now: what a JIT arm may replay.
+    // Cost: O(t), t = site-table entries (at most METHOD_SITE_IC_CAPACITY);
+    // once per JIT compilation.
+    #[cfg(feature = "jit")]
+    pub(super) fn method_site_ic_kernel_entries(
+        &self,
+        code: &CompiledCode,
+        start: usize,
+        end: usize,
+    ) -> Vec<KernelSiteEntry> {
+        let addr = code as *const CompiledCode as usize;
+        let method_generation = self.registry().method_generation;
+        let write_generation = self.registry_write_generation();
+        let mut out = Vec::new();
+        for (&(site, ip, _), entry) in &self.caches.method_site_ic {
+            let at = ip as usize;
+            if site != addr
+                || at < start
+                || at >= end
+                || entry.method_generation != method_generation
+                || entry.write_generation != write_generation
+            {
+                continue;
+            }
+            if let MethodSiteIcAction::Plan { arg_keys, plan } = &entry.action
+                && plan.kernel.is_some()
+                && site_shape(code, at).is_some_and(|(method, _, _)| method == entry.method)
+            {
+                out.push(KernelSiteEntry {
+                    ip,
+                    class: entry.class,
+                    method_generation,
+                    write_generation,
+                    arg_keys: std::sync::Arc::clone(arg_keys),
+                    plan: std::sync::Arc::clone(plan),
+                });
+            }
+        }
+        out
+    }
+
     /// The entry the site `key` holds for a receiver of class `class_name`
     /// calling `method`, with the registry write generation it was recorded
     /// under, when the process gates and the method generation still let it

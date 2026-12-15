@@ -534,6 +534,7 @@ mod vm_method_param_type_cache;
 mod vm_method_return_spec;
 mod vm_method_role_bindings;
 pub(crate) mod vm_method_site_ic;
+mod vm_method_site_ic_proxy;
 mod vm_method_site_ic_answer;
 pub(crate) mod vm_method_site_ic_kernel;
 mod vm_method_site_ic_late;
