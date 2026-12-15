@@ -938,6 +938,22 @@ impl Interpreter {
         if self.store_through_attr_value_share(&target, &method, &method_args, &updated) {
             return Ok(effective_value);
         }
+        // `%$pair<k> = v` / `$pair.hash<k> = v`: coercing a value that is not
+        // an aggregate (a `Pair`, a `List`) answers a fresh one, and the store
+        // went into that temporary; rakudo drops it. There is nothing to write
+        // back into (Coro::Simple's tree walker).
+        if matches!(method.as_str(), "hash" | "Hash" | "Map" | "list" | "List" | "Array" | "array")
+            && !matches!(
+                target.view(),
+                ValueView::Instance { .. }
+                    | ValueView::Package(_)
+                    | ValueView::Mixin(..)
+                    | ValueView::Hash(_)
+                    | ValueView::Array(..)
+            )
+        {
+            return Ok(effective_value);
+        }
         // A user method that is not rw (`method h { %!h.clone }`) handed back
         // a container of its own: the element store went into it, and rakudo
         // drops it with that container. A returned attribute container was
