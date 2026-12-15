@@ -855,14 +855,32 @@ impl Interpreter {
                         // arguments, so a junction or a callsite-line marker
                         // never enters; a decline (or a bail) leaves the stack
                         // as it was for the chain below.
-                        if !call_has_slip
-                            && !call_has_named
-                            && let Some(result) =
-                                self.try_call_kernel(cf, name_sym, cur_pkg_sym, arity_usize)
-                        {
-                            self.stack.push(result);
-                            self.drain_and_reconcile_after_cached_call(code);
-                            return Ok(());
+                        //
+                        // A parenthesized zero-argument call (`f()`) carries
+                        // the parser's callsite-line marker as its only
+                        // argument: the kernel takes the call without it. A
+                        // kernel reports no line (it bails instead of
+                        // throwing), so the marker is only set aside, and put
+                        // back for the chain below on a decline.
+                        if !call_has_slip && !call_has_named && !has_junction {
+                            let marker_only = arity_usize == 1
+                                && cl.is_some()
+                                && cf.param_defs.is_empty()
+                                && !Self::kernel_known_absent(cf);
+                            let marker = if marker_only { self.stack.pop() } else { None };
+                            if let Some(result) = self.try_call_kernel(
+                                cf,
+                                name_sym,
+                                cur_pkg_sym,
+                                arity_usize - marker.is_some() as usize,
+                            ) {
+                                self.stack.push(result);
+                                self.drain_and_reconcile_after_cached_call(code);
+                                return Ok(());
+                            }
+                            if let Some(marker) = marker {
+                                self.stack.push(marker);
+                            }
                         }
                         // Slice 2d: array/hash into a plain `$` param must share the
                         // caller's container -> fall through to the slow path.

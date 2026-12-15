@@ -84,3 +84,16 @@ say "param-cell=", (fib(1).VAR.^name, id1(5).VAR.^name, fib(10).VAR.^name,
     fib-typed(1).VAR.^name).join(",");
 my $pc := fib(1);
 say "param-cell-ro=", (try { $pc = 3; "assigned" }) // $!.^name;
+
+# A parameterless routine runs as a kernel too: its call site sets the
+# parser's callsite-line marker aside. Parenthesized and bare calls, an
+# overflow and a zero divisor (both bail and rerun generically) and a routine
+# with no signature.
+sub answer() { 42 }
+sub big() { 9223372036854775807 + 1 }
+sub zdiv() { 7 div 0 }
+sub nosig { 5 }
+say "zero-param=", (answer(), answer, nosig(), nosig).join(",");
+say "zero-param-big=", big();
+say "zero-param-zdiv=", (try { zdiv() }) // $!.^name;
+say "zero-param-loop=", [+] (^300).map({ answer() + nosig });
