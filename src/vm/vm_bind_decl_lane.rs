@@ -273,7 +273,11 @@ impl Interpreter {
             return false;
         }
         // -- committed: from here the store cannot fall back --
-        let cell = match self.stack.pop().and_then(|v| v.as_varref().map(|(_, c, _)| c.clone())) {
+        let cell = match self
+            .stack
+            .pop()
+            .and_then(|v| v.as_varref().map(|(_, c, _)| c.clone()))
+        {
             Some(cell) => cell,
             None => return false,
         };
