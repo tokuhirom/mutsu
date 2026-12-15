@@ -21,5 +21,12 @@ const PRELUDE_UNIT_SALT: u64 = 0x7072_656c_7564_6521;
 pub(crate) fn parse_prelude_source(src: &str) -> Result<(Vec<Stmt>, Option<String>), RuntimeError> {
     let unit_key = crate::precomp::content_hash(src.as_bytes()) ^ PRELUDE_UNIT_SALT;
     let session = crate::compiler::compile_session::content_parse_session_id(unit_key, 0);
+    // A prelude is parsed once, on the first unit that needs it, often right
+    // after that unit's own parse and before its compile. Its parse must not
+    // leave its parser state behind: a fresh parse resets the lexical scopes,
+    // so the unit's compile would no longer see the types the unit declared,
+    // and the answers its compile records would differ from a later load's
+    // (#22317).
+    let _suspended = crate::parser::unit_state::suspend();
     crate::anon_names::with_content_unit(session, || crate::parse_dispatch::parse_source(src))
 }
