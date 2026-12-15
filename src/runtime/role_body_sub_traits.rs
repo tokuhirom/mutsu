@@ -19,6 +19,10 @@ use crate::value::{Value, ValueView};
 
 use super::Interpreter;
 
+/// The first half of a nested sub's record key (`nested_sub_trait_key`),
+/// which no role name can start with.
+const NESTED_KEY_PREFIX: &str = "\0nested\0";
+
 impl Interpreter {
     /// The (role, routine) key a role-body `sub` named `name`, with body
     /// identity `identity`, records its traited routine under; `None` outside
@@ -41,7 +45,7 @@ impl Interpreter {
         self.registry()
             .role_body_traited_subs
             .keys()
-            .find(|(_, r)| *r == routine)
+            .find(|(role, r)| *r == routine && !role.starts_with(NESTED_KEY_PREFIX))
             .cloned()
     }
 
@@ -167,5 +171,72 @@ impl Interpreter {
                 mixin,
                 callable_id,
             });
+    }
+
+    /// The key a nested (non-role-body) `sub` named `name`, with body
+    /// identity `identity`, records its BEGIN-time traited routine under.
+    // Cost: O(n), n = the length of the package and routine names.
+    pub(crate) fn nested_sub_trait_key(&self, name: &str, identity: u64) -> (String, String) {
+        (
+            format!("{NESTED_KEY_PREFIX}{}", self.current_package()),
+            format!("{name}\0{identity}"),
+        )
+    }
+
+    /// Record what a nested `sub`'s BEGIN-time traits left (#22290). Each
+    /// compilation of the declaration (a unit run, an `EVAL`) records afresh.
+    // Cost: as [`Self::record_role_body_sub_traits`].
+    pub(crate) fn record_nested_sub_traits(&mut self, key: (String, String), name: &str) {
+        self.registry_mut().role_body_traited_subs.remove(&key);
+        self.record_role_body_sub_traits(key, name);
+    }
+
+    /// A nested `sub` registered again at its block's entry, after its traits
+    /// ran at BEGIN time: the traits are not run again. The fresh routine
+    /// (which closes over this frame) stands, with the roles a trait mixed
+    /// into the BEGIN-time copy (`$r does R`) composed onto its own cell
+    /// (ADR-11827), as rakudo's clone of the traited routine keeps them.
+    /// `false` when no BEGIN-time run recorded it, and when a trait wrapped
+    /// the copy: the caller then runs the traits for this routine.
+    // TODO(#22290): carry a trait's wrap over too.
+    // Cost: O(1) amortized, plus a clone of the recorded mixin's overrides.
+    pub(crate) fn replay_nested_sub_traits(&mut self, key: &(String, String), name: &str) -> bool {
+        let Some(first) = self.registry().role_body_traited_subs.get(key).cloned() else {
+            return false;
+        };
+        if first.def.as_ref().is_some_and(|def| def.routine_cell.has_wrappers()) {
+            return false;
+        }
+        let Some(mixin) = first.mixin else {
+            return true;
+        };
+        let ValueView::Mixin(_, mixins) = mixin.view() else {
+            return true;
+        };
+        let code_var_key = format!("&{name}");
+        let fq = crate::symbol::Symbol::intern(self.current_package_qualified(name));
+        let fresh = match self
+            .env
+            .get(&code_var_key)
+            .filter(|v| matches!(v.view(), ValueView::Sub(_)))
+            .cloned()
+        {
+            Some(fresh) => fresh,
+            None => {
+                let Some(def) = self.routines().functions.get(&fq).cloned() else {
+                    return false;
+                };
+                self.sub_value_from_function_def((*def).clone())
+            }
+        };
+        let composed = Value::mixin_with_state(fresh.clone(), (**mixins).clone());
+        if let Some(def) = self.routines().functions.get(&fq)
+            && Self::routine_cell_of(&fresh).is_none_or(|cell| !cell.same(&def.routine_cell))
+        {
+            Self::store_composition(&def.routine_cell, composed.clone(), None);
+        }
+        let composed = Self::note_routine_composition(composed, None);
+        self.env.insert(code_var_key, composed);
+        true
     }
 }
