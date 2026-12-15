@@ -691,12 +691,37 @@ impl Interpreter {
             .chain(self_class.as_deref())
             .map(|ctx| crate::qualified::qualified_text(ctx, short))
             .collect();
-        for key in std::iter::once(short).chain(scoped.iter().map(|k| k.as_str())) {
-            if let Some(ValueView::Package(p)) = self.env().get(key).map(Value::view) {
+        let aliased_type = |value: Option<Value>| match value.as_ref().map(Value::view) {
+            Some(ValueView::Package(p)) => {
                 let aliased = p.resolve();
-                if aliased != short && self.has_type_direct(&aliased) {
-                    return aliased;
-                }
+                (aliased != short && self.has_type_direct(&aliased)).then_some(aliased)
+            }
+            _ => None,
+        };
+        for key in std::iter::once(short).chain(scoped.iter().map(|k| k.as_str())) {
+            if let Some(aliased) = aliased_type(self.env().get(key).cloned())
+                .or_else(|| aliased_type(self.get_our_var(key)))
+            {
+                return aliased;
+            }
+        }
+        // A class body's sigil-less constant is that class's static, stored
+        // under its term key: in the live env while the body runs, then in
+        // the class's `package_lexicals` (#21956), which a method of a class
+        // nested in a module reads once the body has ended.
+        let term_key = crate::term_names::term_key(short);
+        if let Some(aliased) = aliased_type(self.env().get(&term_key).cloned()) {
+            return aliased;
+        }
+        let package_lexicals = self.lexicals.package_lexicals.read();
+        for ctx in std::iter::once(context_class).chain(self_class.as_deref()) {
+            if let Some(aliased) = aliased_type(
+                package_lexicals
+                    .get(ctx)
+                    .and_then(|lexicals| lexicals.get(term_key.as_str()))
+                    .cloned(),
+            ) {
+                return aliased;
             }
         }
         via_chain
