@@ -249,15 +249,13 @@ pub(crate) fn is_qualified(name: Symbol) -> bool {
 
 /// [`is_qualified`] for a caller that holds only the name's text.
 ///
-/// The name is looked up rather than interned: on a resolution path every
-/// name it is asked about has almost always been interned already (by the
-/// compiler's constant pool or the registry), so re-interning it would only
-/// inflate the per-call intern count the `*_intern_budget` tests pin. A name
-/// seen for the first time is interned once, and from then on answered by
-/// the lookup.
-// Cost: O(|name|) for the lookup's hash, then O(1).
+/// Answered from the text itself: the flag [`is_qualified`] memoizes is
+/// exactly [`split::has_separator`], and a byte scan of a short name is
+/// cheaper than the intern-table lookup (a thread-local hash probe plus a
+/// string compare) that finding the symbol would cost. It interns nothing.
+// Cost: O(|name|), one `memchr` pass when the name has no `:`.
 pub(crate) fn is_qualified_str(name: &str) -> bool {
-    is_qualified(known_symbol(name))
+    split::has_separator(name)
 }
 
 /// [`qualified`] for a caller that holds both halves only as text: each half
@@ -380,6 +378,31 @@ pub(crate) fn is_global_package(pkg: Symbol) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn is_qualified_str_agrees_with_the_symbol_flag() {
+        for name in [
+            "",
+            "a",
+            "a:b",
+            "a:b::c",
+            "Foo::Bar",
+            "&Foo::bar",
+            "Foo::Bar<x::y>",
+            "infix:<::>",
+            "term:<A::B>",
+            "::",
+            ":::",
+            "trailing:",
+            "Foo::&bar/2",
+        ] {
+            assert_eq!(
+                is_qualified_str(name),
+                is_qualified(Symbol::intern(name)),
+                "{name:?}"
+            );
+        }
+    }
 
     #[test]
     fn package_arrays_exclude_lexical_pseudo_stashes() {
