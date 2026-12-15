@@ -314,10 +314,7 @@ impl Interpreter {
             .ok()??;
         let straight = !self.dispatch.dispatch_ambiguous
             && def.is_multi
-            && def
-                .compiled_code
-                .as_deref()
-                .is_some_and(straight_line_body)
+            && def.compiled_code.as_deref().is_some_and(straight_line_body)
             && self.multi_dispatch_type_cacheable(class_sym, method_sym, cn, method)
             && !self
                 .builtin_candidate_outranks_user(target, cn, method, args)
