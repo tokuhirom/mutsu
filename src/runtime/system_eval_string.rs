@@ -104,7 +104,7 @@ impl Interpreter {
         // program's implicit command-line entry point.  Remember the pre-EVAL
         // routine keys so the restore below can remove only newly introduced
         // GLOBAL::MAIN candidates.
-        let eval_function_keys: std::collections::HashSet<Symbol> =
+        let eval_function_keys: rustc_hash::FxHashSet<Symbol> =
             routine_snapshot.0.keys_materialized().copied().collect();
         let roles_snapshot = self.registry().roles.clone();
         let user_declared_roles_snapshot =
@@ -119,17 +119,11 @@ impl Interpreter {
         // canonical table's rows for every class here too -- before the
         // EVAL runs and can mutate/clear them -- for the resurrected-class
         // repair below to restore from.
+        // Only the classes that have rows: a class left out restores to no
+        // rows, which is what it had.
         let method_rows_snapshot: HashMap<String, Vec<(crate::symbol::Symbol, Vec<MethodDef>)>> =
-            classes_snapshot
-                .keys()
-                .map(|name| {
-                    let owner = crate::symbol::Symbol::intern(name);
-                    (
-                        name.clone(),
-                        self.registry().user_method_rows_for_owner(owner),
-                    )
-                })
-                .collect();
+            self.registry()
+                .user_method_rows_by_owner_name(|name| classes_snapshot.contains_key(name));
         let hidden_classes_snapshot = self.registry().hidden_classes.clone();
         let hidden_defer_parents_snapshot = self.registry().hidden_defer_parents.clone();
         let class_composed_roles_snapshot = self.registry().class_composed_roles.clone();
@@ -351,13 +345,13 @@ impl Interpreter {
         );
         let mut current_classes = self.registry().classes.clone();
         current_classes.retain_names(|name| !is_eval_role_artifact(name) && !failed_classes.contains(name));
-        let current_type_keys: std::collections::HashSet<String> = current_roles
+        let current_type_keys: rustc_hash::FxHashSet<String> = current_roles
             .keys()
             .filter(|name| keep_role(name))
             .chain(current_classes.keys())
             .cloned()
             .collect();
-        let snapshot_type_keys: std::collections::HashSet<String> = roles_snapshot
+        let snapshot_type_keys: rustc_hash::FxHashSet<String> = roles_snapshot
             .keys()
             .chain(classes_snapshot.keys())
             .cloned()
