@@ -6314,9 +6314,30 @@ fn class_own_attribute_names(body: &[Stmt]) -> Vec<Symbol> {
 /// re-walked on every registration.
 // Cost: O(n), n = statements of the body plus those in its synthetic blocks.
 fn class_declared_static_names(body: &[Stmt]) -> Vec<Symbol> {
+    // A sigilless `my \x` and a `constant x` live under their term key
+    // (`\x`): two classes of one package that each declare `constant type`
+    // must each keep their own, or the later class's methods read whichever
+    // body ran last through the package's lexicals (Avro's `Map`/`Fixed`).
+    let term_names: Vec<&str> = body_term_decl_names(body);
     crate::ast::scope_statements(body)
         .into_iter()
         .filter_map(|stmt| match stmt {
+            Stmt::VarDecl {
+                name,
+                is_dynamic: false,
+                constant: Some(_),
+                ..
+            } if !name.starts_with(['$', '@', '%', '&']) => {
+                Some(Symbol::intern(&crate::term_names::term_key(name)))
+            }
+            Stmt::VarDecl {
+                name,
+                is_our: false,
+                is_dynamic: false,
+                ..
+            } if term_names.contains(&name.as_str()) => {
+                Some(Symbol::intern(&crate::term_names::term_key(name)))
+            }
             Stmt::VarDecl {
                 name,
                 is_our: false,
@@ -6326,6 +6347,31 @@ fn class_declared_static_names(body: &[Stmt]) -> Vec<Symbol> {
             _ => None,
         })
         .collect()
+}
+
+/// The names of the sigilless `my \x` declarations at a body's top level
+/// (their `VarDecl`s sit in a `TermDeclGroup`).
+// Cost: O(n), n = statements of the body plus those in its synthetic blocks.
+fn body_term_decl_names(body: &[Stmt]) -> Vec<&str> {
+    use crate::ast_visit::{Visit, walk_stmt};
+    struct TermDecls<'ast>(Vec<&'ast str>, bool);
+    impl<'ast> Visit<'ast> for TermDecls<'ast> {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            match stmt {
+                Stmt::TermDeclGroup(_) => {
+                    let outer = std::mem::replace(&mut self.1, true);
+                    walk_stmt(self, stmt);
+                    self.1 = outer;
+                }
+                Stmt::VarDecl { name, .. } if self.1 => self.0.push(name.as_str()),
+                _ if matches!(stmt, crate::ast::sequence!(_)) => walk_stmt(self, stmt),
+                _ => {}
+            }
+        }
+    }
+    let mut v = TermDecls(Vec::new(), false);
+    crate::ast_visit::walk_stmts(&mut v, body);
+    v.0
 }
 
 /// Names declared inside the loops (`for`/`while`/`loop`) at a class body's

@@ -95,6 +95,7 @@ impl Interpreter {
                     && let Some(ConstructionPhaseStep::Role {
                         role_name: prev_role,
                         defs,
+                        ..
                     }) = steps.last_mut()
                     && *prev_role == role_name
                     && defs.first().is_some_and(|d| d.is_multi)
@@ -105,6 +106,7 @@ impl Interpreter {
                 steps.push(ConstructionPhaseStep::Role {
                     role_name,
                     defs: vec![method_def],
+                    owner: Symbol::intern(mro_class),
                 });
             }
             // The class's own candidate at this level (own submethod, or a
@@ -271,14 +273,22 @@ impl Interpreter {
         // Every step receives the same arguments: their half of the lean
         // frame's per-call check is answered once (`vm_phase_step_lean`).
         let pargs = crate::vm::vm_phase_step_lean::PhaseStepArgs::new(args, live_has_alias);
+        let staged = method_name == "BUILD" && self.has_staged_ancestor_attr_defaults(&cell);
         for step in steps.iter() {
             crate::alloc_scope!("phase-steps:step");
+            if staged {
+                let owner = match step {
+                    ConstructionPhaseStep::Role { owner, .. } => *owner,
+                    ConstructionPhaseStep::Class { mro_sym, .. } => *mro_sym,
+                };
+                self.apply_staged_ancestor_attr_defaults(inv, &cell, owner)?;
+            }
             if live_has_alias {
                 probe_owned = Some(cell.to_map());
             }
             let probe: &AttrMap = probe_owned.as_ref().unwrap_or(&plan.probe_skeleton);
             let (outcome, fail_mode) = match step {
-                ConstructionPhaseStep::Role { role_name, defs } => {
+                ConstructionPhaseStep::Role { role_name, defs, .. } => {
                     // A role's submethod closes over the role body's run for
                     // this class (`my %lookup = ::?CLASS.^attributes` in the
                     // body), whose `my` statics are recorded under the class,

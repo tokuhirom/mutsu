@@ -1062,6 +1062,7 @@ impl Interpreter {
         if plan.has_build {
             crate::alloc_scope!("bless:build-phase");
             self.push_build_write_frame(&inv);
+            self.stage_ancestor_attr_defaults(cn_resolved, class_name, &inv, &deferred_defaults);
             let build_result = self.run_bless_build_phase(class_name, &inv, &args);
             let build_writes = self.pop_build_write_frame();
             build_result?;
