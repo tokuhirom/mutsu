@@ -365,9 +365,9 @@ impl Interpreter {
                 _ => Vec::new(),
             }
             }
-            // `BEGIN EXPR` whose expression declares plain scalars (`(my $f =
+            // `BEGIN EXPR` whose expression declares plain variables (`(my $f =
             // ...)`), on the program's own parse (#20166).
-            body if uninitialized_ok => crate::ast::begin_expr_decls::expression_declared_scalars(body)
+            body if uninitialized_ok => crate::ast::begin_expr_decls::expression_declared_vars(body)
                 .map(|decls| {
                     decls
                         .into_iter()

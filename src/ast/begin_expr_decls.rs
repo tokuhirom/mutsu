@@ -1,4 +1,4 @@
-//! The plain `my` scalars a blockless `BEGIN` declares inside the expressions
+//! The plain `my` variables a blockless `BEGIN` declares inside the expressions
 //! of its statement (`BEGIN %*ENV<X> = (my $f = -> { 42 })()`), which rakudo
 //! declares in the unit as it does a `BEGIN my $x = EXPR` (#20166).
 
@@ -24,16 +24,16 @@ pub(crate) fn sole_statement(body: &[Stmt]) -> Option<&Stmt> {
     }
 }
 
-/// The declarations of the plain `my` scalars that `body`, the body of a
+/// The declarations of the plain `my` variables that `body`, the body of a
 /// blockless `BEGIN`, declares inside the expressions of its one statement,
 /// outside any closure or block: what it declares into the unit. `None`
 /// when it declares nothing there, or declares something these do not cover
-/// (a typed, `state`, `our`, dynamic, bound or constant declaration, an
-/// array, hash, code variable or group, a declaration in a block of a nested
+/// (a typed, `state`, `our`, dynamic, bound or constant declaration, a
+/// code variable or group, a declaration in a block of a nested
 /// statement, or the same name twice). A declaration in a closure is that
 /// closure's own and is not looked at.
 // Cost: O(n), n = size of `body`.
-pub(crate) fn expression_declared_scalars(body: &[Stmt]) -> Option<Vec<&Stmt>> {
+pub(crate) fn expression_declared_vars(body: &[Stmt]) -> Option<Vec<&Stmt>> {
     let stmt = sole_statement(body)?;
     let mut finder = ExprDecls::default();
     walk_stmt(&mut finder, stmt);
@@ -51,7 +51,7 @@ pub(crate) fn expression_declared_scalars(body: &[Stmt]) -> Option<Vec<&Stmt>> {
     (names.len() == count).then_some(finder.decls)
 }
 
-/// The name of `decl`, a declaration [`expression_declared_scalars`] gave.
+/// The name of `decl`, a declaration [`expression_declared_vars`] gave.
 // Cost: O(1).
 pub(crate) fn decl_name(decl: &Stmt) -> Option<&str> {
     match decl {
@@ -60,7 +60,7 @@ pub(crate) fn decl_name(decl: &Stmt) -> Option<&str> {
     }
 }
 
-/// Whether `decl` is a plain untyped `my` scalar declaration.
+/// Whether `decl` is a plain untyped `my` scalar, array or hash declaration.
 // Cost: O(1).
 fn plain_scalar_decl(decl: &Stmt) -> bool {
     matches!(
@@ -79,7 +79,12 @@ fn plain_scalar_decl(decl: &Stmt) -> bool {
             where_constraint: None,
             anonymous: false,
             ..
-        } if name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        } if name
+            .strip_prefix(['@', '%'])
+            .unwrap_or(name)
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_')
             && custom_traits.is_empty()
             && marks.is_plain()
     )
@@ -213,7 +218,11 @@ impl VisitMut for Rewrite<'_> {
                     is_bind: false,
                 }
             } else {
-                Expr::Var(run)
+                match run.as_bytes().first() {
+                    Some(b'@') => Expr::ArrayVar(run[1..].to_string()),
+                    Some(b'%') => Expr::HashVar(run[1..].to_string()),
+                    _ => Expr::Var(run),
+                }
             };
             self.done.push(declared);
             return;

@@ -1,12 +1,12 @@
 use v6;
 use Test;
 
-# A blockless `BEGIN` whose statement declares a `my` scalar inside an
+# A blockless `BEGIN` whose statement declares a `my` variable inside an
 # expression (`BEGIN %*ENV<X> = (my $f = -> { 42 })()`) declares it in the
 # unit, as `BEGIN my $x = EXPR` does, and runs when the parser reaches it
 # (#20166). Every expectation is what rakudo prints.
 
-plan 9;
+plan 11;
 
 sub run-code(Str $code) {
     my $proc = run $*EXECUTABLE, '-I', 't/lib', '-e', $code, :out, :err;
@@ -51,3 +51,10 @@ is $u.raku, 'Any', 'one without an initializer holds Any';
 
 BEGIN if (my $q = 3) { }
 is $q, 3, 'a declaration in a condition is the unit\'s';
+
+BEGIN %*ENV<MUTSU_T_BEGIN_EXPR_ARRAY> = (my @arr = 1, 2).elems;
+@arr.push: 3;
+is @arr.raku, '[1, 2, 3]', 'an array declared in the expression';
+
+BEGIN %*ENV<MUTSU_T_BEGIN_EXPR_HASH> = (my %hash = a => 1).elems;
+is %hash.raku, '{:a(1)}', 'a hash declared in the expression';

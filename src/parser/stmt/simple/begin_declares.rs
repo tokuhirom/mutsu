@@ -33,8 +33,8 @@ pub(super) fn note_declared_var(
                 _ => return false,
             }
         }
-        // `BEGIN EXPR` whose expression declares plain scalars (#20166).
-        body => match crate::ast::begin_expr_decls::expression_declared_scalars(body) {
+        // `BEGIN EXPR` whose expression declares plain variables (#20166).
+        body => match crate::ast::begin_expr_decls::expression_declared_vars(body) {
             Some(decls) => decls
                 .into_iter()
                 .filter_map(|decl| match decl {
@@ -121,8 +121,8 @@ pub(super) fn declared_var_names(body: &[Stmt]) -> Vec<String> {
                 _ => Vec::new(),
             }
         }
-        // `BEGIN EXPR` whose expression declares plain scalars (#20166).
-        body => crate::ast::begin_expr_decls::expression_declared_scalars(body)
+        // `BEGIN EXPR` whose expression declares plain variables (#20166).
+        body => crate::ast::begin_expr_decls::expression_declared_vars(body)
             .map(|decls| {
                 decls
                     .into_iter()

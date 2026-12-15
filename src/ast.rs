@@ -3977,12 +3977,12 @@ impl Stmt {
             }
             return phaser;
         }
-        // `BEGIN EXPR` whose expression declares plain scalars (`(my $f =
+        // `BEGIN EXPR` whose expression declares plain variables (`(my $f =
         // ...)`): their declarations, holding what they were left with (#20166).
         if let Stmt::Phaser {
             bare: true, body, ..
         } = begin
-            && let Some(decls) = begin_expr_decls::expression_declared_scalars(body)
+            && let Some(decls) = begin_expr_decls::expression_declared_vars(body)
             && let Some(decls) = decls
                 .into_iter()
                 .map(|decl| {
