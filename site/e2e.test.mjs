@@ -627,6 +627,11 @@ try {
     assert(await page.locator('table.eco tbody tr.eco-row').count() === ecoExpected,
            'the zef table is unchanged by the REA section');
     await page.unroute('**/content/ecosystem.json');
+    // Load the page once more unrouted: the cache-mode test at the end reads
+    // the last recorded request for each data file, and a routed one carries
+    // no Cache-Control of its own.
+    await page.goto(`${BASE}/ecosystem.html?lang=en`, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => document.body.dataset.ready === '1', { timeout: 15000 });
   }
 
   /* =============================================================== *
