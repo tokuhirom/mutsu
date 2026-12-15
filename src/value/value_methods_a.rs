@@ -287,12 +287,15 @@ impl Value {
     /// Attach parser-produced source provenance to a regex value while
     /// preserving its execution spelling and adverb payload. Plain regexes
     /// use the existing transparent closure-shaped representation; unlike a
-    /// code closure, that representation carries no lexical scope.
+    /// code closure, that representation carries no lexical scope. The
+    /// pattern handle stays shared with `self`: it names the value, and a
+    /// regex a parse-time `BEGIN` left is recognised by it
+    /// (`rakuast::begin_left::is_left_regex`).
     pub(crate) fn with_regex_source_tree(&self, tree: crate::regex_tree::RegexTree) -> Self {
         match self.view() {
             ValueView::Regex(pattern) => {
                 Value::RegexCaptured(Arc::new(crate::value::RegexClosure {
-                    pattern: Arc::new(pattern.to_string()),
+                    pattern: Arc::clone(&pattern),
                     scope: None,
                     source_tree: Some(Arc::new(tree)),
                     signature: self.regex_signature(),
