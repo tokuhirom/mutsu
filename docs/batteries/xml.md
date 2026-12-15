@@ -1,7 +1,7 @@
 # Battery: XML parsing and generation — `XML`
 
 **Slot:** XML parse + generate (DOM-style tree building, serialization back to an XML
-string) · **Selected:** `XML` v0.3.6 (`auth<zef:raku-community-modules>`,
+string) · **Selected:** `XML` v0.3.7 (`auth<zef:raku-community-modules>`,
 Artistic-2.0) · **Kind:** Adopted (vendored verbatim, `modules/XML/`) ·
 **Yardstick:** [BATTERIES.md §2](../../BATTERIES.md#2-selection-criteria) — license
 (hard gate) → dependency weight → proven behaviour on mutsu → API fit ·
@@ -66,9 +66,11 @@ the parent. ([news](../../news/2026-09/nested-capture-literal-flattened.md))
 ### Provenance and re-vendoring
 
 Vendored from upstream commit
-`0e4838a70ad6793309ac024e224b59015aeaada9` (the v0.3.6 tag `0349d282` plus the
-unreleased `<namechar>`/`<namestartchar>` range consolidation; refreshed
-2026-11-26, #19210), pinned in `batteries.lock`. Only
+`c21ecc6c69400c87869dd70c55f490b5ee55e4e4` (the v0.3.7 release `cd49738` plus
+the merged `parser_speedup_1` branch — `TOP` no longer backtracks into the
+prolog and `comment`/`pi` stop at their terminator; refreshed 2026-12-15 by the
+periodic vendoring update; previously `0e4838a`, 2026-11-26, #19210), pinned in
+`batteries.lock`. Only
 `lib/`, `META6.json`, `LICENSE` and `README.md` are copied — upstream `t/`,
 `xt/`, `.github/` and any `.precomp` artifacts a local `raku` run leaves behind
 are excluded (BATTERIES.md §3). To re-vendor a newer version:
