@@ -185,7 +185,9 @@ pub(crate) fn bind_lexical_subrule_refs(def: &FunctionDef, pattern: &str) -> Opt
         let plain_end = follows.starts_with('>')
             || follows.starts_with('(')
             || follows.starts_with(char::is_whitespace)
-            || (follows.starts_with(':') && !follows.starts_with("::") && !follows.starts_with(":sym"));
+            || follows
+                .strip_prefix(':')
+                .is_some_and(|args| !args.starts_with([':', 's']));
         if !plain_end || ident == "sym" {
             i = j;
             continue;
