@@ -2540,8 +2540,8 @@ pub(crate) type RoutineRegistrySnapshot = (
     Arc<rustc_hash::FxHashSet<String>>,
     Arc<rustc_hash::FxHashMap<Symbol, Arc<FunctionDef>>>, // our-scoped functions snapshot
     std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate>, // user_declared_infix_ops snapshot
-    Arc<HashSet<Symbol>>,                  // imported routine aliases snapshot
-    Arc<HashMap<Symbol, HashSet<String>>>, // imported exported-proto tags snapshot
+    Arc<HashSet<Symbol>>,                                 // imported routine aliases snapshot
+    Arc<HashMap<Symbol, HashSet<String>>>,                // imported exported-proto tags snapshot
 );
 
 /// One routine-registry write an import made inside an import scope, with the
