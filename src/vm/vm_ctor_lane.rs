@@ -84,7 +84,8 @@ impl Interpreter {
         {
             return None;
         }
-        Some(self.dispatch_new(target.clone(), args.to_vec()))
+        let result = self.dispatch_new(target.clone(), args.to_vec());
+        Some(self.materialize_exception_message_in_result(result))
     }
 
     /// The class this dispatch is eligible to replay or install, or `None`
