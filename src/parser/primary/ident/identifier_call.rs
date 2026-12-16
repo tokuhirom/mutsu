@@ -386,9 +386,9 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
                 dist_selectors = format!("{name_selectors}{trailing_selectors}");
                 (
                     after_selectors,
-                    Expr::Literal(crate::ast::Literal::from(Value::package(Symbol::intern(
+                    Expr::Literal(crate::ast::Literal::package(Symbol::intern(
                         &normalize_raku_identifier(bare_name),
-                    )))),
+                    ))),
                 )
             } else {
                 let (r_term, term) = term_expr(rest)?;
@@ -403,9 +403,9 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
                 if shadowed {
                     (
                         r_mod,
-                        Expr::Literal(crate::ast::Literal::from(Value::package(Symbol::intern(
+                        Expr::Literal(crate::ast::Literal::package(Symbol::intern(
                             &normalize_raku_identifier(bare_name),
-                        )))),
+                        ))),
                     )
                 } else {
                     (r_term, term)
@@ -434,9 +434,7 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
         _ => None,
     };
     let target = if let Expr::BareWord(name) = target_raw {
-        Expr::Literal(crate::ast::Literal::from(Value::package(Symbol::intern(
-            &name,
-        ))))
+        Expr::Literal(crate::ast::Literal::package(Symbol::intern(&name)))
     } else {
         target_raw
     };
@@ -2051,8 +2049,8 @@ pub(crate) fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         {
             return Ok((
                 rest,
-                Expr::Literal(crate::ast::Literal::from(Value::package(Symbol::intern(
-                    &format!("{name}(Any)"),
+                Expr::Literal(crate::ast::Literal::package(Symbol::intern(&format!(
+                    "{name}(Any)"
                 )))),
             ));
         }

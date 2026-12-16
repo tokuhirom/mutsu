@@ -159,7 +159,7 @@ pub(crate) fn angle_words_expr(content: &str) -> Expr {
         // number-shaped word stays allomorphic.
         let exprs = words
             .iter()
-            .map(|w| Expr::Literal(crate::ast::Literal::from(angle_word_value(w))))
+            .map(|w| Expr::Literal(crate::parser::angle_word_literal(w)))
             .collect();
         Expr::ArrayLiteral(exprs)
     }
@@ -369,9 +369,9 @@ fn split_quotish_words(
         // separates it from what precedes.
         if let Some(inner) = word.strip_prefix(":<").and_then(|w| w.strip_suffix('>')) {
             for w in split_angle_words(inner) {
-                words.push(WordItem::Expr(Expr::Literal(crate::ast::Literal::from(
-                    angle_word_value(w),
-                ))));
+                words.push(WordItem::Expr(Expr::Literal(
+                    crate::parser::angle_word_literal(w),
+                )));
             }
             rest = r;
             continue;
@@ -404,9 +404,9 @@ fn split_quotish_words(
         } else {
             // «...» and <<...>> are equivalent to qqww:v, so fractions
             // also produce allomorphic types (RatStr).
-            words.push(WordItem::Expr(Expr::Literal(crate::ast::Literal::from(
-                angle_word_value(word),
-            ))));
+            words.push(WordItem::Expr(Expr::Literal(
+                crate::parser::angle_word_literal(word),
+            )));
         }
         rest = r;
     }

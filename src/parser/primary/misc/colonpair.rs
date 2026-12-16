@@ -672,18 +672,12 @@ pub(crate) fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             }
             if !words.is_empty() {
                 let val_expr = if words.len() == 1 {
-                    Expr::Literal(crate::ast::Literal::from(
-                        crate::parser::primary::container::angle_word_value(words[0]),
-                    ))
+                    Expr::Literal(crate::parser::angle_word_literal(words[0]))
                 } else {
                     Expr::ArrayLiteral(
                         words
                             .into_iter()
-                            .map(|w| {
-                                Expr::Literal(crate::ast::Literal::from(
-                                    crate::parser::primary::container::angle_word_value(w),
-                                ))
-                            })
+                            .map(|w| Expr::Literal(crate::parser::angle_word_literal(w)))
                             .collect(),
                     )
                 };

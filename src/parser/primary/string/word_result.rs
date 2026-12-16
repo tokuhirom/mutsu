@@ -46,7 +46,7 @@ pub(crate) fn word_quote_text_is_plain_mode(text: &str, interpolates: bool) -> b
 /// its text).
 // Cost: O(n), n = length of `text`.
 pub(crate) fn word_quote_items(quotewords: bool, val: bool, text: &str) -> Option<Vec<WordItem>> {
-    use crate::parser::primary::container::{angle_word_value, angle_words_subscript_items};
+    use crate::parser::primary::container::angle_words_subscript_items;
     match (quotewords, val) {
         (true, true) => angle_words_subscript_items(text).ok(),
         (true, false) => {
@@ -60,7 +60,7 @@ pub(crate) fn word_quote_items(quotewords: bool, val: bool, text: &str) -> Optio
             text.split_whitespace()
                 .map(|w| {
                     WordItem::Expr(Expr::Literal(if val {
-                        crate::ast::Literal::from(angle_word_value(w))
+                        crate::parser::angle_word_literal(w)
                     } else {
                         literal_str(w)
                     }))

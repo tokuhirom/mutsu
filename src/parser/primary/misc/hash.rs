@@ -514,19 +514,13 @@ fn parse_colon_pair_entry_legacy(input: &str) -> PResult<'_, (String, Option<Exp
                 r,
                 (
                     name,
-                    Some(Expr::Literal(crate::ast::Literal::from(
-                        crate::parser::primary::container::angle_word_value(words[0]),
-                    ))),
+                    Some(Expr::Literal(crate::parser::angle_word_literal(words[0]))),
                 ),
             ));
         }
         let items = words
             .iter()
-            .map(|w| {
-                Expr::Literal(crate::ast::Literal::from(
-                    crate::parser::primary::container::angle_word_value(w),
-                ))
-            })
+            .map(|w| Expr::Literal(crate::parser::angle_word_literal(w)))
             .collect();
         return Ok((r, (name, Some(Expr::ArrayLiteral(items)))));
     }

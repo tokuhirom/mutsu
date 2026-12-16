@@ -2069,8 +2069,8 @@ impl Compiler {
                     })
                     .flatten()
                     .map(|tc| {
-                        Expr::Literal(crate::ast::Literal::from(Value::package(
-                            crate::symbol::Symbol::intern(tc),
+                        Expr::Literal(crate::ast::Literal::package(crate::symbol::Symbol::intern(
+                            tc,
                         )))
                     });
                     let rhs_expr = if let Some(default) = parametric_callable_default.as_ref() {
@@ -4641,9 +4641,7 @@ impl Compiler {
                             Stmt::Expr(expr) => self.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 self.compile_stmt(inner);
-                                self.compile_expr(&Expr::Literal(crate::ast::Literal::from(
-                                    Value::TRUE,
-                                )));
+                                self.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
                             }
                         }
                     } else {
@@ -4669,9 +4667,7 @@ impl Compiler {
                             Stmt::Expr(expr) => self.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 self.compile_stmt(inner);
-                                self.compile_expr(&Expr::Literal(crate::ast::Literal::from(
-                                    Value::TRUE,
-                                )));
+                                self.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
                             }
                         }
                     } else {
@@ -5941,9 +5937,7 @@ impl Compiler {
                             Stmt::Expr(expr) => compiler.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 compiler.compile_stmt(inner);
-                                compiler.compile_expr(&Expr::Literal(crate::ast::Literal::from(
-                                    Value::TRUE,
-                                )));
+                                compiler.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
                             }
                         }
                     } else {
@@ -5981,9 +5975,7 @@ impl Compiler {
                             Stmt::Expr(expr) => compiler.with_stmt_root(|c| c.compile_expr(expr)),
                             _ => {
                                 compiler.compile_stmt(inner);
-                                compiler.compile_expr(&Expr::Literal(crate::ast::Literal::from(
-                                    Value::TRUE,
-                                )));
+                                compiler.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
                             }
                         }
                     } else {

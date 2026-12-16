@@ -263,9 +263,9 @@ mod param_fill_tests {
             Some(Value::NIL)
         );
         let mut pd = param("$y");
-        pd.default = Some(Expr::Literal(crate::ast::Literal::from(Value::package(
+        pd.default = Some(Expr::Literal(crate::ast::Literal::package(
             crate::symbol::Symbol::intern("Any"),
-        ))));
+        )));
         assert!(CompiledFunction::const_fill_for_param(&pd).is_some());
 
         // `*` and an empty capture literal are constants as well.
@@ -307,9 +307,7 @@ mod param_fill_tests {
         // A `where` is enforced against the bound value by the general binder.
         let mut pd = param("$y");
         pd.default = Some(Expr::Literal(crate::ast::Literal::int(5)));
-        pd.where_constraint = Some(Box::new(Expr::Literal(crate::ast::Literal::from(
-            Value::TRUE,
-        ))));
+        pd.where_constraint = Some(Box::new(Expr::Literal(crate::ast::Literal::TRUE)));
         assert!(CompiledFunction::const_fill_for_param(&pd).is_none());
 
         // A trait (`is copy`, `is rw`) changes what binding means.

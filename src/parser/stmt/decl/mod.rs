@@ -40,7 +40,6 @@ use super::super::parse_result::{PError, PResult, parse_char, take_while1};
 
 use crate::ast::{Expr, PhaserKind, Stmt};
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 
 use super::sub::parse_type_constraint_expr;
 use super::{
@@ -131,7 +130,7 @@ pub(crate) fn default_decl_expr(
         if let Some(dims) = shape_dims {
             helpers::shaped_array_new_expr(dims.to_vec())
         } else {
-            Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new())))
+            Expr::Literal(crate::ast::Literal::empty_array())
         }
     } else if is_hash {
         Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer)

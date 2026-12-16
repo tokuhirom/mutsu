@@ -338,10 +338,10 @@ impl Compiler {
             return None;
         };
         let mut args = args.clone();
-        args.push(Expr::Literal(crate::ast::Literal::from(Value::pair(
+        args.push(Expr::Literal(crate::ast::Literal::pair(
             "__mutsu_require_set".to_string(),
-            Value::str(set_id),
-        ))));
+            crate::ast::Literal::str(set_id),
+        )));
         Some((
             Expr::Call {
                 name: *name,

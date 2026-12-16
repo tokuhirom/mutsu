@@ -25,7 +25,6 @@
 
 use super::Compiler;
 use crate::ast::{AssignOp, Expr, HashSpelling, Stmt};
-use crate::value::Value;
 
 impl Compiler {
     /// `my @a = INIT` / `my %h = INIT` split into `my @a` and `@a = INIT`
@@ -62,7 +61,7 @@ impl Compiler {
         }
         let empty = match name.chars().next() {
             Some('@') if !name.starts_with("@*") => {
-                Expr::Literal(crate::ast::Literal::from(Value::real_array(Vec::new())))
+                Expr::Literal(crate::ast::Literal::empty_array())
             }
             Some('%') if !name.starts_with("%*") => Expr::Hash(Vec::new(), HashSpelling::Composer),
             _ => return None,
