@@ -2269,7 +2269,7 @@ impl Interpreter {
                         .map(|(t, _)| t.as_str())
                         .eq(["native"])
             });
-            for (trait_index, (trait_name, trait_arg)) in custom_traits.iter().filter(|(t, _)| {
+            for (trait_name, trait_arg) in custom_traits.iter().filter(|(t, _)| {
                 !t.starts_with("__")
                     && t != "default"
                     && !t.starts_with("DEPRECATED")
@@ -2283,7 +2283,7 @@ impl Interpreter {
                     // routine trait now recorded on the def via
                     // `is_implementation_detail` (`Code.is-implementation-detail`).
                     && *t != "implementation-detail"
-            }).enumerate() {
+            }) {
                 if !has_trait_mod {
                     // `test-assertion` is a builtin trait (mutsu's parser
                     // already recorded it on the def via `is_test_assertion`);
@@ -2381,22 +2381,16 @@ impl Interpreter {
                     })
                 };
                 self.types.trait_capture.key = None;
-                if let Some(decl_site) = deferrable_decl
+                if let Some(reg_fp) = deferrable_decl
                     && trait_name == "native"
                     && call_result.is_ok()
-                    && let Ok(trait_index) = u32::try_from(trait_index)
                     && self
                         .imported_trait_dispatcher("trait_mod:<is>")
                         .is_some_and(|d| {
                             crate::runtime::begin_replay::native_trait::dispatcher_is_pinned_nativecall(&d)
                         })
                 {
-                    crate::runtime::begin_replay::record_deferred_trait(
-                        crate::runtime::begin_replay::DeferredTrait {
-                            decl_site,
-                            trait_index,
-                        },
-                    );
+                    crate::runtime::begin_replay::note_native_trait_applied(reg_fp);
                 }
                 // Check if the trait_mod returned a Mixin or if the
                 // trait_mod modified the routine parameter via `$r does Role`.
