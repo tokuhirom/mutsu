@@ -63,15 +63,19 @@ impl Interpreter {
         ip: usize,
         idx: u32,
     ) -> Option<usize> {
-        if !self
-            .locals
-            .frame_slot(idx as usize)
-            .is_some_and(Value::is_instance_value)
-            || !code.borrow_call_sites().starts_at(ip)
-        {
+        if !code.borrow_call_sites().starts_at(ip) {
             return None;
         }
-        self.borrowed_call(code, ip)
+        let receiver = self.locals.frame_slot(idx as usize)?;
+        if receiver.is_instance_value() {
+            return self.borrowed_call(code, ip);
+        }
+        // A zero-argument built-in method on an `@`/`%` local
+        // (`vm_builtin_site_call`, #8888).
+        if receiver.is_array_or_hash_node() {
+            return self.builtin_site_call(code, ip, idx);
+        }
+        None
     }
 
     // Cost: O(a) plus the lane, a = operands.
