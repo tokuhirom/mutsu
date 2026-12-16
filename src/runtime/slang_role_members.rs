@@ -190,7 +190,7 @@ fn string_literal(expr: &crate::ast::Expr) -> Option<String> {
 /// embedded code, an empty body) yields `None`.
 fn regex_literal_source(body: &[crate::ast::Stmt]) -> Option<String> {
     match body {
-        [crate::ast::Stmt::Expr(crate::ast::Expr::Literal(value))] => match value.view() {
+        [stmt] if let Some(value) = stmt.expr_constant() => match value.view() {
             ValueView::Regex(source, ..) => Some(source.to_string()),
             _ => None,
         },

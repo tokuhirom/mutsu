@@ -174,9 +174,13 @@ impl Walker<'_> {
         let Some(tree) = source_regex.as_ref() else {
             return;
         };
-        let [Stmt::Expr(Expr::Literal(literal))] = body.as_mut_slice() else {
+        let [stmt] = body.as_mut_slice() else {
             return;
         };
+        let Some(literal) = stmt.expr_constant() else {
+            return;
+        };
+        let declared = literal.regex_declared_source();
         let ValueView::Regex(pattern) = literal.view() else {
             return;
         };
@@ -195,10 +199,10 @@ impl Walker<'_> {
         };
         CodeRewriter::new(&edits).visit_regex_node_mut(&mut lifted.body);
         let mut value = Value::regex(new_pattern).with_regex_source_tree(lifted.clone());
-        if let Some(declared) = literal.value().regex_declared_source() {
+        if let Some(declared) = declared {
             value = value.with_regex_declared_source(declared);
         }
-        *literal = crate::ast::Literal::from(value);
+        *stmt = Stmt::Expr(Expr::Host(crate::ast::HostValue::new(value)));
         *source_regex = Some(lifted);
     }
 

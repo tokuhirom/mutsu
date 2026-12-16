@@ -419,14 +419,13 @@ impl Interpreter {
                 .contains(&key)
                 .then(|| format!("token {name} {{*}}"));
         };
-        let Some(crate::ast::Stmt::Expr(crate::ast::Expr::Literal(lit))) = first.body.first()
-        else {
+        let Some(lit) = first.body.first().and_then(crate::ast::Stmt::expr_constant) else {
             return None;
         };
-        if let Some(src) = lit.value().regex_declared_source() {
+        if let Some(src) = lit.regex_declared_source() {
             return Some(src.to_string());
         }
-        let tree = lit.value().regex_source_tree()?;
+        let tree = lit.regex_source_tree()?;
         let kind = match tree.declaration_kind? {
             crate::regex_tree::RegexDeclKind::Token => "token",
             crate::regex_tree::RegexDeclKind::Rule => "rule",

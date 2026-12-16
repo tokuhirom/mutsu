@@ -3832,6 +3832,25 @@ impl Default for SrcSpan {
 }
 
 impl Stmt {
+    /// The constant of an expression statement (`Stmt::Expr` of an
+    /// [`Expr::Literal`] or [`Expr::Host`]), as a rule body's regex is held.
+    #[inline]
+    pub(crate) fn expr_constant(&self) -> Option<&Value> {
+        match self {
+            Stmt::Expr(e) => e.constant_value(),
+            _ => None,
+        }
+    }
+
+    /// Like [`Stmt::expr_constant`], also for a `return` of a constant.
+    #[inline]
+    pub(crate) fn expr_or_return_constant(&self) -> Option<&Value> {
+        match self {
+            Stmt::Expr(e) | Stmt::Return(e) => e.constant_value(),
+            _ => None,
+        }
+    }
+
     /// The statements of a scopeless wrapper the parser builds (the lowering
     /// of `my ($a, $b) = ...`, say), which belong to the enclosing scope.
     // Cost: O(1).

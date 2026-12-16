@@ -396,10 +396,12 @@ impl Interpreter {
             let def = defs.first()?;
             let mut effective = def.body.iter().filter(|s| !matches!(s, Stmt::SetLine(..)));
             return match (effective.next(), effective.next()) {
-                (Some(Stmt::Expr(Expr::Literal(lit))), None)
-                    if matches!(lit.view(), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) =>
+                (Some(stmt), None)
+                    if stmt.expr_constant().is_some_and(|lit| {
+                        matches!(lit.view(), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_))
+                    }) =>
                 {
-                    Some(crate::value::Value::from(lit.clone()))
+                    stmt.expr_constant().cloned()
                 }
                 _ => None,
             };

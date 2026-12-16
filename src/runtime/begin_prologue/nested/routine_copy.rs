@@ -147,7 +147,10 @@ pub(super) fn copyable_token(decl: &Stmt) -> Option<(String, Stmt, TokenReads)> 
     else {
         return None;
     };
-    let [Stmt::Expr(crate::ast::Expr::Literal(literal))] = body.as_slice() else {
+    let [stmt] = body.as_slice() else {
+        return None;
+    };
+    let Some(literal) = stmt.expr_constant() else {
         return None;
     };
     let crate::value::ValueView::Regex(pattern) = literal.view() else {

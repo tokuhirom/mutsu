@@ -285,9 +285,7 @@ impl Interpreter {
             Some(Stmt::Expr(e)) | Some(Stmt::Return(e)) => e,
             _ => return None,
         };
-        let Expr::Literal(v) = expr else {
-            return None;
-        };
+        let v = expr.constant_value()?;
         match v.view() {
             ValueView::Regex(p) => Some(Self::instantiate_token_pattern(def, &p)),
             ValueView::Str(s) => Some(Self::instantiate_token_pattern(def, &s)),
@@ -633,8 +631,7 @@ impl Interpreter {
                         inner = g;
                     }
                     match inner {
-                        crate::ast::Expr::Literal(v) => found = Some(v.value()),
-                        _ => return None,
+                        other => found = Some(other.constant_value()?),
                     }
                 }
                 _ => return None,
