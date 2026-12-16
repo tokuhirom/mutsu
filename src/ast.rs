@@ -1716,6 +1716,11 @@ pub(crate) enum Expr {
     /// The current pointy `given`/`with` topic used by its synthetic binding.
     GivenPointyTopic,
     Literal(Literal),
+    /// A runtime value the interpreter put into a tree it built or rewrote
+    /// (ADR-21905 D2): a closure, an instance, a method object, or a value
+    /// computed at run time. The parser never creates one. The compiler
+    /// emits it as a constant, exactly like a [`Expr::Literal`].
+    Host(HostValue),
     /// A CORE term keyword (`True`, `False`, `Nil`, `Empty`, `Any`) parsed in a
     /// compunit that `use`d a module whose exports are computed by a run-time
     /// `sub EXPORT` hook, so the keyword's binding may be shadowed by whatever
@@ -3827,6 +3832,25 @@ impl Default for SrcSpan {
 }
 
 impl Stmt {
+    /// The constant of an expression statement (`Stmt::Expr` of an
+    /// [`Expr::Literal`] or [`Expr::Host`]), as a rule body's regex is held.
+    #[inline]
+    pub(crate) fn expr_constant(&self) -> Option<&Value> {
+        match self {
+            Stmt::Expr(e) => e.constant_value(),
+            _ => None,
+        }
+    }
+
+    /// Like [`Stmt::expr_constant`], also for a `return` of a constant.
+    #[inline]
+    pub(crate) fn expr_or_return_constant(&self) -> Option<&Value> {
+        match self {
+            Stmt::Expr(e) | Stmt::Return(e) => e.constant_value(),
+            _ => None,
+        }
+    }
+
     /// The statements of a scopeless wrapper the parser builds (the lowering
     /// of `my ($a, $b) = ...`, say), which belong to the enclosing scope.
     // Cost: O(1).
@@ -4104,8 +4128,10 @@ pub(crate) enum AssignOp {
 }
 
 pub(crate) mod anon_state;
+pub(crate) mod host_value;
 pub(crate) mod literal;
 pub(crate) mod origin_hash;
+pub(crate) use host_value::HostValue;
 pub(crate) use literal::Literal;
 pub(crate) mod atomic_op;
 pub(crate) mod attr_trait;
@@ -4176,6 +4202,18 @@ pub(crate) use virtual_call::first_virtual_call_in_expr;
 pub(crate) const ONLYSTAR_DISPATCH: &str = "__PROTO_DISPATCH__";
 
 impl Expr {
+    /// The constant value of a source literal ([`Expr::Literal`]) or of a value
+    /// the host put into the tree ([`Expr::Host`]), for readers that treat both
+    /// as "a constant" (a parameter default rendered or bound as a value).
+    #[inline]
+    pub(crate) fn constant_value(&self) -> Option<&Value> {
+        match self {
+            Expr::Literal(lit) => Some(lit.value()),
+            Expr::Host(host) => Some(host.value()),
+            _ => None,
+        }
+    }
+
     /// What the onlystar term `{*}` parses to: the `{*}` dispatch, resolved
     /// from the callers at run time (`Interpreter::resolve_onlystar`, #10746).
     pub(crate) fn onlystar_dispatch() -> Expr {

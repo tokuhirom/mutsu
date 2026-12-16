@@ -944,6 +944,14 @@ impl Value {
         self.0.is_inert_scalar_store_payload()
     }
 
+    /// Whether this is a plain object that a `$` scalar store keeps exactly as
+    /// it is (see `NanBox::is_inert_instance_store_payload`).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn is_inert_instance_store_payload(&self) -> bool {
+        self.0.is_inert_instance_store_payload()
+    }
+
     /// Whether a local slot holding this value can be overwritten outright by a
     /// plain scalar store, rather than written *through*. A pure tag probe (see
     /// [`Self::is_junction_value`]).

@@ -1430,15 +1430,12 @@ impl Interpreter {
             Some(captures) => {
                 let mut new_body = plan.raw_body.clone();
                 for stmt in new_body.iter_mut() {
-                    if let Stmt::Expr(crate::ast::Expr::Literal(v)) = stmt {
-                        let facts = Self::regex_literal_facts_of(v.value());
-                        *v = crate::ast::Literal::from(self.capture_regex_closure(
-                            code,
-                            v.value(),
-                            None,
-                            captures,
-                            facts,
-                        ));
+                    if let Some(v) = stmt.expr_constant() {
+                        let facts = Self::regex_literal_facts_of(v);
+                        let captured = self.capture_regex_closure(code, v, None, captures, facts);
+                        *stmt = Stmt::Expr(crate::ast::Expr::Host(crate::ast::HostValue::new(
+                            captured,
+                        )));
                     }
                 }
                 captured_body = new_body;

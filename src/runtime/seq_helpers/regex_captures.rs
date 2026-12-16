@@ -420,10 +420,10 @@ impl Interpreter {
             .filter(|s| !matches!(s, Stmt::SetLine(..)))
             .collect();
         if effective.len() == 1
-            && let Stmt::Expr(Expr::Literal(lit)) = effective[0]
+            && let Some(lit) = effective[0].expr_constant()
             && matches!(lit.view(), ValueView::Regex(_))
         {
-            let value = crate::value::Value::from(lit.clone());
+            let value = lit.clone();
             // The declaration's parameters ride on the captured value, which
             // a call outliving the declaring scope binds (a module's
             // exported `my token fuzzy(*@words)`).

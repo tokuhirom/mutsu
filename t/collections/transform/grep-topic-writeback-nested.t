@@ -6,7 +6,7 @@ use Test;
 # which sets and restores its own -- must still write back to the outer
 # element.
 
-plan 7;
+plan 10;
 
 my @a = 1, 2, 3;
 my @b = 5, 6;
@@ -28,3 +28,10 @@ my @c = 1..6;
 is-deeply @c.grep(-> $x { $x %% 2 }).List, (2, 4, 6), 'a pointy-block grep';
 is-deeply (1..10).grep(-> $p, $q { $p + $q > 10 }).List, ((5, 6), (7, 8), (9, 10)),
     'an arity-2 grep returns its chunks';
+
+my @dynamic = 1, 2, 3;
+my $method = 'grep';
+my $pending = @dynamic."$method"({ $_ += 10; True });
+is-deeply @dynamic, [1, 2, 3], 'a dynamically named grep defers its matcher';
+is-deeply $pending.List, (11, 12, 13), 'the grep returns the updated elements';
+is-deeply @dynamic, [11, 12, 13], 'consumption writes through to the named Array';

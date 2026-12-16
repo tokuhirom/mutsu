@@ -1,7 +1,7 @@
 //! The op-level scans behind `lazy_body_env_sync`: whether a compiled body's
 //! by-name reads are enumerable, and which names they are.
 
-use crate::ast::{Expr, Stmt};
+use crate::ast::Stmt;
 use crate::opcode::{CompiledCode, CompiledDeclExpr, OpCode};
 use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
@@ -55,9 +55,7 @@ pub(super) fn push_type_name_tokens(type_name: &str, out: &mut Vec<Symbol>) {
 // Cost: O(p), p = total pattern length of the body.
 pub(super) fn token_body_reads(body: &[Stmt], out: &mut Vec<Symbol>) -> Option<()> {
     for stmt in body {
-        let Stmt::Expr(Expr::Literal(value)) = stmt else {
-            return None;
-        };
+        let value = stmt.expr_constant()?;
         let pattern = match value.view() {
             ValueView::Regex(p) => p.as_str().to_string(),
             ValueView::RegexWithAdverbs(a) => a.pattern.as_str().to_string(),

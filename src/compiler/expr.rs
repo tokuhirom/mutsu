@@ -171,18 +171,9 @@ impl Compiler {
                 let topic = self.regex_literal_topic_capture_for_rx(&value);
                 self.compile_literal_constant_with_topic(&value, topic);
             }
-            Expr::Literal(v) => match v.view() {
-                ValueView::Nil => {
-                    self.code.emit(OpCode::LoadNil);
-                }
-                ValueView::Bool(true) => {
-                    self.code.emit(OpCode::LoadTrue);
-                }
-                ValueView::Bool(false) => {
-                    self.code.emit(OpCode::LoadFalse);
-                }
-                _ => self.compile_literal_constant(v.value()),
-            },
+            Expr::Literal(v) => self.compile_constant_value(v.value()),
+            // A value the host put into the tree compiles like a literal.
+            Expr::Host(v) => self.compile_constant_value(v.value()),
             // Grouped (parenthesized) expression — transparent wrapper
             Expr::Grouped(inner) => {
                 self.compile_expr(inner);

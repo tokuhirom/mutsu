@@ -1073,8 +1073,8 @@ impl Compiler {
         body: &[Stmt],
     ) -> Option<std::sync::Arc<Vec<(Symbol, u32)>>> {
         for stmt in body {
-            if let Stmt::Expr(Expr::Literal(v)) = stmt
-                && let Some(captures) = self.regex_literal_closure_captures(v.value())
+            if let Some(v) = stmt.expr_constant()
+                && let Some(captures) = self.regex_literal_closure_captures(v)
             {
                 return Some(std::sync::Arc::new(captures));
             }
@@ -1135,7 +1135,7 @@ impl Compiler {
             let idx = self.code.add_constant(v.clone());
             self.code.emit(OpCode::LoadConst(idx));
         } else {
-            self.compile_expr(&Expr::Literal(crate::ast::Literal::from(v.clone())));
+            self.compile_literal_constant(v);
         }
     }
 

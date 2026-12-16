@@ -5,7 +5,7 @@ use Test;
 # RakuAST Phase 4 slice 5 (ADR-0011): mutable StatementList construction.
 # This file passes under both mutsu and raku.
 
-plan 8;
+plan 10;
 
 my $list = RakuAST::StatementList.new;
 my $alias = $list;
@@ -34,3 +34,9 @@ is EVAL($list), 42, 'a constructed StatementList lowers through the existing com
 my @local-methods = RakuAST::StatementList.^methods(:local)>>.name.sort;
 ok 'new' (elem) @local-methods && 'add-statement' (elem) @local-methods,
     'type introspection exposes construction and mutation';
+
+my $list-type = RakuAST::StatementList;
+my $expression-type = RakuAST::Statement::Expression;
+my $dynamic = $list-type.new($expression-type.new(:expression(RakuAST::IntLiteral.new(9))));
+is $dynamic.statements[0].expression.value, 9, 'named type receivers build the same AST';
+is EVAL($dynamic), 9, 'the constructed statement lowers through the compiler';

@@ -6,6 +6,25 @@ use crate::meta_ns::MetaNs;
 use crate::value::ValueView;
 
 impl Compiler {
+    /// Load a constant from the AST (an [`Expr::Literal`] or an
+    /// [`Expr::Host`]): `Nil` and the two `Bool`s have their own ops, every
+    /// other value goes through [`Self::compile_literal_constant`].
+    #[inline(never)]
+    pub(super) fn compile_constant_value(&mut self, v: &Value) {
+        match v.view() {
+            ValueView::Nil => {
+                self.code.emit(OpCode::LoadNil);
+            }
+            ValueView::Bool(true) => {
+                self.code.emit(OpCode::LoadTrue);
+            }
+            ValueView::Bool(false) => {
+                self.code.emit(OpCode::LoadFalse);
+            }
+            _ => self.compile_literal_constant(v),
+        }
+    }
+
     /// Load a non-`Nil`/`Bool` literal. A code-bearing regex literal is a
     /// closure over the scope it is written in, so it loads through
     /// `LoadRegexClosure` instead of a plain constant — see that op's doc
@@ -165,10 +184,7 @@ impl Compiler {
     /// The `"..."` atom bodies of a `token`/`rule` declaration's raw body.
     pub(super) fn token_decl_qq_thunk_bodies(body: &[Stmt]) -> Vec<String> {
         body.iter()
-            .find_map(|stmt| match stmt {
-                Stmt::Expr(Expr::Literal(v)) => Some(Self::regex_qq_thunk_bodies(v.value())),
-                _ => None,
-            })
+            .find_map(|stmt| stmt.expr_constant().map(Self::regex_qq_thunk_bodies))
             .unwrap_or_default()
     }
 

@@ -304,6 +304,46 @@ fn classify(bits: u64) -> Classified {
     }
 }
 
+/// Bit `k` set for each kind `k` of `kinds`: the set [`word_kind_in_mask`]
+/// tests a word against.
+// Cost: O(n), at compile time.
+pub(super) const fn kind_mask(kinds: &[Kind]) -> u128 {
+    let mut mask = 0u128;
+    let mut i = 0;
+    while i < kinds.len() {
+        mask |= 1u128 << (kinds[i] as u8);
+        i += 1;
+    }
+    mask
+}
+
+// Every kind id has a bit in a `u128` mask.
+const _: () = assert!(KIND_COUNT <= 128);
+
+/// Whether word `bits` carries a kind at all: it is no small Int or Num.
+// Cost: O(1).
+#[inline(always)]
+pub(super) const fn word_has_kind_page(bits: u64) -> bool {
+    bits >> TAG_SHIFT >= KIND_PAGE_BASE
+}
+
+/// Whether word `bits` carries a kind (it is no small Int or Num) whose bit is
+/// set in `mask` (see [`kind_mask`]). One shift and test where a `matches!`
+/// over [`classify`] costs a decode and a multi-way compare: the tag
+/// predicates the scalar read and store paths ask several times per
+/// operation use it (`is_plain_local_read`, `is_inert_scalar_store_payload`,
+/// ...).
+// Cost: O(1).
+#[inline(always)]
+pub(super) const fn word_kind_in_mask(bits: u64, mask: u128) -> bool {
+    let page = bits >> TAG_SHIFT;
+    if page < KIND_PAGE_BASE {
+        return false;
+    }
+    let k = ((page - KIND_PAGE_BASE) << 3) | ((bits & SUB_MASK) >> SUB_SHIFT);
+    (mask >> (k & 127)) & 1 != 0
+}
+
 // ---- pointer payload round-trip ----------------------------------------------
 
 #[inline]

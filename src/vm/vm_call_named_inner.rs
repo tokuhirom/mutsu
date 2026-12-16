@@ -271,6 +271,7 @@ impl Interpreter {
                             is_block: false,
                             caller_topic_readonly,
                             skip_constraint_recheck: site.skip_constraint_recheck,
+                            arg_sources: site.arg_sources_for_bind(),
                         },
                         &cf.param_name_syms,
                         &[]

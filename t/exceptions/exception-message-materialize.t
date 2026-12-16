@@ -8,7 +8,7 @@ use Test;
 # attribute once at construction. (Template::Mustache logs exceptions via
 # `sprintf "%s", $e` and `@msgs.join`.)
 
-plan 7;
+plan 9;
 
 role X[Str:D $err] is Exception {
     has $.str;
@@ -31,3 +31,13 @@ is $e.message,            $expect, '.message (user method, unchanged)';
 class X::Plain is Exception { has $.message; }
 is sprintf('%s', X::Plain.new(message => 'plain')), 'plain',
     'attribute-message exception still stringifies normally';
+
+class X::NamedReceiver is Exception {
+    has $.field;
+    method message { "Missing <$!field>" }
+}
+my $type = X::NamedReceiver;
+for <first second> -> $field {
+    my $exception = $type.new(:$field);
+    is '' ~ $exception, "Missing <$field>", "named type constructor preserves the message for $field";
+}

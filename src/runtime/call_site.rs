@@ -34,6 +34,12 @@ pub(crate) struct CallSite {
     /// instead of running each predicate again (#8697, #10986, #20064).
     /// Set by the dispatch that ran the match, never by a call op.
     pub(crate) skip_constraint_recheck: bool,
+    /// The caller's argument-source names for this call (the variable each
+    /// argument came from), decoded from the call op's descriptor. `None`
+    /// while the call path still publishes them on the interpreter
+    /// (`set_pending_call_arg_sources`): the bind then takes those.
+    /// `Some(None)` when the call has none.
+    pub(crate) arg_sources: Option<Option<std::sync::Arc<Vec<Option<String>>>>>,
 }
 
 impl CallSite {
@@ -66,6 +72,29 @@ impl CallSite {
             arg_kinds,
             literal_native_args,
             skip_constraint_recheck: false,
+            arg_sources: None,
+        }
+    }
+
+    /// This call site, carrying the call's own argument-source names
+    /// ([`Self::arg_sources`]).
+    #[inline]
+    pub(crate) fn with_arg_sources(
+        &self,
+        sources: Option<std::sync::Arc<Vec<Option<String>>>>,
+    ) -> Self {
+        Self {
+            arg_sources: Some(sources),
+            ..self.clone()
+        }
+    }
+
+    /// Where the callee's bind reads the argument-source names from.
+    #[inline]
+    pub(crate) fn arg_sources_for_bind(&self) -> crate::runtime::types::ArgSourcesFrom {
+        match &self.arg_sources {
+            Some(sources) => crate::runtime::types::ArgSourcesFrom::Site(sources.clone()),
+            None => crate::runtime::types::ArgSourcesFrom::Pending,
         }
     }
 
