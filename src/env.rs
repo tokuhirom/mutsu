@@ -199,6 +199,20 @@ static SIGILLESS_META_KEY_SEEN: AtomicBool = AtomicBool::new(false);
 /// over-set only makes the (correct) probe run.
 static SIGILLESS_READONLY_KEY_SEEN: AtomicBool = AtomicBool::new(false);
 
+/// Monotonic, process-global flag for the keys a closure's return merge
+/// (`merge_sigilless_alias_writes`) copies back: an attribute's sigilless alias
+/// (`__mutsu_sigilless_alias::!<attr>`) and a `__mutsu_predictive_seq_iter::`
+/// record. That merge walks the whole callee env on every closure return, so a
+/// program whose only sigilless metadata is an ordinary `\x` binding paid an
+/// O(e) scan per closure call for keys it never made (#21149). Same soundness
+/// argument as [`CLOSURE_META_KEY_SEEN`], of which this is a subset.
+static ALIAS_MERGE_KEY_SEEN: AtomicBool = AtomicBool::new(false);
+
+/// Monotonic, process-global flag for `__mutsu_state_key::` keys alone: the
+/// closure exit's state copy-back probes one per free variable, which a
+/// program with only sigilless metadata need not pay (#21149).
+static STATE_META_KEY_SEEN: AtomicBool = AtomicBool::new(false);
+
 /// Monotonic, process-global flag for `^name` placeholder-parameter keys (`$^a`
 /// & co, bound under their careted name). Every by-name env *write* and *read*
 /// (`set_env_with_main_alias` / `get_env_with_main_alias` — i.e. every mirrored
@@ -244,6 +258,22 @@ pub(crate) fn sigilless_readonly_keys_possible() -> bool {
 #[inline]
 pub(crate) fn closure_meta_keys_possible() -> bool {
     CLOSURE_META_KEY_SEEN.load(Ordering::Relaxed)
+}
+
+/// Whether any `__mutsu_state_key::` key has been created (see
+/// [`STATE_META_KEY_SEEN`]).
+// Cost: O(1).
+#[inline]
+pub(crate) fn state_meta_keys_possible() -> bool {
+    STATE_META_KEY_SEEN.load(Ordering::Relaxed)
+}
+
+/// Whether any key a closure's return merge copies back has been created (see
+/// [`ALIAS_MERGE_KEY_SEEN`]). `false` means the merge has nothing to do.
+// Cost: O(1).
+#[inline]
+pub(crate) fn alias_merge_keys_possible() -> bool {
+    ALIAS_MERGE_KEY_SEEN.load(Ordering::Relaxed)
 }
 
 /// Words of [`SIGILLESS_READONLY_NAME_BITS`]: 1024 x 64 = 65536 bits.
@@ -313,13 +343,18 @@ pub(crate) fn note_env_key(key: &str) {
         if key.starts_with("__mutsu_sigilless_") {
             CLOSURE_META_KEY_SEEN.store(true, Ordering::Relaxed);
             SIGILLESS_META_KEY_SEEN.store(true, Ordering::Relaxed);
+            if key.starts_with("__mutsu_sigilless_alias::!") {
+                ALIAS_MERGE_KEY_SEEN.store(true, Ordering::Relaxed);
+            }
             if let Some(name) = key.strip_prefix("__mutsu_sigilless_readonly::") {
                 note_sigilless_readonly_name(Symbol::intern(name));
             }
-        } else if key.starts_with("__mutsu_state_key::")
-            || key.starts_with("__mutsu_predictive_seq_iter::")
-        {
+        } else if key.starts_with("__mutsu_predictive_seq_iter::") {
             CLOSURE_META_KEY_SEEN.store(true, Ordering::Relaxed);
+            ALIAS_MERGE_KEY_SEEN.store(true, Ordering::Relaxed);
+        } else if key.starts_with("__mutsu_state_key::") {
+            CLOSURE_META_KEY_SEEN.store(true, Ordering::Relaxed);
+            STATE_META_KEY_SEEN.store(true, Ordering::Relaxed);
         }
     }
 }
