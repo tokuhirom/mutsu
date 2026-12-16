@@ -439,6 +439,10 @@ struct CacheMetadata {
 const MAX_DECODE_ALLOC: usize = 256 * 1024 * 1024;
 
 pub(crate) fn decode_config() -> impl bincode::config::Config {
+    // A host value in the bytes decodes through the host's codec; the
+    // decoders reach for this config, so the codec is in place before they
+    // run.
+    crate::value::install_host_value_codec();
     bincode::config::standard().with_limit::<MAX_DECODE_ALLOC>()
 }
 
