@@ -284,24 +284,88 @@ pending registration is the private field, and §2.1's choke points are the forc
 
 ### A3. Soundness
 
-- A1's failing case (the second call from the importing module's method) becomes a test
-  under `t/modules/compunit/`. So do a `&name` read, a `.can`, an `&::("name")` lookup and an
-  `EVAL` from the importing module, each before and after a first call, each for a plain `sub`
-  and for an `is native` one, cold and warm.
-- The cold/warm/`MUTSU_EAGER_REGISTRATION=1` parity harness runs over MagickWand, Readline and
-  Gnome::Gtk3 (the three dists ADR-18012 measured).
-- A missed bookkeeping write is a wrong lookup, not a wrong value: the routine is either found
-  with its full registration (trait included) or reported missing. The kill switch turns all of
-  it off.
+#### A3.1 The A1 failure and its fix (A2.1)
 
-### A4. Expected gain
+The prototype's failure was traced as follows. An eager import that runs inside the load of
+module `M` writes its aliases while `M`'s import scope is open. The load epilogue then lists
+them in `module_registered_functions`, which `reinstate_module_functions` uses to put them back
+after every later scope restore. A pending alias replayed during a call into `M`'s method
+writes the same keys, but no one lists them. So the method's scope exit (a function-table
+restore) drops the keys. The alias itself was already taken out of the pending index by the
+replay, so the next lookup finds neither of them.
 
-| load | today | with A2.1-A2.3 | rakudo |
-|---|---:|---:|---:|
-| `use MagickWand` (warm) | 1.5 s | about 0.1 s (prototype, A2.1 unsound) | 0.31 s |
-| Gtk `t/ApplicationWindow.rakutest` (warm) | 3.5-4.2 s | about 1.5-2 s (projected: the trait share, 49% + 7%) | 0.82 s |
+The fix is that the replay does the epilogue's part. After it runs the import step, it adds the
+keys it installed to `module_registered_functions` (they are `M`'s routines, as with an eager
+import) and to `materialized_alias_keys`, keyed by `M`'s unit. Both are written outside any
+scope's undo log, as the epilogue's own writes are. Slice 2 ships with these tests, each run
+cold, warm and with `MUTSU_EAGER_REGISTRATION=1` against one expected output:
 
-Both meet #18012's 3x close condition.
+- the A1 reproducer: two calls of an imported routine from `M`'s method, and from two
+  different methods;
+- a nested chain: the program uses `A`, `A` uses `B`, `B` uses `C`, and `C`'s routine is
+  called first from `B`'s method, then from `A`'s;
+- same-name collisions:
+  - `M` declares its own `sub f` and also imports a different `f` (the redeclaration rule
+    must report exactly what the eager path reports);
+  - two modules each import a different `f`, and each calls its own;
+  - the program declares `f` and uses `M`, which imports `f`;
+- a read of the imported name before the first call: `&f`, `&f.name`, `M.can`, `&::("f")`,
+  `MY::<&f>` inside `M`, and an `EVAL` inside `M`.
+
+#### A3.2 What a deferred class-body `sub` changes (A2.2)
+
+A deferred `sub` registers when its name is first looked up. These are the declaration-time
+effects and where each one ends up:
+
+- **Traits.** A deferred declaration has none, except the pinned `is native`, whose effects
+  ADR-18012 amendment 2 proves are confined to the declaration. §2.2's "no custom trait" rule
+  stays for everything else.
+- **`is export`.** The export metadata (`record_export_metadata`) is written when the op is
+  deferred, exactly as for a mainline `sub` today. So `EXPORT::*` and an import see the name,
+  and the import records a pending alias or materializes it.
+- **Introspection.** `.^methods` and `.^find_method` do not list `sub`s, so they are unchanged.
+  `&name`, `M::name`, `::("&name")`, `MY::`/`OUR::` enumeration, `.can`-style name lookups and
+  `.WHY` all go through §2.1's choke points, which materialize first.
+- **Errors.** The unit was compiled from source with no error on the cold load: a
+  cache-served unit has no compile errors to report. A registration-time error (a
+  redeclaration) cannot be deferred, because §2.2 refuses a key the table already holds.
+  A trait that throws is ADR-18012 amendment 2's case: it raises at the first use.
+
+Rakudo registers a `sub` at compile time and serializes it, so the only differences from rakudo
+are timing ones that a program can only see through `--profile`/`--trace` (the registration
+shows under the first call). These are the same as for the mainline `sub`s this ADR already
+defers.
+
+#### A3.3 How a missed case fails
+
+- **Release.** The registration and the import step are the eager code, run later. So a missed
+  choke point or bookkeeping write cannot produce a half-built routine. The lookup either
+  materializes and finds the full routine, or finds nothing and raises "Unknown function" /
+  `X::Undeclared`. The one silent case would be a lookup that misses the pending entry and
+  finds another routine of the same name (an outer `GLOBAL::f`). A3.1's collision tests target
+  it, and `MUTSU_EAGER_REGISTRATION=1` turns all of it off.
+- **Debug.** §2.1's accessor assertions already panic when a pending key is read without
+  materializing. Slice 2 adds a check for the import side. A debug build that resolves a bare
+  routine name while a pending alias for that base name is recorded for the running unit
+  panics with the name and unit. That makes the "found another routine" case a located CI
+  failure instead of a wrong answer. CI already runs t/ under the debug build.
+
+### A4. Gain by part
+
+The parts only pay together. Neither A2.1 nor A2.2 defers a trait without A2.3, and A2.3 alone
+helps only a program that `use`s a native-declaring module directly, which neither target does.
+
+| parts | `use MagickWand` (warm, 1.5 s) | Gtk test (warm, 3.5-4.2 s) |
+|---|---|---|
+| A2.3 alone (measured) | no change | no change |
+| A2.1 alone | no change (nothing native is pending) | no change |
+| A2.3 + A2.1 (measured, prototype) | about 0.1 s (rakudo 0.31 s) | no change (its subs are in class bodies) |
+| A2.3 + A2.2 (projected) | no change | about 1.5-2 s: the trait share (49%) plus the argument (7%) |
+| all three | about 0.1 s | about 1.5-2 s |
+
+A2.2 is Gtk's part only. Without it, MagickWand meets #18012's close condition and Gtk stays at
+about 5x. A2.2 is the third slice, so it can be dropped after slice 2 if Gtk's measured gain
+disappoints. Slice 3's PR measures it before anything else.
 
 ### A5. Slices
 
