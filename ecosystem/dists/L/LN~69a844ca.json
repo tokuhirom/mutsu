@@ -30,7 +30,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.08,
+        "secs": 0.18,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -40,7 +40,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.48,
+        "secs": 0.93,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -52,7 +52,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.16,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -62,7 +62,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 3.89,
+        "secs": 8.0,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -72,11 +72,11 @@
       "cmp": "no_baseline",
       "path": "t/01-no-reset.t",
       "raku": {
-        "first_failure": "Failed to open file /tmp/8F2D3262EB133E4A2548D6240F0654D373D31BECA7ACEC6B7F88095F4514B433: Read-only file system",
+        "first_failure": "Failed to open file /tmp/F4D8F7A3B72BBA30F5AF919E2ECF56E81F3C84B2B0DC578D6B2DFEF2879EE77D: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 1,
-        "secs": 4.35,
+        "secs": 8.78,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -86,11 +86,11 @@
       "cmp": "no_baseline",
       "path": "t/02-imports.t",
       "raku": {
-        "first_failure": "Failed to open file /tmp/89C118FD9BCA40DEFA244419CA9106B62CBCBB2AB94119318938C0DA02C38315: Read-only file system",
+        "first_failure": "Failed to open file /tmp/9F492CB8D7725B2FAD73BCC573A12C4285B2FD04DCFF99DDEDC7107E647E12D5: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 1,
-        "secs": 0.8,
+        "secs": 1.67,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -102,7 +102,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 2.06,
+        "secs": 3.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -112,7 +112,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 17.02,
+        "secs": 33.63,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -127,7 +127,7 @@
     "date": "2026-12-16",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "415b5805",
+    "mutsu_commit": "b6a48353",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

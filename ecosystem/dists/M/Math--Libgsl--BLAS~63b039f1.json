@@ -20,11 +20,11 @@
       "cmp": "no_baseline",
       "path": "t/00-use.rakutest",
       "raku": {
-        "first_failure": "Math::Libgsl::BLAS module can be use-d ok",
-        "nok": 4,
-        "ok": 1,
+        "first_failure": "Math::Libgsl::Raw::BLAS module can be use-d ok",
+        "nok": 5,
+        "ok": 0,
         "plan": 5,
-        "secs": 6.46,
+        "secs": 10.33,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -34,11 +34,11 @@
       "cmp": "no_baseline",
       "path": "t/01-raw.rakutest",
       "raku": {
-        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-BLAS-0.0.5/t/01-raw.rakutest:5]",
+        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-BLAS-0.0.6/t/01-raw.rakutest:5]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.55,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -48,11 +48,11 @@
       "cmp": "no_baseline",
       "path": "t/02-num64.rakutest",
       "raku": {
-        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-BLAS-0.0.5/t/02-num64.rakutest:5]",
+        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-BLAS-0.0.6/t/02-num64.rakutest:5]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.6,
+        "secs": 0.72,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -62,11 +62,11 @@
       "cmp": "no_baseline",
       "path": "t/03-num32.rakutest",
       "raku": {
-        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-BLAS-0.0.5/t/03-num32.rakutest:5]",
+        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-BLAS-0.0.6/t/03-num32.rakutest:5]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.65,
+        "secs": 0.7,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -76,11 +76,11 @@
       "cmp": "no_baseline",
       "path": "t/04-complex32.rakutest",
       "raku": {
-        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-BLAS-0.0.5/t/04-complex32.rakutest:5]",
+        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-BLAS-0.0.6/t/04-complex32.rakutest:5]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.57,
+        "secs": 0.63,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -90,11 +90,11 @@
       "cmp": "no_baseline",
       "path": "t/05-complex64.rakutest",
       "raku": {
-        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-BLAS-0.0.5/t/05-complex64.rakutest:5]",
+        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-BLAS-0.0.6/t/05-complex64.rakutest:5]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.51,
+        "secs": 0.58,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -106,7 +106,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.09,
+        "secs": 0.13,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -116,7 +116,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.61,
+        "secs": 0.62,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -128,14 +128,14 @@
     "Math::Libgsl::BLAS::Complex32": "raku_also_fails",
     "Math::Libgsl::BLAS::Complex64": "raku_also_fails",
     "Math::Libgsl::BLAS::Num32": "raku_also_fails",
-    "Math::Libgsl::Raw::BLAS": "ok"
+    "Math::Libgsl::Raw::BLAS": "raku_also_fails"
   },
   "measured": {
     "attempts": 3,
     "date": "2026-12-16",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "415b5805",
+    "mutsu_commit": "b6a48353",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -144,7 +144,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/M/AT/MATH_LIBGSL_BLAS/6f9b4fb36d1d28a60f67e0c978e386c56034189f.tar.gz"
+    "url": "https://360.zef.pm/M/AT/MATH_LIBGSL_BLAS/c0a9aebf4dff725ae5b3a3bbf1aed0b4b334f349.tar.gz"
   },
   "status": "green",
   "totals": {
@@ -154,5 +154,5 @@
     "parity_files": 1,
     "regressed_files": 0
   },
-  "version": "0.0.5"
+  "version": "0.0.6"
 }
