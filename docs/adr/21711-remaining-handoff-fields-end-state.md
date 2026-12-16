@@ -1,6 +1,6 @@
 # ADR-21711: End state of the remaining `handoff` fields
 
-- **Status**: Accepted (2026-12-13, by the maintainer); Amendment 1 Proposed (2026-12-16)
+- **Status**: Accepted (2026-12-13, by the maintainer); Amendment 1 Accepted (2026-12-16, by the maintainer)
 - **Issue**: [#21711](https://github.com/tokuhirom/mutsu/issues/21711)
 - **Amends**: [ADR-10779](10779-interpreter-subsystems-and-upward-call-traits.md) D3 for the 23
   fields listed below. D1, D2, D4-D7 and the rest of D3 are unchanged.
@@ -250,7 +250,7 @@ ADR-21711" in the same PR that changes this ADR's Status.
   `CallSite` from the built-in dispatcher. If that dispatcher's signature turns out to be too
   wide to change in one slice, a narrower interim form is to pass only `arg_sources` to it.
 
-## Amendment 1 (Proposed, 2026-12-16): `pending_raw_invocant` is dispatch extent state
+## Amendment 1 (Accepted, 2026-12-16): `pending_raw_invocant` is dispatch extent state
 
 E1 lists `raw_invocant` as a `CallSite` member and states its own precondition: "Only facts
 whose every reader runs before the callee's body qualify." Working the E1 slice for it found
