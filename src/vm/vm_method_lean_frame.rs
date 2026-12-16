@@ -59,6 +59,17 @@ pub(super) fn lean_frame_eligible(
     )
 }
 
+/// Whether a lean frame may install `def`'s capture: a declared method's
+/// capture of its declaring scope, not one a class-how `add_method` gave a
+/// closure (marker `2`), whose binding rules the full binder keeps.
+// Cost: O(1).
+fn lean_capture_ok(def: &crate::runtime::MethodDef) -> bool {
+    def.capture_env().is_some_and(|env| {
+        env.get_sym(crate::symbol::well_known::declared_method_capture())
+            .is_none_or(|marker| marker.as_int() != Some(2))
+    })
+}
+
 /// Which parameter and body shapes [`lean_frame_eligible_with`] admits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum LeanShapes {
@@ -100,7 +111,11 @@ pub(crate) fn lean_frame_eligible_with(
         && cc.state_locals.is_empty()
         && cc.class_decl_plans.is_empty()
         && !cc.declares_inner_routines()
-        && !def.has_capture()
+        // A capture of the declaring scope (a class declared in a script's
+        // mainline or a routine) is installed into the frame env as the fast
+        // binder does (`install_method_capture_fast`). A class-how added
+        // method's capture (marker `2`) and a phase step keep the full binder.
+        && (!def.has_capture() || (shapes == LeanShapes::Method && lean_capture_ok(def)))
         // A literal definite return (`--> Nil`) names a value, so its
         // finalize reads no capture or owner scope (#18267). Nor does a
         // builtin value type nothing in the owner's scope renames (`--> Str`):
@@ -388,6 +403,7 @@ impl Interpreter {
         );
         self.finish_light_aggregate_binds(&param_values, &light_aggregate_binds);
         self.discard_pending_call_arg_sources();
+        self.install_method_capture_fast(cc, method_def);
         self.mark_fast_method_params_readonly(method_def);
 
         // Seed the slots from the frame plan, as the general binder does.
